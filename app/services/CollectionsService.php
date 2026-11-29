@@ -670,7 +670,7 @@ class CollectionsService
     public function getBankAccounts()
     {
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, bank_name FROM {$this->tableBankAccounts}
+            "SELECT bank_account_id, account_name, bank_name, account_code FROM {$this->tableBankAccounts}
              WHERE status = 'ACTIVE' AND is_main_depository = FALSE AND main_depository_account_id IS NOT NULL
              ORDER BY account_name",
             'DB'
@@ -786,6 +786,9 @@ class CollectionsService
                     $warnings[] = "Bank account '{$d['account_name']}' has no GL account assigned (Bank Account Management) — left out.";
                     continue;
                 }
+                // ba.account_code is the bank's own SL leaf code (BankManagementService keeps it in
+                // step with sl_code) — the ledgers key on the line's account_code, so the SL leaf must
+                // be what's posted; the GL rolls up from it automatically (glRollupCte()).
                 $out[] = ['account_code' => $d['account_code'], 'account_title' => $d['account_name'], 'debit' => (float) $d['amount'], 'credit' => 0];
                 $total += (float) $d['amount'];
             }

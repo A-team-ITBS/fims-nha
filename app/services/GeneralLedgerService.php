@@ -112,7 +112,7 @@ class GeneralLedgerService
     public function postJev(int $jevId, int $userId): array
     {
         $jev = App\ExecuteRow(
-            "SELECT jev.jev_id, jev.jev_no, jev.fiscal_yr, jev.book_id, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
+            "SELECT jev.jev_id, jev.jev_no, jev.jev_date, jev.fiscal_yr, jev.book_id, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
              FROM {$this->tableJev} jev
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
              WHERE jev.jev_id = {$jevId}",
@@ -143,7 +143,7 @@ class GeneralLedgerService
             App\Execute(
                 "INSERT INTO {$this->table}
                     (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no,
-                     debit, credit, reference_no, description, posted_by)
+                     debit, credit, reference_no, description, posted_by, posting_date)
                  SELECT {$jevId}, " . (int) $line['jevl_id'] . ', '
                     . $this->str($line['account_code']) . ', '
                     . $this->strOrNull($line['sl_code']) . ', '
@@ -155,7 +155,12 @@ class GeneralLedgerService
                     . $this->strOrNull($jev['doc_ref_no']) . ', '
                     . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', '
                     . $this->str($jev['jev_no']) . ', '
-                    . $this->strOrNull($line['description']) . ', ' . $uid . "
+                    . $this->strOrNull($line['description']) . ', ' . $uid . ', '
+                    // The ledger entry belongs on the JEV's own date (e.g. a collection dated 11/18 posted on
+                    // 11/28 still reads 11/18), not the day it happened to be posted — the column's
+                    // CURRENT_DATE default was dating every posting "today". Falls back to it only if the
+                    // JEV has no date.
+                    . ($jev['jev_date'] ? $this->str($jev['jev_date']) . '::date' : 'CURRENT_DATE') . "
                  WHERE NOT EXISTS (SELECT 1 FROM {$this->table} WHERE jev_line_id = " . (int) $line['jevl_id'] . ' AND reversed_gl_id IS NULL)',
                 'DB'
             );
