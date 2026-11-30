@@ -573,7 +573,8 @@ flowchart TD
     COB["Sections 3 to 6 — approved COB,<br/>CBA, RFA / LAA"] --> MON["STEP 5 — COB MONITORING<br/>Any user — Monitoring, COB Monitoring<br/>• Approved, revised, CBA, RFA, LAA,<br/>available and remaining per line<br/>• PDF / Excel report"]
     TB --> FS["STEP 4A — FINANCIAL STATEMENTS<br/>Any user — Reports<br/>• Balance Sheet, Income Statement,<br/>Changes in Equity, Cash Flow<br/>• Print / Export to Excel"]
     FS --> END(["Verification complete"])
-    MON --> END
+    MON --> FMRS["STEP 5A — FMR<br/>Any user — Reports, FMR<br/>• Seven reports from the approved COB<br/>• Preview, print, PDF / Excel"]
+    FMRS --> END
 ```
 
 ## 12. Not built yet and known limitations
@@ -585,7 +586,6 @@ flowchart TD
 | DV Processing | Liquidation Voucher, Remittance List (Deductions) |
 | Registry/NCA | Accountable Forms Registry |
 | Inventory | Construction In Progress, Property and Equipment for Distribution, Merchandise Inventory, Fixed Assets |
-| Reports | FMR |
 | Fund Sourcing | Pricing (the request form and API exist; the page is empty) |
 
 **Known limitations — expected behaviour today, not test failures:**

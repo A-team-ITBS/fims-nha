@@ -88,8 +88,9 @@ use PHPMaker2024\FIMS\DataType;
  * Views:
  *   summary()       the KPI cards
  *   rollup()        a tree, by 'fund_source' (Type of Fund > Component > Program > Sub-Program > Project),
- *                   'component' (Component > Type of Fund > ...), 'region' (Region > Program > Sub-Program > Project) or
- *                   'program' (Program > Sub-Program > Originating Unit > Project)
+ *                   'component' (Component > Type of Fund > ...), 'region' (Region > Program > Sub-Program > Project),
+ *                   'program' (Program > Sub-Program > Originating Unit > Project) or
+ *                   'use' (Component > Program > Sub-Program > Project — the FMR's by-Use reports)
  *   fetchById()     one approved request in full: its programs, projects, line items and attachments
  *   filterOptions() what the filter drop-downs offer (only values that exist in approved data)
  *
@@ -108,7 +109,7 @@ class CobService
         'revised_computed', 'rfa_laa_amount', 'disbursement', 'unallocated_amount', 'account_payable',
         'latest_revision_amount', 'latest_realignment_amount'];
 
-    public const LAYOUTS = ['region', 'fund_source', 'component', 'program'];
+    public const LAYOUTS = ['region', 'fund_source', 'component', 'program', 'use'];
 
     /** What each expense class (see expenseClassSql()) is called on a COE tree's PS / MOOE / Other rows. */
     private const CLASS_LABELS = [
@@ -330,7 +331,10 @@ class CobService
      * The filters the COB understands, from a raw query string. Anything missing or malformed is dropped, so a hand-typed URL
      * can only ever narrow the list, never break the query.
      *
-     * @return array{fiscal_yr: ?int, type_of_fund_id: ?int, component_id: ?int, program_code: string, project_code: string,
+     * fiscal_yr is ONE fiscal year; fiscal_yr_from / fiscal_yr_to are a range of them, either end optional (the FMR page's "Fiscal Year From / To"). A range given the wrong way
+     * round (from > to) is turned the right way round, so a hand-typed URL still means what it says. fiscal_yr, when set, wins over a range.
+     *
+     * @return array{fiscal_yr: ?int, fiscal_yr_from: ?int, fiscal_yr_to: ?int, type_of_fund_id: ?int, component_id: ?int, program_code: string, project_code: string,
      *               account_id: string, region_id: string, search: string}
      */
     public function normalizeFilters(array $p): array
@@ -339,9 +343,16 @@ class CobService
             return is_scalar($v) && $v !== '' && ($i = filter_var($v, FILTER_VALIDATE_INT)) !== false ? (int) $i : null;
         };
         $str = static fn ($v): string => is_scalar($v) ? trim((string) $v) : '';
+        $from = $int($p['fiscal_yr_from'] ?? null);
+        $to = $int($p['fiscal_yr_to'] ?? null);
+        if ($from !== null && $to !== null && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
 
         return [
             'fiscal_yr' => $int($p['fiscal_yr'] ?? null),
+            'fiscal_yr_from' => $from,
+            'fiscal_yr_to' => $to,
             'type_of_fund_id' => $int($p['type_of_fund_id'] ?? null),
             'component_id' => $int($p['component_id'] ?? null),
             'program_code' => $str($p['program_code'] ?? null),
@@ -382,6 +393,13 @@ class CobService
         }
         if ($f['fiscal_yr'] !== null) {
             $where[] = 'br.fiscal_yr = '.$f['fiscal_yr'];
+        } else {
+            if ($f['fiscal_yr_from'] !== null) {
+                $where[] = 'br.fiscal_yr >= '.$f['fiscal_yr_from'];
+            }
+            if ($f['fiscal_yr_to'] !== null) {
+                $where[] = 'br.fiscal_yr <= '.$f['fiscal_yr_to'];
+            }
         }
         if ($f['type_of_fund_id'] !== null) {
             $where[] = 'li.type_of_fund_id = '.$f['type_of_fund_id'];
@@ -906,6 +924,8 @@ class CobService
             'component' => [$component, $fund, $program, $subProgram, $project],
             // a program block with no Sub-Program has no Sub-Program level (see insertRow): its offices sit directly under the program
             'program' => [$program, $subProgram, $unit, $project],
+            // by USE of funds (the FMR's "by Use" reports): what the money is spent on — Component > Program > Sub-Program > Project, with no Type of Fund (the source) in between
+            'use' => [$component, $program, $subProgram, $project],
             default => [$region, $program, $subProgram, $project],
         };
     }
