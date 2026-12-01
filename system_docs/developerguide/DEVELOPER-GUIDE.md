@@ -1051,9 +1051,38 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
      (`GeneralLedgerService::createPaymentJev()` / `FtlaService` skip a DV with nothing on 2-01-01-010). The trust / subsidy split stays on the
      billing (`trust_fee` / `subsidy_fee`) and on the DV card only. And the **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`: no search, no remove, no RFA
      Breakdown lines). The row then shows **In DV**, and **Collected** once the DV is `RELEASED`.
-   - **Create FTLA Request Memo** — one or more ticked rows. Redirects to `FtlaPage?ftla_request=1&amount=&particulars=&subject=[&rfa=]`
-     (`rfa` only when every ticked billing has the same RFA); `ftla-page.php` (`ftlreq_openFromUrl()` → `ftlreq_open(prefill)` →
-     `ftlreq_selectRfa()`) opens the memo filled in. **Print only** — nothing is saved, the rows stay APPROVED.
+   - **Create FTLA Request Memo** — one or more ticked rows. Redirects to
+     `CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]`
+     (`rfa` only when every ticked billing has the same RFA). That page embeds `ftla-page.php` as its **FTLA Preparation** tab;
+     `ftlreq_openFromUrl()` clicks that tab (`#cpTabNav [data-cp-tab="ftla"]`, a no-op on the standalone `FtlaPage`), then
+     `ftlreq_open(prefill)` → `ftlreq_selectRfa()` opens the memo filled in. The memo can be saved — see **FTLA Request Memo** below.
+     The billing rows are not linked to the memo and stay APPROVED.
+
+**FTLA Request Memo** (`ftla-page.php`, prefix `ftlreq_`; `FtlaService::saveMemo()` / `getMemo()` / `memoDefaults()`; migration
+`_assets/sql/01 - fims/03 - alter_table/69 - fund_transfers_add_memo_request.sql`)
+
+- A memo is saved as a **Draft FTLA** in `fims.fund_transfers`, marked by the new `memo_status` column (NULL = ordinary FTLA,
+  `DRAFT`, `SUBMITTED`) plus `memo_submitted_at` / `memo_submitted_by`.
+  - **Save Draft** → `POST /ftla/memo` (new, via `create()` with `status: DRAFT`) or `POST /ftla/memo/{id}` (own UPDATE — `update()`
+    would move a DRAFT to FOR_REVIEW).
+  - **Submit to Treasury** → the same call with `?submit=1`: `memo_status = SUBMITTED`, the memo is locked (form read-only, a later
+    save is refused). The FTLA stays **DRAFT** so Treasury can complete it (debit account, DVs) with Edit in the FTLA form.
+- Field mapping: date → `transfer_date`, amount → `transfer_amount`, particulars → `purpose`, Credit Account → `to_bank_account_id`,
+  FOR / THRU / subject / signatory → `for_name` … `signatory_position_memo`, RFA / LAA → `rfa_id` / `laa_id` (looked up by number) plus
+  `signatories.rfa_number / rfa_date / laa_number / fiscal_year` (the same keys the FTLA form reads).
+- **Type** (required select): `REGIONAL_FUND_TRANSFER` or `ADMIN_FEE_FUND_TRANSFER` ("Admin Fee Fund Transfer", added to
+  `FtlaService::TRANSFER_TYPES` and to the label maps in `ftla-page.php` / `readone/ftla-readone.php`). Default from
+  `GET /ftla/memo/defaults` by the user's RC (`GlobalService::getUserRcId()`): Accounting `012` → Admin Fee, else Regional; a `?type=` in
+  the link wins. The server only accepts those two (anything else → the default). The FTLA form keeps a record's type on Edit.
+- Required: FOR — Name, FOR — Title, Particulars; Amount > 0 to save (page `ftlreq_validate()` and server).
+- **RFA Number** is a search picker (`ftlreq_renderRfaDropdown()`, like the voucher form's) that lists only RFAs with a remaining
+  balance; a prefilled RFA from the Admin Fee link is kept even when fully used. LAA / RFA options:
+  `GET /ftla/allocations?type=RFA|LAA` (`FtlaService::getAllocationOptions()`) — every Approved allocation, **not** office-scoped
+  (Accounting / Treasury request no RFAs, so `/budget_allocation/list` would be empty for them); RFAs carry `budget_amount` /
+  `paid_amount` / `remaining_balance` from `DisbursementVoucherService::rfaBalances()` (same rule as the voucher picker). The FTLA form
+  (`form/ftla-form.php`) uses the same route. Before this both pages called `budget_allocation/variance/list`, which never existed (401).
+- There is no memo list on the page (removed on request): a saved memo appears in the FTLA list as its Draft FTLA and cannot be
+  reopened in the memo form. `GET /ftla/memo/list` and `GET /ftla/memo/{id}` exist but are not used by the page.
 
 **DV integration** — same pattern as the payroll-remittance DV (`DeductionRemittanceService`), plus the RFA rules:
 
@@ -1079,6 +1108,12 @@ POST   /admin-fee/billings/submit            Accounting: every DRAFT → FOR_FMD
 POST   /admin-fee/billings/{id}/decide       FMD: {decision: APPROVED | DISAPPROVED | '' (undo), remarks}
 POST   /admin-fee/billings/return            FMD: every FOR_FMD row decided → APPROVED / DISAPPROVED
 GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing, incl. rfa_allocation_ids (Accounting)
+
+FTLA Request Memo (app/routes/ftla.php, registered before /ftla/{id}):
+GET    /ftla/allocations?type=RFA|LAA        Approved RFAs / LAAs for the dropdowns (RFA: + budget / paid / remaining)
+GET    /ftla/memo/defaults                   the Type options + the user's default (RC 012 → ADMIN_FEE_FUND_TRANSFER, else REGIONAL)
+POST   /ftla/memo   POST /ftla/memo/{id}     save the memo as a Draft FTLA; ?submit=1 = Submit to Treasury (locks it)
+GET    /ftla/memo/{id}   GET /ftla/memo/list one memo / the memos (?memo_status=&search=&page=&page_size=) — not used by the page
 ```
 
 **Who may act** — by office (`uac.users.rc_id`, `GlobalService::getUserRcScope()`), **not** by user level, the same as the DV chain:
@@ -1090,6 +1125,8 @@ a superadmin (user level `-1`) can do everything. Opening the two pages is the u
 - "Submit all to FMD" / "Submit all to Accounting" act on **every** row in that status, not per user or per batch.
 - The FTLA Request Memo is not a transfer: a non-settlement FTLA can only reach `SUBMITTED_TO_ACCOUNTING` when it pays a DV
   (`FtlaService::submitPaymentJev()`), so the money itself still moves through the Admin Fee DV (paid by check or by an FTLA).
+- Migration `03 - alter_table/69` must be run before the memo code is deployed — without `memo_status` every memo save fails.
+- A memo's Draft FTLA can be cancelled from the FTLA list like any FTLA; there is no memo delete.
 - The "billing" check is a plain text match on `disbursement_vouchers.particulars`; sample data tagged `SAMPLE BILLING:` always matches.
 - The PHPMaker scaffold of both pages (controller / model / view / menu / lang / `userlevelsettings`) is generated in PHPMaker — don't hand-write it.
 - Not yet built from the SRS: the dashboard / report per year · program · region · project (§2.1.2.7).
