@@ -251,7 +251,8 @@ class PrintPayloadService
         $amount = array_sum(array_map(fn ($l) => self::num($l['caf_amount'] ?? 0), $lines));
         $fund = self::fundSource($lines) ?: self::fundSource(self::lines($rfa['line_transaction'] ?? null));
         $dept = self::deptType($rfa['requesting_rc_office_type'] ?? '');
-        $vendor = trim((string) ($rfa['vendor_name'] ?? ''));
+        // A typed Payee (payee_name, no real vendor on file) stands in for vendor_name here when there is no vendor.
+        $vendor = trim((string) ($rfa['vendor_name'] ?? '')) ?: trim((string) ($rfa['payee_name'] ?? ''));
         $office = trim((string) ($rfa['requesting_rc_name'] ?? ''));
         $address = trim($vendorAddress);
 
