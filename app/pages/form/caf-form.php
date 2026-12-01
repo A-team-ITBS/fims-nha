@@ -372,7 +372,7 @@ html.afims-dark[data-bs-theme="dark"] #caf-overlay button.btn.btn-primary:focus:
                 roField('Sub-Program', named(rfa.sub_program_name, rfa.sub_program_code)) +
                 roField('Project', named(rfa.project_name, rfa.project_code)) +
             `</div><div class="form-row">` +
-                roField('Vendor', rfa.vendor_name || '') +
+                roField('Payee', rfa.vendor_name || rfa.payee_name || '') +
                 `<div class="form-group"></div>` +
             `</div><div class="form-row full-width">` +
                 `<div class="form-group"><label class="form-label">Purpose / Description</label>` +

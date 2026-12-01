@@ -39,7 +39,12 @@ try {
     $_bgr_userRc = null;   // can't tell who this is -> the flat list, never an error page
     LogError('budget-req-page: could not look up the current user\'s RC — '.$e->getMessage());
 }
-$_bgr_isFmd = $_bgr_userRc !== null && trim((string) ($_bgr_userRc['rc_code'] ?? '')) === $_bgr_fmdRcCode;
+// A superadmin gets the exact same view as FMD on this page (one row per request, over every office) rather
+// than the flat per-office Program/COE list — there is no "superadmin's own office" to show a narrower list
+// for. $_bgr_isAdmin is folded in here, at the source, so every flag derived from $_bgr_isFmd below (canAdd,
+// canAddProgram, isOriginatingOffice, and the JS BGR_FMD constant / table markup further down) follows along
+// automatically, the same way they already do for a real FMD user.
+$_bgr_isFmd = ($_bgr_userRc !== null && trim((string) ($_bgr_userRc['rc_code'] ?? '')) === $_bgr_fmdRcCode) || $_bgr_isAdmin;
 $_bgr_isBudgetOfficer = ((int) $userLevel === 2);
 $_bgr_isBudgetHead = ((int) $userLevel === 8);
 // who is offered the "Budget Review" action: the Budget Head, and the superadmin (who may decide at the Budget Head's step too)

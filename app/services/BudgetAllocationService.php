@@ -105,6 +105,7 @@ class BudgetAllocationService
         'pr_number' => 50,
         'po_number' => 50,
         'workflow_route' => 20,
+        'payee_name' => 255, // free-text Payee, mutually exclusive with vendor_id — see normalize() and validateReferences()
     ];
 
     /** VARCHAR columns of ONE project block (fims.budget_allocation_project) → max length. Same widths as the
@@ -156,7 +157,7 @@ class BudgetAllocationService
      *  separately as `projects` — see fetchProjectBlocksFor()). */
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
-        a.vendor_id, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
+        a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
         a.workflow_route, a.category_id, a.is_bidding, a.multiple_node_id, a.status_id, a.user_id,
         a.created_at, a.updated_at';
 
@@ -1230,6 +1231,7 @@ class BudgetAllocationService
                        -- migration 53); a caller that needs every parent CBA an RFA/LAA draws from reads the
                        -- `parents` array attachProjects() attaches instead.
                        pa.request_referrence_no AS parent_request_referrence_no,
+                       pa.allocation_number AS parent_allocation_number,
                        {$this->requestedTotalSql()} AS requested_total,
                        -- how many CAFs (not deleted) certify this request: an RFA that has one gets no more - the memo request
                        -- list hides its Create CAF action and the CAF service refuses it (a superadmin is exempt)
@@ -1834,6 +1836,15 @@ class BudgetAllocationService
             $clean['is_bidding'] = ($b === null || $b === '') ? null : filter_var($b, FILTER_VALIDATE_BOOLEAN);
         }
 
+        // Vendor / Payee are mutually exclusive: picking a real Vendor clears any typed Payee and vice versa
+        // (see validateReferences() for the "one of the two" requirement). Only enforced when the body actually
+        // touches one of them — an update that sends neither leaves both columns alone.
+        if (array_key_exists('vendor_id', $clean) && $clean['vendor_id'] !== null) {
+            $clean['payee_name'] = null;
+        } elseif (array_key_exists('payee_name', $clean) && $clean['payee_name'] !== null) {
+            $clean['vendor_id'] = null;
+        }
+
         if (array_key_exists('multiple_node_id', $body)) {
             $v = trim((string) ($body['multiple_node_id'] ?? ''));
             if ($v === '') {
@@ -1922,17 +1933,18 @@ class BudgetAllocationService
             return 'At least one project is required.';
         }
 
-        // ── Vendor ────────────────────────────────────────────────────────────
+        // ── Vendor / Payee ────────────────────────────────────────────────────
         // Required for every allocation type except CBA (the form hides Vendor Details for CBA entirely) —
         // UNLESS this is an RFA/LAA whose every block is a Direct COE draw (is_direct_draw: no Parent CBA, no
-        // Project), which has no procurement behind it to name a vendor for. Mirrors the client's
-        // cbaApplyVendorRequirement() (budget-allocation-form.php) so a request built by calling the API
-        // directly (bypassing the form's own `required` attribute) can't skip Vendor where the UI wouldn't
-        // have let it.
+        // Project), which has no procurement behind it to name a vendor for. Either a real Vendor (vendor_id)
+        // or a typed Payee (payee_name, kept as-is when the typed name matched no fims.vendors row) satisfies
+        // this. Mirrors the client's cbaApplyVendorRequirement() (budget-allocation-form.php) so a request
+        // built by calling the API directly (bypassing the form's own `required` attribute) can't skip
+        // Vendor/Payee where the UI wouldn't have let it.
         if ($effectiveType !== 'CBA') {
             $allBlocksDirect = $isRfaOrLaa && !array_filter($blocks, static fn (array $b) => empty($b['is_direct_draw']));
-            if (!$allBlocksDirect && $effective('vendor_id') === null) {
-                return 'Vendor is required.';
+            if (!$allBlocksDirect && $effective('vendor_id') === null && $effective('payee_name') === null) {
+                return 'Vendor or Payee is required.';
             }
         }
 
