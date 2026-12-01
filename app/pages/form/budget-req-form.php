@@ -118,6 +118,9 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-input:focus, .bgr-select:focus, .bgr-textarea:focus { outline:none;border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
     .bgr-select:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-disabled, #A9AAB8);cursor:not-allowed; }
     .bgr-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 16px; }
+    /* An existing project's own remaining balance from the PRECEDING fiscal year — informational only,
+       see bgr_updatePriorBalanceHint(). */
+    .bgr-block-prior-balance-hint { font-size:11px;color:var(--afims-text-muted, #62657E);margin:4px 0 0; }
 
     .bgr-amt-wrap { display:flex;align-items:stretch;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden; }
     .bgr-amt-wrap:focus-within { border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
@@ -554,6 +557,8 @@ function bgr_bindFormEvents() {
     // fiscal year) — refresh all of them, not just one.
     $bgr('bgr-fiscal-yr')?.addEventListener('change', () => {
         document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(bgr_refreshAllProjectCodeFields);
+        // Every block's own "preceding fiscal year" shifts together — see bgr_updatePriorBalanceHint().
+        document.querySelectorAll('#bgr-pblocks-wrap .bgr-block').forEach(bgr_updatePriorBalanceHint);
     });
     $bgr('bgr-region')?.addEventListener('change', bgr_onRequestRegionChange);
     $bgr('bgr-add-program-block')?.addEventListener('click', () => bgr_addProgramBlock());
@@ -767,21 +772,33 @@ async function bgr_fetchSubComponentsForComponent(componentName) {
     return json.data ?? [];
 }
 
-// A Project block's own Component changed — its paired Sub-Component (same block) narrows to match
-// (see bgr_fetchSubComponentsForComponent); a previously-picked Sub-Component that's no longer offered
-// under the new Component is cleared back to "— None —" automatically (bgr_fillBlockSubComponents'
-// own `keep` guard).
-async function bgr_onBlockComponentChange(selectEl) {
-    const block = selectEl.closest('.bgr-block');
-    const subSel = block?.querySelector('.bgr-block-sub-component');
+// Disables (and empties) a regular CO Project block's own Sub-Component until its paired Component is
+// actually picked — with no Component there's nothing to narrow the Sub-Component list BY (every
+// entry belongs to exactly one Component's own bucket, see SubComponentTypeService::fetchAlls()'s own
+// three-way split doc comment), so showing the full unfiltered 9-entry list instead would just invite
+// picking one that doesn't belong under whatever Component ends up chosen. Fetches and fills normally
+// once a Component IS picked. `keep` is the sub_component_type_id to try to preserve (cleared back to
+// "— None —" automatically if the new Component's own bucket doesn't offer it — see
+// bgr_fillBlockSubComponents' own `keep` guard). Shared by the initial render (bgr_addProjectBlock) and
+// bgr_onBlockComponentChange() below.
+function bgr_syncSubComponentForComponent(subSel, componentId, keep = '') {
     if (!subSel) return;
-    const keep = subSel.value;
-    try {
-        const list = await bgr_fetchSubComponentsForComponent(bgr_componentNameById(selectEl.value));
-        bgr_fillBlockSubComponents(subSel, keep, list);
-    } catch (e) {
-        bgr_toast(e.message, 'error');
+    if (!componentId) {
+        subSel.innerHTML = '<option value="">— Select component first —</option>';
+        subSel.value = '';
+        subSel.disabled = true;
+        return;
     }
+    subSel.disabled = false;
+    bgr_fetchSubComponentsForComponent(bgr_componentNameById(componentId))
+        .then(list => bgr_fillBlockSubComponents(subSel, keep, list))
+        .catch(e => bgr_toast(e.message, 'error'));
+}
+
+// A Project block's own Component changed — its paired Sub-Component (same block) narrows to match.
+function bgr_onBlockComponentChange(selectEl) {
+    const subSel = selectEl.closest('.bgr-block')?.querySelector('.bgr-block-sub-component');
+    bgr_syncSubComponentForComponent(subSel, selectEl.value, subSel?.value);
 }
 
 async function bgr_loadProgramSources() {
@@ -854,7 +871,7 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
     block.innerHTML = `
         <div class="bgr-coe-subcomp-hd">
             <div class="bgr-group">
-                <label class="bgr-label">Sub-Component</label>
+                <label class="bgr-label">Sub-Component <span class="req">*</span></label>
                 <select class="bgr-select bgr-coe-subcomp-select"></select>
             </div>
             <button type="button" class="bgr-block-remove" title="Remove sub-component">&times;</button>
@@ -870,7 +887,7 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
                     </tr></thead>
                     <tbody class="bgr-block-li-tbody"></tbody>
                     <tfoot><tr class="bgr-block-li-total-row">
-                        <td colspan="2">Total</td>
+                        <td colspan="3">Total</td>
                         <td class="bgr-block-li-total-amt">0.00</td>
                     </tr></tfoot>
                 </table>
@@ -1123,6 +1140,7 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
                 <label class="bgr-label">Project <span class="req">*</span></label>
                 <input type="text" class="bgr-input bgr-block-project-name" placeholder="Type to search or add a new project…" autocomplete="off">
                 <input type="hidden" class="bgr-block-project-code" value="">
+                <p class="bgr-block-prior-balance-hint" style="display:none;"></p>
             </div>
             <div class="bgr-block-project-code-wrap">
                 <label class="bgr-label">Project Code</label>
@@ -1214,13 +1232,11 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     bgr_fillBlockComponents(componentSel, existingComponent, ['COE']);
     const existingSubComponent = (prefillBlock?.line_items ?? []).find(li => li.sub_component_id)?.sub_component_id ?? '';
     // componentSel.value (not existingComponent) — bgr_fillBlockComponents may have reset it to '' if
-    // existingComponent wasn't actually offered (e.g. stale "COE" data on an old CO row). Fetched from
-    // the backend (not awaited — bgr_addProjectBlock stays synchronous, same "briefly empty until it
-    // resolves" tradeoff the Project Code preview already makes elsewhere in this form), so the select
-    // starts on its plain "— None —" placeholder until this resolves.
-    bgr_fetchSubComponentsForComponent(bgr_componentNameById(componentSel.value))
-        .then(list => bgr_fillBlockSubComponents(block.querySelector('.bgr-block-sub-component'), existingSubComponent, list))
-        .catch(e => bgr_toast(e.message, 'error'));
+    // existingComponent wasn't actually offered (e.g. stale "COE" data on an old CO row). Disabled
+    // until a Component is picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the
+    // backend (not awaited — bgr_addProjectBlock stays synchronous, same "briefly empty until it
+    // resolves" tradeoff the Project Code preview already makes elsewhere in this form).
+    bgr_syncSubComponentForComponent(block.querySelector('.bgr-block-sub-component'), componentSel.value, existingSubComponent);
     // Source of Fund is a fixed, static <option> list (no loader to call) — just preselect it directly.
     const existingSourceOfFund = (prefillBlock?.line_items ?? []).find(li => li.source_of_fund)?.source_of_fund ?? '';
     const sourceOfFundSel = block.querySelector('.bgr-block-source-of-fund');
@@ -1512,10 +1528,54 @@ function bgr_toggleProjectBlock(block) {
 // with no match leaves that hidden field empty — bgr_save() then sends the
 // typed text as project_name so the backend resolves/creates it atomically
 // when the whole request is saved (never the moment the user types).
+// That project's own remaining balance from the PRECEDING fiscal year — GET /budget_req/project-
+// prior-balance (BudgetReqService::priorYearProjectBalance()). Informational only, never written into
+// any amount field — see bgr_updatePriorBalanceHint() below, the only caller.
+async function bgr_fetchPriorYearBalance(projectCode, fiscalYr) {
+    const params = new URLSearchParams({ project_code: projectCode, fiscal_yr: fiscalYr });
+    const res  = await fetch(`${BGR_API}/project-prior-balance?${params}`, { credentials: 'same-origin' });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || 'Failed to load the prior fiscal year balance.');
+
+    return json.data;
+}
+
+// Shows, next to an EXISTING project's own Project field, that project's own remaining balance from
+// the fiscal year before this request's own Fiscal Year — purely a reference figure for whoever is
+// picking that project's Beginning Balance by hand; nothing here ever writes to the Proposed Amount or
+// any Source of Fund field. Hidden for a brand-new project (code not resolved yet — nothing to look
+// up) or until a Fiscal Year is picked. Called whenever either input changes: bgr_setProjectCode()
+// (a project is matched/unmatched) and the Fiscal Year select's own change handler (every block's
+// preceding year shifts together).
+function bgr_updatePriorBalanceHint(block) {
+    const hint = block?.querySelector('.bgr-block-prior-balance-hint');
+    if (!hint) return;
+    const projectCode = block.querySelector('.bgr-block-project-code').value;
+    const fiscalYr = $bgr('bgr-fiscal-yr').value;
+    if (!projectCode || !fiscalYr) {
+        hint.style.display = 'none';
+        hint.textContent = '';
+        return;
+    }
+    bgr_fetchPriorYearBalance(projectCode, fiscalYr).then(data => {
+        if (!data.found) {
+            hint.style.display = 'none';
+            hint.textContent = '';
+            return;
+        }
+        hint.textContent = `FY ${data.fiscal_yr} remaining balance: ₱${bgr_fmtAmountInitial(data.available_amount)}`;
+        hint.style.display = '';
+    }).catch(() => {
+        hint.style.display = 'none';
+        hint.textContent = '';
+    });
+}
+
 function bgr_setProjectCode($input, code) {
     const hidden      = $input.closest('.bgr-block-project-wrap').find('.bgr-block-project-code');
     const wasResolved = !!hidden.val();
     hidden.val(code);
+    bgr_updatePriorBalanceHint($input.closest('.bgr-block')[0]);
     const pblock = $input.closest('.bgr-pblock')[0];
 
     // Only an "existing project" <-> "new project" transition changes which
@@ -2276,8 +2336,11 @@ async function bgr_saveCoe(mode, id, fiscalYr) {
 
     const lineItems = [];
     let liIndex = 0;
+    let blockIndex = 0;
     for (const block of blocks) {
+        blockIndex++;
         const subComponentId = block.querySelector('.bgr-coe-subcomp-select').value;
+        if (!subComponentId) { bgr_showErr(`Sub-Component block ${blockIndex}: select a sub-component.`); return; }
         for (const tr of block.querySelectorAll('.bgr-block-li-tbody tr')) {
             liIndex++;
             const accountId   = tr.querySelector('.bgr-li-account-id').value;
