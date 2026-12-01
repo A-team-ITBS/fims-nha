@@ -209,9 +209,13 @@ class PrintPayloadService
             // draws on, across ALL its project blocks: their ids go in, the print service reads each COB's current balance, Account
             // Payable and Disbursement itself (this builder touches no database).
             $payload['cob_line_item_ids'] = self::lineItemIds($lines);
-            // a COB has no SARO / OR reference of its own: the funding source prints blank
+            // C. Funding Source: a COB has no SARO / OR reference of its own, but the RFA itself is charged to a SARO when one was picked on its form
+            // (budget_allocation.fund_tracking_id — BudgetAllocationService::attachSaro() puts its number and date on the row). Without one the SARO lines print blank,
+            // and the OR lines always do: the form has no OR field.
             $payload['funding_source'] = [
-                'saro_no' => '', 'saro_date' => '', 'or_no' => '', 'or_date' => '',
+                'saro_no' => (string) ($a['saro_no'] ?? ''),
+                'saro_date' => self::longDate($a['saro_date'] ?? null, 'F d, Y') ?? '',
+                'or_no' => '', 'or_date' => '',
                 'corporate_receipts' => false, 'ng_support' => false, 'subsidy' => false, 'equity' => false,
                 'agency_name' => '',
             ];

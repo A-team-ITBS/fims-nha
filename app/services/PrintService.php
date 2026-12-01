@@ -68,6 +68,7 @@ class PrintService
         'SC'  => ['service' => StatementOfChangesPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Statement of Changes in Net Assets/Equity — the Balance Sheet's layout (html / pdf only); payload { lines, columns, rows, fiscal_yr }
         'CF'  => ['service' => CashFlowPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Statement of Cash Flows — the Balance Sheet's layout with a blank Note column (html / pdf only); payload { lines, columns, rows, fiscal_yr }
         'TB'  => ['service' => TrialBalancePrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Trial Balance report — html / pdf only (no 'script' = no DOCX), payload { rows, as_of, book_name, fiscal_yr }
+        'SOF' => ['service' => StatusOfFundPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Status of Funds of one SARO (the client's `for print` sheet) — PDF only on the page (html also works, no DOCX); payload { saro, ncas, obligations, rc_name, as_of, note }
         'FTLA' => ['service' => FtlaPrintService::class, 'script' => 'gen_ftla_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],
         'FTLAREQ' => ['service' => FtlaRequestPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'letter', 'font' => 'Helvetica'],   // the LAA release request's memo layout
         'CFA' => ['service' => CfaPrintService::class, 'script' => 'gen_laareq_docx.js', 'paper' => 'A4', 'font' => 'Helvetica'],   // funding-request memo, the shared memo layout
