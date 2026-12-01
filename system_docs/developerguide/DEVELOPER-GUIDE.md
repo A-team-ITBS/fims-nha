@@ -1017,6 +1017,83 @@ once with `window.NotificationManager?.updateNotifications()` (done in `program-
 removed; `mqtt-notification.js` hard-codes `wss://localhost:8084/mqtt` and `/node_modules/mqtt/dist/mqtt.min.js`
 returns 404, so push is not active yet and the bell relies on polling; there is no retention job for old rows.
 
+### 8.12 Administration Fee
+
+Accounting SRS v4 §2.1.2.7 (Administration Fees Dashboard) / §2.1.2.8 (Administration Fee Collections Processing). NHA charges
+an administration fee on the released project billings; Accounting picks the billings, FMD approves them, and the fee is
+collected from the **NHA Corporate Fund** through an Admin Fee DV.
+
+| Piece | Files | Backing table(s) |
+|---|---|---|
+| Billings (one table, no tabs) | `app/pages/admin-fee-page.php` (page `AdminFeePage`) | `fims.admin_fee_billings` — one row per billing DV (`dv_id` UNIQUE) |
+| Rates | `app/pages/admin-fee-rates-page.php` | `fims.admin_fee_rates` — a percent + status; **one Active rate** (partial unique index `uq_admin_fee_rates_one_active`) |
+| Service / API | `app/services/AdminFeeService.php` + `app/routes/admin_fee.php` (`/admin-fee/*`) | migration `_assets/sql/01 - fims/01 - table/57 - fims_admin_fee.sql` (default rate 3%, MC 2016-050) |
+
+**Flow** (row `status`):
+
+1. **Select Billing DVs** (Accounting) — the modal lists DVs that are `RELEASED`, draw from an RFA with project blocks
+   (the DV's own `rfa_allocation_ids` → `budget_allocation_project` — **not** `budget_allocation.dv_id`, which only points at the RFA's
+   latest DV, so it would hide the earlier billings of a partly used RFA), whose `particulars` contain "billing" (`ILIKE '%billing%'`),
+   are not Admin Fee DVs themselves (`admin_fee_id IS NULL`), and are not in the table yet. Picked DVs become **DRAFT** rows. The fee is computed **when the row is added** — billing amount × the Active rate —
+   and stored on the row (`rate`, `fee_amount`, plus `trust_fee` / `subsidy_fee` split by the RFA lines' `type_of_fund`: TRUST FUND =
+   trust, everything else = subsidy). A later rate change does not alter existing rows. Accounting can **Remove** a DRAFT row.
+2. **Submit all to FMD** (Accounting) — every DRAFT row → **FOR_FMD**.
+3. **FMD** — Approve / Disapprove each row (disapprove needs remarks; **Undo** until sent). The choice is held in `fmd_decision`;
+   **Submit all to Accounting** (only when every FOR_FMD row is decided) sets `status = fmd_decision` → **APPROVED** / **DISAPPROVED**.
+   Accounting can Remove a DISAPPROVED row so its DV can be picked again.
+4. **Collect Admin Fee** (Accounting, APPROVED rows without a live DV; the modal shows each row's RFA No.) — two options:
+   - **Create Admin Fee DV** — exactly **one** ticked row (one DV per billing, so it matches the billing's RFA; several ticked → an alert).
+     Redirects to `Voucher?admin_fee=<id>`. `voucher/form.php` reads the parameter itself (`vf_bootAdminFee()` at the end of its script →
+     `vf_openForAdminFee(id)`; `voucher.php` is unchanged) and fills the New DV form from `GET /admin-fee/dv-data/{id}`: payee
+     "NHA Corporate Fund", amount = the fee, particulars naming the billing DV and RFA, entry **Dr 5-02-14-990**
+     Assistance/Subsidies/Contribution-Others / **Cr 4-02-02-340** Management Fees, the fee each (`AdminFeeService::ACCT_EXPENSE` / `ACCT_INCOME`;
+     Accounting can still edit it at FOR_ACCOUNTING). There is no Accounts Payable line, so releasing the DV (check or FTLA) creates **no payment JEV**
+     (`GeneralLedgerService::createPaymentJev()` / `FtlaService` skip a DV with nothing on 2-01-01-010). The trust / subsidy split stays on the
+     billing (`trust_fee` / `subsidy_fee`) and on the DV card only. And the **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`: no search, no remove, no RFA
+     Breakdown lines). The row then shows **In DV**, and **Collected** once the DV is `RELEASED`.
+   - **Create FTLA Request Memo** — one or more ticked rows. Redirects to `FtlaPage?ftla_request=1&amount=&particulars=&subject=[&rfa=]`
+     (`rfa` only when every ticked billing has the same RFA); `ftla-page.php` (`ftlreq_openFromUrl()` → `ftlreq_open(prefill)` →
+     `ftlreq_selectRfa()`) opens the memo filled in. **Print only** — nothing is saved, the rows stay APPROVED.
+
+**DV integration** — same pattern as the payroll-remittance DV (`DeductionRemittanceService`), plus the RFA rules:
+
+- Links: `disbursement_vouchers.admin_fee_id` (FK → `admin_fee_billings`, added in migration 57) marks an Admin Fee DV and keeps its billing
+  even after a cancel (history, so no unique index); `admin_fee_billings.disbursement_voucher_id` is the billing's **live** DV.
+- `DisbursementVoucherService` reads `admin_fee_id` from the body (`$fields['_adminFeeId']`); `AdminFeeService::validateDvLink()` in
+  `create()` / `update()` (row APPROVED, not in another live DV, amount = the fee, the DV's RFAs = the billing DV's `rfa_allocation_ids`);
+  `syncDvLink()` after the insert / update (sets both links); `releaseDv()` on cancel and delete; `forDv()` in `fetchById()` (`$row['admin_fee']`,
+  restored by `vf_loadExisting()` with the RFA kept locked).
+- **The fee does not use the RFA** (the billing usually used all of it): `checkAmountAgainstRfas()` skips the balance check,
+  `priorPaymentsForRfa()` leaves Admin Fee DVs out of the RFA's paid amount, and `linkRfas()` / the delete re-derive skip them so the RFA's
+  `budget_allocation.dv_id` (read by COB, BUR, FTLA, check processing) stays on the billing DV.
+
+**API**
+
+```
+GET    /admin-fee/rates                      rates + permissions
+POST   /admin-fee/rates   PUT /admin-fee/rates/{id}       add / edit a rate (Accounting)
+GET    /admin-fee/billings                   the table: rows (+ the Admin Fee DV no. / status), totals, Active rate, permissions
+GET    /admin-fee/available-dvs              Select Billing DVs (?search=&program_code=&released_from=&released_to=)
+POST   /admin-fee/billings                   add DRAFT rows {dv_ids}           DELETE /admin-fee/billings/{id}   remove (DRAFT / DISAPPROVED)
+POST   /admin-fee/billings/submit            Accounting: every DRAFT → FOR_FMD
+POST   /admin-fee/billings/{id}/decide       FMD: {decision: APPROVED | DISAPPROVED | '' (undo), remarks}
+POST   /admin-fee/billings/return            FMD: every FOR_FMD row decided → APPROVED / DISAPPROVED
+GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing, incl. rfa_allocation_ids (Accounting)
+```
+
+**Who may act** — by office (`uac.users.rc_id`, `GlobalService::getUserRcScope()`), **not** by user level, the same as the DV chain:
+Accounting RC `012` selects, submits, removes, maintains the rate and creates the DV; FMD RC `013` approves / disapproves and sends back;
+a superadmin (user level `-1`) can do everything. Opening the two pages is the usual PHPMaker page permission (User Level Management).
+
+**Gotchas**
+
+- "Submit all to FMD" / "Submit all to Accounting" act on **every** row in that status, not per user or per batch.
+- The FTLA Request Memo is not a transfer: a non-settlement FTLA can only reach `SUBMITTED_TO_ACCOUNTING` when it pays a DV
+  (`FtlaService::submitPaymentJev()`), so the money itself still moves through the Admin Fee DV (paid by check or by an FTLA).
+- The "billing" check is a plain text match on `disbursement_vouchers.particulars`; sample data tagged `SAMPLE BILLING:` always matches.
+- The PHPMaker scaffold of both pages (controller / model / view / menu / lang / `userlevelsettings`) is generated in PHPMaker — don't hand-write it.
+- Not yet built from the SRS: the dashboard / report per year · program · region · project (§2.1.2.7).
+
 ---
 
 ## 9. Shared infrastructure (`_shared/`)
@@ -1088,7 +1165,8 @@ assets, receivables), **Treasury Department** (checks, cash position, FTLA, bond
 and **Regional/District offices** (field-office accounting cycle). As of 2026-11-13 this is **no
 longer all unbuilt** — Disbursement Vouchers & Journal Entries (§8.5), Bank Account Management, Cash
 Position, and Check Processing (§8.6, ported from the separate `TREASURY` reference project) exist
-and are largely wired against this schema. Still genuinely missing: payroll, fixed assets,
+and are largely wired against this schema; the Administration Fee (§8.12, Accounting SRS §2.1.2.8) was added 2026-11-26.
+Still genuinely missing: payroll, fixed assets,
 receivables, bonds/fund-sweeping, FTLA, and the full Regional/District field-office cycle — none of
 those tables or pages exist here yet. When scoping new work, check the relevant SRS docx first; don't
 assume prior-NHA-FIMS conventions (per-module folders, multi-schema `fmd`/`accounting`/`treasury`/

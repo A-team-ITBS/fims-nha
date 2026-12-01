@@ -487,6 +487,7 @@ let ftlreq_banks        = [];
 let ftlreq_allocLoaded  = false;
 let ftlreq_laaOptions   = [];
 let ftlreq_rfaOptions   = [];
+let ftlreq_allocReady   = Promise.resolve(); // settles once the LAA / RFA options are loaded
 
 function ftlreq$(id) { return document.getElementById(id); }
 
@@ -556,7 +557,11 @@ function ftlreq_hideError() {
     if (el) el.style.display = 'none';
 }
 
-async function ftlreq_open() {
+/**
+ * Opens the FTLA Request Memo form. `prefill` (optional): {amount, particulars, subject, rfa} — e.g. the Administration Fee page's
+ * "Create FTLA Request Memo" (FtlaPage?ftla_request=1&amount=…&particulars=…&subject=…[&rfa=…], read by ftlreq_openFromUrl()).
+ */
+async function ftlreq_open(prefill = null) {
     ftlreq_hideError();
     [
         'ftlreq_for_name', 'ftlreq_for_title', 'ftlreq_thru_name', 'ftlreq_thru_title',
@@ -565,16 +570,40 @@ async function ftlreq_open() {
         'ftlreq_sig_name', 'ftlreq_sig_title',
     ].forEach(id => { const el = ftlreq$(id); if (el) el.value = ''; });
     ftlreq$('ftlreq_date').value = new Date().toISOString().slice(0, 10);
-
+    if (prefill) {
+        if (prefill.subject) ftlreq$('ftlreq_subject').value = prefill.subject;
+        if (prefill.particulars) ftlreq$('ftlreq_particulars').value = prefill.particulars;
+        if (prefill.amount) { const el = ftlreq$('ftlreq_amount'); el.value = String(prefill.amount); ftlm_formatAmount(el); }
+    }
     window._ftlaApp?._openModal('modal-ftla-request');
     ftlreq_updatePreview();
 
     if (!ftlreq_banksLoaded) { ftlreq_banksLoaded = true; ftlreq_loadBankAccounts(); }
-    if (!ftlreq_allocLoaded) { ftlreq_allocLoaded = true; ftlreq_loadAllocationOptions(); }
+    if (!ftlreq_allocLoaded) { ftlreq_allocLoaded = true; ftlreq_allocReady = ftlreq_loadAllocationOptions(); }
+    if (prefill?.rfa) ftlreq_selectRfa(prefill.rfa);
+}
+
+/** Picks the RFA No. (and its date) once the RFA list is loaded; left blank when the RFA is not in the list (not APPROVED / PROCESSED). */
+async function ftlreq_selectRfa(rfaNumber) {
+    await ftlreq_allocReady;
+    const sel = ftlreq$('ftlreq_rfa_number');
+    if (!sel || !ftlreq_rfaOptions.some(o => o.allocation_number === rfaNumber)) return;
+    sel.value = rfaNumber;
+    ftlreq_onRfaSelect();
+    ftlreq_updatePreview();
 }
 
 function ftlreq_close() {
     window._ftlaApp?._closeModal('modal-ftla-request');
+}
+
+/** FtlaPage?ftla_request=1&amount=…&particulars=…&subject=… opens the memo form filled in (once the page's app is ready), then clears the URL. */
+function ftlreq_openFromUrl(tries = 0) {
+    const q = new URLSearchParams(location.search);
+    if (q.get('ftla_request') !== '1') return;
+    if (!window._ftlaApp) { if (tries < 50) setTimeout(() => ftlreq_openFromUrl(tries + 1), 100); return; }
+    history.replaceState(null, '', location.pathname); // a refresh must not open the memo again
+    ftlreq_open({ amount: Number(q.get('amount')) || 0, particulars: q.get('particulars') || '', subject: q.get('subject') || '', rfa: q.get('rfa') || '' });
 }
 
 /** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording. */
@@ -686,6 +715,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ftlreq_showError('Print preview is unavailable right now.');
         }
     });
+    ftlreq_openFromUrl();
 });
 </script>
 
