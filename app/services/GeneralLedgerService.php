@@ -1065,6 +1065,83 @@ class GeneralLedgerService
     }
 
     /**
+     * Postings of one GL account (and its SLs) tagged with the PROJECT and PROGRAM they belong to — feeds the
+     * "Per Project" / "Per Program" prints (the NHA "Subsidiary Ledger" sheet per project: yearly blocks of
+     * Beginning Balance → postings → Ending Balance). Postings carry no project key, so:
+     *   project : the DV's free-text dept_project, else the SL account posted to, else "Unassigned project".
+     *   program : fims.project.project_name matched (case/space-insensitive) to that project → fims.program;
+     *             no match → NULL (the print shows it under "Unassigned program").
+     *   region  : the posting's responsibility center (else the DV creator's office), for the sheet's sub-heading.
+     * All fiscal years up to $asOf (a ledger card spans years), optionally one book. Oldest first.
+     */
+    public function fetchProjectLedger(string $accountCode, ?string $asOf = null, ?int $bookId = null): array
+    {
+        try {
+            $account = App\ExecuteRow(
+                "SELECT account_code, account_title, account_type FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
+                'DB'
+            );
+            if (!$account) {
+                return ['success' => false, 'message' => "Account code '{$accountCode}' does not exist in the chart of accounts."];
+            }
+            $debitNormal = in_array($account['account_type'], self::DEBIT_NORMAL_TYPES, true);
+            $code        = $this->str($accountCode);
+            $where       = ["(g.account_code = {$code} OR v.account_code = {$code})"];
+            if ($asOf !== null) {
+                $where[] = 'v.posting_date <= ' . $this->str($asOf) . '::date';
+            }
+            if ($bookId !== null) {
+                $where[] = 'v.book_id = ' . (int) $bookId;
+            }
+            $rows = App\ExecuteRows(
+                $this->glRollupCte() . ",
+                 pm AS (
+                    SELECT DISTINCT ON (LOWER(TRIM(p.project_name))) LOWER(TRIM(p.project_name)) AS k, p.project_code, pr.program_code, pr.program_name
+                    FROM fims.project p JOIN fims.program pr ON pr.program_code = p.program_code
+                    ORDER BY LOWER(TRIM(p.project_name)), p.project_code
+                 ),
+                 lines AS (
+                    SELECT COALESCE(NULLIF(TRIM(d.dept_project), ''), CASE WHEN v.account_code <> g.account_code THEN lc.account_title END, 'Unassigned project') AS project,
+                           CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                           r.rc_name, v.posting_date, v.gl_id, v.jev_no, v.dv_no, v.debit, v.credit,
+                           COALESCE(NULLIF(TRIM(v.description), ''), NULLIF(TRIM(d.particulars), ''), '') AS particulars
+                    FROM {$this->tableViewJournals} v
+                    JOIN {$this->tableCoa} lc ON lc.account_code = v.account_code
+                    JOIN gl_of ON gl_of.leaf_id = lc.account_id
+                    JOIN {$this->tableCoa} g ON g.account_id = gl_of.gl_account_id
+                    LEFT JOIN {$this->tableDv} d ON d.dv_no = v.dv_no
+                    LEFT JOIN {$this->tableUsers} u ON u.user_id = d.created_by
+                    LEFT JOIN {$this->tableRc} r ON r.rc_id = COALESCE(v.rc_id, u.rc_id)
+                    WHERE " . implode(' AND ', $where) . "
+                 )
+                 SELECT l.project, pm.project_code, pm.program_code, pm.program_name, l.sl_account_code, l.rc_name,
+                        TO_CHAR(l.posting_date, 'YYYY-MM-DD') AS posting_date, l.jev_no, l.dv_no, l.debit, l.credit, l.particulars
+                 FROM lines l
+                 LEFT JOIN pm ON pm.k = LOWER(TRIM(l.project))
+                 ORDER BY pm.program_name NULLS LAST, l.project, l.posting_date, l.gl_id",
+                'DB'
+            ) ?: [];
+            foreach ($rows as &$r) {
+                $r['debit']  = (float) $r['debit'];
+                $r['credit'] = (float) $r['credit'];
+            }
+            unset($r);
+
+            return [
+                'success'      => true,
+                'account'      => $account,
+                'debit_normal' => $debitNormal,
+                'as_of'        => $asOf,
+                'data'         => $rows,
+            ];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchProjectLedger ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the project ledger of this account.'];
+        }
+    }
+
+    /**
      * Tags each posting line (rows with jev_no / dv_no) with `journal` — the journal it belongs to: GJ, CKDJ, ADADJ or CRDJ
      * (same rule as the General Ledger print, GeneralLedgerPrintService::journals()) — and, for a check disbursement, the
      * DV's `check_no` / `check_date`. Used by the ledger preview's REF and Check No. / Check Date columns.
