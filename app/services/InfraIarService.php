@@ -1627,35 +1627,8 @@ class InfraIarService
             $title = $grp . ' - ' . $title;   // the same name the transfer window shows
         }
         App\Execute("UPDATE {$this->t} SET transfer_line = " . $this->jsonSql($t) . ', category = ' . $this->q($account . ' - ' . $title) . ' WHERE swa_id = ' . (int) $id, 'DB');
-        $this->stampProjectCodeForJev($jevId);
     }
 
-    /** Accounts whose JEV lines (and so General Ledger rows) carry the project code: WIP, CIP and the permanent accounts a CIP project is transferred to. */
-    private function projectCodeAccountsSql(): string
-    {
-        $fa = array_merge(self::FA_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
-
-        return "(l.account_code LIKE '1-04-03-020-%' OR l.account_code LIKE '1-06-99-%' OR l.account_code IN (" . implode(', ', array_map(fn ($c) => $this->q($c), $fa)) . '))';
-    }
-
-    /**
-     * Sets project_code (the RFA's first project block) on the WIP / CIP / permanent-account lines of an Infrastructure JEV — the record's recording JEV or its
-     * transfer JEV — so the General Ledger rows posted from it carry it (GeneralLedgerService::postJev copies it from the line). Public and idempotent: it is called
-     * when the JEV is linked to the record AND again when the JEV is posted (a JEV edited in between re-creates its lines without the code).
-     */
-    public function stampProjectCodeForJev(int $jevId): void
-    {
-        if ($jevId <= 0) {
-            return;
-        }
-        App\Execute(
-            "UPDATE fims.journal_entry_voucher_lines l SET project_code = x.project_code
-               FROM (SELECT blk.project_code FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->projectBlockSql()}
-                      WHERE NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int = {$jevId} OR NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int = {$jevId} LIMIT 1) x
-              WHERE l.jev_id = {$jevId} AND x.project_code IS NOT NULL AND TRIM(x.project_code) <> '' AND l.project_code IS DISTINCT FROM x.project_code AND " . $this->projectCodeAccountsSql(),
-            'DB'
-        );
-    }
     /** Records the JEV its pro-forma was submitted as: the pro-forma cannot be submitted twice. */
     public function linkJev(int $id, int $jevId, string $jevNo): bool
     {
@@ -1676,7 +1649,6 @@ class InfraIarService
             "UPDATE {$this->t} SET category = " . $this->sqlOrNull($category) . ", line_transaction = jsonb_set(jsonb_set(line_transaction, '{0,jev_id}', to_jsonb(" . (int) $jevId . "::int)), '{0,jev_no}', to_jsonb(" . $this->q($jevNo) . '::text)) WHERE swa_id = ' . (int) $id,
             'DB'
         );
-        $this->stampProjectCodeForJev($jevId);
 
         return true;
     }
