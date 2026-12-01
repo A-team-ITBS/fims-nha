@@ -164,6 +164,26 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                     </div>
                     <button type="button" class="nha-btn" id="gl-print-go" style="width:100%;margin-top:8px;padding:6px 12px;">Print</button>
                 </div>
+                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
+                <div style="padding:6px 10px 4px;">
+                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Schedule</strong>
+                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Balance by sector / region → office → project → contract</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;padding:2px 10px 8px;">
+                    <label for="gl-sched-asof" style="font-size:var(--fs-sm);color:var(--afims-text-muted,#62657E);white-space:nowrap;">As of</label>
+                    <input type="date" id="gl-sched-asof" class="nha-filter-input" style="flex:1;min-width:0;padding:4px 8px;" title="Also filters the table — only postings on or before this date. Leave blank for no cutoff.">
+                    <button type="button" class="nha-btn" id="gl-asof-clear" style="padding:5px 8px;" title="Clear the date">&times;</button>
+                    <button type="button" class="nha-btn" id="gl-sched-go" style="padding:5px 12px;">Preview</button>
+                </div>
+                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
+                <div style="padding:6px 10px 4px;">
+                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Per Project / Program</strong>
+                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Uses the "As of" date above — a ledger sheet per project, or a summary per program</div>
+                </div>
+                <div style="display:flex;gap:6px;padding:2px 10px 8px;">
+                    <button type="button" class="nha-btn" id="gl-proj-go" style="padding:5px 12px;flex:1;">Per Project</button>
+                    <button type="button" class="nha-btn" id="gl-prog-go" style="padding:5px 12px;flex:1;">Per Program</button>
+                </div>
             </div>
         </div>
     </div>
@@ -363,9 +383,23 @@ function gl_bindEvents() {
     });
     $gl('gl-print-menu')?.addEventListener('click', e => e.stopPropagation());
     document.addEventListener('click', () => gl_togglePrintMenu(false));
+    $gl('gl-sched-go')?.addEventListener('click', e => {
+        e.stopPropagation();
+        const asOf = gl_asOf() || gl_todayIso();
+        gl_togglePrintMenu(false);
+        gl_printSchedule(gl_printCode, asOf);
+    });
+    [['gl-proj-go', 'project'], ['gl-prog-go', 'program']].forEach(([id, mode]) => $gl(id)?.addEventListener('click', e => {
+        e.stopPropagation();
+        const asOf = gl_asOf() || gl_todayIso();
+        gl_togglePrintMenu(false);
+        gl_printProject(gl_printCode, asOf, mode);
+    }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintMenu(false); });
     // Format (Detailed / Ledger card) re-lays-out the table; the print then follows the same format
     document.querySelectorAll('input[name="gl-print-fmt"]').forEach(r => r.addEventListener('change', () => { if (gl_ledger) gl_renderLedger(gl_ledger); }));
+    $gl('gl-sched-asof')?.addEventListener('change', () => gl_load());   // As of date filters the table too
+    $gl('gl-asof-clear')?.addEventListener('click', e => { e.stopPropagation(); const i = $gl('gl-sched-asof'); if (i && i.value) { i.value = ''; gl_load(); } });
     $gl('gl-filter-fy')?.addEventListener('change', () => gl_load());
     $gl('gl-filter-book')?.addEventListener('change', () => gl_load());
 
@@ -1179,6 +1213,296 @@ async function gl_printCard(kind, code, pick = null) {
         gl_showError('Could not prepare the preview: ' + e.message);
     }
 }
+
+/* ── Schedule (header Print ▾ → Schedule) — the NHA "SCHEDULE OF …" of the account shown, as of a date ──────────────────
+   GET /general_ledger/schedule → lines grouped Sector / Region → office → project / location → contract, a total per group
+   and a grand total. Same preview window (Print / Excel) as the ledger reports. */
+let gl_schedData = null;   // the schedule now in the preview — what its Excel button exports
+const gl_todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const GL_LONG_MON = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+const gl_longDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return `${GL_LONG_MON[m - 1]} ${d}, ${y}`; };
+// "Region 3 Regional Office" → "Region 3"; "Region 3 - Bulacan District Office" / "NCR North Sector - Caloocan District Office" → the office after " - "
+const gl_rgnName = s => String(s || '').replace(/\s+Regional Office$/i, '');
+const gl_officeName = s => String(s || '').replace(/^.+?\s+-\s+/, '');
+const gl_schedAmt = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${gl_num(-v)})` : gl_num(v));
+// the API's lines (already ordered) → [{ name, total, offices: [{ name, lines }] }]; an office that is its own group has no name
+function gl_schedGroups(rows) {
+    const groups = [];
+    let g = null, o = null;
+    rows.forEach(r => {
+        const gk = r.group_rc_id || '';
+        if (!g || g.key !== gk) { g = { key: gk, name: gk ? gl_rgnName(r.group_name) : 'Unassigned', offices: [], total: 0 }; groups.push(g); o = null; }
+        const ok = r.rc_id || '';
+        if (!o || o.key !== ok) { o = { key: ok, name: ok && ok !== gk ? gl_officeName(r.rc_name) : '', lines: [] }; g.offices.push(o); }
+        o.lines.push(r);
+        g.total += Number(r.amount) || 0;
+    });
+    groups.forEach(x => { x.total = Math.round(x.total * 100) / 100; });
+    return groups;
+}
+const GL_SCHED_CSS = `.sc-hd{text-align:center;font:bold 13px Arial,Helvetica,sans-serif;line-height:1.55;margin-bottom:14px} .sc-hd .sc-fund{font-weight:normal;font-style:italic;font-size:11px}
+ table.sc{width:100%;border-collapse:collapse;font:12px Arial,Helvetica,sans-serif}
+ table.sc th{font-weight:bold;text-align:center;border-top:1px solid #000;border-bottom:1px solid #000;padding:5px 6px}
+ table.sc th+th,table.sc td+td{border-left:1px solid #000}
+ table.sc td{padding:2px 6px;vertical-align:bottom}
+ tr.sc-g td:first-child{font-weight:bold;text-transform:uppercase;padding-top:6px} tr.sc-o td:first-child{font-weight:bold;padding-left:14px}
+ table.sc td.i1{padding-left:14px} table.sc td.i2{padding-left:26px} div.i1{padding-left:8px}
+ table.sc td.n{text-align:right;white-space:nowrap} table.sc td.c{text-align:center}
+ tr.sc-t td{font-weight:bold;border-bottom:1px solid #000;padding-top:4px} tr.sc-t td.n{border-top:1px solid #000}
+ tr.sc-gt td{font-weight:bold;padding-top:8px} tr.sc-gt td.n{border-bottom:3px double #000}
+ table.sc tr{page-break-inside:avoid;break-inside:avoid}`;
+function gl_schedHtml(s) {
+    const groups = gl_schedGroups(s.data ?? []);
+    const body = groups.map(g => `<tr class="sc-g"><td>${gl_esc(g.name)}</td><td></td><td></td></tr>`
+        + g.offices.map(o => (o.name ? `<tr class="sc-o"><td>${gl_esc(o.name)}</td><td></td><td></td></tr>` : '')
+            + o.lines.map(l => `<tr class="sc-l"><td class="${o.name ? 'i2' : 'i1'}">${gl_esc(l.location || '')}</td>`
+                + `<td>${l.contractor ? `<div>${gl_esc(l.contractor)}</div>` : ''}${l.particulars ? `<div class="i1">${gl_esc(l.particulars)}</div>` : ''}</td>`
+                + `<td class="n">${gl_schedAmt(Number(l.amount))}</td></tr>`).join('')).join('')
+        + `<tr class="sc-t"><td></td><td class="c">Total ${gl_esc(g.name)}</td><td class="n">${gl_schedAmt(g.total)}</td></tr>`).join('');
+    return `<style>${GL_SCHED_CSS}</style>
+<div class="sc-hd">NATIONAL HOUSING AUTHORITY<br>SCHEDULE OF ${gl_esc(String(s.account.account_title).toUpperCase())}<br>${gl_esc(s.account.account_code)}<br>AS OF ${gl_longDate(s.as_of)}${s.fund ? `<br><span class="sc-fund">${gl_esc(s.fund)}</span>` : ''}</div>
+<table class="sc"><colgroup><col style="width:36%"><col style="width:46%"><col style="width:18%"></colgroup>
+ <tr><th>PROJECT/LOCATION</th><th>CONTRACT</th><th>AMOUNT</th></tr>
+ ${groups.length ? body + `<tr class="sc-gt"><td></td><td class="c">GRAND TOTAL</td><td class="n">${gl_schedAmt(Number(s.total))}</td></tr>`
+        : `<tr><td colspan="3" style="padding:10px 6px;">No postings as of ${gl_longDate(s.as_of)}.</td></tr>`}
+</table>`;
+}
+async function gl_printSchedule(code, asOf) {
+    if (!code) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf || '')) { gl_showError('Pick the "As of" date of the schedule.'); return; }
+    const w = window.open('', '_blank', 'width=1000,height=800');   // opened inside the click, before any await
+    if (!w) { gl_showError('Allow pop-ups for this site to open the preview.'); return; }
+    w.document.write('<p style="font-family:Arial;padding:24px">Preparing the schedule…</p>');
+    try {
+        const params = new URLSearchParams({ account_code: code, as_of: asOf });
+        const book = $gl('gl-filter-book').value;
+        if (book) params.set('book_id', book);
+        const res  = await gl_authFetch(`${GL_API}/schedule?${params}`);
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'HTTP ' + res.status);
+        gl_schedData = { ...json, fund: gl_fund() };
+        gl_writePreview(w, gl_schedHtml(gl_schedData), `Schedule_${code}_${asOf}`, 'gl_excelSchedule');
+    } catch (e) {
+        w.close();
+        gl_showError('Could not prepare the schedule: ' + e.message);
+    }
+}
+async function gl_excelSchedule(s = gl_schedData) {
+    if (!s) return;
+    if (!window.ExcelJS) { alert('The Excel library failed to load. Check your internet connection and reload the page.'); return; }
+    try {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('Schedule', { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+        ws.columns = [{ width: 46 }, { width: 62 }, { width: 18 }];
+        const blk = { argb: 'FF000000' }, thin = { style: 'thin', color: blk };
+        const fmt = '#,##0.00;(#,##0.00);"-"';
+        ['NATIONAL HOUSING AUTHORITY', 'SCHEDULE OF ' + String(s.account.account_title).toUpperCase(), s.account.account_code, 'AS OF ' + gl_longDate(s.as_of), ...(s.fund ? [s.fund] : [])]
+            .forEach(t => {
+                const r = ws.addRow([t]);
+                ws.mergeCells(r.number, 1, r.number, 3);
+                r.getCell(1).font = { bold: true };
+                r.getCell(1).alignment = { horizontal: 'center' };
+            });
+        ws.addRow([]);
+        ws.addRow(['PROJECT/LOCATION', 'CONTRACT', 'AMOUNT']).eachCell((c, i) => {
+            c.font = { bold: true }; c.alignment = { horizontal: 'center' };
+            c.border = { top: thin, bottom: thin, ...(i > 1 ? { left: thin } : {}) };
+        });
+        const add = (a, b, amt, o = {}) => {
+            const r = ws.addRow([a, b, amt === undefined ? '' : amt]);
+            r.getCell(1).alignment = { indent: o.ind || 0, vertical: 'bottom', wrapText: true };
+            r.getCell(2).alignment = { vertical: 'bottom', wrapText: true, horizontal: o.center ? 'center' : undefined };
+            r.getCell(3).alignment = { horizontal: 'right', vertical: 'bottom' };
+            r.getCell(3).numFmt = fmt;
+            r.getCell(2).border = { left: thin };
+            r.getCell(3).border = { left: thin };
+            if (o.bold) [1, 2, 3].forEach(i => { r.getCell(i).font = { bold: true }; });
+            if (o.b1) r.getCell(1).font = { bold: true };
+            return r;
+        };
+        const groups = gl_schedGroups(s.data ?? []);
+        groups.forEach(g => {
+            add(g.name.toUpperCase(), '', undefined, { b1: true });
+            g.offices.forEach(o => {
+                if (o.name) add(o.name, '', undefined, { ind: 1, b1: true });
+                o.lines.forEach(l => add(l.location || '', [l.contractor, l.particulars].filter(Boolean).join('\n'), Number(l.amount), { ind: o.name ? 2 : 1 }));
+            });
+            const t = add('', 'Total ' + g.name, g.total, { bold: true, center: true });
+            t.getCell(1).border = { bottom: thin };
+            t.getCell(2).border = { left: thin, bottom: thin };
+            t.getCell(3).border = { left: thin, top: thin, bottom: thin };
+        });
+        if (groups.length) add('', 'GRAND TOTAL', Number(s.total), { bold: true, center: true }).getCell(3).border = { left: thin, bottom: { style: 'double', color: blk } };
+        else add('No postings as of ' + gl_longDate(s.as_of), '', undefined);
+
+        const buf = await wb.xlsx.writeBuffer();
+        const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Schedule_${s.account.account_code}_${s.as_of}.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+        gl_showError('Could not build the Excel file: ' + e.message);
+        alert('Could not build the Excel file: ' + e.message);
+    }
+}
+
+/* ── Per Project / Per Program (header Print ▾ → Per Project | Per Program) ───────────────────────────────────────────────
+   GET /general_ledger/project-ledger → every posting of the account (all years up to "As of") tagged with its project + program.
+   Layout = the NHA Subsidiary Ledger sheet: a PROJECT BLOCK is a title row (account on the left, project on the right), a region /
+   office row, the DATE | REF. / JEV NO. | DEBIT | CREDIT | BALANCE header, then yearly blocks (year → postings → Ending Balance, the next
+   year opens with the Beginning Balance).
+     Per Project : one sheet (page / Excel tab) per project, headed "SUBSIDIARY LEDGER" + the account.
+     Per Program : one sheet per program — a green banner (account, program, regions) and every project of the program stacked below. */
+let gl_projData = null;   // { mode, account, as_of, fund, dn, projects[], programs[] } — what the preview's Excel button exports
+const gl_pjNum = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${gl_num(-v)})` : gl_num(v));
+const gl_pjSplit = s => { const m = String(s || '').match(/^(.*?)\s*-\s+(.*)$/); return m ? [m[1], m[2]] : [String(s || ''), '']; };   // "Region 3 - Bulacan District Office" → ["Region 3", "Bulacan District Office"]
+function gl_projGroups(rows, dn) {
+    const r2 = v => Math.round(v * 100) / 100, sg = dn ? 1 : -1;
+    const byProj = new Map();
+    rows.forEach(r => {
+        const k = r.project || 'Unassigned project';
+        if (!byProj.has(k)) byProj.set(k, { project: k, program: r.program_name || '', rgn: '', office: '', rows: [] });
+        const p = byProj.get(k);
+        if (!p.rgn && r.rc_name) [p.rgn, p.office] = gl_pjSplit(r.rc_name);
+        p.rows.push({ ...r, jev_particulars: r.particulars, journal: '', jev_no: r.jev_no ? 'JEV # ' + r.jev_no : '', dv_no: r.dv_no ? 'DV # ' + r.dv_no : '' });
+    });
+    const projects = [...byProj.values()].map(p => {
+        const blocks = gl_detailBlocks(p.rows, dn, 0, null);
+        blocks.forEach(b => b.lines.forEach(l => {
+            const [mon, day] = l.date.split(' ');
+            l.fdate = `${day.padStart(2, '0')}-${mon[0]}${mon.slice(1).toLowerCase()}-${b.year.slice(2)}`;
+            l.jd = l.jd.replace(' / ', '    ');
+        }));
+        return { ...p, blocks, bal: r2(sg * p.rows.reduce((s, r) => s + (Number(r.debit) || 0) - (Number(r.credit) || 0), 0)) };
+    });
+    projects.sort((a, b) => (a.program || '￿').localeCompare(b.program || '￿') || a.project.localeCompare(b.project));
+    const programs = [];
+    projects.forEach(p => {
+        const nm = p.program || 'Unassigned program';
+        let g = programs[programs.length - 1];
+        if (!g || g.name !== nm) { g = { name: nm, projects: [], rgns: [] }; programs.push(g); }
+        g.projects.push(p);
+        if (p.rgn && !g.rgns.includes(p.rgn)) g.rgns.push(p.rgn);
+    });
+    return { projects, programs };
+}
+// the lines of one project block as plain rows: { k: 'yr'|'line'|'end', date, part, ref, d, c, bal } — shared by the preview and the Excel
+function gl_pjRows(p, dn) {
+    const out = [];
+    p.blocks.forEach((b, i) => {
+        const yy = b.year.slice(2), side = dn ? 'd' : 'c';
+        out.push({ k: 'yr', date: b.year });
+        if (i > 0) out.push({ k: 'line', date: `01-Jan-${yy}`, part: 'Beginning Balance', ref: '/', [side]: b.beg, bal: b.beg });
+        b.lines.forEach(l => out.push({ k: 'line', date: l.fdate, part: l.part, ref: l.jd, d: l.d || 0, c: l.c || 0, bal: l.bal }));
+        if (i < p.blocks.length - 1) out.push({ k: 'end', date: `31-Dec-${yy}`, part: 'Ending Balance', ref: '/', [dn ? 'c' : 'd']: b.end, bal: 0 });
+    });
+    return out;
+}
+const GL_PJ_CSS = `<style>
+.pj{font-family:Arial,Helvetica,sans-serif;color:#000;margin-bottom:26px} .pj.pb{page-break-before:always;break-before:page}
+.pj-top{text-align:center;font-weight:bold;font-size:14px;line-height:1.5;margin-bottom:10px}
+.pj-ban{background:#b6e6a1;border:1px solid #000;text-align:center;font-weight:bold;padding:4px 0;line-height:1.35} .pj-ban .a{font-size:20px} .pj-ban .b{font-size:15px} .pj-ban .c{font-size:12px;border-top:1px solid #000;margin-top:3px;padding-top:3px}
+.pj-blk{margin-top:16px} .pj-bh{display:flex;justify-content:space-between;gap:12px;font-weight:bold;font-size:12px;border-top:1px solid #000;padding:2px 0} .pj-bh+.pj-bh{border-top:0}
+table.pj-tb{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px;border-top:1px solid #000;border-bottom:2px solid #000}
+table.pj-tb th{border-bottom:1px solid #000;padding:3px 4px;text-align:center;font-size:11px;background:#fff}
+table.pj-tb td{padding:3px 6px;vertical-align:top;border-bottom:1px dotted #777} table.pj-tb td.n{text-align:right;white-space:nowrap} table.pj-tb td.d{white-space:nowrap;text-align:center} table.pj-tb td.c{text-align:center}
+table.pj-tb tr{page-break-inside:avoid;break-inside:avoid} table.pj-tb tr.yr td{font-weight:bold;text-align:center} table.pj-tb tr.end td{font-weight:bold;border-bottom:2px solid #000}
+.pj-gap td{height:14px}
+</style>`;
+function gl_pjBlock(p, d) {
+    const t = `${d.account.account_title.toUpperCase()} (${d.account.account_code})`;
+    const body = gl_pjRows(p, d.dn).map(r => r.k === 'yr'
+        ? `<tr class="yr"><td>${gl_esc(r.date)}</td><td></td><td></td><td></td><td></td><td></td></tr>`
+        : `<tr class="${r.k}"><td class="d">${gl_esc(r.date)}</td><td>${gl_esc(r.part)}</td><td class="c">${gl_esc(r.ref)}</td>`
+          + `<td class="n">${r.d ? gl_num(r.d) : ''}</td><td class="n">${r.c ? gl_num(r.c) : ''}</td><td class="n">${gl_pjNum(r.bal)}</td></tr>`).join('');
+    return `<div class="pj-blk"><div class="pj-bh"><span>${gl_esc(t)}</span><span>${gl_esc(p.project.toUpperCase())}</span></div>
+<div class="pj-bh"><span>${gl_esc(p.rgn)}</span><span>${gl_esc(p.office)}</span></div>
+<table class="pj-tb"><colgroup><col style="width:9%"><col style="width:38%"><col style="width:17%"><col style="width:12%"><col style="width:12%"><col style="width:12%"></colgroup>
+<tr><th>DATE</th><th></th><th>REF. / JEV NO.</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>${body}</table></div>`;
+}
+function gl_projHtml(d) {
+    if (!d.projects.length) return `<p style="font:14px Arial">No postings as of ${gl_longDate(d.as_of)}.</p>`;
+    if (d.mode === 'project') {
+        return GL_PJ_CSS + d.projects.map((p, i) => `<div class="pj${i ? ' pb' : ''}"><div class="pj-top">SUBSIDIARY LEDGER<br>${gl_esc(d.account.account_title.toUpperCase())} (${gl_esc(d.account.account_code)})</div>${gl_pjBlock(p, d)}</div>`).join('');
+    }
+    return GL_PJ_CSS + d.programs.map((g, i) => `<div class="pj${i ? ' pb' : ''}"><div class="pj-ban"><div class="a">${gl_esc(d.account.account_title.toUpperCase())}</div><div class="b">${gl_esc(g.name)}</div>`
+        + `${g.rgns.length ? `<div class="c">${gl_esc(g.rgns.join(', ').toUpperCase())}</div>` : ''}</div>${g.projects.map(p => gl_pjBlock(p, d)).join('')}</div>`).join('');
+}
+async function gl_printProject(code, asOf, mode) {   // mode: 'project' | 'program'
+    if (!code) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf || '')) { gl_showError('Pick the "As of" date first.'); return; }
+    const w = window.open('', '_blank', 'width=1000,height=800');   // opened inside the click, before any await
+    if (!w) { gl_showError('Allow pop-ups for this site to open the preview.'); return; }
+    w.document.write('<p style="font-family:Arial;padding:24px">Preparing the report…</p>');
+    try {
+        gl_hideError();
+        const params = new URLSearchParams({ account_code: code, as_of: asOf });
+        const book = $gl('gl-filter-book').value;
+        if (book) params.set('book_id', book);
+        const res  = await gl_authFetch(`${GL_API}/project-ledger?${params}`);
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'HTTP ' + res.status);
+        const dn = json.debit_normal !== false;
+        gl_projData = { mode, account: json.account, as_of: asOf, fund: gl_fund(), dn, ...gl_projGroups(json.data ?? [], dn) };
+        gl_writePreview(w, gl_projHtml(gl_projData), `${mode === 'project' ? 'Per-Project' : 'Per-Program'}_${code}_${asOf}`, 'gl_excelProject');
+    } catch (e) {
+        w.close();
+        gl_showError('Could not prepare the report: ' + e.message);
+    }
+}
+async function gl_excelProject(d = gl_projData) {
+    if (!d || !d.projects.length) return;
+    if (!window.ExcelJS) { alert('The Excel library failed to load. Check your internet connection and reload the page.'); return; }
+    try {
+        const wb = new ExcelJS.Workbook();
+        const fmt = '#,##0.00;(#,##0.00);"-"', blk = { argb: 'FF000000' }, thin = { style: 'thin', color: blk }, dot = { style: 'dotted', color: { argb: 'FF777777' } };
+        const used = new Set();
+        const tabName = s => { let n = String(s).replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Sheet', k = n, i = 2; while (used.has(k.toLowerCase())) k = n.slice(0, 26) + ' ' + i++; used.add(k.toLowerCase()); return k; };
+        const newSheet = name => { const ws = wb.addWorksheet(tabName(name), { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+            ws.columns = [{ width: 12 }, { width: 62 }, { width: 26 }, { width: 17 }, { width: 17 }, { width: 17 }]; return ws; };
+        const title = `${d.account.account_title.toUpperCase()} (${d.account.account_code})`;
+        const merged = (ws, text, o = {}) => { const r = ws.addRow([text]); ws.mergeCells(r.number, 1, r.number, 6); const c = r.getCell(1);
+            c.font = { bold: true, size: o.size || 11 }; c.alignment = { horizontal: 'center' }; if (o.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: o.fill } }; return r; };
+        const block = (ws, p) => {
+            ws.addRow([]);
+            const h1 = ws.addRow([title, '', '', '', '', p.project.toUpperCase()]); const h2 = ws.addRow([p.rgn, '', '', '', '', p.office]);
+            [h1, h2].forEach(r => { r.font = { bold: true }; r.getCell(6).alignment = { horizontal: 'right' }; });
+            h1.eachCell({ includeEmpty: true }, c => { c.border = { top: thin }; });
+            ws.addRow(['DATE', '', 'REF. / JEV NO.', 'DEBIT', 'CREDIT', 'BALANCE']).eachCell({ includeEmpty: true }, c => { c.font = { bold: true }; c.alignment = { horizontal: 'center' }; c.border = { top: thin, bottom: thin }; });
+            gl_pjRows(p, d.dn).forEach(x => {
+                const r = ws.addRow(x.k === 'yr' ? [x.date] : [x.date, x.part, x.ref, x.d || '', x.c || '', x.bal]);
+                if (x.k === 'yr') { r.font = { bold: true }; r.getCell(1).alignment = { horizontal: 'center' }; return; }
+                r.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
+                r.getCell(2).alignment = { wrapText: true, vertical: 'top' }; r.getCell(3).alignment = { horizontal: 'center', wrapText: true, vertical: 'top' };
+                [4, 5, 6].forEach(i => { r.getCell(i).numFmt = fmt; r.getCell(i).alignment = { horizontal: 'right', vertical: 'top' }; });
+                r.eachCell({ includeEmpty: true }, c => { c.border = { bottom: x.k === 'end' ? thin : dot }; });
+                if (x.k === 'end') r.font = { bold: true };
+            });
+        };
+        if (d.mode === 'project') {
+            d.projects.forEach(p => { const ws = newSheet(p.project); merged(ws, 'SUBSIDIARY LEDGER'); merged(ws, title); block(ws, p); });
+        } else {
+            d.programs.forEach(g => {
+                const ws = newSheet(g.name);
+                merged(ws, d.account.account_title.toUpperCase(), { size: 16, fill: 'FFB6E6A1' }); merged(ws, g.name, { size: 13, fill: 'FFB6E6A1' });
+                if (g.rgns.length) merged(ws, g.rgns.join(', ').toUpperCase(), { fill: 'FFB6E6A1' });
+                g.projects.forEach(p => block(ws, p));
+            });
+        }
+        const buf = await wb.xlsx.writeBuffer();
+        const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = `${d.mode === 'project' ? 'Per-Project' : 'Per-Program'}_${d.account.account_code}_${d.as_of}.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+        gl_showError('Could not build the Excel file: ' + e.message);
+        alert('Could not build the Excel file: ' + e.message);
+    }
+}
+
 
 /* ── Print (tree view) — every GL's report in ONE preview window ──────────────────────────────────────────────────────
    Header "Print ▾" → Print GL | Print SL. Both are still previews (the preview window has its own Print / Excel buttons).
