@@ -842,7 +842,10 @@ function bgr_initProgramSourceTypeahead($input) {
    (reusing bgr_addLineItemRow exactly as a regular Project block's COE-mode table does). A request
    needing both MOOE and Personnel Services line items just adds one block for each; a line item's
    sub_component_id is simply whatever its own block has picked — no per-row field, no deriving it
-   from the account afterward. ──────────────────────────────────────────────────────────────────── */
+   from the account afterward. Source of Fund, unlike Sub-Component, IS per-row here (the line items
+   table's own 4th column, see bgr_addLineItemRow()) — different account codes under the same
+   Sub-Component can plausibly be funded differently, unlike the regular CO flow where Source of
+   Fund is one pick for the whole (single-line-item) Project. ──────────────────────────────────── */
 function bgr_addCoeSubComponentBlock(prefill = null) {
     bgr_coeSubCompSeq++;
     const block = document.createElement('div');
@@ -860,9 +863,10 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
             <div class="bgr-block-li-wrap">
                 <table class="bgr-block-li-tbl">
                     <thead><tr>
-                        <th style="width:36%;">Account Code - Account Name</th>
-                        <th style="width:44%;">Particulars</th>
-                        <th style="width:19%;">Proposed Amount</th>
+                        <th style="width:30%;">Account Code - Account Name</th>
+                        <th style="width:33%;">Particulars</th>
+                        <th style="width:19%;">Source of Fund</th>
+                        <th style="width:18%;">Proposed Amount</th>
                     </tr></thead>
                     <tbody class="bgr-block-li-tbody"></tbody>
                     <tfoot><tr class="bgr-block-li-total-row">
@@ -1755,6 +1759,14 @@ function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
             </div>
         </td>
         <td><textarea class="bgr-li-input bgr-li-particulars" placeholder="Particulars" maxlength="2000" rows="1">${bgr_esc(prefill.particulars)}</textarea></td>
+        <td>
+            <select class="bgr-li-input bgr-li-source-of-fund">
+                <option value="">— Select —</option>
+                <option value="BEGINNING BALANCE"${prefill.source_of_fund === 'BEGINNING BALANCE' ? ' selected' : ''}>Beginning Balance</option>
+                <option value="NEW FUNDS"${prefill.source_of_fund === 'NEW FUNDS' ? ' selected' : ''}>New Funds</option>
+                <option value="ACCOUNTS PAYABLE"${prefill.source_of_fund === 'ACCOUNTS PAYABLE' ? ' selected' : ''}>Accounts Payable</option>
+            </select>
+        </td>
         <td><input type="text" inputmode="decimal" class="bgr-li-input bgr-li-amt" value="${bgr_fmtAmountInitial(prefill.proposed_amount ?? prefill.amount)}" placeholder="0.00" oninput="bgr_fmtAmount(this)"></td>
     `;
     blockEl.querySelector('.bgr-block-li-tbody').appendChild(tr);
@@ -2270,11 +2282,13 @@ async function bgr_saveCoe(mode, id, fiscalYr) {
             liIndex++;
             const accountId   = tr.querySelector('.bgr-li-account-id').value;
             const particulars = tr.querySelector('.bgr-li-particulars').value.trim();
+            const sourceOfFund = tr.querySelector('.bgr-li-source-of-fund').value;
             const amount      = bgr_unformatAmount(tr.querySelector('.bgr-li-amt').value);
             if (!accountId) { bgr_showErr(`Line item ${liIndex}: select a chart of accounts entry.`); return; }
             if (!particulars) { bgr_showErr(`Line item ${liIndex}: particulars is required.`); return; }
+            if (!sourceOfFund) { bgr_showErr(`Line item ${liIndex}: select a source of fund.`); return; }
             if (!amount) { bgr_showErr(`Line item ${liIndex}: proposed amount is required.`); return; }
-            lineItems.push({ account_id: accountId, type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, particulars, proposed_amount: amount });
+            lineItems.push({ account_id: accountId, type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, source_of_fund: sourceOfFund, particulars, proposed_amount: amount });
         }
     }
     if (!lineItems.length) { bgr_showErr('Add at least one line item.'); return; }

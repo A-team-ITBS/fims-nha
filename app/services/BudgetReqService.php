@@ -999,6 +999,11 @@ class BudgetReqService
             // Required here like the regular (non-COE) flow's own validateLineItem() — the form now
             // collects a Type of Fund per COE line item too (form/budget-req-form.php's Type of Fund select).
             $typeOfFundId = trim((string) ($lineItem['type_of_fund_id'] ?? ''));
+            // Required too, PER LINE ITEM (unlike Type of Fund/Component, which are shared across the
+            // whole COE request) — different account codes under the same Sub-Component can plausibly be
+            // funded differently. Fixed short list (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS), not a
+            // lookup table — same convention the regular CO flow's own Source of Fund uses.
+            $sourceOfFund = trim((string) ($lineItem['source_of_fund'] ?? ''));
 
             if ($accountId === '') {
                 return $label.'select a chart of accounts entry.';
@@ -1011,6 +1016,12 @@ class BudgetReqService
             }
             if ($typeOfFundId === '') {
                 return $label.'select a type of fund.';
+            }
+            if ($sourceOfFund === '') {
+                return $label.'select a source of fund.';
+            }
+            if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return $label."source of fund '{$sourceOfFund}' is not valid.";
             }
 
             $account = App\ExecuteRow(
