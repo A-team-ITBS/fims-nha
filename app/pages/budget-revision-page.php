@@ -23,7 +23,7 @@ namespace PHPMaker2024\FIMS;
  *
  * A third tab, SUPPLEMENTAL, files one or more NEW projects released by a DBM SARO that are not in the approved COB: a SARO for the whole request, then Program blocks
  * ("+ Add Program") with a card per project — the same card the Budget Request form uses: Region, Project (search an existing one or enter a new one), Location, Type of
- * Fund, Component, Sub-Component, ONE Proposed Amount and Supporting Documents (uploaded files or links; new files make the save a multipart FormData). A new project's code
+ * Fund, Component, Sub-Component, Source of Fund, Program Source, ONE Proposed Amount and Supporting Documents (uploaded files or links; new files make the save a multipart FormData). A new project's code
  * is generated on approval, not asked for. It has no budget line, so the table, the details modal and the form describe it by its own supp_* fields and its projects[]. It
  * is filed, processed and reviewed like the others; APPROVING it is what adds the projects to the budget — one transaction (BudgetRevisionService::approveSupplemental()):
  * each project, ONE budget line per project (suggested_amount left at 0) and a SUPPLEMENTAL ledger row per line, so the amount shows in the COB's Amendment column and not
@@ -811,6 +811,7 @@ function brv_closeView() {
 function brv_fillSuppView(r) {
     const withName = (code, name) => (code ? code + (name ? ' — ' + name : '') : '');
     const placeOf  = x => [withName(x.program_code, x.program_name), withName(x.sub_program_code, x.sub_program_name)].filter(Boolean).join(' › ');
+    const titled   = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());   // "NEW FUNDS" (as stored) → "New Funds" (as the form shows it)
     const total    = brv_fmtMoney(r.to_amount);
     const fy       = r.supp_fiscal_yr ?? '—';
     const projects = r.projects || [];
@@ -833,6 +834,8 @@ function brv_fillSuppView(r) {
                 ${cell('Type of Fund', brv_esc(pr.type_of_fund_name || '—'))}
                 ${cell('Component', brv_esc(pr.component_name || '—'))}
                 ${cell('Sub-Component', brv_esc(pr.sub_component_name || '—'))}
+                ${cell('Source of Fund', brv_esc(titled(pr.source_of_fund) || '—'))}
+                ${cell('Program Source', brv_esc(pr.program_source_name || '—'))}
                 ${cell('Proposed Amount', brv_fmtMoney(pr.proposed_amount))}
             </div>
             <div class="brv-v-docs"><div class="brv-v-cell-k">Supporting Documents</div>${docs ? `<ul>${docs}</ul>` : '<div class="brv-v-none">None attached.</div>'}</div>

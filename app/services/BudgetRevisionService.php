@@ -82,6 +82,7 @@ class BudgetRevisionService
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableComponent  = 'fims.component_type';
     private string $tableSubComponent = 'fims.sub_component_type';
+    private string $tableProgramSource = 'fims.program_source';
     private string $tableSubProgram = 'fims.sub_program';
     private string $tableFund       = 'fims.fund_tracking';
     private string $tableFundType   = 'fims.fund_tracking_type';
@@ -390,8 +391,9 @@ class BudgetRevisionService
                 . '"_assets/sql/01 - fims/01 - table/58 - fims_budget_revision_supplemental_project_attachment.sql", '
                 . '"_assets/sql/01 - fims/03 - alter_table/62 - budget_revision_add_supplemental.sql", '
                 . '"_assets/sql/01 - fims/03 - alter_table/63 - budget_line_items_add_supplemental_revision_id.sql", '
-                . '"_assets/sql/01 - fims/03 - alter_table/64 - budget_revision_supplemental_multiple_projects.sql" and '
-                . '"_assets/sql/01 - fims/03 - alter_table/65 - budget_revision_supplemental_project_fields.sql" on the database '
+                . '"_assets/sql/01 - fims/03 - alter_table/64 - budget_revision_supplemental_multiple_projects.sql", '
+                . '"_assets/sql/01 - fims/03 - alter_table/65 - budget_revision_supplemental_project_fields.sql" and '
+                . '"_assets/sql/01 - fims/03 - alter_table/67 - budget_revision_supplemental_project_source_of_fund.sql" on the database '
                 . '(or node install_system.js --sql-only), then try again. (' . $message . ')';
         } elseif (preg_match('/request_type.{0,80}does not exist/is', $message)) {
             $message = 'Budget revisions need a database update that has not been applied yet. Run '
@@ -1092,7 +1094,8 @@ class BudgetRevisionService
             "SELECT sp.supplemental_project_id, sp.sort_order, sp.program_code, pg.program_name, sp.sub_program_code, sbp.sub_program_name,
                     sp.project_code, sp.project_name, sp.location, sp.rc_id, rc.rc_name,
                     sp.type_of_fund_id, tf.name AS type_of_fund_name, sp.component_id, ct.name AS component_name,
-                    sp.sub_component_id, sct.name AS sub_component_name, sp.proposed_amount, sp.budget_line_item_id
+                    sp.sub_component_id, sct.name AS sub_component_name, sp.source_of_fund, sp.program_source_id, psrc.name AS program_source_name,
+                    sp.proposed_amount, sp.budget_line_item_id
                FROM {$this->tableSuppProj} sp
                LEFT JOIN {$this->tableProgram} pg ON pg.program_code = sp.program_code
                LEFT JOIN {$this->tableSubProgram} sbp ON sbp.sub_program_code = sp.sub_program_code
@@ -1100,6 +1103,7 @@ class BudgetRevisionService
                LEFT JOIN {$this->tableTypeOfFund} tf ON tf.type_of_fund_id = sp.type_of_fund_id
                LEFT JOIN {$this->tableComponent} ct ON ct.component_type_id = sp.component_id
                LEFT JOIN {$this->tableSubComponent} sct ON sct.sub_component_type_id = sp.sub_component_id
+               LEFT JOIN {$this->tableProgramSource} psrc ON psrc.program_source_id = sp.program_source_id
               WHERE sp.budget_revision_id = " . (int) $id . '
               ORDER BY sp.sort_order, sp.supplemental_project_id',
             'DB'
@@ -1184,7 +1188,8 @@ class BudgetRevisionService
      * What a supplemental request is filed / edited with, read from the request body and cleaned up:
      *   fund_tracking_id (the SARO — shared by every project) and projects[] = { supplemental_project_id (an existing one, when editing), program_code,
      *   sub_program_code (optional), project_code (when an existing project was picked) or project_name (a new one), rc_id (the Region), location (optional),
-     *   type_of_fund_id, component_id (optional), sub_component_id (optional), proposed_amount, supporting_documents[] }.
+     *   type_of_fund_id, component_id (optional), sub_component_id (optional), source_of_fund (one of BudgetLineItemService::SOURCE_OF_FUND_OPTIONS),
+     *   program_source_id (optional), proposed_amount, supporting_documents[] }.
      * Shape only — nothing is looked up here (checkSupplemental() does that). A new project's code is never part of it: it is generated on approval.
      *
      * @return array{error?: string, data?: array}
@@ -1223,7 +1228,7 @@ class BudgetRevisionService
             }
 
             $ids = [];
-            foreach (['supplemental_project_id', 'type_of_fund_id', 'component_id', 'sub_component_id'] as $key) {
+            foreach (['supplemental_project_id', 'type_of_fund_id', 'component_id', 'sub_component_id', 'program_source_id'] as $key) {
                 $v = $this->optionalId($rp[$key] ?? null);
                 if ($v === false) {
                     return ['error' => $pre . "{$key} is not valid."];
@@ -1232,6 +1237,15 @@ class BudgetRevisionService
             }
             if ($ids['type_of_fund_id'] === null) {
                 return ['error' => $pre . 'type_of_fund_id is required — pick the type of fund.'];
+            }
+            // Required when a request is filed / edited, like on the Budget Request form (BudgetReqService::validateLineItem()). A request stored before the column
+            // existed has none and is not re-checked for it (supplementalFromRow() / checkSupplemental()), so it can still be processed and approved.
+            $sourceOfFund = trim((string) ($rp['source_of_fund'] ?? ''));
+            if ($sourceOfFund === '') {
+                return ['error' => $pre . 'source_of_fund is required — pick the source of fund.'];
+            }
+            if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return ['error' => $pre . "Source of fund '{$sourceOfFund}' is not valid."];
             }
             $rc = trim((string) ($rp['rc_id'] ?? ''));
             if ($code === '' && $rc === '') {
@@ -1263,6 +1277,8 @@ class BudgetRevisionService
                 'type_of_fund_id'         => $ids['type_of_fund_id'],
                 'component_id'            => $ids['component_id'],
                 'sub_component_id'        => $ids['sub_component_id'],
+                'source_of_fund'          => $sourceOfFund,
+                'program_source_id'       => $ids['program_source_id'],
                 'proposed_amount'         => $amount,
                 'docs'                    => $docs['docs'],
             ];
@@ -1292,6 +1308,8 @@ class BudgetRevisionService
                 'type_of_fund_id'         => $p['type_of_fund_id'] === null ? null : (int) $p['type_of_fund_id'],
                 'component_id'            => $p['component_id'] === null ? null : (int) $p['component_id'],
                 'sub_component_id'        => $p['sub_component_id'] === null ? null : (int) $p['sub_component_id'],
+                'source_of_fund'          => trim((string) ($p['source_of_fund'] ?? '')),
+                'program_source_id'       => ($p['program_source_id'] ?? null) === null ? null : (int) $p['program_source_id'],
                 'proposed_amount'         => round((float) ($p['proposed_amount'] ?? 0), 2),
                 'docs'                    => [],
             ];
@@ -1401,6 +1419,14 @@ class BudgetRevisionService
                 if ($p[$field] !== null && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$table} WHERE {$idCol} = " . (int) $p[$field], 'DB') === 0) {
                     return ['error' => $pre . "{$label} #{$p[$field]} does not exist."];
                 }
+            }
+            // Source of Fund: empty only on a request stored before the column existed (supplementalPayload() requires it for every new save)
+            if ($p['source_of_fund'] !== '' && !in_array($p['source_of_fund'], BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return ['error' => $pre . "Source of fund '{$p['source_of_fund']}' is not valid."];
+            }
+            if ($p['program_source_id'] !== null
+                && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableProgramSource} WHERE program_source_id = " . (int) $p['program_source_id'] . ' AND deleted_at IS NULL', 'DB') === 0) {
+                return ['error' => $pre . "Program source #{$p['program_source_id']} does not exist."];
             }
             $resolved[] = $p;
         }
@@ -1514,6 +1540,8 @@ class BudgetRevisionService
                 'type_of_fund_id'  => $int($p['type_of_fund_id']),
                 'component_id'     => $int($p['component_id']),
                 'sub_component_id' => $int($p['sub_component_id']),
+                'source_of_fund'   => $p['source_of_fund'] === '' ? 'NULL' : $str($p['source_of_fund']),
+                'program_source_id' => $int($p['program_source_id']),
                 'proposed_amount'  => $this->money($p['proposed_amount']),
             ];
             $pid = (int) ($p['supplemental_project_id'] ?? 0);
@@ -1892,9 +1920,10 @@ class BudgetRevisionService
                 $amount = $this->money($p['proposed_amount']);
                 // supplemental_revision_id is the TAG (03 - alter_table/63): the Budget Requirements (proposal) screens leave tagged lines out, COB / RFA-LAA Monitoring show them
                 $line   = App\ExecuteRow(
-                    "INSERT INTO {$this->tableLines} (budget_reference_number, budget_req_project_id, account_id, proposed_amount, particulars, type_of_fund_id, component_id, sub_component_id, supplemental_revision_id)
+                    "INSERT INTO {$this->tableLines} (budget_reference_number, budget_req_project_id, account_id, proposed_amount, particulars, type_of_fund_id, component_id, sub_component_id, source_of_fund, program_source_id, supplemental_revision_id)
                      VALUES ({$refSql}, {$projectRowId}, " . $str(self::PROJECT_ACCOUNT_ID) . ", {$amount}, " . $this->q($name) . ', '
-                        . $int($p['type_of_fund_id']) . ', ' . $int($p['component_id']) . ', ' . $int($p['sub_component_id']) . ", {$id})
+                        . $int($p['type_of_fund_id']) . ', ' . $int($p['component_id']) . ', ' . $int($p['sub_component_id']) . ', '
+                        . ($p['source_of_fund'] === '' ? 'NULL' : $str($p['source_of_fund'])) . ', ' . $int($p['program_source_id']) . ", {$id})
                      RETURNING budget_line_item_id",
                     'DB'
                 );

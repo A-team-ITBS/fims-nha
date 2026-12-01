@@ -5,9 +5,9 @@ namespace PHPMaker2024\FIMS;
 @session_start();
 $_cob_api = Config('API.FIMS_URL');
 
-// Generate Report (the PDF / Excel dialog on each table) is switched off: its button and its dialog are not rendered. Set this to true to bring both back.
-// (The dialog only knows the Per Region / Per Type of Fund / Per Component views — see readone/cob-report-readone.php — not the Per Program one.)
-$_cob_showReport = false;
+// Generate Report: the button above the table opens a PDF / Excel dialog (readone/cob-report-readone.php) with three tabs — Sources and Uses of Funds, Uses of Funds Per
+// Component, Uses of Funds Per Region — each with its own print preview. The table on this page is not changed by it. Set this to false to hide both the button and the dialog.
+$_cob_showReport = true;
 
 // The explanatory note under the table ("Only Approved budget requests are counted. …") is not shown. Set this to true to bring it back.
 $_cob_showNote = false;
@@ -210,7 +210,7 @@ $_cob_showNote = false;
                 <span class="cob-hint"><span id="cob-info-<?php echo $_cob_tab; ?>"><?php echo htmlspecialchars($_cob_levels); ?></span> · <span class="cob-unit-note">Amounts in ₱</span></span>
                 <span class="cob-tool-btns">
                     <?php if ($_cob_showReport) { ?>
-                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" data-tab="<?php echo $_cob_tab; ?>" title="Generate a PDF or Excel report of this table">
+                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" title="Generate a PDF or Excel report — Sources and Uses of Funds, Uses of Funds Per Component or Per Region">
                         <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                         Generate Report
                     </button>
@@ -253,8 +253,9 @@ $_cob_showNote = false;
 // window.cobModal.open(budgetReferenceNumber, projectCode) — GET /cob/read/{id}.
 include __DIR__.'/readone/cob-readone.php';
 
-// "Generate Report" on a tree tab: a dialog to pick how deep the report goes, preview it, and export it to PDF or Excel.
-// window.cobReport.open(tab) — GET /cob/report (CobReportService). Only loaded while $_cob_showReport is on (nothing opens it otherwise).
+// "Generate Report" above the table: a dialog with three tabs (Sources and Uses of Funds / Uses of Funds Per Component / Uses of Funds Per Region) to pick how deep the
+// report goes, preview it, and export it to PDF or Excel. window.cobReport.open() — GET /cob/report (CobReportService). Only loaded while $_cob_showReport is on
+// (nothing opens it otherwise).
 if ($_cob_showReport) {
     include __DIR__.'/readone/cob-report-readone.php';
 }
@@ -268,9 +269,10 @@ if ($_cob_showReport) {
    Backed by CobService → app/routes/cob.php:
      GET /cob/filters   the filter drop-downs        GET /cob/summary   the KPI cards
      GET /cob/rollup    one tree per tab (layout_by)
-   and, for the View modal, GET /cob/read/{id} (readone/cob-readone.php → window.cobModal), and for Generate Report — a button on each tree tab —
-   GET /cob/report (readone/cob-report-readone.php → window.cobReport): pick how deep the report goes, preview it, export PDF or Excel. The
-   report is built by the server from the same filters and the same Amount Unit as this page.
+   and, for the View modal, GET /cob/read/{id} (readone/cob-readone.php → window.cobModal), and for Generate Report — the button above the table —
+   GET /cob/report (readone/cob-report-readone.php → window.cobReport): a dialog with three tabs (Sources and Uses of Funds, Uses of Funds Per
+   Component, Uses of Funds Per Region); on a tab pick how deep the report goes, preview it, export PDF or Excel. The report is a print of its own and
+   leaves the table alone; the server builds it from the same filters and the same Amount Unit as this page.
 
    What it shows: ONLY the Approved budget requests (fims.budget_req, status 'Approved') and what hangs off them — programs, sub-programs, projects,
    chart-of-accounts line items, supporting documents — in the eight columns of the COB Monitoring sheet (CobService has the exact definitions):
@@ -422,7 +424,7 @@ function cob_bindEvents() {
     document.querySelectorAll('#cob-root [data-act="report"]').forEach(b =>
         b.addEventListener('click', () => {
             if (!window.cobReport) { cob_toast('The report dialog is not available.', 'error'); return; }
-            window.cobReport.open(b.dataset.tab);
+            window.cobReport.open();      // the dialog has tabs of its own — it does not depend on the table on the page
         }));
 }
 

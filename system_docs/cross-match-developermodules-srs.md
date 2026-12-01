@@ -200,7 +200,7 @@ Accounting SRS numbering below is the section's own ID (§2.x.x.x); titles taken
    table's design hasn't been revisited since the Budget Request redesign that removed its only
    consumer.
 
-7. **The original honesty note #2 is partly out of date.** Memo Request (CBA/RFA/LAA), COB monitoring, SARO/NCA, Trust and Supplemental tracking are built since 2026-11-09. The *document-chain* gaps that remain are the GM-signed transmittal, completeness-checklist validation, FMR generation and borrowing/cross-access.
+7. **The original honesty note #2 is partly out of date.** Memo Request (CBA/RFA/LAA), COB monitoring, SARO/NCA, Trust and Supplemental tracking are built since 2026-11-09. The *document-chain* gaps that remain are the GM-signed transmittal, completeness-checklist validation, borrowing/cross-access and the saved history of FMR generation (the FMR itself is built since 2026-11-30 — generated on demand from the COB, see `system_docs/modules/FMR.md`).
 8. **Treasury is no longer "not built".** Bank Accounts, Cash Position, Check Processing, FTLA and Fidelity Bond exist; Fund Sweeping and cross-access are now partially/fully built as of 2026-11-25.
 9. **Several rows in §6/§8 are marked unverified on purpose.** This refresh matched pages to SRS titles and the developer guide; it did not exercise each page against the SRS bullet text. Treat "not verified" as a to-do, not a gap or a pass.
 10. **Payroll is now complete (2026-11-16).** Full system with 7 SQL tables, 4 services, 25+ API endpoints, 3 pages; covers 250+ employees, 11 deduction types, remittance to 4 agencies. §2.3.9.1–§2.3.9.4 mostly covered; §2.3.9.5–§2.3.9.6 (GCG/DBM reports) remain unverified; Annualization of Withholding Taxes (§2.3.10.8) now built per seed 42, integration verified.
@@ -210,7 +210,7 @@ Accounting SRS numbering below is the section's own ID (§2.x.x.x); titles taken
 
 | SRS document | Sections cited above | Total numbered sections in doc | Rough coverage |
 |---|---|---|---|
-| **FMD** (`SOFTWARE-REQUIREMENT-SPECIFICATION-FMD-v4.docx`) | ~20 cited (Budget cascade, COB, CBA/RFA/LAA memos, SARO/NCA/Trust/Supplemental) | 42 | Low–Moderate — Fund Sourcing & tracking are now genuinely matched (§8); FMR, borrowing/cross-access and checklist validation are not |
+| **FMD** (`SOFTWARE-REQUIREMENT-SPECIFICATION-FMD-v4.docx`) | ~20 cited (Budget cascade, COB, CBA/RFA/LAA memos, SARO/NCA/Trust/Supplemental) | 42 | Low–Moderate — Fund Sourcing & tracking are now genuinely matched (§8); FMR is built on demand without saved history; borrowing/cross-access and checklist validation are not |
 | **Accounting** (`…Accounting-Department-v4-final-revision.docx`) | ~36 of ~68 numbered items cited after the 2026-11-25 update (§6, §10) | ~68 | **Moderate** — bookkeeping, vouchers, ledgers, remittance, payroll core + Annualization of Withholding Taxes now built; PIS depreciation/disposal, GCG/DBM reports and dashboards not |
 | **Regional** (`…REGIONAL-V4.docx`) | 4 cited (§1.3.1 PR — unmatched, §1.3.2 PO — partial, §1.3.3 Vendors — partial, §1.4.1 DV — exact, §1.6.1 COA — consumer-only) | 29 | Low — no region-scoped workflow; DV reuse is the main overlap |
 | **District** (`…District-V4.docx`) | 2 of 18 tables cited | 18 | Low — Supplier masterlist/DV/Liquidation overlap via the head-office modules; no district-scoped scoping |
