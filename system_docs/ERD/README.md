@@ -519,6 +519,7 @@ erDiagram
 - **Tables written:** `fims.budget_allocation` (type RFA/LAA, `parent_id` = CBA), `fims.budget_line_item_earmark` (convert parent CBA earmark + own 'converted' row), `fims.budget_line_items.obligation` (only for legacy parent earmarks with `balance_applied=FALSE`), `fims.caf`, `fims.status_change_log`, `fims.file_attachments`/`fims.ip_filemeta`. **Tables read:** same lookups as CBA, plus `fims.fiscal_year` (CAF validation).
 - **Status workflow:** same `budget_allocation` chain as CBA (Draft → For Review → For Division Manager → For Department Manager → Approved / Returned*); final approval requires a `parent_id` CBA with enough active earmark. `fims.caf` has no status (soft delete only).
 
+- **SARO (RFA only):** the RFA form has an optional **SARO** field — the SARO the RFA is charged to (`03 - alter_table/68`, `budget_allocation.fund_tracking_id`, a soft link to `fims.fund_tracking`; the options come from `GET /budget_allocation/saros`). It prints in the RFA’s *C. Funding Source* block (SARO No. + Date) and Status of Funds lists the RFA under that SARO exactly (see `system_docs/modules/STATUS-OF-FUNDS.md`).
 ```mermaid
 erDiagram
     budget_allocation {
@@ -531,6 +532,7 @@ erDiagram
         int status_id FK
         jsonb line_transaction
         int dv_id "soft: disbursement_vouchers"
+        int fund_tracking_id "soft: fund_tracking — the SARO an RFA is charged to (RFA only, optional)"
     }
     budget_line_item_earmark {
         int earmark_id PK
@@ -1881,8 +1883,8 @@ erDiagram
 
 ### Trust Funds
 
-- **Status:** Built — It shows Trust Fund records, each with its ORs as children (OR.parent_id → Trust Fund). It uses two modals: `form/trust-fund-form.php` and `form/saro-processing-form.php` (held to the OR type).
-- **Code:** `app/pages/trust-funds-page.php`, `app/pages/form/trust-fund-form.php`, `app/pages/form/saro-processing-form.php`; `app/routes/fund_tracking.php` (`list`, `read/{id}`, `add`, `update/{id}`, `delete/{id}` (refused while ORs are linked), `POST /fund_tracking/import-trust-fund`), `app/routes/agency.php` (`GET /agency/all`), `/fiscal_year/all`, `/upload/*`; services `fund_trackingServices.php`, `agencyServices.php`.
+- **Status:** Built — One tree table, no tabs (like the SARO / NCA register): each Trust Fund is a parent row with its ORs as children (OR.parent_id → Trust Fund); an OR recorded with no Trust Fund is a row of its own, tagged "OR · no Trust Fund" (the list is asked for `type=TRUST_FUND&type=OR&roots_only=1` without `root_type`, so it comes back as a top-level record). The *Total Records* card counts the trust funds; *Total OR Amount* includes ORs with no trust fund and says how many. Export is for Trust Funds only. It uses two modals: `form/trust-fund-form.php` and `form/saro-processing-form.php` (held to the OR type — `$sarAllowedTypes = ['OR']`: with one allowed type the *Tracking Type* field is not shown, OR is selected automatically; the OR form has no *Nature of Fund* or *Bank Account No.* and never sends them; its Parent Fund field is the *Trust Fund*, disabled once set — an OR with no trust fund keeps it enabled so one can be picked). The Trust Fund form's **Fiscal Year** is a typed 4-digit year (digits only, 1900–2200), not a pick from `fims.fiscal_year` — a new entry starts at the current year. Entries are made the way the SARO / NCA register makes them, with no "New Entry" button: the **+** in the *Reference No.* header opens the Trust Fund form, and the **+** beside a trust fund's *OR Total* opens the OR form with that trust fund already picked (`window.sarModal.open(null, { type: 'OR', parent })`) — as the **+** beside a SARO's *NCA Received* opens the NCA form. An OR is its own entry: the Trust Fund form no longer has an "Add OR" block (the API's `ors` on `POST /fund_tracking/add` still exists; nothing on this page sends it).
+- **Code:** `app/pages/trust-funds-page.php`, `app/pages/form/trust-fund-form.php`, `app/pages/form/saro-processing-form.php`; `app/routes/fund_tracking.php` (`list`, `read/{id}`, `add`, `update/{id}`, `delete/{id}` (refused while ORs are linked), `POST /fund_tracking/import-trust-fund`), `app/routes/agency.php` (`GET /agency/all`), `/fiscal_year/all` (the page's Fiscal Year filter only), `/upload/*`; services `fund_trackingServices.php`, `agencyServices.php`.
 - **Tables written:** fims.fund_tracking, fims.agency (a new name gets inserted), fims.ip_filemeta, fims.file_attachments. **Tables read:** fims.fund_tracking_type, fims.agency, fims.nature_of_fund, fims.settings_status.
 - **Status workflow:** none (`status_id` is optional).
 

@@ -65,6 +65,33 @@ class StatusOfFundService
 
     private static ?bool $hasDvLink = null;
     private static ?bool $hasSuppSupport = null;
+    private static ?bool $hasSaroLink = null;
+
+    /**
+     * Whether budget_allocation.fund_tracking_id exists ("03 - alter_table/68"): the SARO an RFA is charged to, picked on the RFA form. Without it no RFA is connected to a SARO and the
+     * statement works as it always did (by Sub-Program / supplemental budget).
+     */
+    private function hasSaroLink(): bool
+    {
+        if (self::$hasSaroLink === null) {
+            self::$hasSaroLink = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'fims' AND table_name = 'budget_allocation' AND column_name = 'fund_tracking_id'",
+                'DB'
+            ) > 0;
+        }
+
+        return self::$hasSaroLink;
+    }
+
+    /** How many live RFAs / LAAs are connected to a SARO (any status — a Draft counts: it has already been charged to it). 0 without the column. */
+    private function connectedCount(int $saroId): int
+    {
+        return $this->hasSaroLink() ? (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableAllocation} a
+             WHERE a.fund_tracking_id = ".(int) $saroId." AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')",
+            'DB'
+        ) : 0;
+    }
 
     /** Whether fund_tracking.dv_id exists ("03 - alter_table/61"); without it nothing is known about disbursements (they come back null). */
     private function hasDvLink(): bool
@@ -492,12 +519,19 @@ class StatusOfFundService
     public function fetchSaros(?int $fiscalYear): array
     {
         try {
+            // `connected` = how many RFAs / LAAs are charged to the SARO (picked on the RFA form) — the picker says so
+            $link = $this->hasSaroLink();
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, sp.program_code, pr.program_name
+                'SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, sp.program_code, pr.program_name, '
+                .($link ? 'COALESCE(lk.n, 0)' : '0')." AS connected
                  FROM {$this->tableFt} ft
                  JOIN {$this->tableType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'
                  LEFT JOIN {$this->tableSubProgram} sp ON sp.sub_program_code = ft.sub_program
-                 LEFT JOIN {$this->tableProgram} pr ON pr.program_code = sp.program_code
+                 LEFT JOIN {$this->tableProgram} pr ON pr.program_code = sp.program_code"
+                .($link ? "
+                 LEFT JOIN (SELECT a.fund_tracking_id, COUNT(*) AS n FROM {$this->tableAllocation} a
+                             WHERE a.fund_tracking_id IS NOT NULL AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
+                             GROUP BY a.fund_tracking_id) lk ON lk.fund_tracking_id = ft.id" : '')."
                  WHERE ft.deleted_at IS NULL"
                 .($fiscalYear !== null ? ' AND ft.fiscal_year = '.(int) $fiscalYear : '').'
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC',
@@ -512,6 +546,7 @@ class StatusOfFundService
                 'amount' => round((float) $r['amount'], 2),
                 'date' => $r['date'] ?? null,
                 'program_name' => $r['program_code'] !== null ? (string) $r['program_name'] : null,
+                'connected' => (int) ($r['connected'] ?? 0),
             ], $rows)];
         } catch (\Throwable $e) {
             App\LogError('StatusOfFundService::fetchSaros '.$e->getMessage());
@@ -559,13 +594,16 @@ class StatusOfFundService
     }
 
     /**
-     * The RFAs / LAAs obligated under a SARO: the APPROVED ones (those that drew from a CBA — their 'converted' earmark rows, not deleted), found one of two ways.
+     * The RFAs / LAAs obligated under a SARO: the APPROVED ones (those that drew from a CBA — their 'converted' earmark rows, not deleted), found up to three ways, all at once:
      *
+     *   Connected — $saroId: the RFAs / LAAs whose form names this SARO (budget_allocation.fund_tracking_id, "03 - alter_table/68"). EXACT: everything they drew counts,
+     *     on whatever budget lines, whatever the Sub-Program or Type of Fund. Nothing without the column.
      *   Exactly — $suppRevisionIds (the approved supplemental budgets linked to the SARO): the RFAs / LAAs that drew on the budget lines those requests created
      *     (budget_line_items.supplemental_revision_id). The line's Type of Fund is not asked: the SARO was picked on the request.
-     *   By Sub-Program — otherwise (FIMS has no SARO on an RFA / LAA): on NG Subsidy budget lines (sourceKeyCaseSql()) of the SARO's fiscal year (the budget request's) whose
-     *     Program block has the SARO's sub-program. A line a supplemental budget created is left out — it belongs to the SARO of its own request. Two SAROs of one
-     *     sub-program and year are both matched to the same RFAs / LAAs.
+     *   By Sub-Program — otherwise, when there is a fiscal year and a sub-program: on NG Subsidy budget lines (sourceKeyCaseSql()) of the SARO's fiscal year (the budget request's)
+     *     whose Program block has the SARO's sub-program — an approximation for the RFAs / LAAs that name no SARO. One connected to ANOTHER SARO is left out (it is listed there), and
+     *     so is a line a supplemental budget created (it belongs to the SARO of its own request). Two SAROs of one sub-program and year are both matched to the same unconnected RFAs / LAAs.
+     *   `connected` on each row says whether the RFA / LAA is connected to this SARO.
      *
      *   obligated   what the RFA / LAA drew on those lines (the sum of its converted earmark rows)
      *   disbursed   the gross amount of the RELEASED voucher it is connected to (budget_allocation.dv_id), spread over every RFA / LAA that voucher pays in proportion
@@ -576,19 +614,32 @@ class StatusOfFundService
      * @param list<int> $suppRevisionIds
      * @return list<array>
      */
-    private function loadObligations(int $fiscalYear, string $subProgramCode, array $suppRevisionIds = []): array
+    private function loadObligations(int $fiscalYear, string $subProgramCode, array $suppRevisionIds = [], int $saroId = 0): array
     {
         $str = static fn (string $v): string => App\QuotedValue($v, App\DataType::STRING, 'DB');
+        $link = $this->hasSaroLink();
+        $saroId = $link ? max(0, $saroId) : 0;
 
+        // each set says which (allocation, budget line) pairs belong to the SARO; a pair in any of them counts
+        $sets = [];
         if ($suppRevisionIds) {
-            $scope = 'li.supplemental_revision_id IN ('.implode(', ', array_map('intval', $suppRevisionIds)).')';
-        } else {
-            $scope = 'br.fiscal_yr = '.(int) $fiscalYear.' AND brpg.sub_program_code = '.$str($subProgramCode)." AND {$this->sourceKeyCaseSql()} = 'NG'"
-                .($this->hasSuppSupport() ? ' AND li.supplemental_revision_id IS NULL' : '');
+            $sets[] = 'li.supplemental_revision_id IN ('.implode(', ', array_map('intval', $suppRevisionIds)).')';
+        } elseif ($fiscalYear > 0 && $subProgramCode !== '') {
+            $sets[] = '(br.fiscal_yr = '.(int) $fiscalYear.' AND brpg.sub_program_code = '.$str($subProgramCode)." AND {$this->sourceKeyCaseSql()} = 'NG'"
+                .($this->hasSuppSupport() ? ' AND li.supplemental_revision_id IS NULL' : '')
+                .($link ? ' AND a.fund_tracking_id IS NULL' : '').')';   // an RFA / LAA connected to a SARO is that SARO's, not a guess's
         }
+        if ($saroId > 0) {
+            $sets[] = 'a.fund_tracking_id = '.$saroId;
+        }
+        if (!$sets) {
+            return [];   // nothing to find them by
+        }
+        $scope = '('.implode(' OR ', $sets).')';
+        $connected = $saroId > 0 ? "(a.fund_tracking_id = {$saroId})" : 'FALSE';
 
         $rows = App\ExecuteRows(
-            "SELECT a.allocation_id, UPPER(a.allocation_type) AS allocation_type, a.allocation_number, a.request_referrence_no, a.description,
+            "SELECT a.allocation_id, UPPER(a.allocation_type) AS allocation_type, a.allocation_number, a.request_referrence_no, a.description, {$connected} AS connected,
                     a.requesting_rc_id AS rc_id, rc.rc_name, rc.rc_code,
                     v.vendor_name, dv.dv_id, dv.dv_no, dv.claimant_name, COALESCE(dv.gross_amount, 0) AS dv_gross,
                     UPPER(COALESCE(dst.name, '')) AS dv_status, COALESCE(MAX(tot.total), 0) AS dv_total,
@@ -611,8 +662,8 @@ class StatusOfFundService
                          GROUP BY a2.dv_id) tot ON tot.dv_id = a.dv_id
              WHERE e.status = 'converted' AND {$scope}
              GROUP BY a.allocation_id, a.allocation_type, a.allocation_number, a.request_referrence_no, a.description, a.requesting_rc_id, rc.rc_name, rc.rc_code,
-                      v.vendor_name, dv.dv_id, dv.dv_no, dv.claimant_name, dv.gross_amount, dst.name
-             ORDER BY a.allocation_id",
+                      v.vendor_name, dv.dv_id, dv.dv_no, dv.claimant_name, dv.gross_amount, dst.name".($saroId > 0 ? ', a.fund_tracking_id' : '').'
+             ORDER BY a.allocation_id',
             'DB'
         ) ?: [];
 
@@ -633,6 +684,7 @@ class StatusOfFundService
                 'rc_name' => trim((string) ($r['rc_name'] ?? '')),
                 'rc_code' => trim((string) ($r['rc_code'] ?? '')),
                 'dv_no' => trim((string) ($r['dv_no'] ?? '')),
+                'connected' => in_array($r['connected'] ?? false, [true, 't', 'true', '1', 1], true),   // charged to THIS SARO on its own form (not a Sub-Program guess)
                 'obligated' => $obligated,
                 'disbursed' => $disbursed,
                 'accounts_payable' => round($obligated - $disbursed, 2),
@@ -644,8 +696,9 @@ class StatusOfFundService
 
     /**
      * The statement of one SARO: the SARO, its NCAs, and the obligations — all of them, or only those of one RC ($rcId = the RFA / LAA's requesting RC; '' = every RC).
-     * A SARO that supplemental budgets are linked to lists exactly the RFAs / LAAs on THEIR lines (`mode` 'supplemental'); any other is matched by its Sub-Program
-     * (`mode` 'sub_program') — see loadObligations(). `basis` says which, in words. `rcs` always lists every RC that has an RFA / LAA under the SARO (the options of the RC
+     * The RFAs / LAAs connected to the SARO on their own form are always listed (`connected`); besides them a SARO that supplemental budgets are linked to lists exactly the
+     * RFAs / LAAs on THEIR lines (`mode` 'supplemental'), and any other is matched by its Sub-Program for the RFAs / LAAs that name no SARO (`mode` 'sub_program') — see
+     * loadObligations(). `basis` says which, in words. `rcs` always lists every RC that has an RFA / LAA under the SARO (the options of the RC
      * filter), whatever $rcId is. The totals follow the rows that are shown:
      *   balance_obligated   SARO amount − obligated        (what of the SARO is not yet obligated)
      *   balance_disbursed   NCA released − disbursed       (cash released and not yet paid out)
@@ -685,30 +738,43 @@ class StatusOfFundService
                 'id' => (int) $n['id'], 'reference' => trim((string) ($n['reference'] ?? '')), 'amount' => round((float) $n['amount'], 2), 'date' => $n['date'] ?? null,
             ], $ncas);
 
+            // The RFAs / LAAs CONNECTED to this SARO (its number picked on their form) are always listed, exactly. Besides them: the RFAs / LAAs on the budget lines of the supplemental budgets
+            // linked to the SARO, or — a SARO with none — those matched by its Sub-Program, which is a guess for the ones that name no SARO.
             $note = '';
             $all = [];
+            $connected = $this->connectedCount((int) $saroId);
             $requests = $this->supplementalRequestsOf((int) $saroId);
+            $parts = [];
             if ($requests) {
                 $mode = 'supplemental';
                 $approved = array_column(array_filter($requests, static fn (array $q): bool => $q['status'] === 'APPROVED'), 'id');
-                $basis = 'RFAs / LAAs on the budget lines of the supplemental budget'.(count($approved) === 1 ? '' : 's').' linked to this SARO ('.count($approved).' approved of '.count($requests).')';
-                if ($approved) {
-                    $all = $this->loadObligations(0, '', $approved);
-                } else {
+                $parts[] = 'RFAs / LAAs on the budget lines of the supplemental budget'.(count($approved) === 1 ? '' : 's').' linked to this SARO ('.count($approved).' approved of '.count($requests).')';
+                $all = $this->loadObligations(0, '', $approved, (int) $saroId);
+                if (!$approved && !$all) {
                     $note = 'The supplemental budget'.(count($requests) === 1 ? ' linked' : 's linked').' to this SARO '.(count($requests) === 1 ? 'is' : 'are').' not approved yet, so '
                         .(count($requests) === 1 ? 'it has' : 'they have').' no budget lines — and no RFAs / LAAs — to list.';
                 }
             } else {
                 $mode = 'sub_program';
-                $basis = 'RFAs / LAAs of NG Subsidy in FY '.$fy.' under the Sub-Program '.$sub.($saro['sub_program_name'] ? ' — '.$saro['sub_program_name'] : '');
-                if ($fy <= 0) {
-                    $note = 'This SARO has no fiscal year, so no RFAs / LAAs can be matched to it.';
-                } elseif ($sub === '') {
-                    $note = 'This SARO has no Sub-Program, so no RFAs / LAAs can be matched to it. Set its Sub-Program in the SARO registry.';
-                } else {
-                    $all = $this->loadObligations($fy, $sub);
+                $bySub = $fy > 0 && $sub !== '';
+                if ($bySub) {
+                    $parts[] = 'RFAs / LAAs of NG Subsidy in FY '.$fy.' under the Sub-Program '.$sub.($saro['sub_program_name'] ? ' — '.$saro['sub_program_name'] : '')
+                        .($this->hasSaroLink() ? ', not connected to another SARO' : '');
+                }
+                $all = $this->loadObligations($bySub ? $fy : 0, $bySub ? $sub : '', [], (int) $saroId);
+                if (!$bySub && !$connected) {
+                    $note = $fy <= 0
+                        ? 'This SARO has no fiscal year, so no RFAs / LAAs can be matched to it.'
+                        : 'This SARO has no Sub-Program, so no RFAs / LAAs can be matched to it. Set its Sub-Program in the SARO registry, or pick this SARO on the RFA.';
                 }
             }
+            if ($connected > 0) {
+                $parts[] = 'RFAs / LAAs connected to this SARO ('.$connected.')';
+                if (!$all && $note === '') {
+                    $note = ($connected === 1 ? 'The RFA / LAA connected' : 'The '.$connected.' RFAs / LAAs connected').' to this SARO '.($connected === 1 ? 'has' : 'have').' not drawn from a CBA yet (not approved), so there is nothing to list.';
+                }
+            }
+            $basis = implode(' + ', $parts);
 
             // the RC filter's options come from every RFA / LAA of the SARO; the rows shown are the picked RC's
             $rcs = [];
@@ -746,6 +812,7 @@ class StatusOfFundService
                 'ncas' => $ncas,
                 'mode' => $mode,
                 'basis' => $basis,
+                'connected' => $connected,   // RFAs / LAAs charged to this SARO on their own form (any status); each listed row says `connected` too
                 'rcs' => $rcs,
                 'rc_id' => $rcId,
                 'rc_name' => $rcName,

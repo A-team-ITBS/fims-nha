@@ -364,7 +364,9 @@ year; `project_name` prints on the a row. With no COB line to read, a, b, c and 
 print blank; a negative c prints with its minus sign), B. Allotment Reference
 (**h** and **j** = the RFA amount, `adjustment_additive/_deductive` for i),
 C. Funding Source (`funding_source`: subsidy,
-equity, corporate_receipts checkboxes; SARO / OR no. + date; agency name),
+equity, corporate_receipts checkboxes; SARO / OR no. + date; agency name — the **SARO no. and date** are the SARO picked on the RFA form
+(`budget_allocation.fund_tracking_id`: the SARO's number and its date, written like the RFA's own date, `August 05, 2026`; blank when none is picked — a saved RFA
+reads it in `PrintPayloadService`, the form's Print Preview from the field); the OR lines are always blank),
 Certified Funds Available (`certified_funds_name`, title default "Chief
 Corporate Accountant"), Recommending Approval / Approved. Amounts print in
 14-character underlined slots; blanks print as underscores.
@@ -1363,8 +1365,8 @@ a zero left blank on an RFA row.
 **Payload**: `saro { reference, description, date, amount }`, `ncas [{ reference, date, amount }]`, `obligations [{ number, payee, particulars, obligated, disbursed }]`, optional `rc_name`,
 `as_of` (default today), `note`. The payable, totals and balances are worked out here from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>]`.
 **Data / UI** — `status-of-fund-page.php` (header **Print Statement**, or NG Subsidy's print icon): `GET /status_of_fund/saros` + `GET /status_of_fund/statement/{id}?rc_id=` →
-`POST /print/sof`; the preview is that PDF itself, with **Print** and **Download PDF**. The obligations are the RFAs / LAAs on the lines of the supplemental budgets linked to the SARO, or — with none —
-those matched by its Sub-Program; and the RC filter: `system_docs/modules/STATUS-OF-FUNDS.md`.
+`POST /print/sof`; the preview is that PDF itself, with **Print** and **Download PDF**. The obligations are the RFAs / LAAs **connected** to the SARO (its number picked on the RFA form — exact), plus the RFAs / LAAs on the lines of the supplemental budgets linked to
+the SARO, or — with none — those that name no SARO matched by its Sub-Program; and the RC filter: `system_docs/modules/STATUS-OF-FUNDS.md`.
 
 ## BS — Balance Sheet (Statement of Financial Position)
 

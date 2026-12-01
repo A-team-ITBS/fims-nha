@@ -3,7 +3,8 @@
 Registry → **Status of Funds**. Read-only: where each fund source stands — what is available, what has been disbursed — with the
 records behind it, and a printable per-SARO statement (PDF). Page `app/pages/status-of-fund-page.php` (view `views/StatusOfFundPage.php`,
 controller `StatusOfFundPageController`, menu item 972 under Registry 551), API `app/routes/status_of_fund.php`, service
-`app/services/StatusOfFundService.php`. **No new table and no SQL file** — it reads what the other fund pages keep.
+`app/services/StatusOfFundService.php`. **No table of its own** — it reads what the other fund pages keep. The one column it depends on optionally is `budget_allocation.fund_tracking_id` (`03 - alter_table/68`, the SARO an RFA is charged to): with it
+the statement lists the RFAs connected to a SARO exactly; without it the page works as before.
 
 ## What a "fund source" is
 
@@ -88,14 +89,21 @@ ACCOUNTS PAYABLE**: the SARO (`SARO NO. … dated …`, its amount under OBLIGAT
 *Obligations:* — one row per RFA / LAA — **Total**, **B A L A N C E**, and Prepared / Reviewed / Noted by lines. Amounts are in million pesos to three decimals, a
 negative in brackets. The sheet's *Validity Period* line is not printed: FIMS keeps no validity date on a SARO.
 
-**Obligations** (`StatusOfFundService::loadObligations()`) — the *approved* RFAs / LAAs (those that drew from a CBA — `budget_line_item_earmark` rows `converted`, not deleted), found one of two ways:
+**Obligations** (`StatusOfFundService::loadObligations()`) — the *approved* RFAs / LAAs (those that drew from a CBA — `budget_line_item_earmark` rows `converted`, not deleted), found up to three ways, together:
 
-- **A SARO that supplemental budgets are linked to** (`budget_revision.supp_fund_tracking_id`; declined and deleted requests do not count) lists **exactly** the RFAs / LAAs that drew on the budget lines
+- **Connected to the SARO** — the RFAs whose form names it: the RFA form has an optional **SARO** field (`03 - alter_table/68`, `budget_allocation.fund_tracking_id`). This is **exact**: everything such an RFA
+  drew counts, on whatever budget lines, whatever their Sub-Program or Type of Fund. These rows carry `connected: true`; `connected` (statement) counts the RFAs / LAAs charged to the SARO whatever their
+  status — a Draft already counts, though nothing is listed for it until it is approved and has drawn — and the SARO picker on the page shows the number next to each SARO. (An LAA has no SARO field, so
+  today only RFAs are connected.) Soft-deleted RFAs never count. Without the column nothing is connected and the statement is exactly what it was before.
+- **A SARO that supplemental budgets are linked to** (`budget_revision.supp_fund_tracking_id`; declined and deleted requests do not count) also lists **exactly** the RFAs / LAAs that drew on the budget lines
   its **approved** supplemental requests created (`budget_line_items.supplemental_revision_id`) — whatever those lines' Type of Fund (the SARO was picked on the request). `mode` = `supplemental`;
-  `basis` says how many of the linked requests are approved. A request that is only Saved / Submitted has no lines yet: the statement says so (`note`) and lists nothing.
-- **Any other SARO** — FIMS has no SARO on an RFA / LAA, so they are matched **by its Sub-Program**: RFAs / LAAs on NG Subsidy budget lines (Type of Fund NG SUPPORT) in a budget request of the SARO's
-  fiscal year whose Program block has the SARO's `sub_program`. A line a supplemental budget created is left out (it belongs to the SARO of its own request). Two such SAROs of one Sub-Program and year
-  show the same RFAs / LAAs; a SARO with no Sub-Program (or no fiscal year) shows none and says why. `mode` = `sub_program`.
+  `basis` says how many of the linked requests are approved. A request that is only Saved / Submitted has no lines yet: the statement says so (`note`) and lists nothing for it.
+- **Any other SARO** — the RFAs / LAAs that name no SARO are matched **by its Sub-Program**: on NG Subsidy budget lines (Type of Fund NG SUPPORT) in a budget request of the SARO's fiscal year whose Program
+  block has the SARO's `sub_program`. This is an approximation, and an RFA / LAA **connected to another SARO is left out** (it is listed under that one — so linking an RFA moves it off the guess). A line a
+  supplemental budget created is left out (it belongs to the SARO of its own request). Two such SAROs of one Sub-Program and year show the same unconnected RFAs / LAAs; a SARO with no Sub-Program (or no
+  fiscal year) matches none this way — it shows only what is connected to it, or says why there is nothing. `mode` = `sub_program`.
+
+`basis` joins the ways in words ("… under the Sub-Program …, not connected to another SARO + RFAs / LAAs connected to this SARO (3)"), and the page's info line adds how many of the listed rows are connected.
 
 Per RFA / LAA, in the order they were made:
 

@@ -25,8 +25,10 @@ namespace PHPMaker2024\FIMS;
  *
  * The Statement opens as a modal: the Status of Funds of ONE SARO (the client's `for print` sheet — the SARO and its NCAs, then the RFAs / LAAs obligated under it with
  * what has been disbursed against each, and the balance), optionally limited to one RC (Responsibility Center). It is PDF only: the preview is the PDF the server renders
- * (POST /print/sof → StatusOfFundPrintService) and Print / Download PDF use that same file. The RFAs / LAAs are those on the budget lines of the supplemental budgets linked to
- * the SARO, or — a SARO with none — those matched by its Sub-Program (see StatusOfFundService::loadObligations()). There is no Excel / CSV version.
+ * (POST /print/sof → StatusOfFundPrintService) and Print / Download PDF use that same file. The RFAs / LAAs listed are, first, the ones CONNECTED to the SARO — its number picked on
+ * the RFA form (SARO section, budget_allocation.fund_tracking_id) — which are exact and count whatever their Sub-Program; the SARO picker says how many each SARO has, and the
+ * info line under the filters how many of the listed rows are connected. Besides them: the RFAs / LAAs on the budget lines of the supplemental budgets linked to the SARO, or — a
+ * SARO with none — those that name no SARO matched by its Sub-Program (see StatusOfFundService::loadObligations()). There is no Excel / CSV version.
  *   /status_of_fund/saros  /status_of_fund/statement/{id}?rc_id=
  */
 @session_start();
@@ -842,7 +844,8 @@ async function sof_openReport() {
             sof_rpMsg('There is no SARO' + (sof.year ? ' in FY ' + sof.year : '') + ' to print a statement for.');
             return;
         }
-        sel.innerHTML = rp.saros.map(x => `<option value="${sof_esc(x.id)}">${sof_esc((x.reference || '#' + x.id) + (x.fiscal_year ? ' · FY ' + x.fiscal_year : '') + (x.description ? ' — ' + sof_clip(x.description, 70) : ''))}</option>`).join('');
+        // the RFAs / LAAs charged to a SARO on their own form are counted in its option, so the SARO that has some is easy to tell
+        sel.innerHTML = rp.saros.map(x => `<option value="${sof_esc(x.id)}">${sof_esc((x.reference || '#' + x.id) + (x.fiscal_year ? ' · FY ' + x.fiscal_year : '') + (x.connected ? ` · ${x.connected} RFA / LAA connected` : '') + (x.description ? ' — ' + sof_clip(x.description, 70) : ''))}</option>`).join('');
         sel.disabled = false;
         rp.saroId = String(rp.saros[0].id);
         sel.value = rp.saroId;
@@ -866,7 +869,9 @@ async function sof_rpLoad() {
         rcSel.value = rp.rcId;
         rcSel.disabled = !rcs.length;
 
-        $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in million pesos.`);
+        // "… : 5 listed (3 connected to this SARO) …" — a connected RFA / LAA is the SARO's own, the rest are matched (see the basis)
+        const nConn = (d.obligations || []).filter(o => o.connected).length;
+        $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${nConn ? ` (${nConn} connected to this SARO)` : ''}${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in million pesos.`);
         await sof_rpPdf(my);
     } catch (e) {
         if (my === rp.seq) sof_rpMsg('Could not load the statement: ' + e.message, true);
