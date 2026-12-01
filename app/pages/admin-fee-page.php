@@ -13,7 +13,9 @@ namespace PHPMaker2024\FIMS;
  *        (Voucher?admin_fee=<id>), whose New Disbursement Voucher form opens filled in (payee NHA Corporate Fund, on the billing DV's RFA, locked;
  *        the fee does not use the RFA's balance);
  *        the row shows "In DV" while the DV runs its chain and "Collected" once it is released. A cancelled / deleted DV frees it.
- *      - "Create FTLA Request Memo" (one or more rows) redirects to FtlaPage?ftla_request=1&amount=&particulars=&subject=[&rfa=] — print only.
+ *      - "Create FTLA Request Memo" (one or more rows) redirects to CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]
+ *        — its "FTLA Preparation" tab opens with the FTLA Request Memo filled in, to Save Draft / Submit to Treasury (saved as a
+ *        Draft FTLA, FtlaService::saveMemo()) and print. The billings are not linked to the memo.
  * The rate: app/pages/admin-fee-rates-page.php.
  */
 $_af_api = rtrim((string) Config('API.FIMS_URL'), '/');
@@ -178,7 +180,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
             <div class="nha-modal-body">
                 <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee from the <b>NHA Corporate Fund</b>:<br>
                     <b>Create Admin Fee DV</b> — tick <b>one</b> billing (one DV per billing, so it matches its RFA): opens the Disbursement Voucher page with the new DV filled in, on the billing's RFA (the fee does not use its balance), for you to check and save.<br>
-                    <b>Create FTLA Request Memo</b> — tick one or more: opens the FTLA page with the memo asking Treasury for the fund transfer, filled in for you to print.</p>
+                    <b>Create FTLA Request Memo</b> — tick one or more: opens the FTLA page with the memo asking Treasury for the fund transfer, filled in for you to save, submit to Treasury and print.</p>
                 <div class="nha-tbl-scroll">
                     <table class="nha-tbl">
                         <thead><tr><th class="af-chk"><input type="checkbox" id="af-d-all" title="Select all"></th><th>DV Number</th><th>RFA No.</th><th>Date</th><th>Program / Project</th><th class="u-text-right">Billing Amount</th><th class="u-text-right">Admin Fee</th></tr></thead>
@@ -203,7 +205,9 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
    ADMINISTRATION FEE   prefix: af_
 ═══════════════════════════════════════════════════════════════ */
 const AF_API = <?= json_encode($_af_api) ?> + '/admin-fee';
-const AF_FTLA = <?= json_encode(GetUrl('FtlaPage')) ?>; // DV Processing → FTLA: ?ftla_request=1&amount=&particulars=&subject=[&rfa=] opens the FTLA Request Memo filled in
+// DV Processing → Check Disbursement Voucher, tab "FTLA Preparation" (embeds ftla-page.php):
+// ?ftla_request=1&amount=&particulars=&subject=[&rfa=] switches to that tab and opens the FTLA Request Memo filled in
+const AF_FTLA = <?= json_encode(GetUrl('CheckDisbursementVoucherPage')) ?>;
 const AF_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher: ?admin_fee=<id> (new Admin Fee DV of one billing), ?dv=<dv_id> (view)
 const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), timer: null, programsLoaded: false, page: 1 };
 const AF_PAGE_SIZE = 15;   // rows per page of the main table (the TOTAL row counts every filtered row, not only the page)
@@ -520,14 +524,15 @@ function af_continueDv() {
 }
 
 // The FTLA page opens its FTLA Request Memo (the memo to Treasury asking for the fund transfer) filled in: the total fee and what it covers.
-// Print only — the memo is not saved and does not change the billings.
+// The memo is saved there (Save Draft / Submit to Treasury, as a Draft FTLA); the billings themselves are not changed.
 function af_requestMemo() {
     const rows = af_freeApproved().filter(r => af.dvPick.has(r.admin_fee_id));
     if (!rows.length) return;
     const fee = Math.round(rows.reduce((t, r) => t + Number(r.fee_amount), 0) * 100) / 100;
     const rates = [...new Set(rows.map(r => af_pct(r.rate)))].join(', ');
     const particulars = `administration fee (${rates}) on ${rows.length} project billing${rows.length === 1 ? '' : 's'} approved by FMD (DV ${rows.map(r => r.dv_no).join(', ')})`;
-    const q = new URLSearchParams({ ftla_request: '1', amount: fee.toFixed(2), particulars, subject: 'Request for Fund Transfer — Administration Fee' });
+    const q = new URLSearchParams({ ftla_request: '1', amount: fee.toFixed(2), particulars, subject: 'Request for Fund Transfer — Administration Fee',
+        type: 'ADMIN_FEE_FUND_TRANSFER' });   // the memo's Type (FtlaService::MEMO_TRANSFER_TYPES)
     // the memo has one RFA No. field: filled only when every ticked billing has the same RFA (otherwise the user picks it)
     const rfas = [...new Set(rows.map(r => r.rfa_number || ''))];
     if (rfas.length === 1 && rfas[0]) q.set('rfa', rfas[0]);

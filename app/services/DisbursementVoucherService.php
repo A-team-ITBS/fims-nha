@@ -821,6 +821,40 @@ class DisbursementVoucherService
      * from "active", so they don't block re-linking, but their own net_amount still counted here
      * while they held it).
      */
+    /**
+     * Budget / paid / remaining of several RFAs at once — the same figures withRfaBudget() gives the voucher
+     * form's picker, without the line items. Keyed by allocation_id. Used by FtlaService::getAllocationOptions().
+     */
+    public function rfaBalances(array $allocationIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $allocationIds))));
+        if (!$ids) {
+            return [];
+        }
+        $rows = App\ExecuteRows(
+            "SELECT a.allocation_id, a.po_amount, {$this->rfaLineTransactionSql()}
+             FROM {$this->tableRfa} a WHERE a.allocation_id IN (" . implode(',', $ids) . ')',
+            'DB'
+        ) ?: [];
+        $out = [];
+        foreach ($rows as $rfa) {
+            $budget = is_numeric($rfa['po_amount']) && (float) $rfa['po_amount'] > 0 ? (float) $rfa['po_amount'] : 0.0;
+            if ($budget <= 0) {
+                foreach (json_decode((string) ($rfa['line_transaction'] ?? '[]'), true) ?: [] as $line) {
+                    $budget += (float) ($line['requested_amount'] ?? $line['allocated_amount'] ?? 0);
+                }
+            }
+            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], null);
+            $out[(int) $rfa['allocation_id']] = [
+                'budget_amount'     => round($budget, 2),
+                'paid_amount'       => round($paid, 2),
+                'remaining_balance' => round($budget - $paid, 2),
+            ];
+        }
+
+        return $out;
+    }
+
     private function withRfaBudget(array $rfa, ?int $excludeDvId = null): array
     {
         $budgetAmount = is_numeric($rfa['po_amount']) && (float) $rfa['po_amount'] > 0 ? (float) $rfa['po_amount'] : 0.0;
