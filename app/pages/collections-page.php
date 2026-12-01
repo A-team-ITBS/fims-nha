@@ -220,6 +220,35 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     </div>
 
     <!-- ══════════════════════════════════════════════
+         MODAL: Preview before save — read-only summary of the report about to be
+         registered (details + both sections + the JEV entries it will lead to).
+         Nothing is saved until "Confirm & Save"; Back returns to the form unchanged.
+    ══════════════════════════════════════════════ -->
+    <div class="fims-modal-overlay" id="m-col-preview" style="display:none;">
+        <div class="fims-modal-dialog u-modal-2xl">
+            <div class="fims-modal-content" style="max-height:92vh;">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Preview — Review before saving</div></div>
+                    <button class="fims-modal-close" data-close="m-col-preview">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <div id="colPreviewBody"></div>
+                    <!-- JEVs are created together with the report on Confirm & Save, so the Book
+                         they post under has to be picked here (same Book field as the JEV modal). -->
+                    <div class="fims-form-group" style="max-width:320px;margin-top:14px;">
+                        <label class="fims-label">Book for the Journal Entry Vouchers *</label>
+                        <select class="fims-select" id="colPreviewBook"><option value="">Select a book…</option></select>
+                    </div>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-col-preview">Back to Edit</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="colConfirmSaveBtn">Confirm &amp; Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════
          MODAL: Journal Entry Voucher prefill (Collection leg / Deposit leg) —
          review-then-submit, same "pro-forma" shape as the IAR/Property Record
          modules' own JEV submit (DisbursementVoucherService::createStandaloneJev()).
@@ -1170,19 +1199,125 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             lines: lines,
             deposits: deposits,
         };
-        const url = id ? (API + '/' + id + '/update') : (API + '/store');
+        // Nothing is sent yet — show the preview first; "Confirm & Save" does the actual request.
+        colPendingSave = { url: id ? (API + '/' + id + '/update') : (API + '/store'), payload: payload };
+        renderColPreview(payload);
+        openModal('m-col-preview');
+        colJevLoadBooks(); // fills the preview's Book picker too
+    });
+
+    // ── Preview before save ──
+    let colPendingSave = null; // { url, payload }
+    const COL_CASH_OFFICERS_LABEL = '1-01-01-010 — Cash-Collecting Officers';
+
+    function renderColPreview(p) {
+        const region = regions.find(r => String(r.rc_id) === String(p.rc_id));
+        const officerSel = document.getElementById('col_collecting_officer_id');
+        const officerName = (officerSel.selectedOptions[0] && officerSel.value) ? officerSel.selectedOptions[0].textContent : '—';
+        const totalLines = p.lines.reduce((s, l) => s + l.amount, 0);
+        const totalDeps  = p.deposits.reduce((s, d) => s + d.amount, 0);
+
+        const lineRows = p.lines.map(function (l) {
+            const a = colResolveAccount(l.coa_account_id);
+            return '<tr><td>' + escapeHtml(a ? colLineLabel(a) : l.coa_account_id) + '</td><td class="text-right">' + fmtPeso(l.amount) + '</td></tr>';
+        }).join('');
+        const depRows = p.deposits.map(function (d) {
+            const b = bankAccounts.find(x => String(x.bank_account_id) === String(d.bank_account_id));
+            return '<tr><td>' + escapeHtml(colDepBankLabel(b)) + '</td>' +
+                '<td>' + escapeHtml((d.period_from || '—') + ' to ' + (d.period_to || '—')) + '</td>' +
+                '<td class="text-right">' + fmtPeso(d.amount) + '</td></tr>';
+        }).join('');
+
+        // JEV entries each section will lead to (same shape the server builds in
+        // CollectionsService::proformaJev() — shown here so what's being registered is clear).
+        function jevTable(title, rows, totalDr, totalCr) {
+            return '<div class="fims-form-section-title" style="margin-top:14px;">' + title + '</div>' +
+                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right" style="width:140px">Debit</th><th class="text-right" style="width:140px">Credit</th></tr></thead><tbody>' + rows +
+                '</tbody><tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right">' + fmtPeso(totalDr) + '</td><td class="text-right">' + fmtPeso(totalCr) + '</td></tr></tfoot></table>';
+        }
+        let jevHtml = '';
+        if (p.lines.length) {
+            const rows = '<tr><td>' + escapeHtml(COL_CASH_OFFICERS_LABEL) + '</td><td class="text-right">' + fmtPeso(totalLines) + '</td><td></td></tr>' +
+                p.lines.map(function (l) {
+                    const a = colResolveAccount(l.coa_account_id);
+                    return '<tr><td style="padding-left:24px;">' + escapeHtml(a ? a.account_code + ' — ' + a.account_title : l.coa_account_id) + '</td><td></td><td class="text-right">' + fmtPeso(l.amount) + '</td></tr>';
+                }).join('');
+            jevHtml += jevTable('Collection JEV (Dr Cash-Collecting Officers / Cr Collection lines)', rows, totalLines, totalLines);
+        }
+        if (p.deposits.length) {
+            const rows = p.deposits.map(function (d) {
+                const b = bankAccounts.find(x => String(x.bank_account_id) === String(d.bank_account_id));
+                return '<tr><td>' + escapeHtml(b ? ((b.account_code ? b.account_code + ' — ' : '') + b.account_name) : d.bank_account_id) + '</td><td class="text-right">' + fmtPeso(d.amount) + '</td><td></td></tr>';
+            }).join('') + '<tr><td style="padding-left:24px;">' + escapeHtml(COL_CASH_OFFICERS_LABEL) + '</td><td></td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr>';
+            jevHtml += jevTable('Deposit JEV (Dr Bank accounts / Cr Cash-Collecting Officers)', rows, totalDeps, totalDeps);
+        }
+
+        document.getElementById('colPreviewBody').innerHTML =
+            '<div class="fims-form-section-title">Report Details</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;font-size:13px;">' +
+                '<div><div class="fims-label">Region / Office</div>' + escapeHtml(region ? region.rc_code + ' — ' + region.rc_name : '—') + '</div>' +
+                '<div><div class="fims-label">Collecting Officer</div>' + escapeHtml(officerName) + '</div>' +
+                '<div><div class="fims-label">Collecting Office</div>' + escapeHtml(p.collecting_office || '—') + '</div>' +
+                '<div><div class="fims-label">Date</div>' + escapeHtml(p.report_date) + '</div>' +
+            '</div>' +
+            (p.lines.length ? '<div class="fims-form-section-title" style="margin-top:14px;">Collection(s)</div>' +
+                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right" style="width:160px">Amount</th></tr></thead><tbody>' + lineRows +
+                '</tbody><tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right">' + fmtPeso(totalLines) + '</td></tr></tfoot></table>' : '') +
+            (p.deposits.length ? '<div class="fims-form-section-title" style="margin-top:14px;">Deposit</div>' +
+                '<table class="fims-table"><thead><tr><th>Bank</th><th>Period Covered</th><th class="text-right" style="width:160px">Amount</th></tr></thead><tbody>' + depRows +
+                '</tbody><tfoot><tr style="font-weight:700;"><td colspan="2">Total</td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr></tfoot></table>' : '') +
+            jevHtml +
+            '<div style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-top:10px;">Confirm &amp; Save registers the report and creates the Journal Entry Vouchers above as Drafts under the Book you pick below.</div>';
+    }
+
+    document.getElementById('colConfirmSaveBtn').addEventListener('click', function () {
+        if (!colPendingSave) return;
+        const bookId = document.getElementById('colPreviewBook').value;
+        if (!bookId) { toast('Select a Book for the Journal Entry Vouchers.', true); return; }
         const btn = this;
+        const pending = colPendingSave;
         btn.disabled = true;
-        fetch(url, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
+
+        // Creates the report, then one JEV (DRAFT, via the same server-built lines the JEV
+        // modal reviews) per section that has lines. If the report saves but a JEV doesn't, the
+        // report is kept and the row's JEV button can retry just that leg.
+        function createJev(reportId, leg) {
+            return fetch(API + '/' + reportId + '/jev-prefill/' + leg, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ book_id: bookId }) })
+                .then(r => r.json())
+                .then(function (j) { return { leg: leg, ok: !!(j && j.success), msg: j && j.message, jevNo: j && j.data && j.data.jev_no }; })
+                .catch(function () { return { leg: leg, ok: false, msg: 'Could not reach the server.' }; });
+        }
+
+        fetch(pending.url, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(pending.payload) })
             .then(r => r.json())
             .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); btn.disabled = false; return; }
-                toast('Collection report saved.');
+                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); closeModal('m-col-preview'); btn.disabled = false; return null; }
+                colPendingSave = null;
+                const reportId = (json.data && json.data.collection_report_id) || null;
+                const legs = [];
+                if (pending.payload.lines.length) legs.push('collection');
+                if (pending.payload.deposits.length) legs.push('deposit');
+                if (!reportId) return { legs: [], results: [] };
+                // sequential, so the JEV numbers come out in Collection → Deposit order
+                return legs.reduce(function (chain, leg) {
+                    return chain.then(function (acc) { return createJev(reportId, leg).then(function (r) { acc.push(r); return acc; }); });
+                }, Promise.resolve([])).then(function (results) { return { results: results }; });
+            })
+            .then(function (out) {
+                btn.disabled = false;
+                if (!out) return;
+                closeModal('m-col-preview');
                 closeModal('m-col-report');
                 refreshColLists();
-                btn.disabled = false;
+                const failed = out.results.filter(r => !r.ok);
+                const made = out.results.filter(r => r.ok).map(r => r.jevNo).filter(Boolean);
+                if (failed.length) {
+                    toast('Report saved, but ' + failed.map(f => f.leg + ' JEV failed (' + (f.msg || 'error') + ')').join('; ') + ' — use the row\'s JEV button to retry.', true);
+                } else {
+                    toast('Collection report saved' + (made.length ? ' — JEV ' + made.join(', ') + ' saved as Draft.' : '.'));
+                }
             })
-            .catch(() => { toast('Could not reach the server.', true); btn.disabled = false; });
+            .catch(function () { toast('Could not reach the server.', true); btn.disabled = false; });
     });
 
     // ── Journal Entry Voucher prefill modal (Collection leg / Deposit leg) ──
@@ -1193,8 +1328,10 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         if (colJevBooksLoaded) return colJevBooksLoaded;
         colJevBooksLoaded = fetch('/api/books/all', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
             const books = (json && json.data) ? json.data : [];
-            document.getElementById('colJevBook').innerHTML = '<option value="">Select a book…</option>' +
+            const opts = '<option value="">Select a book…</option>' +
                 books.map(b => '<option value="' + b.book_id + '">' + escapeHtml(b.name) + '</option>').join('');
+            document.getElementById('colJevBook').innerHTML = opts;
+            document.getElementById('colPreviewBook').innerHTML = opts;
         });
         return colJevBooksLoaded;
     }
@@ -1250,11 +1387,11 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 }
                 const d = json.data;
                 if (d.already) {
-                    document.getElementById('colJevForm').style.display = 'none';
-                    document.getElementById('colJevSubmitBtn').style.display = 'none';
-                    document.getElementById('colJevAlready').style.display = '';
-                    document.getElementById('colJevAlready').textContent = 'Already journalized as ' + d.already.jev_no +
-                        (d.already.jev_status ? ' (' + String(d.already.jev_status).replace(/_/g, ' ').toLowerCase() + ')' : '') + '. See Journal Entry Vouchers.';
+                    // This leg already has a JEV — go straight to viewing it on the Journal Entry
+                    // Vouchers page instead of showing a dead-end message.
+                    closeModal('m-col-jev');
+                    window.location.href = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.already.jev_id) +
+                        '&status=' + encodeURIComponent(d.already.jev_status || '');
                     return;
                 }
                 document.getElementById('colJevDate').value = d.jev_date || '';

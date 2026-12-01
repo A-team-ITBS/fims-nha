@@ -319,9 +319,22 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 .nha-root .brv-sp-card-rm:hover, .nha-root .brv-sp-pblock-rm:hover { background: var(--red, #DC3545); color: #FFFFFF; }
 .nha-root .brv-sp-card-rm[hidden], .nha-root .brv-sp-pblock-rm[hidden] { display: none; }
 .nha-root .brv-sp-card-body { display: flex; flex-direction: column; gap: 12px; }
-.nha-root .brv-sp-row4 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-@media (min-width: 640px) { .nha-root .brv-sp-row4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1000px) { .nha-root .brv-sp-row4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Type of Fund · Component · Sub-Component · Source of Fund · Program Source · Proposed Amount — six fields, as on the Budget Request form */
+.nha-root .brv-sp-row6 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 640px) { .nha-root .brv-sp-row6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .nha-root .brv-sp-row6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* Program Source: type to search (a list of full sentences), so once the fields sit side by side its menu is wider than its own column and floats over the fields
+   to its LEFT while open (anchored to the right edge: it is the fifth of six columns, so growing rightwards would run out of the modal) */
+.nha-root .brv-sp-ps { position: relative; }
+.nha-root .brv-sp-ps-menu {
+    position: absolute; z-index: 30; top: 100%; left: 0; width: 100%; margin-top: 4px; max-height: 260px; overflow-y: auto;
+    background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14);
+}
+@media (min-width: 640px) { .nha-root .brv-sp-ps-menu { left: auto; right: 0; width: 420px; max-width: min(420px, 85vw); } }
+.nha-root .brv-sp-ps-menu[hidden] { display: none; }
+.nha-root .brv-sp-ps-opt { padding: 8px 12px; font-size: 13px; line-height: 1.35; color: var(--afims-text, #1A1B21); cursor: pointer; }
+.nha-root .brv-sp-ps-opt:hover, .nha-root .brv-sp-ps-opt.is-active { background: var(--afims-heading-fill, #000E3E); color: #FFFFFF; }
+.nha-root .brv-sp-ps-none { padding: 8px 12px; font-size: 12px; font-style: italic; color: var(--afims-text-disabled, #A9AAB8); }
 .nha-root .brv-sp-amtwrap { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #FFFFFF); }
 .nha-root .brv-sp-amtwrap:focus-within { border-color: var(--afims-heading-fill, #000E3E); box-shadow: 0 0 0 3px rgba(15, 32, 69, .08); }
 .nha-root .brv-sp-amtpre { display: flex; align-items: center; padding: 0 12px; font-size: 13px; font-weight: 700; color: var(--subtle, #62657E); background: var(--surf, #F4F7FA); border-right: 1px solid var(--bdr, #E4ECF2); }
@@ -1546,7 +1559,8 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
    Supplemental tab (#brv-supp) — NEW projects released by a SARO and not in the approved COB.
 
    The user picks the SARO (the request's own), then builds the projects the way the Budget Request form does: a Program block (Program + optional Sub-Program),
-   and under it a card per project — Region, Project (type to search an existing project or enter a new one), Location, Type of Fund, Component, Sub-Component, ONE Proposed Amount and Supporting Documents (an uploaded
+   and under it a card per project — Region, Project (type to search an existing project or enter a new one), Location, Type of Fund, Component, Sub-Component, Source of Fund (required;
+   a fixed list), Program Source (optional; type to search fims.program_source), ONE Proposed Amount and Supporting Documents (an uploaded
    file ≤ 20 MB or a pasted link each). "+ Add Project" adds a card to a Program, "+ Add Program" adds another Program block. The card's chevron collapses it.
    The total of ALL the projects' amounts is what is held to the SARO's amount.
    The card has a Project Code field but it is not shown (hidden): it holds a picked existing project's code, which goes with the save; a NEW project has none — its code is
@@ -1554,7 +1568,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 
    Lists (fetched once, the first time the tab is opened): GET /program/all, /sub_program/all, /fund_tracking/list?type=SARO&fiscal_year=<this year> (only this year's
    SAROs are offered; a saved request whose SARO is of another year still shows that SARO when it is opened for Edit), /responsibility-center/all (the Regional offices are
-   the Regions), /type_of_fund/all, /component_type/all and /sub_component_type/all. The Project field searches GET /project/all?search=&program_code=&sub_program_code=
+   the Regions), /type_of_fund/all, /component_type/all, /sub_component_type/all and /program_source/all. The Project field searches GET /project/all?search=&program_code=&sub_program_code=
    as the user types. Picking a SARO whose sub-program is known fills the first empty Program block. The fiscal year is not asked for: the server takes it from the SARO.
    Removing a SAVED document of an existing project is immediate (DELETE /budget_revision/attachment/delete/{id}, after a confirm); every other change is sent with Save.
 
@@ -1591,7 +1605,9 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     const total = $('brv-sp-total'), grand = $('brv-sp-grand'), note = $('brv-sp-note'), hint = $('brv-sp-hint');
 
     // the lists; extra: the SARO of a request opened for Edit when it is not on this year's list (an earlier year's, or deleted since) — kept apart so it never joins the list for the next request
-    const S = { programs: [], subs: [], saros: [], regions: [], funds: [], components: [], subComponents: [], extra: null, ready: false, loading: null };
+    const S = { programs: [], subs: [], saros: [], regions: [], funds: [], components: [], subComponents: [], programSources: [], extra: null, ready: false, loading: null };
+    // Source of Fund is a fixed list (plain text on the budget line) — keep in sync with BudgetLineItemService::SOURCE_OF_FUND_OPTIONS and the Budget Request form
+    const SOURCE_FUNDS = [['BEGINNING BALANCE', 'Beginning Balance'], ['NEW FUNDS', 'New Funds'], ['ACCOUNTS PAYABLE', 'Accounts Payable']];
     const NO_SARO_YET = `There is no SARO for FY ${CURRENT_YEAR} in Fund Tracking yet.`;
     let seq = 0, lastFiles = [];
 
@@ -1832,13 +1848,67 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         return docs;
     }
 
-    /* ── a project card ── prefill: { supplemental_project_id, project_code, project_name, rc_id, location, type_of_fund_id, component_id, sub_component_id, proposed_amount, supporting_documents } */
+    /* ── Program Source: type to search a flat list of named source programs / projects ──
+       The visible input is the search box (focusing it lists everything, typing narrows it); picking an entry keeps its id on the card (card._ps). The id is let go
+       the moment the text stops being that entry's name. Optional — an empty box is fine; text that is not a pick is not (validate()). */
+    function wireProgramSource(card) {
+        const input = card.querySelector('.brv-sp-ps-name'), menu = card.querySelector('.brv-sp-ps-menu');
+        let shown = [], active = -1;
+        const close = () => { menu.hidden = true; active = -1; };
+        const pick = item => {
+            card._ps = { id: item.program_source_id, name: item.name };
+            input.value = item.name; input.title = item.name;
+            close();
+        };
+        const mark = i => {
+            active = i;
+            Array.from(menu.querySelectorAll('.brv-sp-ps-opt')).forEach((el, n) => el.classList.toggle('is-active', n === i));
+            const el = menu.querySelector('.brv-sp-ps-opt.is-active');
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+        };
+        const open = () => {
+            const q = input.value.trim().toLowerCase();
+            // a picked entry's own name is not a search: the whole list is offered, so the pick can be changed
+            const all = q && !(card._ps && input.value === card._ps.name) ? S.programSources.filter(x => String(x.name).toLowerCase().includes(q)) : S.programSources;
+            shown = all.slice(0, 50);
+            menu.innerHTML = shown.length
+                ? shown.map((x, i) => `<div class="brv-sp-ps-opt" role="option" data-i="${i}">${esc(x.name)}</div>`).join('')
+                : `<div class="brv-sp-ps-none">${S.ready ? 'No matching program source.' : 'Loading…'}</div>`;
+            active = -1;
+            menu.hidden = false;
+        };
+        input.addEventListener('focus', open);
+        input.addEventListener('input', () => {
+            if (card._ps && input.value !== card._ps.name) { card._ps = null; input.title = ''; }
+            open();
+        });
+        input.addEventListener('blur', close);
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); close(); return; }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (menu.hidden) open();
+                if (shown.length) mark(e.key === 'ArrowDown' ? (active + 1) % shown.length : (active - 1 + shown.length) % shown.length);
+            } else if (e.key === 'Enter' && !menu.hidden && active >= 0 && shown[active]) {
+                e.preventDefault();   // picks the highlighted entry; it must not submit the form
+                pick(shown[active]);
+            }
+        });
+        // mousedown (not click) with preventDefault: the input keeps focus, so its blur does not close the menu before the pick lands
+        menu.addEventListener('mousedown', e => {
+            e.preventDefault();
+            const el = e.target.closest('.brv-sp-ps-opt');
+            if (el && shown[Number(el.dataset.i)]) pick(shown[Number(el.dataset.i)]);
+        });
+    }
+
+    /* ── a project card ── prefill: { supplemental_project_id, project_code, project_name, rc_id, location, type_of_fund_id, component_id, sub_component_id, source_of_fund, program_source_id, program_source_name, proposed_amount, supporting_documents } */
     function addCard(pb, prefill) {
         const p = prefill || {}, n = ++seq;
         const card = document.createElement('div');
         card.className = 'brv-sp-card';
         card._pid = p.supplemental_project_id || null;
-        card._match = null; card._opts = new Map();
+        card._match = null; card._opts = new Map(); card._ps = null;
         card.innerHTML =
             '<div class="brv-sp-card-hd">'
             + '<button type="button" class="brv-sp-toggle" title="Collapse" aria-label="Collapse project"><svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg></button>'
@@ -1849,10 +1919,13 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             + `<div class="brv-sp-card-loc"><label class="brv-lbl" for="brv-sp-lc-${n}">Location</label><input type="text" class="brv-in brv-sp-loc" id="brv-sp-lc-${n}" maxlength="255" autocomplete="off" placeholder="e.g. Brgy. San Jose, Quezon City"></div>`
             + '<button type="button" class="brv-sp-card-rm" title="Remove project" aria-label="Remove project">&times;</button>'
             + '</div>'
-            + '<div class="brv-sp-card-body"><div class="brv-sp-row4">'
+            + '<div class="brv-sp-card-body"><div class="brv-sp-row6">'
             +   `<div><label class="brv-lbl" for="brv-sp-tf-${n}">Type of Fund <span class="brv-req">*</span></label><select class="brv-in brv-sp-fund" id="brv-sp-tf-${n}"><option value="">— Select type of fund —</option></select></div>`
             +   `<div><label class="brv-lbl" for="brv-sp-cp-${n}">Component</label><select class="brv-in brv-sp-comp" id="brv-sp-cp-${n}"><option value="">— None —</option></select></div>`
             +   `<div><label class="brv-lbl" for="brv-sp-sc-${n}">Sub-Component</label><select class="brv-in brv-sp-subcomp" id="brv-sp-sc-${n}"><option value="">— None —</option></select></div>`
+            +   `<div><label class="brv-lbl" for="brv-sp-sf-${n}">Source of Fund <span class="brv-req">*</span></label><select class="brv-in brv-sp-srcfund" id="brv-sp-sf-${n}"><option value="">— Select source of fund —</option>`
+            +     SOURCE_FUNDS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('') + '</select></div>'
+            +   `<div class="brv-sp-ps"><label class="brv-lbl" for="brv-sp-ps-${n}">Program Source</label><input type="text" class="brv-in brv-sp-ps-name" id="brv-sp-ps-${n}" autocomplete="off" placeholder="Type to search…"><div class="brv-sp-ps-menu" role="listbox" hidden></div></div>`
             +   `<div><label class="brv-lbl" for="brv-sp-am-${n}">Proposed Amount <span class="brv-req">*</span></label><div class="brv-sp-amtwrap"><span class="brv-sp-amtpre">₱</span><input type="text" inputmode="decimal" class="brv-in brv-sp-amount" id="brv-sp-am-${n}" autocomplete="off" placeholder="0.00"></div></div>`
             + '</div>'
             + '<div class="brv-sp-docs"><p class="brv-sp-docs-title">Supporting Documents</p><p class="brv-sp-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>'
@@ -1873,6 +1946,14 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             name.value = p.project_name;
         }
         card.querySelector('.brv-sp-loc').value = p.location || '';
+        // Source of Fund is a fixed list, so a saved value is simply selected (a value that is not in the list, which the server would not have accepted, leaves it empty)
+        card.querySelector('.brv-sp-srcfund').value = SOURCE_FUNDS.some(([v]) => v === p.source_of_fund) ? p.source_of_fund : '';
+        wireProgramSource(card);
+        if (p.program_source_id) {
+            card._ps = { id: p.program_source_id, name: p.program_source_name || '' };
+            const psIn = card.querySelector('.brv-sp-ps-name');
+            psIn.value = card._ps.name; psIn.title = card._ps.name;
+        }
         if (p.proposed_amount !== undefined && p.proposed_amount !== null && p.proposed_amount !== '') amt.value = amtText(p.proposed_amount);
 
         name.addEventListener('input', () => onNameInput(card));
@@ -1951,7 +2032,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     async function load() {
         hint.textContent = 'Loading programs, SAROs, regions and funds…';
         try {
-            const [programs, subs, saros, rcs, funds, comps, subComps] = await Promise.all([
+            const [programs, subs, saros, rcs, funds, comps, subComps, programSources] = await Promise.all([
                 getList(BASE + '/program/all'),
                 getList(BASE + '/sub_program/all'),
                 getList(BASE + '/fund_tracking/list?type=SARO&fiscal_year=' + CURRENT_YEAR + '&limit=1000'),
@@ -1959,10 +2040,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                 getList(BASE + '/type_of_fund/all'),
                 getList(BASE + '/component_type/all'),
                 getList(BASE + '/sub_component_type/all'),
+                getList(BASE + '/program_source/all'),
             ]);
             S.programs = programs; S.subs = subs; S.saros = saros;
             S.regions = rcs.filter(rc => rc.office_type === 'Regional');
-            S.funds = funds; S.components = comps; S.subComponents = subComps;
+            S.funds = funds; S.components = comps; S.subComponents = subComps; S.programSources = programSources;
             refillAll();
             fillSaros('');
             S.ready = true;
@@ -2035,6 +2117,8 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                     type_of_fund_id: c.querySelector('.brv-sp-fund').value,
                     component_id: c.querySelector('.brv-sp-comp').value,
                     sub_component_id: c.querySelector('.brv-sp-subcomp').value,
+                    source_of_fund: c.querySelector('.brv-sp-srcfund').value,
+                    program_source_id: c._ps ? c._ps.id : '',
                     proposed_amount: amtRaw(c.querySelector('.brv-sp-amount').value),
                     supporting_documents: docsOf(c, files),
                 });
@@ -2062,6 +2146,8 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                 if (!name) return pre + 'pick a project or enter the name of the new one.';
                 if (!m && !c.querySelector('.brv-sp-region').value) return pre + 'select the region.';
                 if (!c.querySelector('.brv-sp-fund').value) return pre + 'select the type of fund.';
+                if (!c.querySelector('.brv-sp-srcfund').value) return pre + 'select the source of fund.';
+                if (!c._ps && c.querySelector('.brv-sp-ps-name').value.trim()) return pre + 'pick the program source from the list, or clear the field.';
                 if (!(Number(amtRaw(c.querySelector('.brv-sp-amount').value)) > 0)) return pre + 'the proposed amount must be more than zero.';
                 if (m) {
                     if (codes.has(m.code)) return `Project ${n}: ${m.code} is already project ${codes.get(m.code)} of this request — a project can be in it once.`;

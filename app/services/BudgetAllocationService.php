@@ -33,6 +33,8 @@ class BudgetAllocationService
     private string $tableUser = 'uac.users';
     private string $tableRc = 'fims.responsibility_code';
     private string $tableCaf = 'fims.caf';
+    private string $tableFundTracking = 'fims.fund_tracking';
+    private string $tableFundTrackingType = 'fims.fund_tracking_type';
 
     /** settings_status.status_for value that scopes this table's statuses. */
     private const STATUS_FOR = 'budget_allocation';
@@ -113,9 +115,13 @@ class BudgetAllocationService
         'project_code' => 64,
     ];
 
+    /**
+     * fund_tracking_id is the SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, a live fims.fund_tracking SARO — see validateReferences(). Sending it
+     * empty (or null) on an update takes the SARO off the request.
+     */
     private const INT_FIELDS = [
         'fiscal_year', 'requesting_district_id',
-        'vendor_id', 'parent_id', 'category_id', 'status_id',
+        'vendor_id', 'parent_id', 'category_id', 'status_id', 'fund_tracking_id',
     ];
 
     /**
@@ -288,6 +294,7 @@ class BudgetAllocationService
             }
             $rows = [$data];
             $this->attachProjects($rows);
+            $this->attachSaro($rows);
             $data = $rows[0];
             if ($withFiles) {
                 $data['file_attachments'] = (new FileUploadServices())->attachmentsFor($data['multiple_node_id'] ?? null);
@@ -636,6 +643,94 @@ class BudgetAllocationService
 
             return $this->fail('Failed to load statuses.');
         }
+    }
+
+    /**
+     * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
+     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount, date }.
+     */
+    public function fetchSaros(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                 FROM {$this->tableFundTracking} ft
+                 {$this->saroJoinSql()}
+                 WHERE ft.deleted_at IS NULL
+                 ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => array_map(static fn (array $r): array => [
+                'id' => (int) $r['id'],
+                'saro_id' => trim((string) ($r['saro_id'] ?? '')),
+                'description' => trim((string) ($r['description'] ?? '')),
+                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                'amount' => round((float) $r['amount'], 2),
+                'date' => $r['date'] ?? null,
+            ], $rows)];
+        } catch (\Throwable $e) {
+            App\LogError('BudgetAllocationService::fetchSaros '.$e->getMessage());
+
+            return $this->fail('Failed to load the SAROs.');
+        }
+    }
+
+    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    private function saroJoinSql(): string
+    {
+        return "JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+    }
+
+    /** Whether this is the id of a live SARO (a fund_tracking record of type SARO, not deleted). */
+    private function isLiveSaro(int $id): bool
+    {
+        return (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableFundTracking} ft {$this->saroJoinSql()} WHERE ft.id = {$id} AND ft.deleted_at IS NULL",
+            'DB'
+        ) > 0;
+    }
+
+    /**
+     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, saro_id, description, fiscal_year, amount, date } or null,
+     * with `saro_no` and `saro_date` (YYYY-MM-DD) mirrored onto the row for the RFA print, which reads exactly those two. A SARO that has since been deleted still shows —
+     * what the RFA was charged to does not disappear with the record. A row with no fund_tracking_id (every request made before "03 - alter_table/68") gets null / ''.
+     *
+     * @param array<int,array<string,mixed>> &$rows
+     */
+    private function attachSaro(array &$rows): void
+    {
+        $ids = [];
+        foreach ($rows as $r) {
+            if (!empty($r['fund_tracking_id'])) {
+                $ids[(int) $r['fund_tracking_id']] = true;
+            }
+        }
+        $byId = [];
+        if ($ids) {
+            foreach (App\ExecuteRows(
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                 FROM {$this->tableFundTracking} ft WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
+                'DB'
+            ) ?: [] as $s) {
+                $byId[(int) $s['id']] = [
+                    'id' => (int) $s['id'],
+                    'saro_id' => trim((string) ($s['saro_id'] ?? '')),
+                    'description' => trim((string) ($s['description'] ?? '')),
+                    'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
+                    'amount' => round((float) $s['amount'], 2),
+                    'date' => $s['date'] ?? null,
+                ];
+            }
+        }
+        foreach ($rows as &$r) {
+            $saro = !empty($r['fund_tracking_id']) ? ($byId[(int) $r['fund_tracking_id']] ?? null) : null;
+            $r['saro'] = $saro;
+            $r['saro_no'] = $saro['saro_id'] ?? '';
+            $r['saro_date'] = $saro !== null && $saro['date'] !== null ? substr((string) $saro['date'], 0, 10) : '';
+        }
+        unset($r);
     }
 
     // -----------------------------------------------------------------------
@@ -1839,6 +1934,23 @@ class BudgetAllocationService
             if (!$allBlocksDirect && $effective('vendor_id') === null) {
                 return 'Vendor is required.';
             }
+        }
+
+        // ── SARO ──────────────────────────────────────────────────────────────
+        // The SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, and it has to be a live SARO. Only a value being SET is
+        // checked — the request's own type may change in the same PATCH, so the type it ends up as is what counts. A SARO deleted since it was
+        // picked does not block an unrelated edit: only a change of SARO is checked (an update that leaves it alone sends none).
+        $saroId = $clean['fund_tracking_id'] ?? null;
+        if ($saroId !== null) {
+            if ($effectiveType !== 'RFA') {
+                return 'A SARO can only be charged to an RFA.';
+            }
+            if (!$this->isLiveSaro((int) $saroId)) {
+                return "SARO '{$saroId}' does not exist.";
+            }
+        } elseif (array_key_exists('fund_tracking_id', $clean) === false && $effectiveType !== 'RFA' && !empty($current['fund_tracking_id'])) {
+            // the type is being changed away from RFA while the SARO is left in place
+            return 'A SARO can only be charged to an RFA — take the SARO off before changing the type.';
         }
 
         // One pass to collect/validate every distinct parent CBA referenced across this record's blocks,

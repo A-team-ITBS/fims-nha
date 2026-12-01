@@ -231,8 +231,8 @@ $_jel_voucherView = 'Voucher';
                     <table class="nha-tbl" style="min-width:880px;">
                         <thead><tr>
                             <th style="width:36px;">#</th>
-                            <th>Account Code</th>
-                            <th>Description</th>
+                            <th>Account Code / Account Description</th>
+                            <th>Particulars</th>
                             <th class="text-end" style="width:120px;">Debit (₱)</th>
                             <th class="text-end" style="width:120px;">Credit (₱)</th>
                             <th style="width:30px;"></th>
@@ -317,6 +317,17 @@ function jel_authFetch(url, opts = {}) {
 async function jel_boot() {
     jel_bindEvents();
     jel_load();
+    // Deep link from other modules (e.g. Collections): ?view_jev=<jev_id>&status=<status> opens that
+    // voucher straight away — a DRAFT in the editable form, anything else in the print view, same
+    // choice the list's own row action makes.
+    try {
+        const q = new URLSearchParams(window.location.search);
+        const viewId = parseInt(q.get('view_jev') || '', 10);
+        if (viewId > 0) {
+            if ((q.get('status') || '').toUpperCase() === 'DRAFT') await jaf_openEdit(viewId);
+            else await jaf_viewPrint(viewId);
+        }
+    } catch (e) { /* the list is still usable if the deep link fails */ }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jel_boot);
 else jel_boot();
@@ -579,6 +590,8 @@ async function jaf_ensureLookups() {
             $jel('jaf-coa-options').innerHTML = JAF_COA.map(a => `<option value="${jel_esc(a.account_code)}">${jel_esc(a.account_title)}</option>`).join('');
             $jel('jaf-rc').innerHTML = '<option value="">— None —</option>' +
                 JAF_RC.map(r => `<option value="${jel_esc(r.rc_id)}">${jel_esc(r.rc_id)} — ${jel_esc(r.rc_name)}</option>`).join('');
+            // Lines added before the COA arrived: fill in their account descriptions now.
+            document.querySelectorAll('#jaf-lines-tbody .jaf-acct').forEach(el => el.dispatchEvent(new Event('change')));
         } catch (e) {
             jaf_showError('Failed to load form data: ' + e.message);
         }
@@ -701,14 +714,28 @@ function jaf_addLine(line) {
     tr.id = `jaf-line-${id}`;
     tr.innerHTML = `
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
-        <td><input type="text" list="jaf-coa-options" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Search GL account code (UACS)…" value="${jel_esc(line?.account_code)}"></td>
-        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Description" value="${jel_esc(line?.description)}"></td>
+        <td><input type="text" list="jaf-coa-options" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Search GL account code (UACS)…" value="${jel_esc(line?.account_code)}">
+            <div class="jaf-acct-desc" style="font-size:12px;color:var(--afims-text-muted,#62657E);margin-top:3px;min-height:15px;"></div></td>
+        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars" value="${jel_esc(line?.description)}"></td>
         <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
         <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
     tr.querySelectorAll('input').forEach(el => el.addEventListener('input', jaf_recalc));
+    // Account description: shows the COA title under the account code (display only — not saved
+    // in Particulars). Refreshes on load and whenever the code changes.
+    const acctEl = tr.querySelector('.jaf-acct');
+    const acctDescEl = tr.querySelector('.jaf-acct-desc');
+    const showAcctDesc = () => {
+        const code = acctEl.value.trim();
+        const hit = (typeof JAF_COA !== 'undefined' && Array.isArray(JAF_COA))
+            ? JAF_COA.find(a => a.account_code === code) : null;
+        acctDescEl.textContent = hit ? hit.account_title : '';
+    };
+    showAcctDesc();
+    acctEl.addEventListener('input', showAcctDesc);
+    acctEl.addEventListener('change', showAcctDesc);
     jaf_renumberLines();
 }
 function jaf_removeLine(id) {

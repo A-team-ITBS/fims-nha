@@ -6,24 +6,30 @@ namespace PHPMaker2024\FIMS;
  * status-of-fund-page.php — "Status of Funds": where each fund source stands — what is available, what has been disbursed —
  * with the SARO / NCA (or Trust Fund) records behind it. Sidebar: Registry → Status of Funds. Read-only.
  *
- * There is no fund-source master table in FIMS, so a fund source is a group of fims.fund_tracking records:
- * NG Subsidy (SARO + NCA), Trust Funds (Trust Fund + OR) and Supplemental Funds (SARO + NCA of the SUPPLEMENTAL nature). What each
- * figure means is written up in app/services/StatusOfFundService.php. Disbursed = what the RELEASED disbursement vouchers have paid,
+ * There is no fund-source master table in FIMS, so a fund source is one of three groups: NG Subsidy (the SARO + NCA records, and the budget lines whose Type of Fund is
+ * NG Support), Trust Funds (the Trust Fund + OR records, and the TRUST FUND budget lines) and Corporate Receipts (the CORPORATE RECEIPT budget lines — FIMS keeps no receipts
+ * record for them, so what is "available" is their approved budget). There is no Supplemental source: a supplemental budget's lines count where their Type of Fund says.
+ * What each figure means is written up in app/services/StatusOfFundService.php. Disbursed = what the RELEASED disbursement vouchers have paid,
  * each counted once: through the SARO it is linked to, or — with no SARO — through the RFA / LAA it is connected to (by the Type of Fund of the budget line it
- * drew from; a line a supplemental request created is Supplemental). A Trust Fund has no SARO, so its Disbursed is "—" until an RFA / LAA of the Trust Fund type
- * of fund has a released voucher. A released voucher that is counted nowhere is said so, above the table (#sof-gap): it needs a SARO, or an RFA / LAA with a Type of Fund.
+ * drew from). Trust Funds and Corporate Receipts have no SARO, so their Disbursed is "—" until an RFA / LAA of their type of fund has a released voucher.
+ * A released voucher that is counted nowhere is said so, above the table (#sof-gap): it needs a SARO, or an RFA / LAA with a Type of Fund.
  *
- * Two views in one page, switched in place (no reload; the URL hash holds the fund source, #NG / #TRUST / #SUPP):
- *   Overview  one row per fund source — Funds available, Disbursed, Balance, Utilization — and the Utilization Report of all of them
- *   Detail    one fund source: its cards, the per-Program split (or per Trust Fund), and the SARO → NCA tree table (the look of
+ * Two views in one page, switched in place (no reload; the URL hash holds the fund source, #NG / #TRUST / #CORP):
+ *   Overview  one row per fund source — Funds available, Disbursed, Balance, Utilization — and the Print Statement button
+ *   Detail    one fund source: its cards, the per-Program split (or per Trust Fund), and — NG Subsidy only — the SARO → NCA tree table (the look of
  *             saro-registry-page.php, without its Actions column and entry forms: this page only reads)
  *
  * Data comes from the FIMS API only:
  *   /status_of_fund/overview  /status_of_fund/source/{key}   (app/routes/status_of_fund.php)
  *   /fund_tracking/list                                      (the tree table; app/routes/fund_tracking.php)
  *
- * The Utilization Report opens as a modal; Print sends just the report sheet to the printer (Save as PDF from there) and
- * Excel (.csv) downloads its table.
+ * The Statement opens as a modal: the Status of Funds of ONE SARO (the client's `for print` sheet — the SARO and its NCAs, then the RFAs / LAAs obligated under it with
+ * what has been disbursed against each, and the balance), optionally limited to one RC (Responsibility Center). It is PDF only: the preview is the PDF the server renders
+ * (POST /print/sof → StatusOfFundPrintService) and Print / Download PDF use that same file. The RFAs / LAAs listed are, first, the ones CONNECTED to the SARO — its number picked on
+ * the RFA form (SARO section, budget_allocation.fund_tracking_id) — which are exact and count whatever their Sub-Program; the SARO picker says how many each SARO has, and the
+ * info line under the filters how many of the listed rows are connected. Besides them: the RFAs / LAAs on the budget lines of the supplemental budgets linked to the SARO, or — a
+ * SARO with none — those that name no SARO matched by its Sub-Program (see StatusOfFundService::loadObligations()). There is no Excel / CSV version.
+ *   /status_of_fund/saros  /status_of_fund/statement/{id}?rc_id=
  */
 @session_start();
 $_sof_api = Config('API.FIMS_URL');
@@ -122,32 +128,14 @@ $_sof_api = Config('API.FIMS_URL');
     #sof-root .sof-tag-child { background: var(--afims-success-soft, #DBF2E5); color: var(--afims-success-hover, #0C7539); }
     #sof-root .sof-tag-none { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-text-disabled, #A9AAB8); }
 
-    /* ── Utilization Report modal: a sheet of paper ── */
-    #sof-root .sof-rp-body { background: #E9EDF4; padding: 22px; }
-    #sof-root .sof-paper { background: #FFFFFF; color: #1A1B21; padding: 30px 36px 28px; box-shadow: 0 2px 10px rgba(16, 24, 40, .15); border-radius: 3px; font-family: 'IBM Plex Sans', sans-serif; }
-    #sof-root .sof-lh { display: flex; align-items: center; gap: 16px; padding-bottom: 14px; border-bottom: 2px solid #000E3E; }
-    #sof-root .sof-lh img { height: 62px; }
-    #sof-root .sof-org { font-size: 13px; font-weight: 600; color: #62657E; letter-spacing: .04em; text-transform: uppercase; }
-    #sof-root .sof-rt { font-size: 22px; font-weight: 800; color: #000E3E; letter-spacing: .02em; margin-top: 2px; }
-    #sof-root .sof-rs { font-size: 13px; color: #62657E; margin-top: 2px; }
-    #sof-root .sof-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0 4px; }
-    #sof-root .sof-meta span { display: block; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #62657E; }
-    #sof-root .sof-meta b { font-size: 13.5px; color: #000E3E; }
-    #sof-root .sof-st { margin: 18px 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #000E3E; }
-    #sof-root .sof-rtbl { width: 100%; border-collapse: collapse; border: 1px solid #E4ECF2; }
-    #sof-root .sof-rtbl th { background: #000E3E; color: #FFFFFF; text-align: left; font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 10px; white-space: nowrap; }
-    #sof-root .sof-rtbl td { padding: 10px; font-size: 12.5px; border-bottom: 1px solid #E4ECF2; }
-    #sof-root .sof-rtbl th.r, #sof-root .sof-rtbl td.r { text-align: right; }
-    #sof-root .sof-rtbl td.r { font-family: 'IBM Plex Mono', monospace; white-space: nowrap; }
-    #sof-root .sof-rtbl tr.sof-total td { background: #F4F7FA; font-weight: 700; color: #000E3E; border-top: 2px solid #E4ECF2; }
-    #sof-root .sof-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-    #sof-root .sof-two > div { border: 1px solid #E4ECF2; border-radius: 8px; padding: 11px 13px; background: #FAFBFD; }
-    #sof-root .sof-two span { display: block; font-size: 10px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: #62657E; }
-    #sof-root .sof-two b { display: block; font-size: 13px; color: #000E3E; margin: 3px 0 2px; }
-    #sof-root .sof-two small { display: block; font-size: 12px; line-height: 1.5; color: #62657E; }
-    #sof-root .sof-sig { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 34px; text-align: center; font-size: 12px; font-weight: 600; color: #000E3E; }
-    #sof-root .sof-sig i { display: block; border-top: 1px solid #9AA0B4; margin-bottom: 6px; }
-    #sof-root .sof-note { margin-top: 14px; font-size: 11px; color: #62657E; line-height: 1.5; }
+    /* ── Statement modal: the SARO / RC pickers above the PDF that will print ── */
+    #sof-root .sof-rp-body { background: #E9EDF4; padding: 16px 22px 22px; }
+    #sof-root .sof-rp-filters { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin: 0 0 12px; }
+    #sof-root .sof-rp-filters .nha-filter-group { margin: 0; }
+    #sof-root .sof-rp-info { margin: 0 0 10px; font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
+    #sof-root .sof-rp-msg { padding: 60px 20px; text-align: center; font-size: 13px; color: var(--afims-text-muted, #62657E); }
+    #sof-root .sof-rp-msg.err { color: #B42318; }
+    #sof-root .sof-rp-frame { display: block; width: 100%; height: 68vh; min-height: 420px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 3px; background: #FFFFFF; }
     /* released vouchers that are counted in no fund source: why a voucher may not have changed a figure */
     #sof-root .sof-gap { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid #F5D58A; background: #FFF8E6; color: #7A4B00; font-size: 12.5px; line-height: 1.55; }
     #sof-root .sof-gap strong { font-weight: 700; }
@@ -171,9 +159,9 @@ $_sof_api = Config('API.FIMS_URL');
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="sof-report-open" type="button" class="nha-btn-hdr nha-btn-hdr-white" title="Utilization Report">
+            <button id="sof-report-open" type="button" class="nha-btn-hdr nha-btn-hdr-white" title="Print the Status of Funds statement of a SARO">
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                Utilization Report
+                Print Statement
             </button>
             <span class="nha-hdr-upd" id="sof-updated">—</span>
         </div>
@@ -232,7 +220,7 @@ $_sof_api = Config('API.FIMS_URL');
                     <tbody id="sof-tbody"><tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
                 </table>
             </div>
-            <div class="sof-foot"><span id="sof-count"></span><span>Funds available = NCA released (NG Subsidy, Supplemental) or receipts (Trust Funds) · Disbursed = released vouchers, through the SARO or through the RFA / LAA</span></div>
+            <div class="sof-foot"><span id="sof-count"></span><span>Funds available = NCA released (NG Subsidy), receipts (Trust Funds) or the approved budget (Corporate Receipts) · Disbursed = released vouchers, through the SARO or through the RFA / LAA</span></div>
         </div>
     </div>
 
@@ -270,29 +258,33 @@ $_sof_api = Config('API.FIMS_URL');
         </div>
     </div>
 
-    <!-- ══════════════ UTILIZATION REPORT ══════════════ -->
+    <!-- ══════════════ STATUS OF FUNDS STATEMENT (PDF) ══════════════
+         The statement of one SARO (the client's `for print` sheet), optionally limited to one RC. The preview IS the PDF the server renders (POST /print/sof), so Print and
+         Download PDF give exactly what is shown. There is no Excel / CSV version. -->
     <div id="sof-rp-ov" class="nha-overlay no-print">
         <div class="nha-modal u-modal-xl">
             <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="sof-rp-title">Utilization Report</h3>
+                <h3 class="nha-modal-title" id="sof-rp-title">Status of Funds — Statement</h3>
                 <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
-                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-print">Print</button>
-                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-csv">Excel (.csv)</button>
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-print" disabled>Print</button>
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-download" disabled>Download PDF</button>
                     <button type="button" class="nha-modal-close" id="sof-rp-close" aria-label="Close">&times;</button>
                 </div>
             </div>
             <div class="nha-modal-body sof-rp-body">
-                <div class="sof-paper" id="sof-paper">
-                    <div class="sof-lh">
-                        <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA">
-                        <div>
-                            <div class="sof-org">National Housing Authority</div>
-                            <div class="sof-rt">UTILIZATION REPORT</div>
-                            <div class="sof-rs" id="sof-rp-sub"></div>
-                        </div>
+                <div class="sof-rp-filters">
+                    <div class="nha-filter-group nha-filter-group-lg">
+                        <label class="nha-filter-label" for="sof-rp-saro">SARO</label>
+                        <select id="sof-rp-saro" class="nha-filter-select"></select>
                     </div>
-                    <div id="sof-rp-content"></div>
+                    <div class="nha-filter-group nha-filter-group-md">
+                        <label class="nha-filter-label" for="sof-rp-rc">Responsibility Center</label>
+                        <select id="sof-rp-rc" class="nha-filter-select"><option value="">All RCs</option></select>
+                    </div>
                 </div>
+                <p class="sof-rp-info" id="sof-rp-info"></p>
+                <div class="sof-rp-msg" id="sof-rp-msg">Loading…</div>
+                <iframe class="sof-rp-frame" id="sof-rp-frame" title="Status of Funds statement (PDF)" hidden></iframe>
             </div>
         </div>
     </div>
@@ -310,15 +302,17 @@ const SOF_U = {
     overview: SOF_API + '/status_of_fund/overview',
     source:   key => SOF_API + '/status_of_fund/source/' + encodeURIComponent(key),
     tree:     SOF_API + '/fund_tracking/list',
+    saros:    SOF_API + '/status_of_fund/saros',
+    stmt:     id => SOF_API + '/status_of_fund/statement/' + encodeURIComponent(id),
+    print:    SOF_API + '/print/sof',
 };
 
 // The three fund sources, in the order the API sends them. `tree`: the SARO / NCA tree table (Trust Funds have a flat table instead).
 const SOF_SOURCES = {
     NG:    { name: 'NG Subsidy',         tree: true,  sub: 'SARO and NCA releases, and what has been disbursed against them' },
     TRUST: { name: 'Trust Funds',        tree: false, sub: 'Trust fund records and the official receipts collected under them' },
-    SUPP:  { name: 'Supplemental Funds', tree: true,  sub: 'Supplemental SARO and NCA releases, and what has been disbursed against them' },
+    CORP:  { name: 'Corporate Receipts', tree: false, sub: 'The approved budget of the Corporate Receipt lines, and what has been disbursed against it' },
 };
-const SOF_NATURE_SUPP = 'SUPPLEMENTAL';
 
 const $sof = id => document.getElementById(id);
 const sof_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -334,7 +328,7 @@ const sof = {
     detail: null,             // last /status_of_fund/source/{key} data
     req: 0,                   // bumped per request so a stale response never overwrites a newer one
     tree: { rows: [], total: 0, page: 1, limit: 10, loaded: false, error: null, req: 0, expanded: new Set(), collapsed: new Set() },
-    report: null,             // what the open Utilization Report holds: { title, sub, head, rows, total, csv }
+    rp: { saros: [], saroId: '', rcId: '', stmt: null, seq: 0, url: null, file: null },   // the open statement: the SARO / RC picked, what was loaded, the PDF shown
 };
 
 /* ── API helpers ────────────────────────────────────────────── */
@@ -408,7 +402,7 @@ function sof_renderGap() {
         parts.push(`${v.unlinked_count.toLocaleString()} voucher${v.unlinked_count === 1 ? '' : 's'} (${sof_esc(sof_peso(v.unlinked))}) ${v.unlinked_count === 1 ? 'has' : 'have'} no SARO and no RFA / LAA — pick the <strong>SARO</strong> on the voucher, or connect its <strong>RFA / LAA</strong>.`);
     }
     if (v.other_fund > 0.004) {
-        parts.push(`${sof_esc(sof_peso(v.other_fund))} went through a Type of Fund that is not a fund source here (e.g. Corporate Receipt).`);
+        parts.push(`${sof_esc(sof_peso(v.other_fund))} went through budget lines with no Type of Fund, or one that is not NG Support, Trust Fund or Corporate Receipt.`);
     }
     el.innerHTML = parts.join(' ');
     el.style.display = '';
@@ -422,8 +416,8 @@ function sof_card(cls, label, value, sub) {
 function sof_renderOverviewCards() {
     const t = sof.overview?.totals;
     $sof('sof-cards').innerHTML = !t ? '' :
-        sof_card('nha-sc-navy', 'Fund sources', String(t.sources), 'NG Subsidy · Trust Funds · Supplemental Funds') +
-        sof_card('nha-sc-blue', 'Funds available', sof_peso(t.available), 'NCA released + receipts, all sources') +
+        sof_card('nha-sc-navy', 'Fund sources', String(t.sources), 'NG Subsidy · Trust Funds · Corporate Receipts') +
+        sof_card('nha-sc-blue', 'Funds available', sof_peso(t.available), 'NCA released · receipts · Corporate Receipts budget') +
         sof_card('nha-sc-green', 'Disbursed', sof_peso(t.disbursed),
             (t.utilization === null ? 'Nothing to measure against yet' : `<strong>${sof_esc(sof_pct(t.utilization))}</strong> utilized`) + ` · ${sof_esc(sof_peso(t.balance))} left`);
 }
@@ -437,6 +431,13 @@ function sof_renderDetailCards() {
             sof_card('nha-sc-navy', 'Trust funds', sof_peso(d.trust_total), `${d.trust_count.toLocaleString()} trust fund record${d.trust_count === 1 ? '' : 's'}`) +
             sof_card('nha-sc-green', 'Receipts', sof_peso(d.receipts), (rec === null ? '' : `<strong>${sof_esc(sof_pct(rec))}</strong> of the trust funds · `) + `${d.or_count.toLocaleString()} OR record${d.or_count === 1 ? '' : 's'}`) +
             sof_card('nha-sc-blue', 'Not yet received', sof_peso(d.trust_total - d.receipts), 'Trust funds less receipts');
+        return;
+    }
+    if (d.key === 'CORP') {
+        $sof('sof-cards').innerHTML =
+            sof_card('nha-sc-navy', 'Budget', sof_peso(d.budget), `${d.line_count.toLocaleString()} Corporate Receipt budget line${d.line_count === 1 ? '' : 's'} · approved budget requests`) +
+            sof_card('nha-sc-green', 'Disbursed', d.disbursed === null ? '—' : sof_peso(d.disbursed), d.utilization === null ? 'Released vouchers (RFA / LAA)' : `<strong>${sof_esc(sof_pct(d.utilization))}</strong> of the budget`) +
+            sof_card('nha-sc-amber', 'Balance', sof_peso(d.balance), 'Budget less disbursed');
         return;
     }
     const ncaPct = d.saro_released ? (d.nca_released / d.saro_released * 100) : null;
@@ -472,7 +473,7 @@ function sof_renderOverview() {
             <td class="no-print" onclick="event.stopPropagation()">
                 <div class="sof-act">
                     <button type="button" class="sof-ib" title="Open ${sof_esc(s.name)}" aria-label="Open ${sof_esc(s.name)}" onclick="sof_open('${sof_esc(s.key)}')">${SOF_EYE}</button>
-                    <button type="button" class="sof-ib" title="Utilization report" aria-label="Utilization report of ${sof_esc(s.name)}" onclick="sof_openReport('${sof_esc(s.key)}')">${SOF_PRINT}</button>
+                    ${s.key !== 'NG' ? '' : `<button type="button" class="sof-ib" title="Print statement" aria-label="Print the Status of Funds statement of a SARO" onclick="sof_openReport()">${SOF_PRINT}</button>`}
                 </div>
             </td>
         </tr>`).join('');
@@ -518,6 +519,27 @@ function sof_renderSplit() {
                 : `<tr><td colspan="7" class="sof-empty">No trust funds in ${sof_esc(sof_yearLabel())}.</td></tr>`}</tbody>`;
         $sof('sof-split-count').textContent = rows.length + (rows.length === 1 ? ' record' : ' records');
         $sof('sof-split-note').textContent = d.or_count > (rows.reduce((a, t) => a + t.or_count, 0)) ? 'Includes ORs that belong to no trust fund' : '';
+        return;
+    }
+
+    if (d.key === 'CORP') {
+        $sof('sof-split-title').textContent = d.name + ' by program';
+        $sof('sof-split-hint').textContent = 'The budget line’s own program (a COE line has none) · Amounts in ₱';
+        const prog = d.programs || [];
+        $sof('sof-split').innerHTML = `
+            <thead><tr><th>Program</th><th style="text-align:right;">Budget (₱)</th><th style="text-align:right;">Disbursed (₱)</th><th style="text-align:right;">Undisbursed (₱)</th><th>Utilization</th></tr></thead>
+            <tbody>${prog.length ? prog.map(p => `
+                <tr>
+                    <td class="sof-name">${p.program_code ? sof_esc(p.program_name) : `<span class="sof-dash">${sof_esc(p.program_name)}</span>`}</td>
+                    <td class="sof-num">${sof_amtCell(p.budget)}</td>
+                    <td class="sof-num">${sof_amtCell(p.disbursed)}</td>
+                    <td class="sof-num">${sof_amtCell(p.undisbursed)}</td>
+                    <td>${sof_util(p.utilization)}</td>
+                </tr>`).join('') + `
+                <tr class="sof-total"><td>TOTAL</td><td class="sof-num">${sof_amtCell(d.budget)}</td><td class="sof-num">${sof_amtCell(d.disbursed)}</td><td class="sof-num">${sof_amtCell(d.disbursed === null ? null : d.budget - d.disbursed)}</td><td>${sof_util(d.utilization)}</td></tr>`
+                : `<tr><td colspan="5" class="sof-empty">No Corporate Receipt budget lines in ${sof_esc(sof_yearLabel())}.</td></tr>`}</tbody>`;
+        $sof('sof-split-count').textContent = prog.length + (prog.length === 1 ? ' record' : ' records');
+        $sof('sof-split-note').textContent = 'Budget = the revised amount of the Corporate Receipt lines of approved budget requests (amendments and supplemental budgets included) · Disbursed = released vouchers through the RFA / LAA';
         return;
     }
 
@@ -640,15 +662,13 @@ function sof_goTo(page) {
     sof_loadTree();
 }
 
-// The tree request: SARO roots with their NCAs. NG Subsidy leaves the Supplemental records out; Supplemental Funds asks for only those.
+// The tree request: SARO roots with their NCAs — every one, whatever its Nature of Fund (a Supplemental SARO is NG Subsidy too).
 function sof_treeParams(key) {
     const p = new URLSearchParams();
     p.append('type', 'SARO');
     p.append('type', 'NCA');                         // `type` also decides which CHILDREN come back, so both are needed
     p.set('roots_only', '1');
     p.set('root_type', 'SARO');
-    if (key === 'SUPP') p.set('nature_of_fund', SOF_NATURE_SUPP);
-    else p.set('exclude_nature_of_fund', SOF_NATURE_SUPP);
     if (sof.year) p.set('fiscal_year', sof.year);
     p.set('page', sof.tree.page);
     p.set('limit', sof.tree.limit);
@@ -692,7 +712,7 @@ function sof_showView() {
     $sof('sof-subtitle').textContent = detail ? (src?.sub || '') : 'Where each fund source stands — what is available and what has been disbursed';
     $sof('sof-crumb-name').textContent = detail ? (src?.name || sof.key) : '';
     sof_show('sof-tree-wrap', detail && !!src?.tree);
-    $sof('sof-tree-title').textContent = sof.key === 'SUPP' ? 'Supplemental SARO and NCA registry' : 'SARO and NCA registry';
+    sof_show('sof-report-open', !detail || sof.key === 'NG');   // only a SARO has a statement: not Trust Funds, not Corporate Receipts
     if (detail) sof_renderChips();
 }
 
@@ -778,143 +798,130 @@ function sof_resetFilters() {
     sof_reload();
 }
 
-/* ── Utilization Report ─────────────────────────────────────── */
-// Builds the sheet from the figures already on screen: { sub, head: [...], rows: [[...]], total: [...], align: ['l','r',...], b: [...] }
-function sof_buildReport(d) {
-    const fy = sof_yearLabel();
-    const num = v => v === null || v === undefined ? '—' : sof_n(v);
-    if (!d) { // every fund source
-        const rows = sof_visibleSources();
-        const avail = rows.reduce((a, s) => a + s.available, 0), disb = rows.reduce((a, s) => a + (s.disbursed || 0), 0);
-        const anyDisb = rows.some(s => s.disbursed !== null);
-        return {
-            title: 'Utilization Report', sub: `All fund sources · ${fy}`, scope: 'All fund sources',
-            sectionA: 'A. Utilization per fund source',
-            head: ['Fund source', 'Funds available', 'Disbursed', 'Balance', 'Utilization'],
-            align: ['l', 'r', 'r', 'r', 'r'],
-            rows: rows.map(s => [s.name, num(s.available), num(s.disbursed), num(s.balance), sof_pct(s.utilization) ?? '—']),
-            total: ['TOTAL', num(avail), num(anyDisb ? disb : null), num(avail - disb), sof_pct(avail > 0 && anyDisb ? disb / avail * 100 : null) ?? '—'],
-            cards: rows.map(s => ({ label: s.name, value: s.key === 'TRUST' ? `${s.trust_count} trust fund${s.trust_count === 1 ? '' : 's'} · ${num(s.trust_total)}` : `${s.saro_count} SARO${s.saro_count === 1 ? '' : 's'} · ${num(s.saro_released)}`,
-                lines: s.key === 'TRUST' ? [`Receipts ${num(s.receipts)} (${s.or_count} OR)`] : [`NCA released ${num(s.nca_released)} (${s.nca_count} NCA)`, `Unreleased ${num(s.unreleased)}`] })),
-            sectionB: 'B. Records per fund source',
-            note: 'Funds available = NCA released (NG Subsidy, Supplemental Funds) or receipts (Trust Funds). Disbursed = what the released vouchers have paid, through the SAROs or through the RFAs / LAAs (by the Type of Fund of the budget line); a Trust Fund shows none until an RFA / LAA of that type of fund has a released voucher.',
-        };
-    }
-    if (d.key === 'TRUST') {
-        const rows = d.trust_funds || [];
-        return {
-            title: 'Utilization Report', sub: `${d.name} · ${fy}`, scope: d.name,
-            sectionA: 'A. Receipts per trust fund',
-            head: ['Trust fund', 'Fiscal year', 'Amount', 'Receipts', 'Not yet received', 'ORs'],
-            align: ['l', 'l', 'r', 'r', 'r', 'r'],
-            rows: rows.map(t => [t.reference || '#' + t.id, t.fiscal_year ? 'FY ' + t.fiscal_year : '—', num(t.amount), num(t.receipts), num(t.amount - t.receipts), String(t.or_count)]),
-            total: ['TOTAL', '', num(d.trust_total), num(d.receipts), num(d.trust_total - d.receipts), String(d.or_count)],
-            cards: [{ label: 'Trust funds', value: `${d.trust_count} · ${num(d.trust_total)}`, lines: [] }, { label: 'Official receipts', value: `${d.or_count} · ${num(d.receipts)}`, lines: [] }],
-            sectionB: 'B. Trust fund and OR summary',
-            note: 'A Trust Fund has no SARO, so its disbursed figure comes only from RFAs / LAAs of the Trust Fund type of fund (see the overview); it is not split per trust fund.',
-        };
-    }
-    const rows = d.programs || [];
-    return {
-        title: 'Utilization Report', sub: `${d.name} · ${fy}`, scope: d.name,
-        sectionA: 'A. Utilization per program',
-        head: ['Program', 'SARO released', 'NCA released', 'Disbursed', 'Undisbursed NCA', 'Utilization'],
-        align: ['l', 'r', 'r', 'r', 'r', 'r'],
-        rows: rows.map(p => [p.program_name, num(p.saro_released), num(p.nca_released), num(p.disbursed), num(p.undisbursed), sof_pct(p.utilization) ?? '—']),
-        total: ['TOTAL', num(d.saro_released), num(d.nca_released), num(d.disbursed), num(d.disbursed === null ? null : d.nca_released - d.disbursed), sof_pct(d.utilization) ?? '—'],
-        cards: [
-            { label: 'SARO registry', value: `${d.saro_count} SARO${d.saro_count === 1 ? '' : 's'} · ${num(d.saro_released)}`, lines: [`Unreleased ${num(d.unreleased)}`] },
-            { label: 'NCA registry', value: `${d.nca_count} NCA${d.nca_count === 1 ? '' : 's'} · ${num(d.nca_released)}`, lines: [`Disbursed ${num(d.disbursed)}`] },
-        ],
-        sectionB: 'B. SARO and NCA summary',
-        note: 'Disbursed = what the released vouchers have paid — through the SAROs, or through the RFAs / LAAs of the budget lines of this fund source. Utilization = disbursed / NCA released.',
-    };
+/* ── Statement (PDF) ────────────────────────────────────────── */
+// The Status of Funds of ONE SARO. Opening it lists the SAROs of the fund source / fiscal year the page is on, loads the first one's statement and shows the PDF the
+// server renders for it (POST /print/sof). The RC filter re-loads the statement with only that RC's RFAs / LAAs. The preview IS the PDF — Print and Download PDF use it.
+// sof.rp.seq is bumped by every load and by closing, so an answer that arrives late is dropped.
+function sof_rpMsg(text, isErr) {
+    const el = $sof('sof-rp-msg');
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('err', !!isErr);
 }
-
-function sof_reportHtml(r) {
-    const th = r.head.map((h, i) => `<th class="${r.align[i] === 'r' ? 'r' : ''}">${sof_esc(h)}</th>`).join('');
-    const tr = cells => cells.map((c, i) => `<td class="${r.align[i] === 'r' ? 'r' : ''}">${sof_esc(c)}</td>`).join('');
-    return `
-        <div class="sof-meta">
-            <div><span>Fund source</span><b>${sof_esc(r.scope)}</b></div>
-            <div><span>Fiscal year</span><b>${sof_esc(sof.year || 'All')}</b></div>
-            <div><span>Generated</span><b>${sof_esc(new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' }))}</b></div>
-            <div><span>Amounts in</span><b>₱ (PHP)</b></div>
-        </div>
-        <div class="sof-st">${sof_esc(r.sectionA)}</div>
-        <table class="sof-rtbl"><thead><tr>${th}</tr></thead><tbody>
-            ${r.rows.length ? r.rows.map(c => `<tr>${tr(c)}</tr>`).join('') + `<tr class="sof-total">${tr(r.total)}</tr>` : `<tr><td colspan="${r.head.length}" style="text-align:center;color:#A9AAB8;">No records.</td></tr>`}
-        </tbody></table>
-        <div class="sof-st">${sof_esc(r.sectionB)}</div>
-        <div class="sof-two">${r.cards.map(c => `<div><span>${sof_esc(c.label)}</span><b>${sof_esc(c.value)}</b><small>${c.lines.map(sof_esc).join('<br>')}</small></div>`).join('')}</div>
-        <div class="sof-sig"><div><i></i>Prepared by</div><div><i></i>Reviewed by</div><div><i></i>Noted by</div></div>
-        <div class="sof-note">${sof_esc(r.note)}</div>`;
+function sof_rpReady(on) { $sof('sof-rp-print').disabled = $sof('sof-rp-download').disabled = !on; }
+function sof_rpRelease() {
+    const rp = sof.rp, frame = $sof('sof-rp-frame');
+    if (rp.url) URL.revokeObjectURL(rp.url);
+    rp.url = null; rp.file = null;
+    frame.hidden = true; frame.removeAttribute('src');
 }
+// The API wants the JWT PHPMaker puts on the page for a POST (the GETs above go by the session, as the rest of this page does)
+function sof_jwtHeaders() {
+    const t = window.ew && window.ew.API_JWT_TOKEN;
+    return t ? { 'X-Authorization': 'Bearer ' + t } : {};
+}
+const sof_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
-// key: a fund source key, or null/undefined for every fund source (the Overview's button). From the overview's row, the source is
-// loaded first (its programs / trust funds are not in the overview).
-async function sof_openReport(key) {
+async function sof_openReport() {
+    const rp = sof.rp, my = ++rp.seq;
+    rp.saros = []; rp.saroId = ''; rp.rcId = ''; rp.stmt = null;
+    $sof('sof-rp-title').textContent = 'Status of Funds — Statement';
+    $sof('sof-rp-saro').innerHTML = '<option value="">Loading…</option>';
+    $sof('sof-rp-saro').disabled = true;
+    $sof('sof-rp-rc').innerHTML = '<option value="">All RCs</option>';
+    $sof('sof-rp-rc').disabled = true;
+    $sof('sof-rp-info').textContent = '';
+    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Loading the SAROs…');
+    $sof('sof-rp-ov').classList.add('open');
+
     try {
-        let d = null;
-        if (key) {
-            d = sof.detail && sof.detail.key === key && sof.view === 'detail'
-                ? sof.detail
-                : (await sof_api(SOF_U.source(key) + (sof.year ? '?fiscal_year=' + encodeURIComponent(sof.year) : ''))).data;
-        } else if (!sof.overview) {
-            await sof_loadOverview();
+        const json = await sof_api(SOF_U.saros + (sof.year ? '?fiscal_year=' + encodeURIComponent(sof.year) : ''));
+        if (my !== rp.seq) return;
+        rp.saros = json.data || [];
+        const sel = $sof('sof-rp-saro');
+        if (!rp.saros.length) {
+            sel.innerHTML = '<option value="">No SARO</option>';
+            sof_rpMsg('There is no SARO' + (sof.year ? ' in FY ' + sof.year : '') + ' to print a statement for.');
+            return;
         }
-        sof.report = sof_buildReport(d);
-        $sof('sof-rp-title').textContent = 'Utilization Report';
-        $sof('sof-rp-sub').textContent = sof.report.sub;
-        $sof('sof-rp-content').innerHTML = sof_reportHtml(sof.report);
-        $sof('sof-rp-ov').classList.add('open');
+        // the RFAs / LAAs charged to a SARO on their own form are counted in its option, so the SARO that has some is easy to tell
+        sel.innerHTML = rp.saros.map(x => `<option value="${sof_esc(x.id)}">${sof_esc((x.reference || '#' + x.id) + (x.fiscal_year ? ' · FY ' + x.fiscal_year : '') + (x.connected ? ` · ${x.connected} RFA / LAA connected` : '') + (x.description ? ' — ' + sof_clip(x.description, 70) : ''))}</option>`).join('');
+        sel.disabled = false;
+        rp.saroId = String(rp.saros[0].id);
+        sel.value = rp.saroId;
+        await sof_rpLoad();
     } catch (e) {
-        sof_toast('Could not build the report: ' + e.message, 'error');
+        if (my === rp.seq) sof_rpMsg('Could not load the SAROs: ' + e.message, true);
     }
 }
 
-function sof_closeReport() { $sof('sof-rp-ov').classList.remove('open'); }
+// Loads the statement of the SARO / RC picked, refreshes the RC options, then renders the PDF
+async function sof_rpLoad() {
+    const rp = sof.rp, my = ++rp.seq;
+    sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Preparing the statement…');
+    try {
+        const json = await sof_api(SOF_U.stmt(rp.saroId) + (rp.rcId ? '?rc_id=' + encodeURIComponent(rp.rcId) : ''));
+        if (my !== rp.seq) return;
+        const d = rp.stmt = json.data;
 
-// Print only the sheet: it goes into a hidden frame of its own, so the page around it (sidebar, filters) never prints
-function sof_printReport() {
-    const paper = $sof('sof-paper');
-    const css = `body{margin:0;padding:24px;font-family:'IBM Plex Sans',Arial,sans-serif;color:#1A1B21}
-        .sof-lh{display:flex;align-items:center;gap:16px;padding-bottom:14px;border-bottom:2px solid #000E3E}.sof-lh img{height:62px}
-        .sof-org{font-size:13px;font-weight:600;color:#62657E;letter-spacing:.04em;text-transform:uppercase}.sof-rt{font-size:22px;font-weight:800;color:#000E3E;margin-top:2px}.sof-rs{font-size:13px;color:#62657E;margin-top:2px}
-        .sof-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0 4px}.sof-meta span{display:block;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#62657E}.sof-meta b{font-size:13.5px;color:#000E3E}
-        .sof-st{margin:18px 0 8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#000E3E}
-        .sof-rtbl{width:100%;border-collapse:collapse;border:1px solid #E4ECF2}.sof-rtbl th{background:#000E3E;color:#fff;text-align:left;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;padding:9px 10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-        .sof-rtbl td{padding:9px 10px;font-size:12px;border-bottom:1px solid #E4ECF2}.sof-rtbl th.r,.sof-rtbl td.r{text-align:right}.sof-rtbl td.r{font-family:'IBM Plex Mono',monospace;white-space:nowrap}
-        .sof-rtbl tr.sof-total td{background:#F4F7FA;font-weight:700;color:#000E3E;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-        .sof-two{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.sof-two>div{border:1px solid #E4ECF2;border-radius:8px;padding:10px 12px}.sof-two span{display:block;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#62657E}.sof-two b{display:block;font-size:13px;color:#000E3E;margin:3px 0 2px}.sof-two small{display:block;font-size:12px;line-height:1.5;color:#62657E}
-        .sof-sig{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;margin-top:40px;text-align:center;font-size:12px;font-weight:600;color:#000E3E}.sof-sig i{display:block;border-top:1px solid #9AA0B4;margin-bottom:6px}
-        .sof-note{margin-top:14px;font-size:11px;color:#62657E;line-height:1.5}@page{margin:12mm}`;
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><title>Utilization Report</title><style>${css}</style></head><body>${paper.innerHTML}</body></html>`;
-    frame.onload = () => {
-        const w = frame.contentWindow;
-        const imgs = [...w.document.images];
-        const go = () => { w.focus(); w.print(); setTimeout(() => frame.remove(), 1500); };
-        Promise.all(imgs.map(i => i.complete ? null : new Promise(res => { i.onload = i.onerror = res; }))).then(go);
-    };
-    document.body.appendChild(frame);
+        const rcs = d.rcs || [], rcSel = $sof('sof-rp-rc');
+        rcSel.innerHTML = '<option value="">All RCs</option>' + rcs.map(rc => `<option value="${sof_esc(rc.rc_id)}">${sof_esc(rc.rc_name)} (${rc.count})</option>`).join('');
+        rcSel.value = rp.rcId;
+        rcSel.disabled = !rcs.length;
+
+        // "… : 5 listed (3 connected to this SARO) …" — a connected RFA / LAA is the SARO's own, the rest are matched (see the basis)
+        const nConn = (d.obligations || []).filter(o => o.connected).length;
+        $sof('sof-rp-info').textContent = d.note || (`${d.basis}: ${d.obligations.length} listed${nConn ? ` (${nConn} connected to this SARO)` : ''}${d.rc_name ? ' for ' + d.rc_name : ''}. Disbursed = released vouchers; amounts in million pesos.`);
+        await sof_rpPdf(my);
+    } catch (e) {
+        if (my === rp.seq) sof_rpMsg('Could not load the statement: ' + e.message, true);
+    }
 }
 
-function sof_csvReport() {
-    const r = sof.report;
-    if (!r) return;
-    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [
-        [r.title], [r.sub], ['Amounts in PHP'], [],
-        r.head, ...r.rows, ...(r.rows.length ? [r.total] : []),
-    ].map(row => row.map(q).join(','));
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+async function sof_rpPdf(my) {
+    const rp = sof.rp, d = rp.stmt;
+    const json = await sof_api(SOF_U.print, {
+        method: 'POST', headers: sof_jwtHeaders(),
+        body: JSON.stringify({ format: 'pdf', saro: d.saro, ncas: d.ncas, obligations: d.obligations, rc_name: d.rc_name, note: d.note }),
+    });
+    if (my !== rp.seq) return;
+    const bin = atob(json.data), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    rp.file = { blob: new Blob([bytes], { type: json.mime || 'application/pdf' }), filename: json.filename || 'Status-of-Funds.pdf' };
+    rp.url = URL.createObjectURL(rp.file.blob);
+
+    const frame = $sof('sof-rp-frame');
+    frame.src = rp.url + '#toolbar=0&navpanes=0';   // the viewer's own toolbar is hidden: Print / Download PDF are above
+    frame.hidden = false;
+    sof_rpMsg('');
+    sof_rpReady(true);
+}
+
+// Prints the PDF shown; if the browser will not print from the frame, it is opened in a tab (its viewer prints)
+function sof_printReport() {
+    const frame = $sof('sof-rp-frame');
+    try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+    } catch (e) {
+        if (sof.rp.url) window.open(sof.rp.url, '_blank');
+    }
+}
+
+function sof_downloadReport() {
+    const f = sof.rp.file;
+    if (!f) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'utilization-report-' + (r.scope || 'all').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + (sof.year || 'all-years') + '.csv';
+    const url = URL.createObjectURL(f.blob);
+    a.href = url; a.download = f.filename;
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function sof_closeReport() {
+    sof.rp.seq++;
+    sof_rpRelease();
+    $sof('sof-rp-ov').classList.remove('open');
 }
 
 /* ── Events ─────────────────────────────────────────────────── */
@@ -924,7 +931,7 @@ function sof_bind() {
         btn.classList.add('loading');
         try { await sof_reload(); } finally { btn.classList.remove('loading'); }
     });
-    $sof('sof-report-open').addEventListener('click', () => sof_openReport(sof.view === 'detail' ? sof.key : null));
+    $sof('sof-report-open').addEventListener('click', () => sof_openReport());
     $sof('sof-back').addEventListener('click', () => sof_open(null));
 
     $sof('sof-year').addEventListener('change', e => { sof.year = e.target.value; sof_reload(); });
@@ -933,7 +940,10 @@ function sof_bind() {
 
     $sof('sof-rp-close').addEventListener('click', sof_closeReport);
     $sof('sof-rp-print').addEventListener('click', sof_printReport);
-    $sof('sof-rp-csv').addEventListener('click', sof_csvReport);
+    $sof('sof-rp-download').addEventListener('click', sof_downloadReport);
+    // a different SARO starts again with every RC; a different RC keeps the SARO
+    $sof('sof-rp-saro').addEventListener('change', e => { sof.rp.saroId = e.target.value; sof.rp.rcId = ''; if (sof.rp.saroId) sof_rpLoad(); });
+    $sof('sof-rp-rc').addEventListener('change', e => { sof.rp.rcId = e.target.value; sof_rpLoad(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') sof_closeReport(); });
 }
 

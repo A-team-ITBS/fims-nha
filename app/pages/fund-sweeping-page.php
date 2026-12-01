@@ -83,6 +83,34 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         <div id="fsResults" style="display:none;padding:12px 16px;border-top:1px solid var(--fims-border, #E4ECF2);font-size:12px;"></div>
     </div>
 
+    <!-- Preview before processing — read-only summary of the FTLAs about to be
+         drafted and the settlement JEV each one will post (same entries
+         FtlaService::submitSettlementJev() builds). Nothing is created until
+         "Confirm & Process"; Back returns to the list unchanged. -->
+    <div class="fims-modal-overlay" id="fsPreviewModal" style="display:none;">
+        <div class="fims-modal-dialog u-modal-2xl">
+            <div class="fims-modal-content" style="max-height:92vh;">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Preview — Review before processing</div></div>
+                    <button type="button" class="fims-modal-close" id="fsPreviewClose">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <div id="fsPreviewBody"></div>
+                    <!-- The JEVs are created (as Drafts) together with the FTLAs on Confirm,
+                         so the Book they post under is picked here. -->
+                    <div class="fims-form-group" style="max-width:320px;margin-top:14px;">
+                        <label class="fims-label">Book for the Journal Entry Vouchers *</label>
+                        <select class="fims-select" id="fsPreviewBook"><option value="">Select a book…</option></select>
+                    </div>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost" id="fsPreviewBack">Back</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="fsConfirmBtn">Confirm &amp; Process</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="fsToast" style="display:none;position:fixed;bottom:20px;right:20px;padding:12px 18px;border-radius:8px;color:#fff;font-size:14px;z-index:9999;"></div>
 
 </div>
@@ -177,6 +205,13 @@ html.afims-dark[data-bs-theme="dark"] #fsModule select.fims-select option { back
         fsUpdateProcessBtn();
     });
 
+    let fsRows = [];            // last loaded preview rows (used to build the JEV preview)
+    let fsPendingIds = [];      // account ids awaiting Confirm & Process
+
+    function fmtPeso(n) {
+        return (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
     function loadFundSweepPreview() {
         const tbody = document.getElementById('fsBody');
         const rcId = document.getElementById('fsRegionSelect').value;
@@ -191,6 +226,7 @@ html.afims-dark[data-bs-theme="dark"] #fsModule select.fims-select option { back
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.success && Array.isArray(json.data)) ? json.data : [];
+                fsRows = rows;
                 fsUpdatePendingAlert(rows);
                 if (!rows.length) {
                     tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">No accounts on file for this Region/Office.</td></tr>';
@@ -312,15 +348,75 @@ html.afims-dark[data-bs-theme="dark"] #fsModule select.fims-select option { back
             .catch(() => { detailRow.querySelector('td:last-child > div').textContent = 'Could not reach the server.'; });
     }
 
+    // Step 1 — "Process Fund Sweep" only opens the preview; nothing is created yet.
     document.getElementById('fsProcessBtn').addEventListener('click', function () {
-        const btn = this;
-        const rcId = document.getElementById('fsRegionSelect').value;
         const accountIds = Array.from(document.querySelectorAll('#fsBody .fs-row-check:checked'))
             .map(cb => parseInt(cb.dataset.accountId));
         if (!accountIds.length) { toast('Select at least one account to sweep.', true); return; }
+        fsPendingIds = accountIds;
+        renderSweepPreview(accountIds);
+        document.getElementById('fsPreviewModal').style.display = '';
+        loadBooks();
+    });
+
+    let booksLoaded = false;
+    function loadBooks() {
+        if (booksLoaded) return;
+        fetch('/api/books/all', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
+            const books = (json && json.data) ? json.data : [];
+            document.getElementById('fsPreviewBook').innerHTML = '<option value="">Select a book…</option>' +
+                books.map(b => '<option value="' + b.book_id + '">' + escapeHtml(b.name) + '</option>').join('');
+            booksLoaded = true;
+        }).catch(() => toast('Could not load the Book list.', true));
+    }
+
+    function closeSweepPreview() { document.getElementById('fsPreviewModal').style.display = 'none'; }
+    document.getElementById('fsPreviewClose').addEventListener('click', closeSweepPreview);
+    document.getElementById('fsPreviewBack').addEventListener('click', closeSweepPreview);
+
+    // Mirrors FtlaService::submitSettlementJev(): Dr the Main Depository's GL/SL (total),
+    // Cr each swept source account's GL/SL — SL code wins over GL when the bank has one.
+    function renderSweepPreview(ids) {
+        const picked = fsRows.filter(r => ids.indexOf(parseInt(r.bank_account_id)) !== -1);
+        const code = (sl, gl) => sl || gl || '';
+        const missing = [];
+        let grand = 0;
+        let html = '<div style="font-size:13px;margin-bottom:8px;">' + picked.length + ' account' + (picked.length === 1 ? '' : 's') +
+            ' will be swept into their Main Depository as draft FTLA(s). Confirm &amp; Process also creates the Journal Entry Voucher(s) below as Drafts under the Book you pick.</div>';
+
+        picked.forEach(function (r) {
+            const bal = parseFloat(r.current_balance) || 0;
+            grand += bal;
+            const fromCode = code(r.sl_account_code, r.bank_account_code);
+            const toCode = code(r.main_depository_sl_code, r.main_depository_account_code);
+            if (!fromCode) missing.push(r.account_name);
+            if (!toCode) missing.push(r.main_depository_account_name);
+            html += '<div class="fims-form-section-title" style="margin-top:14px;">' + escapeHtml(r.account_name) + ' → ' + escapeHtml(r.main_depository_account_name || '') + '</div>' +
+                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right" style="width:140px">Debit</th><th class="text-right" style="width:140px">Credit</th></tr></thead><tbody>' +
+                '<tr><td>' + escapeHtml(toCode || '— no account code —') + ' — ' + escapeHtml(r.main_depository_account_name || '') + '</td><td class="text-right">' + fmtPeso(bal) + '</td><td></td></tr>' +
+                '<tr><td style="padding-left:24px;">' + escapeHtml(fromCode || '— no account code —') + ' — ' + escapeHtml(r.account_name) + '</td><td></td><td class="text-right">' + fmtPeso(bal) + '</td></tr>' +
+                '</tbody><tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right">' + fmtPeso(bal) + '</td><td class="text-right">' + fmtPeso(bal) + '</td></tr></tfoot></table>';
+        });
+        html += '<div style="font-weight:700;margin-top:12px;font-size:13px;">Total to sweep: ₱' + fmtPeso(grand) + '</div>';
+        if (missing.length) {
+            html += '<div class="fims-alert fims-alert-warning" style="margin-top:10px;"><i class="fas fa-triangle-exclamation mr-1"></i>No Chart-of-Accounts code mapped for: ' +
+                escapeHtml(Array.from(new Set(missing)).join(', ')) + '. The FTLA will still be created, but its JEV will not — configure the code in Bank Account Management.</div>';
+        }
+        document.getElementById('fsPreviewBody').innerHTML = html;
+    }
+
+    // Step 2 — Confirm & Process runs the actual sweep.
+    document.getElementById('fsConfirmBtn').addEventListener('click', function () {
+        const btn = document.getElementById('fsProcessBtn');
+        const rcId = document.getElementById('fsRegionSelect').value;
+        const accountIds = fsPendingIds;
+        if (!accountIds.length) { closeSweepPreview(); return; }
+        const bookId = document.getElementById('fsPreviewBook').value;
+        if (!bookId) { toast('Select a Book for the Journal Entry Vouchers.', true); return; }
+        closeSweepPreview();
         btn.disabled = true;
         document.getElementById('fsHint').textContent = 'Processing…';
-        fetch(BANK_MANAGEMENT_API + '/fund-sweep/process', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ rc_id: rcId, account_ids: accountIds }) })
+        fetch(BANK_MANAGEMENT_API + '/fund-sweep/process', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ rc_id: rcId, account_ids: accountIds, book_id: bookId }) })
             .then(r => r.json())
             .then(function (json) {
                 document.getElementById('fsHint').textContent = '';
@@ -332,7 +428,9 @@ html.afims-dark[data-bs-theme="dark"] #fsModule select.fims-select option { back
                 let html = '';
                 if (created.length) {
                     html += '<div style="color:#16a34a;font-weight:600;margin-bottom:4px;">Created ' + created.length + ' draft FTLA(s):</div>' +
-                        '<ul style="margin:0 0 8px 18px;padding:0;">' + created.map(c => '<li>' + escapeHtml(c.account_name) + ' — ' + escapeHtml(c.ftla_number || '') + '</li>').join('') + '</ul>';
+                        '<ul style="margin:0 0 8px 18px;padding:0;">' + created.map(c => '<li>' + escapeHtml(c.account_name) + ' — ' + escapeHtml(c.ftla_number || '') +
+                        (c.jev_no ? ' — JEV ' + escapeHtml(c.jev_no) + ' (Draft)' : '') +
+                        (c.jev_error ? ' <span style="color:#dc2626;">— JEV not created: ' + escapeHtml(c.jev_error) + '</span>' : '') + '</li>').join('') + '</ul>';
                 }
                 if (skipped.length) {
                     html += '<div style="color:var(--fims-text-subtle);font-weight:600;margin-bottom:4px;">Skipped ' + skipped.length + ':</div>' +

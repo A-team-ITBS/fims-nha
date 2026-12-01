@@ -44,6 +44,9 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-root .cb-error { background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); display: none; }
     #cb-root .cb-error.show { display: block; }
     #cb-root .cb-locked-banner { display: none; background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; }
+    #cb-root .cb-unposted-banner { display: none; background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); }
+    #cb-root .cb-unposted-banner.show { display: block; }
+    #cb-root .cb-unposted-banner ul { margin: 8px 0 0; padding-left: 20px; }
     #cb-root .cb-reverse-btn { margin-left: 10px; padding: 4px 12px; border: 0; border-radius: 6px; background: var(--afims-danger); color: var(--afims-text-on-dark); cursor: pointer; font-size: var(--fs-sm); }
 
     #cb-root .cb-buttons { display: flex; gap: 10px; margin-top: 20px; }
@@ -106,6 +109,12 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     <div id="cb-locked-banner" class="cb-locked-banner">
         <strong>Closed:</strong> This fiscal year has already been closed. <span id="cb-locked-jev"></span> To redo it, that entry must be reversed first.
         <button type="button" id="cb-reverse-btn" class="cb-reverse-btn">Reverse →</button>
+    </div>
+
+    <!-- UNPOSTED JEVs WARNING — closing is blocked until these are posted or reversed -->
+    <div id="cb-unposted" class="cb-unposted-banner no-print">
+        <strong>Cannot close yet:</strong> <span id="cb-unposted-msg"></span>
+        <ul id="cb-unposted-list"></ul>
     </div>
 
     <!-- FILTERS -->
@@ -262,6 +271,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         $error.classList.remove('show');
         document.getElementById('cb-success').classList.remove('show');
         document.getElementById('cb-locked-banner').style.display = 'none';
+        document.getElementById('cb-unposted').classList.remove('show');
 
         try {
             const fy = $fy.value;
@@ -294,14 +304,42 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
                 document.getElementById('cb-locked-jev').textContent = `(${data.data.existing_closing_jev?.jev_no})`;
             }
 
+            const unpostedCount = Number(data.data.unposted_count) || 0;
+            showUnposted(data.data.unposted_jevs || [], unpostedCount);
+
             renderTable();
-            $closeBtn.disabled = isLocked || accounts.length === 0;
+            $closeBtn.disabled = isLocked || accounts.length === 0 || unpostedCount > 0;
             $loading.style.display = 'none';
             $form.style.display = 'block';
         } catch (e) {
             console.error('Load closing preview error:', e);
             showError('Failed to load closing preview.');
         }
+    }
+
+    // Warn about JEVs that are not POSTED yet: the closing is computed from posted GL activity only,
+    // so closing now would leave them out. The server refuses the close too; this just explains why.
+    function showUnposted(rows, count) {
+        const $box = document.getElementById('cb-unposted');
+        const $list = document.getElementById('cb-unposted-list');
+        $list.innerHTML = '';
+        if (!count) {
+            $box.classList.remove('show');
+            return;
+        }
+        document.getElementById('cb-unposted-msg').textContent =
+            `${count} Journal Entry Voucher(s) for this fiscal year/book are not posted yet. Post or reverse them first, otherwise they would be left out of the closing.`;
+        rows.forEach(r => {
+            const li = document.createElement('li');
+            li.textContent = `${r.jev_no} — ${r.status}${r.jev_date ? ' — ' + r.jev_date : ''}${r.particulars ? ' — ' + r.particulars : ''}`;
+            $list.appendChild(li);
+        });
+        if (count > rows.length) {
+            const li = document.createElement('li');
+            li.textContent = `…and ${count - rows.length} more`;
+            $list.appendChild(li);
+        }
+        $box.classList.add('show');
     }
 
     // Render preview table
@@ -396,6 +434,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         $form.style.display = 'block';
         $tbody.innerHTML = '';
         $closeBtn.disabled = true;
+        document.getElementById('cb-unposted').classList.remove('show');
     }
 
     // Inline banner instead of alert() — browsers (and some extensions) can silently suppress

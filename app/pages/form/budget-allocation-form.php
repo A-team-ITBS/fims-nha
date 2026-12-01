@@ -1249,6 +1249,30 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			</div>
 		</div>
 
+		<!-- ── SARO (RFA only) ─────────────────────────────────────────── -->
+		<!-- The SARO this RFA is charged to — GET /budget_allocation/saros (dropdown pick only, see sarSetupSearch()); saved as
+		     fund_tracking_id ("03 - alter_table/68"). Optional. It prints in the RFA's "C. Funding Source" block (SARO No. / Date) and is
+		     what Status of Funds lists the RFA under. Shown for an RFA only — sarApplyMode() hides it (and clears it) for every other type. -->
+		<div class="form-section" id="saro_section" style="display:none;">
+			<h2 class="section-header">SARO</h2>
+
+			<div class="form-row">
+				<div class="form-group form-group-wide" id="saro_group">
+					<label for="saro_search" class="form-label">SARO <span class="input-hint" style="display:inline;">(Optional)</span></label>
+					<div class="select-loading-wrapper is-loading" id="saro_wrapper" style="overflow:visible;">
+						<div style="position:relative;overflow:visible;">
+							<input type="text" id="saro_search" class="form-input" placeholder="Search SARO number or description&hellip;"
+								maxlength="500" autocomplete="off" disabled>
+							<div id="saro_dropdown" class="pc-dropdown"></div>
+						</div>
+						<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
+					</div>
+					<div class="error-box" id="saro_error">Failed to load SAROs. Please refresh the page.</div>
+					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
+				</div>
+			</div>
+		</div>
+
 		<!-- ── Basic Information ──────────────────────────────────────── -->
 		<!-- Hidden for CBA — see cbaApplyAllocationTypeVisibility(): Fiscal Year and Document Type are now hidden
 		     fields derived elsewhere, and Is this for bidding? / Parent CBA don't apply either, leaving nothing
@@ -1921,6 +1945,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		document.getElementById('allocation_type').addEventListener('change', toggleCbaIdRow);
 		document.getElementById('allocation_type').addEventListener('change', updateSubmitLabel);
 		document.getElementById('allocation_type').addEventListener('change', pcrApplyMode); // PR ↔ PO fields
+		document.getElementById('allocation_type').addEventListener('change', sarApplyMode); // the SARO section: RFA only
 		// RFA / LAA printing is paused (PRP_PAUSED in readone/print-preview-readone.php): the Print button is disabled
 		// while the type is RFA or LAA. Also re-checked when the button is pointed at / focused, since edit mode sets the
 		// type without a change event.
@@ -2003,6 +2028,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// document_type is final here (URL preset applied) — hide CFA if it is CO.
 		applyAllocationTypeOptionsForDocType();
 		pcrApplyMode(); // so is the allocation type (a preset RFA / LAA shows the Purchase Order fields)
+		sarApplyMode(); // … and a preset RFA shows the SARO section
 		cfaApplyMode(); // … and the CFA section for a CFA
 
 		applyProgramProjectVisibilityForDocType();
@@ -2021,6 +2047,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			refreshAllocationCount(),
 			loadCategories(),
 			loadVendors(),
+			loadSaros(),
 		]);
 
 		// Take the preloader down once all dropdowns have settled. In edit mode the saved record is still to be
@@ -2103,6 +2130,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		updateSubmitLabel();
 		pcrApplyMode();
 		cfaApplyMode();
+		sarApplyMode();
 
 		// 2. Allocation number — locked to the value loaded from the server
 		//    (generateCBANumber() is a no-op in edit mode). If the existing
@@ -2180,6 +2208,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 		// 14b. Vendor (by id; the address comes with it)
 		await vendSelectById(a.vendor_id);
+
+		// 14b2. SARO (RFA only — the section is shown by sarApplyMode(), above)
+		sarSelectFromRecord(a);
 
 		// 14c. Purchase Request / Purchase Order (number + amount)
 		pcrPopulate(a);
@@ -3317,6 +3348,192 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				dd.style.display = 'none';
 			}, 150);
 			vendResolveTyped();
+		});
+	}
+
+	// ── SARO (RFA only; a searchable, pick-only combobox) ────────────────────────
+	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date }]: every live SARO. The picked
+	// fims.fund_tracking.id lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id. It is optional.
+	// What it is for: the RFA print writes the SARO's number and date in its "C. Funding Source" block, and Status of Funds lists the
+	// RFA under that SARO. Typing in the box withdraws the pick (nothing is kept from typed text until a SARO is chosen); typing a SARO
+	// number in full counts as picking it. The whole section shows for an RFA only — sarApplyMode().
+	var SARO_ALL_DATA = [];
+	var SARO_PICKED = null;    // the SARO row picked now — its number and date go into the print preview
+	var SARO_ORIGINAL = '';    // the SARO this record was opened with: taking it OFF an existing RFA has to be said (null) on save, not just left out
+	var SARO_DEBOUNCE = null;
+	var SARO_LIST_MAX = 50;    // rows rendered at once; typing narrows the rest
+	var SARO_HINT = 'The SARO this RFA is charged to. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
+
+	function sarEl(id) {
+		return document.getElementById(id);
+	}
+
+	function sarMoney(n) {
+		return '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
+
+	// "2026-08-05" → "August 05, 2026" — the form the RFA print writes its dates in. Noon, so no timezone shifts the day.
+	function sarDate(d) {
+		var s = String(d == null ? '' : d).slice(0, 10);
+		var dt = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T12:00:00') : null;
+		return dt && !isNaN(dt) ? dt.toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' }) : '';
+	}
+
+	// "FY 2026 · ₱120,000,000.00 · dated August 05, 2026"
+	function sarSub(s) {
+		var date = sarDate(s.date);
+		return [s.fiscal_year ? 'FY ' + s.fiscal_year : '', sarMoney(s.amount), date ? 'dated ' + date : ''].filter(Boolean).join(' · ');
+	}
+
+	async function loadSaros() {
+		var searchEl = sarEl('saro_search');
+		var wrapper = sarEl('saro_wrapper');
+		try {
+			var json = await cba_apiFetch(API_BASE + '/budget_allocation/saros');
+			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Unexpected response format');
+
+			SARO_ALL_DATA = json.data;
+			searchEl.disabled = false;
+			sarSetupSearch();
+		} catch (err) {
+			console.error('[loadSaros]', err);
+			showError('saro_error');
+		} finally {
+			if (wrapper) wrapper.classList.remove('is-loading');
+		}
+	}
+
+	function sarFilter(q) {
+		if (!q) return SARO_ALL_DATA;
+		return SARO_ALL_DATA.filter(function(s) {
+			return String(s.saro_id || '').toLowerCase().includes(q) ||
+				String(s.description || '').toLowerCase().includes(q) ||
+				String(s.fiscal_year || '').includes(q);
+		});
+	}
+
+	function sarRenderDropdown(rows) {
+		var dd = sarEl('saro_dropdown');
+		if (!rows.length) {
+			dd.innerHTML = '<div style="padding:10px 14px;color:var(--afims-text-muted, #62657E);font-size:13px;">No matching SARO</div>';
+			dd.style.display = 'block';
+			return;
+		}
+		var shown = rows.slice(0, SARO_LIST_MAX);
+		dd.innerHTML = shown.map(function(s) {
+			var desc = String(s.description || '');
+			return '<div class="bv-item" data-id="' + pcEsc(s.id) + '">' +
+				'<div class="bv-item-name">' + pcEsc(s.saro_id || ('#' + s.id)) + '</div>' +
+				'<div class="bv-item-sub">' + pcEsc(sarSub(s)) + '</div>' +
+				(desc ? '<div class="bv-item-sub">' + pcEsc(desc.length > 90 ? desc.slice(0, 89) + '…' : desc) + '</div>' : '') +
+				'</div>';
+		}).join('') + (rows.length > shown.length ?
+			'<div style="padding:8px 14px;color:var(--afims-text-muted, #62657E);font-size:11px;">Showing the first ' +
+			shown.length + ' of ' + rows.length + ' — type to narrow the list</div>' : '');
+		dd.style.display = 'block';
+
+		dd.querySelectorAll('.bv-item').forEach(function(item) {
+			item.addEventListener('mousedown', function(e) {
+				e.preventDefault();
+				var s = SARO_ALL_DATA.find(function(x) {
+					return String(x.id) === item.dataset.id;
+				});
+				if (s) sarSelect(s);
+			});
+		});
+	}
+
+	function sarSelect(s) {
+		SARO_PICKED = s;
+		var hidden = sarEl('fund_tracking_id');
+		hidden.value = s.id;
+		hidden.dataset.label = s.saro_id || '';
+
+		sarEl('saro_search').value = s.saro_id || ('#' + s.id);
+		sarEl('saro_dropdown').style.display = 'none';
+		sarEl('saro_hint').textContent = sarSub(s) + (s.description ? ' — ' + s.description : '');
+	}
+
+	// The text in the box was edited: whatever was picked is withdrawn.
+	function sarWithdraw() {
+		SARO_PICKED = null;
+		var hidden = sarEl('fund_tracking_id');
+		if (hidden) hidden.value = '';
+		var hint = sarEl('saro_hint');
+		if (hint) hint.textContent = SARO_HINT;
+	}
+
+	function sarClear() {
+		sarWithdraw();
+		var searchEl = sarEl('saro_search');
+		if (searchEl) searchEl.value = '';
+	}
+
+	// A SARO number typed in full (case-insensitive) counts as picking it. Anything else stays unpicked — the same as no SARO.
+	function sarResolveTyped() {
+		var text = sarEl('saro_search').value.trim().toLowerCase();
+		if (!text || SARO_PICKED) return;
+		var exact = SARO_ALL_DATA.filter(function(s) {
+			return String(s.saro_id || '').trim().toLowerCase() === text;
+		});
+		if (exact.length === 1) sarSelect(exact[0]);   // two SAROs of one number: ambiguous, so it has to be picked from the list
+	}
+
+	// Called by postToApi before the RFA is saved — so clicking straight to Save after typing a full SARO number still works.
+	function sarEnsure() {
+		sarResolveTyped();
+	}
+
+	// Edit mode: the saved RFA's SARO. The read answer carries it as `saro` (a SARO deleted since still shows), the list's own copy is preferred.
+	function sarSelectFromRecord(a) {
+		SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
+		if (!SARO_ORIGINAL) return;
+		var s = SARO_ALL_DATA.find(function(x) {
+			return String(x.id) === SARO_ORIGINAL;
+		}) || a.saro;
+		if (s) sarSelect(s);
+	}
+
+	// The section shows for an RFA only; for any other type it is hidden and whatever was picked is dropped.
+	function sarApplyMode() {
+		var isRfa = document.getElementById('allocation_type').value === 'RFA';
+		var section = sarEl('saro_section');
+		if (section) section.style.display = isRfa ? '' : 'none';
+		if (!isRfa) sarClear();
+	}
+
+	function sarSetupSearch() {
+		var searchEl = sarEl('saro_search');
+		var dd = sarEl('saro_dropdown');
+
+		searchEl.addEventListener('input', function() {
+			var q = this.value.trim().toLowerCase();
+			sarWithdraw();
+			clearTimeout(SARO_DEBOUNCE);
+
+			if (!q) {
+				sarRenderDropdown(sarFilter(''));
+				return;
+			}
+
+			SARO_DEBOUNCE = setTimeout(function() {
+				if (SARO_PICKED) return;
+				sarRenderDropdown(sarFilter(q));
+			}, 150);
+		});
+
+		searchEl.addEventListener('focus', function() {
+			if (!sarEl('fund_tracking_id').value && !this.value.trim()) {
+				sarRenderDropdown(sarFilter(''));
+			}
+		});
+
+		searchEl.addEventListener('blur', function() {
+			clearTimeout(SARO_DEBOUNCE); // a pending search must not reopen the list after the user has left
+			setTimeout(function() {
+				dd.style.display = 'none';
+			}, 150);
+			sarResolveTyped();
 		});
 	}
 
@@ -5808,6 +6025,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			is_bidding: g('is_bidding') ? (g('is_bidding').checked ? '1' : '0') : '0',
 			category_id: v('category_id'),
 			vendor_id: v('vendor_id'),
+			fund_tracking_id: v('fund_tracking_id'),   // the SARO an RFA is charged to — '' for no SARO / any other type (postToApi() settles what is sent)
 			...pcrPayloadFields(), // pr_number + pr_amount, or po_number + po_amount (RFA / LAA)
 			file_data: getSupportingDocs(),
 		};
@@ -5820,15 +6038,22 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// Settles a typed-but-not-yet-picked exact vendor name match before reading vendor_id below.
 		await vendEnsure();
 		payload.vendor_id = vendEl('vendor_id').value;
+		// … and the same for a SARO number typed in full
+		sarEnsure();
+		payload.fund_tracking_id = sarEl('fund_tracking_id').value;
 
 		var nullableFKFields = [
 			'category_id',
 			'vendor_id',
 			'multiple_node_id',
+			'fund_tracking_id',
 		];
 		nullableFKFields.forEach(function(key) {
 			if (payload[key] === '' || payload[key] == null) delete payload[key];
 		});
+		// An existing RFA that had a SARO and has none now: leaving the field out would keep the old one, so say it (null clears it).
+		// Not sent for a record that never had one — on a database that has not got the column yet that would be an error for nothing.
+		if (CBA_EDIT_MODE && SARO_ORIGINAL && payload.fund_tracking_id === undefined) payload.fund_tracking_id = null;
 
 		// payload no longer carries a top-level parent_id at all — buildPayload() stopped sending it; each
 		// RFA/LAA project block carries its own parent_allocation_id instead (collectProjectBlocks()).
@@ -6269,9 +6494,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				payload.signatory_position_3 = v('signatory_position_3') || '';
 				payload.signatory_name_4 = v('signatory_name_4') || '';
 				payload.signatory_position_4 = v('signatory_position_4') || '';
-				// A COB is an approved budget line item: it has no SARO reference of its own, so that prints blank.
-				var rfaSaroRef = '';
-				var rfaSaroDate = '';
+				// A COB is an approved budget line item: it has no SARO reference of its own — the SARO is the one picked on this
+				// RFA (the SARO section), the same number and date a saved RFA prints (PrintPayloadService). Blank when none is picked.
+				sarEnsure();
+				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.saro_id || '') : '';
+				var rfaSaroDate = SARO_PICKED ? sarDate(SARO_PICKED.date) : '';
 
 				// Part II's money (a, b, c, g — and h, j = the amount) is worked out by RfaPrintService from the COB lines this
 				// request draws on: every line of every project block is sent by id, and the print service reads each COB's
@@ -6369,6 +6596,8 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		clearTimeout(VEND_DEBOUNCE); VEND_DEBOUNCE = null; VEND_SEQ++;
 		VEND_ALL_DATA = [];
 		VEND_MODE = 'none';
+		clearTimeout(SARO_DEBOUNCE); SARO_DEBOUNCE = null;
+		SARO_ALL_DATA = []; SARO_PICKED = null; SARO_ORIGINAL = '';
 		BAA_ROWS = []; BAA_ROW_SEQ = -1; BAA_ROW_BLOCK = {};
 		BAA_REMOVED = {};
 		var cfaRestoreBtn = document.getElementById('baa_restore_btn');

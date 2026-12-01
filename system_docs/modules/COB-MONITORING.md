@@ -128,12 +128,13 @@ project add up to its Revision / Realignment figure. They come before the projec
 ## The page
 
 There is no tab bar: the page opens straight on **Per Program** (a stale `?tab=` in the URL is ignored), under one set of filters (Fiscal Year, Type of Fund, Component, Region, Program, Search, Amount
-Unit) and four KPI cards (Approved Requests, Revised Amount, Available for Earmarking, Remaining Balance). The Generate Report button is hidden by the `$_cob_showReport` flag at the top of `cob-page.php`.
+Unit) and four KPI cards (Approved Requests, Revised Amount, Available for Earmarking, Remaining Balance). The **Generate Report** button above the table opens a dialog with three report tabs (see
+[Generate Report](#generate-report-pdf--excel)); the `$_cob_showReport` flag at the top of `cob-page.php` hides both the button and the dialog. The report does not change the table.
 
 | View | Shows |
 |---|---|
 | **Per Program** (the one on the page) | Program → Sub-Program → Region → Project. The row under the Sub-Program is the **Region attached to the project** (`fims.project.rc_id`, picked on the Budget Request / Supplemental project card, joined to `fims.responsibility_code`): its code is the RC id and its name the office (rows in RC-code order). A project with no Region (an older one) and a COE line fall back to the office that filed the request (`fims.budget_req.rc_id`), which is what this row used to be for every project; a line with neither is kept, last, as "No originating unit". The office is named once, on its row, not again under each project. The Region filter, the Region drop-down and the Search box use the same office; WHO may see a request (the caller's RC scope) is still the filing office |
-| Per Region, Per Type of Fund, Per Component | Still served by `GET /cob/rollup?layout_by=region\|fund_source\|component` (and their panels are still in the markup, hidden and never loaded), but nothing on the page switches to them |
+| Per Region, Per Type of Fund, Per Component | Still served by `GET /cob/rollup?layout_by=region\|fund_source\|component` (and their panels are still in the markup, hidden and never loaded), but nothing on the page switches to them. The Generate Report dialog is built on these three trees. The **FMR** ([FMR.md](FMR.md)) reads `fund_source` and a fifth tree, `layout_by=use` (Component → Program → Sub-Program → Project, no Type of Fund between), and asks for a **range** of Fiscal Years (`fiscal_yr_from` / `fiscal_yr_to`, either end optional; a single `fiscal_yr`, when sent, wins — the COB page itself still sends `fiscal_yr`) |
 
 Behaviour worth knowing:
 - Code and Name are separate columns (a code is its program / sub-program / project code, `R04` for a region; a fund or component has none). There is **no colour coding** of rows or columns:
@@ -155,20 +156,32 @@ Behaviour worth knowing:
 
 ## Generate Report (PDF / Excel)
 
-Each of the three tree tabs has a **Generate Report** button (`app/pages/readone/cob-report-readone.php`, `window.cobReport.open(tab)`):
+The **Generate Report** button above the table (`app/pages/readone/cob-report-readone.php`, `window.cobReport.open()`) opens one dialog with **three tabs**, a report each — the names, the TOTAL row labels and the
+file names are those of the old COB preparation page's reports:
 
-1. **What to include** — how deep the report goes, shallowest first (Per Region: Region → + Program → + Sub-Program → + Projects; the other two start with their two
-   top levels, then Program, Sub-Program, Projects). *Down to a level* means the same for every program: a program with no Sub-Program simply has no row of that level.
+| Tab (`layout_by`) | Title on the report | Rows | TOTAL row |
+|---|---|---|---|
+| **Sources and Uses of Funds** (`fund_source`) | SOURCES AND USES OF FUNDS | Type of Fund → Component → Program → Sub-Program → Project | TOTAL SOURCES OF FUNDS |
+| **Uses of Funds Per Component** (`component`) | USES OF FUNDS PER COMPONENT | Component → Type of Fund → Program → Sub-Program → Project | TOTAL USES OF FUNDS |
+| **Uses of Funds Per Region** (`region`) | USES OF FUNDS PER REGION | Region → Program → Sub-Program → Project | TOTAL USES OF FUNDS |
+
+On a tab:
+
+1. **What to include** — how deep the report goes, shallowest first (Sources and Uses: Type of Fund → + Component → + Program → + Sub-Program → + Projects; Per Region starts with Region). The level
+   chosen on a tab is remembered while the dialog is open. *Down to a level* means the same for every program: a program with no Sub-Program simply has no row of that level.
 2. **Preview**, switchable between the **PDF look** and the **Excel look** — plain, like the page: a navy header, a grey TOTAL row, no row or column tints (bold group rows, indented names, light-grey cell lines).
 3. **Export to PDF** (A4 landscape, header repeated on every page, "Page X of Y") or **Export to Excel** (`.xlsx`, one header row, indented names, a thin gap between first-level groups).
 
+The tab bar is keyboard-operable (←/→, Home, End); a tab cannot be changed while an export is running.
+
 How it works:
-- Built on the **server** (`GET /cob/report` → `CobReportService`), from the very tree the tab shows (`CobService::rollup()`): only Approved requests, the page's
-  filters, the caller's RC scope, and the page's **Amount Unit**. The columns are the sheet's ten (Code, Name and the eight amounts).
+- Built on the **server** (`GET /cob/report` → `CobReportService`), from the same roll-up the page uses (`CobService::rollup()`, one tree per tab): only Approved requests, the page's
+  filters, the caller's RC scope, and the page's **Amount Unit**. The columns are the table's, in its order and under its headings, **without the Code column** — the report has no codes: Name, Approved Amount, Amendment / Realignment, Revised Amount,
+  RFA Approved, LAA Issued, Budget Balance, Outstanding CBA, Budget Balance Available for Earmarking. As on the page, **Amendment / Realignment is a project's own figure**: the rows above a project and the TOTAL leave it empty.
 - The preview is the **HTML the PDF is laid out from** (Dompdf), so a PDF always matches what was previewed; the Excel preview is an imitation of the sheet from the
   same rows and palette. Export buttons are off while the preview loads or is empty, and the export asks for exactly the parameters the preview was drawn from.
 - `format=json` returns the model plus both previews; `pdf` / `xlsx` return `{ success, filename, mime, data: base64 }` — the same shape the print forms use
-  (`POST /print/{doc}`). File names: `COB_Per_Region_Region_Program_SubProgram_20261116.pdf` (view, level, date).
+  (`POST /print/{doc}`). File names: `Uses_of_Funds_Per_Region_Region_Program_SubProgram_20261116.pdf` (report, level, date); the Excel sheet is named after the report.
 - Excel cells hold the **full peso value**; the number format only scales what is shown (a trailing comma divides by 1,000) and prints a zero as a dash and a negative in brackets, so a Millions report still sums correctly.
   The `.xlsx` is written by `XlsxWriter` (ZipArchive; no PhpSpreadsheet in this project).
 - Limits: the on-screen preview shows the first 400 rows (and says how many more the file has); a **PDF over 600 rows is refused** with advice to choose a shallower

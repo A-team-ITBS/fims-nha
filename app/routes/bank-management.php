@@ -47,7 +47,7 @@ $app->get("/bank-management/fund-sweep/preview", function ($request, $response) 
 $app->post("/bank-management/fund-sweep/process", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankManagementService();
-    return $response->withHeader('Content-Type', 'application/json')->write($service->processFundSweep($data['rc_id'] ?? '', (array) ($data['account_ids'] ?? [])));
+    return $response->withHeader('Content-Type', 'application/json')->write($service->processFundSweep($data['rc_id'] ?? '', (array) ($data['account_ids'] ?? []), $data['book_id'] ?? null));
 });
 
 $app->get("/bank-management/fund-sweep/deposits", function ($request, $response) {

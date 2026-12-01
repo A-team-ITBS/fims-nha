@@ -9,16 +9,19 @@ namespace PHPMaker2024\FIMS;
  *
  * Ported from the FMD app's trust-funds-page.php to FIMS, in the same shape as budget-prop-page.php and
  * saro-registry-page.php: the shared nha-fims.css look, one "Actions" dropdown per row, modals instead of separate pages.
- * What stays from the FMD page is the idea of it: two tabs —
- *   Trust Fund — the tree: each Trust Fund is a parent row that expands into the ORs under it (OR.parent_id → Trust Fund);
- *   OR         — a flat list of OR records, each naming the Trust Fund it belongs to —
- * with the filters, summary cards and Export around them. Data comes from the FIMS API only:
+ * One tree table, like the SARO / NCA register: each Trust Fund is a parent row that expands into the ORs under it
+ * (OR.parent_id → Trust Fund) — there is no separate OR tab. An OR recorded with no Trust Fund is a top-level row of its own, tagged
+ * "OR · no Trust Fund" (as the register shows an "NCA · no SARO"), so it never drops out of sight. The filters, summary cards and Export
+ * sit around it. Data comes from the FIMS API only:
  *   /fund_tracking/list  /fund_tracking/read/{id}  /fund_tracking/delete/{id}     (app/routes/fund_tracking.php)
  *   /fiscal_year/all  /agency/all
  *
- * New Entry opens a small chooser — Trust Fund or OR. Both forms are modals included below:
+ * Entries are made the way the SARO / NCA register (saro-registry-page.php) makes them — there is no "New Entry" button and no chooser:
+ *   the "+" in the Reference No. header opens the Trust Fund form for a new Trust Fund, connected to nothing, and the "+" beside a
+ *   Trust Fund's OR Total amount opens the OR form for a new OR with that Trust Fund already picked — as the "+" beside a SARO's NCA
+ *   Received amount does for an NCA. An OR is its own entry: it is not made inside the Trust Fund form. Both forms are modals included below:
  *   form/trust-fund-form.php      the Trust Fund form      window.trustFundModal.open(id?)   → calls window.tfl_reload() after a save
- *   form/saro-processing-form.php the OR form (the SARO form held to the OR tracking type)  window.sarModal.open(id?)
+ *   form/saro-processing-form.php the OR form (the SARO form held to the OR tracking type)  window.sarModal.open(id?, { type, parent })
  *                                                                                          → calls window.sr_reload() after a save
  * Edit opens whichever of the two fits the row. View Details is a modal of this page, built from /fund_tracking/read/{id}.
  * Delete (last item of a Trust Fund row's Actions menu) asks first, then calls DELETE /fund_tracking/delete/{id}; the API
@@ -44,9 +47,6 @@ $_tfl_api = Config('API.FIMS_URL');
     #tfl-root .nha-filter-search-wrap { min-width: 0; }
     #tfl-root .nha-filter-input { min-width: 0; max-width: 100%; }
 
-    /* the Trust Fund / OR switch sits right above the table it controls */
-    #tfl-root .nha-tabs { max-width: 360px; }
-
     /* ── Table ── */
     #tfl-root .tfl-tbl { min-width: 990px; }
     #tfl-root .tfl-tbl .tfl-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
@@ -54,14 +54,14 @@ $_tfl_api = Config('API.FIMS_URL');
 
     /* Each row sets --tfl-row-bg; its cells paint it. The Actions cell is sticky (below), so it needs the same
        opaque colour as its row — a variable keeps that in one place for every row state. */
-    #tfl-root .tfl-parent, #tfl-root .tfl-or { --tfl-row-bg: var(--afims-surface, #FFFFFF); }
-    #tfl-root .tfl-parent > td, #tfl-root .tfl-child > td, #tfl-root .tfl-or > td { background: var(--tfl-row-bg); }
+    #tfl-root .tfl-parent { --tfl-row-bg: var(--afims-surface, #FFFFFF); }
+    #tfl-root .tfl-parent > td, #tfl-root .tfl-child > td { background: var(--tfl-row-bg); }
     #tfl-root .tfl-parent.has-kids { cursor: pointer; }
-    #tfl-root .tfl-parent:hover, #tfl-root .tfl-or:hover { --tfl-row-bg: var(--afims-surface-subtle, #F4F7FA); }
+    #tfl-root .tfl-parent:hover { --tfl-row-bg: var(--afims-surface-subtle, #F4F7FA); }
 
     /* Actions stay reachable at the right edge while the wide table scrolls sideways */
     #tfl-root .tfl-tbl thead th:last-child { position: sticky; right: 0; z-index: 3; background: var(--afims-heading-fill, #000E3E); }
-    #tfl-root .tfl-parent > td:last-child, #tfl-root .tfl-child > td:last-child, #tfl-root .tfl-or > td:last-child {
+    #tfl-root .tfl-parent > td:last-child, #tfl-root .tfl-child > td:last-child {
         position: sticky; right: 0; z-index: 2; box-shadow: -10px 0 10px -10px rgba(15, 32, 69, .28); }
 
     /* ── Actions dropdown (the same menu as budget-prop-page.php / saro-registry-page.php) ──────────────────────────
@@ -123,11 +123,24 @@ $_tfl_api = Config('API.FIMS_URL');
     #tfl-root .tfl-child-ref .tfl-tags { padding-left: 0; }
     #tfl-root .tfl-child .tfl-ref { font-size: 12px; font-weight: 600; }
 
-    /* OR tab — a flat list, so no band, caret or connector: plain rows that keep the OR's green identity (rail + tag) */
-    #tfl-root .tfl-or > td:first-child { white-space: nowrap; vertical-align: top; box-shadow: inset 3px 0 0 var(--afims-success, #11A752); }
-    #tfl-root .tfl-or .tfl-tags { padding-left: 0; }
-    #tfl-root .tfl-or .tfl-ref { font-size: 12.5px; font-weight: 700; }
-    #tfl-root .tfl-tf-name { margin-top: 2px; font-size: 11px; color: var(--afims-text-muted, #62657E); }
+    /* the "+" in the first column's header (Reference No.): a new Trust Fund, connected to nothing. The header is navy, so it
+       is an outlined light circle that fills on hover. */
+    #tfl-root .tfl-th-add { display: inline-flex; align-items: center; gap: 8px; }
+    #tfl-root .tfl-th-plus { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 20px; height: 20px; padding: 0;
+        border-radius: 50%; cursor: pointer; border: 1px solid rgba(255, 255, 255, .75); background: transparent; color: var(--afims-pure-white, #FFFFFF);
+        transition: background .15s, color .15s, box-shadow .15s; }
+    #tfl-root .tfl-th-plus svg { width: 11px; height: 11px; }
+    #tfl-root .tfl-th-plus:hover, #tfl-root .tfl-th-plus:focus-visible { background: var(--afims-pure-white, #FFFFFF); color: var(--afims-heading-fill, #000E3E); outline: none;
+        box-shadow: 0 0 0 3px rgba(255, 255, 255, .28); }
+
+    /* the "+" beside a Trust Fund's OR Total amount: files a new OR under that Trust Fund */
+    #tfl-root .tfl-or-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    #tfl-root .tfl-add-or { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; padding: 0;
+        border-radius: 50%; cursor: pointer; border: 1px solid var(--afims-success, #11A752); background: var(--afims-surface, #FFFFFF);
+        color: var(--afims-success, #11A752); transition: background .15s, color .15s, box-shadow .15s; }
+    #tfl-root .tfl-add-or svg { width: 12px; height: 12px; }
+    #tfl-root .tfl-add-or:hover, #tfl-root .tfl-add-or:focus-visible {
+        background: var(--afims-success, #11A752); color: var(--afims-pure-white, #FFFFFF); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--afims-success, #11A752) 22%, transparent); }
 
     #tfl-root .tfl-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
     #tfl-root .tfl-tag-type { background: var(--afims-primary-text, #0035A9); color: var(--afims-surface, #FFFFFF); letter-spacing: .04em; }
@@ -138,14 +151,6 @@ $_tfl_api = Config('API.FIMS_URL');
     /* ── Modals (shared .nha-overlay / .nha-modal) ── */
     #tfl-root .tfl-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
 
-    /* New Entry chooser */
-    #tfl-root .tfl-new-opt { display: flex; flex-direction: column; gap: 2px; width: 100%; margin-bottom: 10px; padding: 12px 14px; text-align: left;
-        background: var(--afims-surface, #FFFFFF); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; cursor: pointer;
-        color: var(--afims-heading, #000E3E); font-family: inherit; transition: border-color .15s, background .15s; }
-    #tfl-root .tfl-new-opt:last-child { margin-bottom: 0; }
-    #tfl-root .tfl-new-opt:hover, #tfl-root .tfl-new-opt:focus-visible { border-color: var(--afims-success, #11A752); background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
-    #tfl-root .tfl-new-opt-title { font-size: 13.5px; font-weight: 700; }
-    #tfl-root .tfl-new-opt-desc { font-size: 12px; color: var(--afims-text-muted, #62657E); }
 
     /* ── View Details modal — the look of the Budget Preview modal (readone/budget-preview-readone.php): the reference in the
        title, bordered info cards of label / value rows ── */
@@ -182,24 +187,19 @@ $_tfl_api = Config('API.FIMS_URL');
 <div id="tfl-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-tag">National Housing Authority · FIMS</div>
-                <div class="nha-hdr-title">Trust Funds</div>
-                <div class="nha-hdr-sub">Status of Trust Funds · Fund Sourcing Division · SRS Ref: 1.1.2.10</div>
-            </div>
+    <!-- same banner as the SARO / NCA register and User Access (app-page-header in _shared/css/nha-fims.css). No "New Entry" button: a new
+         Trust Fund is the "+" in the Reference No. header, a new OR the "+" beside a Trust Fund's OR Total (see the table below). -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
-            <button id="tfl-new" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);border:none;" title="New Trust Fund / OR entry">
-                <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                New Entry
-            </button>
+        <div>
+            <h1 class="app-page-title">Trust Funds</h1>
+            <p class="app-page-subtitle">Status of Trust Funds — Fund Sourcing Division · SRS Ref: 1.1.2.10</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="tfl-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -257,17 +257,10 @@ $_tfl_api = Config('API.FIMS_URL');
         <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Total OR Amount</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">From OR records under these trust funds</p></div>
     </div>
 
-    <!-- ── RECORD-TYPE TABS: Trust Fund (the tree) / OR (flat list) ── -->
-    <div class="nha-tabs no-print" role="tablist" aria-label="Record type">
-        <button type="button" class="nha-tab active" id="tfl-tab-trust" data-tab="TRUST_FUND" role="tab" aria-selected="true">Trust Fund</button>
-        <button type="button" class="nha-tab" id="tfl-tab-or" data-tab="OR" role="tab" aria-selected="false">OR</button>
-    </div>
-
-    <!-- ── TABLE ──────────────────────────────────────────── -->
+    <!-- ── TABLE: Trust Funds, each expanding into its ORs ──── -->
     <div class="nha-table-wrap">
         <div class="nha-tbl-scroll">
             <table class="nha-tbl tfl-tbl">
-                <!-- the header row is drawn per tab by tfl_renderHead() -->
                 <thead id="tfl-thead"></thead>
                 <tbody id="tfl-tbody">
                     <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
@@ -295,32 +288,11 @@ $_tfl_api = Config('API.FIMS_URL');
         </div>
     </div>
 
-    <!-- ══════════════ NEW ENTRY CHOOSER ══════════════ -->
-    <div id="tfl-new-ov" class="nha-overlay no-print">
-        <div class="nha-modal u-modal-sm">
-            <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title">New Entry</h3>
-                <button type="button" class="nha-modal-close" id="tfl-new-close" aria-label="Close">&times;</button>
-            </div>
-            <div class="nha-modal-body">
-                <p class="tfl-hint" style="margin:0 0 14px;">Choose which form to open</p>
-                <button type="button" class="tfl-new-opt" id="tfl-new-trust">
-                    <span class="tfl-new-opt-title">Trust Fund Form</span>
-                    <span class="tfl-new-opt-desc">Record a new trust fund entry</span>
-                </button>
-                <button type="button" class="tfl-new-opt" id="tfl-new-or">
-                    <span class="tfl-new-opt-title">OR Form</span>
-                    <span class="tfl-new-opt-desc">Record an official receipt against a trust fund</span>
-                </button>
-            </div>
-        </div>
-    </div>
-
     <?php
     // The two forms, both modals in their own files: the Trust Fund form, and the OR form — the SARO processing form held to the
-    // OR tracking type (an OR is linked to a Trust Fund, picked from a list in that form). $sarSupplementalFields = false keeps it
-    // the plain fields whatever nature of fund is chosen. The Trust Fund form calls window.tfl_reload() after a save, the OR form
-    // window.sr_reload() (both defined below).
+    // OR tracking type (an OR is linked to a Trust Fund, picked from a list in that form — or already picked, when it is opened from
+    // a Trust Fund's "+"). $sarSupplementalFields = false keeps it the plain fields whatever nature of fund is chosen. The Trust Fund
+    // form calls window.tfl_reload() after a save, the OR form window.sr_reload() (both defined below).
     $sarAllowedTypes = ['OR'];
     $sarSupplementalFields = false;
     include __DIR__ . '/form/trust-fund-form.php';
@@ -386,11 +358,10 @@ const tfl_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
 
 /* ── State ──────────────────────────────────────────────────── */
 const tfl = {
-    tab: TFL_TRUST,           // 'TRUST_FUND' (tree of Trust Funds) | 'OR' (flat list of OR records)
     fy: '', search: '',
     page: 1, limit: 10,
     total: 0,                 // top-level rows matching the filters
-    rows: [],                 // this page's rows — Trust Fund tab: each with its `children` (the ORs under it)
+    rows: [],                 // this page's top-level rows — each Trust Fund with its `children` (the ORs under it); an OR with no Trust Fund stands alone
     loaded: false, error: null,
     req: 0,                   // bumped per request so a stale response never overwrites a newer one
     cardsReq: 0,
@@ -452,7 +423,7 @@ function tfl_fmtDate(s) {
 
 /* ── Record accessors (fims.fund_tracking row shape) ─────────── */
 // The master list spells the type "TRUST FUND" (older data "TRUST"); compare every spelling as TRUST_FUND, or no row would
-// ever be recognised as a Trust Fund (the tab filter, the cards, the export).
+// ever be recognised as a Trust Fund (the row layout, the cards, the export).
 function tfl_typeCode(r) {
     const c = String(r.tracking_type?.fund_tracking_code || '').trim().toUpperCase().replace(/[\s_]+/g, '_');
     return c === 'TRUST' ? TFL_TRUST : c;
@@ -473,36 +444,30 @@ function tfl_findRecord(id) {
 }
 
 /* ── Requests ────────────────────────────────────────────────────
-   Trust Fund tab — the tree: GET /fund_tracking/list?type=TRUST_FUND&type=OR&roots_only=1&root_type=TRUST_FUND returns the
-   top-level Trust Funds, each with a `children` array of the ORs whose parent it is. Both types are needed: `type` also decides
-   which CHILDREN come back, so asking for TRUST_FUND alone would drop every OR; root_type keeps the top-level rows to Trust Funds
-   (an OR with no Trust Fund belongs on the OR tab, not here). page/limit count the top-level rows, so paging walks Trust Funds —
+   GET /fund_tracking/list?type=TRUST_FUND&type=OR&roots_only=1 returns the top-level records — the Trust Funds, each with a
+   `children` array of the ORs whose parent it is. Both types are needed: `type` also decides which CHILDREN come back, so asking
+   for TRUST_FUND alone would drop every OR. root_type is NOT sent: an OR that has no Trust Fund is a top-level record too, and
+   it comes back as a row of its own instead of vanishing. page/limit count the top-level rows, so paging walks Trust Funds —
    a Trust Fund's ORs are never split across pages.
-   OR tab — a flat list of OR records (type=OR), each naming the Trust Fund it belongs to.
    Fiscal Year and the search narrow the top-level rows; a Trust Fund that matches always shows all of its ORs. The search is
    agency_or_program_search — free text against the agency name. */
-function tfl_listParams(f = tfl, tab = f.tab) {
+function tfl_listParams(f = tfl) {
     const p = new URLSearchParams();
-    if (tab === TFL_OR) {
-        p.append('type', TFL_OR);
-    } else {
-        p.append('type', TFL_TRUST);
-        p.append('type', TFL_OR);
-        p.set('roots_only', '1');
-        p.set('root_type', TFL_TRUST);
-    }
+    p.append('type', TFL_TRUST);
+    p.append('type', TFL_OR);
+    p.set('roots_only', '1');
     if (f.fy) p.set('fiscal_year', f.fy);
     if (f.search) p.set('agency_or_program_search', f.search);
     return p;
 }
 
-// Walks /fund_tracking/list page by page (no row cap) and returns every matching record
-async function tfl_fetchAll(f, tab) {
+// Walks /fund_tracking/list page by page (no row cap) and returns every matching top-level record
+async function tfl_fetchAll(f) {
     const PAGE = 500;
     const rows = [];
     let page = 1, last = 1;
     do {
-        const p = tfl_listParams(f, tab);
+        const p = tfl_listParams(f);
         p.set('page', page);
         p.set('limit', PAGE);
         const json = await tfl_api(TFL_U.list + '?' + p);
@@ -514,27 +479,30 @@ async function tfl_fetchAll(f, tab) {
 }
 
 /* ── Summary cards ───────────────────────────────────────────────
-   Counted from EVERY record matching the filters of the active tab (all pages, not just the table page on screen).
-   Trust Fund tab: the trust funds, and the amount of the ORs under them. OR tab: the OR records and their amount. */
+   Counted from EVERY record matching the filters (all pages, not just the table page on screen): the trust funds, and the amount of
+   the ORs — those under a trust fund, plus any OR recorded with no trust fund (counted in the amount, and said so on the card). */
 function tfl_renderCards(c) {
-    c = c || { total: 0, orAmount: 0 };
-    const isOr = tfl.tab === TFL_OR;
+    c = c || { total: 0, orAmount: 0, looseOrs: 0 };
     const card = (cls, label, value, sub, title) =>
         `<div class="nha-sc ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div><div class="nha-sc-val"${title ? ` title="${tfl_esc(title)}"` : ''}>${value}</div></div></div><p class="nha-kpi-sub">${sub}</p></div>`;
+    const loose = Number(c.looseOrs || 0);
     $tfl('tfl-cards').innerHTML =
-        card('nha-sc-navy', isOr ? 'Total OR Records' : 'Total Records', Number(c.total || 0).toLocaleString(), isOr ? 'OR entries' : 'Trust fund entries') +
-        card('nha-sc-green', 'Total OR Amount', tfl_esc(tfl_peso(c.orAmount)), isOr ? 'Across the OR records' : 'From OR records under these trust funds', tfl_peso(c.orAmount));
+        card('nha-sc-navy', 'Total Records', Number(c.total || 0).toLocaleString(), 'Trust fund entries') +
+        card('nha-sc-green', 'Total OR Amount', tfl_esc(tfl_peso(c.orAmount)),
+            loose ? `From OR records, incl. ${loose.toLocaleString()} with no trust fund` : 'From OR records under these trust funds', tfl_peso(c.orAmount));
 }
 
 async function tfl_loadCards() {
     const token = ++tfl.cardsReq;
-    const tab = tfl.tab;
     try {
-        const rows = await tfl_fetchAll(tfl, tab);
-        if (token !== tfl.cardsReq) return;                // superseded by a newer request (or another tab)
+        const rows = await tfl_fetchAll(tfl);
+        if (token !== tfl.cardsReq) return;                // superseded by a newer request
+        const trusts = rows.filter(r => tfl_typeCode(r) !== TFL_OR);
+        const loose = rows.filter(r => tfl_typeCode(r) === TFL_OR);   // top-level ORs: recorded with no Trust Fund
         tfl_renderCards({
-            total: rows.length,
-            orAmount: tab === TFL_OR ? tfl_sum(rows) : rows.reduce((s, r) => s + tfl_sum(tfl_orsOf(r)), 0),
+            total: trusts.length,
+            orAmount: trusts.reduce((s, r) => s + tfl_sum(tfl_orsOf(r)), 0) + tfl_sum(loose),
+            looseOrs: loose.length,
         });
         tfl_setUpdated();
     } catch (e) {
@@ -631,6 +599,17 @@ const TFL_VIEW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 const TFL_EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
 const TFL_DELETE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
 const TFL_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+const TFL_PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg>';
+
+// The "+" beside a Trust Fund's OR Total amount: opens the OR form with this Trust Fund already picked (tfl_addOr) — the way the "+" beside a SARO's
+// NCA Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A trust fund is never "full":
+// an OR is a receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off.
+function tfl_addOrButton(r) {
+    const ref = r.saro_id || '#' + r.id;
+    const title = `Add an OR received under Trust Fund ${ref}`;
+    return `<button type="button" class="tfl-add-or" title="${tfl_esc(title)}" aria-label="${tfl_esc(title)}"
+        onclick="event.stopPropagation();tfl_addOr(${Number(r.id)})">${TFL_PLUS_ICON}</button>`;
+}
 
 // One "Actions" button per row that opens a menu — the same control as budget-prop-page.php: View Details and Edit for every row;
 // Delete, under a divider, for a Trust Fund only (an OR is not deleted from here). The cell stops the click from reaching the
@@ -688,7 +667,7 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('.nha-tools-
 document.addEventListener('scroll', tfl_closeMenus, true);
 window.addEventListener('resize', tfl_closeMenus);
 
-// Trust Fund tab — a Trust Fund says what it IS (its type) and how many ORs sit beneath it
+// A Trust Fund says what it IS (its type) and how many ORs sit beneath it
 function tfl_parentRow(r, expanded) {
     const kids = tfl_orsOf(r);
     const hasKids = kids.length > 0;
@@ -705,7 +684,7 @@ function tfl_parentRow(r, expanded) {
         <td>${tfl_agencyCell(r)}</td>
         <td class="tfl-num">${tfl_amountCell(r.amount)}</td>
         <td class="nha-td-date" style="white-space:nowrap;">${tfl_esc(tfl_fmtDate(r.date))}</td>
-        <td class="tfl-num">${hasKids ? tfl_amountCell(tfl_sum(kids)) : '—'}</td>
+        <td class="tfl-num"><span class="tfl-or-cell">${hasKids ? tfl_amountCell(tfl_sum(kids)) : '—'}${tfl_addOrButton(r)}</span></td>
         <td>${tfl_remarksCell(r.remarks)}</td>
         ${tfl_toolsCell(r)}
     </tr>`;
@@ -731,80 +710,57 @@ function tfl_childRow(c, isLast) {
     </tr>`;
 }
 
-// OR tab — the Trust Fund an OR belongs to, from the API's `parent` (a one-item array). An OR recorded without one says so.
-function tfl_trustFundCell(r) {
-    const tf = tfl_parentOf(r);
-    if (!tf) return '<span class="tfl-tag tfl-tag-none" title="This OR has no parent Trust Fund">No Trust Fund</span>';
-    const ref = tf.saro_id || tf.description || '—';
-    const sub = tf.description && tf.description !== ref ? `<div class="tfl-tf-name">${tfl_esc(tf.description)}</div>` : '';
-    return `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();event.stopPropagation();tfl_view(${Number(tf.id)})">${tfl_esc(ref)}</a>${sub}`;
-}
-
-// OR tab — one flat OR record: no tree, so no caret, indent or roll-up column
-function tfl_orRow(r) {
+// An OR recorded with no Trust Fund — a top-level row of its own (the register's "NCA · no SARO"): nothing to expand and no "+" (an OR has no
+// ORs under it). Its own amount is in the Amount column, as an OR's is under its Trust Fund; Edit opens the OR form, where a Trust Fund can be picked.
+function tfl_looseOrRow(r) {
     return `
-    <tr class="tfl-or">
+    <tr class="tfl-parent">
         <td>
-            ${tfl_refLink(r)}
-            <div class="tfl-tags"><span class="tfl-tag tfl-tag-child">OR</span></div>
+            <div class="tfl-ref-line">${TFL_CARET.replace('__CLS__', ' none')}${tfl_refLink(r)}</div>
+            <div class="tfl-tags"><span class="tfl-tag tfl-tag-child" title="This OR has no parent Trust Fund">OR · no Trust Fund</span></div>
         </td>
-        <td>${tfl_trustFundCell(r)}</td>
         <td>${tfl_agencyCell(r)}</td>
         <td class="tfl-num">${tfl_amountCell(r.amount)}</td>
         <td class="nha-td-date" style="white-space:nowrap;">${tfl_esc(tfl_fmtDate(r.date))}</td>
+        <td class="tfl-num">—</td>
         <td>${tfl_remarksCell(r.remarks)}</td>
         ${tfl_toolsCell(r)}
     </tr>`;
 }
 
-/* ── Table + record-type tabs ─────────────────────────────────── */
-const TFL_HEAD = {
-    TRUST_FUND: `<tr>
-        <th style="min-width:210px;">Reference No.</th>
+/* ── Table ─────────────────────────────────────────────────────── */
+// The "+" in the first column's header is icon-only: a new Trust Fund (tfl_addTrust), as the "+" in the SARO ID header adds a SARO.
+const tfl_thPlus = (onclick, label) =>
+    `<button type="button" class="tfl-th-plus no-print" onclick="${onclick}" title="${label}" aria-label="${label}">${TFL_PLUS_ICON}</button>`;
+const TFL_HEAD = `<tr>
+        <th style="min-width:210px;"><span class="tfl-th-add">Reference No. ${tfl_thPlus('tfl_addTrust()', 'New Trust Fund')}</span></th>
         <th style="min-width:170px;">Agency</th>
         <th style="text-align:right;">Amount (₱)</th>
         <th>Date</th>
         <th style="text-align:right;">OR Total (₱)</th>
         <th style="min-width:150px;">Remarks</th>
         <th class="no-print" style="text-align:center;">Actions</th>
-    </tr>`,
-    OR: `<tr>
-        <th style="min-width:180px;">OR No.</th>
-        <th style="min-width:170px;">Trust Fund</th>
-        <th style="min-width:170px;">Agency</th>
-        <th style="text-align:right;">Amount (₱)</th>
-        <th>Date</th>
-        <th style="min-width:150px;">Remarks</th>
-        <th class="no-print" style="text-align:center;">Actions</th>
-    </tr>`,
-};
-const TFL_TAB_TEXT = {
-    TRUST_FUND: { empty: 'No Trust Fund records found.', exportTitle: 'Export Trust Funds' },
-    OR:         { empty: 'No OR records found.',         exportTitle: 'Export OR Records' },
-};
+    </tr>`;
 
-function tfl_renderHead() { $tfl('tfl-thead').innerHTML = TFL_HEAD[tfl.tab]; }
+function tfl_renderHead() { $tfl('tfl-thead').innerHTML = TFL_HEAD; }
 
 function tfl_renderTable() {
     const body = $tfl('tfl-tbody');
-    const isOr = tfl.tab === TFL_OR;
 
     if (tfl.error) {
         body.innerHTML = `<tr><td colspan="7" class="tfl-empty">Could not load records: ${tfl_esc(tfl.error)}</td></tr>`;
     } else if (!tfl.loaded) {
         body.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     } else if (!tfl.rows.length) {
-        body.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${TFL_TAB_TEXT[tfl.tab].empty}</span></div></td></tr>`;
-    } else if (isOr) {
-        body.innerHTML = tfl.rows.map(tfl_orRow).join('');
+        body.innerHTML = '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No Trust Fund records found.</span></div></td></tr>';
     } else {
         body.innerHTML = tfl.rows.map(r => {
+            if (tfl_typeCode(r) === TFL_OR) return tfl_looseOrRow(r);
             const kids = tfl_orsOf(r);
             const expanded = kids.length > 0 && tfl.expanded.has(Number(r.id));
             return tfl_parentRow(r, expanded) + (expanded ? kids.map((c, i, all) => tfl_childRow(c, i === all.length - 1)).join('') : '');
         }).join('');
     }
-    $tfl('tfl-expand-hint').style.display = isOr ? 'none' : '';
     tfl_renderPager();
 }
 
@@ -815,24 +771,6 @@ function tfl_toggle(id) {
     tfl.expanded.clear();
     if (!wasOpen) tfl.expanded.add(id);
     tfl_renderTable();
-}
-
-function tfl_switchTab(tab) {
-    tab = tab === TFL_OR ? TFL_OR : TFL_TRUST;
-    if (tab === tfl.tab) return;
-    tfl.tab = tab;
-    document.querySelectorAll('#tfl-root .nha-tab').forEach(b => {
-        const on = b.dataset.tab === tab;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    tfl_renderHead();
-    // don't leave the other tab's rows (or cards) on screen while this one loads
-    tfl.rows = []; tfl.total = 0; tfl.loaded = false; tfl.error = null; tfl.expanded.clear(); tfl.page = 1;
-    tfl_renderCards(null);
-    tfl_renderTable();
-    tfl_loadTable();
-    tfl_loadCards();
 }
 
 /* ── Pagination ─────────────────────────────────────────────── */
@@ -869,16 +807,13 @@ function tfl_goTo(page) {
 /* ── Load ───────────────────────────────────────────────────── */
 async function tfl_loadTable() {
     const token = ++tfl.req;
-    const tab = tfl.tab;
     try {
         const p = tfl_listParams();
         p.set('page', tfl.page);
         p.set('limit', tfl.limit);
         const json = await tfl_api(TFL_U.list + '?' + p);
-        if (token !== tfl.req) return;                    // superseded by a newer request (or another tab)
-        let rows = json.data || [];
-        // Trust Fund tab: Trust Funds only. root_type already narrows the roots; this also drops a parentless OR if the API ever ignored it
-        if (tab !== TFL_OR) rows = rows.filter(r => tfl_typeCode(r) === TFL_TRUST);
+        if (token !== tfl.req) return;                    // superseded by a newer request
+        const rows = json.data || [];
         tfl.rows = rows;
         tfl.total = json.pagination?.total ?? rows.length;
         tfl.loaded = true;
@@ -999,8 +934,11 @@ async function tfl_view(id) {
 
 /* ── New / Edit ─────────────────────────────────────────────────
    Two forms, both modals in their own files (included above). A Trust Fund: window.trustFundModal.open(id?), which calls
-   window.tfl_reload() after a save. An OR — the SARO processing form held to the OR type: window.sarModal.open(id?), which
-   calls window.sr_reload() — that name is fixed by that form — so the cards and the table refresh, staying on the current page. */
+   window.tfl_reload() after a save. An OR — the SARO processing form held to the OR type: window.sarModal.open(id?, opts), which
+   calls window.sr_reload() — that name is fixed by that form — so the cards and the table refresh, staying on the current page.
+   There is no "New Entry" button: a new Trust Fund is the "+" in the Reference No. header (tfl_addTrust), a new OR the "+" beside a
+   Trust Fund's OR Total (tfl_addOr(id), with that Trust Fund already picked) — the same entry points as the SARO / NCA register's
+   "+" buttons. */
 window.tfl_reload = tfl_reload;
 window.sr_reload = tfl_reload;
 
@@ -1014,10 +952,12 @@ async function tfl_openTrustForm(id = null) {
     }
 }
 
-async function tfl_openOrForm(id = null) {
+// Opens the OR form. With an id it EDITS that OR; without one it is a NEW OR and opts is what the form takes: { type } and, to start with a Trust
+// Fund already picked, { parent }.
+async function tfl_openOrForm(id = null, opts = {}) {
     if (!window.sarModal) { tfl_toast('The OR form could not be loaded. Please refresh the page.', 'error'); return; }
     try {
-        await window.sarModal.open(id);
+        await window.sarModal.open(id, id ? {} : opts);
     } catch (e) {
         console.error('[tfl_openOrForm]', e);
         tfl_toast('Could not open the OR form: ' + e.message, 'error');
@@ -1030,10 +970,19 @@ function tfl_edit(id, type) {
     return type === TFL_OR ? tfl_openOrForm(id) : tfl_openTrustForm(id);
 }
 
-function tfl_newOpen() { tfl_openOverlay('tfl-new-ov'); }
-function tfl_newPick(kind) {
-    tfl_closeOverlay('tfl-new-ov');
-    return kind === TFL_OR ? tfl_openOrForm(null) : tfl_openTrustForm(null);
+// The "+" in the Reference No. header: a new Trust Fund — it has no parent and nothing is picked for it
+const tfl_addTrust = () => tfl_openTrustForm(null);
+
+// The "+" on a Trust Fund's OR Total amount: a new OR with that Trust Fund already picked (the form labels it as its pick-list does — by
+// agency and reference).
+function tfl_addOr(id) {
+    id = Number(id) || 0;
+    if (!id) return;
+    const tf = tfl_findRecord(id);
+    return tfl_openOrForm(null, {
+        type: TFL_OR,
+        parent: { id, saro_id: tf ? tf.saro_id : '', agency_name: tf ? (tf.agency?.name || tf.agency_name || '') : '', type: 'TRUST FUND' },
+    });
 }
 
 /* ── Delete ─────────────────────────────────────────────────────
@@ -1061,11 +1010,11 @@ async function tfl_delete(id) {
 }
 
 /* ── Export ──────────────────────────────────────────────────────
-   Follows the active tab (Trust Funds, or OR records) and has its own Fiscal Year / Agency, independent of the
-   Filters bar and of the table's paging — it walks /fund_tracking/list page by page and includes EVERY matching record, one flat
-   line each. Excel-compatible CSV, or a print-ready table for "Save as PDF" (no spreadsheet / PDF library is installed in this app). */
+   Exports the Trust Funds (each line lists the ORs under it) and has its own Fiscal Year / Agency, independent of the
+   Filters bar and of the table's paging — it walks /fund_tracking/list page by page and includes EVERY matching trust fund, one flat
+   line each (an OR recorded with no trust fund is not a trust fund, so it has no line). Excel-compatible CSV, or a print-ready table
+   for "Save as PDF" (no spreadsheet / PDF library is installed in this app). */
 function tfl_exportOpen() {
-    $tfl('tfl-xm-title').textContent = TFL_TAB_TEXT[tfl.tab].exportTitle;
     $tfl('tfl-xm-fy').innerHTML = $tfl('tfl-fy').innerHTML;     // mirror the years the Filters bar has loaded
     $tfl('tfl-xm-fy').value = '';
     $tfl('tfl-xm-agency').value = '';
@@ -1073,27 +1022,19 @@ function tfl_exportOpen() {
     tfl_openOverlay('tfl-xm-ov');
 }
 
-const TFL_EXPORT_HEAD = {
-    TRUST_FUND: ['Agency', 'Reference No.', 'OR No.', 'Amount', 'Date', 'Remarks'],
-    OR:         ['Agency', 'OR No.', 'Trust Fund No.', 'Amount', 'Date', 'Remarks'],
-};
+const TFL_EXPORT_HEAD = ['Agency', 'Reference No.', 'OR No.', 'Amount', 'Date', 'Remarks'];
 const TFL_EXPORT_AMOUNT_COL = 3;
 
-// One flat line per record — the table's columns, with full, unabbreviated values
-function tfl_exportRows(records, tab) {
-    return records.map(r => {
-        const tf = tfl_parentOf(r);
-        return [
-            r.agency?.name || r.agency_name || '',
-            r.saro_id || '',
-            tab === TFL_OR
-                ? (tf ? (tf.saro_id || tf.description || '') : '')                                   // the Trust Fund this OR belongs to
-                : tfl_orsOf(r).map(c => c.saro_id).filter(Boolean).join(', '),               // the ORs under this Trust Fund
-            parseFloat(r.amount) || 0,
-            r.date ? tfl_fmtDate(r.date) : '',
-            r.remarks || '',
-        ];
-    });
+// One flat line per Trust Fund — the table's columns, with full, unabbreviated values
+function tfl_exportRows(records) {
+    return records.map(r => [
+        r.agency?.name || r.agency_name || '',
+        r.saro_id || '',
+        tfl_orsOf(r).map(c => c.saro_id).filter(Boolean).join(', '),                       // the ORs under this Trust Fund
+        parseFloat(r.amount) || 0,
+        r.date ? tfl_fmtDate(r.date) : '',
+        r.remarks || '',
+    ]);
 }
 
 function tfl_download(filename, mime, content) {
@@ -1105,23 +1046,23 @@ function tfl_download(filename, mime, content) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const tfl_exportName = tab => (tab === TFL_OR ? 'OR_Records_' : 'Trust_Funds_') + new Date().toISOString().slice(0, 10);
+const tfl_exportName = () => 'Trust_Funds_' + new Date().toISOString().slice(0, 10);
 
-function tfl_exportHead(tab) {
-    return TFL_EXPORT_HEAD[tab].map((h, i) => (i === TFL_EXPORT_AMOUNT_COL ? h + ' (PHP)' : h));
+function tfl_exportHead() {
+    return TFL_EXPORT_HEAD.map((h, i) => (i === TFL_EXPORT_AMOUNT_COL ? h + ' (PHP)' : h));
 }
 
-function tfl_exportCsv(data, tab) {
+function tfl_exportCsv(data) {
     // a text cell that starts with = + - @ would be run as a formula by Excel — a leading ' makes it plain text
     const cell = v => `"${(typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v ?? '')).replace(/"/g, '""')}"`;
-    const lines = [tfl_exportHead(tab).map(cell).join(',')].concat(data.map(r => r.map(cell).join(',')));
+    const lines = [tfl_exportHead().map(cell).join(',')].concat(data.map(r => r.map(cell).join(',')));
     // BOM so Excel opens it as UTF-8
-    tfl_download(tfl_exportName(tab) + '.csv', 'text/csv;charset=utf-8', String.fromCharCode(0xFEFF) + lines.join('\r\n'));
+    tfl_download(tfl_exportName() + '.csv', 'text/csv;charset=utf-8', String.fromCharCode(0xFEFF) + lines.join('\r\n'));
 }
 
-function tfl_exportPdf(data, tab, subtitle) {
-    const title = (tab === TFL_OR ? 'OR Records' : 'Trust Funds') + ' — National Housing Authority';
-    const head = tfl_exportHead(tab).map((h, i) => `<th${i === TFL_EXPORT_AMOUNT_COL ? ' class="r"' : ''}>${tfl_esc(h)}</th>`).join('');
+function tfl_exportPdf(data, subtitle) {
+    const title = 'Trust Funds — National Housing Authority';
+    const head = tfl_exportHead().map((h, i) => `<th${i === TFL_EXPORT_AMOUNT_COL ? ' class="r"' : ''}>${tfl_esc(h)}</th>`).join('');
     const body = data.map(r => '<tr>' + r.map((v, i) => i === TFL_EXPORT_AMOUNT_COL
         ? `<td class="r">${tfl_esc(Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</td>`
         : `<td>${tfl_esc(v)}</td>`).join('') + '</tr>').join('');
@@ -1149,14 +1090,13 @@ function tfl_exportPdf(data, tab, subtitle) {
 }
 
 async function tfl_exportSubmit() {
-    const tab = tfl.tab;   // the export follows the active tab
     const format = $tfl('tfl-xm-format').value === 'pdf' ? 'pdf' : 'csv';
     const f = {
         fy: $tfl('tfl-xm-fy').value,
         search: $tfl('tfl-xm-agency').value.trim(),      // by name, the same agency_or_program_search the Filters bar uses
     };
 
-    const parts = [tab === TFL_OR ? 'OR records' : 'Trust Funds'];
+    const parts = ['Trust Funds'];
     if (f.fy) parts.push('Fiscal Year: ' + f.fy);
     if (f.search) parts.push('Agency: ' + f.search);
     const subtitle = parts.join('  |  ');
@@ -1166,12 +1106,11 @@ async function tfl_exportSubmit() {
     btn.disabled = true;
     btn.textContent = 'Exporting…';
     try {
-        let records = await tfl_fetchAll(f, tab);
-        // Trust Funds only on the Trust Fund tab — root_type already narrows the roots; this also drops a parentless OR if the API ever ignored it
-        if (tab !== TFL_OR) records = records.filter(r => tfl_typeCode(r) === TFL_TRUST);
-        if (!records.length) { tfl_toast('No ' + (tab === TFL_OR ? 'OR' : 'trust fund') + ' records match the selected filters.', 'warning'); return; }
-        const data = tfl_exportRows(records, tab);
-        format === 'pdf' ? tfl_exportPdf(data, tab, subtitle) : tfl_exportCsv(data, tab);
+        // Trust Funds only: the list also returns any OR recorded with no Trust Fund as a top-level record, which is not a line of this export
+        const records = (await tfl_fetchAll(f)).filter(r => tfl_typeCode(r) === TFL_TRUST);
+        if (!records.length) { tfl_toast('No trust fund records match the selected filters.', 'warning'); return; }
+        const data = tfl_exportRows(records);
+        format === 'pdf' ? tfl_exportPdf(data, subtitle) : tfl_exportCsv(data);
         tfl_closeOverlay('tfl-xm-ov');
     } catch (e) {
         console.error('[tfl_exportSubmit]', e);
@@ -1189,10 +1128,7 @@ function tfl_bind() {
         btn.classList.add('loading');
         try { await tfl_reload(); } finally { btn.classList.remove('loading'); }
     });
-    $tfl('tfl-new').addEventListener('click', tfl_newOpen);
     $tfl('tfl-export-open').addEventListener('click', tfl_exportOpen);
-
-    document.querySelectorAll('#tfl-root .nha-tab').forEach(b => b.addEventListener('click', () => tfl_switchTab(b.dataset.tab)));
 
     $tfl('tfl-apply').addEventListener('click', tfl_apply);
     $tfl('tfl-reset').addEventListener('click', tfl_resetFilters);
@@ -1213,16 +1149,12 @@ function tfl_bind() {
     $tfl('tfl-view-done').addEventListener('click', () => tfl_closeOverlay('tfl-view-ov'));
     $tfl('tfl-view-edit').addEventListener('click', () => tfl_edit(tfl_viewId, tfl_viewType));
 
-    $tfl('tfl-new-close').addEventListener('click', () => tfl_closeOverlay('tfl-new-ov'));
-    $tfl('tfl-new-trust').addEventListener('click', () => tfl_newPick(TFL_TRUST));
-    $tfl('tfl-new-or').addEventListener('click', () => tfl_newPick(TFL_OR));
-
     $tfl('tfl-xm-close').addEventListener('click', () => tfl_closeOverlay('tfl-xm-ov'));
     $tfl('tfl-xm-cancel').addEventListener('click', () => tfl_closeOverlay('tfl-xm-ov'));
     $tfl('tfl-xm-submit').addEventListener('click', tfl_exportSubmit);
 
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { tfl_closeMenus(); ['tfl-view-ov', 'tfl-new-ov', 'tfl-xm-ov'].forEach(tfl_closeOverlay); }
+        if (e.key === 'Escape') { tfl_closeMenus(); ['tfl-view-ov', 'tfl-xm-ov'].forEach(tfl_closeOverlay); }
     });
 }
 
