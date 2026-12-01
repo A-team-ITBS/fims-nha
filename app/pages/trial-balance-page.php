@@ -173,8 +173,8 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                     <tr>
                         <th>Accounts</th>
                         <th>Acct. Code</th>
-                        <th class="text-end">Debit Balances</th>
-                        <th class="text-end">Credit Balances</th>
+                        <th class="text-end">Debit</th>
+                        <th class="text-end">Credit</th>
                     </tr>
                 </thead>
                 <tbody id="tb-tbody">
@@ -537,27 +537,26 @@ function tb_excelPreviewHtml() {
     const row = (cells, trStyle = '') => { n++; out.push(`<tr style="${trStyle}"><td class="rn">${n}</td>${cells}</tr>`); };
     const merged = (text, style = '') => row(`<td colspan="4" style="${style}">${tb_esc(text)}</td>`);
 
+    const bookSel = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
     merged('NATIONAL HOUSING AUTHORITY', 'text-align:center;font-weight:700;');
-    merged($tb('tb-report-book').textContent ? 'TRIAL BALANCE' + $tb('tb-report-book').textContent : 'TRIAL BALANCE', 'text-align:center;font-weight:700;');
-    merged('MAIN OFFICE', 'text-align:center;font-weight:700;');
-    merged($tb('tb-report-date').textContent, 'text-align:center;');
+    if (bookSel) merged(String(bookSel.name).toUpperCase(), 'text-align:center;font-weight:700;');
+    merged('TRIAL BALANCE', 'text-align:center;font-weight:700;');
+    merged($tb('tb-report-date').textContent, 'text-align:center;font-weight:700;');
     row('<td></td><td></td><td></td><td></td>');
-    const hd = 'background:#D9E1F2;font-weight:700;border:1px solid #000;';
-    row(`<td style="${hd}text-align:center;">Accounts</td><td style="${hd}text-align:center;">Acct. Code</td><td style="${hd}text-align:right;">Debit Balances</td><td style="${hd}text-align:right;">Credit Balances</td>`);
+    const hd = 'font-weight:700;text-align:center;vertical-align:middle;border:1px solid #000;border-left:2px solid #000;';
+    n++; out.push(`<tr><td class="rn">${n}</td><td rowspan="2" style="${hd}border-top:2px solid #000;">ACCOUNT</td><td rowspan="2" style="${hd}border-top:2px solid #000;">ACCOUNT CODE</td><td colspan="2" style="${hd}border-top:2px solid #000;border-right:2px solid #000;">BALANCES</td></tr>`);
+    n++; out.push(`<tr><td class="rn">${n}</td><td style="${hd}border-bottom:2px solid #000;">DEBIT</td><td style="${hd}border-bottom:2px solid #000;border-right:2px solid #000;">CREDIT</td></tr>`);
 
     let lastMajor = null, lastGroup = null;
     rows.forEach(r => {
         if (r.major_group !== lastMajor) {
-            merged(r.major_group, 'background:#EDEDED;font-weight:700;');
+            merged(r.major_group, 'font-weight:700;');
             lastGroup = null;
         }
-        if (r.account_group && r.account_group !== lastGroup) {
-            if (/^assets$/i.test(String(r.major_group).trim())) merged(r.account_group, 'font-weight:700;');
-            else row(`<td>${tb_esc(r.account_group)}</td><td>${tb_esc(r.account_group_code ?? '')}</td><td></td><td></td>`);
-        }
+        if (r.account_group && r.account_group !== lastGroup) merged(r.account_group, 'padding-left:16px;');
         lastMajor = r.major_group;
         lastGroup = r.account_group;
-        row(`<td style="padding-left:16px;">${tb_esc(r.account_title) || '—'}</td><td>${tb_esc(r.account_code ?? '')}</td><td class="n">${num(r.total_debit)}</td><td class="n">${num(r.total_credit)}</td>`);
+        row(`<td style="padding-left:40px;">${tb_esc(r.account_title) || '—'}</td><td style="text-align:center;">${tb_esc(r.account_code ?? '')}</td><td class="n">${num(r.total_debit)}</td><td class="n">${num(r.total_credit)}</td>`);
     });
 
     const tot = 'font-weight:700;border-top:1px solid #000;border-bottom:3px double #000;';
@@ -592,19 +591,31 @@ function tb_buildWorkbook() {
         r.getCell(1).alignment = { horizontal: 'center' };
         r.getCell(1).font = { bold, size: 11 };
     };
+    // Per book: NHA / <selected book> / TRIAL BALANCE / date. "All Books" has no book line.
+    const bookSel = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
     title('NATIONAL HOUSING AUTHORITY');
-    title($tb('tb-report-book').textContent ? 'TRIAL BALANCE' + $tb('tb-report-book').textContent : 'TRIAL BALANCE');
-    title('MAIN OFFICE');
-    title($tb('tb-report-date').textContent, false);
+    if (bookSel) title(String(bookSel.name).toUpperCase());
+    title('TRIAL BALANCE');
+    title($tb('tb-report-date').textContent);
     ws.addRow([]);
 
-    const head = ws.addRow(['Accounts', 'Acct. Code', 'Debit Balances', 'Credit Balances']);
-    head.eachCell((c, i) => {
+    // Two-row header: ACCOUNT / ACCOUNT CODE span both rows, BALANCES spans DEBIT + CREDIT. Plain white, thick outer border.
+    const med = { style: 'medium' };
+    const h1 = ws.addRow(['ACCOUNT', 'ACCOUNT CODE', 'BALANCES', '']);
+    const h2 = ws.addRow(['', '', 'DEBIT', 'CREDIT']);
+    ws.mergeCells(h1.number, 1, h2.number, 1);
+    ws.mergeCells(h1.number, 2, h2.number, 2);
+    ws.mergeCells(h1.number, 3, h1.number, 4);
+    [h1, h2].forEach(hr => [1, 2, 3, 4].forEach(i => {
+        const c = hr.getCell(i);
         c.font = { bold: true };
-        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
-        c.border = { top: thin, bottom: thin, left: thin, right: thin };
-        c.alignment = { horizontal: i > 2 ? 'right' : 'center' };
-    });
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.border = {
+            top: hr === h1 ? med : thin, bottom: hr === h2 ? med : thin,
+            left: (i === 1 || i === 2 || i === 3) ? med : thin, right: (i === 4) ? med : thin,
+        };
+    }));
+    const head = h2;
 
     let lastMajor = null, lastGroup = null;
     rows.forEach(r => {
@@ -612,23 +623,19 @@ function tb_buildWorkbook() {
             const m = ws.addRow([r.major_group]);
             ws.mergeCells(m.number, 1, m.number, 4);
             m.getCell(1).font = { bold: true };
-            m.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDEDED' } };
             lastGroup = null;
         }
         if (r.account_group && r.account_group !== lastGroup) {
-            if (/^assets$/i.test(String(r.major_group).trim())) {
-                const g = ws.addRow([r.account_group]);
-                ws.mergeCells(g.number, 1, g.number, 4);
-                g.getCell(1).font = { bold: true };
-            } else {
-                ws.addRow([r.account_group, r.account_group_code ?? '']);
-            }
+            const g = ws.addRow([r.account_group]);
+            ws.mergeCells(g.number, 1, g.number, 4);
+            g.getCell(1).alignment = { indent: 1 };
         }
         lastMajor = r.major_group;
         lastGroup = r.account_group;
 
         const row = ws.addRow([r.account_title || '—', r.account_code ?? '', Number(r.total_debit || 0), Number(r.total_credit || 0)]);
-        row.getCell(1).alignment = { indent: 1 };
+        row.getCell(1).alignment = { indent: 3 };
+        row.getCell(2).alignment = { horizontal: 'center' };
         row.getCell(3).numFmt = NUM;
         row.getCell(4).numFmt = NUM;
     });
