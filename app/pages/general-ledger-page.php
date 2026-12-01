@@ -75,9 +75,9 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     html.afims-dark[data-bs-theme="dark"] #gl-root .gl-k-gl .gl-lbl, html.afims-dark[data-bs-theme="dark"] #gl-root .gl-link { color: #8FB4FF; }
     #gl-root .gl-sl-modal-sub { font-size:var(--fs-sm); color: rgba(255,255,255,.8); margin-top: 2px; font-weight: 400; }
     #gl-root .gl-sl-toggle { display: inline-block; width: 12px; margin-right: 2px; color: var(--afims-text-muted, #62657E); }
-    /* Balance column hidden on the page's own table (GL list / one account's ledger) only — the preview modals (#gl-sl-overlay: SL list,
-       All transactions) show it. The page table is a direct child of #gl-root; the modals' tables are nested in the overlay. To show it on the page too, delete this rule. */
-    #gl-root > .nha-table-wrap .gl-bal-col { display: none; }
+    /* Balance column hidden everywhere on the page: the GL list, one account's ledger, and the preview modals (#gl-sl-overlay: SL list,
+       expanded SL transactions, All transactions). Debit/Credit already show the one-sided ending balance. To show it again, delete this rule. */
+    #gl-root .gl-bal-col { display: none; }
     #gl-printall[disabled] { opacity: .7; cursor: progress; }
     #gl-printall-menu .gl-printall-opt { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; cursor: pointer; color: var(--afims-text, #1e293b); font: inherit; font-size:var(--fs-base); }
     #gl-printall-menu .gl-printall-opt:hover { background: var(--afims-surface-subtle, #F4F7FA); }
@@ -327,7 +327,7 @@ function gl_setHead(tree) {
     const h = $gl('gl-thead');
     h.className = tree ? 'gl-head-light' : '';
     h.innerHTML = tree
-        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th></tr>'
+        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr>'
         : '<tr><th>Posting Date</th><th>JEV No.</th><th>DV Number</th><th>Particulars</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th></tr>';
 }
 const GL_TXN_HEAD_CELLS = '<th>Account / Posting Date</th><th>JEV No.</th><th>DV Number</th><th>Description / Particulars</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th>';
@@ -336,7 +336,7 @@ function gl_setSlHead(slList) {
     const h = $gl('gl-sl-thead');
     h.className = slList ? 'gl-head-light' : '';
     h.innerHTML = slList
-        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th></tr>'
+        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col"></th></tr>'
         : `<tr>${GL_TXN_HEAD_CELLS}</tr>`;
 }
 async function gl_boot() {
@@ -731,7 +731,7 @@ function gl_nodeRow(n, popup) {
                 ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${expandable ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(Number(n.total_debit) ? gl_peso(n.total_debit) : '-', Number(n.total_debit))}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(Number(n.total_credit) ? gl_peso(n.total_credit) : '-', Number(n.total_credit))}</td>
-        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col${abnormal && !blank ? ' gl-abnormal' : ''}">${blank ? '' : amt(bal === 0 ? (popup ? gl_peso(0) + gl_balSide(0, n.debit_normal) : '-') : gl_peso(Math.abs(bal)) + side, bal !== 0)}</td>
+        ${popup ? '<td class="gl-bal-col"></td>' : ''}
     </tr>`;
 }
 

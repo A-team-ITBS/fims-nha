@@ -64,6 +64,7 @@ class ClosingBalanceService
                 'DB'
             );
             $isLocked = $existingJev !== false && $existingJev['status'] === 'POSTED';
+            [$unpostedJevs, $unpostedCount] = $this->findUnpostedJevs($fy, $bid);
 
             return [
                 'success' => true,
@@ -76,6 +77,8 @@ class ClosingBalanceService
                     'net_income' => round($totalRevenue - $totalExpense, 2),
                     'existing_closing_jev' => $existingJev ?: null,
                     'is_locked' => $isLocked,
+                    'unposted_jevs' => $unpostedJevs,
+                    'unposted_count' => $unpostedCount,
                 ],
             ];
         } catch (\Exception $e) {
@@ -111,6 +114,16 @@ class ClosingBalanceService
             );
             if ($posted) {
                 return ['success' => false, 'message' => 'Fiscal year ' . $fiscalYr . ' has already been closed for this book.'];
+            }
+
+            // Anything not yet POSTED is missing from the GL totals the closing is built on —
+            // closing now would silently leave those transactions out of the year's result.
+            [$unpostedJevs, $unpostedCount] = $this->findUnpostedJevs($fiscalYr, $bookId);
+            if ($unpostedCount > 0) {
+                $list = implode(', ', array_column($unpostedJevs, 'jev_no'));
+                $more = $unpostedCount > count($unpostedJevs) ? ' and ' . ($unpostedCount - count($unpostedJevs)) . ' more' : '';
+
+                return ['success' => false, 'message' => "Cannot close fiscal year {$fiscalYr}: {$unpostedCount} Journal Entry Voucher(s) are not yet posted ({$list}{$more}). Post or reverse them first."];
             }
 
             [$accounts, $totalRevenue, $totalExpense] = $this->computeClosingLines($fiscalYr, $bookId);
@@ -234,6 +247,43 @@ class ClosingBalanceService
 
             return ['success' => false, 'message' => 'Failed to close the fiscal year.'];
         }
+    }
+
+    /**
+     * JEVs for this fiscal_yr/book that are neither POSTED nor REVERSED (DRAFT, APPROVED, FOR_*
+     * approval steps) — i.e. work in progress that the GL-based closing would not see. The
+     * CLOSING JEV itself is excluded. Returns the first 20 for display plus the full count.
+     *
+     * @return array{0: array, 1: int} [rows (jev_no, jev_date, jev_classification, status, particulars), totalCount]
+     */
+    private function findUnpostedJevs(int $fiscalYr, ?int $bookId): array
+    {
+        $where = "jev.fiscal_yr = {$fiscalYr}
+                  " . ($bookId ? "AND jev.book_id = {$bookId}" : '') . "
+                  AND jev.jev_classification <> 'CLOSING'
+                  AND st.name NOT IN ('POSTED', 'REVERSED')";
+
+        $count = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableJev} jev
+             JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+             WHERE {$where}",
+            'DB'
+        );
+        if ($count === 0) {
+            return [[], 0];
+        }
+
+        $rows = App\ExecuteRows(
+            "SELECT jev.jev_no, jev.jev_date, jev.jev_classification, st.name AS status, jev.particulars
+             FROM {$this->tableJev} jev
+             JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+             WHERE {$where}
+             ORDER BY jev.jev_date, jev.jev_no
+             LIMIT 20",
+            'DB'
+        ) ?: [];
+
+        return [$rows, $count];
     }
 
     /**
@@ -372,7 +422,7 @@ class ClosingBalanceService
                     fn ($line) => ['account_code' => $line['account_code'], 'debit' => $line['debit'], 'credit' => $line['credit']],
                     $carry['data']['lines']
                 ),
-            ], $userId);
+            ], $userId, OpeningBalanceService::SOURCE_CARRY_FORWARD);
 
             if (!$saveResult['success']) {
                 return ['status' => 'skipped', 'reason' => $saveResult['message'] ?? 'Failed to post the carried-forward Opening Balance.'];
@@ -394,6 +444,8 @@ class ClosingBalanceService
      * its own page) — but a carried-forward one only exists because THIS Closing auto-created
      * it, so undoing the Closing also undoes that side effect automatically (via
      * OpeningBalanceService::deleteCarryForwardRows() — internal-only, no route of its own).
+     * That only removes rows tagged source = CARRY_FORWARD; an Opening Balance a user entered by
+     * hand for the next year (source = MANUAL) is never deleted by a reversal.
      * A legacy JEV-based next-year Opening (saved before this design existed) is a real posted
      * ledger transaction and is NOT auto-removed — that one still blocks, same as before.
      */
@@ -418,8 +470,14 @@ class ClosingBalanceService
             }
 
             $nextYear = $fiscalYr + 1;
-            $nextYearHasCarriedRows = (int) App\ExecuteScalar(
-                "SELECT COUNT(*) FROM {$this->tableOpeningBalances} WHERE fiscal_yr = {$nextYear} AND book_id = {$bookId}",
+            // Only rows the Closing itself auto-created (source = CARRY_FORWARD) may be removed.
+            // A next-year Opening Balance typed in by hand (MANUAL) is left exactly as it is.
+            $openingService = new OpeningBalanceService();
+            $nextYearHasCarriedRows = $openingService->countCarryForwardRows($nextYear, $bookId) > 0;
+            $nextYearHasManualRows = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM {$this->tableOpeningBalances}
+                 WHERE fiscal_yr = {$nextYear} AND book_id = {$bookId}
+                   AND source <> " . App\QuotedValue(OpeningBalanceService::SOURCE_CARRY_FORWARD, App\DataType::STRING, 'DB'),
                 'DB'
             ) > 0;
 
@@ -439,7 +497,7 @@ class ClosingBalanceService
             App\Execute('BEGIN', 'DB');
             try {
                 if ($nextYearHasCarriedRows) {
-                    (new OpeningBalanceService())->deleteCarryForwardRows($nextYear, $bookId);
+                    $openingService->deleteCarryForwardRows($nextYear, $bookId);
                 }
 
                 $glService = new GeneralLedgerService();
@@ -454,6 +512,9 @@ class ClosingBalanceService
                 $msg = "Closing Entry {$jev['jev_no']} reversed — this fiscal year/book is unlocked again.";
                 if ($nextYearHasCarriedRows) {
                     $msg .= " Fiscal year {$nextYear}'s carried-forward Opening Balance was removed along with it.";
+                }
+                if ($nextYearHasManualRows) {
+                    $msg .= " Fiscal year {$nextYear}'s Opening Balance was entered manually, so it was left unchanged.";
                 }
 
                 return ['success' => true, 'message' => $msg, 'data' => $result['data']];

@@ -99,6 +99,43 @@ class GeneralLedgerService
     }
 
     /**
+     * Closed-period guard: once a CLOSING JEV is POSTED for a fiscal year/book, nothing else may
+     * be posted to (or reversed out of) that year/book — otherwise Revenue/Expense balances
+     * reappear after the year was zeroed, and the carried-forward Opening Balance goes stale.
+     * The CLOSING JEV itself is exempt (its own post and its own reversal), so Closing and its
+     * Reverse button keep working. To post into a closed year, reverse the Closing Entry first.
+     *
+     * @param array $jev needs fiscal_yr, book_id, jev_classification
+     * @return array|null a failure result to return as-is, or null when posting is allowed
+     */
+    private function closedPeriodError(array $jev): ?array
+    {
+        if (($jev['jev_classification'] ?? '') === 'CLOSING' || empty($jev['fiscal_yr']) || empty($jev['book_id'])) {
+            return null;
+        }
+
+        $closing = App\ExecuteRow(
+            "SELECT cj.jev_no FROM {$this->tableJev} cj
+             JOIN {$this->tableSettingsStatus} cst ON cst.id = cj.status_id
+             WHERE cj.fiscal_yr = " . (int) $jev['fiscal_yr'] . '
+               AND cj.book_id = ' . (int) $jev['book_id'] . "
+               AND cj.jev_classification = 'CLOSING'
+               AND cst.name = 'POSTED'
+             LIMIT 1",
+            'DB'
+        );
+        if (!$closing) {
+            return null;
+        }
+
+        return [
+            'success' => false,
+            'message' => "Fiscal year {$jev['fiscal_yr']} is closed for this book (Closing Entry {$closing['jev_no']}). "
+                . 'No entries can be posted or reversed in it. An administrator must reverse the Closing Entry first.',
+        ];
+    }
+
+    /**
      * Posts a balanced, prepared JEV to the General Ledger and flips it DRAFT -> APPROVED -> POSTED.
      * No status/balance check here — the caller (DisbursementVoucherService::changeStatus(), the
      * FOR_ACCOUNTING -> FOR_TREASURY transition) already requires a balanced JEV before calling
@@ -108,11 +145,12 @@ class GeneralLedgerService
      *
      * Idempotent: if the JEV is already POSTED, this is a no-op success (not an error) — a retried
      * call, or changeStatus() being called twice for any reason, can't double-post.
+     * Refused (see closedPeriodError()) when the JEV's fiscal year/book already has a POSTED Closing Entry.
      */
     public function postJev(int $jevId, int $userId): array
     {
         $jev = App\ExecuteRow(
-            "SELECT jev.jev_id, jev.jev_no, jev.jev_date, jev.fiscal_yr, jev.book_id, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
+            "SELECT jev.jev_id, jev.jev_no, jev.jev_date, jev.fiscal_yr, jev.book_id, jev.jev_classification, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
              FROM {$this->tableJev} jev
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
              WHERE jev.jev_id = {$jevId}",
@@ -123,6 +161,9 @@ class GeneralLedgerService
         }
         if ($jev['status'] === 'POSTED') {
             return ['success' => true, 'message' => 'Journal Entry Voucher already posted.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
+        }
+        if ($closed = $this->closedPeriodError($jev)) {
+            return $closed;
         }
 
         $lines = App\ExecuteRows(
@@ -190,7 +231,7 @@ class GeneralLedgerService
     public function reverseJev(int $jevId, int $userId): array
     {
         $jev = App\ExecuteRow(
-            "SELECT jev.jev_id, jev.jev_no, st.name AS status
+            "SELECT jev.jev_id, jev.jev_no, jev.fiscal_yr, jev.book_id, jev.jev_classification, st.name AS status
              FROM {$this->tableJev} jev
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
              WHERE jev.jev_id = {$jevId}",
@@ -201,6 +242,9 @@ class GeneralLedgerService
         }
         if ($jev['status'] !== 'POSTED') {
             return ['success' => true, 'message' => 'Journal Entry Voucher is not posted — nothing to reverse.', 'data' => ['jev_id' => $jevId, 'status' => $jev['status']]];
+        }
+        if ($closed = $this->closedPeriodError($jev)) {
+            return $closed;
         }
 
         $postedRows = App\ExecuteRows(
@@ -1112,6 +1156,37 @@ class GeneralLedgerService
                 'DB'
             ) ?: [];
 
+            // Ending-balance summary: fold in the beginning balance (fims.opening_balances) so Debit/Credit are the
+            // true ending balance. One fiscal year → that year's opening; "All Years" → only the earliest per account
+            // (later years' openings are carry-forwards and would double count). Skipped under a fund filter, since
+            // opening balances carry no fund.
+            if ($fund === null || $fund === '') {
+                $obWhere = ($fiscalYr !== null)
+                    ? 'ob.fiscal_yr = ' . (int) $fiscalYr
+                    : 'ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2 WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)';
+                if ($bookId !== null) {
+                    $obWhere .= ' AND ob.book_id = ' . (int) $bookId;
+                }
+                $openings = App\ExecuteRows(
+                    "SELECT ob.account_code, SUM(ob.debit) AS d, SUM(ob.credit) AS c
+                     FROM fims.opening_balances ob WHERE {$obWhere} GROUP BY ob.account_code",
+                    'DB'
+                ) ?: [];
+                $postedByCode = [];
+                foreach ($posted as $i => $p) {
+                    $postedByCode[$p['account_code']] = $i;
+                }
+                foreach ($openings as $o) {
+                    if (isset($postedByCode[$o['account_code']])) {
+                        $i = $postedByCode[$o['account_code']];
+                        $posted[$i]['d'] = (float) $posted[$i]['d'] + (float) $o['d'];
+                        $posted[$i]['c'] = (float) $posted[$i]['c'] + (float) $o['c'];
+                    } else {
+                        $posted[] = ['account_code' => $o['account_code'], 'n' => 0, 'd' => $o['d'], 'c' => $o['c']];
+                    }
+                }
+            }
+
             $byId = [];
             $children = [];
             foreach ($coa as $a) {
@@ -1172,6 +1247,10 @@ class GeneralLedgerService
                 $a = $byId[$id];
                 $d = round($sum[$id]['d'] ?? 0, 2);
                 $c = round($sum[$id]['c'] ?? 0, 2);
+                // Ending balance: net the two sides so only one carries a figure (the other is 0)
+                $net = round($d - $c, 2);
+                $d = $net > 0 ? $net : 0.0;
+                $c = $net < 0 ? -$net : 0.0;
                 $kids = array_values(array_filter($children[(string) $id] ?? [], fn ($k) => isset($glIds[$k]) || isset($groupIds[$k]) || isset($slOf[$k])));
                 $out[] = [
                     'account_id'   => $id,
@@ -1186,7 +1265,7 @@ class GeneralLedgerService
                     'debit_normal' => in_array($a['account_type'], self::DEBIT_NORMAL_TYPES, true),
                     'total_debit'  => $d,
                     'total_credit' => $c,
-                    'balance'      => round($d - $c, 2),
+                    'balance'      => $net,
                 ];
                 foreach ($kids as $k) {
                     $walk($k, $depth + 1);
