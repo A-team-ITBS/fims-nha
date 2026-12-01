@@ -5,7 +5,8 @@ namespace PHPMaker2024\FIMS;
 // Remittance List (Deductions) — the taxes approved disbursement vouchers withheld, and the one monthly DV that pays them to BIR (Reports menu).
 // The data comes from the REST API (app/routes/remittance_list.php → RemittanceListService), no direct DB queries on this page.
 //
-// The page is about ONE thing: the taxes that will be remitted. Pick a YEAR, then one of its MONTHS (the voucher's DV date) and it shows, top to bottom:
+// The page is about ONE thing: the taxes that will be remitted. Pick a YEAR, then one of its MONTHS (the voucher's DV date) — the Month filter always
+// lists January to December and opens on the current month; the Year filter lists the years that have taxes, plus the current year — and it shows, top to bottom:
 //   1) what will be paid to BIR — the total, per tax (withholding tax · withholding VAT · penalty tax), every vendor — and the single "Create DV" button;
 //   2) the tax lines behind that amount (vouchers already RELEASED and in no remittance DV yet — exactly what the DV will pay).
 // There is no "Remitted" list: what the month has already put in a remittance DV (still in process or paid) is in "Summary of Tax Deductions",
@@ -162,7 +163,9 @@ const RL_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // ?dv=<dv_id> opens t
 
 const RL_TAX = { EWT: 'Withholding Tax (EWT)', VAT: 'Withholding VAT', PENALTY_TAX: 'Penalty Tax' };
 
-let rl_periods = [];     // every month that has BIR tax withheld, newest first — the Year filter lists their years, the Month filter the chosen year's months
+const RL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+let rl_periods = [];     // every month that has BIR tax withheld, newest first — the Year filter lists their years (the Month filter always has all twelve)
 let rl_period  = '';     // the selected month, 'YYYY-MM'
 let rl_sum     = {};     // the month's summary (GET summary)
 let rl_open    = [];     // tax lines the next Create DV will pay
@@ -185,7 +188,7 @@ async function rl_getJson(path, params) {
 }
 
 async function rl_boot() {
-    await rl_loadPeriods();   // opens on the latest month that has taxes to remit
+    await rl_loadPeriods();   // opens on the current month
     rl_bindEvents();
     rl_load();
 }
@@ -204,11 +207,9 @@ function rl_bindEvents() {
 /* A different month was chosen: a clean search. */
 function rl_changed() { $rl('rl-search').value = ''; rl_load(); }
 
-/* Year, then month. `periods` lists every month that has BIR tax withheld (the month is the voucher's DV date). The Year filter has the years of
-   those months — no "all years"; the Month filter has the months of the chosen year (names only). A selection that is still there stays;
-   otherwise the latest year / month that has taxes to remit (so the page opens ready to create the DV), else the latest. */
-const rl_best = list => list.find(p => Number(p.ready) > 0) || list[0] || null;
-
+/* Year, then month. The Month filter is fixed: January to December of the chosen year (the month is the voucher's DV date), opening on the current
+   month; a month without any tax just reads "no tax withheld". `periods` (every month that has BIR tax withheld) only decides the Year filter: the
+   years that have taxes, newest first, plus the current year — no "all years". A selection that is still there stays; a new year keeps the same month. */
 async function rl_loadPeriods() {
     try {
         rl_periods = (await rl_getJson('periods', {})).data ?? [];
@@ -216,22 +217,21 @@ async function rl_loadPeriods() {
         rl_periods = [];
         rl_toast('Months: ' + e.message, 'error');
     }
+    const thisYear = String(new Date().getFullYear());
     const ySel  = $rl('rl-filter-year');
     const keep  = ySel.value;
-    const years = [...new Set(rl_periods.map(p => p.period.slice(0, 4)))];   // periods are newest first, so the years are too
-    ySel.innerHTML = years.length ? years.map(y => `<option value="${rl_esc(y)}">${rl_esc(y)}</option>`).join('') : '<option value="">—</option>';
-    ySel.value = years.includes(keep) ? keep : ((rl_best(rl_periods) || {}).period || '').slice(0, 4);
+    const years = [...new Set([thisYear, ...rl_periods.map(p => p.period.slice(0, 4))])].sort().reverse();
+    ySel.innerHTML = years.map(y => `<option value="${rl_esc(y)}">${rl_esc(y)}</option>`).join('');
+    ySel.value = years.includes(keep) ? keep : thisYear;
     rl_fillMonths();
 }
 
 function rl_fillMonths() {
-    const mSel = $rl('rl-filter-period');
-    const keep = mSel.value;
-    const list = rl_periods.filter(p => p.period.startsWith($rl('rl-filter-year').value + '-'));
-    mSel.innerHTML = list.length
-        ? list.map(p => `<option value="${rl_esc(p.period)}">${rl_esc(p.period_label.replace(/\s+\d{4}$/, ''))}</option>`).join('')
-        : '<option value="">No taxes withheld yet</option>';
-    mSel.value = list.some(p => p.period === keep) ? keep : ((rl_best(list) || {}).period || '');
+    const mSel  = $rl('rl-filter-period');
+    const year  = $rl('rl-filter-year').value;
+    const month = mSel.value ? mSel.value.slice(5) : String(new Date().getMonth() + 1).padStart(2, '0');   // first load: the current month
+    mSel.innerHTML = RL_MONTHS.map((name, i) => `<option value="${rl_esc(year)}-${String(i + 1).padStart(2, '0')}">${name}</option>`).join('');
+    mSel.value = `${year}-${month}`;
 }
 
 /* ── Load ──────────────────────────────────────────────────── */
@@ -285,7 +285,7 @@ function rl_renderSummary() {
     const box = $rl('rl-summary');
     const s = rl_sum;
     if (!rl_period || !Object.keys(s).length) {
-        box.innerHTML = `<div class="rl-empty"><strong>No taxes to remit yet</strong>A month appears here once a voucher with a withholding tax, withholding VAT or penalty tax is approved.</div>`;
+        box.innerHTML = `<div class="rl-empty"><strong>No taxes to remit yet</strong>Choose a month. Taxes appear here once a voucher with a withholding tax, withholding VAT or penalty tax is approved.</div>`;
         return;
     }
     const ready = Number(s.ready) || 0;
@@ -296,6 +296,7 @@ function rl_renderSummary() {
     if (ready > 0) sub = `${nv} released voucher${nv === 1 ? '' : 's'} · every tax, every vendor, in one DV`;
     else if (s.has_remitted && !(Number(s.withheld) > 0)) sub = 'Everything withheld in ' + s.period_label + ' is already in a remittance DV.';
     else if (Number(s.withheld) > 0) sub = 'Nothing has been released yet.';
+    else if (!(Number(s.vouchers) > 0)) sub = 'No tax was withheld in ' + s.period_label + '.';
     else sub = '';
 
     const top = `<div class="rl-sum-top">
@@ -369,6 +370,7 @@ function rl_emptyText(q) {
     if (!rl_period) return '<strong>No taxes to remit yet</strong>';
     if (s.has_remitted && !(Number(s.withheld) > 0)) return '<strong>Nothing left to remit</strong>Everything withheld in ' + rl_esc(s.period_label) + ' is already in a remittance DV — see Summary of Tax Deductions for the DV.';
     if (Number(s.withheld) > 0) return '<strong>Nothing to remit yet</strong>The vouchers of ' + rl_esc(s.period_label) + ' have not been released. Their taxes appear here once they are.';
+    if (!(Number(s.vouchers) > 0)) return '<strong>No taxes withheld</strong>No voucher dated ' + rl_esc(s.period_label) + ' has a withholding tax, withholding VAT or penalty tax.';
     return '<strong>Nothing to remit</strong>';
 }
 
