@@ -243,6 +243,30 @@ class DeductionRemittanceService
      * Accounting: "Create DV" on one agency of a month. Its remittance row is created (or reused, with today's amount)
      * and returned, so the page opens Voucher?remittance={id}. No payroll DV needed.
      */
+    /**
+     * A month's deductions / government share are remitted only after its payroll DV is approved (posted: FOR_TREASURY or RELEASED) —
+     * before that the amounts were never recorded as owed (Due to …). Error text, or null when the remittance may start.
+     */
+    private function payrollDvNotApproved(int $periodId, string $label): ?string
+    {
+        $dv = App\ExecuteRow(
+            "SELECT dv.dv_no, st.name AS status
+               FROM {$this->tRecord} r JOIN {$this->tDv} dv ON dv.dv_id = r.disbursement_voucher_id
+               LEFT JOIN {$this->tSt} st ON st.id = dv.status_id
+              WHERE r.payroll_period_id = {$periodId} AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
+              LIMIT 1",
+            'DB'
+        );
+        if (!$dv) {
+            return "The {$label} payroll has no DV yet — remit its deductions after the payroll DV is approved.";
+        }
+        if (!in_array($dv['status'], ['FOR_TREASURY', 'RELEASED'], true)) {
+            return "The {$label} payroll DV {$dv['dv_no']} is {$dv['status']} — remit its deductions after it is approved (FOR TREASURY).";
+        }
+
+        return null;
+    }
+
     public function startDv(int $periodId, string $agency, int $userId): array
     {
         try {
@@ -256,6 +280,9 @@ class DeductionRemittanceService
             $g = array_values(array_filter($this->agencyTotals("p.payroll_period_id = {$periodId}"), fn ($x) => $x['agency'] === $agency))[0] ?? null;
             if (!$g || $g['total'] <= 0) {
                 return ['success' => false, 'message' => 'This month has nothing to remit to ' . self::AGENCIES[$agency] . '.'];
+            }
+            if ($err = $this->payrollDvNotApproved($periodId, $g['label'])) {
+                return ['success' => false, 'httpCode' => 409, 'message' => $err];
             }
             $row = App\ExecuteRow("SELECT * FROM {$this->table} WHERE payroll_period_id = {$periodId} AND remittance_agency = " . $this->str($agency)
                 . " AND remittance_status <> 'CANCELLED' ORDER BY payroll_remittance_id DESC LIMIT 1", 'DB');
@@ -402,11 +429,25 @@ class DeductionRemittanceService
                 foreach ($lines as $l) {
                     $amt = $l['debit'] - $l['credit'];
                     $l['kind'] === 'EMPLOYER' ? $gov += $amt : $emp += $amt;
-                    $byAcct[$l['account_code']] ??= ['account_code' => $l['account_code'], 'amount' => 0.0, 'description' => $l['description'], 'kind' => $l['kind']];
-                    $byAcct[$l['account_code']]['amount'] += $amt;
+                    // the remittance DV's entry is summed to the agency's 4-part account (CPA): no itemized employee-share
+                    // sub-ledgers (2-02-01-020-10, -20 …) or government-share line — one Due to … per account, same total
+                    $gl = preg_match('/^(\d+-\d+-\d+-\d+)/', (string) $l['account_code'], $m) ? $m[1] : (string) $l['account_code'];
+                    $byAcct[$gl] ??= ['account_code' => $gl, 'amount' => 0.0, 'description' => '', 'kind' => 'EMPLOYEE'];
+                    $byAcct[$gl]['amount'] += $amt;
                 }
             }
-            // Dr every Due to … (employee share) and government-share expense, Cr Accounts Payable for the total
+            if ($byAcct) {   // each line is described by its account's title (Due to GSIS, Due to BIR …)
+                $titles = array_column(App\ExecuteRows(
+                    'SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('
+                    . implode(', ', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), array_keys($byAcct))) . ')',
+                    'DB'
+                ) ?: [], 'account_title', 'account_code');
+                foreach ($byAcct as $gl => &$a) {
+                    $a['description'] = ($titles[$gl] ?? $gl) . " — {$label}";
+                }
+                unset($a);
+            }
+            // Dr the agency's Due to … (employee + government share, summed to its 4-part account), Cr Accounts Payable for the total
             $lines = [];
             $mainAcct = null;
             $mainAmt  = -1.0;

@@ -2159,7 +2159,8 @@ function vf_recalc() {
     // Any other DV: its net amount, as before.
     const thisRequest   = vf_payrollPeriodId ? gross + vf_payrollGovShare : netAmount;
     const totalPayments = vf_paymentsPrior + thisRequest;
-    const balance       = obligation - totalPayments;
+    // a payroll remittance DV has no RFA, so nothing is drawn from an allotment: no balance (not 0 − amount)
+    const balance       = vf_remittanceId ? 0 : obligation - totalPayments;
 
     $vf('vf-payments').textContent       = vf_peso(vf_paymentsPrior);
     $vf('vf-this-request').textContent   = vf_peso(thisRequest);
