@@ -326,9 +326,12 @@ class BankManagementService
                     {$balanceSql} AS current_balance,
                     ba.main_depository_account_id, md.account_name AS main_depository_account_name,
                     gl.account_code AS gl_account_code, gl.account_title AS gl_account_title,
-                    sl.account_code AS sl_account_code, sl.account_title AS sl_account_title
+                    sl.account_code AS sl_account_code, sl.account_title AS sl_account_title,
+                    ba.account_code AS bank_account_code,
+                    md.account_code AS main_depository_account_code, mdsl.account_code AS main_depository_sl_code
              FROM {$this->tableBankAccounts} ba
              LEFT JOIN {$this->tableBankAccounts} md ON md.bank_account_id = ba.main_depository_account_id
+             LEFT JOIN {$this->tableChartOfAccounts} mdsl ON mdsl.account_id = md.sl_code
              LEFT JOIN {$this->tableChartOfAccounts} gl ON gl.account_id = ba.coa_account_id
              LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              WHERE " . ($rcId === '' ? 'ba.rc_id IS NULL' : 'ba.rc_id = ' . $this->str($rcId)) . "
@@ -377,7 +380,14 @@ class BankManagementService
     // through yesterday are swept (see sweepCutoffDate()), weekends
     // excluded, with NO lower bound — same cutoff previewFundSweep() above
     // sums, so what's shown is what actually gets processed.
-    public function processFundSweep($rcId, array $accountIds = [])
+    // $bookId, when given, also creates the settlement JEV (DRAFT, via
+    // DisbursementVoucherService::createStandaloneJev() — same as the
+    // Collections page) per swept account — Dr Main Depository's SL/GL code,
+    // Cr the swept account's — and links it onto the FTLA's jev_id.
+    // FtlaService::update() skips its own settlement JEV when jev_id is
+    // already set, so this never double-posts. A JEV failure keeps the FTLA
+    // and is reported in 'jev_error' for that row.
+    public function processFundSweep($rcId, array $accountIds = [], $bookId = null)
     {
         $userId = (int) App\CurrentUserID();
         $rcId = trim((string) $rcId);
@@ -386,8 +396,13 @@ class BankManagementService
         $accountIds = array_values(array_filter(array_map('intval', $accountIds)));
         $accountFilter = $accountIds ? ' AND ba.bank_account_id IN (' . implode(',', $accountIds) . ')' : '';
         $rows = App\ExecuteRowsAssociative(
-            "SELECT ba.bank_account_id, ba.account_name, {$balanceSql} AS current_balance, ba.main_depository_account_id
+            "SELECT ba.bank_account_id, ba.account_name, {$balanceSql} AS current_balance, ba.main_depository_account_id,
+                    COALESCE(sl.account_code, ba.account_code) AS jev_code,
+                    COALESCE(mdsl.account_code, md.account_code) AS main_jev_code
              FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
+             LEFT JOIN {$this->tableBankAccounts} md ON md.bank_account_id = ba.main_depository_account_id
+             LEFT JOIN {$this->tableChartOfAccounts} mdsl ON mdsl.account_id = md.sl_code
              WHERE " . ($rcId === '' ? 'ba.rc_id IS NULL' : 'ba.rc_id = ' . $this->str($rcId)) . $accountFilter,
             'DB'
         ) ?: [];
@@ -431,7 +446,34 @@ class BankManagementService
                        AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)",
                     'DB'
                 );
-                $created[] = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'ftla_number' => $result['data']['ftla_number'] ?? null];
+                $entry = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'ftla_number' => $result['data']['ftla_number'] ?? null];
+                if ($bookId !== null && $bookId !== '') {
+                    if (!$row['jev_code'] || !$row['main_jev_code']) {
+                        $entry['jev_error'] = 'A bank account has no Chart-of-Accounts code mapped.';
+                    } else {
+                        $jev = (new DisbursementVoucherService())->createStandaloneJev([
+                            'jev_date'    => date('Y-m-d'),
+                            'book_id'     => $bookId,
+                            'particulars' => 'Fund Sweep — ' . $row['account_name'] . ' to Main Depository via ' . ($entry['ftla_number'] ?? ''),
+                            'lines'       => [
+                                ['account_code' => $row['main_jev_code'], 'debit' => $amount, 'credit' => 0, 'description' => 'Settlement — to Main Depository'],
+                                ['account_code' => $row['jev_code'], 'debit' => 0, 'credit' => $amount, 'description' => 'Settlement — from swept account'],
+                            ],
+                        ], $userId);
+                        if ($jev['success'] ?? false) {
+                            $jevId = (int) $jev['data']['jev_id'];
+                            App\Execute("UPDATE fims.journal_entry_vouchers SET source_module = 'TREASURY', doc_ref_no = " . $this->str((string) ($entry['ftla_number'] ?? '')) . " WHERE jev_id = {$jevId}", 'DB');
+                            App\Execute("UPDATE fims.fund_transfers SET jev_id = {$jevId} WHERE fund_transfer_id = {$fundTransferId}", 'DB');
+                            $entry['jev_no'] = $jev['data']['jev_no'];
+                        } else {
+                            $entry['jev_error'] = $jev['message'] ?? 'Could not create the JEV.';
+                            if (!empty($jev['errors'])) {
+                                $entry['jev_error'] .= ' ' . implode(' ', (array) $jev['errors']);
+                            }
+                        }
+                    }
+                }
+                $created[] = $entry;
             } else {
                 $skipped[] = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'reason' => $result['message'] ?? 'Could not create FTLA.'];
             }

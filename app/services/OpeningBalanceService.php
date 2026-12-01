@@ -28,6 +28,11 @@ use PHPMaker2024\FIMS as App;
  */
 class OpeningBalanceService
 {
+    // fims.opening_balances.source — see alter 67. Only CARRY_FORWARD rows are removed when the
+    // Closing Entry that created them is reversed; MANUAL rows are never auto-deleted.
+    public const SOURCE_MANUAL = 'MANUAL';
+    public const SOURCE_CARRY_FORWARD = 'CARRY_FORWARD';
+
     private string $tableOpeningBalances = 'fims.opening_balances';
     private string $tableJev       = 'fims.journal_entry_vouchers';
     private string $tableGl        = 'fims.general_ledger';
@@ -221,8 +226,12 @@ class OpeningBalanceService
      *
      * $body: {fiscal_yr, book_id, lines: [{account_code, debit, credit}]}
      * Returns: {success, message, data: {fiscal_yr, book_id, lines_saved}}
+     *
+     * $source records where the rows came from: SOURCE_MANUAL (the Opening Balance page) or
+     * SOURCE_CARRY_FORWARD (ClosingBalanceService auto-carrying a closed year forward). Only
+     * carry-forward rows may later be removed by reversing that Closing Entry.
      */
-    public function saveOpeningBalance(array $body, int $userId): array
+    public function saveOpeningBalance(array $body, int $userId, string $source = self::SOURCE_MANUAL): array
     {
         try {
             $fy = (int) ($body['fiscal_yr'] ?? 0);
@@ -311,9 +320,10 @@ class OpeningBalanceService
             try {
                 foreach ($cleanLines as $line) {
                     App\Execute(
-                        "INSERT INTO {$this->tableOpeningBalances} (fiscal_yr, book_id, account_code, debit, credit, created_by)
+                        "INSERT INTO {$this->tableOpeningBalances} (fiscal_yr, book_id, account_code, debit, credit, created_by, source)
                          VALUES ({$fy}, {$bid}, " . App\QuotedValue($line['account_code'], App\DataType::STRING, 'DB') . ', '
-                            . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', ' . (int) $userId . ')',
+                            . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', ' . (int) $userId . ', '
+                            . App\QuotedValue($source, App\DataType::STRING, 'DB') . ')',
                         'DB'
                     );
                 }
@@ -365,13 +375,32 @@ class OpeningBalanceService
      * exception is ClosingBalanceService::reverseClosingBalance(): since a carried-forward
      * Opening Balance only exists because a Closing auto-created it, undoing that Closing must
      * also undo its own side effect, or the carried-forward row would be permanently stranded
-     * with no way to remove it. Deletes unconditionally — callers must already have verified the
-     * row they're removing is the auto-carried one (ClosingBalanceService does, via fiscal_yr+1).
+     * with no way to remove it.
+     *
+     * Deletes ONLY rows with source = CARRY_FORWARD. An Opening Balance a user typed in by hand
+     * (source = MANUAL, including every row saved before that column existed) is never touched,
+     * so reversing a Closing Entry can't wipe out hand-entered figures for the next year.
      */
-    public function deleteCarryForwardRows(int $fiscalYr, int $bookId): void
+    public function deleteCarryForwardRows(int $fiscalYr, int $bookId): int
     {
-        App\Execute(
-            "DELETE FROM {$this->tableOpeningBalances} WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId}",
+        return (int) App\Execute(
+            "DELETE FROM {$this->tableOpeningBalances}
+             WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId}
+               AND source = " . App\QuotedValue(self::SOURCE_CARRY_FORWARD, App\DataType::STRING, 'DB'),
+            'DB'
+        );
+    }
+
+    /**
+     * How many opening_balances rows for this fiscal_yr/book were auto-created by a Closing
+     * (source = CARRY_FORWARD) — i.e. the rows reversing that Closing is allowed to remove.
+     */
+    public function countCarryForwardRows(int $fiscalYr, int $bookId): int
+    {
+        return (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableOpeningBalances}
+             WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId}
+               AND source = " . App\QuotedValue(self::SOURCE_CARRY_FORWARD, App\DataType::STRING, 'DB'),
             'DB'
         );
     }
