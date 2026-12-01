@@ -1976,7 +1976,7 @@ class DisbursementVoucherService
         if (count($clean) === 1 || ($requireBalancedEntry && count($clean) === 0)) {
             $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
         }
-        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
             $errors[] = "Total debits (" . number_format($totalDebit, 2) . ") must equal total credits (" . number_format($totalCredit, 2) . ') and be greater than zero.';
         }
         if ($errors) {
@@ -2171,7 +2171,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 
@@ -2279,7 +2279,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 

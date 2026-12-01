@@ -91,6 +91,7 @@ class BudgetReqService
     private string $tableLineItems = 'fims.budget_line_items';
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableComponentType = 'fims.component_type';
+    private string $tableSubComponentType = 'fims.sub_component_type';
     private string $tableProgram = 'fims.program';
     private string $tableSubProgram = 'fims.sub_program';
     private string $tableProject = 'fims.project';
@@ -120,6 +121,59 @@ class BudgetReqService
     private function getDefaultStatusId(): ?int
     {
         return $this->getStatusIdByName('Draft');
+    }
+
+    /**
+     * A Project's own remaining balance from the PRECEDING fiscal year ($fiscalYr - 1) — the same
+     * available_amount/remaining_balance formula every other balance figure in the app uses
+     * (BudgetLineBalanceSql — the COB's Remaining Balance, the RFA/LAA page, the Budget Revision
+     * form's Current balance), applied to that one Project's own Approved budget_line_item (account
+     * 214, "Work-in-Process Inventory" — a CO Project only ever carries the one line item, see
+     * form/budget-req-form.php's bgr_addProjectBlock() doc comment). Scoped to Approved requests
+     * only — same as every other reader of this formula (CobService, BudgetLineItemService) — a
+     * still-Draft/For Review prior-year request has no stable suggested_amount/revised_amount yet.
+     *
+     * Informational only: the Budget Request form's regular (non-COE) flow shows this next to an
+     * EXISTING project picked for a new fiscal year's request, as a reference for the preparer
+     * manually choosing that project's own Beginning Balance — it is never auto-filled into any
+     * amount field. 'found' is false (available_amount 0) when the project had no Approved request
+     * in that prior year at all (a brand-new project, or one whose prior year never got approved) —
+     * the caller should treat that as "no reference figure available", not "zero balance".
+     */
+    public function priorYearProjectBalance(string $projectCode, int $fiscalYr): array
+    {
+        try {
+            $priorYr = $fiscalYr - 1;
+            $approvedId = $this->getStatusIdByName(self::STATUS_APPROVED);
+            if ($projectCode === '' || $approvedId === null) {
+                return ['success' => true, 'data' => ['fiscal_yr' => $priorYr, 'available_amount' => 0.0, 'found' => false]];
+            }
+
+            $availableExpr = BudgetLineBalanceSql::correlatedAvailableExpr('li');
+            $row = App\ExecuteRow(
+                "SELECT {$availableExpr} AS available_amount
+                 FROM {$this->tableLineItems} li
+                 JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
+                 JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
+                 JOIN {$this->table} br ON br.budget_reference_number = brp.budget_reference_number
+                 WHERE bprj.project_code = ".App\QuotedValue($projectCode, DataType::STRING, 'DB')."
+                   AND br.fiscal_yr = {$priorYr}
+                   AND br.status_id = {$approvedId}
+                 ORDER BY li.budget_line_item_id DESC
+                 LIMIT 1",
+                'DB'
+            );
+
+            return ['success' => true, 'data' => [
+                'fiscal_yr' => $priorYr,
+                'available_amount' => $row ? (float) $row['available_amount'] : 0.0,
+                'found' => $row !== null,
+            ]];
+        } catch (\Throwable $e) {
+            App\LogError('BudgetReqService::priorYearProjectBalance '.$e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to compute the prior fiscal year balance.'];
+        }
     }
 
     /**
@@ -999,6 +1053,17 @@ class BudgetReqService
             // Required here like the regular (non-COE) flow's own validateLineItem() — the form now
             // collects a Type of Fund per COE line item too (form/budget-req-form.php's Type of Fund select).
             $typeOfFundId = trim((string) ($lineItem['type_of_fund_id'] ?? ''));
+            // Required too, PER LINE ITEM (unlike Type of Fund/Component, which are shared across the
+            // whole COE request) — different account codes under the same Sub-Component can plausibly be
+            // funded differently. Fixed short list (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS), not a
+            // lookup table — same convention the regular CO flow's own Source of Fund uses.
+            $sourceOfFund = trim((string) ($lineItem['source_of_fund'] ?? ''));
+            // Required too — SHARED across every line item in its own Sub-Component block (unlike Source
+            // of Fund), same as Type of Fund/Component are shared across the whole request
+            // (form/budget-req-form.php's bgr_addCoeSubComponentBlock() copies its one block-level pick
+            // onto every line item nested under it). Without this, a block's line items couldn't be
+            // classified into Personnel Services/MOOE for the Per Component/Per Region/Per Program reports.
+            $subComponentId = trim((string) ($lineItem['sub_component_id'] ?? ''));
 
             if ($accountId === '') {
                 return $label.'select a chart of accounts entry.';
@@ -1012,6 +1077,15 @@ class BudgetReqService
             if ($typeOfFundId === '') {
                 return $label.'select a type of fund.';
             }
+            if ($sourceOfFund === '') {
+                return $label.'select a source of fund.';
+            }
+            if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return $label."source of fund '{$sourceOfFund}' is not valid.";
+            }
+            if ($subComponentId === '') {
+                return $label.'select a sub-component.';
+            }
 
             $account = App\ExecuteRow(
                 "SELECT account_id FROM {$this->tableChartOfAccounts}
@@ -1021,6 +1095,14 @@ class BudgetReqService
             );
             if (!$account) {
                 return $label."chart of accounts entry '{$accountId}' does not exist or is not postable.";
+            }
+
+            $subComponentExists = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM {$this->tableSubComponentType} WHERE sub_component_type_id = ".App\QuotedValue($subComponentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                'DB'
+            );
+            if ($subComponentExists === 0) {
+                return $label."sub-component '{$subComponentId}' does not exist.";
             }
 
             $typeOfFundExists = (int) App\ExecuteScalar(

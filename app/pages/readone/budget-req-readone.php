@@ -281,6 +281,11 @@
        (z-index 9100) is already open behind it, so this needs a z-index above that to show on top. */
     #bgrv-print-overlay.nha-overlay { z-index:9150; }
     .bgrv-print-grid { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
+    /* Step 1 only (#bgrv-print-step1 — three cards, an odd number for a two-column grid) — its last
+       card (Per Component) spans the full row instead of leaving the second column empty beside it.
+       Step 2's own two-card grid (Project Level/Program Level, line 414 below) is untouched — its
+       :last-child is still just the second of an even pair. */
+    #bgrv-print-step1.bgrv-print-grid .bgrv-print-card:last-child { grid-column:1 / -1; }
     .bgrv-print-card { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
         padding:32px 18px;border:2px solid var(--afims-border-strong, #C7D0DC);border-radius:12px;cursor:pointer;
         background:var(--afims-surface, #FFFFFF);font-family:inherit;transition:border-color .15s,background .15s,box-shadow .15s; }
