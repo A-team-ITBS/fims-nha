@@ -1063,10 +1063,11 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 
 - A memo is saved as a **Draft FTLA** in `fims.fund_transfers`, marked by the new `memo_status` column (NULL = ordinary FTLA,
   `DRAFT`, `SUBMITTED`) plus `memo_submitted_at` / `memo_submitted_by`.
-  - **Save Draft** → `POST /ftla/memo` (new, via `create()` with `status: DRAFT`) or `POST /ftla/memo/{id}` (own UPDATE — `update()`
-    would move a DRAFT to FOR_REVIEW).
-  - **Submit to Treasury** → the same call with `?submit=1`: `memo_status = SUBMITTED`, the memo is locked (form read-only, a later
-    save is refused). The FTLA stays **DRAFT** so Treasury can complete it (debit account, DVs) with Edit in the FTLA form.
+  - The page has one button, **Submit to Treasury** (Save Draft was removed on request) → `POST /ftla/memo?submit=1`: creates the
+    FTLA (via `create()` with `status: DRAFT`) and sets `memo_status = SUBMITTED` in one step; the memo is locked (form read-only,
+    a later save is refused). The FTLA stays **DRAFT** so Treasury can complete it (debit account, DVs) with Edit in the FTLA form.
+  - The API still supports a draft memo (no `?submit=1` → `memo_status = DRAFT`; `POST /ftla/memo/{id}` updates it with its own
+    UPDATE, since `update()` would move a DRAFT to FOR_REVIEW), but the page never sends one.
 - Field mapping: date → `transfer_date`, amount → `transfer_amount`, particulars → `purpose`, Credit Account → `to_bank_account_id`,
   FOR / THRU / subject / signatory → `for_name` … `signatory_position_memo`, RFA / LAA → `rfa_id` / `laa_id` (looked up by number) plus
   `signatories.rfa_number / rfa_date / laa_number / fiscal_year` (the same keys the FTLA form reads).

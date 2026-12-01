@@ -481,7 +481,6 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
 
         <div class="nha-modal-foot">
             <span class="ftlreq-saved" id="ftlreq-saved-info"></span>
-            <button type="button" class="nha-btn nha-btn-outline" id="btn-ftlreq-save" title="Save the memo as a Draft FTLA — you can still edit and print it">Save Draft</button>
             <button type="button" class="nha-btn nha-btn-outline" id="btn-ftlreq-submit" title="Save and send the memo to Treasury — it is then locked">Submit to Treasury</button>
             <button type="button" class="nha-btn nha-btn-primary" id="btn-ftlreq-preview">
                 <svg fill="none" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -500,11 +499,13 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
 /* ══════════════════════════════════════════════════════════════
    FTLA REQUEST MEMO (prefix: ftlreq_)
    A separate document from the FTLA bank letter — the regional office's
-   memo TO Treasury asking for the transfer. "Save Draft" / "Submit to
-   Treasury" save it as a Draft FTLA marked memo_status (POST /ftla/memo[/{id}]
-   [?submit=1] → FtlaService::saveMemo()); a submitted memo is locked and
-   Treasury completes the Draft FTLA with the FTLA form (the memo shows in
-   the FTLA list as that Draft FTLA).
+   memo TO Treasury asking for the transfer. "Submit to Treasury" saves it
+   as a Draft FTLA marked memo_status SUBMITTED in one step (POST
+   /ftla/memo?submit=1 → FtlaService::saveMemo()); the memo is then locked
+   (print only) and Treasury completes the Draft FTLA with the FTLA form
+   (the memo shows in the FTLA list as that Draft FTLA). There is no
+   "Save Draft" (removed on request); the API still accepts a save without
+   ?submit=1 (memo_status DRAFT), but the page never sends one.
    "Preview & Print" hands the payload straight to the shared print-preview
    modal (prp_open), which already knows how to render/PDF/DOCX 'FTLAREQ'
    (see print-preview-readone.php's PRP_TYPES.FTLAREQ).
@@ -662,8 +663,8 @@ function ftlreq_hideError() {
 }
 
 /**
- * Opens the FTLA Request Memo form. `prefill` (optional): {amount, particulars, subject, rfa} — e.g. the Administration Fee page's
- * "Create FTLA Request Memo" (FtlaPage?ftla_request=1&amount=…&particulars=…&subject=…[&rfa=…], read by ftlreq_openFromUrl()).
+ * Opens the FTLA Request Memo form. `prefill` (optional): {amount, particulars, subject, rfa, type, for_title, thru_title, sig_title} — e.g. the Administration Fee page's
+ * "Create FTLA Request Memo" (FtlaPage?ftla_request=1&amount=…&particulars=…&subject=…[&rfa=…&type=…&for_title=…&thru_title=…&sig_title=…], read by ftlreq_openFromUrl()).
  */
 async function ftlreq_open(prefill = null) {
     ftlreq_hideError();
@@ -682,6 +683,10 @@ async function ftlreq_open(prefill = null) {
     if (!askedType) ftlreq_defaultType().then(t => { if (!ftlreq_memoId) typeSel.value = t; });
     if (prefill) {
         if (prefill.subject) ftlreq$('ftlreq_subject').value = prefill.subject;
+        // titles (e.g. the Admin Fee memo: FOR Treasury Department Manager, THRU Accounting Division Manager, signed by the Accounting Section Chief)
+        if (prefill.for_title) ftlreq$('ftlreq_for_title').value = prefill.for_title;
+        if (prefill.thru_title) ftlreq$('ftlreq_thru_title').value = prefill.thru_title;
+        if (prefill.sig_title) ftlreq$('ftlreq_sig_title').value = prefill.sig_title;
         if (prefill.particulars) ftlreq$('ftlreq_particulars').value = prefill.particulars;
         if (prefill.amount) { const el = ftlreq$('ftlreq_amount'); el.value = String(prefill.amount); ftlm_formatAmount(el); }
     }
@@ -693,7 +698,7 @@ async function ftlreq_open(prefill = null) {
     if (prefill?.rfa) ftlreq_selectRfa(prefill.rfa);
 }
 
-/* ── Saved memos (Save Draft / Submit to Treasury) — each is a Draft FTLA, see FtlaService::saveMemo() ── */
+/* ── Submit to Treasury — the memo is saved as a Draft FTLA and locked in one step, see FtlaService::saveMemo() ── */
 
 // Which memo the form holds: id null = new; locked = submitted to Treasury (read-only, print only).
 function ftlreq_setMemoState(memo, locked) {
@@ -701,12 +706,11 @@ function ftlreq_setMemoState(memo, locked) {
     ftlreq_memoLocked = !!locked;
     const info = ftlreq$('ftlreq-saved-info');
     if (info) {
-        info.innerHTML = !memo ? 'Not saved yet.'
+        info.innerHTML = !memo ? 'Not submitted yet.'
             : `FTLA No. <b>${ftlmEsc(memo.ftla_number)}</b> · ${memo.memo_status === 'SUBMITTED'
                 ? `<span class="nha-bdg nha-bdg-blue">Submitted to Treasury</span>${memo.memo_submitted_at ? ` <span class="u-text-xs">${ftlmEsc(String(memo.memo_submitted_at).slice(0, 16))}</span>` : ''}`
                 : '<span class="nha-bdg nha-bdg-gray">Draft</span>'}`;
     }
-    ftlreq$('btn-ftlreq-save').hidden = ftlreq_memoLocked;
     ftlreq$('btn-ftlreq-submit').hidden = ftlreq_memoLocked;
     ftlreq$('ftlreq-fields')?.querySelectorAll('input, select, textarea').forEach(el => {
         if (el.type !== 'hidden') el.disabled = ftlreq_memoLocked;
@@ -779,7 +783,8 @@ function ftlreq_openFromUrl(tries = 0) {
     history.replaceState(null, '', location.pathname); // a refresh must not open the memo again
     // Embedded in the Check Disbursement Voucher page: show its "FTLA Preparation" tab first (the memo lives in that pane).
     document.querySelector('#cpTabNav [data-cp-tab="ftla"]')?.click();
-    ftlreq_open({ amount: Number(q.get('amount')) || 0, particulars: q.get('particulars') || '', subject: q.get('subject') || '', rfa: q.get('rfa') || '', type: q.get('type') || '' });
+    ftlreq_open({ amount: Number(q.get('amount')) || 0, particulars: q.get('particulars') || '', subject: q.get('subject') || '', rfa: q.get('rfa') || '', type: q.get('type') || '',
+        for_title: q.get('for_title') || '', thru_title: q.get('thru_title') || '', sig_title: q.get('sig_title') || '' });
 }
 
 /** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording. */
@@ -879,7 +884,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Delegated — catches every field (typed or selected) without wiring each one individually.
     ftlreq$('ftlreq-fields')?.addEventListener('input',  ftlreq_schedulePreviewUpdate);
     ftlreq$('ftlreq-fields')?.addEventListener('change', ftlreq_schedulePreviewUpdate);
-    ftlreq$('btn-ftlreq-save')?.addEventListener('click', () => ftlreq_save(false));
     ftlreq$('btn-ftlreq-submit')?.addEventListener('click', () => ftlreq_save(true));
     ftlreq$('btn-ftlreq-preview')?.addEventListener('click', () => {
         // required: FOR — Name, FOR — Title, Particulars (the first one missing is named and focused)
