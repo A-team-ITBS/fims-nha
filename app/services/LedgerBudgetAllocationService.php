@@ -87,7 +87,7 @@ class LedgerBudgetAllocationService
                         a.fiscal_year, a.description, a.parent_id, a.created_at,
                         {$this->requestedTotalSql('a')} AS amount,
                         st.name AS status_name, st.color AS status_color,
-                        v.vendor_name,
+                        v.vendor_name, a.payee_name,
                         rc.rc_code AS requesting_rc_code, rc.rc_name AS requesting_rc_name,
                         dv.dv_id, dv.dv_no, dv.dv_date, dvs.name AS dv_status
                  FROM {$this->table} a

@@ -517,7 +517,7 @@ function mrq_statusBadge(name, color) {
 // The reference a row is known by: the database-generated request reference (RR-001, …) — the only one there is
 // (memo_ref_no was dropped, alter_table/20).
 function mrq_refOf(r)       { return r.request_referrence_no || ''; }
-function mrq_parentRefOf(r) { return r.parent_request_referrence_no || ''; }
+function mrq_parentRefOf(r) { return r.parent_allocation_number || r.parent_request_referrence_no || ''; }
 
 // A Postgres timestamp ("2026-11-10 08:30:00.123456+08") as "Nov 10, 2026" with the time underneath; '—' when empty or
 // not a date. Made ISO enough for every browser first (T separator, milliseconds only, "+08" -> "+08:00").
@@ -566,7 +566,7 @@ function mrq_renderTable(rows) {
             ${r.sub_program_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.sub_program_name)}</div>` : ''}
             ${r.project_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.project_name)}</div>` : ''}
         </td>
-        ${showVendor ? `<td>${mrq_esc(r.vendor_name || '—')}</td>` : ''}
+        ${showVendor ? `<td>${mrq_esc(r.vendor_name || r.payee_name || '—')}</td>` : ''}
         <td style="white-space:nowrap;">${mrq_money(r.requested_total)}</td>
         <td>${mrq_dateCell(r.created_at)}</td>
         <td>${mrq_statusBadge(r.status_name, r.status_color)}</td>

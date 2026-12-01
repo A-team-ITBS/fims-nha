@@ -268,7 +268,7 @@ function lba_groupHtml(g) {
         <td><span class="nha-bdg ${String(e.allocation_type).toUpperCase() === 'RFA' ? 'nha-bdg-blue' : 'nha-bdg-teal'}">${lba_esc(e.allocation_type)}</span>${e.document_type ? ` <span class="nha-bdg nha-bdg-gray">${lba_esc(e.document_type)}</span>` : ''}</td>
         <td class="nha-mono">${lba_esc(e.allocation_number) || '—'}</td>
         <td class="nha-mono">${lba_esc(e.request_referrence_no) || '—'}</td>
-        <td>${lba_esc(e.description) || '—'}${e.vendor_name ? `<div class="lba-muted">${lba_esc(e.vendor_name)}</div>` : ''}</td>
+        <td>${lba_esc(e.description) || '—'}${(e.vendor_name || e.payee_name) ? `<div class="lba-muted">${lba_esc(e.vendor_name || e.payee_name)}</div>` : ''}</td>
         <td>${lba_esc(e.requesting_rc_name) || '—'}${e.requesting_rc_code ? `<div class="lba-muted nha-mono">${lba_esc(e.requesting_rc_code)}</div>` : ''}</td>
         <td>${lba_statusBadge(e.status_name, e.status_color)}</td>
         <td>${e.dv_no ? `<span class="nha-mono">${lba_esc(e.dv_no)}</span><div class="lba-muted">${lba_esc(e.dv_status || '')}${e.dv_date ? ' · ' + lba_fmtDate(e.dv_date) : ''}</div>` : '—'}</td>

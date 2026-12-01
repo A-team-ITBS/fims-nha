@@ -115,10 +115,20 @@ class BudgetLineItemService
         try {
             $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr, $typeOfFundId);
 
+            // account_code/account_title: NULL for a CO line (brp.project_code IS NOT NULL — the same
+            // "tied to a Project" rule BudgetReqCobReportService/BudgetReqService use to tell CO from
+            // COE) — a CO line is always account 214, "Work-in-Process Inventory", an internal posting
+            // detail the office never picks or sees; the Memo Request form's own Account Code box
+            // (budget-allocation-form.php's cobApplyAccountCodeVisibility()) is hidden for exactly this
+            // reason, and CO/COE detection there now reads project_code (always present for CO, never
+            // for COE), not these two fields, precisely so they're free to come back empty. A COE line
+            // keeps its real account_code/account_title — a genuine pick among several accounts.
             $sql = 'SELECT li.budget_line_item_id, li.budget_reference_number, br.fiscal_yr,
                            brpr.program_code, brpr.sub_program_code, brp.project_code, pj.project_name,
                            li.type_of_fund_id, tf.name AS type_of_fund,
-                           li.account_id, coa.account_code, coa.account_title,
+                           li.account_id,
+                           CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_code END AS account_code,
+                           CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_title END AS account_title,
                            li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
                            '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
                            li.particulars, st.name AS status_name

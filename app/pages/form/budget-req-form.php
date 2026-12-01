@@ -426,16 +426,23 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                     <div class="bgr-row">
                         <div class="bgr-group">
                             <label class="bgr-label">Type of Fund <span class="req">*</span></label>
-                            <select class="bgr-select" id="bgr-coe-type-of-fund"><option value="">— Select type of fund —</option></select>
+                            <select class="bgr-select" id="bgr-coe-type-of-fund" disabled><option value="">— Select type of fund —</option></select>
                         </div>
-                        <div class="bgr-group">
+                        <!-- Component is always "COE" for a COE request (bgr_openModal sets it, see there) — nothing
+                             else to pick, so the field is kept out of the form entirely rather than shown disabled. -->
+                        <div class="bgr-group" id="bgr-coe-component-group" style="display:none;">
                             <label class="bgr-label">Component</label>
                             <select class="bgr-select" id="bgr-coe-component"><option value="">— None —</option></select>
                         </div>
                     </div>
-                    <p class="bgr-sec-hd">Sub-Components</p>
+                    <!-- Labelled "Components" (was "Sub-Components") per request: a COE user never sees the real
+                         Component field above (hidden, always "COE" — #bgr-coe-component-group), so "Sub-Component"
+                         read as a confusing orphan term with nothing above it to be "sub" OF. Cosmetic only — every
+                         id/class below, the payload field, and the DB column are still sub_component_type /
+                         sub_component_id; nothing on the backend changed, only this client-facing label. -->
+                    <p class="bgr-sec-hd">Components</p>
                     <div id="bgr-coe-blocks-wrap" class="bgr-blocks-wrap"></div>
-                    <button type="button" id="bgr-coe-add-sub-component" class="bgr-btn-ghost">+ Add Sub-Component</button>
+                    <button type="button" id="bgr-coe-add-sub-component" class="bgr-btn-ghost">+ Add Component</button>
 
                     <div class="bgr-block-docs" id="bgr-coe-docs">
                         <p class="bgr-block-docs-title">Supporting Documents</p>
@@ -871,10 +878,10 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
     block.innerHTML = `
         <div class="bgr-coe-subcomp-hd">
             <div class="bgr-group">
-                <label class="bgr-label">Sub-Component <span class="req">*</span></label>
+                <label class="bgr-label">Component <span class="req">*</span></label>
                 <select class="bgr-select bgr-coe-subcomp-select"></select>
             </div>
-            <button type="button" class="bgr-block-remove" title="Remove sub-component">&times;</button>
+            <button type="button" class="bgr-block-remove" title="Remove component">&times;</button>
         </div>
         <div class="bgr-block-li-outer">
             <div class="bgr-block-li-wrap">
@@ -924,7 +931,7 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
 }
 
 function bgr_removeCoeSubComponentBlock(block) {
-    if ($bgr('bgr-coe-blocks-wrap').children.length <= 1) { bgr_toast('At least one Sub-Component block is required.', 'error'); return; }
+    if ($bgr('bgr-coe-blocks-wrap').children.length <= 1) { bgr_toast('At least one Component block is required.', 'error'); return; }
     bgr_cleanupAccountMenus(block);
     block.remove();
     bgr_updateCoeSubcompRemoveVisibility();
@@ -2052,21 +2059,13 @@ async function bgr_openModal(mode, data = null) {
     $bgr('bgr-pblocks-wrap').innerHTML = '';
 
     if (isCoe) {
-        // Type of Fund/Component: 'edit-coe' starts from whatever its existing line items were
-        // already saved with — every one of them carries the same shared pick (see bgr_saveCoe), so
-        // the first one's own is as good a starting point as any. A brand-new 'add-coe' request has
-        // no data to start from instead, so it defaults to this office's usual COE pick (Type of
-        // Fund "Corporate Receipt", Component "COE") rather than an empty placeholder — either can
-        // still be changed before saving. Sub-Component blocks themselves are built further below,
-        // once the mode is known (grouped from existing data for 'edit-coe', a single blank one for
-        // 'add-coe').
-        const coeLineItems = data?.coe_line_items ?? [];
-        const defaultTypeOfFundId = coeLineItems.length
-            ? (coeLineItems[0]?.type_of_fund_id ?? '')
-            : bgr_lookupIdByName(BGR_TYPES_OF_FUND, 'type_of_fund_id', 'CORPORATE RECEIPT');
-        const defaultComponentId = coeLineItems.length
-            ? (coeLineItems[0]?.component_id ?? '')
-            : bgr_lookupIdByName(BGR_COMPONENTS, 'component_type_id', 'COE');
+        // Type of Fund and Component are fixed for every COE request — always "Corporate Receipt" / "COE" —
+        // and no longer user-editable (the Type of Fund select is disabled, the Component one hidden
+        // entirely; see the markup above). 'edit-coe' re-applies the fixed value here too rather than
+        // keeping whatever a request saved before this was locked down might still carry — this form
+        // never offers anything else to pick any more.
+        const defaultTypeOfFundId = bgr_lookupIdByName(BGR_TYPES_OF_FUND, 'type_of_fund_id', 'CORPORATE RECEIPT');
+        const defaultComponentId = bgr_lookupIdByName(BGR_COMPONENTS, 'component_type_id', 'COE');
         bgr_fillBlockTypeOfFund($bgr('bgr-coe-type-of-fund'), defaultTypeOfFundId);
         bgr_fillBlockComponents($bgr('bgr-coe-component'), defaultComponentId, ['CAPITAL OUTLAY', 'OTHER-CAPITAL OUTLAY']);
     }
@@ -2325,7 +2324,7 @@ async function bgr_save(ev) {
 // dedicated COE endpoints instead of /add or /program/update.
 async function bgr_saveCoe(mode, id, fiscalYr) {
     const blocks = Array.from(document.querySelectorAll('#bgr-coe-blocks-wrap .bgr-block'));
-    if (!blocks.length) { bgr_showErr('Add at least one Sub-Component block.'); return; }
+    if (!blocks.length) { bgr_showErr('Add at least one Component block.'); return; }
 
     // Type of Fund/Component are shared across every line item in this COE request (see
     // #bgr-coe-root's own row). Sub-Component is NOT — each block below carries its own pick,
@@ -2340,7 +2339,7 @@ async function bgr_saveCoe(mode, id, fiscalYr) {
     for (const block of blocks) {
         blockIndex++;
         const subComponentId = block.querySelector('.bgr-coe-subcomp-select').value;
-        if (!subComponentId) { bgr_showErr(`Sub-Component block ${blockIndex}: select a sub-component.`); return; }
+        if (!subComponentId) { bgr_showErr(`Component block ${blockIndex}: select a component.`); return; }
         for (const tr of block.querySelectorAll('.bgr-block-li-tbody tr')) {
             liIndex++;
             const accountId   = tr.querySelector('.bgr-li-account-id').value;

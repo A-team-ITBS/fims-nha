@@ -561,7 +561,7 @@ function mpr_render(r) {
             mpr_row_('Allocation Type', types + (mrq_truthy(r.is_bidding) ? ' <span class="nha-bdg nha-bdg-purple">Bidding</span>' : '')) +
             mpr_row_('Fiscal Year', mrq_esc(r.fiscal_year)) +
             mpr_row_('Requesting Office', office) +
-            (r.parent_request_referrence_no ? mpr_row_('Parent Request', mpr_chip(r.parent_request_referrence_no)) : '') +
+            (r.parent_allocation_number || r.parent_request_referrence_no ? mpr_row_('Parent Request', mpr_chip(r.parent_allocation_number || r.parent_request_referrence_no)) : '') +
             mpr_row_('Date Created', mrq_esc(mpr_fmtDate(r.created_at)))),
         mpr_card('Program, Sub-Program and Project',
             mpr_row_('Program', mpr_named(r.program_name, r.program_code)) +
