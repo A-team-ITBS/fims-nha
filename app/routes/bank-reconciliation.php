@@ -36,7 +36,7 @@ $app->post("/bank-reconciliation/clear-item", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankReconciliationService();
     return $response->withHeader('Content-Type', 'application/json')->write(
-        $service->setCleared($data['bank_account_id'] ?? 0, $data['gl_id'] ?? 0, !empty($data['cleared']))
+        $service->setCleared($data['bank_account_id'] ?? 0, $data['gl_id'] ?? 0, !empty($data['cleared']), $data['soa_transaction_id'] ?? null)
     );
 });
 
@@ -44,6 +44,12 @@ $app->post("/bank-reconciliation/save", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankReconciliationService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->save($data));
+});
+
+$app->post("/bank-reconciliation/{id}/workflow", function ($request, $response, $args) {
+    $data = $request->getParsedBody();
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->workflow($args['id'], (string) ($data['action'] ?? '')));
 });
 
 $app->get("/bank-reconciliation/{id}/jev-preview", function ($request, $response, $args) {

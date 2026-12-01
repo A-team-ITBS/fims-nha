@@ -65,10 +65,11 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <th>Period / As of</th>
                         <th class="text-right">Balance</th>
                         <th class="text-center">Status</th>
-                        <th class="text-center" style="width:140px">Actions</th>
+                        <th class="text-center">Approval</th>
+                        <th class="text-center" style="width:130px">Actions</th>
                     </tr>
                 </thead>
-                <tbody id="brTableBody"><tr class="fims-empty"><td colspan="7">Loading…</td></tr></tbody>
+                <tbody id="brTableBody"><tr class="fims-empty"><td colspan="8">Loading…</td></tr></tbody>
             </table>
         </div>
     </div>
@@ -200,6 +201,18 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 
                     <div id="brStatusBanner" class="br-status-banner" style="display:none;"></div>
 
+                    <!-- Approval workflow: Draft -> Prepared -> Reviewed -> Certified Correct. Who may act on each step
+                         is set in Settings Status (status_for = bank_reconciliation, next_actors). Reviewed/Certified lock. -->
+                    <div id="brApprovalPanel" class="br-jev-panel" style="display:none;margin-top:14px;">
+                        <div class="br-recon-col-title" style="text-align:left;">Approval <span id="brApprovalBadge" style="margin-left:6px;"></span></div>
+                        <div class="br-sign-grid">
+                            <div><div class="br-sign-role">Prepared by</div><div id="brSignPrepared"></div></div>
+                            <div><div class="br-sign-role">Reviewed by</div><div id="brSignReviewed"></div></div>
+                            <div><div class="br-sign-role">Certified Correct</div><div id="brSignCertified"></div></div>
+                        </div>
+                        <p id="brApprovalNote" class="br-hint" style="margin:8px 0 0;"></p>
+                    </div>
+
                     <!-- ══════════════════════════════════════════════
                          Adjusting Journal Entry Voucher — drafts the GL entry for the
                          Per Books Add/Less items above (Bank Error is excluded: it's the
@@ -240,7 +253,33 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 </div>
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-recon">Cancel</button>
-                    <button type="button" class="fims-btn fims-btn-primary" id="brSaveBtn">Save Reconciliation</button>
+                    <button type="button" class="fims-btn fims-btn-outline" id="brPrintBtn"><i class="fas fa-print mr-1"></i>Print</button>
+                    <button type="button" class="fims-btn fims-btn-ghost" id="brBtnReturn" style="display:none;" title="Clear the sign-offs and unlock it"><i class="fas fa-rotate-left mr-1"></i>Return to Draft</button>
+                    <button type="button" class="fims-btn fims-btn-outline" id="brSaveBtn" title="Save your work; it stays a Draft">Save as Draft</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brSubmitBtn" title="Save, then mark as Prepared so it goes for review">Submit</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brBtnReview" style="display:none;"><i class="fas fa-user-check mr-1"></i>Mark as Reviewed</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brBtnCertify" style="display:none;"><i class="fas fa-stamp mr-1"></i>Certify Correct</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: pick the book line a bank statement line belongs to -->
+    <div class="fims-modal-overlay" id="m-br-pick" style="display:none;">
+        <div class="fims-modal-dialog">
+            <div class="fims-modal-content">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Match bank line to a book line</div>
+                        <div class="br-hint" id="brPickTitle"></div></div>
+                    <button class="fims-modal-close" data-close="m-br-pick">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <div id="brPickList"></div>
+                    <label class="br-hint" style="display:block;margin-top:10px;"><input type="checkbox" id="brPickAll"> Show lines with a different amount</label>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-pick">Cancel</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brPickOk">Match</button>
                 </div>
             </div>
         </div>
@@ -278,6 +317,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-ledger-table input[type="checkbox"] { width:16px; height:16px; cursor:pointer; vertical-align:middle; }
 #brModule .br-ledger-table .fims-badge { white-space:nowrap; }
 #brModule .br-match-cell { line-height:1.5; }
+#brModule .br-pick-item { display:flex; align-items:center; gap:10px; justify-content:space-between; padding:8px 6px; border-bottom:1px dashed var(--fims-border,#E4ECF2); cursor:pointer; font-size:var(--fs-sm); }
+#brModule .br-pick-item > span:first-of-type { flex:1; }
+#brModule .br-pick-item:hover { background:var(--afims-surface-subtle); }
+#brModule .br-soa-tick { width:16px; height:16px; margin-right:6px; vertical-align:middle; accent-color:var(--afims-success); cursor:pointer; }
 #brModule .br-match-ref { display:block; font-size:var(--fs-2xs); font-family:var(--font-body); font-variant-numeric:tabular-nums; color:var(--fims-text-subtle); margin-top:2px; }
 #brModule .br-soa-tag { display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle; white-space:nowrap; }
 #brModule .br-soa-tag-soa { background:var(--afims-primary-soft); color:var(--afims-primary-text); }
@@ -298,6 +341,27 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-status-banner.reconciled { background:var(--afims-success-soft); color:var(--afims-success-hover); border:1px solid var(--afims-success); }
 #brModule .br-status-banner.unreconciled { background:var(--afims-danger-soft); color:var(--afims-danger-text); border:1px solid var(--afims-danger); }
 
+/* row "Actions" dropdown — NOT scoped to #brModule: the open menu is moved to <body> */
+.brx-menu { position:relative; display:inline-block; }
+.brx-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:6px; font-size:var(--fs-xs); font-weight:600; cursor:pointer;
+    border:1px solid var(--afims-border, #E4ECF2); background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); white-space:nowrap; font-family:var(--font-body); transition:all .15s; }
+.brx-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); border-color:var(--afims-text-disabled, #A9AAB8); }
+.brx-trigger svg { width:12px; height:12px; flex-shrink:0; }
+.brx-dropdown { display:none; position:fixed; min-width:170px; background:var(--afims-surface, #FFFFFF); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px;
+    box-shadow:0 8px 24px rgba(0,0,0,.12); z-index:9999; padding:4px 0; }
+.brx-dropdown.open { display:block; }
+.brx-item { display:flex; align-items:center; gap:8px; padding:8px 12px; font-size:var(--fs-sm); font-weight:500; color:var(--afims-text, #1A1B21); text-decoration:none; white-space:nowrap; cursor:pointer; text-align:left; transition:background .1s; }
+.brx-item:hover { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-heading-fill, #000E3E); }
+.brx-item svg { width:13px; height:13px; flex-shrink:0; opacity:.7; }
+html.afims-dark[data-bs-theme="dark"] .brx-trigger { color:#FFFFFF; background:#3861BC; border-color:#3861BC; }
+html.afims-dark[data-bs-theme="dark"] .brx-trigger:hover { background:#2E59B8; border-color:#2E59B8; }
+html.afims-dark[data-bs-theme="dark"] .brx-dropdown { background:var(--afims-surface, #1A1F38); border-color:var(--afims-border-strong, #4A5270); box-shadow:0 8px 24px rgba(0,0,0,.45); }
+html.afims-dark[data-bs-theme="dark"] .brx-item { color:var(--afims-text, #E4ECF2); }
+html.afims-dark[data-bs-theme="dark"] .brx-item:hover { color:#FFFFFF; background:var(--afims-primary-soft, #0F2456); }
+
+#brModule .br-sign-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+#brModule .br-sign-role { font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:4px; }
+@media (max-width:900px) { #brModule .br-sign-grid { grid-template-columns:1fr; } }
 #brModule .br-jev-panel { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
 #brModule .br-jev-posted { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
 #brModule .br-jev-account-cell { position:relative; }
@@ -367,6 +431,13 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         overlay.addEventListener('click', function (e) { if (e.target === overlay) overlay.style.display = 'none'; });
     });
 
+    // Approval workflow badge — colour comes from Settings Status (status_for = bank_reconciliation).
+    function approvalBadge(name, color) {
+        const c = /^#[0-9a-fA-F]{6}$/.test(color || '') ? color : '#6B7280';
+        const label = String(name || 'DRAFT').toLowerCase().replace(/^./, m => m.toUpperCase());
+        return '<span class="fims-badge" style="background:' + c + '22;color:' + c + ';border:1px solid ' + c + '55">' + escapeHtml(label) + '</span>';
+    }
+
     function statusBadge(status) {
         if (status === 'RECONCILED') return '<span class="fims-badge fims-badge-green">Reconciled</span>';
         if (status === 'UNRECONCILED') return '<span class="fims-badge fims-badge-red">Unreconciled</span>';
@@ -397,16 +468,52 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         return params;
     }
 
+    // ── Row "Actions" dropdown (same look as the Journal Entry Voucher list's nha-tools-menu) ──
+    // While open, the menu is moved to <body> so a table cell's overflow / stacking can't clip it, and is
+    // found by data-menu rather than DOM nesting; loadList() purges leftovers before it rebuilds the rows.
+    const BRX_ICON = {
+        edit:  '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>',
+        scale: '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 1m0 0l-3 9a5 5 0 006 0M6 7l6-2m0 0l6 2m-6-2v14m6-12l3 9a5 5 0 01-6 0m3-9l-3 1M9 21h6"/></svg>',
+        view:  '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>',
+        print: '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>',
+    };
+    function actionsMenu(r) {
+        const items = (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-view="' + r.reconciliation_id + '" data-bank="' + r.bank_account_id + '">' + BRX_ICON.view + 'View</a>' : '') +
+            '<a class="brx-item" href="javascript:void(0);" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '">' +
+                (r.reconciliation_id ? BRX_ICON.edit + 'Edit' : BRX_ICON.scale + 'Reconcile') + '</a>' +
+            (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '');
+        return '<div class="brx-menu">' +
+            '<button type="button" class="brx-trigger" data-menu="' + r.bank_account_id + '">' +
+            '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>Actions</button>' +
+            '<div class="brx-dropdown" data-menu="' + r.bank_account_id + '">' + items + '</div></div>';
+    }
+    function closeMenus() { document.querySelectorAll('.brx-dropdown.open').forEach(d => d.classList.remove('open')); }
+    function toggleMenu(btn, id) {
+        const drop = document.querySelector('.brx-dropdown[data-menu="' + id + '"]');
+        if (!drop) return;
+        const wasOpen = drop.classList.contains('open');
+        closeMenus();
+        if (wasOpen) return;
+        if (drop.parentElement !== document.body) document.body.appendChild(drop);
+        const rect = btn.getBoundingClientRect();
+        drop.style.top = (rect.bottom + 4) + 'px';
+        drop.style.right = (window.innerWidth - rect.right) + 'px';
+        drop.classList.add('open');
+    }
+    document.addEventListener('click', function (e) { if (!e.target.closest('.brx-menu') && !e.target.closest('.brx-dropdown')) closeMenus(); });
+    document.addEventListener('scroll', closeMenus, true);
+
     function loadList() {
+        document.querySelectorAll('body > .brx-dropdown').forEach(d => d.remove());
         const tbody = document.getElementById('brTableBody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Loading…</td></tr>';
         fetch(API + '/list?' + buildListParams().toString(), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
                 document.getElementById('brTableSubtitle').textContent = 'Bank Reconciliation Listing (' + rows.length + ')';
                 if (!rows.length) {
-                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">No bank accounts found.</td></tr>';
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">No bank accounts found.</td></tr>';
                     return;
                 }
                 tbody.innerHTML = rows.map(function (r) {
@@ -421,14 +528,24 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                         '<td>' + escapeHtml(asOf) + '</td>' +
                         '<td class="text-right br-mono">' + (balance != null ? peso(balance) : '—') + '</td>' +
                         '<td class="text-center">' + statusBadge(r.status) + '</td>' +
-                        '<td class="text-center"><button type="button" class="fims-btn fims-btn-outline fims-btn-sm" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '"><i class="fas fa-scale-balanced mr-1"></i>' + (r.reconciliation_id ? 'Edit' : 'Reconcile') + '</button></td>' +
+                        '<td class="text-center">' + (r.reconciliation_id ? approvalBadge(r.approval_status || 'DRAFT', r.approval_color) : '—') + '</td>' +
+                        '<td class="text-center">' + actionsMenu(r) + '</td>' +
                         '</tr>';
                 }).join('');
                 tbody.querySelectorAll('[data-recon]').forEach(function (btn) {
-                    btn.addEventListener('click', function () { openReconModal(this.dataset.recon, this.dataset.reconId || null); });
+                    btn.addEventListener('click', function () { closeMenus(); openReconModal(this.dataset.recon, this.dataset.reconId || null); });
+                });
+                tbody.querySelectorAll('[data-view]').forEach(function (btn) {
+                    btn.addEventListener('click', function () { closeMenus(); openReconModal(this.dataset.bank, this.dataset.view, true); });
+                });
+                tbody.querySelectorAll('[data-print]').forEach(function (btn) {
+                    btn.addEventListener('click', function () { closeMenus(); printSaved(this.dataset.print); });
+                });
+                tbody.querySelectorAll('.brx-trigger').forEach(function (btn) {
+                    btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(this, this.dataset.menu); });
                 });
             })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Could not reach the server.</td></tr>'; });
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Could not reach the server.</td></tr>'; });
     }
 
     document.getElementById('brFilterBtn').addEventListener('click', loadList);
@@ -488,9 +605,85 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         'field-less-debit-memo', 'field-less-withholding-tax', 'field-less-bank-charges', 'field-less-book-error-over',
     ];
     let jevLocked = false;
+    let approval = null;        // workflow state of the open reconciliation (from the server)
+    let approvalLocked = false; // Reviewed/Certified: nothing on the worksheet can change
+    let dirty = false;          // unsaved edits/ticks since the last save — a sign-off must apply to what is SAVED
+    let viewMode = false;       // opened from the row's "View": read-only, no save/submit/sign-off, no auto-posting
+
+    // Footer + header chrome for view mode (re-applied whenever the approval state renders).
+    function applyViewChrome() {
+        document.getElementById('brSaveBtn').style.display = viewMode ? 'none' : '';
+        // View is read-only for the DATA (no Save / Submit), but the sign-off buttons stay: a reviewer or the
+        // superadmin opens View, then reviews / certifies / returns it. They only appear when allowed (can_*).
+        if (viewMode) document.getElementById('brSubmitBtn').style.display = 'none';
+        ['field-period', 'field-period-from'].forEach(id => { document.getElementById(id).disabled = viewMode; });
+        document.querySelector('#m-br-recon .fims-modal-title').textContent = viewMode ? 'Bank Reconciliation — View' : 'Bank Reconciliation';
+    }
+
+    function setApprovalLocked(locked) {
+        approvalLocked = locked;
+        ADD_FIELD_IDS.forEach(function (id) { document.getElementById(id).readOnly = locked; });
+        document.getElementById('field-remarks').readOnly = locked;
+        document.getElementById('brSaveBtn').disabled = locked;
+        document.getElementById('brSubmitBtn').disabled = locked;
+        if (!locked) setJevLocked(jevLocked); // put the posted-JEV lock back on the Per Books fields
+    }
+
+    function signCell(card) {
+        if (!card) return '<span class="br-hint">— not yet —</span>';
+        return '<strong>' + escapeHtml(card.name) + '</strong><br><span class="br-hint">' +
+            escapeHtml((card.position ? card.position + ' · ' : '') + String(card.at).slice(0, 10)) + '</span>';
+    }
+
+    function renderApproval(a) {
+        approval = a || null;
+        const panel = document.getElementById('brApprovalPanel');
+        // Submit = save + mark Prepared, so it only makes sense while the record is new or still a Draft
+        document.getElementById('brSubmitBtn').style.display = (!a || a.status === 'DRAFT') ? '' : 'none';
+        if (!a) { panel.style.display = 'none'; setApprovalLocked(false); applyViewChrome(); return; }
+        panel.style.display = 'block';
+        document.getElementById('brApprovalBadge').innerHTML = approvalBadge(a.status, a.color);
+        document.getElementById('brSignPrepared').innerHTML = signCell(a.prepared);
+        document.getElementById('brSignReviewed').innerHTML = signCell(a.reviewed);
+        document.getElementById('brSignCertified').innerHTML = signCell(a.certified);
+        [['brBtnReview', a.can_review], ['brBtnCertify', a.can_certify], ['brBtnReturn', a.can_return]]
+            .forEach(function (p) { document.getElementById(p[0]).style.display = p[1] ? '' : 'none'; });
+        document.getElementById('brApprovalNote').textContent = a.locked
+            ? 'Locked — the reconciliation can’t be edited, re-ticked or re-paired until it is returned to Draft.'
+            : (a.status === 'DRAFT' ? 'Both reconciled balances must match (Reconciled) before it can be submitted.' : '');
+        if (a.bypass && !viewMode) { // superadmin: skip steps / edit past the lock
+            const n = document.getElementById('brApprovalNote');
+            n.textContent = (n.textContent ? n.textContent + ' ' : '') + 'Superadmin: you can skip steps and edit past the lock.';
+        }
+        if (viewMode) document.getElementById('brApprovalNote').textContent = 'View only — the figures can’t be changed here' + (a.can_review || a.can_certify || a.can_return ? '; use the buttons below to review, certify or return it.' : '.');
+        setApprovalLocked(!!a.locked || viewMode);
+        applyViewChrome();
+    }
+
+    function refreshApproval(id) {
+        return fetch(API + '/' + id, { headers: authHeaders() }).then(r => r.json())
+            .then(function (json) { if (json && json.success) renderApproval(json.data.approval); })
+            .catch(() => {});
+    }
+
+    function doWorkflow(action) {
+        if (!currentReconciliationId) { toast('Save the reconciliation first.', true); return; }
+        if (dirty && action !== 'return') { toast('Save your changes first — a sign-off applies to the saved reconciliation.', true); return; }
+        fetch(API + '/' + currentReconciliationId + '/workflow', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ action: action }) })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success) { toast((json && json.message) || 'Could not update.', true); return; }
+                toast('Status: ' + json.data.approval.status.charAt(0) + json.data.approval.status.slice(1).toLowerCase() + '.');
+                renderApproval(json.data.approval);
+                loadList();
+                loadLedger(currentBankAccountId, document.getElementById('field-period').value); // re-render ticks locked/unlocked
+            })
+            .catch(() => toast('Could not reach the server.', true));
+    }
+
     function setJevLocked(locked) {
         jevLocked = locked;
-        PER_BOOKS_ITEM_IDS.forEach(function (id) { document.getElementById(id).readOnly = locked; });
+        PER_BOOKS_ITEM_IDS.forEach(function (id) { document.getElementById(id).readOnly = locked || approvalLocked; });
         document.getElementById('brJevLockedNote').style.display = locked ? 'block' : 'none';
         recompute();
     }
@@ -517,6 +710,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         currentBankAccountId = null;
         currentReconciliationId = null;
         document.getElementById('brJevPanel').style.display = 'none';
+        viewMode = false;
+        renderApproval(null);
+        dirty = false;
         recompute();
     }
 
@@ -578,16 +774,44 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         ).join('');
     }
 
+    // ── Pairing ───────────────────────────────────────────────────────────
+    // "Matched" is a RECORDED pair (a book line ↔ a bank statement line), never a guess from amount/date.
+    // The server only suggests a pair when the check numbers are equal; everything else is paired by hand.
+    let lastBookRows = []; // book ledger rows of the loaded period
+    let lastSoaRows = [];
+
+    function postClear(glId, cleared, soaId) {
+        const body = { bank_account_id: currentBankAccountId, gl_id: glId, cleared: cleared };
+        if (soaId) body.soa_transaction_id = soaId;
+        return fetch(API + '/clear-item', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success) { toast((json && json.message) || 'Could not update.', true); }
+                else if (json.data && json.data.warning) { toast(json.data.warning, true); }
+                if (json && json.success) dirty = true; // ticking/pairing changes what Save will record
+                loadLedger(currentBankAccountId, document.getElementById('field-period').value);
+            })
+            .catch(() => toast('Could not reach the server.', true));
+    }
+
     function renderSoaLedger(soaRows) {
         const tbody = document.getElementById('brSoaLedgerBody');
+        lastSoaRows = soaRows || [];
         if (!soaRows || !soaRows.length) {
             tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">No SOA uploaded for this account/period yet.</td></tr>';
             return;
         }
         tbody.innerHTML = soaRows.map(function (r) {
-            const matchCell = r.matched
-                ? '<span class="fims-badge fims-badge-green">Matched</span><span class="br-match-ref">' + escapeHtml(r.matched_reference_no || '') + '</span>'
-                : '<span class="fims-badge fims-badge-gray">Unmatched</span>';
+            const warn = r.amount_mismatch ? '<span class="br-soa-tag br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>' : '';
+            let matchCell;
+            if (r.matched) {
+                matchCell = '<input type="checkbox" checked class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Untick to un-match"><span class="fims-badge fims-badge-green">Matched</span>' + warn;
+            } else if (r.suggested_gl_id) {
+                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to accept the suggested pair"><span class="fims-badge fims-badge-gray">Unmatched</span>' +
+                    '<span class="br-match-ref">same check no. as ' + escapeHtml(r.suggested_reference_no || '') + '</span>' + warn;
+            } else {
+                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to pair with a book ledger line"><span class="fims-badge fims-badge-gray">Unmatched</span>';
+            }
             return '<tr class="' + (r.matched ? '' : 'br-row-uncleared') + '">' +
                 '<td>' + escapeHtml(r.transaction_date) + '</td>' +
                 '<td class="fims-col-mono">' + escapeHtml(r.check_no || '') + '</td>' +
@@ -597,7 +821,65 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 '<td class="text-center br-match-cell">' + matchCell + '</td>' +
                 '</tr>';
         }).join('');
+
+        if (approvalLocked) tbody.querySelectorAll('.br-soa-tick').forEach(function (cb) { cb.disabled = true; cb.title = 'Locked — return the reconciliation to Draft to change it'; });
+        tbody.querySelectorAll('.br-soa-tick').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                const soa = lastSoaRows.find(s => String(s.soa_transaction_id) === this.dataset.soaId);
+                if (!soa) return;
+                if (!this.checked) {                                   // un-match
+                    if (soa.matched_gl_id) { this.disabled = true; postClear(soa.matched_gl_id, false, null); }
+                    return;
+                }
+                if (soa.suggested_gl_id) {                             // accept the check-number suggestion
+                    this.disabled = true;
+                    postClear(soa.suggested_gl_id, true, soa.soa_transaction_id);
+                    return;
+                }
+                this.checked = false;                                  // otherwise the user picks the book line
+                openPicker(soa);
+            });
+        });
     }
+
+    // ── Picker: choose the book line a bank line belongs to ──
+    let pickSoa = null;
+    function pickCandidates(soa, includeDifferent) {
+        const isDeposit = soa.credit_amount > 0;                       // bank credit pairs with a book debit
+        const amt = isDeposit ? soa.credit_amount : soa.debit_amount;
+        return lastBookRows
+            .filter(g => g.soa_id == null && (isDeposit ? g.debit > 0 : g.credit > 0))
+            .map(g => ({ g: g, same: Math.abs((isDeposit ? g.debit : g.credit) - amt) < 0.01 }))
+            .filter(c => includeDifferent || c.same)
+            .sort((a, b) => (b.same - a.same) || a.g.posting_date.localeCompare(b.g.posting_date));
+    }
+    function renderPicker() {
+        const list = document.getElementById('brPickList');
+        const incl = document.getElementById('brPickAll').checked;
+        const cands = pickCandidates(pickSoa, incl);
+        const isDeposit = pickSoa.credit_amount > 0;
+        list.innerHTML = cands.length ? cands.map(function (c) {
+            const a = isDeposit ? c.g.debit : c.g.credit;
+            return '<label class="br-pick-item"><input type="radio" name="brPick" value="' + c.g.gl_id + '">' +
+                '<span>' + escapeHtml(c.g.posting_date) + ' · <strong>' + escapeHtml(c.g.reference_no || '') + '</strong> · ' + escapeHtml(c.g.description || '') + '</span>' +
+                '<span class="br-mono">' + peso(a) + (c.same ? '' : ' <span class="br-soa-tag br-soa-tag-manual">differs</span>') + '</span></label>';
+        }).join('') : '<p class="br-hint" style="padding:8px">No unpaired book line with this amount. Tick “show different amounts” to pick one anyway.</p>';
+    }
+    function openPicker(soa) {
+        pickSoa = soa;
+        const amt = soa.credit_amount > 0 ? soa.credit_amount : soa.debit_amount;
+        document.getElementById('brPickTitle').textContent = soa.transaction_date + ' · ' + (soa.description || '') + ' · ' + peso(amt);
+        document.getElementById('brPickAll').checked = false;
+        renderPicker();
+        openModal('m-br-pick');
+    }
+    document.getElementById('brPickAll').addEventListener('change', renderPicker);
+    document.getElementById('brPickOk').addEventListener('click', function () {
+        const sel = document.querySelector('#brPickList input[name="brPick"]:checked');
+        if (!sel) { toast('Select the book line it belongs to.', true); return; }
+        closeModal('m-br-pick');
+        postClear(sel.value, true, pickSoa.soa_transaction_id);
+    });
 
     function loadLedger(bankAccountId, period) {
         if (!bankAccountId || !period) return;
@@ -618,6 +900,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     setAmt('field-book-balance', 0);
                     document.getElementById('field-book-balance').readOnly = false;
                     tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">This bank account has no GL account tagged yet — enter the Book Balance manually.</td></tr>';
+                    lastBookRows = [];
                     renderSoaLedger(d.soa_rows);
                     renderItemList('brDepositsInTransitList', [], 'debit');
                     renderItemList('brOutstandingChecksList', [], 'credit');
@@ -636,10 +919,15 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 } else {
                     rowsHtml += d.rows.map(function (r) {
                         let badge = '';
-                        if (r.overridden) {
-                            badge = '<span class="br-soa-tag br-soa-tag-manual" title="Manually overridden">manual</span>';
-                        } else if (r.soa_matched) {
-                            badge = '<span class="br-soa-tag br-soa-tag-soa" title="Matched to an uploaded SOA line">SOA</span>';
+                        if (r.cleared && r.soa_matched) {
+                            badge = '<span class="br-soa-tag br-soa-tag-soa" title="Paired with a bank statement line">paired</span>';
+                        } else if (r.cleared) {
+                            badge = '<span class="br-soa-tag br-soa-tag-manual" title="Cleared by you with no bank statement line paired">no bank line</span>';
+                        } else if (r.suggested_soa_id) {
+                            badge = '<span class="br-soa-tag br-soa-tag-soa" title="A bank line carries the same check number — tick to pair it">chq no. match</span>';
+                        }
+                        if (r.amount_mismatch) {
+                            badge += '<span class="br-soa-tag br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>';
                         }
                         return '<tr class="' + (r.cleared ? '' : 'br-row-uncleared') + '">' +
                             '<td>' + escapeHtml(r.posting_date) + '</td>' +
@@ -653,21 +941,20 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     }).join('');
                 }
                 tbody.innerHTML = rowsHtml;
+                if (approvalLocked) tbody.querySelectorAll('[data-gl-id]').forEach(function (cb) { cb.disabled = true; cb.title = 'Locked — return the reconciliation to Draft to change it'; });
                 tbody.querySelectorAll('[data-gl-id]').forEach(function (cb) {
                     cb.addEventListener('change', function () {
                         const glId = this.dataset.glId;
                         const cleared = this.checked;
+                        const row = lastBookRows.find(g => String(g.gl_id) === String(glId));
                         this.disabled = true;
-                        fetch(API + '/clear-item', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ bank_account_id: currentBankAccountId, gl_id: glId, cleared: cleared }) })
-                            .then(r => r.json())
-                            .then(function (json) {
-                                if (!json || !json.success) { toast('Could not update.', true); return; }
-                                loadLedger(currentBankAccountId, document.getElementById('field-period').value);
-                            })
-                            .catch(() => toast('Could not reach the server.', true));
+                        // ticking pairs it with the bank line that carries the same check number (if any);
+                        // otherwise it is cleared with no bank line paired — pair it from the bank side.
+                        postClear(glId, cleared, cleared && row ? row.suggested_soa_id : null);
                     });
                 });
 
+                lastBookRows = d.rows;
                 renderSoaLedger(d.soa_rows);
                 renderItemList('brDepositsInTransitList', d.outstanding_deposits, 'debit');
                 renderItemList('brOutstandingChecksList', d.outstanding_checks, 'credit');
@@ -704,6 +991,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     });
 
     function fillReconFields(d) {
+        renderApproval(d.approval); // first, so the lock is known when the ledger renders its ticks
+        dirty = false;
         document.getElementById('field-bank-account-id').value = d.bank_account_id;
         document.getElementById('field-bank-account-id').disabled = true; // editing an existing reconciliation — the bank account is fixed, changing it would silently start a different record
         document.getElementById('field-period').value = String(d.period_year) + '-' + String(d.period_month).padStart(2, '0');
@@ -726,15 +1015,17 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('field-remarks').value = d.remarks || '';
         currentReconciliationId = d.reconciliation_id;
         loadLedger(d.bank_account_id, document.getElementById('field-period').value);
-        loadJevPanel(currentReconciliationId);
+        if (!viewMode) loadJevPanel(currentReconciliationId); // never in view mode: it can auto-post the adjusting JEV
     }
 
     // bankAccountId: pre-select the Bank dropdown (new or edit alike).
     // reconciliationId: when given (the row already has a saved reconciliation), loads and
     // pre-fills EVERY saved field — otherwise "Edit" would silently reset Bank Balance and every
     // adjustment back to 0, discarding what was entered before.
-    function openReconModal(bankAccountId, reconciliationId) {
+    // view = true: read-only look at a saved reconciliation (no editing, ticking, saving or sign-offs).
+    function openReconModal(bankAccountId, reconciliationId, view) {
         clearReconModal();
+        viewMode = !!view && !!reconciliationId;
         if (reconciliationId) {
             fetch(API + '/' + reconciliationId, { headers: authHeaders() })
                 .then(r => r.json())
@@ -914,7 +1205,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             .finally(() => { document.getElementById('brPostJevBtn').disabled = false; });
     });
 
-    document.getElementById('brSaveBtn').addEventListener('click', function () {
+    // Save as Draft (thenSubmit = false), or Submit (true): save, then mark it Prepared so it enters the review chain.
+    function saveRecon(thenSubmit) {
         const bankAccountId = document.getElementById('field-bank-account-id').value;
         const period = document.getElementById('field-period').value;
         if (!bankAccountId) { toast('Select a Bank.', true); return; }
@@ -945,20 +1237,156 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             remarks: document.getElementById('field-remarks').value.trim(),
         };
 
-        this.disabled = true;
+        setSaveButtons(true);
         fetch(API + '/save', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload) })
             .then(r => r.json())
             .then(function (json) {
-                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return; }
-                toast('Bank reconciliation saved.');
+                if (!json || !json.success) { toast((json && json.message) || 'Save failed.', true); return null; }
                 currentReconciliationId = json.data.reconciliation_id;
+                dirty = false;
                 document.getElementById('field-bank-account-id').disabled = true; // now an existing record
-                loadList();
                 loadJevPanel(currentReconciliationId); // stay open so Add/Less amounts can be posted as a JEV right away
+                if (!thenSubmit) {
+                    toast(json.data.approval_reset ? 'Saved as draft — the Prepared sign-off was cleared because the reconciliation changed.' : 'Saved as draft.');
+                    loadList();
+                    return refreshApproval(currentReconciliationId);
+                }
+                // Submit: the draft is saved; now mark it Prepared (the server checks it is Reconciled and who may prepare).
+                return fetch(API + '/' + currentReconciliationId + '/workflow', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ action: 'prepare' }) })
+                    .then(r => r.json())
+                    .then(function (w) {
+                        if (w && w.success) { renderApproval(w.data.approval); toast('Submitted — marked as Prepared, ready for review.'); return null; }
+                        toast('Saved as draft, but not submitted: ' + ((w && w.message) || 'it could not be marked Prepared.'), true);
+                        return refreshApproval(currentReconciliationId);
+                    })
+                    .then(() => loadList());
             })
             .catch(() => toast('Could not reach the server.', true))
-            .finally(() => { document.getElementById('brSaveBtn').disabled = false; });
-    });
+            .finally(() => setSaveButtons(false));
+    }
+    function setSaveButtons(busy) {
+        ['brSaveBtn', 'brSubmitBtn'].forEach(function (id) { document.getElementById(id).disabled = busy || approvalLocked; });
+    }
+    document.getElementById('brSaveBtn').addEventListener('click', () => saveRecon(false));
+    document.getElementById('brSubmitBtn').addEventListener('click', () => saveRecon(true));
+
+    // ── Print: the official "Bank Reconciliation Statement" layout ──
+    // Built in the browser from the figures currently on the worksheet and handed to the print dialog
+    // (choose "Save as PDF" there for a file). Less items print in parentheses; zero lines print as "-".
+    // From the open worksheet (current on-screen figures).
+    function printRecon() {
+        const bankId = document.getElementById('field-bank-account-id').value;
+        const period = document.getElementById('field-period').value;
+        if (!bankId || !period) { toast('Select a Bank and period first.', true); return; }
+        if (viewMode && currentReconciliationId) { printSaved(currentReconciliationId); return; } // exactly the saved figures
+        const t = recompute();
+        printStatement({ bankId: bankId, period: period, locked: jevLocked, adjBook: t.adjBook, adjBank: t.adjBank, v: amtVal, approval: approval });
+    }
+
+    // From the listing: the SAVED reconciliation (no need to open the worksheet).
+    const SAVED_COL = {
+        'field-book-balance': 'book_balance', 'field-bank-balance': 'bank_balance',
+        'field-add-unrecorded-deposit': 'add_unrecorded_deposit', 'field-add-credit-memo': 'add_credit_memo',
+        'field-add-interest-income': 'add_interest_income', 'field-add-book-error-under': 'add_book_error_under',
+        'field-add-deposit-in-transit': 'add_deposit_in_transit', 'field-add-bank-error-under': 'add_bank_error_under',
+        'field-less-debit-memo': 'less_debit_memo', 'field-less-withholding-tax': 'less_withholding_tax',
+        'field-less-bank-charges': 'less_bank_charges', 'field-less-book-error-over': 'less_book_error_over',
+        'field-less-outstanding-check': 'less_outstanding_check', 'field-less-bank-error-over': 'less_bank_error_over',
+    };
+    function printSaved(reconciliationId) {
+        Promise.all([
+            fetch(API + '/' + reconciliationId, { headers: authHeaders() }).then(r => r.json()),
+            fetch(API + '/' + reconciliationId + '/jev-preview', { headers: authHeaders() }).then(r => r.json()).catch(() => null),
+        ]).then(function (res) {
+            const json = res[0], jev = res[1];
+            if (!json || !json.success) { toast((json && json.message) || 'Could not load this reconciliation.', true); return; }
+            const d = json.data;
+            printStatement({
+                bankId: d.bank_account_id,
+                period: String(d.period_year) + '-' + String(d.period_month).padStart(2, '0'),
+                locked: !!(jev && jev.success && jev.data && jev.data.already_posted && jev.data.jev_status === 'POSTED'),
+                adjBook: Number(d.adjusted_book_balance || 0),
+                adjBank: Number(d.adjusted_bank_balance || 0),
+                v: id => Number(d[SAVED_COL[id]] || 0),
+                approval: d.approval,
+            });
+        }).catch(() => toast('Could not reach the server.', true));
+    }
+
+    // Builds the statement from o = { bankId, period 'YYYY-MM', locked, adjBook, adjBank, v(fieldId) → amount }.
+    function printStatement(o) {
+        const amtVal = o.v; // same field-id lookups as the worksheet, but answered from o
+        const bank = bankAccounts.find(a => String(a.bank_account_id) === String(o.bankId)) || {};
+        const asAt = new Date(periodToAsOfDate(o.period) + 'T00:00:00')
+            .toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }).toUpperCase();
+        const t = { adjBook: o.adjBook, adjBank: o.adjBank };
+        // sign-offs: the signer's name / position / date print once that step has been done
+        const ap = o.approval || {};
+        const sig = (c) => '<div class="u">Signature over Printed Name</div>Name' + (c ? ': ' + escapeHtml(c.name) : '') +
+            '<br>Position' + (c && c.position ? ': ' + escapeHtml(c.position) : '') + (c ? '<br>Date: ' + escapeHtml(String(c.at).slice(0, 10)) : '');
+        const add = (id) => amtVal(id), less = (id) => amtVal(id);
+        // negatives print in parentheses, like the Less lines
+        const neg = (n) => n < 0 ? '(' + peso(Math.abs(n)) + ')' : peso(n);
+        const f = (n) => n === 0 ? '-' : neg(n);
+        const l = (n) => n === 0 ? '-' : '(' + peso(n) + ')';
+        const pesoSign = (n) => '&#8369; ' + neg(n);
+        const row = (label, books, bankv, cls) => '<tr class="' + (cls || '') + '"><td class="lbl">' + label + '</td><td class="amt">' + (books == null ? '' : books) + '</td><td class="amt">' + (bankv == null ? '' : bankv) + '</td></tr>';
+        const locked = o.locked; // posted adjusting JEV: the Per Books Add/Less are already inside the ledger balance
+        const pb = (id, isLess) => locked ? '-' : (isLess ? l(less(id)) : f(add(id)));
+
+        const body =
+            row('Unreconciled Balances', pesoSign(amtVal('field-book-balance')), pesoSign(amtVal('field-bank-balance')), 'strong') +
+            '<tr class="gap"><td colspan="3"></td></tr>' +
+            row('Add:&nbsp;&nbsp;Unrecorded Deposits', pb('field-add-unrecorded-deposit'), null) +
+            row('<span class="i1">Unrecorded Credit Memo</span>', pb('field-add-credit-memo'), null) +
+            row('<span class="i1">Unrecorded Interest Income</span>', pb('field-add-interest-income'), null) +
+            row('<span class="i1">Book Error (under recording of deposits / misposting in the subsidiary ledgers)</span>', pb('field-add-book-error-under'), null) +
+            row('<span class="i1">Deposit in Transit</span>', null, f(add('field-add-deposit-in-transit'))) +
+            row('<span class="i1">Bank Error (under validation of deposits)</span>', null, f(add('field-add-bank-error-under'))) +
+            '<tr class="gap"><td colspan="3"></td></tr>' +
+            row('Less: Unrecorded Debit Memo', pb('field-less-debit-memo', true), null) +
+            row('<span class="i1">Unrecorded Withholding Tax</span>', pb('field-less-withholding-tax', true), null) +
+            row('<span class="i1">Unrecorded Bank Charges/Cost of Checkbooks</span>', pb('field-less-bank-charges', true), null) +
+            row('<span class="i1">Book Error (over recording of deposits / misposting in the subsidiary ledgers)</span>', pb('field-less-book-error-over', true), null) +
+            row('<span class="i1">Outstanding Checks</span>', null, l(less('field-less-outstanding-check'))) +
+            row('<span class="i1">Bank Error (over validation of deposits)</span>', null, l(less('field-less-bank-error-over'))) +
+            '<tr class="total"><td class="lbl">Reconciled Balances</td><td class="amt">' + pesoSign(t.adjBook) + '</td><td class="amt">' + pesoSign(t.adjBank) + '</td></tr>';
+
+        const html = '<!doctype html><html><head><meta charset="utf-8"><title>Bank Reconciliation Statement</title><style>' +
+            '@page{size:A4;margin:18mm 16mm}body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;margin:0}' +
+            '.hd{text-align:center;font-weight:bold;line-height:1.35;margin-bottom:28px}' +
+            'table{width:100%;border-collapse:collapse}th{text-align:right;text-decoration:underline;font-weight:bold;padding:0 6px 4px}' +
+            'td{padding:2px 6px;vertical-align:bottom}td.lbl{width:56%}td.amt{width:22%;text-align:right;white-space:nowrap}' +
+            '.i1{display:inline-block;padding-left:34px}.strong td{font-weight:normal}.gap td{height:12px}' +
+            '.total td{font-weight:bold;border-top:1px solid #000;padding-top:4px}.total td.lbl{border-top:none}' +
+            '.total td.amt{border-bottom:3px double #000}' +
+            '.sig{display:flex;gap:60px;margin-top:70px}.sig>div{flex:1}.sig .u{text-decoration:underline;margin-top:34px}' +
+            '.cc{margin-top:46px;width:50%}.cc .u{text-decoration:underline;margin-top:34px}' +
+            '</style></head><body>' +
+            '<div class="hd">BANK RECONCILIATION STATEMENT<br>NATIONAL HOUSING AUTHORITY<br>' + escapeHtml((bank.account_number || '').toUpperCase()) + '<br>' + escapeHtml((bank.account_name || '').toUpperCase()) + '<br>AS AT ' + asAt + '</div>' +
+            '<table><thead><tr><th style="text-align:left"></th><th>Per Books</th><th>Per Bank</th></tr></thead><tbody>' + body + '</tbody></table>' +
+            '<div class="sig"><div>Prepared by:' + sig(ap.prepared) + '</div>' +
+            '<div>Reviewed by:' + sig(ap.reviewed) + '</div></div>' +
+            '<div class="cc">Certified Correct:' + sig(ap.certified) + '<br>Department/Unit</div>' +
+            '</body></html>';
+
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+        document.body.appendChild(frame);
+        frame.contentDocument.open(); frame.contentDocument.write(html); frame.contentDocument.close();
+        frame.onload = null;
+        setTimeout(function () {
+            frame.contentWindow.focus(); frame.contentWindow.print();
+            setTimeout(() => frame.remove(), 1500);
+        }, 250);
+    }
+    document.getElementById('brPrintBtn').addEventListener('click', printRecon);
+
+    // approval workflow buttons + "unsaved changes" tracking
+    document.getElementById('brBtnReview').addEventListener('click', () => doWorkflow('review'));
+    document.getElementById('brBtnCertify').addEventListener('click', () => doWorkflow('certify'));
+    document.getElementById('brBtnReturn').addEventListener('click', () => doWorkflow('return'));
+    document.getElementById('m-br-recon').addEventListener('input', function () { dirty = true; });
 
     // ── Boot ──
     loadBankAccounts();
