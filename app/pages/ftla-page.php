@@ -25,18 +25,12 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
                 </svg>
             </div>
             <div class="nha-hdr-text">
-                <h1 class="nha-hdr-title">FTLA Preparation &amp; Status Tracking</h1>
+                <h1 class="nha-hdr-title">FTLA Memo Request</h1>
             </div>
         </div>
         <div class="nha-hdr-r">
 
-            <button type="button" class="nha-btn-hdr" id="btn-new-ftla">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                New FTLA
-            </button>
+            <!-- "New FTLA" removed (2026-12-01): FTLAs are no longer started from here. The FTLA form (form/ftla-form.php) stays for each row's Edit. -->
             <button type="button" class="nha-btn-hdr" id="btn-new-ftla-request" title="Memo requesting a fund transfer from Treasury — a separate document from the FTLA bank letter">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -939,7 +933,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (el) el.addEventListener(evt, fn.bind(this));
             };
 
-            on('btn-new-ftla', 'click', () => ftlm_open());
             on('btn-new-ftla-request', 'click', () => ftlreq_open());
             on('btn-refresh', 'click', async function (e) {
                 const btn = e.currentTarget;

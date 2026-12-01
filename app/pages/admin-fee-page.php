@@ -72,6 +72,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
     <!-- filters of the table (on the loaded rows; the header buttons still count every row) -->
     <div class="nha-filters">
         <div class="nha-filter-row">
+            <div class="nha-filter-group"><label class="nha-filter-label" for="af-f-fy">Fiscal Year</label><select id="af-f-fy" class="nha-filter-select"><option value="">All years</option></select></div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="af-f-status">Status</label>
                 <select id="af-f-status" class="nha-filter-select">
@@ -87,7 +88,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
             </div>
             <div class="nha-filter-group"><label class="nha-filter-label" for="af-f-program">Program</label><select id="af-f-program" class="nha-filter-select"><option value="">All programs</option></select></div>
             <div class="nha-filter-group"><label class="nha-filter-label" for="af-f-rc">Responsibility Center</label><select id="af-f-rc" class="nha-filter-select"><option value="">All responsibility centers</option></select></div>
-            <div class="nha-filter-group nha-filter-group-actions"><button type="button" class="nha-btn nha-btn-outline" id="af-f-reset" title="Clear the status, program and responsibility center">Reset</button></div>
+            <div class="nha-filter-group nha-filter-group-actions"><button type="button" class="nha-btn nha-btn-outline" id="af-f-reset" title="Clear the fiscal year, status, program and responsibility center">Reset</button></div>
         </div>
     </div>
 
@@ -113,6 +114,10 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
                     <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
+        </div>
+        <div class="nha-pag-wrap">
+            <span class="nha-pag-info">Showing <strong><span id="af-from">0</span>–<span id="af-to">0</span></strong> of <strong><span id="af-total">0</span></strong></span>
+            <div id="af-pagination" class="nha-pag-btns"></div>
         </div>
     </div>
 
@@ -200,7 +205,8 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
 const AF_API = <?= json_encode($_af_api) ?> + '/admin-fee';
 const AF_FTLA = <?= json_encode(GetUrl('FtlaPage')) ?>; // DV Processing → FTLA: ?ftla_request=1&amount=&particulars=&subject=[&rfa=] opens the FTLA Request Memo filled in
 const AF_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher: ?admin_fee=<id> (new Admin Fee DV of one billing), ?dv=<dv_id> (view)
-const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), timer: null, programsLoaded: false };
+const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), timer: null, programsLoaded: false, page: 1 };
+const AF_PAGE_SIZE = 15;   // rows per page of the main table (the TOTAL row counts every filtered row, not only the page)
 const $af = id => document.getElementById(id);
 const af_esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const af_money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -265,8 +271,9 @@ function af_boot() {
         af_loadAvail();
     });
     $af('af-p-search').addEventListener('input', () => { clearTimeout(af.timer); af.timer = setTimeout(af_loadAvail, 350); });
-    ['af-f-status', 'af-f-program', 'af-f-rc'].forEach(id => $af(id).addEventListener('change', af_render));
-    $af('af-f-reset').addEventListener('click', () => { ['af-f-status', 'af-f-program', 'af-f-rc'].forEach(id => { $af(id).value = ''; }); af_render(); });
+    const AF_FILTERS = ['af-f-fy', 'af-f-status', 'af-f-program', 'af-f-rc'];
+    AF_FILTERS.forEach(id => $af(id).addEventListener('change', () => { af.page = 1; af_render(); }));   // a filter change goes back to page 1
+    $af('af-f-reset').addEventListener('click', () => { AF_FILTERS.forEach(id => { $af(id).value = ''; }); af.page = 1; af_render(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { af_closePick(); af_closeDv(); } });
     af_load();
 }
@@ -305,6 +312,9 @@ function af_fillFilters() {
         sel.innerHTML = `<option value="">${label}</option>` + opts.map(([v, t]) => `<option value="${af_esc(v)}">${af_esc(t)}</option>`).join('');
         sel.value = keep;
     };
+    fill('af-f-fy', 'All years', af.rows.map(r => [af_fy(r), af_fy(r)]));
+    const fy = $af('af-f-fy');   // newest year first
+    [...fy.options].slice(1).sort((a, b) => b.value.localeCompare(a.value)).forEach(o => fy.appendChild(o));
     fill('af-f-program', 'All programs', af.rows.map(r => [r.program_code, `${r.program_code} — ${r.program_name || ''}`]));
     fill('af-f-rc', 'All responsibility centers', af.rows.map(r => [r.rc_id, r.rc_name || r.rc_id]));
 }
@@ -316,26 +326,50 @@ function af_matchStatus(r, f) {
     if (f === 'COLLECTED') return !!r.disbursement_voucher_id && r.fee_dv_status === 'RELEASED';
     return r.status === f;
 }
+// a row's fiscal year: its billing DV's fiscal year (else the year it was released)
+const af_fy = r => String(r.fiscal_yr || (r.released_at ? String(r.released_at).slice(0, 4) : ''));
 function af_filtered() {
-    const st = $af('af-f-status').value, pg = $af('af-f-program').value, rc = $af('af-f-rc').value;
-    return af.rows.filter(r => af_matchStatus(r, st) && (!pg || String(r.program_code) === pg) && (!rc || String(r.rc_id) === rc));
+    const fy = $af('af-f-fy').value, st = $af('af-f-status').value, pg = $af('af-f-program').value, rc = $af('af-f-rc').value;
+    return af.rows.filter(r => (!fy || af_fy(r) === fy) && af_matchStatus(r, st) && (!pg || String(r.program_code) === pg) && (!rc || String(r.rc_id) === rc));
+}
+
+/* ── pagination of the main table (on the filtered rows) ── */
+function af_renderPagination(total) {
+    const last = Math.max(1, Math.ceil(total / AF_PAGE_SIZE));
+    af.page = Math.min(Math.max(1, af.page), last);
+    $af('af-from').textContent  = total ? (af.page - 1) * AF_PAGE_SIZE + 1 : 0;
+    $af('af-to').textContent    = Math.min(af.page * AF_PAGE_SIZE, total);
+    $af('af-total').textContent = total;
+    const box = $af('af-pagination');
+    if (last <= 1) { box.innerHTML = ''; return; }
+    const btn = (p, label, cls = '') => `<button type="button" class="nha-pag-btn${cls}" data-page="${p}">${label}</button>`;
+    const pages = [];
+    for (let i = Math.max(1, af.page - 2); i <= Math.min(last, af.page + 2); i++) pages.push(btn(i, i, i === af.page ? ' active' : ''));
+    box.innerHTML = btn(af.page - 1, '‹', af.page === 1 ? ' disabled' : '') + pages.join('') + btn(af.page + 1, '›', af.page === last ? ' disabled' : '');
+    box.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
+        const p = Number(b.dataset.page);
+        if (p >= 1 && p <= last && p !== af.page) { af.page = p; af_render(); }
+    }));
 }
 
 function af_render() {
     const tb = $af('af-tbody');
     if (!af.rows.length) {
+        af_renderPagination(0);
         tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billings yet.</span>
             <div class="nha-empty-text">${af.perms.accounting ? 'Use “Select Billing DVs” to pick the released project billings.' : 'Accounting has not picked any billings yet.'}</div></div></td></tr>`;
         return;
     }
     const rows = af_filtered();
+    af_renderPagination(rows.length);
     if (!rows.length) {
         tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billings match the filters.</span>
-            <div class="nha-empty-text">Change the Status, Program or Responsibility Center, or press Reset.</div></div></td></tr>`;
+            <div class="nha-empty-text">Change the Fiscal Year, Status, Program or Responsibility Center, or press Reset.</div></div></td></tr>`;
         return;
     }
     const tot = rows.reduce((t, r) => ({ g: t.g + Number(r.gross_amount), f: t.f + Number(r.fee_amount) }), { g: 0, f: 0 });
-    tb.innerHTML = rows.map(r => `<tr>
+    const pageRows = rows.slice((af.page - 1) * AF_PAGE_SIZE, af.page * AF_PAGE_SIZE);
+    tb.innerHTML = pageRows.map(r => `<tr>
         <td><span class="nha-mono">${af_esc(r.dv_no)}</span><div class="u-text-xs u-text-muted">${af_esc(r.claimant_name || '')}</div></td>
         <td><div class="af-part" title="${af_esc(r.particulars || '')}">${af_esc(r.particulars || '—')}</div></td>
         <td class="af-nowrap">${af_date(r.released_at)}</td>

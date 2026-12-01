@@ -137,7 +137,7 @@ class AdminFeeService
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT b.*, bs.status_code AS status, bs.name AS status_name, dv.dv_no, dv.claimant_name, dv.particulars, p.program_name, pj.project_name, rc.rc_name,
+                "SELECT b.*, bs.status_code AS status, bs.name AS status_name, dv.dv_no, dv.fiscal_yr, dv.claimant_name, dv.particulars, p.program_name, pj.project_name, rc.rc_name,
                         fdv.dv_no AS fee_dv_no, fst.name AS fee_dv_status, {$this->rfaSql()} AS rfa_number
                    FROM {$this->tBill} b
                    JOIN {$this->tSt} bs ON bs.id = b.status_id
