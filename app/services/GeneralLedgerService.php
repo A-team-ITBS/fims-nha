@@ -123,8 +123,13 @@ class GeneralLedgerService
             return ['success' => true, 'message' => 'Journal Entry Voucher already posted.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
         }
 
+        try {   // an Infrastructure JEV's WIP / CIP / permanent-account lines carry the project code into the ledger
+            (new InfraIarService())->stampProjectCodeForJev($jevId);
+        } catch (\Throwable $e) {
+            App\LogError('postJev project_code ' . $e->getMessage());
+        }
         $lines = App\ExecuteRows(
-            "SELECT jevl_id, account_code, sl_code, sl_detail_id, rc_id, debit, credit, description
+            "SELECT jevl_id, account_code, sl_code, sl_detail_id, rc_id, project_code, debit, credit, description
              FROM {$this->tableJevLines} WHERE jev_id = {$jevId} ORDER BY line_number",
             'DB'
         ) ?: [];
@@ -140,13 +145,14 @@ class GeneralLedgerService
             // against the same race the UNIQUE constraint itself already blocks.
             App\Execute(
                 "INSERT INTO {$this->table}
-                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no,
+                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
                      debit, credit, reference_no, description, posted_by)
                  SELECT {$jevId}, " . (int) $line['jevl_id'] . ', '
                     . $this->str($line['account_code']) . ', '
                     . $this->strOrNull($line['sl_code']) . ', '
                     . $this->intOrNull($line['sl_detail_id']) . ', '
                     . $this->strOrNull($line['rc_id']) . ', '
+                    . $this->strOrNull($line['project_code'] ?? null) . ', '   // the project of an Infrastructure WIP / CIP / permanent-account line
                     . $this->intOrNull($jev['fiscal_yr']) . ', '
                     . $this->intOrNull($jev['book_id']) . ', '
                     . $this->strOrNull($jev['source_module']) . ', '
@@ -197,7 +203,7 @@ class GeneralLedgerService
         }
 
         $postedRows = App\ExecuteRows(
-            "SELECT gl_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no, debit, credit
+            "SELECT gl_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no, debit, credit
              FROM {$this->table} WHERE jev_id = {$jevId} AND reversed_gl_id IS NULL",
             'DB'
         ) ?: [];
@@ -207,12 +213,13 @@ class GeneralLedgerService
         foreach ($postedRows as $row) {
             App\Execute(
                 "INSERT INTO {$this->table}
-                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no,
+                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
                      debit, credit, reference_no, description, reversed_gl_id, posted_by)
                  VALUES ({$jevId}, " . (int) $row['jev_line_id'] . ', ' . $this->str($row['account_code']) . ', '
                     . $this->strOrNull($row['sl_code']) . ', '
                     . $this->intOrNull($row['sl_detail_id']) . ', '
                     . $this->strOrNull($row['rc_id']) . ', '
+                    . $this->strOrNull($row['project_code'] ?? null) . ', '
                     . $this->intOrNull($row['fiscal_yr']) . ', '
                     . $this->intOrNull($row['book_id']) . ', '
                     . $this->strOrNull($row['source_module']) . ', '
