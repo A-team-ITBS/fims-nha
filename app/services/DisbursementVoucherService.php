@@ -2019,7 +2019,7 @@ class DisbursementVoucherService
         if (count($clean) === 1 || ($requireBalancedEntry && count($clean) === 0)) {
             $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
         }
-        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
             $errors[] = "Total debits (" . number_format($totalDebit, 2) . ") must equal total credits (" . number_format($totalCredit, 2) . ') and be greater than zero.';
         }
         if ($errors) {
@@ -2038,6 +2038,9 @@ class DisbursementVoucherService
         $payrollMonth    = (new PayrollManagementService())->forDv($dvId);
         $balance         = round((float) $dv['obligation_amount'] - ((float) $dv['payments_prior_amount']
             + $this->rfaDraw($payrollMonth ? (int) $payrollMonth['payroll_period_id'] : null, (float) $dv['gross_amount'], $netAmount)), 2);
+        if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.payroll_remittances WHERE disbursement_voucher_id = {$dvId}", 'DB') > 0) {
+            $balance = 0.0;   // a payroll remittance DV has no RFA: no balance (not 0 − amount)
+        }
 
         $uid = $userId > 0 ? (string) $userId : 'NULL';
 
@@ -2211,7 +2214,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 
@@ -2319,7 +2322,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 
@@ -2661,6 +2664,9 @@ class DisbursementVoucherService
 
             $paymentsPrior = $this->priorPaymentsForRfas(array_column($f['_rfaRows'], 'allocation_id'), null);
             $balance       = round($f['obligation_amount'] - ($paymentsPrior + $this->rfaDraw($f['_payrollPeriodId'], (float) $f['gross_amount'], (float) $f['net_amount'])), 2);
+            if ($f['_remittanceId']) {
+                $balance = 0.0;   // a payroll remittance DV has no RFA: nothing is drawn from an allotment, so no balance (not 0 − amount)
+            }
 
             $submitted = in_array($f['status'], ['FOR_FMD_REVIEW', 'FOR_ACCOUNTING'], true);   // FOR_ACCOUNTING only for a Remittance DV (no FMD step)
             $uid       = $userId > 0 ? (string) $userId : 'NULL';
@@ -2802,6 +2808,9 @@ class DisbursementVoucherService
 
             $paymentsPrior = $this->priorPaymentsForRfas(array_column($f['_rfaRows'], 'allocation_id'), $dvId);
             $balance       = round($f['obligation_amount'] - ($paymentsPrior + $this->rfaDraw($f['_payrollPeriodId'], (float) $f['gross_amount'], (float) $f['net_amount'])), 2);
+            if ($f['_remittanceId']) {
+                $balance = 0.0;   // a payroll remittance DV has no RFA: nothing is drawn from an allotment, so no balance (not 0 − amount)
+            }
 
             $submitted = in_array($f['status'], ['FOR_FMD_REVIEW', 'FOR_ACCOUNTING'], true);   // FOR_ACCOUNTING only for a Remittance DV (no FMD step)
             $uid       = $userId > 0 ? (string) $userId : 'NULL';

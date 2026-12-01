@@ -139,6 +139,25 @@ $app->get('/budget_req/read/{id}', function ($request, $response, $args) use ($B
     }
 })->add($jwtMiddleware);
 
+// A Project's own remaining balance from the PRECEDING fiscal year — informational reference only
+// (form/budget-req-form.php shows it next to an existing project picked for a new fiscal year's
+// request; never auto-filled). See BudgetReqService::priorYearProjectBalance()'s own doc comment.
+$app->get('/budget_req/project-prior-balance', function ($request, $response, $args) use ($BudgetReqService) {
+    try {
+        $params = $request->getQueryParams();
+        $projectCode = trim((string) ($params['project_code'] ?? ''));
+        $fiscalYr = (int) ($params['fiscal_yr'] ?? 0);
+        if ($projectCode === '' || $fiscalYr <= 0) {
+            return $response->withJson(['success' => false, 'message' => 'project_code and fiscal_yr are required.'], 400);
+        }
+        $result = $BudgetReqService->priorYearProjectBalance($projectCode, $fiscalYr);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
 // Add one Program (+ its project blocks + line items) to the budget
 // request for the given (fiscal year, Region) — creates that request (status Draft)
 // if it doesn't exist yet, or appends to it if it does and is still Draft.
