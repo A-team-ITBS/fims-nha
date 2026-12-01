@@ -411,7 +411,14 @@ function gl_bindEvents() {
     });
     $gl('gl-sl-tbody')?.addEventListener('click', e => {
         const row = e.target.closest('tr.gl-node.gl-clickable');
-        if (row) gl_toggleNode(row);
+        if (!row) return;
+        const id = row.dataset.id;
+        if (gl_nodes[id]?.has_children) {   // an SL with sub-SLs → show / hide them; a sub-SL (or an SL without any) → its transactions
+            gl_open[id] = !gl_open[id];
+            gl_applyTree(row.closest('tbody'));
+        } else {
+            gl_openSlTxns(id);
+        }
     });
     $gl('gl-sl-close')?.addEventListener('click', gl_closeGlPopup);
     $gl('gl-sl-print')?.addEventListener('click', gl_previewTxns);
@@ -733,7 +740,8 @@ let gl_open  = {};   // account_id → true when expanded in the popup
 let gl_list  = [];   // nodes in display order
 
 function gl_nodeRow(n, popup) {
-    const expandable = popup ? (n.has_children || n.own_count > 0) : (n.has_children || n.own_count > 0);
+    // in the SL popup a row is a click target (opens its transactions popup), never expandable
+    const expandable = popup ? !n.direct : (n.has_children || n.own_count > 0);
     const bal = Number(n.balance);
     const side = bal === 0 ? '' : (bal > 0 ? ' Dr' : ' Cr');
     const abnormal = bal !== 0 && ((bal > 0) !== !!n.debit_normal);
@@ -743,7 +751,7 @@ function gl_nodeRow(n, popup) {
     const amt = (html, show) => (!popup && show) ? `<a href="#" class="gl-amt" role="button" title="Click to see all transactions">${html}</a>` : html;
     return `<tr class="gl-node gl-k-${n.kind}${expandable && popup ? ' gl-clickable' : ''}" data-id="${gl_esc(n.account_id)}" data-parent="${gl_esc(n.parent_id ?? '')}" data-code="${gl_esc(n.account_code)}" style="--gl-depth:${depth};">
         ${popup ? '' : `<td class="gl-lbl"><span class="nha-mono gl-code">${gl_esc(n.account_code)}</span></td><td colspan="3">${expandable ? `<a href="#" class="gl-link" role="button" title="Click to see the subsidiary ledgers">${gl_esc(n.account_title)}<svg class="gl-link-icon" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6                M15 3h6v6M10 14L21 3"/></svg></a>` : gl_esc(n.account_title)}</td>`}
-                ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${expandable ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
+                ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${n.has_children ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_debit), Number(n.total_debit))}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_credit), Number(n.total_credit))}</td>
         ${popup ? '<td class="gl-bal-col"></td>' : ''}
@@ -1183,11 +1191,14 @@ function gl_detailCard(c, brk, excel) {
     const body = c.blocks.map(b => {
         const begD = Math.abs(b.beg) >= 0.005 && (b.beg > 0) === !!dn ? Math.abs(b.beg) : 0;
         const begC = Math.abs(b.beg) >= 0.005 && !begD ? Math.abs(b.beg) : 0;
+        // Ending Balance row: the net balance on the side it sits on (both "-" when it is zero), not the sum of all postings
+        const endD = Math.abs(b.end) >= 0.005 && (b.end > 0) === !!dn ? Math.abs(b.end) : 0;
+        const endC = Math.abs(b.end) >= 0.005 && !endD ? Math.abs(b.end) : 0;
         return `<tr><td class="d"><b>${gl_esc(b.year)}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 <tr><td class="d">JAN 1</td><td>Beginning Balance</td><td></td><td></td><td></td>${dashAmt(begD)}${dashAmt(begC)}<td class="n">${gl_dBal(b.beg, dn)}</td></tr>`
             + b.lines.map(l => `<tr><td class="d">${gl_esc(l.date)}</td><td>${gl_esc(l.part)}</td><td class="c">${gl_esc(l.ref)}</td><td>${gl_esc(l.jd)}</td><td>${gl_esc(l.chk)}</td>`
                 + `<td class="n"${xf(l.d)}>${show(l.d)}</td><td class="n"${xf(l.c)}>${show(l.c)}</td><td class="n">${gl_dBal(l.bal, dn)}</td></tr>`).join('')
-            + `<tr class="end"><td class="d">DEC 31</td><td>Ending Balance</td><td></td><td></td><td></td>${dashAmt(b.td)}${dashAmt(b.tc)}<td class="n">${gl_dBal(b.end, dn)}</td></tr>`;
+            + `<tr class="end"><td class="d">DEC 31</td><td>Ending Balance</td><td></td><td></td><td></td>${dashAmt(endD)}${dashAmt(endC)}<td class="n">${gl_dBal(b.end, dn)}</td></tr>`;
     }).join('');
     return `<div class="gd-wrap${brk ? ' pb' : ''}">
 <div class="gd-form">${isGl ? 'NHA Form No. 11' : ''}</div>
@@ -1695,6 +1706,56 @@ async function gl_openGlTxns(id) {
         tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
     }
 }
+// SL name click → popup with every transaction of that SL (and of its sub-SLs), with Preview like the GL
+async function gl_openSlTxns(id) {
+    const sl = gl_nodes[id];
+    if (!sl) return;
+    const req = ++gl_txnReq;
+    // the SL plus every sub-SL under it
+    const ids = new Set([id]);
+    const sls = [sl];
+    gl_list.forEach(n => { if (n.kind !== 'gl' && !n.direct && ids.has(n.parent_id) && !ids.has(n.account_id)) { ids.add(n.account_id); sls.push(n); } });
+    let gl = null;
+    for (const n of gl_list) { if (n.kind === 'gl') gl = n; if (n.account_id === id) break; }
+    gl_txnData = null; gl_showExport(false);
+    const tbody = $gl('gl-sl-tbody');
+    gl_setSlHead(false);
+    $gl('gl-sl-title').textContent = `${sl.account_code} — ${sl.account_title}`;
+    $gl('gl-sl-subtitle').textContent = 'All transactions';
+    tbody.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    $gl('gl-sl-overlay').classList.add('open');
+    try {
+        const fy = $gl('gl-filter-fy').value, book = $gl('gl-filter-book').value;
+        const jsons = await Promise.all(sls.map(async n => {
+            const p = new URLSearchParams({ account_code: n.account_code });
+            if (fy) p.set('fiscal_yr', fy);
+            if (book) p.set('book_id', book);
+            const res = await gl_authFetch(`${GL_API}/postings?${p}`);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const j = await res.json();
+            if (!j.success) throw new Error(j.message || 'Failed to load the transactions.');
+            return j;
+        }));
+        if (req !== gl_txnReq) return;
+        const dn = jsons[0].debit_normal;
+        const rows = jsons.flatMap(j => j.data ?? []).sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)));
+        let run = 0, td = 0, tc = 0;
+        rows.forEach(r => { const d = Number(r.debit) || 0, c = Number(r.credit) || 0; td += d; tc += c; run += dn ? d - c : c - d; r.running_balance = run; });
+        const endNet = Math.round((td - tc) * 100) / 100;
+        gl_txnData = { kind: 'sl', gl, sls, json: null };   // Preview fetches the parent GL's postings and keeps these SLs
+        gl_showExport(rows.length > 0);
+        $gl('gl-sl-subtitle').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'}`;
+        tbody.innerHTML = rows.length
+            ? rows.map(r => gl_rowHtml(r, dn)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Ending Balance</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet > 0 ? endNet : 0)}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet < 0 ? -endNet : 0)}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_peso(Math.abs(run))}${gl_balSide(run, dn)}</td></tr>`
+            : '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this subsidiary ledger.</span></div></td></tr>';
+    } catch (e) {
+        if (req !== gl_txnReq) return;
+        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+    }
+}
 function gl_closeGlPopup() { gl_txnReq++; gl_txnData = null; $gl('gl-sl-overlay')?.classList.remove('open'); }
 
 // shows a row when every ancestor within the popup is open; a node's transaction rows (gl-txn) follow their owner
@@ -1708,7 +1769,7 @@ function gl_applyTree(tbody) {
             vis[id] = !(p in vis) || (vis[p] && gl_open[p]);
             tr.style.display = (vis[id] && !tr.classList.contains('gl-self')) ? '' : 'none';
             const t = tr.querySelector('.gl-sl-toggle');
-            if (t && tr.classList.contains('gl-clickable')) t.innerHTML = gl_open[id] ? '&#9662;' : '&#9656;';
+            if (t && tr.classList.contains('gl-clickable') && gl_nodes[id]?.has_children) t.innerHTML = gl_open[id] ? '&#9662;' : '&#9656;';
         } else if (tr.dataset.txnOf !== undefined) {
             tr.style.display = (vis[tr.dataset.txnOf] && gl_open[tr.dataset.txnOf]) ? '' : 'none';
         }
