@@ -69,6 +69,28 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
         </div>
     </div>
 
+    <!-- filters of the table (on the loaded rows; the header buttons still count every row) -->
+    <div class="nha-filters">
+        <div class="nha-filter-row">
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="af-f-status">Status</label>
+                <select id="af-f-status" class="nha-filter-select">
+                    <option value="">All statuses</option>
+                    <option value="DRAFT">Draft</option>
+                    <option value="FOR_FMD">For FMD Approval</option>
+                    <option value="APPROVED">Approved (all)</option>
+                    <option value="APPROVED_FREE">Approved — no Admin Fee DV yet</option>
+                    <option value="IN_DV">In DV</option>
+                    <option value="COLLECTED">Collected</option>
+                    <option value="DISAPPROVED">Disapproved</option>
+                </select>
+            </div>
+            <div class="nha-filter-group"><label class="nha-filter-label" for="af-f-program">Program</label><select id="af-f-program" class="nha-filter-select"><option value="">All programs</option></select></div>
+            <div class="nha-filter-group"><label class="nha-filter-label" for="af-f-rc">Responsibility Center</label><select id="af-f-rc" class="nha-filter-select"><option value="">All responsibility centers</option></select></div>
+            <div class="nha-filter-group nha-filter-group-actions"><button type="button" class="nha-btn nha-btn-outline" id="af-f-reset" title="Clear the status, program and responsibility center">Reset</button></div>
+        </div>
+    </div>
+
     <div class="nha-table-wrap">
         <div class="af-rate" id="af-rate">—</div>
         <div class="nha-tbl-scroll">
@@ -243,6 +265,8 @@ function af_boot() {
         af_loadAvail();
     });
     $af('af-p-search').addEventListener('input', () => { clearTimeout(af.timer); af.timer = setTimeout(af_loadAvail, 350); });
+    ['af-f-status', 'af-f-program', 'af-f-rc'].forEach(id => $af(id).addEventListener('change', af_render));
+    $af('af-f-reset').addEventListener('click', () => { ['af-f-status', 'af-f-program', 'af-f-rc'].forEach(id => { $af(id).value = ''; }); af_render(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { af_closePick(); af_closeDv(); } });
     af_load();
 }
@@ -266,9 +290,37 @@ async function af_load() {
         $af('af-rate').innerHTML = af.rate
             ? `Admin fee rate: <b>${af_pct(af.rate.rate)}</b> of the billing amount (the Active rate, set on the Admin Fee Rates page).`
             : '<span class="nha-bdg nha-bdg-red">No Active rate</span> Set one on the Admin Fee Rates page before adding billings.';
+        af_fillFilters();
         af_render();
     });
 }
+
+/* ── filters: Status / Program / Responsibility Center, applied to the loaded rows ── */
+// The options come from the rows themselves; a choice that no longer has any row is kept so the filter does not jump.
+function af_fillFilters() {
+    const fill = (id, label, pairs) => {
+        const sel = $af(id), keep = sel.value;
+        const opts = [...new Map(pairs.filter(([v]) => v).map(p => [String(p[0]), p[1]])).entries()].sort((a, b) => a[0].localeCompare(b[0]));
+        if (keep && !opts.some(([v]) => v === keep)) opts.push([keep, keep]);
+        sel.innerHTML = `<option value="">${label}</option>` + opts.map(([v, t]) => `<option value="${af_esc(v)}">${af_esc(t)}</option>`).join('');
+        sel.value = keep;
+    };
+    fill('af-f-program', 'All programs', af.rows.map(r => [r.program_code, `${r.program_code} — ${r.program_name || ''}`]));
+    fill('af-f-rc', 'All responsibility centers', af.rows.map(r => [r.rc_id, r.rc_name || r.rc_id]));
+}
+// a row's place in the Status filter: its status, plus In DV / Collected / no DV yet for an APPROVED row
+function af_matchStatus(r, f) {
+    if (!f) return true;
+    if (f === 'APPROVED_FREE') return r.status === 'APPROVED' && !r.disbursement_voucher_id;
+    if (f === 'IN_DV') return !!r.disbursement_voucher_id && r.fee_dv_status !== 'RELEASED';
+    if (f === 'COLLECTED') return !!r.disbursement_voucher_id && r.fee_dv_status === 'RELEASED';
+    return r.status === f;
+}
+function af_filtered() {
+    const st = $af('af-f-status').value, pg = $af('af-f-program').value, rc = $af('af-f-rc').value;
+    return af.rows.filter(r => af_matchStatus(r, st) && (!pg || String(r.program_code) === pg) && (!rc || String(r.rc_id) === rc));
+}
+
 function af_render() {
     const tb = $af('af-tbody');
     if (!af.rows.length) {
@@ -276,8 +328,14 @@ function af_render() {
             <div class="nha-empty-text">${af.perms.accounting ? 'Use “Select Billing DVs” to pick the released project billings.' : 'Accounting has not picked any billings yet.'}</div></div></td></tr>`;
         return;
     }
-    const tot = af.rows.reduce((t, r) => ({ g: t.g + Number(r.gross_amount), f: t.f + Number(r.fee_amount) }), { g: 0, f: 0 });
-    tb.innerHTML = af.rows.map(r => `<tr>
+    const rows = af_filtered();
+    if (!rows.length) {
+        tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billings match the filters.</span>
+            <div class="nha-empty-text">Change the Status, Program or Responsibility Center, or press Reset.</div></div></td></tr>`;
+        return;
+    }
+    const tot = rows.reduce((t, r) => ({ g: t.g + Number(r.gross_amount), f: t.f + Number(r.fee_amount) }), { g: 0, f: 0 });
+    tb.innerHTML = rows.map(r => `<tr>
         <td><span class="nha-mono">${af_esc(r.dv_no)}</span><div class="u-text-xs u-text-muted">${af_esc(r.claimant_name || '')}</div></td>
         <td><div class="af-part" title="${af_esc(r.particulars || '')}">${af_esc(r.particulars || '—')}</div></td>
         <td class="af-nowrap">${af_date(r.released_at)}</td>
@@ -288,7 +346,7 @@ function af_render() {
         <td class="af-num"><b>${af_money(r.fee_amount)}</b></td>
         <td>${af_statusCell(r)}</td>
         <td class="af-nowrap">${af_actions(r)}</td>
-    </tr>`).join('') + `<tr class="af-total"><td colspan="5">TOTAL (${af.rows.length} billing${af.rows.length === 1 ? '' : 's'})</td>
+    </tr>`).join('') + `<tr class="af-total"><td colspan="5">TOTAL (${rows.length} billing${rows.length === 1 ? '' : 's'}${rows.length < af.rows.length ? ` of ${af.rows.length}` : ''})</td>
         <td class="af-num">${af_money(tot.g)}</td><td></td><td class="af-num">${af_money(tot.f)}</td><td colspan="2"></td></tr>`;
     tb.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => af_remove(b.dataset.remove)));
     tb.querySelectorAll('[data-decide]').forEach(b => b.addEventListener('click', () => af_decide(b.dataset.id, b.dataset.decide)));
