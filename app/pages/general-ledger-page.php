@@ -75,9 +75,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     html.afims-dark[data-bs-theme="dark"] #gl-root .gl-k-gl .gl-lbl, html.afims-dark[data-bs-theme="dark"] #gl-root .gl-link { color: #8FB4FF; }
     #gl-root .gl-sl-modal-sub { font-size:var(--fs-sm); color: rgba(255,255,255,.8); margin-top: 2px; font-weight: 400; }
     #gl-root .gl-sl-toggle { display: inline-block; width: 12px; margin-right: 2px; color: var(--afims-text-muted, #62657E); }
-    /* Balance column hidden everywhere on the page: the GL list, one account's ledger, and the preview modals (#gl-sl-overlay: SL list,
-       expanded SL transactions, All transactions). Debit/Credit already show the one-sided ending balance. To show it again, delete this rule. */
-    #gl-root .gl-bal-col { display: none; }
+    /* Balance column is shown in every transaction view (one account's ledger and the popups' transaction lists). */
     #gl-printall[disabled] { opacity: .7; cursor: progress; }
     #gl-printall-menu .gl-printall-opt { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; cursor: pointer; color: var(--afims-text, #1e293b); font: inherit; font-size:var(--fs-base); }
     #gl-printall-menu .gl-printall-opt:hover { background: var(--afims-surface-subtle, #F4F7FA); }
@@ -163,7 +161,8 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;padding:2px 10px 8px;">
                     <label for="gl-sched-asof" style="font-size:var(--fs-sm);color:var(--afims-text-muted,#62657E);white-space:nowrap;">As of</label>
-                    <input type="date" id="gl-sched-asof" class="nha-filter-input" style="flex:1;min-width:0;padding:4px 8px;">
+                    <input type="date" id="gl-sched-asof" class="nha-filter-input" style="flex:1;min-width:0;padding:4px 8px;" title="Also filters the table — only postings on or before this date. Leave blank for no cutoff.">
+                    <button type="button" class="nha-btn" id="gl-asof-clear" style="padding:5px 8px;" title="Clear the date">&times;</button>
                     <button type="button" class="nha-btn" id="gl-sched-go" style="padding:5px 12px;">Preview</button>
                 </div>
                 <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
@@ -366,35 +365,45 @@ function gl_bindEvents() {
     });
     window.addEventListener('scroll', () => gl_togglePrintMenu(false), true);
     window.addEventListener('resize', () => gl_togglePrintMenu(false));
+    // Picking a Book / Year in the Print menu also filters the page: the Fiscal year + Book filters are set to it, the
+    // table reloads on it, then the print follows the same filters.
+    const pickSheet = async (b, kind) => {
+        gl_togglePrintMenu(false);
+        const fy = $gl('gl-filter-fy'), bk = $gl('gl-filter-book');
+        if (fy && [...fy.options].some(o => o.value === b.dataset.year)) fy.value = b.dataset.year;
+        if (bk && [...bk.options].some(o => o.value === b.dataset.book)) bk.value = b.dataset.book;
+        await gl_load();
+        gl_dispatchPrint(kind, gl_printCode, { book_id: b.dataset.book, fund: b.dataset.fund, fiscal_year: b.dataset.year });
+    };
     $gl('gl-print-sheets')?.addEventListener('click', e => {
         e.stopPropagation();
         const b = e.target.closest('.gl-print-sheet');
-        if (!b) return;
-        gl_togglePrintMenu(false);
-        gl_dispatchPrint('gl', gl_printCode, { book_id: b.dataset.book, fund: b.dataset.fund, fiscal_year: b.dataset.year });
+        if (b) pickSheet(b, 'gl');
     });
     $gl('gl-print-menu')?.addEventListener('click', e => e.stopPropagation());
     $gl('gl-print-sl-sheets')?.addEventListener('click', e => {
         e.stopPropagation();
         const b = e.target.closest('.gl-print-sheet');
-        if (!b) return;
-        gl_togglePrintMenu(false);
-        gl_dispatchPrint('sl', gl_printCode, { book_id: b.dataset.book, fund: b.dataset.fund, fiscal_year: b.dataset.year });
+        if (b) pickSheet(b, 'sl');
     });
     document.addEventListener('click', () => gl_togglePrintMenu(false));
     $gl('gl-sched-go')?.addEventListener('click', e => {
         e.stopPropagation();
-        const asOf = $gl('gl-sched-asof').value;
+        const asOf = gl_asOf() || gl_todayIso();
         gl_togglePrintMenu(false);
         gl_printSchedule(gl_printCode, asOf);
     });
     [['gl-proj-go', 'project'], ['gl-prog-go', 'program']].forEach(([id, mode]) => $gl(id)?.addEventListener('click', e => {
         e.stopPropagation();
-        const asOf = $gl('gl-sched-asof').value;
+        const asOf = gl_asOf() || gl_todayIso();
         gl_togglePrintMenu(false);
         gl_printProject(gl_printCode, asOf, mode);
     }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintMenu(false); });
+    // Format (Detailed / Monthly / Ledger card) re-lays-out the table; the print then follows the same format
+    document.querySelectorAll('input[name="gl-print-fmt"]').forEach(r => r.addEventListener('change', () => { if (gl_ledger) gl_renderLedger(gl_ledger); }));
+    $gl('gl-sched-asof')?.addEventListener('change', () => gl_load());   // As of date filters the table too
+    $gl('gl-asof-clear')?.addEventListener('click', e => { e.stopPropagation(); const i = $gl('gl-sched-asof'); if (i && i.value) { i.value = ''; gl_load(); } });
     $gl('gl-filter-fy')?.addEventListener('change', () => gl_load());
     $gl('gl-filter-book')?.addEventListener('change', () => gl_load());
 
@@ -532,6 +541,7 @@ async function gl_load() {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
 
         // no account picked → the GL/SL tree; one account picked → its flat ledger
         const res  = await gl_authFetch(`${GL_API}/${gl_selectedAccount ? 'ledger' : 'tree'}?${params}`);
@@ -552,7 +562,7 @@ async function gl_load() {
         } else {
             $gl('gl-expand-toolbar').style.display = 'none';
             gl_renderSummary(json);
-            gl_renderTable(json.data ?? [], json.debit_normal);
+            gl_renderLedger(json);
             gl_renderEnding(json.ending_balance, json.debit_normal);
         }
     } catch (e) {
@@ -581,6 +591,8 @@ function gl_setPrintable(json) {
 }
 // The Print menu (General Ledger | Subsidiary Ledger) — opened from the header Print (the account shown); `code` is the account it prints. Shown beside the button that opened it.
 let gl_printCode = '';
+// The menu's "As of" date — also a filter of the page: the table (and the prints) only include postings dated on or before it. Blank = no cutoff.
+const gl_asOf = () => { const v = $gl('gl-sched-asof')?.value || ''; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; };
 function gl_togglePrintMenu(open, anchor, code) {
     const menu = $gl('gl-print-menu');
     if (!menu) return;
@@ -592,8 +604,6 @@ function gl_togglePrintMenu(open, anchor, code) {
     gl_hideError();
     gl_printCode = code;
     gl_loadPrintSheets(code);
-    const asOf = $gl('gl-sched-asof');
-    if (asOf && !asOf.value) asOf.value = gl_todayIso();
     menu.style.display = '';
     const r = anchor.getBoundingClientRect();
     const w = menu.offsetWidth || 250;
@@ -665,6 +675,7 @@ async function gl_print(code, pick = null) {
         if (!ledger) {
             const params = new URLSearchParams({ account_code: code, book_id: opts.book_id });
             if (opts.fiscal_year) params.set('fiscal_yr', opts.fiscal_year);
+            if (gl_asOf()) params.set('as_of', gl_asOf());
             ledger = await gl_authFetch(`${GL_API}/ledger?${params}`).then(r => r.json());
             if (!ledger.success) throw new Error(ledger.message || 'Failed to load the account ledger.');
         }
@@ -693,6 +704,7 @@ async function gl_printSl(code, pick = null) {
     const opts = pick ? { book_id: String(pick.book_id), fund: pick.fund || '', fiscal_year: String(pick.fiscal_year || '') } : gl_printOpts();
     if (opts.fiscal_year) params.set('fiscal_yr', opts.fiscal_year);
     if (opts.book_id) params.set('book_id', opts.book_id);
+    if (gl_asOf()) params.set("as_of", gl_asOf());
     window.PagePreloader?.show();
     try {
         const json = await gl_authFetch(`${GL_API}/ledger-sl?${params}`).then(r => r.json());
@@ -730,6 +742,51 @@ function gl_renderTable(rows, debitNormal) {
         return;
     }
     tbody.innerHTML = rows.map(r => gl_rowHtml(r, debitNormal)).join('');
+}
+
+/* One account's ledger laid out by the Print menu's Format, so the table and the print match:
+     Detailed    — every transaction (the plain table);
+     Monthly     — grouped by month, each month with its Total and month-end balance (Form 11 / books sheet);
+     Ledger card — yearly blocks: Beginning Balance (the book's opening for a picked Fiscal Year), the transactions, Ending Balance. */
+let gl_renderSeq = 0;
+async function gl_renderLedger(json) {
+    const seq = ++gl_renderSeq, fmt = gl_fmt(), dn = json.debit_normal, rows = json.data ?? [];
+    if (fmt === 'detail' || !rows.length) { gl_renderTable(rows, dn); return; }
+    const tbody = $gl('gl-tbody');
+    const hdr = t => `<tr class="gl-group-row"><td colspan="7" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${t}</td></tr>`;
+    const money = v => v > 0 ? gl_peso(v) : '';
+    const foot = (label, d, c, bal) => `<tr style="font-weight:700;border-top:1px solid var(--afims-border,#E4ECF2);">
+        <td colspan="4" class="text-end">${label}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${gl_peso(d)}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${gl_peso(c)}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_peso(Math.abs(bal))}${gl_balSide(bal, dn)}</td></tr>`;
+    const groupBy = keyOf => { const m = new Map(); rows.forEach(r => { const k = keyOf(String(r.posting_date || '')); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
+    let html = '';
+    if (fmt === 'monthly') {
+        groupBy(s => s.slice(0, 7)).forEach(([k, rs]) => {
+            const d = rs.reduce((a, r) => a + (Number(r.debit) || 0), 0), c = rs.reduce((a, r) => a + (Number(r.credit) || 0), 0);
+            html += hdr(`${GL_MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`) + rs.map(r => gl_rowHtml(r, dn)).join('')
+                + foot('Total for the month', d, c, Number(rs[rs.length - 1].running_balance));
+        });
+    } else {   // card
+        const fy = $gl('gl-filter-fy').value, sign = dn ? 1 : -1;
+        const code = json.account?.account_code;
+        let bal = fy && code ? Number((await gl_openings([code], fy, $gl('gl-filter-book').value, sign))[code] || 0) : 0;
+        if (seq !== gl_renderSeq) return;   // a newer render superseded this one
+        groupBy(s => s.slice(0, 4)).forEach(([y, rs]) => {
+            const beg = bal;
+            let d = 0, c = 0;
+            const lines = rs.map(r => {
+                const dr = Number(r.debit) || 0, cr = Number(r.credit) || 0;
+                d += dr; c += cr; bal = Math.round((bal + sign * (dr - cr)) * 100) / 100;
+                return gl_rowHtml({ ...r, running_balance: bal }, dn);
+            }).join('');
+            html += hdr('Year ' + y)
+                + `<tr><td colspan="4" class="text-end" style="font-style:italic;">Beginning Balance</td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_peso(Math.abs(beg))}${gl_balSide(beg, dn)}</td></tr>`
+                + lines + foot('Ending Balance', d, c, bal);
+        });
+    }
+    if (seq === gl_renderSeq) tbody.innerHTML = html;
 }
 
 /* Default view (no account picked): the GL accounts only (GET /general_ledger/tree), in the Code / Description / Debit /
@@ -949,6 +1006,7 @@ async function gl_previewTxns() {
             if (fy) params.set('fiscal_yr', fy);
             const book = $gl('gl-filter-book').value;
             if (book) params.set('book_id', book);
+            if (gl_asOf()) params.set("as_of", gl_asOf());
                 const res  = await gl_authFetch(`${GL_API}/ledger?${params}`);
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the postings.');
@@ -1116,6 +1174,7 @@ async function gl_fetchLedger(code, opts) {
     const p = new URLSearchParams({ account_code: code });
     if (opts.fiscal_year) p.set('fiscal_yr', opts.fiscal_year);
     if (opts.book_id) p.set('book_id', opts.book_id);
+    if (gl_asOf()) p.set("as_of", gl_asOf());
     const res = await gl_authFetch(`${GL_API}/ledger?${p}`);
     const json = await res.json();
     if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the account ledger.');
@@ -1606,6 +1665,7 @@ async function gl_printAll(mode) {   // mode: 'gl' | 'sl' | 'gl-detail' | 'sl-de
     if (fy) params.set('fiscal_yr', fy);
     const book = $gl('gl-filter-book').value;
     if (book) params.set('book_id', book);
+    if (gl_asOf()) params.set("as_of", gl_asOf());
     const failed = [];
     const results = new Array(total).fill(null);
     let done = 0, next = 0;
@@ -1685,6 +1745,7 @@ async function gl_openGlTxns(id) {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
         const res  = await gl_authFetch(`${GL_API}/ledger?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
@@ -1730,6 +1791,7 @@ async function gl_openSlTxns(id) {
             const p = new URLSearchParams({ account_code: n.account_code });
             if (fy) p.set('fiscal_yr', fy);
             if (book) p.set('book_id', book);
+            if (gl_asOf()) p.set("as_of", gl_asOf());
             const res = await gl_authFetch(`${GL_API}/postings?${p}`);
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const j = await res.json();
@@ -1792,6 +1854,7 @@ async function gl_loadTxns(row, n) {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
         const res  = await gl_authFetch(`${GL_API}/postings?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();

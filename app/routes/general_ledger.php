@@ -119,7 +119,8 @@ $app->get('/general_ledger/ledger', function ($request, $response, $args) use ($
             $glIntOrNull($params['fiscal_yr'] ?? null),
             $glIntOrNull($params['book_id'] ?? null),
             $glIntOrNull($params['month'] ?? null),
-            trim((string) ($params['fund'] ?? '')) ?: null
+            trim((string) ($params['fund'] ?? '')) ?: null,
+            trim((string) ($params['as_of'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
@@ -143,7 +144,8 @@ $app->get('/general_ledger/ledger-sl', function ($request, $response, $args) use
         $result = $GeneralLedgerService->fetchGlSubLedgers(
             $accountCode,
             $glIntOrNull($params['fiscal_yr'] ?? null),
-            $glIntOrNull($params['book_id'] ?? null)
+            $glIntOrNull($params['book_id'] ?? null),
+            trim((string) ($params['as_of'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
@@ -159,7 +161,7 @@ $app->get('/general_ledger/ledger-sl', function ($request, $response, $args) use
 $app->get('/general_ledger/tree', function ($request, $response, $args) use ($GeneralLedgerService, $glIntOrNull) {
     try {
         $params = $request->getQueryParams();
-        $result = $GeneralLedgerService->fetchLedgerTree($glIntOrNull($params['fiscal_yr'] ?? null), $glIntOrNull($params['book_id'] ?? null), $glIntOrNull($params['month'] ?? null), trim((string) ($params['fund'] ?? '')) ?: null);
+        $result = $GeneralLedgerService->fetchLedgerTree($glIntOrNull($params['fiscal_yr'] ?? null), $glIntOrNull($params['book_id'] ?? null), $glIntOrNull($params['month'] ?? null), trim((string) ($params['fund'] ?? '')) ?: null, trim((string) ($params['as_of'] ?? '')) ?: null);
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
@@ -188,7 +190,7 @@ $app->get('/general_ledger/postings', function ($request, $response, $args) use 
         if ($accountCode === '') {
             return $response->withJson(['success' => false, 'message' => 'account_code is required.'], 400);
         }
-        $result = $GeneralLedgerService->fetchAccountPostings($accountCode, $glIntOrNull($params['fiscal_yr'] ?? null), $glIntOrNull($params['book_id'] ?? null), $glIntOrNull($params['month'] ?? null), trim((string) ($params['fund'] ?? '')) ?: null);
+        $result = $GeneralLedgerService->fetchAccountPostings($accountCode, $glIntOrNull($params['fiscal_yr'] ?? null), $glIntOrNull($params['book_id'] ?? null), $glIntOrNull($params['month'] ?? null), trim((string) ($params['fund'] ?? '')) ?: null, trim((string) ($params['as_of'] ?? '')) ?: null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
