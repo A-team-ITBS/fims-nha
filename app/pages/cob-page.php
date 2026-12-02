@@ -5,8 +5,8 @@ namespace PHPMaker2024\FIMS;
 @session_start();
 $_cob_api = Config('API.FIMS_URL');
 
-// Generate Report: the button above the table opens a PDF / Excel dialog (readone/cob-report-readone.php) with three tabs — Sources and Uses of Funds, Uses of Funds Per
-// Component, Uses of Funds Per Region — each with its own print preview. The table on this page is not changed by it. Set this to false to hide both the button and the dialog.
+// Generate Report: the button above the table opens a PDF / Excel dialog (readone/cob-report-readone.php) with four tabs — Sources and Uses of Funds, Uses of Funds Per
+// Component, Uses of Funds Per Region, DBM Submission — each with its own print preview. The table on this page is not changed by it. Set this to false to hide both the button and the dialog.
 $_cob_showReport = true;
 
 // The explanatory note under the table ("Only Approved budget requests are counted. …") is not shown. Set this to true to bring it back.
@@ -210,7 +210,7 @@ $_cob_showNote = false;
                 <span class="cob-hint"><span id="cob-info-<?php echo $_cob_tab; ?>"><?php echo htmlspecialchars($_cob_levels); ?></span> · <span class="cob-unit-note">Amounts in ₱</span></span>
                 <span class="cob-tool-btns">
                     <?php if ($_cob_showReport) { ?>
-                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" title="Generate a PDF or Excel report — Sources and Uses of Funds, Uses of Funds Per Component or Per Region">
+                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" title="Generate a PDF or Excel report — Sources and Uses of Funds, Uses of Funds Per Component, Per Region or DBM Submission">
                         <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                         Generate Report
                     </button>
@@ -253,7 +253,7 @@ $_cob_showNote = false;
 // window.cobModal.open(budgetReferenceNumber, projectCode) — GET /cob/read/{id}.
 include __DIR__.'/readone/cob-readone.php';
 
-// "Generate Report" above the table: a dialog with three tabs (Sources and Uses of Funds / Uses of Funds Per Component / Uses of Funds Per Region) to pick how deep the
+// "Generate Report" above the table: a dialog with four tabs (Sources and Uses of Funds / Uses of Funds Per Component / Uses of Funds Per Region / DBM Submission) to pick how deep the
 // report goes, preview it, and export it to PDF or Excel. window.cobReport.open() — GET /cob/report (CobReportService). Only loaded while $_cob_showReport is on
 // (nothing opens it otherwise).
 if ($_cob_showReport) {
@@ -270,8 +270,8 @@ if ($_cob_showReport) {
      GET /cob/filters   the filter drop-downs        GET /cob/summary   the KPI cards
      GET /cob/rollup    one tree per tab (layout_by)
    and, for the View modal, GET /cob/read/{id} (readone/cob-readone.php → window.cobModal), and for Generate Report — the button above the table —
-   GET /cob/report (readone/cob-report-readone.php → window.cobReport): a dialog with three tabs (Sources and Uses of Funds, Uses of Funds Per
-   Component, Uses of Funds Per Region); on a tab pick how deep the report goes, preview it, export PDF or Excel. The report is a print of its own and
+   GET /cob/report (readone/cob-report-readone.php → window.cobReport): a dialog with four tabs (Sources and Uses of Funds, Uses of Funds Per
+   Component, Uses of Funds Per Region, DBM Submission); on a tab pick how deep the report goes, preview it, export PDF or Excel. The report is a print of its own and
    leaves the table alone; the server builds it from the same filters and the same Amount Unit as this page.
 
    What it shows: ONLY the Approved budget requests (fims.budget_req, status 'Approved') and what hangs off them — programs, sub-programs, projects,
