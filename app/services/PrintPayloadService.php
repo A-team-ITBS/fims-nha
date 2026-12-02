@@ -27,20 +27,27 @@ class PrintPayloadService
     private const ALLOCATION_DOCS = ['CBA' => 'CBA', 'RFA' => 'RFA', 'LAA' => 'LAA'];
 
     /**
-     * The memo request forms (the PrintService::DOCS keys of ALLOCATION_DOCS) and the CAF are for FMD and administrators to
-     * print. routes/print.php refuses POST /print/{doc} for these to anyone else (403, PRINT_DENIED); so do forAllocation() and
-     * forCaf() below — the preview, the PDF and the DOCX all come through those, so none of them can be reached.
+     * The CBA, the LAA and the CAF are for FMD and administrators to print. routes/print.php refuses POST /print/{doc} for these
+     * to anyone else (403, PRINT_DENIED); so do forAllocation() and forCaf() below — the preview, the PDF and the DOCX all come
+     * through those, so none of them can be reached.
+     *
+     * The RFA is NOT in this list: it is also printed by the office that raised it and by the Region above that office
+     * (GlobalService::canPrintRfa, RFA_PRINT_DENIED).
      */
-    public const FMD_ONLY_DOCS = ['CBA', 'RFA', 'LAA', 'CAF'];
+    public const FMD_ONLY_DOCS = ['CBA', 'LAA', 'CAF'];
 
-    /** The answer (403) for anyone who may not print a memo request form or a CAF. */
-    public const PRINT_DENIED = 'Only the Financial Management Department or an administrator can print the CBA, RFA, LAA or CAF.';
+    /** The answer (403) for anyone who may not print a CBA, an LAA or a CAF. */
+    public const PRINT_DENIED = 'Only the Financial Management Department or an administrator can print the CBA, LAA or CAF.';
+
+    /** The answer (403) for anyone who may not print an RFA. */
+    public const RFA_PRINT_DENIED = 'Only the Financial Management Department, an administrator, the office that raised the RFA or its Region can print it.';
 
     // -----------------------------------------------------------------------
     // A memo request — GET /print/payload/allocation/{id}
-    // $userId = the logged-in user (the route's JWT): a memo request's form is only handed to an FMD user or a superadmin
-    // (GlobalService::canPrintAllocationForm), so a missing user id is refused too. Every allocation type that has a form is
-    // gated, so a form added to ALLOCATION_DOCS later is restricted by default.
+    // $userId = the logged-in user (the route's JWT). A CBA / LAA form is only handed to an FMD user or a superadmin
+    // (GlobalService::canPrintAllocationForm); an RFA also to the office that raised it and the Region above it
+    // (GlobalService::canPrintRfa, checked against the record's requesting_rc_id). A missing user id is refused either way. Every
+    // allocation type that has a form is gated, so a form added to ALLOCATION_DOCS later is restricted by default.
     // -----------------------------------------------------------------------
     public function forAllocation(int|string $id, ?int $userId = null): array
     {
@@ -54,7 +61,11 @@ class PrintPayloadService
             if (!isset(self::ALLOCATION_DOCS[$type])) {
                 return ['success' => false, 'httpCode' => 400, 'message' => ($type !== '' ? "A {$type} request" : 'This request') . ' has no printed form.'];
             }
-            if (!GlobalService::canPrintAllocationForm($userId)) {
+            if ($type === 'RFA') {
+                if (!GlobalService::canPrintRfa($userId, (string) ($a['requesting_rc_id'] ?? ''))) {
+                    return ['success' => false, 'httpCode' => 403, 'message' => self::RFA_PRINT_DENIED];
+                }
+            } elseif (!GlobalService::canPrintAllocationForm($userId)) {
                 return ['success' => false, 'httpCode' => 403, 'message' => self::PRINT_DENIED];
             }
 

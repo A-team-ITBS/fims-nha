@@ -53,6 +53,10 @@ try {
     // can't read the user's level: not an administrator, never an error page
 }
 $cbaCanPrintForm = $cbaIsAdmin || $requestingRc['rc_code'] === '35-074-0000000-032';
+// An RFA is ALSO printed by the office that raised it and by the Region above it: any user with an office. Kept apart from
+// $cbaCanPrintForm, which stays FMD-or-admin because it also decides who sees the SARO section (FMD's own call).
+// POST /print/rfa checks it again (GlobalService::canPrintRfa).
+$cbaCanPrintRfa = $cbaCanPrintForm || $requestingRc['rc_id'] !== '';
 
 // Generate CBA Number (placeholder — regenerated client-side unless editing)
 $cba_number = 'CBA#'.date('Y-m-d').'-'.str_pad(rand(1, 999), 3, '0', STR_PAD_LEFT);
@@ -1286,7 +1290,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 						<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
 					</div>
 					<div class="error-box" id="saro_error">Failed to load SAROs. Please refresh the page.</div>
-					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
+					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. The RFA's amount is taken off the SARO's balance (recorded in its SARO transactions). It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
 				</div>
 			</div>
 		</div>
@@ -1852,7 +1856,15 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// true when the logged-in user is of the Financial Management Department or an administrator — the only ones who print the
 	// CBA / RFA / LAA forms (the allocation types in CBA_PRINT_RESTRICTED_TYPES; a CFA is not restricted)
 	const CBA_CAN_PRINT_FORM = <?php echo $cbaCanPrintForm ? 'true' : 'false'; ?>;
+	// true when the user may print an RFA: FMD / an administrator, or any user with an office (the office that raised it, or the Region above it)
+	const CBA_CAN_PRINT_RFA = <?php echo $cbaCanPrintRfa ? 'true' : 'false'; ?>;
 	const CBA_PRINT_RESTRICTED_TYPES = ['CBA', 'RFA', 'LAA'];
+	// Whether the user may print the form of this allocation type: CFA (and any type not restricted) always; an RFA by
+	// CBA_CAN_PRINT_RFA; a CBA / LAA only by CBA_CAN_PRINT_FORM (FMD or an administrator).
+	function cbaMayPrintType(type) {
+		if (CBA_PRINT_RESTRICTED_TYPES.indexOf(type) < 0) return true;
+		return type === 'RFA' ? CBA_CAN_PRINT_RFA : CBA_CAN_PRINT_FORM;
+	}
 	// created_at of the allocation being edited (set by populateEditForm). Stays
 	// null in add mode — nothing is saved yet, so the RFA print date is today's.
 	var CBA_CREATED_AT = null;
@@ -2869,13 +2881,14 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		addDirectBtn.style.display = (!PROJECT_BLOCKS.length || hasDirect) ? '' : 'none';
 	}
 
-	// The CBA / RFA / LAA forms are printed by FMD users and administrators only (CBA_CAN_PRINT_FORM): on those types the Print
-	// Preview button is hidden for anyone else. CFA keeps it. Runs whenever the allocation type is set or changes.
+	// The CBA and LAA forms are printed by FMD users and administrators only (CBA_CAN_PRINT_FORM); the RFA also by any user with an
+	// office (CBA_CAN_PRINT_RFA): on a type the user may not print, the Print Preview button is hidden. CFA keeps it. Runs
+	// whenever the allocation type is set or changes.
 	function cbaSyncPrintButton() {
 		var printBtn = document.querySelector('.btn-print');
 		var typeEl = document.getElementById('allocation_type');
 		if (!printBtn || !typeEl) return;
-		printBtn.style.display = (CBA_PRINT_RESTRICTED_TYPES.indexOf(typeEl.value) >= 0 && !CBA_CAN_PRINT_FORM) ? 'none' : '';
+		printBtn.style.display = cbaMayPrintType(typeEl.value) ? '' : 'none';
 	}
 
 	function cbaApplyAllocationTypeVisibility() {
@@ -3376,7 +3389,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// ── SARO (RFA only; a searchable, pick-only combobox) ────────────────────────
-	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date }]: every live SARO. The picked
+	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date, charged, balance }]: every live SARO (balance = what is left after the RFAs charged to it — its ledger). The picked
 	// fims.fund_tracking.id lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id. It is optional.
 	// What it is for: the RFA print writes the SARO's number and date in its "C. Funding Source" block, and Status of Funds lists the
 	// RFA under that SARO. Typing in the box withdraws the pick (nothing is kept from typed text until a SARO is chosen); typing a SARO
@@ -3384,9 +3397,10 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	var SARO_ALL_DATA = [];
 	var SARO_PICKED = null;    // the SARO row picked now — its number and date go into the print preview
 	var SARO_ORIGINAL = '';    // the SARO this record was opened with: taking it OFF an existing RFA has to be said (null) on save, not just left out
+	var SARO_OWN_CHARGE = 0;   // the amount this record already charges that SARO (its saved total) — inside the SARO's `charged`, given back when checking what is left
 	var SARO_DEBOUNCE = null;
 	var SARO_LIST_MAX = 50;    // rows rendered at once; typing narrows the rest
-	var SARO_HINT = 'The SARO this RFA is charged to. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
+	var SARO_HINT = 'The SARO this RFA is charged to. The RFA’s amount is taken off the SARO’s balance (recorded in its SARO transactions). It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
 
 	function sarEl(id) {
 		return document.getElementById(id);
@@ -3403,10 +3417,37 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return dt && !isNaN(dt) ? dt.toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' }) : '';
 	}
 
-	// "FY 2026 · ₱120,000,000.00 · dated August 05, 2026"
+	// "FY 2026 · ₱120,000,000.00 · balance ₱115,000,000.00 · dated August 05, 2026". The balance is what is left of the SARO after the RFAs charged to it (its ledger — the API's
+	// `balance`); a SARO the answer carries none for (an older API, or one read from a saved RFA) shows without it.
 	function sarSub(s) {
 		var date = sarDate(s.date);
-		return [s.fiscal_year ? 'FY ' + s.fiscal_year : '', sarMoney(s.amount), date ? 'dated ' + date : ''].filter(Boolean).join(' · ');
+		var bal = s.balance !== undefined && s.balance !== null ? 'balance ' + sarMoney(s.balance) : '';
+		return [s.fiscal_year ? 'FY ' + s.fiscal_year : '', sarMoney(s.amount), bal, date ? 'dated ' + date : ''].filter(Boolean).join(' · ');
+	}
+
+	// The line under the SARO box once one is picked: what it is, and — when this RFA's amount is more than what is left of the SARO — a warning. Saving is NOT blocked (the SARO then
+	// shows a negative balance in the register). An RFA being edited is already inside the picked SARO's charge, so its own saved amount is given back before comparing.
+	function sarNote(s) {
+		var note = sarSub(s) + (s.description ? ' — ' + s.description : '');
+		var hint = sarEl('saro_hint');
+		var warn = false;
+		if (s.balance !== undefined && s.balance !== null) {
+			var reqEl = document.getElementById('requested_amount_raw');
+			var requested = reqEl ? (parseFloat(reqEl.value) || 0) : 0;
+			var left = Number(s.balance) + (String(s.id) === SARO_ORIGINAL ? SARO_OWN_CHARGE : 0);
+			if (requested - left > 0.004) {
+				warn = true;
+				note += ' — This RFA (' + sarMoney(requested) + ') is more than what is left of the SARO (' + sarMoney(left) + ').';
+			}
+		}
+		if (hint) hint.style.color = warn ? 'var(--afims-danger, #DC3545)' : '';
+		return note;
+	}
+
+	// Re-words the line under the box for the SARO picked now (the RFA's total may have changed since it was picked).
+	function sarRefreshNote() {
+		var hint = sarEl('saro_hint');
+		if (SARO_PICKED && hint) hint.textContent = sarNote(SARO_PICKED);
 	}
 
 	async function loadSaros() {
@@ -3475,7 +3516,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 		sarEl('saro_search').value = s.saro_id || ('#' + s.id);
 		sarEl('saro_dropdown').style.display = 'none';
-		sarEl('saro_hint').textContent = sarSub(s) + (s.description ? ' — ' + s.description : '');
+		sarEl('saro_hint').textContent = sarNote(s);
 	}
 
 	// The text in the box was edited: whatever was picked is withdrawn.
@@ -3484,7 +3525,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		var hidden = sarEl('fund_tracking_id');
 		if (hidden) hidden.value = '';
 		var hint = sarEl('saro_hint');
-		if (hint) hint.textContent = SARO_HINT;
+		if (hint) { hint.textContent = SARO_HINT; hint.style.color = ''; }
 	}
 
 	function sarClear() {
@@ -3511,6 +3552,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// Edit mode: the saved RFA's SARO. The read answer carries it as `saro` (a SARO deleted since still shows), the list's own copy is preferred.
 	function sarSelectFromRecord(a) {
 		SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
+		SARO_OWN_CHARGE = SARO_ORIGINAL ? (Number(a.requested_total) || 0) : 0;   // what this RFA already takes from its SARO (the ledger holds it)
 		if (!SARO_ORIGINAL) return;
 		var s = SARO_ALL_DATA.find(function(x) {
 			return String(x.id) === SARO_ORIGINAL;
@@ -5326,6 +5368,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		var allocMirror = document.getElementById('allocated_amount_raw');
 		if (reqMirror) reqMirror.value = totalReq > 0 ? totalReq.toFixed(2) : '';
 		if (allocMirror) allocMirror.value = totalAlloc > 0 ? totalAlloc.toFixed(2) : '';
+		if (typeof sarRefreshNote === 'function') sarRefreshNote();   // the SARO's line warns when this total is more than what it has left
 	}
 
 	// Collects every row into the itemized array sent as `line_transaction`. A line keeps the Type of Fund and
@@ -6488,11 +6531,13 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	async function printCBA() {
 		var btn = document.querySelector('.btn-print');
 		if (!btn) return;
-		// The CBA / RFA / LAA forms are for FMD users and administrators to print (the button is hidden for anyone else; this and
-		// the API are the real checks).
+		// The CBA and LAA forms are for FMD users and administrators to print, the RFA also for any user with an office (the button
+		// is hidden for anyone else; this and the API are the real checks).
 		var printGateType = (document.getElementById('allocation_type') || {}).value || 'CBA';
-		if (CBA_PRINT_RESTRICTED_TYPES.indexOf(printGateType) >= 0 && !CBA_CAN_PRINT_FORM) {
-			cbaNotify('Not allowed', 'Only the Financial Management Department or an administrator can print the ' + printGateType + '.', 'error');
+		if (!cbaMayPrintType(printGateType)) {
+			cbaNotify('Not allowed', printGateType === 'RFA'
+				? 'Only the Financial Management Department, an administrator or the office that raised the RFA (or its Region) can print it.'
+				: 'Only the Financial Management Department or an administrator can print the ' + printGateType + '.', 'error');
 			return;
 		}
 		btn.disabled = true;
@@ -6736,7 +6781,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		VEND_ALL_DATA = [];
 		VEND_MODE = 'none';
 		clearTimeout(SARO_DEBOUNCE); SARO_DEBOUNCE = null;
-		SARO_ALL_DATA = []; SARO_PICKED = null; SARO_ORIGINAL = '';
+		SARO_ALL_DATA = []; SARO_PICKED = null; SARO_ORIGINAL = ''; SARO_OWN_CHARGE = 0;
 		BAA_ROWS = []; BAA_ROW_SEQ = -1; BAA_ROW_BLOCK = {};
 		BAA_REMOVED = {};
 		var cfaRestoreBtn = document.getElementById('baa_restore_btn');

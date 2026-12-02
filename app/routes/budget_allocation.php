@@ -156,7 +156,8 @@ $app->post('/budget_allocation/add', function ($request, $response, $args) use (
 // Update (PATCH — only the fields sent are changed)
 $app->patch('/budget_allocation/update/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
-        $result = $BudgetAllocationService->update($args['id'], $request->getParsedBody() ?: []);
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $BudgetAllocationService->update($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
@@ -191,7 +192,8 @@ $app->patch('/budget_allocation/process/{id}', function ($request, $response, $a
 
 $app->delete('/budget_allocation/delete/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
-        $result = $BudgetAllocationService->delete($args['id']);
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $BudgetAllocationService->delete($args['id'], $userId > 0 ? $userId : null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
