@@ -11,6 +11,7 @@ namespace PHPMaker2024\FIMS;
 //
 // API:  vf_open()      → new DV
 //       vf_open(id)    → edit DV #id (DRAFT / REJECTED only)
+//       vf_openView(id) → the same form, read-only (no save buttons), for a Remittance DV — Remittance List's "View"
 //       vf_close()
 // Hook: window.vf_onSaved = (data, message) => {...}   called after a successful save.
 //
@@ -52,22 +53,30 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rs-tbl td { padding: 4px 6px; border-bottom: 1px dashed var(--afims-border, #E4ECF2); }
 #vf-root .vf-rs-tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
 #vf-root .vf-rs-tbl .m { font-family:var(--font-body);font-variant-numeric:tabular-nums; }
-#vf-root .vf-rs-tbl tr.rate td { font-weight: 600; background: var(--afims-surface-alt, #F6F8FB); }
 #vf-root .vf-rs-tbl tr.ven td { color: var(--afims-text, #1e293b); }
-#vf-root .vf-rs-tbl tr.dv td { font-weight: 600; background: var(--afims-surface-alt, #F6F8FB); }
-#vf-root .vf-rs-tbl tr.atc td { color: var(--afims-text-muted, #62657E); border-bottom-style: dotted; }
-#vf-root .vf-rs-tbl tr.atc td:first-child { padding-left: 18px; }
-#vf-root .vf-rs-tbl tr.tot td { font-weight: 700; border-top: 2px solid var(--afims-border, #E4ECF2); border-bottom: 0; }
+#vf-root .vf-rs-tbl .vf-rs-dv { margin-left: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--afims-text-muted, #62657E); }
+/* A Remittance DV's amount table, read top to bottom: each tax's lines (one amount column) and, right under them, that tax's total — only when there is more than one
+   tax — and last, below everything, the total to remit */
+#vf-root .vf-rs-amt th.r, #vf-root .vf-rs-amt td.r { white-space: nowrap; }
+#vf-root .vf-rs-amt td.lbl { font-weight: 600; vertical-align: top; }
+#vf-root .vf-rs-amt tr.tax td { font-weight: 700; background: var(--afims-surface-alt, #F6F8FB); border-top: 1px solid var(--afims-border, #E4ECF2); }
+#vf-root .vf-rs-amt tr.tax td.nm { text-align: right; }
+#vf-root .vf-rs-amt tfoot td { border-bottom: 0; }
+#vf-root .vf-rs-amt tfoot tr:first-child td { border-top: 2px solid var(--afims-border, #E4ECF2); }
+#vf-root .vf-rs-amt tfoot tr.grand td { padding: 12px 8px; font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
+#vf-root .vf-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
 #vf-root .vf-remit-sched summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
 /* Remittance DV: section A spans the whole card (no RFA column) with the vendor and claimant side by side; section B is just the amount */
 #vf-root #vf-claimant-grid.vf-remit-on { grid-template-columns: 1fr; margin-bottom: 0; }
 #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-items: start; }
 #vf-root #vf-claimant-grid.vf-remit-on .nha-fg { margin-top: 0 !important; }
 #vf-root .vf-remit-sched.vf-remit-main { border: 0; padding: 0; margin: 0; font-size:var(--fs-base); }
-#vf-root .vf-remit-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 14px; margin: 4px 0 12px; border-radius: 8px; background: var(--afims-surface-subtle, #F4F7FA); }
-#vf-root .vf-remit-total span { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
-#vf-root .vf-remit-total strong { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-xl); }
 #vf-root .vf-remit-sched details { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; padding: 6px 12px; margin-top: 8px; }
+/* read-only (vf_openView()): same layout, locked fields look like plain values; nothing to add, remove or fill in */
+#vf-root .vf-viewmode .nha-fg :is(input, textarea, select) { background: var(--afims-surface-subtle, #F4F7FA); cursor: default; }
+#vf-root .vf-viewmode .nha-req, #vf-root .vf-viewmode .vf-dz, #vf-root .vf-viewmode .vf-att-link-row, #vf-root .vf-viewmode .vf-att-remove { display: none; }
 @media (max-width: 768px) { #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { grid-template-columns: 1fr; } }
 #vf-root .vf-vendor-card label { display: block; font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-success-hover, #0C7539); }
 #vf-root .vf-vendor-card span { font-size:var(--fs-base); font-weight: 600; color: var(--afims-success-hover, #0C7539); }
@@ -602,8 +611,8 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
             </div><!-- /.nha-modal-body -->
 
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-ghost" onclick="vf_close()">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-outline" id="vf-btn-draft"  onclick="vf_save('DRAFT')">Save as Draft</button>
+                <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-outline" id="vf-btn-draft" onclick="vf_save('DRAFT')">Save as Draft</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="vf-btn-submit" onclick="vf_submit()">Save &amp; Submit to FMD</button>
             </div>
 
@@ -632,7 +641,9 @@ let vf_atcReady = null;       // promise: active ATC codes, loaded once on first
 let vf_rcReady  = null;       // promise: responsibility centers (ATC Chargeability), loaded once on first open
 let vf_slReady  = null;       // promise: SL masters (Accounting Entries SL Code picker), loaded once on first open
 let vf_bound   = false;
-let vf_paymentsPrior = 0;    // sum of net_amount other active vouchers already drew against the selected RFA(s)
+let vf_viewOnly = false;     // true while the form is open read-only (vf_openView()): fields locked, no save buttons
+let vf_viewLocked = [];      // [element, property] pairs vf_setViewMode(true) locked, so vf_setViewMode(false) unlocks exactly those
+let vf_paymentsPrior = 0;   // sum of net_amount other active vouchers already drew against the selected RFA(s)
 let vf_selectedRfaIds = [];  // allocation_id values picked in the RFA multi-select, in selection order
 let vf_payrollPeriodId = null; // imported payroll month (payroll_period_id) this DV pays — picked in the Vendor dropdown's Payroll group — or null
 let vf_payrollGovShare = 0;    // that month's government share: in its JEV (not in Amount / deductions / net) and drawn from its RFA
@@ -688,7 +699,8 @@ async function vf_getJson(path) {
 async function vf_open(id = 0, opts = {}) {
     vf_id = Number(id) || 0;
     vf_reset();
-    $vf('vf-modal-title').textContent = vf_id ? 'Edit Disbursement Voucher' : 'New Disbursement Voucher';
+    vf_viewOnly = !!opts.view && vf_id > 0;   // opts.view: read-only (vf_openView()); locked once the DV is loaded, below
+    $vf('vf-modal-title').textContent = vf_viewOnly ? 'View Disbursement Voucher' : (vf_id ? 'Edit Disbursement Voucher' : 'New Disbursement Voucher');
     $vf('vf-overlay').classList.add('open');
 
     if (!vf_bound) { vf_bindEvents(); vf_bound = true; }
@@ -730,6 +742,7 @@ async function vf_open(id = 0, opts = {}) {
         // now so a stale, unfiltered list isn't left showing an RFA the chips below already cover.
         $vf('vf-rfa-dropdown').classList.remove('open');
         vf_recalc();
+        if (vf_viewOnly) vf_setViewMode(true);   // after everything is filled in: lock the fields, hide the save buttons
         // One expired token fails every one of the reference-data calls above at once — show the
         // single actionable message instead of eight copies of the same thing.
         if (loadErrors.some(vf_isSessionExpiredMessage)) {
@@ -749,11 +762,37 @@ function vf_close() {
     $vf('vf-overlay').classList.remove('open');
 }
 
+/**
+ * Read-only look at a DV in this same form (Remittance List's "View"): every field is locked (read-only / disabled — text can still be selected and the
+ * folded Accounting entry still opens), the add-file controls and the save buttons are hidden and Cancel reads Close. false puts the form back to normal;
+ * vf_reset() does that on every open, so Create / Edit never inherit it.
+ */
+function vf_setViewMode(on) {
+    $vf('vf-overlay').classList.toggle('vf-viewmode', on);
+    vf_viewLocked.forEach(([el, prop]) => { el[prop] = false; });
+    vf_viewLocked = [];
+    if (on) {
+        document.querySelectorAll('#vf-overlay .nha-modal-body :is(input, textarea, select)').forEach(el => {
+            const prop = el.tagName === 'SELECT' || ['checkbox', 'radio', 'file'].includes(el.type) ? 'disabled' : 'readOnly';
+            if (!el[prop]) { el[prop] = true; vf_viewLocked.push([el, prop]); }
+        });
+    }
+    $vf('vf-btn-draft').style.display = $vf('vf-btn-submit').style.display = on ? 'none' : '';
+    $vf('vf-btn-cancel').textContent = on ? 'Close' : 'Cancel';
+}
+
+/** The same form, read-only, for DV #id — a Remittance DV from the Remittance List (no RFA is needed, so none is loaded). */
+function vf_openView(id) {
+    return vf_open(id, { noRfa: true, view: true });
+}
+
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $vf('vf-overlay')?.classList.contains('open')) vf_close();
 });
 
 function vf_reset() {
+    vf_setViewMode(false);   // a normal form again, whatever the last open was
+    vf_viewOnly = false;
     vf_showErrors([]);
     ['dv-date', 'book', 'rfa', 'claimant', 'particulars', 'gross'].forEach(vf_clearFieldError);
     $vf('vf-dv-date').value       = new Date().toISOString().slice(0, 10);
@@ -2375,8 +2414,9 @@ function vf_applyDvRemit(d) {
 
 /**
  * Under the claimant of the monthly remittance DV: the paper form's rate rows (1% … 15% Withholding Tax, then Withholding VAT, Penalty Tax — each with
- * the Contractors/Suppliers — the vendors — it was withheld from and their amounts) and the voucher-by-voucher schedule behind them. There is no
- * vendor to pick: every vendor's withholding of the month is in the one DV. null hides it.
+ * the Contractors/Suppliers — the vendors — it was withheld from, the DV number(s) of their vouchers beside each name, and their amounts), each tax's total right
+ * under its lines (only when there is more than one tax) and the total to remit last, below. There is no vendor to pick: every vendor's withholding of the month
+ * is in the one DV. null hides it.
  */
 function vf_renderRemitSchedule(d) {
     const box = $vf('vf-remit-sched');
@@ -2385,52 +2425,34 @@ function vf_renderRemitSchedule(d) {
         box.style.display = 'none'; box.innerHTML = '';
         return;
     }
-    // naming the vendor on every row would only repeat it when the whole month came from one vendor
-    const oneVendor = new Set((d.schedule || []).map(sc => sc.claimant_name || '—')).size <= 1;
-
-    const money = v => Number(v || 0) > 0 ? vf_peso(v) : '-';
-    // 1) the amount: one row per tax and rate that has something (empty rates are left out), the vendors only when they are not all the same one
-    const rows = (d.breakdown || []).filter(b => Number(b.amount) > 0).map(b => `<tr class="rate"><td>${vf_esc(b.label)}</td>${oneVendor ? '' : '<td></td>'}<td class="r">${money(b.amount)}</td></tr>` +
-        (oneVendor ? '' : (b.vendors || []).map(v => `<tr class="ven"><td></td><td>${vf_esc(v.vendor)}</td><td class="r">${vf_peso(v.amount)}</td></tr>`).join(''))).join('');
+    // 1) the amount, read top to bottom: for each tax, one line per contractor/supplier under the rate it was withheld at (its DV number(s) on the same line, right next to
+    //    the name) — all in ONE Amount column — and right under them that tax's total, only when there is more than one tax (with one it would just repeat the total to remit,
+    //    which comes last, below everything). Empty rates are left out. The rate totals are not repeated here: they are in the particulars.
+    const dvNos = v => (v.dv_nos || []).length ? `<span class="vf-rs-dv">${v.dv_nos.map(n => vf_esc(n)).join(', ')}</span>` : '';
+    const taxes = [];   // one per tax, in the order of the breakdown, with its rates
+    (d.breakdown || []).filter(b => Number(b.amount) > 0).forEach(b => {
+        let t = taxes.find(x => x.key === b.type_key);
+        if (!t) taxes.push(t = { key: b.type_key, name: b.type_name, rates: [] });
+        t.rates.push(b);
+    });
+    const rows = taxes.map(t => t.rates.map(b => {
+        const vs = (b.vendors || []).length ? b.vendors : [{ vendor: '—', amount: b.amount }];
+        return vs.map((v, i) => `<tr class="ven">${i === 0 ? `<td class="lbl" rowspan="${vs.length}">${vf_esc(b.label)}</td>` : ''}<td>${vf_esc(v.vendor)}${dvNos(v)}</td><td class="r">${vf_peso(v.amount)}</td></tr>`).join('');
+    }).join('') + (taxes.length > 1
+        ? `<tr class="tax"><td colspan="2" class="nm">Total ${vf_esc(t.name)}</td><td class="r">${vf_peso((d.taxes || []).find(x => x.type_key === t.key)?.amount)}</td></tr>` : '')).join('');
     // 2) the accounting entry the DV posts (Dr the liability, Cr Cash in Bank) — section D is Accounting's, so it is only shown here, folded
     const lines = d.lines || [];
     const ent = lines.map(l => `<tr><td class="m">${vf_esc(l.account_code)}</td><td>${vf_esc(l.account_title || '')}</td>
         <td class="r">${Number(l.debit) > 0 ? vf_peso(l.debit) : ''}</td><td class="r">${Number(l.credit) > 0 ? vf_peso(l.credit) : ''}</td></tr>`).join('');
     const names = side => lines.filter(l => Number(l[side]) > 0).map(l => l.account_title || l.account_code).join(', ');
-    // 3) the vouchers this DV pays: each source DV as a row, its ATC lines as its children — folded too
-    const groups = [];
-    (d.schedule || []).forEach(sc => {
-        let g = groups.find(x => x.dv_id === sc.dv_id);
-        if (!g) { g = { dv_id: sc.dv_id, dv_no: sc.dv_no, dv_date: sc.dv_date, vendor: sc.claimant_name, total: 0, lines: [] }; groups.push(g); }
-        g.total += Number(sc.amount || 0);
-        g.lines.push(sc);
-    });
-    // the payee's BIR 2307 belongs to the SOURCE voucher the tax was withheld from (this DV pays BIR, so it has none of its own): offered for a voucher with a
-    // creditable ATC line only (WV… withholding VAT is not on a 2307) — same preview as the voucher's own BIR 2307 button
-    const cert = g => g.lines.some(sc => sc.atc_code && !/^WV/i.test(String(sc.atc_code)))
-        ? ` <a href="#" style="margin-left:8px;font-weight:600;" title="Print the BIR 2307 (Certificate of Creditable Tax Withheld at Source) for this payee" onclick="event.preventDefault();vf_print2307(${Number(g.dv_id)})">BIR 2307</a>` : '';
-    const sched = groups.map(g => `<tr class="dv"><td class="m">${vf_esc(g.dv_no)}${cert(g)}</td><td>${vf_esc(String(g.dv_date || '').slice(0, 10))}</td>${oneVendor ? '' : `<td>${vf_esc(g.vendor)}</td>`}<td></td><td></td><td class="r">${vf_peso(g.total)}</td></tr>` +
-        g.lines.map(sc => `<tr class="atc"><td class="m">↳ ${vf_esc(sc.atc_code || sc.type_name)}</td><td></td>${oneVendor ? '' : '<td></td>'}<td class="r">${sc.rate === null || sc.rate === undefined ? '' : vf_esc(Number(sc.rate) + '%')}</td><td class="r">${vf_peso(sc.base)}</td><td class="r">${vf_peso(sc.amount)}</td></tr>`).join('')).join('');
-    const nv = Number(d.vouchers) || 0, nl = (d.schedule || []).length;
 
-    // the per-tax totals under the grand total ("Withholding Tax ₱… · Withholding VAT ₱…")
-    const taxLine = (d.taxes || []).length > 1
-        ? `<div class="vf-hint" style="margin:-6px 0 10px;">${(d.taxes || []).map(t => `${vf_esc(t.type_name)} <strong>${vf_peso(t.amount)}</strong>`).join(' · ')}</div>` : '';
-
-    box.innerHTML = `<div class="vf-remit-total"><span>Total to remit — ${vf_esc(d.type_name)}, ${vf_esc(d.period_label)}</span><strong>${vf_peso(d.gross_amount)}</strong></div>${taxLine}
-        <table class="vf-rs-tbl"><thead><tr><th>Tax / Rate</th>${oneVendor ? '' : '<th>Contractors/Suppliers</th>'}<th class="r">Amount</th></tr></thead><tbody>${rows}</tbody></table>
-        <details><summary>Vouchers included — ${nv} voucher${nv === 1 ? '' : 's'}, ${nl} line${nl === 1 ? '' : 's'}</summary>
-        <div style="overflow-x:auto;"><table class="vf-rs-tbl"><thead><tr><th>DV No. / Tax</th><th>Date</th>${oneVendor ? '' : '<th>Vendor</th>'}<th class="r">Rate</th><th class="r">Tax Base</th><th class="r">Withheld</th></tr></thead><tbody>${sched}</tbody></table></div></details>
+    box.innerHTML = `<div style="overflow-x:auto;"><table class="vf-rs-tbl vf-rs-amt"><thead><tr><th>Tax / Rate</th><th>Contractors/Suppliers</th><th class="r">Amount</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr class="grand"><td colspan="2">Total to remit<small> — ${vf_esc(d.type_name)}, ${vf_esc(d.period_label)}</small></td><td class="r">${vf_peso(d.gross_amount)}</td></tr></tfoot></table></div>
         <details><summary>Accounting entry — Dr ${vf_esc(names('debit'))} / Cr ${vf_esc(names('credit'))}</summary>
         <div style="overflow-x:auto;"><table class="vf-rs-tbl"><thead><tr><th>Account code</th><th>Account title</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${ent}</tbody></table></div></details>`;
     box.classList.add('vf-remit-main');
     box.style.display = '';
-}
-
-/** Opens the BIR 2307 preview of a source voucher the remittance DV pays (readone/print-preview-readone.php, included with the view modal on the same page). */
-function vf_print2307(dvId) {
-    if (typeof prp_open !== 'function') { vf_showErrors(['The print preview is not available on this page.']); return; }
-    prp_open({ dv_id: Number(dvId) }, { type: 'BIR2307' });
 }
 
 function vf_applyRemittance(d) {
@@ -2606,7 +2628,7 @@ function vf_clearPayrollFill() {
 async function vf_loadExisting() {
     const json = await vf_getJson('voucher/read/' + vf_id);
     const dv   = json.data;
-    if (!VF_EDITABLE.includes(dv.status)) {
+    if (!vf_viewOnly && !VF_EDITABLE.includes(dv.status)) {
         vf_showErrors([`This disbursement voucher is ${dv.status} and can no longer be edited.`]);
         $vf('vf-btn-draft').disabled = $vf('vf-btn-submit').disabled = true;
     }
