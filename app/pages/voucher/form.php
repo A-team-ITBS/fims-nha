@@ -112,7 +112,6 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ded-payroll .vf-ded-remove,
 #vf-root .vf-ded-payroll .vf-ded-types { display: none; }
 #vf-root .vf-ded-payroll .vf-ded-row .vf-grid2 { grid-template-columns: 1fr; }
-#vf-root #vf-rfa-breakdown-body:not(:empty) + .vf-err + .vf-ded-section { border-top: 1px solid var(--afims-border, #E4ECF2); margin-top: 16px; padding-top: 14px; }
 #vf-root .vf-atc-row { margin-bottom: 14px; position: relative; }
 /* Tight spacing inside deduction / ATC rows: .nha-fg's own 14px bottom margin is dropped, rows are separated by a small gap instead. */
 #vf-root .vf-ded-row, #vf-root .vf-atc-row { margin-bottom: 10px; }
@@ -150,9 +149,6 @@ if (!isset($_vf_api)) {
     background: var(--afims-surface, #FFFFFF); box-sizing: border-box; transition: border-color .15s, box-shadow .15s;
 }
 #vf-root .vf-rfa-line-amt:focus { outline: none; border-color: var(--afims-heading-fill, #000E3E); box-shadow: 0 0 0 3px rgba(15,32,69,.1); }
-/* One line under the ATC rows: how much of the base the ATC rows' Tax Bases add up to (red when they exceed it). */
-#vf-root .vf-atc-summary { margin: 4px 0 10px; font-size:var(--fs-xs); line-height: 1.5; color: var(--afims-text-muted, #62657E); }
-#vf-root .vf-atc-summary.over { padding: 6px 10px; border-radius: 6px; color: var(--afims-danger-text, #8F222D); background: var(--afims-danger-soft, #FAE1E3); }
 /* One pill button per deduction type (Retention, Advance Recoupment, etc.) — clicking a pill adds
    a row already bound to that type, instead of a single "+ Add Deduction" control. */
 /* ── Section B as one table-like box: RFA lines, Gross, Computation, "Less:" rows, add-deduction row ── */
@@ -172,13 +168,12 @@ if (!isset($_vf_api)) {
 }
 #vf-root .vf-bd-gross td { background: var(--afims-surface-subtle); border-top: 1px solid var(--afims-border); padding: 8px 14px; }
 #vf-root .vf-bd-gross .vf-bd-muted { color: var(--afims-text-muted, #62657E); font-size:var(--fs-base); }
+#vf-root .vf-bd-comp { display: none; } /* hidden — the Amount cell above is editable directly, this helper row isn't needed */
 #vf-root .vf-bd-comp small { display: block; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-comp-line { display: flex; align-items: center; gap: 8px; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-comp-line span { white-space: nowrap; }
 #vf-root .vf-comp-line input { text-align: left; }
 /* deduction rows line up under the table's columns: label | rate (under RFA Balance / %) | amount | remove */
-#vf-root #vf-rfa-breakdown .vf-ded-section { border-top: 1px solid var(--afims-border) !important; margin: 0 !important; padding: 0 !important; }
-#vf-root #vf-rfa-breakdown #vf-rfa-breakdown-body:empty + .vf-err + .vf-ded-section { border-top: 0 !important; }
 #vf-root .vf-less { font-weight: 400; margin-right: 4px; }
 #vf-root .vf-ded-acct-hint { font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); margin-left: 6px; }
 #vf-root .vf-ded-row, #vf-root .vf-atc-row { margin: 0; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
@@ -207,28 +202,28 @@ if (!isset($_vf_api)) {
 #vf-root .vf-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-vat-info input { width: 110px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent; font-size:var(--fs-sm); text-align: right; color: inherit; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-hint { grid-column: 1 / -1; grid-row: 3; margin-top: 2px; }
-/* ATC row: Less: [ATC code] | Rate % | Withholding tax | x — the editable Tax Base sits on a muted line beneath */
-#vf-root .vf-atc-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px 44px; align-items: center; }
+/* ATC row: Less: [ATC code] | Tax base (₱) | Rate % | Withholding tax | x — all in one row, Tax Base always
+   server-computed/read-only (vf_applyAtcLock()). */
+#vf-root .vf-atc-row { display: grid; grid-template-columns: minmax(0, 1fr) 250px 170px 170px 44px; align-items: center; }
 #vf-root .vf-atc-label { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
 #vf-root .vf-atc-codewrap { position: relative; flex: 1; min-width: 0; }
-#vf-root .vf-atc-rate-cell { grid-column: 2; grid-row: 1; padding-right: 14px; }
-#vf-root .vf-atc-wh-cell { grid-column: 3; grid-row: 1; }
-#vf-root .vf-atc-row > .vf-ded-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
-#vf-root .vf-atc-row .vf-atc-code, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh {
+#vf-root .vf-atc-base-cell { grid-column: 2; grid-row: 1; padding-right: 14px; display: flex; align-items: center; gap: 8px; }
+#vf-root .vf-atc-base-label { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); white-space: nowrap; flex-shrink: 0; }
+#vf-root .vf-atc-base-cell .vf-atc-base { flex: 1; min-width: 0; }
+#vf-root .vf-atc-rate-cell { grid-column: 3; grid-row: 1; padding-right: 14px; }
+#vf-root .vf-atc-wh-cell { grid-column: 4; grid-row: 1; }
+#vf-root .vf-atc-row > .vf-ded-remove { position: static; grid-column: 5; grid-row: 1; justify-self: center; }
+#vf-root .vf-atc-row .vf-atc-code, #vf-root .vf-atc-row .vf-atc-base, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh {
     width: 100%; padding: 8px 12px; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
 }
-#vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh { text-align: right; }
-#vf-root .vf-atc-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-#vf-root .vf-atc-info input { width: 130px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent; font-size:var(--fs-sm); text-align: right; color: var(--afims-text, #1C1E29); }
+#vf-root .vf-atc-row .vf-atc-base, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh { text-align: right; }
+#vf-root .vf-atc-row .vf-atc-base[readonly] { background: var(--afims-surface-subtle); color: var(--afims-text-muted, #62657E); }
 /* Amount column: the box text sits 12px inside its box, so the header, Gross and Net values are inset the same 12px to line up with it */
 #vf-root .vf-bd-table th:nth-child(4), #vf-root .vf-bd-gross td:nth-child(4) { padding-right: 26px; }
 #vf-root .vf-net-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 70px 12px 14px; background: var(--afims-surface-subtle); border-top: 1px solid var(--afims-border); font-size:var(--fs-md); color: var(--afims-heading); }
 #vf-root .vf-net-row b { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-md); }
 #vf-root .vf-atc-acct-hint, #vf-root .vf-ded-acct-hint { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); white-space: nowrap; }
 #vf-root .vf-atc-label .vf-atc-codewrap { flex: 0 1 430px; }
-/* the Tax Base line only matters when the base is split over several ATC rows */
-#vf-root .vf-atc-info { display: none; }
-#vf-root #vf-ded-container.vf-atc-multi .vf-atc-info { display: block; }
 #vf-root .vf-ded-types { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
 #vf-root .vf-ded-less { font-size:var(--fs-base); color: var(--afims-text, #1C1E29); }
 #vf-root .vf-ded-add-select {
@@ -459,12 +454,12 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ B. AMOUNT AND DEDUCTIONS — Gross Amount, non-tax Deductions, ATC
-                     (withholding tax), Budget Reference (the paper form's Accounting Entries
-                     box/Box B — Dept./Project/Fund Source/Budget/Obligation, filled in by the
-                     RFA(s) above), and the Gross/Less Deductions/Net Amount Payable summary. ══ -->
+                <!-- ══ B. AMOUNT AND VAT COMPUTATION — Gross Amount (from the RFA(s) above) plus the
+                     optional VAT-withheld computation. Budget Reference (the paper form's Accounting
+                     Entries box/Box B — Dept./Project/Fund Source/Budget/Obligation, filled in by the
+                     RFA(s) above) lives here too, hidden. Taxes (ATC) and other deductions are section C. ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr" id="vf-sec-b-hdr">B. Amount and Deductions</p>
+                    <p class="vf-doc-section-hdr" id="vf-sec-b-hdr">B. Amount and VAT Computation</p>
                     <p class="vf-hint" id="vf-sec-b-note" style="margin:0 0 10px;font-size:var(--fs-base);">Account codes and amounts are filled in from the RFAs selected above, starting at each RFA balance. Change the amount to what this DV charges.</p>
 
                     <!-- A Remittance DV's amount: the total and the rate table, with the accounting entry and the vouchers it pays folded away
@@ -476,32 +471,16 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                          (deductions, ATC, net, validation, save payload) reads it, and payroll/remittance DVs set it. -->
                     <input type="hidden" id="vf-gross">
 
-                    <!-- One box: the RFA Breakdown (filled by vf_renderRfaBreakdown() from the selected RFA(s); empty until
-                         one is picked) with the Deductions below it. Deductions ("Less:" on the paper form — non-tax
-                         amounts withheld from gross, e.g. contractor retention) and ATC (withholding tax) rows share one
-                         list: clicking a "+ TYPE" / "+ ATC ROW" pill adds a new card below the previous ones. Each ATC
-                         row is its own card (not one combined table). Accounting can add/change either later regardless
-                         of what Originating pre-fills here. Same ATC fields/behavior as readone.php's ATC card. -->
+                    <!-- The RFA Breakdown (filled by vf_renderRfaBreakdown() from the selected RFA(s); empty until one is
+                         picked), plus the VAT-withheld computation (Inclusive/Exclusive + Withholding VAT — a singleton,
+                         vf_addVatLine()). ATC (withholding tax) and other "Less:" deductions moved to section C below;
+                         they used to share this same list, but VAT's Tax Base now feeds the ATC rows there regardless
+                         (BIR EWT convention: Gross ÷ 1.12 — see vf_fullBase()), so it no longer needs to sit next to them. -->
                     <div class="vf-card" id="vf-rfa-breakdown">
                         <div id="vf-rfa-breakdown-body"></div>
                         <span class="vf-err" id="err-gross">Amount must be greater than zero.</span>
-
-                        <div class="vf-ded-section" id="vf-ded-section">
-                            <div id="vf-ded-container"></div>
-                            <div class="vf-atc-summary" id="vf-atc-summary" style="display:none;"></div>
-                            <div class="vf-ded-types" id="vf-ded-types"></div>
-                        </div>
-                        <div class="vf-net-row"><span>Net amount</span><b id="vf-net-vis">&#8369; 0.00</b></div>
+                        <div id="vf-vat-container"></div>
                     </div>
-
-                    <!-- Gross Amount / Less: Total Deductions / NET AMOUNT PAYABLE — vf-doc-gross
-                         and vf-doc-less-ded are set alongside vf-net in vf_recalc(). -->
-                    <table class="vf-doc-summary-table" id="vf-doc-summary" style="display:none;">
-                        <tr><td>Gross Amount</td><td id="vf-doc-gross">₱ 0.00</td></tr>
-                        <tr><td>Less: Total Deductions</td><td id="vf-doc-less-ded">₱ 0.00</td></tr>
-                        <tr><td>Less: Withholding Tax (ATC)</td><td id="vf-doc-less-wh">₱ 0.00</td></tr>
-                        <tr class="vf-doc-summary-final"><td>Net Amount Payable</td><td id="vf-net">₱ 0.00</td></tr>
-                    </table>
 
                     <!-- The "Budget Reference" card is no longer shown. Its inputs stay in the DOM, hidden, because
                          the form's JS and the save payload still read them (Dept/Project and Budget/Obligation
@@ -524,11 +503,38 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ C. ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from section B (see vf_renderAcctPreview()):
+                <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions
+                     (e.g. contractor retention), plus the Gross/Less/Net Amount Payable summary. ══ -->
+                <div class="vf-doc-section">
+                    <p class="vf-doc-section-hdr">C. Taxes and Other Deductions</p>
+
+                    <!-- ATC and other deduction rows share one list: clicking a "+ TYPE" / "+ ATC ROW" pill adds a new
+                         card below the previous ones. Each ATC row is its own card (not one combined table). Accounting
+                         can add/change either later regardless of what Originating pre-fills here. Same fields/behavior
+                         as readone.php's vje_ cards. -->
+                    <div class="vf-card">
+                        <div class="vf-ded-section" id="vf-ded-section">
+                            <div id="vf-ded-container"></div>
+                            <div class="vf-ded-types" id="vf-ded-types"></div>
+                        </div>
+                        <div class="vf-net-row"><span>Net amount</span><b id="vf-net-vis">&#8369; 0.00</b></div>
+                    </div>
+
+                    <!-- Gross Amount / Less: Total Deductions / NET AMOUNT PAYABLE — vf-doc-gross
+                         and vf-doc-less-ded are set alongside vf-net in vf_recalc(). -->
+                    <table class="vf-doc-summary-table" id="vf-doc-summary" style="display:none;">
+                        <tr><td>Gross Amount</td><td id="vf-doc-gross">₱ 0.00</td></tr>
+                        <tr><td>Less: Total Deductions</td><td id="vf-doc-less-ded">₱ 0.00</td></tr>
+                        <tr><td>Less: Withholding Tax (ATC)</td><td id="vf-doc-less-wh">₱ 0.00</td></tr>
+                        <tr class="vf-doc-summary-final"><td>Net Amount Payable</td><td id="vf-net">₱ 0.00</td></tr>
+                    </table>
+                </div>
+
+                <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from sections B/C (see vf_renderAcctPreview()):
                      Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts Payable for the net.
                      Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING. ══ -->
                 <div class="vf-doc-section" id="vf-sec-acct-prev">
-                    <p class="vf-doc-section-hdr">C. Accounting Entry (Auto-generated)</p>
+                    <p class="vf-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
                     <div class="vf-card vf-ap-card">
                         <table class="vf-ap-table">
                             <thead><tr>
@@ -542,12 +548,12 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ D. SUPPORTING DOCUMENTS — same fims.file_attachments / multiple_node_id
+                <!-- ══ E. SUPPORTING DOCUMENTS — same fims.file_attachments / multiple_node_id
                      convention the CBA/RFA form uses (see FileUploadServices). Files upload to
                      storage as soon as they're dropped; the batch itself (multiple_node_id) is
                      only registered when the voucher is saved (vf_save -> vf_persistAttachments). ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr">D. Supporting Documents</p>
+                    <p class="vf-doc-section-hdr">E. Supporting Documents</p>
                     <div class="vf-card">
                         <div class="vf-dz" id="vf-dz"
                              ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -568,14 +574,14 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ E. PRO FORMA JOURNAL ENTRY — HIDDEN from Originating (regional users). Accounting
+                <!-- ══ F. PRO FORMA JOURNAL ENTRY — HIDDEN from Originating (regional users). Accounting
                      fills it in at the FOR_ACCOUNTING stage (readone.php's editable grid, see
                      vje_visible()). Kept in the DOM, not removed, because the payroll/remittance
                      flows still pre-fill this grid silently (vf_applyPayroll()/vf_applyRemittance())
                      and vf_save() sends whatever it holds; regular DVs no longer auto-fill it, see
                      vf_syncAutoJevLines(). ══ -->
                 <div class="vf-doc-section" id="vf-sec-d" style="display:none;margin-bottom:0;">
-                    <p class="vf-doc-section-hdr">E. Pro Forma Journal Entry</p>
+                    <p class="vf-doc-section-hdr">F. Pro Forma Journal Entry</p>
                     <div class="vf-card" style="margin-bottom:0;">
                         <div class="nha-fg" style="max-width:260px;margin-bottom:10px;">
                             <label>Book <span id="vf-book-req" class="nha-req" style="display:none;">*</span></label>
@@ -663,7 +669,6 @@ let VF_ATC = [];              // active ATC codes — see the ATC subsection of 
 let VF_RC  = [];              // responsibility centers, for ATC "Chargeability"
 let VF_SL  = [];              // SL masters, for the Accounting Entries grid's SL Code picker
 let vf_atcSeq = 0;            // row-id counter for the ATC grid
-let vf_atcFull = null;        // the "full base" the ATC rows' bases were last split against (see vf_syncAtcBases()); null = not measured yet
 let vf_jevSeq = 0;            // row-id counter for the Accounting Entries grid
 let vf_jevGroupSeq = 0;       // GL account-group id counter for the Accounting Entries grid (see vf_addJevGroup())
 
@@ -1343,6 +1348,16 @@ async function vf_onRfaSelectionChange() {
         // …except a payroll DV: its Amount is the imported payroll's gross (vf_applyPayroll()).
         if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && !vf_adminFeeId) {
             $vf('vf-gross').value = vf_fmtMoneyVal(details.filter(Boolean).reduce((s, r) => s + (Number(r.remaining_balance) || 0), 0));
+            // Section B's own VAT computation — auto-added (Inclusive) the first time an RFA is picked, same as
+            // the paper form always assuming a VAT-registered supplier, instead of relying on the preparer to
+            // remember "+ Add deduction… → VAT". Withholding VAT rate is left BLANK: the 12% statutory VAT is
+            // informational only (the vendor is still paid the full invoice amount) — it's never withheld by
+            // default. Actual withholding only happens through a separate, lower-rate ATC code in section C
+            // (e.g. WV010's Final Withholding VAT), which already computes off this VAT-exclusive Tax Base.
+            if (!vf_vatRow()) {
+                const vatType = vf_dedTypes.find(t => t.code === 'VAT');
+                if (vatType) vf_addDeductionLine({ deduction_type_id: vatType.deduction_type_id });
+            }
         }
 
         // PO number / vendor / account code / particulars: first selected RFA that carries one wins —
@@ -1471,13 +1486,20 @@ function vf_renderAcctPreview() {
     });
 
     let credited = 0;
-    $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
+    vf_dedRows().forEach(row => {
         const amt = vf_numVal(row.querySelector('.vf-ded-amount').value);
         const t = vf_dedTypes.find(t => String(t.deduction_type_id) === String(row.dataset.typeId));
         const code = t?.account_code || row.querySelector('.vf-ded-acct')?.value.trim() || '';
         if (!t || amt <= 0) return;
-        credited += amt;
-        crs.push({ code, desc: title(code) || t.name, amt });
+        // An Exclusive VAT line is VAT added ON TOP of Gross (not withheld from it — see vf_totalDeductions()),
+        // so it's a DEBIT here (increases what's owed, balanced by a bigger AP credit below), the opposite of
+        // every other deduction/Inclusive VAT, which credits the type's own payable account.
+        if (row.dataset.vat === '1' && row.dataset.vatType === 'exclusive') {
+            drs.push({ code, desc: title(code) || t.name, amt });
+        } else {
+            credited += amt;
+            crs.push({ code, desc: title(code) || t.name, amt });
+        }
     });
     vf_collectAtcLines().forEach(l => {
         const def = VF_ATC.find(c => c.atc_code === l.atc_code);
@@ -1499,11 +1521,23 @@ function vf_renderAcctPreview() {
         body.innerHTML = '<tr class="vf-ap-empty"><td colspan="4">Select an RFA above — the entry is generated from it.</td></tr>';
         return;
     }
+    // Two lines posting to the same GL account (e.g. two ATC codes both crediting "2-02-01-010 Due to
+    // BIR") combine into one row — that's what would actually post to the ledger, not two separate ones.
+    const grouped = rows => {
+        const byCode = new Map();
+        rows.forEach(r => {
+            const key = r.code || ` ${r.desc}`; // a blank code still groups by description rather than merging all of them together
+            const g = byCode.get(key);
+            if (g) g.amt += r.amt; else byCode.set(key, { ...r });
+        });
+        return [...byCode.values()];
+    };
+    const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((a, d) => a + d.amt, 0), totalCr = crs.reduce((a, d) => a + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
     body.innerHTML =
-        drs.map(d => `<tr><td>${vf_esc(d.code)}</td><td>${vf_esc(d.desc)}</td><td>${money(d.amt)}</td><td></td></tr>`).join('')
-        + crs.map(c => `<tr><td>${vf_esc(c.code)}</td><td class="vf-ap-cr">${vf_esc(c.desc)}</td><td></td><td>${money(c.amt)}</td></tr>`).join('')
+        drsGrouped.map(d => `<tr><td>${vf_esc(d.code)}</td><td>${vf_esc(d.desc)}</td><td>${money(d.amt)}</td><td></td></tr>`).join('')
+        + crsGrouped.map(c => `<tr><td>${vf_esc(c.code)}</td><td class="vf-ap-cr">${vf_esc(c.desc)}</td><td></td><td>${money(c.amt)}</td></tr>`).join('')
         + `<tr class="vf-ap-total${bad ? ' vf-ap-bad' : ''}"><td></td><td>Total</td><td>${money(totalDr)}</td><td>${money(totalCr)}</td></tr>`;
 }
 
@@ -1718,9 +1752,18 @@ function vf_removeDeductionLine(idx) {
    The ATC grid's Tax Base follows the same VAT-exclusive base (vf_rebaseAtcToVat()). */
 const VF_VAT_RATE = 12;
 
-function vf_vatRow() { return $vf('vf-ded-container').querySelector('.vf-ded-row[data-vat="1"]'); }
+function vf_vatRow() { return $vf('vf-vat-container').querySelector('.vf-ded-row[data-vat="1"]'); }
+
+/* Section B's VAT row and section C's ATC/other-deduction rows are visually two different cards now,
+   but still one logical "deductions" set for totaling/collecting/clearing on save — see vf_totalDeductions()
+   / vf_collectDeductions() / vf_clearDeductionRows(). A legacy saved VAT line with no rate (flatLegacy,
+   see vf_addDeductionLine()) still renders as a plain row in #vf-ded-container, not here. */
+function vf_dedRows() {
+    return [...$vf('vf-vat-container').querySelectorAll('.vf-ded-row'), ...$vf('vf-ded-container').querySelectorAll('.vf-ded-row')];
+}
 
 function vf_vatSplit(gross, vatType) {
+    if (vatType === 'none') return { vat: 0, base: Math.round(gross * 100) / 100 }; // no VAT at all — Tax Base is just Gross
     const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
     const vat  = r2(vatType === 'exclusive' ? gross * VF_VAT_RATE / 100 : gross - gross / (1 + VF_VAT_RATE / 100));
     const base = r2(vatType === 'exclusive' ? gross : gross - vat);
@@ -1730,7 +1773,11 @@ function vf_vatSplit(gross, vatType) {
 function vf_addVatLine(idx, d, saved) {
     const gross   = vf_numVal($vf('vf-gross').value);
     const savedBase = saved ? Number(d.gross_amount) : 0;
-    const vatType = saved && savedBase > 0 && savedBase < gross - 0.005 ? 'inclusive' : (saved ? 'exclusive' : 'inclusive');
+    // Non-VAT and Exclusive both leave base == gross (nothing's backed out of Gross for either), and
+    // there's no separate stored field marking which one it was — so a saved line reloads as Exclusive
+    // either way; picking Non-VAT again is a one-time re-selection, same session only.
+    const vatType = saved && savedBase > 0 && savedBase < gross - 0.005 ? 'inclusive'
+        : saved ? 'exclusive' : 'inclusive';
     const div = document.createElement('div');
     div.className = 'vf-ded-row';
     div.id = `vf-ded-row-${idx}`;
@@ -1743,6 +1790,7 @@ function vf_addVatLine(idx, d, saved) {
             <span class="vf-vat-types">
                 <label class="vf-vat-opt" title="Gross already includes VAT"><input type="radio" name="vf-vat-type-${idx}" value="inclusive"> Inclusive</label>
                 <label class="vf-vat-opt" title="VAT is added on top of gross"><input type="radio" name="vf-vat-type-${idx}" value="exclusive"> Exclusive</label>
+                <label class="vf-vat-opt" title="No VAT applies to this transaction"><input type="radio" name="vf-vat-type-${idx}" value="none"> Non-VAT / No VAT</label>
             </span>
         </div>
         <div class="vf-vat-rate nha-fg"><input type="number" class="vf-ded-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Withholding VAT rate (%)"></div>
@@ -1753,7 +1801,7 @@ function vf_addVatLine(idx, d, saved) {
             Tax base <input type="text" class="vf-vat-base" readonly aria-label="Tax base">
         </div>
         <span class="vf-hint vf-vat-hint"></span>`;
-    $vf('vf-ded-container').appendChild(div);
+    $vf('vf-vat-container').appendChild(div); // section B's own card, not #vf-ded-container (section C) — see vf_dedRows()
 
     div.querySelector('.vf-ded-rate').value = saved ? (d.rate ?? '') : '';
     div.querySelector('.vf-ded-rate').addEventListener('input', () => vf_recalc());
@@ -1768,7 +1816,7 @@ function vf_addVatLine(idx, d, saved) {
    touched here: vf_syncAtcBases() moves them when the base they split changes, without losing their split. */
 function vf_syncVat(row) {
     const gross = vf_numVal($vf('vf-gross').value);
-    const vatType = row.dataset.vatType === 'exclusive' ? 'exclusive' : 'inclusive';
+    const vatType = ['inclusive', 'exclusive', 'none'].includes(row.dataset.vatType) ? row.dataset.vatType : 'inclusive';
 
     const { vat, base } = vf_vatSplit(gross, vatType);
     row.dataset.base = base;
@@ -1780,11 +1828,17 @@ function vf_syncVat(row) {
         l.classList.toggle('active', input.checked);
     });
 
-    const rate = parseFloat(row.querySelector('.vf-ded-rate').value);
+    // Non-VAT: nothing to withhold — the Rate/Amount inputs are locked at blank/zero instead of left
+    // editable, since typing a rate here would have nothing real to apply it to.
+    const rateEl = row.querySelector('.vf-ded-rate');
+    rateEl.disabled = vatType === 'none';
+    if (vatType === 'none') rateEl.value = '';
+    const rate = vatType === 'none' ? 0 : parseFloat(rateEl.value);
     const wvat = rate > 0 ? vf_pctOf(base, rate) : 0;
     row.querySelector('.vf-ded-amount').value = wvat > 0 ? vf_fmtMoneyVal(wvat) : '';
-    row.querySelector('.vf-vat-hint').textContent =
-        (vatType === 'inclusive' ? `Tax Base = Gross ÷ ${(1 + VF_VAT_RATE / 100).toFixed(2)}` : 'Tax Base = Gross (VAT is added on top)')
+    row.querySelector('.vf-vat-hint').textContent = vatType === 'none'
+        ? 'No VAT applies — Tax Base = Gross, nothing withheld'
+        : (vatType === 'inclusive' ? `Tax Base = Gross ÷ ${(1 + VF_VAT_RATE / 100).toFixed(2)}` : 'Tax Base = Gross (VAT is added on top)')
         + (rate > 0 ? ` · Withholding VAT = Tax Base × ${rate}%` : ' · enter a Withholding VAT rate to deduct it');
 }
 
@@ -1803,17 +1857,22 @@ function vf_recalcDeductionLine(idx) {
     vf_recalc();
 }
 
+/* An Exclusive VAT row's amount represents VAT added ON TOP of Gross (the typed Amount is the pre-VAT
+   base), not VAT withheld FROM Gross — so it ADDS to Net Amount instead of subtracting, the opposite of
+   every other deduction (Inclusive VAT is already folded into Gross, so it subtracts normally). Same
+   server-side rule — DisbursementVoucherService::netAmountDeductions(). */
 function vf_totalDeductions() {
     let total = 0;
-    $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
-        total += vf_numVal(row.querySelector('.vf-ded-amount').value);
+    vf_dedRows().forEach(row => {
+        const amt = vf_numVal(row.querySelector('.vf-ded-amount').value);
+        total += (row.dataset.vat === '1' && row.dataset.vatType === 'exclusive') ? -amt : amt;
     });
     return total;
 }
 
 function vf_collectDeductions() {
     const out = [];
-    $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
+    vf_dedRows().forEach(row => {
         const typeId = row.dataset.typeId || '';
         const amount = vf_numVal(row.querySelector('.vf-ded-amount').value);
         if (!typeId && amount <= 0) return; // blank trailing row
@@ -1832,77 +1891,42 @@ function vf_collectDeductions() {
 /* ── ATC (optional — see card 5's doc comment) — same fields/behavior as readone.php's vje_ ATC
    grid, minus the auto-sync-into-Accounting-Entries wiring (that's Accounting's job once the DV
    reaches FOR_ACCOUNTING; here it's just a plain add/remove grid, saved as-is). ───────────────── */
-/* Each ATC row is its own card in the same list as the deductions (#vf-ded-container), added below the previous one. */
-function vf_clearDeductionRows() { $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(r => r.remove()); }
-function vf_clearAtcRows()       { $vf('vf-ded-container').querySelectorAll('.vf-atc-row').forEach(r => r.remove()); vf_atcFull = null; $vf('vf-ded-container').classList.remove('vf-atc-multi'); }
+/* Each ATC row is its own card in the same list as the other deductions (#vf-ded-container), added below the previous one. */
+function vf_clearDeductionRows() { vf_dedRows().forEach(r => r.remove()); }
+function vf_clearAtcRows()       { $vf('vf-ded-container').querySelectorAll('.vf-atc-row').forEach(r => r.remove()); }
 function vf_atcRows()            { return $vf('vf-ded-container').querySelectorAll('.vf-atc-row'); }
 
-/* ── What the ATC rows split ────────────────────────────────────
-   The withholding is computed on the VAT-exclusive Tax Base when the DV has a VAT line, otherwise on Gross less
-   the deductions (what vf_onAtcCodeSelect() has always defaulted to). The ATC rows' Tax Bases are meant to SPLIT
-   that base between them (e.g. 60k at 2% + 40k at 5%), so:
-     - a new row defaults to the part not yet allocated to the other rows (never the whole base again, which made two
-       rows withhold on the same money);
-     - when the base itself moves (Gross edited, VAT type toggled, a deduction added/removed) the rows follow it in
-       proportion, so the split survives — but only while the rows add up to the whole base, so a deliberately
-       partial base is never overwritten;
-     - the rows' total is shown under them, and a total above the base is flagged (blocked on save above Gross). */
+/* ── What every ATC row withholds on ────────────────────────────
+   BIR EWT convention: gross_amount is VAT-inclusive, so withholding tax is always computed on Gross ÷ 1.12
+   (same rule server-side — DisbursementVoucherService::vatExclusiveBase()/prepareAtcLines()). Each ATC line is
+   a DIFFERENT tax (e.g. Final Withholding VAT (WV010) + an EWT code) on that SAME base — not a shared pool
+   split between them, so every row gets the full base, not a fraction of it. */
 function vf_fullBase() {
+    // The VAT row's own Tax Base (vf_syncVat()'s dataset.base) already applies the right formula for
+    // whichever treatment is selected — Gross ÷ 1.12 for Inclusive, Gross unchanged for Exclusive (VAT
+    // is added on top there, not backed out). Falls back to the Inclusive default when there's no VAT
+    // row at all (shouldn't normally happen — one is auto-added on RFA selection, see vf_onRfaSelectionChange()).
     const vatRow = vf_vatRow();
     if (vatRow) return Number(vatRow.dataset.base) || 0;
-    return Math.max(0, vf_numVal($vf('vf-gross').value) - vf_totalDeductions());
+    return Math.round((vf_numVal($vf('vf-gross').value) / 1.12) * 100) / 100;
 }
 
-function vf_atcBaseTotal(exceptRow = null) {
-    let sum = 0;
-    vf_atcRows().forEach(tr => { if (tr !== exceptRow) sum += vf_numVal(tr.querySelector('.vf-atc-base').value); });
-    return Math.round(sum * 100) / 100;
-}
-
-/* A row's share of the base (base / full base): remembered so a later move of the base re-splits without rounding drift. */
-function vf_setAtcShare(tr) {
+/* Every ATC row's Tax Base is server-authoritative (always Gross ÷ 1.12 — prepareAtcLines() silently
+   overwrites whatever was typed the exact same way), so it's locked here too; otherwise the preparer
+   would see a preview that doesn't match what actually gets saved. */
+function vf_applyAtcLock() {
     const full = vf_fullBase();
-    tr.dataset.share = full > 0 ? vf_numVal(tr.querySelector('.vf-atc-base').value) / full : 0;
+    vf_atcRows().forEach(tr => {
+        const baseEl = tr.querySelector('.vf-atc-base');
+        baseEl.value = vf_fmtMoneyVal(full);
+        baseEl.readOnly = true;
+        baseEl.title = 'Server-computed: Gross ÷ 1.12 (VAT-inclusive) — not editable.';
+        vf_refreshAtcWh(tr);
+    });
 }
 
 function vf_syncAtcBases() {
-    const full = vf_fullBase();
-    const prev = vf_atcFull;
-    vf_atcFull = full;
-    const rows = [...vf_atcRows()];
-    if (prev !== null && prev > 0 && rows.length && Math.abs(full - prev) > 0.004) {
-        const bases = rows.map(tr => vf_numVal(tr.querySelector('.vf-atc-base').value));
-        const fullyAllocated = Math.abs(bases.reduce((s, b) => s + b, 0) - prev) <= 0.01 * rows.length;
-        if (fullyAllocated) {
-            const next = rows.map((tr, i) => {
-                const share = tr.dataset.share !== undefined ? Number(tr.dataset.share) : bases[i] / prev;
-                return Math.round(share * full * 100) / 100;
-            });
-            // The split keeps adding up to the base exactly: the few centavos lost to rounding go to the largest row
-            // (never to a row that holds no base — that would hand it a stray 0.01).
-            const big = next.indexOf(Math.max(...next));
-            next[big] = Math.round((next[big] + (full - next.reduce((s, b) => s + b, 0))) * 100) / 100;
-            rows.forEach((tr, i) => {
-                tr.querySelector('.vf-atc-base').value = next[i] > 0 ? vf_fmtMoneyVal(next[i]) : '';
-                vf_refreshAtcWh(tr);
-            });
-        }
-    }
-    vf_renderAtcSummary(full);
-}
-
-function vf_renderAtcSummary(full) {
-    const el = $vf('vf-atc-summary');
-    const rows = vf_atcRows();
-    if (!rows.length) { el.style.display = 'none'; return; }
-    const total = vf_atcBaseTotal();
-    const over  = total - full > 0.005;
-    const what  = vf_vatRow() ? 'the VAT-exclusive Tax Base' : 'the amount net of deductions';
-    el.className = 'vf-atc-summary' + (over ? ' over' : '');
-    el.textContent = over
-        ? `ATC Tax Bases total ${vf_peso(total)}, which is more than ${what} (${vf_peso(full)}) — the withholding would be taken on the same amount twice. Split the base between the rows.`
-        : `ATC Tax Bases total ${vf_peso(total)} of ${what} (${vf_peso(full)})${full - total > 0.005 ? ` · ${vf_peso(full - total)} not allocated to an ATC row` : ''}.`;
-    el.style.display = '';
+    vf_applyAtcLock();
 }
 
 function vf_addAtcLine(a = null) {
@@ -1916,9 +1940,9 @@ function vf_addAtcLine(a = null) {
             <span class="vf-atc-codewrap"><input type="text" class="vf-atc-code" placeholder="Search ATC code — description…" aria-label="ATC code"></span>
             <span class="vf-atc-acct-hint"></span>
         </div>
+        <div class="vf-atc-base-cell"><span class="vf-atc-base-label">Tax base (&#8369;)</span><input type="text" inputmode="decimal" class="vf-atc-base" readonly aria-label="Tax base"></div>
         <div class="vf-atc-rate-cell"><input type="number" class="vf-atc-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Rate (%)"></div>
         <div class="vf-atc-wh-cell"><input type="text" class="vf-atc-wh" readonly value="₱ 0.00" aria-label="Withholding tax"></div>
-        <div class="vf-atc-info">Tax base (&#8369;) <input type="text" inputmode="decimal" class="vf-atc-base" placeholder="0.00" aria-label="Tax base"> &times; rate = withholding tax</div>
         <div class="nha-fg" style="display:none;"><label>Chargeability</label>
             <select class="vf-atc-rc">
                 <option value="">— None —</option>
@@ -1931,14 +1955,10 @@ function vf_addAtcLine(a = null) {
     div.querySelector('.vf-atc-rc').value   = a?.chargeability ?? '';
     div.querySelector('.vf-atc-code').addEventListener('change', () => vf_onAtcCodeSelect(idx));
     vf_bindMoneyInput(div.querySelector('.vf-atc-base'));
-    div.querySelector('.vf-atc-base').addEventListener('input', () => vf_setAtcShare(div)); // typed by hand: its share of the base changes
-    div.querySelectorAll('.vf-atc-rate, .vf-atc-base').forEach(el => {
-        el.addEventListener('input', () => vf_recalcAtcLine(idx));
-    });
+    div.querySelector('.vf-atc-rate').addEventListener('input', () => vf_recalcAtcLine(idx));
     $vf('vf-ded-container').appendChild(div);
-    vf_markAtcMulti();
     vf_atcAcctHint(div);
-    vf_setAtcShare(div);
+    vf_applyAtcLock(); // the new row's Tax Base is server-authoritative (Gross ÷ 1.12) same as every other ATC row
     // Bound after the row is attached to the DOM — nhaSearchableSelect reads the input's live
     // parentElement to anchor the dropdown, which is unreliable on a still-detached node.
     nhaSearchableSelect(div.querySelector('.vf-atc-code'), VF_ATC.map(c => ({ value: c.atc_code, label: c.description })));
@@ -1947,7 +1967,6 @@ function vf_addAtcLine(a = null) {
 
 function vf_removeAtcLine(idx) {
     $vf(`vf-atc-row-${idx}`)?.remove();
-    vf_markAtcMulti();
     vf_recalcAtc();
 }
 
@@ -1961,19 +1980,13 @@ function vf_atcAcctHint(tr) {
     el.textContent = [code, title].filter(Boolean).join(' ');
 }
 
-/** The Tax Base line under an ATC row is shown only when there are two or more ATC rows (the base is being split). */
-function vf_markAtcMulti() {
-    $vf('vf-ded-container').classList.toggle('vf-atc-multi', vf_atcRows().length > 1);
-}
-
 /**
  * Picking an ATC code prefills the rest of its row — the Rate(%) always follows the code's own
  * BIR default (fims.atc_codes.tax_rate), overwriting whatever was there before, since the rate is
- * intrinsic to the code, not a free choice; Tax Base and Chargeability are "never overwrite what's
- * already there" fills instead — Tax Base defaults to this DV's net-of-deductions amount, and
- * Chargeability defaults to the first selected RFA's own Responsibility Center
- * (fims.budget_allocation.requesting_rc_id), since that's who the withholding is normally charged
- * against.
+ * intrinsic to the code, not a free choice. Tax Base isn't filled here at all — vf_applyAtcLock()
+ * (called right after, in vf_addAtcLine()) always sets it to the VAT-exclusive base. Chargeability
+ * defaults to the first selected RFA's own Responsibility Center (fims.budget_allocation.
+ * requesting_rc_id) if not already set, since that's who the withholding is normally charged against.
  */
 function vf_onAtcCodeSelect(idx) {
     const tr = $vf(`vf-atc-row-${idx}`);
@@ -1981,19 +1994,10 @@ function vf_onAtcCodeSelect(idx) {
     const code    = tr.querySelector('.vf-atc-code').value;
     const atcDef  = VF_ATC.find(c => c.atc_code === code);
     const rateEl  = tr.querySelector('.vf-atc-rate');
-    const baseEl  = tr.querySelector('.vf-atc-base');
     const rcEl    = tr.querySelector('.vf-atc-rc');
 
     vf_atcAcctHint(tr);
     if (atcDef && isFinite(Number(atcDef.tax_rate))) rateEl.value = Number(atcDef.tax_rate).toFixed(2);
-
-    if (!baseEl.value) {
-        // Only the part of the base the other ATC rows haven't taken yet — a second row defaulting to the whole base
-        // made the rows' total exceed it at once. With a VAT line the base is the VAT-exclusive Tax Base (see vf_fullBase()).
-        const free = Math.max(0, Math.round((vf_fullBase() - vf_atcBaseTotal(tr)) * 100) / 100);
-        baseEl.value = vf_fmtMoneyVal(free);
-        vf_setAtcShare(tr);
-    }
 
     if (!rcEl.value) {
         const primaryRc = vf_rfas[vf_selectedRfaIds[0]]?.requesting_rc_id;
@@ -2031,6 +2035,7 @@ function vf_collectAtcLines() {
 }
 
 function vf_recalcAtc() {
+    vf_applyAtcLock(); // a row just got added/removed — Tax Base is the same for all of them either way
     vf_syncAutoJevLines(); // an ATC row just changed — refresh the hidden Accounting Entries grid's totals
     vf_recalc();           // withholding feeds Net Amount Payable
 }
@@ -2190,7 +2195,7 @@ function vf_recalc() {
     // loaded) — rebuild the breakdown so its rows follow it.
     if (Math.abs(gross - vf_renderedGross) > 0.005) vf_renderRfaBreakdown();
     const vatRow = vf_vatRow();
-    if (vatRow) vf_syncVat(vatRow); // VAT / Tax Base / Withholding VAT follow Gross (and re-base the ATC rows if Gross changed)
+    if (vatRow) vf_syncVat(vatRow); // VAT / Tax Base / Withholding VAT follow Gross — its Tax Base also feeds the ATC base (vf_fullBase(), used by vf_syncAtcBases() below)
     $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
         if (row.dataset.vat === '1') return; // handled by vf_syncVat() above — its rate applies to the Tax Base, not Gross
         // A rate-based deduction follows Gross (the server recomputes rate% x gross on save, so the form must too);
@@ -2582,7 +2587,7 @@ function vf_markRemittanceFields(d) {
     $vf('vf-doc-status-td').style.display = dr ? 'none' : '';
     
     $vf('vf-dv-date').style.maxWidth = dr ? '260px' : '';
-    $vf('vf-sec-b-hdr').textContent = dr ? 'B. Amount to Remit' : 'B. Amount and Deductions';
+    $vf('vf-sec-b-hdr').textContent = dr ? 'B. Amount to Remit' : 'B. Amount and VAT Computation';
     $vf('vf-rfa-breakdown').style.display = dr ? 'none' : '';
     $vf('vf-sec-b-note').style.display = dr ? 'none' : '';
     if (dr) $vf('vf-vendor-card').classList.remove('visible');
@@ -2786,20 +2791,11 @@ function vf_validate() {
     }
     check(!!$vf('vf-account-code').value.trim(), 'account-code', 'Account Code could not be determined from the selected RFA(s) or vendor — pick an RFA that has an account.');
 
-    // ATC Tax Bases are a split of one base: with a VAT line they may not exceed the VAT-exclusive Tax Base,
-    // otherwise not the DV's Amount (the server enforces the Amount ceiling too). Going above the net-of-deductions
-    // default but staying within the Amount is flagged under the rows (vf_renderAtcSummary()) but allowed.
-    if (vf_atcRows().length) {
-        // A row with a code but no base left (e.g. a second row added once the first already holds the whole base).
-        vf_collectAtcLines().forEach((l, i) => {
-            if (l.atc_code && l.tax_base <= 0) errors.push(`ATC row ${i + 1} (${l.atc_code}) has no Tax Base — give it its share of the base, or remove the row.`);
-        });
-        const atcTotal = vf_atcBaseTotal();
-        const ceiling  = vf_vatRow() ? vf_fullBase() : vf_numVal($vf('vf-gross').value);
-        if (atcTotal - ceiling > 0.005) {
-            errors.push(`ATC Tax Bases total ${vf_peso(atcTotal)}, more than the ${vf_vatRow() ? 'VAT-exclusive Tax Base' : 'Amount'} (${vf_peso(ceiling)}) — split the base between the ATC rows.`);
-        }
-    }
+    // Every ATC row withholds on the full VAT-exclusive Tax Base (Gross ÷ 1.12), locked by vf_applyAtcLock() —
+    // the only way it's still 0 is Gross itself being 0 (no RFA/Amount yet).
+    vf_collectAtcLines().forEach((l, i) => {
+        if (l.atc_code && l.tax_base <= 0) errors.push(`ATC row ${i + 1} (${l.atc_code}) has no Tax Base — the Amount must be greater than zero first.`);
+    });
 
     $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
         const acctInput = row.querySelector('.vf-ded-acct');
