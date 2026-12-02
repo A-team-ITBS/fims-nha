@@ -66,6 +66,7 @@ class FtlaService
         'POOL_MOVEMENT'           => 'Pool Movement',
         'REVERSION'               => 'Reversion',
         'SETTLEMENT_TO_MAIN'      => 'Settlement to Main Depository',
+        'ADMIN_FEE_FUND_TRANSFER' => 'Admin Fee Fund Transfer',   // the FTLA Request Memo (Accounting's Administration Fee) — see saveMemo()
     ];
 
     /** value => [name, color] — color matches the client's _statusBadge() COLOR_MAP. */
@@ -460,6 +461,47 @@ class FtlaService
         ) ?: null;
     }
 
+    // LAA / RFA Number dropdowns of the FTLA Request Memo (ftla-page.php) and
+    // the FTLA form (form/ftla-form.php): every Approved allocation of that
+    // type (fims.budget_allocation). Read-only and NOT scoped to the user's
+    // office (/budget_allocation/list is — Accounting / Treasury, who write the
+    // FTLA, request no RFAs themselves, so they would see none). An RFA also
+    // carries its budget / paid / remaining (the voucher form's figures — the
+    // memo lists only the RFAs with a balance). budget_allocation has no date of
+    // its own, so allocation_date (the memo's "RFA Date") is its created_at.
+    public function getAllocationOptions(string $type): array
+    {
+        $type = strtoupper(trim($type));
+        if (!in_array($type, ['RFA', 'LAA'], true)) {
+            return ['success' => false, 'message' => "type must be 'RFA' or 'LAA'."];
+        }
+
+        $rows = App\ExecuteRows(
+            "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.fiscal_year,
+                    a.fiscal_year::text AS fiscal_year_label, rc.rc_name AS department_name,
+                    a.created_at, to_char(a.created_at, 'YYYY-MM-DD') AS allocation_date
+             FROM fims.budget_allocation a
+             JOIN fims.settings_status st ON st.id = a.status_id
+             LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
+             WHERE a.allocation_type = '{$type}'
+               AND st.status_for = 'budget_allocation' AND st.name = 'Approved'
+               AND a.deleted_at IS NULL
+               AND COALESCE(a.allocation_number, '') <> ''
+             ORDER BY a.allocation_number",
+            'DB'
+        ) ?: [];
+
+        if ($type === 'RFA' && $rows) {
+            $bal = (new DisbursementVoucherService())->rfaBalances(array_column($rows, 'allocation_id'));
+            foreach ($rows as &$r) {
+                $r += $bal[(int) $r['allocation_id']] ?? ['budget_amount' => 0, 'paid_amount' => 0, 'remaining_balance' => 0];
+            }
+            unset($r);
+        }
+
+        return ['success' => true, 'data' => $rows];
+    }
+
     public function getUsedDvNumbers(int $excludeId = 0): array
     {
         $where = "dv_numbers IS NOT NULL AND dv_numbers <> ''";
@@ -585,6 +627,246 @@ class FtlaService
         );
 
         return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    // ── FTLA Request Memo (ftla-page.php "FTLA Request Memo" → Save Draft / Submit to Treasury) ──
+    //
+    // A memo is saved as a DRAFT FTLA (fims.fund_transfers) marked memo_status = DRAFT | SUBMITTED (migration
+    // "03 - alter_table/69 - fund_transfers_add_memo_request.sql"). Its fields map onto the FTLA's own columns:
+    // date → transfer_date, amount → transfer_amount, particulars → purpose, credit account → to_bank_account_id,
+    // FOR / THRU / subject / signatory → for_name … signatory_position_memo, RFA / LAA → rfa_id / laa_id plus
+    // signatories.rfa_number / rfa_date / laa_number / fiscal_year (the same keys the FTLA form uses). The transfer
+    // type is the memo form's "Type" (Regional / Admin Fee Fund Transfer; default by the user's RC, memoDefaults()). Submitting only locks the memo (memo_status SUBMITTED):
+    // the FTLA stays DRAFT so Treasury can complete it (debit account, transfer type, DVs) in the FTLA form and then
+    // submit it into the FTLA chain — update() edits a DRAFT FTLA only.
+
+    /** The types a memo can be saved as (the memo form's "Type"); the default follows the user's RC — memoDefaults(). */
+    private const MEMO_TRANSFER_TYPES = ['REGIONAL_FUND_TRANSFER', 'ADMIN_FEE_FUND_TRANSFER'];
+    private const RC_ACCOUNTING = '012';   // Accounting Department (same as AdminFeeService::RC_ACCOUNTING)
+
+    /** The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee Fund Transfer, else Regional. */
+    public function memoDefaults(int $userId): array
+    {
+        $rcId = null;
+        try {
+            $rcId = $userId > 0 ? GlobalService::getUserRcId($userId) : null;
+        } catch (\Exception $e) {
+            $rcId = null;
+        }
+        $types = array_map(fn ($v) => ['value' => $v, 'label' => self::TRANSFER_TYPES[$v]], self::MEMO_TRANSFER_TYPES);
+
+        return ['success' => true, 'data' => [
+            'transfer_type' => $rcId === self::RC_ACCOUNTING ? 'ADMIN_FEE_FUND_TRANSFER' : 'REGIONAL_FUND_TRANSFER',
+            'rc_id'         => $rcId,
+            'types'         => $types,
+        ]];
+    }
+
+    /** The memo's type: the one sent when it is a memo type, else the user's default. */
+    private function memoTransferType(array $b, int $userId): string
+    {
+        $t = strtoupper(trim((string) ($b['transfer_type'] ?? '')));
+
+        return in_array($t, self::MEMO_TRANSFER_TYPES, true) ? $t : $this->memoDefaults($userId)['data']['transfer_type'];
+    }
+
+    /** Save (create when $id is null, else update) a memo; $submit = also send it to Treasury (locks it). */
+    public function saveMemo(?int $id, array $b, int $userId, bool $submit): array
+    {
+        try {
+            $date   = substr(trim((string) ($b['date'] ?? '')), 0, 10);
+            $amount = $b['amount'] ?? null;
+            $errors = [];
+            if (!$this->validDate($date)) {
+                $errors[] = 'Date is required (YYYY-MM-DD).';
+            }
+            if (!is_numeric($amount) || (float) $amount <= 0) {
+                $errors[] = 'Amount must be greater than zero.';
+            }
+            foreach (['for_name' => 'FOR — Name', 'for_title' => 'FOR — Title', 'particulars' => 'Particulars'] as $k => $label) {
+                if (trim((string) ($b[$k] ?? '')) === '') {
+                    $errors[] = "{$label} is required.";
+                }
+            }
+            if ($errors) {
+                return ['success' => false, 'message' => implode(' ', $errors), 'errors' => $errors];
+            }
+
+            // the RFA / LAA picked by number → their allocation_id (blank / unknown number = none)
+            $allocId = function (string $type, string $number): ?int {
+                $number = trim($number);
+                if ($number === '') {
+                    return null;
+                }
+                $v = App\ExecuteScalar(
+                    "SELECT allocation_id FROM fims.budget_allocation WHERE allocation_type = '{$type}' AND deleted_at IS NULL
+                       AND allocation_number = " . $this->str($number) . ' ORDER BY allocation_id DESC LIMIT 1',
+                    'DB'
+                );
+
+                return $v ? (int) $v : null;
+            };
+            $rfaNumber = trim((string) ($b['rfa_number'] ?? ''));
+            $laaNumber = trim((string) ($b['laa_number'] ?? ''));
+            $memoSigs  = [
+                'rfa_number'  => $rfaNumber,
+                'rfa_date'    => trim((string) ($b['rfa_date'] ?? '')),
+                'laa_number'  => $laaNumber,
+                'fiscal_year' => trim((string) ($b['laa_fiscal_year'] ?? '')),
+            ];
+            $toBank = $this->intOrNull($b['to_bank_account_id'] ?? null);
+
+            App\Execute('BEGIN', 'DB');
+            if ($id === null) {
+                $res = $this->create([
+                    'status'                  => 'DRAFT',
+                    'transfer_type'           => $this->memoTransferType($b, $userId),
+                    'transfer_date'           => $date,
+                    'transfer_amount'         => $amount,
+                    'purpose'                 => $b['particulars'],
+                    'to_bank_account_id'      => $toBank === 'NULL' ? null : $toBank,
+                    'for_name'                => $b['for_name'] ?? null,
+                    'for_title'               => $b['for_title'] ?? null,
+                    'thru_name'               => $b['thru_name'] ?? null,
+                    'thru_title'              => $b['thru_title'] ?? null,
+                    'subject'                 => $b['subject'] ?? null,
+                    'signatory_name_memo'     => $b['sig_name'] ?? null,
+                    'signatory_position_memo' => $b['sig_title'] ?? null,
+                    'rfa_id'                  => $allocId('RFA', $rfaNumber),
+                    'laa_id'                  => $allocId('LAA', $laaNumber),
+                    'signatories'             => $memoSigs,
+                ], $userId);
+                if (empty($res['success'])) {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return $res;
+                }
+                $id = (int) $res['data']['fund_transfer_id'];
+                App\Execute("UPDATE {$this->table} SET memo_status = 'DRAFT' WHERE fund_transfer_id = {$id}", 'DB');
+            } else {
+                $cur = App\ExecuteRow("SELECT status, memo_status, ftla_number FROM {$this->table} WHERE fund_transfer_id = {$id} FOR UPDATE", 'DB');
+                if (!$cur || ($cur['memo_status'] ?? null) === null) {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return ['success' => false, 'message' => "FTLA Request Memo #{$id} not found.", 'httpCode' => 404];
+                }
+                if ($cur['memo_status'] !== 'DRAFT' || $cur['status'] !== 'DRAFT') {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return ['success' => false, 'message' => "The memo of {$cur['ftla_number']} was already submitted to Treasury — it can no longer be changed."];
+                }
+                $uid = $userId > 0 ? (string) $userId : 'NULL';
+                App\Execute(
+                    "UPDATE {$this->table} SET
+                        transfer_type = {$this->str($this->memoTransferType($b, $userId))},
+                        transfer_date = {$this->str($date)}, transfer_amount = {$this->decimal($amount)},
+                        purpose = {$this->str($b['particulars'])}, to_bank_account_id = {$toBank},
+                        for_name = {$this->strOrNull($b['for_name'] ?? null)}, for_title = {$this->strOrNull($b['for_title'] ?? null)},
+                        thru_name = {$this->strOrNull($b['thru_name'] ?? null)}, thru_title = {$this->strOrNull($b['thru_title'] ?? null)},
+                        subject = {$this->strOrNull($b['subject'] ?? null)},
+                        signatory_name_memo = {$this->strOrNull($b['sig_name'] ?? null)},
+                        signatory_position_memo = {$this->strOrNull($b['sig_title'] ?? null)},
+                        rfa_id = {$this->intOrNull($allocId('RFA', $rfaNumber))}, laa_id = {$this->intOrNull($allocId('LAA', $laaNumber))},
+                        signatories = COALESCE(signatories, '{}'::jsonb) || {$this->jsonb($memoSigs, '{}')},
+                        updated_by = {$uid}, updated_at = CURRENT_TIMESTAMP
+                     WHERE fund_transfer_id = {$id}",
+                    'DB'
+                );
+            }
+            if ($submit) {
+                $uid = $userId > 0 ? (string) $userId : 'NULL';
+                App\Execute(
+                    "UPDATE {$this->table} SET memo_status = 'SUBMITTED', memo_submitted_at = CURRENT_TIMESTAMP, memo_submitted_by = {$uid}
+                     WHERE fund_transfer_id = {$id}",
+                    'DB'
+                );
+            }
+            // the Administration Fee billings this memo requests (admin_fee_ids from the Admin Fee page): linked in the same transaction,
+            // so they leave its Collect Admin Fee list; refused (nothing saved) when one is no longer free — AdminFeeService::linkMemo()
+            $feeIds = $b['admin_fee_ids'] ?? [];
+            $feeIds = is_array($feeIds) ? $feeIds : explode(',', (string) $feeIds);
+            if ($err = (new AdminFeeService())->linkMemo($feeIds, $id)) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return ['success' => false, 'message' => $err];
+            }
+            App\Execute('COMMIT', 'DB');
+
+            $memo = $this->getMemo($id)['data'] ?? ['fund_transfer_id' => $id];
+
+            return [
+                'success' => true,
+                'message' => $submit
+                    ? "FTLA Request Memo {$memo['ftla_number']} submitted to Treasury."
+                    : "FTLA Request Memo {$memo['ftla_number']} saved as draft.",
+                'data'    => $memo,
+            ];
+        } catch (\Exception $e) {
+            try { App\Execute('ROLLBACK', 'DB'); } catch (\Exception $ignored) {}
+            App\LogError('FtlaService::saveMemo ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the FTLA Request Memo.'];
+        }
+    }
+
+    /** One memo, in the memo form's own field names (FtlaPage "FTLA Request Memo"). */
+    public function getMemo(int $id): array
+    {
+        $row = App\ExecuteRow(
+            "SELECT ft.fund_transfer_id, ft.ftla_number, ft.status, ft.memo_status, ft.memo_submitted_at, ft.transfer_type,
+                    to_char(ft.transfer_date, 'YYYY-MM-DD') AS date, ft.transfer_amount AS amount,
+                    ft.for_name, ft.for_title, ft.thru_name, ft.thru_title, ft.subject, ft.purpose AS particulars,
+                    ft.to_bank_account_id, ft.signatory_name_memo AS sig_name, ft.signatory_position_memo AS sig_title,
+                    ft.signatories->>'rfa_number' AS rfa_number, ft.signatories->>'rfa_date' AS rfa_date,
+                    ft.signatories->>'laa_number' AS laa_number, ft.signatories->>'fiscal_year' AS laa_fiscal_year,
+                    TRIM(CONCAT_WS(' ', su.first_name, su.last_name)) AS memo_submitted_by_name
+             FROM {$this->table} ft
+             LEFT JOIN {$this->tableUsers} su ON su.user_id = ft.memo_submitted_by
+             WHERE ft.fund_transfer_id = {$id} AND ft.memo_status IS NOT NULL",
+            'DB'
+        );
+        if (!$row) {
+            return ['success' => false, 'message' => "FTLA Request Memo #{$id} not found.", 'httpCode' => 404];
+        }
+        $row['is_editable'] = $row['memo_status'] === 'DRAFT' && $row['status'] === 'DRAFT';
+
+        return ['success' => true, 'data' => $row];
+    }
+
+    /** The saved memos (newest first), with their FTLA's status. Optional: memo_status, search, page, page_size. */
+    public function getMemoList(array $params): array
+    {
+        try {
+            $where = ['ft.memo_status IS NOT NULL'];
+            $ms    = strtoupper(trim((string) ($params['memo_status'] ?? '')));
+            if (in_array($ms, ['DRAFT', 'SUBMITTED'], true)) {
+                $where[] = "ft.memo_status = '{$ms}'";
+            }
+            if (!empty($params['search'])) {
+                $kw      = App\QuotedValue('%' . $params['search'] . '%', App\DataType::STRING, 'DB');
+                $where[] = "(ft.ftla_number ILIKE {$kw} OR ft.subject ILIKE {$kw} OR ft.purpose ILIKE {$kw} OR ft.signatories->>'rfa_number' ILIKE {$kw})";
+            }
+            $whereSql = implode(' AND ', $where);
+            $page     = max(1, (int) ($params['page'] ?? 1));
+            $limit    = min(100, max(1, (int) ($params['page_size'] ?? 10)));
+            $total    = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} ft WHERE {$whereSql}", 'DB');
+            $rows     = App\ExecuteRows(
+                "SELECT ft.fund_transfer_id, ft.ftla_number, ft.status, ft.memo_status, ft.memo_submitted_at,
+                        ft.transfer_date, ft.transfer_amount, ft.subject, ft.purpose, ft.for_name,
+                        ft.signatories->>'rfa_number' AS rfa_number, ft.created_at
+                 FROM {$this->table} ft
+                 WHERE {$whereSql}
+                 ORDER BY ft.created_at DESC, ft.fund_transfer_id DESC
+                 LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows, 'total' => $total];
+        } catch (\Exception $e) {
+            App\LogError('FtlaService::getMemoList ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the FTLA Request Memos.'];
+        }
     }
 
     // ── create / update ──

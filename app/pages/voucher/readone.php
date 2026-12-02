@@ -257,7 +257,6 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
             </div>
 
             <div class="nha-modal-foot no-print">
-                <button type="button" class="nha-btn nha-btn-ghost" onclick="vr_close()">Close</button>
                 <button type="button" class="nha-btn nha-btn-outline" onclick="vr_print()">Print</button>
                 <button type="button" class="nha-btn nha-btn-outline" id="vr-bir2307-btn" onclick="vr_printBir2307()" style="display:none;" title="BIR Form 2307 — Certificate of Creditable Tax Withheld at Source">BIR 2307</button>
                 <span id="vr-actions"></span>
