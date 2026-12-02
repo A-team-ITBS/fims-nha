@@ -426,14 +426,19 @@ class DeductionRemittanceService
                                   WHERE payroll_remittance_id = " . (int) $g['payroll_remittance_id'], 'DB');
                 }
                 $parts[] = (self::AGENCIES[$g['remittance_agency']] ?? $g['remittance_agency']) . ' ₱' . number_format($total, 2);
+                // the remittance DV's entry is summed to the agency's 4-part account (CPA): no itemized employee-share
+                // sub-ledgers (2-02-01-020-10, -20 …) or government-share line — one Due to … per account, same total.
+                // Only where that 4-part account can be posted to: a summary/header one (e.g. 2-99-99-993 Other Employee
+                // Deductions Payable) keeps its sub-ledger lines (2-99-99-993-10 …), which are the postable accounts.
+                $glOf = fn ($c) => preg_match('/^(\d+-\d+-\d+-\d+)/', (string) $c, $m) ? $m[1] : (string) $c;
+                $postable = $this->postableAccounts(array_unique(array_map(fn ($l) => $glOf($l['account_code']), $lines)));
                 foreach ($lines as $l) {
                     $amt = $l['debit'] - $l['credit'];
                     $l['kind'] === 'EMPLOYER' ? $gov += $amt : $emp += $amt;
-                    // the remittance DV's entry is summed to the agency's 4-part account (CPA): no itemized employee-share
-                    // sub-ledgers (2-02-01-020-10, -20 …) or government-share line — one Due to … per account, same total
-                    $gl = preg_match('/^(\d+-\d+-\d+-\d+)/', (string) $l['account_code'], $m) ? $m[1] : (string) $l['account_code'];
-                    $byAcct[$gl] ??= ['account_code' => $gl, 'amount' => 0.0, 'description' => '', 'kind' => 'EMPLOYEE'];
-                    $byAcct[$gl]['amount'] += $amt;
+                    $gl = $glOf($l['account_code']);
+                    $acct = isset($postable[$gl]) ? $gl : (string) $l['account_code'];
+                    $byAcct[$acct] ??= ['account_code' => $acct, 'amount' => 0.0, 'description' => '', 'kind' => 'EMPLOYEE'];
+                    $byAcct[$acct]['amount'] += $amt;
                 }
             }
             if ($byAcct) {   // each line is described by its account's title (Due to GSIS, Due to BIR …)
@@ -490,6 +495,25 @@ class DeductionRemittanceService
 
             return ['success' => false, 'message' => 'Failed to read the remittance for the DV.'];
         }
+    }
+
+    /** Of $codes, the Active chart accounts that allow posting (code => true). */
+    private function postableAccounts(array $codes): array
+    {
+        $codes = array_values(array_filter($codes, fn ($c) => $c !== ''));
+        if (!$codes) {
+            return [];
+        }
+        $out = [];
+        foreach (App\ExecuteRows(
+            'SELECT account_code FROM fims.chart_of_accounts WHERE status = \'Active\' AND posting_allowed IS TRUE AND account_code IN ('
+            . implode(', ', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), $codes)) . ')',
+            'DB'
+        ) ?: [] as $r) {
+            $out[$r['account_code']] = true;
+        }
+
+        return $out;
     }
 
     /** DisbursementVoucherService::create()/update(): error text, or null when remittance $id may be paid by DV $dvId. */

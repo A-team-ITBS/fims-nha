@@ -8,7 +8,7 @@ namespace PHPMaker2024\FIMS;
 // code instead), Journals (chronological, every account) and Trial Balance (totals, no detail).
 //
 // Column layout follows the illustrated "DISPLAY IN FIMS" format: account header carries Normal
-// Balance/Account Class, each row has its JEV No. and DV Number alongside Debit/Credit/running
+// Balance/Account Class, each row has its Ref No. alongside Debit/Credit/running
 // Balance, and the footer reads "Ending Balance as of [date]". (The Doc Ref No. column was removed
 // from the list and the SL popup; the ledger API still returns it, and the printed sheets use it.)
 // (The Entry Side + single Amount convention in that same illustration is the raw JEV-listing/
@@ -60,11 +60,11 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     #gl-sl-overlay .nha-tbl tr.gl-txn-head th.text-end { text-align: right; }
     #gl-sl-overlay .nha-tbl tr.gl-txn-head th:first-child { padding-left: 12px; }
     #gl-sl-overlay .nha-tbl tr.gl-txn-head:hover th { background: var(--afims-heading-fill, #000E3E); }
-    /* Particulars wraps and may shrink (was min-width 220px): with the long JEV / DV numbers and peso amounts the table got wider than
+    /* Particulars wraps and may shrink (was min-width 220px): with the long Ref No. values and peso amounts the table got wider than
        the modal once the rows loaded, and the last column — Balance — was pushed out of view to the right. */
-    #gl-sl-overlay .nha-tbl td:nth-child(4) { white-space: normal; min-width: 120px; }
-    /* ...and on a narrow window the JEV No. / DV Number of a transaction row (the cells after the date cell) may wrap too, so Balance stays in view */
-    #gl-sl-overlay .nha-tbl td.nha-td-date + td, #gl-sl-overlay .nha-tbl td.nha-td-date + td + td { white-space: normal; word-break: break-word; }
+    #gl-sl-overlay .nha-tbl td:nth-child(3) { white-space: normal; min-width: 120px; }
+    /* ...and on a narrow window the Ref No. of a transaction row (the cell after the date cell) may wrap too, so Balance stays in view */
+    #gl-sl-overlay .nha-tbl td.nha-td-date + td { white-space: normal; word-break: break-word; }
     #gl-root .gl-amt { color: inherit; text-decoration: none; cursor: pointer; }
     #gl-root .gl-amt:hover { color: var(--afims-primary-text); text-decoration: underline; }
     #gl-root .gl-link .gl-link-icon { margin-left: 6px; vertical-align: -1px; }
@@ -74,14 +74,14 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     html.afims-dark[data-bs-theme="dark"] #gl-root .gl-k-group td { background: var(--afims-surface-subtle, #22294A); color: #FFFFFF; }
     html.afims-dark[data-bs-theme="dark"] #gl-root .gl-k-gl .gl-lbl, html.afims-dark[data-bs-theme="dark"] #gl-root .gl-link { color: #8FB4FF; }
     #gl-root .gl-sl-modal-sub { font-size:var(--fs-sm); color: rgba(255,255,255,.8); margin-top: 2px; font-weight: 400; }
+    /* Popup title: ACCOUNT CODE / ACCOUNT NAME as a small label/value table instead of one "code — title" line */
+    #gl-root .gl-sl-idtbl { border-collapse: collapse; }
+    #gl-root .gl-sl-idtbl td { padding: 1px 0; line-height: 1.5; }
+    #gl-root .gl-sl-idtbl td.k { color: rgba(255,255,255,.7); font-weight: 600; text-transform: uppercase; font-size: var(--fs-xs); letter-spacing: .03em; white-space: nowrap; padding-right: 10px; }
+    #gl-root .gl-sl-idtbl td.v { color: #fff; font-weight: 700; font-size: var(--fs-md); }
     #gl-root .gl-sl-toggle { display: inline-block; width: 12px; margin-right: 2px; color: var(--afims-text-muted, #62657E); }
-    /* Balance column hidden everywhere on the page: the GL list, one account's ledger, and the preview modals (#gl-sl-overlay: SL list,
-       expanded SL transactions, All transactions). Debit/Credit already show the one-sided ending balance. To show it again, delete this rule. */
-    #gl-root .gl-bal-col { display: none; }
+    /* Balance column is shown in every transaction view (one account's ledger and the popups' transaction lists). */
     #gl-printall[disabled] { opacity: .7; cursor: progress; }
-    #gl-printall-menu .gl-printall-opt { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; cursor: pointer; color: var(--afims-text, #1e293b); font: inherit; font-size:var(--fs-base); }
-    #gl-printall-menu .gl-printall-opt:hover { background: var(--afims-surface-subtle, #F4F7FA); }
-    #gl-printall-menu .gl-printall-opt small { display: block; color: var(--afims-text-muted, #62657E); font-size:var(--fs-xs); margin-top: 1px; }
     #gl-load-overlay .gl-load-box { padding: 26px 28px 22px; text-align: center; }
     #gl-load-overlay .gl-load-track { background: var(--afims-border, #E2E4ED); height: 8px; border-radius: 4px; margin: 14px 0 10px; overflow: hidden; }
     #gl-load-overlay .gl-load-bar { height: 8px; width: 0; background: var(--afims-primary-text); border-radius: 4px; transition: width .2s; }
@@ -124,10 +124,25 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                 </button>
             </span>
             <div id="gl-printall-menu" role="menu" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:250px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-                <button type="button" role="menuitem" class="gl-printall-opt" data-mode="gl-detail">Print GL<small>General Ledger of every account — every transaction, JEV / DV # and check</small></button>
-                <button type="button" role="menuitem" class="gl-printall-opt" data-mode="sl-detail">Print SL<small>Subsidiary Ledger of every GL that has SLs — every transaction</small></button>
-                <button type="button" role="menuitem" class="gl-printall-opt" data-mode="gl">Print GL — Ledger card<small>NHA ledger card of every account, in yearly blocks</small></button>
-                <button type="button" role="menuitem" class="gl-printall-opt" data-mode="sl">Print SL — Ledger card<small>NHA ledger card of every SL, in yearly blocks</small></button>
+                <div style="padding:6px 10px 6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Format</strong>
+                        <button type="button" class="nha-btn" id="gl-pa-clear" style="padding:2px 10px;font-size:var(--fs-xs);" title="Clear the format and go back to the account list">Clear</button>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
+                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, Reference No., check</span></label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-fmt" value="card"> Ledger card <span style="color:var(--afims-text-muted,#62657E);">— yearly blocks</span></label>
+                    </div>
+                </div>
+                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
+                <div style="padding:6px 10px 8px;">
+                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Ledger</strong>
+                    <div style="display:flex;gap:14px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
+                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-kind" value="gl" checked> General Ledger</label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-kind" value="sl"> Subsidiary Ledger</label>
+                    </div>
+                    <button type="button" class="nha-btn" id="gl-pa-go" style="width:100%;margin-top:8px;padding:6px 12px;">Print</button>
+                </div>
             </div>
             <span id="gl-print-wrap" style="position:relative;display:none;">
                 <button id="gl-print" type="button" class="nha-btn-hdr" title="Print this account — General Ledger or Subsidiary Ledger" aria-haspopup="true" aria-expanded="false">
@@ -139,41 +154,18 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                 <div style="padding:6px 10px 6px;">
                     <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Format</strong>
                     <div id="gl-print-fmt" style="display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
-                        <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, JEV / DV #, check</span></label>
-                        <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="monthly"> Monthly <span style="color:var(--afims-text-muted,#62657E);">— Form 11 / books sheet</span></label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, Reference No., check</span></label>
                         <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="card"> Ledger card <span style="color:var(--afims-text-muted,#62657E);">— yearly blocks</span></label>
                     </div>
                 </div>
                 <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
-                <div style="padding:6px 10px 4px;">
-                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">General Ledger</strong>
-                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">NHA Form No. 11 — pick the book and year to print</div>
-                </div>
-                <div id="gl-print-sheets" style="max-height:220px;overflow-y:auto;"></div>
-                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
-                <div style="padding:6px 10px 4px;">
-                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Subsidiary Ledger</strong>
-                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">A sheet per SL account under it — pick the book and year</div>
-                </div>
-                <div id="gl-print-sl-sheets" style="max-height:200px;overflow-y:auto;"></div>
-                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
-                <div style="padding:6px 10px 4px;">
-                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Schedule</strong>
-                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Balance by sector / region → office → project → contract</div>
-                </div>
-                <div style="display:flex;gap:6px;align-items:center;padding:2px 10px 8px;">
-                    <label for="gl-sched-asof" style="font-size:var(--fs-sm);color:var(--afims-text-muted,#62657E);white-space:nowrap;">As of</label>
-                    <input type="date" id="gl-sched-asof" class="nha-filter-input" style="flex:1;min-width:0;padding:4px 8px;">
-                    <button type="button" class="nha-btn" id="gl-sched-go" style="padding:5px 12px;">Preview</button>
-                </div>
-                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
-                <div style="padding:6px 10px 4px;">
-                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Per Project / Program</strong>
-                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Uses the "As of" date above — a ledger sheet per project, or a summary per program</div>
-                </div>
-                <div style="display:flex;gap:6px;padding:2px 10px 8px;">
-                    <button type="button" class="nha-btn" id="gl-proj-go" style="padding:5px 12px;flex:1;">Per Project</button>
-                    <button type="button" class="nha-btn" id="gl-prog-go" style="padding:5px 12px;flex:1;">Per Program</button>
+                <div style="padding:6px 10px 8px;">
+                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Ledger</strong>
+                    <div style="display:flex;gap:14px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
+                        <label style="cursor:pointer;"><input type="radio" name="gl-print-kind" value="gl" checked> General Ledger</label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-print-kind" value="sl"> Subsidiary Ledger</label>
+                    </div>
+                    <button type="button" class="nha-btn" id="gl-print-go" style="width:100%;margin-top:8px;padding:6px 12px;">Print</button>
                 </div>
             </div>
         </div>
@@ -206,7 +198,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label">Book</label>
                 <select id="gl-filter-book" class="nha-filter-select">
-                    <option value="">All books</option>
+                    <option value="">Consolidated</option>
                 </select>
             </div>
         </div>
@@ -286,7 +278,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                     <div class="gl-sl-modal-sub" id="gl-sl-subtitle"></div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;">
-                    <button type="button" class="nha-btn nha-btn-outline" id="gl-sl-print" style="display:none;" title="Preview the General Ledger report — print or export to Excel">Preview</button>
+                    <button type="button" class="nha-btn nha-btn-outline" id="gl-sl-print" style="display:none;" title="Preview the General Ledger report — print or export to Excel">Print</button>
                     <button type="button" class="nha-modal-close" id="gl-sl-close" aria-label="Close">&times;</button>
                 </div>
             </div>
@@ -333,19 +325,19 @@ function gl_authFetch(url, opts = {}) {
 
 // The table header follows the view: the GL tree (account columns) or one account's ledger (transaction columns)
 function gl_setHead(tree) {
-    const h = $gl('gl-thead');
+    const h = $gl('gl-thead'); h.style.display = '';
     h.className = tree ? 'gl-head-light' : '';
     h.innerHTML = tree
-        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr>'
-        : '<tr><th>Posting Date</th><th>JEV No.</th><th>DV Number</th><th>Particulars</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th></tr>';
+        ? '<tr><th>Account code</th><th colspan="5">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr>'
+        : `<tr>${GL_TXN_HEAD_CELLS}</tr>`;
 }
-const GL_TXN_HEAD_CELLS = '<th>Account / Posting Date</th><th>JEV No.</th><th>DV Number</th><th>Description / Particulars</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col">Balance</th>';
+const GL_TXN_HEAD_CELLS = '<th>Date</th><th>Particulars</th><th>REF</th><th>Reference No.</th><th>Check No. / Check Date</th><th class="text-end">DEBIT</th><th class="text-end">CREDIT</th><th class="text-end gl-bal-col">BALANCE</th>';
 // Popup header: the SL list gets the light account header (each expanded SL adds its own transaction header row); "All transactions" gets the transaction header
 function gl_setSlHead(slList) {
-    const h = $gl('gl-sl-thead');
+    const h = $gl('gl-sl-thead'); h.style.display = '';
     h.className = slList ? 'gl-head-light' : '';
     h.innerHTML = slList
-        ? '<tr><th>Account code</th><th colspan="3">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col"></th></tr>'
+        ? '<tr><th>Account code</th><th colspan="4">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th><th class="text-end gl-bal-col"></th></tr>'
         : `<tr>${GL_TXN_HEAD_CELLS}</tr>`;
 }
 async function gl_boot() {
@@ -366,35 +358,39 @@ function gl_bindEvents() {
     });
     window.addEventListener('scroll', () => gl_togglePrintMenu(false), true);
     window.addEventListener('resize', () => gl_togglePrintMenu(false));
-    $gl('gl-print-sheets')?.addEventListener('click', e => {
+    // Print ▾ (one account): choose Format + General / Subsidiary Ledger, then Print — on the page's own Fiscal year / Book filters
+    $gl('gl-print-go')?.addEventListener('click', e => {
         e.stopPropagation();
-        const b = e.target.closest('.gl-print-sheet');
-        if (!b) return;
         gl_togglePrintMenu(false);
-        gl_dispatchPrint('gl', gl_printCode, { book_id: b.dataset.book, fund: b.dataset.fund, fiscal_year: b.dataset.year });
+        gl_dispatchPrint(gl_printKind(), gl_printCode);
     });
     $gl('gl-print-menu')?.addEventListener('click', e => e.stopPropagation());
-    $gl('gl-print-sl-sheets')?.addEventListener('click', e => {
-        e.stopPropagation();
-        const b = e.target.closest('.gl-print-sheet');
-        if (!b) return;
-        gl_togglePrintMenu(false);
-        gl_dispatchPrint('sl', gl_printCode, { book_id: b.dataset.book, fund: b.dataset.fund, fiscal_year: b.dataset.year });
-    });
     document.addEventListener('click', () => gl_togglePrintMenu(false));
     $gl('gl-sched-go')?.addEventListener('click', e => {
         e.stopPropagation();
-        const asOf = $gl('gl-sched-asof').value;
+        const asOf = gl_asOf() || gl_todayIso();
         gl_togglePrintMenu(false);
         gl_printSchedule(gl_printCode, asOf);
     });
     [['gl-proj-go', 'project'], ['gl-prog-go', 'program']].forEach(([id, mode]) => $gl(id)?.addEventListener('click', e => {
         e.stopPropagation();
-        const asOf = $gl('gl-sched-asof').value;
+        const asOf = gl_asOf() || gl_todayIso();
         gl_togglePrintMenu(false);
         gl_printProject(gl_printCode, asOf, mode);
     }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintMenu(false); });
+    // Format (Detailed / Ledger card) re-lays-out the table; the print then follows the same format
+    document.querySelectorAll('input[name="gl-print-fmt"]').forEach(r => r.addEventListener('change', () => { if (gl_ledger) gl_renderLedger(gl_ledger); gl_paintPopup(); }));
+    $gl('gl-pa-clear')?.addEventListener('click', e => {
+        e.stopPropagation();
+        gl_allSeq++;
+        document.querySelector('input[name="gl-pa-fmt"][value="detail"]').checked = true;
+        document.querySelector('input[name="gl-pa-kind"][value="gl"]').checked = true;
+        gl_load();   // back to the default account list
+    });
+    document.querySelectorAll('input[name="gl-pa-fmt"], input[name="gl-pa-kind"]').forEach(r => r.addEventListener('change', () => gl_renderAllFormat()));
+    $gl('gl-sched-asof')?.addEventListener('change', () => gl_load());   // As of date filters the table too
+    $gl('gl-asof-clear')?.addEventListener('click', e => { e.stopPropagation(); const i = $gl('gl-sched-asof'); if (i && i.value) { i.value = ''; gl_load(); } });
     $gl('gl-filter-fy')?.addEventListener('change', () => gl_load());
     $gl('gl-filter-book')?.addEventListener('change', () => gl_load());
 
@@ -427,12 +423,14 @@ function gl_bindEvents() {
         e.stopPropagation();
         gl_togglePrintAll($gl('gl-printall-menu').style.display === 'none', e.currentTarget);
     });
-    $gl('gl-printall-menu')?.addEventListener('click', e => {
+    // Print ▾ (list view): choose Format + General / Subsidiary Ledger, then Print — every account, on the page's own Fiscal year / Book / As of filters
+    $gl('gl-printall-menu')?.addEventListener('click', e => e.stopPropagation());
+    $gl('gl-pa-go')?.addEventListener('click', e => {
         e.stopPropagation();
-        const b = e.target.closest('.gl-printall-opt');
-        if (!b) return;
+        const fmt = document.querySelector('input[name="gl-pa-fmt"]:checked')?.value || 'detail';
+        const kind = document.querySelector('input[name="gl-pa-kind"]:checked')?.value || 'gl';
         gl_togglePrintAll(false);
-        gl_printAll(b.dataset.mode);
+        gl_printAll(kind + (fmt === 'detail' ? '-detail' : ''));
     });
     document.addEventListener('click', () => gl_togglePrintAll(false));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintAll(false); });
@@ -472,6 +470,8 @@ async function gl_loadFiscalYears() {
         if (!json.success) throw new Error(json.message || 'Failed to load fiscal years.');
         sel.innerHTML = '<option value="">All Years</option>' +
             (json.data ?? []).map(r => `<option value="${gl_esc(r.fiscal_yr)}">${gl_esc(r.fiscal_yr)}</option>`).join('');
+        const thisYear = String(new Date().getFullYear());   // default to today's Fiscal year, when it has postings
+        if ([...sel.options].some(o => o.value === thisYear)) sel.value = thisYear;
     } catch (e) {
         gl_showError('Fiscal years: ' + e.message);
     }
@@ -485,7 +485,7 @@ async function gl_loadBooks() {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load books.');
-        sel.innerHTML = '<option value="">All Books</option>' +
+        sel.innerHTML = '<option value="">Consolidated</option>' +
             (json.data ?? []).map(r => `<option value="${gl_esc(r.book_id)}">${gl_esc(r.name)}</option>`).join('');
     } catch (e) {
         gl_showError('Books: ' + e.message);
@@ -532,6 +532,7 @@ async function gl_load() {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
 
         // no account picked → the GL/SL tree; one account picked → its flat ledger
         const res  = await gl_authFetch(`${GL_API}/${gl_selectedAccount ? 'ledger' : 'tree'}?${params}`);
@@ -552,7 +553,7 @@ async function gl_load() {
         } else {
             $gl('gl-expand-toolbar').style.display = 'none';
             gl_renderSummary(json);
-            gl_renderTable(json.data ?? [], json.debit_normal);
+            gl_renderLedger(json);
             gl_renderEnding(json.ending_balance, json.debit_normal);
         }
     } catch (e) {
@@ -567,12 +568,9 @@ async function gl_load() {
 }
 
 /* ── Print ────────────────────────────────────────────────────────────────────────────────────────────
-   Print (a menu: General Ledger | Subsidiary Ledger) — in the header, once one account is picked in the Account
-   search (the account shown). General Ledger: the GENERAL LEDGER sheet, NHA Form No. 11 (prp_glPayload → prp_open(…, GL)): the account shown, for
-   ONE fiscal year and ONE book (the sheet is kept per book — the Book prints as the Fund): the Beginning Balance (the
-   book's Opening Balance), then per month one line per journal (CKDJ / CRDJ / ADADJ / GJ), the Closing Entry and the
-   Ending Balance. Needs one Book (the Fiscal Year filter, else the postings' single year).
-   Subsidiary Ledger (header menu, or the SL popup's "Print SL") — the SUBSIDIARY LEDGER sheet of each SL with postings (prp_glSlPayload → prp_open(…, SL)). */
+   Print (a menu: Format Detailed/Ledger card, Ledger General/Subsidiary) — in the header, once one account is picked
+   in the Account search (the account shown). Prints on the page's own Fiscal year / Book filters — see gl_printDetail
+   / gl_printCard below. */
 function gl_setPrintable(json) {
     gl_ledger = json;
     const wrap = $gl('gl-print-wrap');
@@ -581,6 +579,8 @@ function gl_setPrintable(json) {
 }
 // The Print menu (General Ledger | Subsidiary Ledger) — opened from the header Print (the account shown); `code` is the account it prints. Shown beside the button that opened it.
 let gl_printCode = '';
+// The menu's "As of" date — also a filter of the page: the table (and the prints) only include postings dated on or before it. Blank = no cutoff.
+const gl_asOf = () => { const v = $gl('gl-sched-asof')?.value || ''; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; };
 function gl_togglePrintMenu(open, anchor, code) {
     const menu = $gl('gl-print-menu');
     if (!menu) return;
@@ -591,9 +591,6 @@ function gl_togglePrintMenu(open, anchor, code) {
     }
     gl_hideError();
     gl_printCode = code;
-    gl_loadPrintSheets(code);
-    const asOf = $gl('gl-sched-asof');
-    if (asOf && !asOf.value) asOf.value = gl_todayIso();
     menu.style.display = '';
     const r = anchor.getBoundingClientRect();
     const w = menu.offsetWidth || 250;
@@ -602,43 +599,7 @@ function gl_togglePrintMenu(open, anchor, code) {
     menu.style.top  = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
     if (anchor.id === 'gl-print') anchor.setAttribute('aria-expanded', 'true');
 }
-// The General Ledger sheets the account can print — only (book, fiscal year) pairs with postings or an Opening
-// Balance (GET /print/gl-sheets), honouring the Fiscal Year filter — so the user picks from what exists.
-let gl_sheetsReq = 0;
-async function gl_loadPrintSheets(code) {
-    const box = $gl('gl-print-sheets');
-    const slBox = $gl('gl-print-sl-sheets');
-    if (!box) return;
-    const req = ++gl_sheetsReq;
-    box.innerHTML = '<div class="gl-print-note">Loading…</div>';
-    if (slBox) slBox.innerHTML = '';
-    try {
-        const params = new URLSearchParams({ account_code: code });
-        const fy = $gl('gl-filter-fy').value;
-        if (fy) params.set('fiscal_yr', fy);
-        const json = await gl_authFetch(`${GL_BASE.replace(/\/$/, '')}/print/gl-sheets?${params}`).then(r => r.json());
-        if (req !== gl_sheetsReq) return;
-        if (!json.success) throw new Error(json.message || 'Failed to load.');
-        const rows = json.data ?? [];
-        box.innerHTML = rows.length
-            ? rows.map(r => `<button type="button" role="menuitem" class="gl-print-sheet" data-book="${r.book_id}" data-fund="${gl_esc(r.book_name)}" data-year="${r.fiscal_yr}">
-                    <span>${gl_esc(r.book_name || ('Book ' + r.book_id))} — FY ${r.fiscal_yr}</span>
-                    <small>${r.postings ? r.postings + ' posting' + (r.postings === 1 ? '' : 's') : 'Beginning balance only'}</small>
-                </button>`).join('')
-            : `<div class="gl-print-note">Nothing to print${fy ? ' for FY ' + gl_esc(fy) : ''} — this account has no postings${fy ? ' that year' : ''}.</div>`;
-        // Subsidiary Ledger: only the book/year sheets where an SL account under it has postings or a beginning balance
-        const slRows = rows.filter(r => r.sl_postings || r.sl_opening);
-        if (slBox) slBox.innerHTML = slRows.length
-            ? slRows.map(r => `<button type="button" role="menuitem" class="gl-print-sheet" data-book="${r.book_id}" data-fund="${gl_esc(r.book_name)}" data-year="${r.fiscal_yr}">
-                    <span>${gl_esc(r.book_name || ('Book ' + r.book_id))} — FY ${r.fiscal_yr}</span>
-                    <small>${r.sl_postings ? r.sl_postings + ' SL posting' + (r.sl_postings === 1 ? '' : 's') : 'Beginning balances only'}</small>
-                </button>`).join('')
-            : '<div class="gl-print-note">No subsidiary ledger postings under this account.</div>';
-    } catch (e) {
-        if (req !== gl_sheetsReq) return;
-        box.innerHTML = `<div class="gl-print-note">Could not load the books: ${gl_esc(e.message)}</div>`;
-    }
-}
+const gl_printKind = () => document.querySelector('input[name="gl-print-kind"]:checked')?.value || 'gl';
 function gl_printOpts() {
     const book = $gl('gl-filter-book');
     return {
@@ -646,63 +607,6 @@ function gl_printOpts() {
         book_id: book ? book.value : '',
         fiscal_year: $gl('gl-filter-fy').value,
     };
-}
-// General Ledger — the account's ledger (GET /general_ledger/ledger with the page's Fiscal Year / Book filters; the one
-// already loaded when it is the account shown) → NHA Form No. 11.
-async function gl_print(code, pick = null) {
-    if (!code || typeof prp_open !== 'function') return;
-    gl_hideError();
-    // a sheet picked from the menu (its own book and year), else the page's filters
-    const opts = pick ? { book_id: String(pick.book_id), fund: pick.fund || '', fiscal_year: String(pick.fiscal_year || '') } : gl_printOpts();
-    if (!opts.book_id) {
-        gl_showError('Pick a Book to print — the General Ledger sheet is kept per book (the Book prints as the Fund).');
-        return;
-    }
-    window.PagePreloader?.show();
-    try {
-        const f = gl_printOpts();
-        let ledger = gl_ledger && gl_ledger.account?.account_code === code && f.book_id === opts.book_id && f.fiscal_year === opts.fiscal_year ? gl_ledger : null;
-        if (!ledger) {
-            const params = new URLSearchParams({ account_code: code, book_id: opts.book_id });
-            if (opts.fiscal_year) params.set('fiscal_yr', opts.fiscal_year);
-            ledger = await gl_authFetch(`${GL_API}/ledger?${params}`).then(r => r.json());
-            if (!ledger.success) throw new Error(ledger.message || 'Failed to load the account ledger.');
-        }
-        if (!opts.fiscal_year) {
-            const years = [...new Set((ledger.data ?? []).map(r => String(r.posting_date || '').slice(0, 4)).filter(Boolean))];
-            if (years.length > 1) {
-                gl_showError(code + ' has postings in ' + years.join(', ') + ' — pick a Fiscal Year to print (the ledger sheet is one year).');
-                return;
-            }
-            opts.fiscal_year = years[0] || String(new Date().getFullYear());
-        }
-        await prp_open(prp_glPayload(ledger, opts), { type: 'GL' });
-    } catch (e) {
-        gl_showError('Could not print: ' + e.message);
-    } finally {
-        window.PagePreloader?.hide();
-    }
-}
-// Subsidiary Ledger — the SL sheets of the account (GET /general_ledger/ledger-sl with the page's Fiscal Year / Book
-// filters — the same data the SL popup loads) → one SUBSIDIARY LEDGER sheet per SL with data in that book and year.
-async function gl_printSl(code, pick = null) {
-    if (!code || typeof prp_open !== 'function') return;
-    gl_hideError();
-    const params = new URLSearchParams({ account_code: code });
-    // a sheet picked from the menu (its own book and year), else the page's filters
-    const opts = pick ? { book_id: String(pick.book_id), fund: pick.fund || '', fiscal_year: String(pick.fiscal_year || '') } : gl_printOpts();
-    if (opts.fiscal_year) params.set('fiscal_yr', opts.fiscal_year);
-    if (opts.book_id) params.set('book_id', opts.book_id);
-    window.PagePreloader?.show();
-    try {
-        const json = await gl_authFetch(`${GL_API}/ledger-sl?${params}`).then(r => r.json());
-        if (!json.success) throw new Error(json.message || 'Failed to load the sub-ledgers.');
-        await prp_open(prp_glSlPayload(json, opts), { type: 'SL' });
-    } catch (e) {
-        gl_showError('Could not print: ' + e.message);
-    } finally {
-        window.PagePreloader?.hide();
-    }
 }
 /* ── Summary (account header — code/name/normal balance/class) ──────────────── */
 function gl_renderSummary(json) {
@@ -719,17 +623,139 @@ function gl_renderSummary(json) {
 function gl_renderEnding(endingBalance, debitNormal) {
     const el = $gl('gl-ending');
     el.style.display = '';
-    el.innerHTML = `Ending Balance as of ${gl_fmtDate(new Date().toISOString())}: <strong>${gl_peso(Math.abs(endingBalance))}${gl_balSide(endingBalance, debitNormal)}</strong>`;
+    el.innerHTML = `Ending Balance as of ${gl_fmtDate(new Date().toISOString())}: <strong>${gl_balHtml(endingBalance, debitNormal)}</strong>`;
 }
 
 /* ── Table ─────────────────────────────────────────────────── */
 function gl_renderTable(rows, debitNormal) {
     const tbody = $gl('gl-tbody');
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this account.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this account.</span></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map(r => gl_rowHtml(r, debitNormal)).join('');
+}
+
+/* One account's ledger laid out by the Print menu's Format, so the table and the print match:
+     Detailed    — every transaction (the plain table);
+     Monthly     — grouped by month, each month with its Total and month-end balance (Form 11 / books sheet);
+     Ledger card — yearly blocks: Beginning Balance (the book's opening for a picked Fiscal Year), the transactions, Ending Balance. */
+let gl_renderSeq = 0;
+async function gl_renderLedger(json) {
+    const seq = ++gl_renderSeq, rows = json.data ?? [], dn = json.debit_normal;
+    if (rows.length > 300) { $gl('gl-tbody').innerHTML = gl_loaderRow(`Preparing ${rows.length.toLocaleString()} transactions…`); await gl_nextPaint(); if (seq !== gl_renderSeq) return; }
+    if (gl_fmt() === 'detail' || !rows.length) { gl_cardOff('gl-thead'); gl_renderTable(rows, dn); return; }
+    if (gl_fmt() === 'card') {
+        const led = gl_ledgerSection(rows, dn, r => Number(r.running_balance));
+        $gl('gl-tbody').innerHTML = gl_cardCell('gl-thead', gl_sheetsHtml([gl_glCard(json.account, led, gl_fund() || 'Consolidated')]));
+        return;
+    }
+    gl_cardOff('gl-thead');
+    const html = await gl_ledgerHtml(rows, dn, gl_fmt(), json.account?.account_code);
+    if (seq === gl_renderSeq) $gl('gl-tbody').innerHTML = html;
+}
+// Monthly / Ledger-card body rows for a set of postings (shared by the page table and the transactions popups)
+async function gl_ledgerHtml(rows, dn, fmt, code) {
+    const hdr = t => `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${t}</td></tr>`;
+    const foot = (label, d, c, bal) => `<tr style="font-weight:700;border-top:1px solid var(--afims-border,#E4ECF2);">
+        <td colspan="5" class="text-end">${label}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${gl_peso(d)}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${gl_peso(c)}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(bal, dn)}</td></tr>`;
+    const groupBy = keyOf => { const m = new Map(); rows.forEach(r => { const k = keyOf(String(r.posting_date || '')); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
+    let html = '';
+    if (fmt === 'monthly') {
+        groupBy(s => s.slice(0, 7)).forEach(([k, rs]) => {
+            const d = rs.reduce((a, r) => a + (Number(r.debit) || 0), 0), c = rs.reduce((a, r) => a + (Number(r.credit) || 0), 0);
+            html += hdr(`${GL_MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`) + rs.map(r => gl_rowHtml(r, dn)).join('')
+                + foot('Total for the month', d, c, Number(rs[rs.length - 1].running_balance));
+        });
+    } else {   // card
+        const fy = $gl('gl-filter-fy').value, sign = dn ? 1 : -1;
+        let bal = fy && code ? Number((await gl_openings([code], fy, $gl('gl-filter-book').value, sign))[code] || 0) : 0;
+        groupBy(s => s.slice(0, 4)).forEach(([y, rs]) => {
+            const beg = bal;
+            let d = 0, c = 0;
+            const lines = rs.map(r => {
+                const dr = Number(r.debit) || 0, cr = Number(r.credit) || 0;
+                d += dr; c += cr; bal = Math.round((bal + sign * (dr - cr)) * 100) / 100;
+                return gl_rowHtml({ ...r, running_balance: bal }, dn);
+            }).join('');
+            html += hdr('Year ' + y)
+                + `<tr><td colspan="5" class="text-end" style="font-style:italic;">Beginning Balance</td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(beg, dn)}</td></tr>`
+                + lines + foot('Ending Balance', d, c, bal);
+        });
+    }
+    return html;
+}
+
+/* GL list view (no account picked): choosing a Format in the Print menu lays every account's transactions out in that format
+   in the table (General Ledger → one section per GL; Subsidiary Ledger → one section per SL). Refresh returns to the account list. */
+let gl_allSeq = 0;
+const gl_loaderRow = msg => `<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> ${msg}</div></td></tr>`;
+const gl_nextPaint = () => new Promise(r => setTimeout(r, 30));   // lets the browser paint the loader before a big render blocks it
+async function gl_renderAllFormat() {
+    if (gl_selectedAccount || gl_ledger || !gl_list.length) return;
+    const pa = n => document.querySelector(`input[name="gl-pa-${n}"]:checked`)?.value;
+    const seq = ++gl_allSeq, fmt = pa('fmt') || 'detail', kind = pa('kind') || 'gl', tbody = $gl('gl-tbody');
+    gl_setHead(false);
+    tbody.innerHTML = gl_loaderRow('Loading…');
+    try {
+        const gls = gl_list.filter(n => n.kind === 'gl' && (Number(n.total_debit) || Number(n.total_credit)));
+        const opts = gl_printOpts();
+        const jsons = [];
+        for (let k = 0; k < gls.length; k += 5) {   // 5 accounts at a time, with a running count
+            tbody.innerHTML = gl_loaderRow(`Loading transactions… ${Math.min(k, gls.length)} of ${gls.length} accounts`);
+            jsons.push(...await Promise.all(gls.slice(k, k + 5).map(n => gl_fetchLedger(n.account_code, opts))));
+            if (seq !== gl_allSeq) return;
+        }
+        tbody.innerHTML = gl_loaderRow('Preparing the ledger…');
+        await gl_nextPaint();
+        if (seq !== gl_allSeq) return;
+        let html = '';
+        const cards = [], fund = gl_fund() || 'Consolidated';
+        for (const [i, json] of jsons.entries()) {
+            const dn = json.debit_normal !== false, rows = json.data ?? [];
+            if (!rows.length) continue;
+            const sections = kind === 'sl'
+                ? Object.entries(rows.reduce((m, r) => { if (r.sl_account_code) (m[r.sl_account_code] ||= { title: r.sl_name || '', rows: [] }).rows.push(r); return m; }, {}))
+                    .sort((a, b) => a[0] < b[0] ? -1 : 1).map(([c, o]) => ({ code: c, title: o.title, rows: o.rows }))
+                : [{ code: gls[i].account_code, title: gls[i].account_title, rows }];
+            for (const sec of sections) {
+                let run = 0;
+                const rs = sec.rows.map(r => { run += dn ? (Number(r.debit) || 0) - (Number(r.credit) || 0) : (Number(r.credit) || 0) - (Number(r.debit) || 0); return { ...r, running_balance: kind === 'sl' ? run : r.running_balance }; });
+                const td = rs.reduce((a, r) => a + (Number(r.debit) || 0), 0), tc = rs.reduce((a, r) => a + (Number(r.credit) || 0), 0), net = Math.round((td - tc) * 100) / 100;
+                if (fmt === 'card') {
+                    const led = gl_ledgerSection(rs, dn, r => Number(r.running_balance));
+                    cards.push(kind === 'sl' ? { title: 'SUBSIDIARY LEDGER', left: sec.title, right: [gls[i].account_title, sec.code, fund], rows: led.rows } : gl_glCard({ account_title: sec.title, account_code: sec.code }, led, fund));
+                    continue;
+                }
+                html += `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(sec.code)}</span> — ${gl_esc(sec.title)}</td></tr>`;
+                if (fmt === 'detail') {
+                    html += rs.map(r => gl_rowHtml(r, dn)).join('') + `<tr class="gl-k-group"><td colspan="5" style="font-weight:700;">Ending Balance</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(net > 0 ? net : 0)}</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(net < 0 ? -net : 0)}</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_balHtml(run, dn)}</td></tr>`;
+                }
+            }
+        }
+        if (seq !== gl_allSeq) return;
+        if (fmt === 'card' && cards.length) html = gl_cardCell('gl-thead', gl_sheetsHtml(cards));
+        tbody.innerHTML = html || '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions.</span></div></td></tr>';
+    } catch (e) {
+        if (seq === gl_allSeq) tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+    }
+}
+// The transactions popup follows the Print menu's Format too (Detailed = plain rows + Ending Balance)
+let gl_popView = null;   // { tbody, rows, dn, code, endHtml }
+async function gl_paintPopup() {
+    const v = gl_popView; if (!v) return;
+    const fmt = gl_fmt(), seq = ++gl_renderSeq;
+    if (v.rows.length > 300) { v.tbody.innerHTML = gl_loaderRow(`Preparing ${v.rows.length.toLocaleString()} transactions…`); await gl_nextPaint(); if (seq !== gl_renderSeq || gl_popView !== v) return; }
+    if (fmt === 'card' && v.cards) { v.tbody.innerHTML = gl_cardCell('gl-sl-thead', gl_sheetsHtml(v.cards())); return; }
+    gl_cardOff('gl-sl-thead');
+    const html = fmt === 'detail' ? v.rows.map(r => gl_rowHtml(r, v.dn)).join('') + v.endHtml : await gl_ledgerHtml(v.rows, v.dn, fmt, v.code);
+    if (seq === gl_renderSeq && gl_popView === v) v.tbody.innerHTML = html;
 }
 
 /* Default view (no account picked): the GL accounts only (GET /general_ledger/tree), in the Code / Description / Debit /
@@ -750,8 +776,8 @@ function gl_nodeRow(n, popup) {
     // in the GL list the amounts are links → every transaction of the account (GL + its SLs)
     const amt = (html, show) => (!popup && show) ? `<a href="#" class="gl-amt" role="button" title="Click to see all transactions">${html}</a>` : html;
     return `<tr class="gl-node gl-k-${n.kind}${expandable && popup ? ' gl-clickable' : ''}" data-id="${gl_esc(n.account_id)}" data-parent="${gl_esc(n.parent_id ?? '')}" data-code="${gl_esc(n.account_code)}" style="--gl-depth:${depth};">
-        ${popup ? '' : `<td class="gl-lbl"><span class="nha-mono gl-code">${gl_esc(n.account_code)}</span></td><td colspan="3">${expandable ? `<a href="#" class="gl-link" role="button" title="Click to see the subsidiary ledgers">${gl_esc(n.account_title)}<svg class="gl-link-icon" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6                M15 3h6v6M10 14L21 3"/></svg></a>` : gl_esc(n.account_title)}</td>`}
-                ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${n.has_children ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
+        ${popup ? '' : `<td class="gl-lbl"><span class="nha-mono gl-code">${gl_esc(n.account_code)}</span></td><td colspan="5">${expandable ?`<a href="#" class="gl-link" role="button" title="Click to see the subsidiary ledgers">${gl_esc(n.account_title)}<svg class="gl-link-icon" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6                M15 3h6v6M10 14L21 3"/></svg></a>` : gl_esc(n.account_title)}</td>`}
+                ${!popup ? '' : `<td colspan="5" class="gl-lbl"><span class="gl-sl-toggle">${n.has_children ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_debit), Number(n.total_debit))}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_credit), Number(n.total_credit))}</td>
         ${popup ? '<td class="gl-bal-col"></td>' : ''}
@@ -784,6 +810,11 @@ function gl_slsUnder(id) {
     return sls;
 }
 
+// the popup title: ACCOUNT CODE / ACCOUNT NAME as a label/value table, instead of one "code — title" line
+function gl_slTitleHtml(code, title) {
+    return `<table class="gl-sl-idtbl"><tr><td class="k">Account Code:</td><td class="v">${gl_esc(code)}</td></tr>
+<tr><td class="k">Account Name:</td><td class="v">${gl_esc(title)}</td></tr></table>`;
+}
 // GL click → popup with the SL accounts under it
 function gl_openGlPopup(id) {
     const gl = gl_nodes[id];
@@ -791,10 +822,10 @@ function gl_openGlPopup(id) {
     const sls = gl_slsUnder(id);
     gl_open = {};
     // postings made straight to the GL (not to an SL) are not listed here — they belong on an SL account
-    gl_txnData = null; gl_showExport(false);
+    gl_txnData = null; gl_popView = null; gl_showExport(false);
     const tbody = $gl('gl-sl-tbody');
     gl_setSlHead(true);
-    $gl('gl-sl-title').textContent = `${gl.account_code} — ${gl.account_title}`;
+    $gl('gl-sl-title').innerHTML = gl_slTitleHtml(gl.account_code, gl.account_title);
     $gl('gl-sl-subtitle').textContent = sls.length
         ? `${sls.filter(n => !n.direct).length} subsidiary ledger${sls.filter(n => !n.direct).length === 1 ? '' : 's'} · click one to see its sub-accounts or transactions`
         : '';
@@ -805,7 +836,7 @@ function gl_openGlPopup(id) {
     }
     tbody.innerHTML = sls.map(n => gl_nodeRow(n, true)).join('');
     gl_txnData = { kind: 'sl', gl, sls: sls.filter(n => !n.direct), json: null };   // Preview fetches the postings when clicked
-    gl_showExport(true);
+    gl_showExport(false);   // the SL list has no Print — it appears on the transactions popup
     $gl('gl-sl-overlay').classList.add('open');
     gl_applyTree(tbody);
 }
@@ -816,7 +847,7 @@ function gl_showExport(show) {
 }
 function gl_filterText() {
     const sel = id => { const e = $gl(id); return e && e.value ? e.options[e.selectedIndex].text : ''; };
-    return [['Fiscal year', sel('gl-filter-fy') || 'All years'], ['Book', sel('gl-filter-book') || 'All books']];
+    return [['Fiscal year', sel('gl-filter-fy') || 'All years'], ['Book', sel('gl-filter-book') || 'Consolidated']];
 }
 const gl_num = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Report layout (the NHA ledger card): a "SUBSIDIARY LEDGER" / "GENERAL LEDGER" line with REFERENCE n, a boxed header (account title
@@ -827,7 +858,8 @@ const GL_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const GL_HEAD = ['DATE', 'ITEMS', 'FOLIO', 'DEBITS', 'CREDITS', 'BALANCE'];
 const gl_monYr = (y, m) => y && m ? `${GL_MON[m - 1]}-${String(y).slice(2)}` : '';
 // a balance (normal side positive) as printed: "-" for zero, (1,234.00) when it is on the abnormal side
-const gl_balTxt = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${gl_num(-v)})` : gl_num(v));
+const gl_balTxt = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `−${gl_num(-v)}` : `+${gl_num(v)}`);
+const GL_BAL_XLFMT = '+#,##0.00;-#,##0.00;"-"';   // Excel number format of a Balance cell: + normal side, - abnormal side
 // the ledger lines of one account ? { rows: [{ t: 'beg' | 'post' | 'end' | 'gap', c: [date, items, folio, debit, credit, balance] }] }
 function gl_ledgerSection(rows, debitNormal, balOf) {
     const mv = r => (debitNormal ? 1 : -1) * ((Number(r.debit) || 0) - (Number(r.credit) || 0));
@@ -886,7 +918,7 @@ function gl_fund() {
 const gl_slCards = (gl, secs, fund) => secs.map(sec => ({ title: 'SUBSIDIARY LEDGER', left: sec.title, right: [gl.account_title, sec.code, fund], rows: sec.rows }));
 const gl_glCard = (gl, led, fund) => ({ title: 'GENERAL LEDGER', left: gl.account_title, right: ['NATIONAL HOUSING AUTHORITY', gl.account_code, fund], rows: led.rows });
 function gl_reportCards(d) {
-    const fund = d.fund || gl_fund() || 'All books';
+    const fund = d.fund || gl_fund() || 'Consolidated';
     if (d.kind === 'allsl') return d.items.flatMap(it => gl_slCards(it.gl, it.secs, fund));
     if (d.kind === 'allgl') return d.items.map(it => gl_glCard(it.gl, it.ledger, fund));
     if (d.kind === 'sl') return gl_slCards(d.gl, gl_slSections(d), fund);
@@ -935,6 +967,29 @@ const GL_REPORT_CSS = `*{box-sizing:border-box} body{margin:0;font-family:"Times
  tr.gap td{height:12px}
  tr{page-break-inside:avoid;break-inside:avoid}
  table.gl-top.pb{page-break-before:always;break-before:page}`;
+// On-screen ledger card: the card's content (DATE | ITEMS | FOLIO | DEBITS | CREDITS | BALANCE, Beginning / Ending Balance per year)
+// in the page's own table styling — the dark header row, a light heading per account, the normal rows.
+const GL_CARD_HEAD = '<tr><th>DATE</th><th colspan="3">ITEMS</th><th>FOLIO</th><th class="text-end">DEBITS</th><th class="text-end">CREDITS</th><th class="text-end gl-bal-col">BALANCE</th></tr>';
+function gl_cardCell(theadId, rowsHtml) {
+    const h = $gl(theadId); if (h) { h.style.display = ''; h.className = ''; h.innerHTML = GL_CARD_HEAD; }
+    return rowsHtml;
+}
+function gl_cardOff(theadId) { if (theadId === 'gl-thead') gl_setHead(false); else gl_setSlHead(false); }
+function gl_sheetsHtml(cards) {
+    const amt = v => typeof v === 'number' ? gl_peso(v) : '';
+    return cards.map(c => {
+        let html = `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(c.right[1])}</span> — ${gl_esc(c.left)}
+            <span style="font-weight:400;color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);margin-left:8px;">${gl_esc(c.title)} · ${gl_esc(c.right[2])}</span></td></tr>`;
+        html += c.rows.map(r => {
+            if (r.t === 'gap') return '<tr><td colspan="8" style="padding:2px;"></td></tr>';
+            const strong = r.t === 'end' ? 'font-weight:700;border-top:1px solid var(--afims-border,#E4ECF2);' : (r.t === 'beg' ? 'font-style:italic;' : '');
+            return `<tr style="${strong}"><td class="nha-td-date">${gl_esc(r.c[0])}</td><td colspan="3">${gl_esc(r.c[1])}</td><td class="nha-mono">${gl_esc(r.c[2])}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm">${amt(r.c[3])}</td><td class="text-end nha-mono u-tabular-nums u-text-sm">${amt(r.c[4])}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${typeof r.c[5] === 'number' ? gl_balTxt(r.c[5]) : gl_esc(r.c[5])}</td></tr>`;
+        }).join('') || '<tr><td colspan="8">No postings.</td></tr>';
+        return html;
+    }).join('');
+}
 const gl_reportName = (d = gl_txnData) => d.kind === 'detail' ? d.name : d.kind === 'allsl' ? 'Subsidiary-Ledger_All-GL' : d.kind === 'allgl' ? 'General-Ledger_All' : d.kind === 'sl' ? `Subsidiary-Ledger_${d.gl.account_code}` : `General-Ledger_${d.gl.account_code}`;
 // Preview → a report window with an Excel button and a Print button in its toolbar. The SL list popup fetches its postings first.
 async function gl_previewTxns() {
@@ -949,6 +1004,7 @@ async function gl_previewTxns() {
             if (fy) params.set('fiscal_yr', fy);
             const book = $gl('gl-filter-book').value;
             if (book) params.set('book_id', book);
+            if (gl_asOf()) params.set("as_of", gl_asOf());
                 const res  = await gl_authFetch(`${GL_API}/ledger?${params}`);
             const json = await res.json();
             if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the postings.');
@@ -1019,7 +1075,7 @@ function gl_xlSheet(ws, o) {
             c.font = { name: TNR, bold: t === 'end' };
             c.border = { left: i === 1 ? med : thin, right: i === 6 ? med : thin, bottom: t === 'end' ? med : hair };
             c.alignment = { vertical: 'bottom', wrapText: i === 2, horizontal: i >= 4 ? 'right' : (i === 3 ? 'center' : undefined) };
-            if (i >= 4) c.numFmt = '#,##0.00;(#,##0.00);"-"';
+            if (i >= 4) c.numFmt = i === 6 ? GL_BAL_XLFMT : '#,##0.00;(#,##0.00);"-"';
         }
         return r;
     };
@@ -1032,7 +1088,7 @@ async function gl_excelWorkbook(d) {
     if (!window.ExcelJS) { alert('The Excel library failed to load. Check your internet connection and reload the page.'); return; }
     try {
         const isSl = d.kind === 'allsl';
-        const fund = gl_fund() || 'All books';
+        const fund = gl_fund() || 'Consolidated';
         const wb = new ExcelJS.Workbook();
         const used = new Set();
         const sheetName = code => {   // tab names: max 31 chars, none of \ / ? * [ ] :, unique
@@ -1097,10 +1153,7 @@ let gl_menuData = null;   // the single-account Detailed / Ledger-card preview n
 function gl_excelMenu() { gl_excelTxns(gl_menuData); }
 const gl_chkDate = iso => { const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number); return y ? `${GL_MON[m - 1]} ${d}, ${y}` : ''; };
 function gl_dispatchPrint(kind, code, pick) {
-    const f = gl_fmt();
-    if (f === 'detail') return gl_printDetail(kind, code, pick);
-    if (f === 'card') return gl_printCard(kind, code, pick);
-    return kind === 'sl' ? gl_printSl(code, pick) : gl_print(code, pick);
+    return gl_fmt() === 'card' ? gl_printCard(kind, code, pick) : gl_printDetail(kind, code, pick);
 }
 async function gl_openings(codes, year, bookId, sign) {
     if (!year || !codes.length) return {};
@@ -1116,6 +1169,7 @@ async function gl_fetchLedger(code, opts) {
     const p = new URLSearchParams({ account_code: code });
     if (opts.fiscal_year) p.set('fiscal_yr', opts.fiscal_year);
     if (opts.book_id) p.set('book_id', opts.book_id);
+    if (gl_asOf()) p.set("as_of", gl_asOf());
     const res = await gl_authFetch(`${GL_API}/ledger?${p}`);
     const json = await res.json();
     if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the account ledger.');
@@ -1155,7 +1209,7 @@ function gl_detailBlocks(rows, dn, open, year) {
 // the Detailed cards of one /ledger response: kind 'gl' → one card; 'sl' → one per SL with postings (or an opening balance)
 async function gl_detailCards(kind, json, opts, sls) {
     const dn = json.debit_normal !== false, gl = json.account, rows = json.data ?? [], sign = dn ? 1 : -1;
-    const meta = { dn, gl, fund: opts.fund || 'All books', fy: opts.fiscal_year || 'All years', book: opts.fund || 'All books' };
+    const meta = { dn, gl, fund: opts.fund || 'Consolidated' };
     if (kind === 'gl') {
         const op = (await gl_openings([gl.account_code], opts.fiscal_year, opts.book_id, sign))[gl.account_code] || 0;
         const blocks = gl_detailBlocks(rows, dn, op, opts.fiscal_year);
@@ -1170,13 +1224,13 @@ async function gl_detailCards(kind, json, opts, sls) {
         .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_detailBlocks(byCode[o.code] || [], dn, ops[o.code] || 0, opts.fiscal_year) }));
 }
 // a balance as the Detailed sheet prints it: "-" for zero, else the amount with the side it sits on
-const gl_dBal = (v, dn) => Math.abs(v) < 0.005 ? '-' : gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
+const gl_dBal = (v, dn) => Math.abs(v) < 0.005 ? '-' : (v > 0 ? '+' : '−') + gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
 const GL_DETAIL_CSS = `<style>
 .gd-wrap{font-family:Arial,Helvetica,sans-serif;color:#000;margin-bottom:26px} .gd-wrap.pb{page-break-before:always;break-before:page}
 .gd-form{font-size:11px;font-weight:bold;min-height:13px} .gd-title{text-align:center;font-size:26px;font-weight:bold;margin:2px 0}
 .gd-ag{text-align:center;font-weight:bold;font-size:13px;text-decoration:underline} .gd-agl{text-align:center;font-size:9px;font-style:italic}
 table.gd-meta{width:100%;border-collapse:collapse;margin:12px 0 6px;font-size:13px} table.gd-meta td{padding:2px 0;vertical-align:top} table.gd-meta td.r{width:34%}
-.gd-sm{font-size:9px;color:#444;font-style:italic} .gd-sl{font-size:13px;margin:16px 0 4px}
+.gd-gltitle{font-size:18px;font-weight:bold;margin:14px 0 2px}
 table.gd-t{width:100%;border-collapse:collapse;table-layout:fixed;border:2px solid #000}
 table.gd-t th{border:1px solid #000;padding:6px 4px;font-size:12px}
 table.gd-t td{padding:3px 6px;vertical-align:top;border-left:1px solid #000;border-right:1px solid #000;border-bottom:1px dotted #777;font-size:11.5px}
@@ -1204,12 +1258,11 @@ function gl_detailCard(c, brk, excel) {
 <div class="gd-form">${isGl ? 'NHA Form No. 11' : ''}</div>
 <div class="gd-title">${isGl ? 'GENERAL LEDGER' : 'SUBSIDIARY LEDGER'}</div>
 <div class="gd-ag">NATIONAL HOUSING AUTHORITY</div><div class="gd-agl">Agency</div>
-<table class="gd-meta"><tr><td><b>Fund:</b> ${gl_esc(c.fund)}</td><td class="r"><b>${isGl ? '' : 'GL '}Account Code:</b> ${gl_esc(c.gl.account_code)}</td></tr>
- <tr><td><b>${isGl ? '' : 'GL '}Account Title:</b> <i>${gl_esc(c.gl.account_title)}</i></td><td class="r"><b>Sheet No.</b></td></tr>
- <tr><td class="gd-sm">Fiscal year: ${gl_esc(c.fy)} &nbsp;|&nbsp; Book: ${gl_esc(c.book)}</td><td></td></tr></table>
-${isGl ? '' : `<div class="gd-sl"><b>SL Account Code:</b> ${gl_esc(c.sl.code)} &nbsp; <b>SL Account Title:</b> <i>${gl_esc(c.sl.title)}</i></div>`}
+${isGl ? '' : `<div class="gd-gltitle">${gl_esc(c.gl.account_title.toUpperCase())}</div>`}
+<table class="gd-meta"><tr><td><b>Account Code:</b> ${gl_esc(isGl ? c.gl.account_code : c.sl.code)}</td><td class="r"><b>Book:</b> ${gl_esc(c.fund)}</td></tr>
+ <tr><td><b>Account Title:</b> <i>${gl_esc(isGl ? c.gl.account_title : c.sl.title)}</i></td><td class="r"><b>Page No.</b></td></tr></table>
 <table class="gd-t"><colgroup><col style="width:7%"><col style="width:28%"><col style="width:7%"><col style="width:15%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:11%"></colgroup>
-<tr><th>Date</th><th>Particulars</th><th>REF</th><th>JEV / DV #</th><th>Check No. / Check Date</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>
+<tr><th>Date</th><th>Particulars</th><th>REF</th><th>Reference No.</th><th>Check No. / Check Date</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>
 ${body || '<tr><td></td><td>No postings.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>'}
 </table></div>`;
 }
@@ -1395,7 +1448,7 @@ async function gl_excelSchedule(s = gl_schedData) {
      Per Project : one sheet (page / Excel tab) per project, headed "SUBSIDIARY LEDGER" + the account.
      Per Program : one sheet per program — a green banner (account, program, regions) and every project of the program stacked below. */
 let gl_projData = null;   // { mode, account, as_of, fund, dn, projects[], programs[] } — what the preview's Excel button exports
-const gl_pjNum = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${gl_num(-v)})` : gl_num(v));
+const gl_pjNum = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `−${gl_num(-v)}` : `+${gl_num(v)}`);
 const gl_pjSplit = s => { const m = String(s || '').match(/^(.*?)\s*-\s+(.*)$/); return m ? [m[1], m[2]] : [String(s || ''), '']; };   // "Region 3 - Bulacan District Office" → ["Region 3", "Bulacan District Office"]
 function gl_projGroups(rows, dn) {
     const r2 = v => Math.round(v * 100) / 100, sg = dn ? 1 : -1;
@@ -1515,7 +1568,7 @@ async function gl_excelProject(d = gl_projData) {
                 if (x.k === 'yr') { r.font = { bold: true }; r.getCell(1).alignment = { horizontal: 'center' }; return; }
                 r.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
                 r.getCell(2).alignment = { wrapText: true, vertical: 'top' }; r.getCell(3).alignment = { horizontal: 'center', wrapText: true, vertical: 'top' };
-                [4, 5, 6].forEach(i => { r.getCell(i).numFmt = fmt; r.getCell(i).alignment = { horizontal: 'right', vertical: 'top' }; });
+                [4, 5, 6].forEach(i => { r.getCell(i).numFmt = i === 6 ? GL_BAL_XLFMT : fmt; r.getCell(i).alignment = { horizontal: 'right', vertical: 'top' }; });
                 r.eachCell({ includeEmpty: true }, c => { c.border = { bottom: x.k === 'end' ? thin : dot }; });
                 if (x.k === 'end') r.font = { bold: true };
             });
@@ -1541,6 +1594,7 @@ async function gl_excelProject(d = gl_projData) {
         alert('Could not build the Excel file: ' + e.message);
     }
 }
+
 
 /* ── Print (tree view) — every GL's report in ONE preview window ──────────────────────────────────────────────────────
    Header "Print ▾" → Print GL | Print SL. Both are still previews (the preview window has its own Print / Excel buttons).
@@ -1606,6 +1660,7 @@ async function gl_printAll(mode) {   // mode: 'gl' | 'sl' | 'gl-detail' | 'sl-de
     if (fy) params.set('fiscal_yr', fy);
     const book = $gl('gl-filter-book').value;
     if (book) params.set('book_id', book);
+    if (gl_asOf()) params.set("as_of", gl_asOf());
     const failed = [];
     const results = new Array(total).fill(null);
     let done = 0, next = 0;
@@ -1672,12 +1727,12 @@ async function gl_openGlTxns(id) {
     const gl = gl_nodes[id];
     if (!gl) return;
     const req = ++gl_txnReq;
-    gl_txnData = null; gl_showExport(false);
+    gl_txnData = null; gl_popView = null; gl_showExport(false);
     const tbody = $gl('gl-sl-tbody');
     gl_setSlHead(false);
-    $gl('gl-sl-title').textContent = `${gl.account_code} — ${gl.account_title}`;
+    $gl('gl-sl-title').innerHTML = gl_slTitleHtml(gl.account_code, gl.account_title);
     $gl('gl-sl-subtitle').textContent = 'All transactions';
-    tbody.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     $gl('gl-sl-overlay').classList.add('open');
     try {
         const params = new URLSearchParams({ account_code: gl.account_code });
@@ -1685,6 +1740,7 @@ async function gl_openGlTxns(id) {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
         const res  = await gl_authFetch(`${GL_API}/ledger?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
@@ -1695,15 +1751,15 @@ async function gl_openGlTxns(id) {
         gl_txnData = { kind: 'txn', gl, json };
         gl_showExport(rows.length > 0);
         $gl('gl-sl-subtitle').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'} · ${json.normal_balance}-normal, ${json.account.account_type}`;
-        tbody.innerHTML = rows.length
-            ? rows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Ending Balance</td>
+        const endHtml = `<tr class="gl-k-group"><td colspan="5" style="font-weight:700;">Ending Balance</td>
                 <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${endNet > 0 ? gl_peso(endNet) : gl_peso(0)}</td>
                 <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${endNet < 0 ? gl_peso(-endNet) : gl_peso(0)}</td>
-                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_peso(Math.abs(json.ending_balance))}${gl_balSide(json.ending_balance, json.debit_normal)}</td></tr>`
-            : '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this account.</span></div></td></tr>';
+                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_balHtml(json.ending_balance, json.debit_normal)}</td></tr>`;
+        if (rows.length) { gl_popView = { tbody, rows, dn: json.debit_normal, code: gl.account_code, endHtml, cards: () => [gl_glCard(json.account, gl_ledgerSection(rows, json.debit_normal, r => Number(r.running_balance)), gl_fund() || 'Consolidated')] }; await gl_paintPopup(); }
+        else { gl_popView = null; tbody.innerHTML = '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this account.</span></div></td></tr>'; }
     } catch (e) {
         if (req !== gl_txnReq) return;
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
     }
 }
 // SL name click → popup with every transaction of that SL (and of its sub-SLs), with Preview like the GL
@@ -1717,12 +1773,12 @@ async function gl_openSlTxns(id) {
     gl_list.forEach(n => { if (n.kind !== 'gl' && !n.direct && ids.has(n.parent_id) && !ids.has(n.account_id)) { ids.add(n.account_id); sls.push(n); } });
     let gl = null;
     for (const n of gl_list) { if (n.kind === 'gl') gl = n; if (n.account_id === id) break; }
-    gl_txnData = null; gl_showExport(false);
+    gl_txnData = null; gl_popView = null; gl_showExport(false);
     const tbody = $gl('gl-sl-tbody');
     gl_setSlHead(false);
-    $gl('gl-sl-title').textContent = `${sl.account_code} — ${sl.account_title}`;
+    $gl('gl-sl-title').innerHTML = gl_slTitleHtml(sl.account_code, sl.account_title);
     $gl('gl-sl-subtitle').textContent = 'All transactions';
-    tbody.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     $gl('gl-sl-overlay').classList.add('open');
     try {
         const fy = $gl('gl-filter-fy').value, book = $gl('gl-filter-book').value;
@@ -1730,6 +1786,7 @@ async function gl_openSlTxns(id) {
             const p = new URLSearchParams({ account_code: n.account_code });
             if (fy) p.set('fiscal_yr', fy);
             if (book) p.set('book_id', book);
+            if (gl_asOf()) p.set("as_of", gl_asOf());
             const res = await gl_authFetch(`${GL_API}/postings?${p}`);
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const j = await res.json();
@@ -1745,18 +1802,18 @@ async function gl_openSlTxns(id) {
         gl_txnData = { kind: 'sl', gl, sls, json: null };   // Preview fetches the parent GL's postings and keeps these SLs
         gl_showExport(rows.length > 0);
         $gl('gl-sl-subtitle').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'}`;
-        tbody.innerHTML = rows.length
-            ? rows.map(r => gl_rowHtml(r, dn)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Ending Balance</td>
+        const endHtml = `<tr class="gl-k-group"><td colspan="5" style="font-weight:700;">Ending Balance</td>
                 <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet > 0 ? endNet : 0)}</td>
                 <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet < 0 ? -endNet : 0)}</td>
-                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_peso(Math.abs(run))}${gl_balSide(run, dn)}</td></tr>`
-            : '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this subsidiary ledger.</span></div></td></tr>';
+                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_balHtml(run, dn)}</td></tr>`;
+        if (rows.length) { gl_popView = { tbody, rows, dn, code: null, endHtml, cards: () => gl_slCards(gl || sl, jsons.map((j, k) => { let run = 0; const rr = j.data ?? []; return rr.length ? { code: sls[k].account_code, title: sls[k].account_title, ...gl_ledgerSection(rr, dn, r => (run += dn ? (Number(r.debit) - Number(r.credit)) : (Number(r.credit) - Number(r.debit)))) } : null; }).filter(Boolean), gl_fund() || 'Consolidated') }; await gl_paintPopup(); }
+        else { gl_popView = null; tbody.innerHTML = '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this subsidiary ledger.</span></div></td></tr>'; }
     } catch (e) {
         if (req !== gl_txnReq) return;
-        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
     }
 }
-function gl_closeGlPopup() { gl_txnReq++; gl_txnData = null; $gl('gl-sl-overlay')?.classList.remove('open'); }
+function gl_closeGlPopup() { gl_txnReq++; gl_txnData = null; gl_popView = null; $gl('gl-sl-overlay')?.classList.remove('open'); }
 
 // shows a row when every ancestor within the popup is open; a node's transaction rows (gl-txn) follow their owner
 function gl_applyTree(tbody) {
@@ -1792,6 +1849,7 @@ async function gl_loadTxns(row, n) {
         if (fy) params.set('fiscal_yr', fy);
         const book = $gl('gl-filter-book').value;
         if (book) params.set('book_id', book);
+        if (gl_asOf()) params.set("as_of", gl_asOf());
         const res  = await gl_authFetch(`${GL_API}/postings?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
@@ -1799,12 +1857,12 @@ async function gl_loadTxns(row, n) {
         const label = (json.data ?? []).length ? `<tr class="gl-txn-head">${GL_TXN_HEAD_CELLS}</tr>` : '';
         const pRows = json.data ?? [];
         const pNet  = Math.round(pRows.reduce((t, r) => t + Number(r.debit || 0) - Number(r.credit || 0), 0) * 100) / 100;   // ending balance, one side only
-        const endRow = pRows.length ? `<tr><td colspan="4" style="font-weight:700;">Ending Balance</td>
+        const endRow = pRows.length ? `<tr><td colspan="5" style="font-weight:700;">Ending Balance</td>
             <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(pNet > 0 ? pNet : 0)}</td>
             <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(pNet < 0 ? -pNet : 0)}</td>
             <td class="gl-bal-col"></td></tr>` : '';
         const tpl = document.createElement('tbody');
-        tpl.innerHTML = label + (pRows.length ? pRows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + endRow : '<tr><td colspan="7" style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);">No postings.</td></tr>');
+        tpl.innerHTML = label + (pRows.length ? pRows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + endRow : '<tr><td colspan="8" style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);">No postings.</td></tr>');
         tpl.querySelectorAll('tr').forEach(tr => {
             tr.classList.add('gl-txn');
             tr.dataset.txnOf = n.account_id;
@@ -1824,14 +1882,16 @@ function gl_rowHtml(r, debitNormal, groupId) {
     if (groupId) styles.push('display:none');
     if (r.reversed_gl_id) styles.push('opacity:.7');
     const attrs = (groupId ? ` class="gl-sl-rows" data-group="${groupId}"` : '') + (styles.length ? ` style="${styles.join(';')}"` : '');
+    const chk = r.check_no ? r.check_no + (r.check_date ? ' / ' + gl_chkDate(r.check_date) : '') : '';
     return `<tr${attrs}>
         <td class="nha-td-date">${gl_fmtDate(r.posting_date)}</td>
-        <td class="nha-mono">${gl_esc(r.jev_no) || '—'}${r.reference_no && r.reference_no.endsWith('-REV') ? ' <span class="nha-bdg nha-bdg-orange" style="margin-left:4px;">Reversal</span>' : ''}</td>
-        <td class="nha-mono">${gl_esc(r.dv_no) || '—'}</td>
-        <td>${r.sl_account_code ? `<span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);margin-right:6px;" title="Posted to this subsidiary ledger">${gl_esc(r.sl_account_code)}</span>` : ''}${gl_esc(r.description) || gl_esc(r.sl_name) || '—'}</td>
+        <td>${r.sl_account_code ? `<span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);margin-right:6px;" title="Posted to this subsidiary ledger">${gl_esc(r.sl_account_code)}</span>` : ''}${gl_esc(r.jev_particulars) || gl_esc(r.description) || gl_esc(r.sl_name) || '—'}${r.reference_no && r.reference_no.endsWith('-REV') ? ' <span class="nha-bdg nha-bdg-orange" style="margin-left:4px;">Reversal</span>' : ''}</td>
+        <td class="nha-mono">${gl_esc(r.journal) || ''}</td>
+        <td class="nha-mono">${gl_esc([r.jev_no, r.dv_no].filter(Boolean).join(' / ')) || '—'}</td>
+        <td class="nha-mono">${gl_esc(chk)}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${Number(r.debit) > 0 ? gl_peso(r.debit) : ''}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${Number(r.credit) > 0 ? gl_peso(r.credit) : ''}</td>
-        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_peso(Math.abs(r.running_balance))}${gl_balSide(r.running_balance, debitNormal)}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(r.running_balance, debitNormal)}</td>
     </tr>`;
 }
 
@@ -1841,6 +1901,14 @@ function gl_rowHtml(r, debitNormal, groupId) {
 function gl_balSide(balance, debitNormal) {
     const onDebitSide = debitNormal ? Number(balance) >= 0 : Number(balance) < 0;
     return onDebitSide ? ' Dr' : ' Cr';
+}
+// the balance (peso amount + Dr/Cr), in red when it sits on the account's ABNORMAL side (the account's own normal
+// side is always the positive sign, see gl_balSide above) — flags something worth checking, not just "it's a credit".
+function gl_balHtml(balance, debitNormal) {
+    const n = Number(balance) || 0;
+    const sign = n > 0.005 ? '+' : (n < -0.005 ? '−' : '');   // + = on the account's normal side, − = on the abnormal side
+    const text = sign + gl_peso(Math.abs(n)) + gl_balSide(balance, debitNormal);
+    return Number(balance) < -0.005 ? `<span class="gl-abnormal">${text}</span>` : text;
 }
 
 /* ── Formatters ────────────────────────────────────────────── */
@@ -1862,6 +1930,5 @@ function gl_showError(msg) { $gl('gl-error').style.display = 'flex'; $gl('gl-err
 function gl_hideError()    { $gl('gl-error').style.display = 'none'; }
 </script>
 <?php
-// Print → the shared print preview (prp_open + prp_glPayload — GL, NHA Form No. 11; prp_glSlPayload — SL).
 include_once __DIR__ . '/readone/print-preview-readone.php';
 ?>
