@@ -161,6 +161,9 @@
     <menu id="973">
       <phrase id="menutext" value="SOA Generator (For Testing)" />
     </menu>
+    <menu id="977">
+      <phrase id="menutext" value="Financial Schedules" />
+    </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
     </menu>
@@ -1903,6 +1906,9 @@
     </table>
     <table id="investment_property_page">
       <phrase id="tblcaption" value="Investment Property" />
+    </table>
+    <table id="financial_schedules_page">
+      <phrase id="tblcaption" value="Financial Schedules" />
     </table>
   </project>
 </ew-language>

@@ -352,7 +352,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <li>Fill employees from row 2. A row of account codes just under the column names is allowed.</li>
                 <li>Don't add Gross or Net Pay columns: they are computed from the amounts.</li>
                 <li>A column marked <strong>Not set up</strong> can stay blank. If it has amounts, the import stops until it is added in Payroll Setup.</li>
-                <li><strong>Inactive</strong> columns are skipped when importing.</li>
+                <li>An <strong>Inactive</strong> column can stay blank. If it has amounts, the import stops until the item is set back to Active in Payroll Setup.</li>
             </ul>
         </details>
     </div>
@@ -473,8 +473,8 @@ async function pr_load() {
             const rfa = r.rfa_id
                 ? `<span class="nha-mono">${pr_esc(r.rfa_no || '')}</span> <span class="nha-bdg ${r.rfa_status === 'Approved' ? 'nha-bdg-green' : 'nha-bdg-gray'}">${pr_esc(r.rfa_status || '')}</span>`
                 : '<span class="nha-text-muted">—</span>';
-            // one action, in order: Create RFA (the import's accounts and amounts) → Open RFA while it can still be edited and
-            // submitted → Create DV once it is Approved (the DV must use that RFA) → View DV
+            // one action, in order: Create RFA (the import's accounts and amounts; while that RFA is still Draft/Returned the same
+            // "Create RFA" button reopens it — never a second RFA) → Create DV once it is Approved (the DV must use that RFA) → View DV
             const green = 'style="background:var(--afims-success, #11A752);color:#fff;border-color:transparent;"';
             const action = r.dv_id
                 ? `<button type="button" class="nha-btn-act" title="Open DV ${pr_esc(r.dv_nos || '')}" onclick="pr_goDv('dv', ${Number(r.dv_id)})">View DV</button>`
@@ -483,7 +483,7 @@ async function pr_load() {
                 : r.rfa_status === 'Approved'
                 ? `<button type="button" class="nha-btn-act" ${green} title="Prepare the payroll Disbursement Voucher, charged to RFA ${pr_esc(r.rfa_no || '')}" onclick="pr_goDv('payroll', ${Number(r.payroll_period_id)})">Create DV</button>`
                 : PR_RFA_EDITABLE.includes(r.rfa_status)
-                ? `<button type="button" class="nha-btn-act" title="Review the RFA and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Open RFA</button>`
+                ? `<button type="button" class="nha-btn-act" ${green} title="Continue this month's RFA ${pr_esc(r.rfa_no || '')} and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Create RFA</button>`
                 : `<span class="nha-text-muted" title="The RFA is being reviewed (Memo Request → RFA/LAA). Create DV appears once it is Approved.">Awaiting approval</span>`;
             return `<tr>
                 <td><strong>${pr_esc(r.month_name)}</strong></td>
