@@ -823,8 +823,9 @@ class GeneralLedgerService
             $where[] = '1 = 1' . $this->periodFundSql($month, $fund, 'v.') . $this->asOfSql($asOf, 'v.');
             $data = App\ExecuteRows(
                 $this->glRollupCte() . "
-                 SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, v.sl_code, v.sl_name, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
+                 SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, v.sl_code, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
                         CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                        CASE WHEN v.account_code <> g.account_code THEN lc.account_title END AS sl_name,
                         SUM({$signV}) OVER (ORDER BY v.posting_date, v.gl_id) AS running_balance
                  FROM {$this->tableViewJournals} v
                  JOIN {$this->tableCoa} lc ON lc.account_code = v.account_code
@@ -1445,8 +1446,9 @@ class GeneralLedgerService
         $rows  = App\ExecuteRows(
             $this->glRollupCte() . "
              SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, g.account_code, g.account_title, g.account_type,
-                    v.sl_code, v.sl_name, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
+                    v.sl_code, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
                     CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                    CASE WHEN v.account_code <> g.account_code THEN lc.account_title END AS sl_name,
                     SUM(CASE WHEN g.account_type IN ('Asset', 'Expense') THEN (v.debit - v.credit) ELSE (v.credit - v.debit) END)
                         OVER (PARTITION BY g.account_code ORDER BY v.posting_date, v.gl_id) AS running_balance
              FROM {$this->tableViewJournals} v

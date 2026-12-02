@@ -41,7 +41,7 @@ JOIN fims.chart_of_accounts c ON c.account_code = g.account_code
 LEFT JOIN fims.books b ON b.book_id = g.book_id
 ORDER BY g.posting_date, g.gl_id;
 
-COMMENT ON VIEW fims.v_journals IS 'General Journal — one row per posted fims.general_ledger line, with its JEV/DV/account/book labels joined in. d/dv_no is LEFT JOINed (not every JEV has a dv_id — see "03 - alter_table/33": standalone adjusting/closing entries have none). SL data is now from Chart of Accounts hierarchy. Read-only report, nothing writes to this.';
+COMMENT ON VIEW fims.v_journals IS 'General Journal — one row per posted fims.general_ledger line, with its JEV/DV/account/book labels joined in. d/dv_no is LEFT JOINed (not every JEV has a dv_id — see "03 - alter_table/33": standalone adjusting/closing entries have none). sl_code/sl_name/sl_detail_id/sl_detail_name are kept for backward compatibility but unused (fims.general_ledger.sl_code is never populated) — GeneralLedgerService resolves the SL dimension and its name itself, from the account_code each posting actually landed on (see glRollupCte()), not from these columns. Read-only report, nothing writes to this.';
 
 -- Trial Balance — one row per account per fiscal year per book (fims.books, "01 - table/41"), as
 -- of whatever has been posted so far. Grouped finer than "per account per fiscal year" (also by
