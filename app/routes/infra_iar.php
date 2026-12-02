@@ -300,6 +300,135 @@ $app->post('/infra-iar/transfer-submit', function ($request, $response, $args) u
     }
 })->add($jwtMiddleware);
 
+// ── Donated assets (Infrastructure IAR → Add Donated Asset): not based on an RFA — contractor, description, location, area, TCT, donated date, documents (Certification of Donation …)
+//    and ONE permanent fixed-asset account entry. There is no pro-forma: saving creates the JEV (Debit that account, Credit 4-04-02-020 Donations in Kind) and sends it for approval;
+//    the Fixed Assets page lists the asset once that JEV is approved.
+// Options of the form: { accounts[{account_code, account_title, mplc}], books[{value, label, code}], offices[{value, label}], credit_account }
+$app->get('/infra-iar/donated/options', function ($request, $response, $args) use ($InfraIarService) {
+    return $response->withJson($InfraIarService->donatedOptions());
+})->add($jwtMiddleware);
+
+// The donated assets list (?page=, ?limit=, ?search=)
+$app->get('/infra-iar/donated', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+
+    return $response->withJson($InfraIarService->donatedList(
+        isset($params['page']) ? (int) $params['page'] : 1,
+        isset($params['limit']) ? (int) $params['limit'] : 10,
+        (string) ($params['search'] ?? '')
+    ));
+})->add($jwtMiddleware);
+
+// Read one with its documents (?id=)
+$app->get('/infra-iar/donated/read', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $result = $InfraIarService->donatedRead((int) ($params['id'] ?? 0));
+
+    return $response->withJson($result, $result['success'] ? 200 : 404);
+})->add($jwtMiddleware);
+
+// Add: { description, contractor, location, total_land_area, tct_number, donated_date, rc_id, book_id, particulars? (of the JEV), entries: [{account_code, debit, credit}] (ONE permanent fixed-asset debit + any other rows, balanced; the form pre-fills a credit of 4-04-02-020 Donations in Kind), multiple_node_id (the documents, uploaded first) }.
+// Saves the donated asset and AT ONCE creates its Journal Entry Voucher (the entries as entered, in the chosen book) and sends it for
+// approval — no pro-forma. When the JEV cannot be created the asset is not kept: the add is undone and the reason returned.
+$app->post('/infra-iar/donated/add', function ($request, $response, $args) use ($InfraIarService) {
+    try {
+        $body   = $request->getParsedBody() ?: [];
+        $uid    = (int) $request->getAttribute('user_id');
+        $result = $InfraIarService->donatedCreate($body, $uid);
+        if (empty($result['success'])) {
+            return $response->withJson($result, 400);
+        }
+        $id  = (int) $result['data']['id'];
+        $rc    = (string) ($body['rc_id'] ?? '');
+        $num   = fn ($v) => (float) str_replace(',', '', (string) ($v ?? 0));
+        $lines = array_map(fn ($e) => ['account_code' => trim((string) ($e['account_code'] ?? '')), 'rc_id' => $rc, 'debit' => $num($e['debit'] ?? 0), 'credit' => $num($e['credit'] ?? 0)], array_values(array_filter($body['entries'] ?? [], 'is_array')));
+        [$payload, $err] = $InfraIarService->prepareDonatedJev($id, ['book_id' => $body['book_id'] ?? '', 'particulars' => $body['particulars'] ?? '', 'lines' => $lines]);        if ($err) {
+            $InfraIarService->donatedDelete($id);
+
+            return $response->withJson(['success' => false, 'message' => $err[0]], $err[1]);
+        }
+        $account = $payload['_account'];
+        $amount  = $payload['_amount'];
+        unset($payload['_account'], $payload['_amount']);
+        $voucher = new \PHPMaker2024\FIMS\Service\DisbursementVoucherService();
+        $jev     = $voucher->createStandaloneJev($payload, $uid);
+        if (empty($jev['success'])) {
+            $InfraIarService->donatedDelete($id);   // no JEV, no donated asset
+
+            return $response->withJson(['success' => false, 'message' => 'The donated asset was not saved: the Journal Entry Voucher could not be created. ' . ($jev['errors'][0] ?? $jev['message'] ?? '')], $jev['httpCode'] ?? 400);
+        }
+        $jevId = (int) $jev['data']['jev_id'];
+        $InfraIarService->linkDonatedJev($id, $jevId, (string) $jev['data']['jev_no'], $account, $amount, $lines);
+        $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $uid);   // DRAFT -> FOR_SECTION_CHIEF
+        $msg = "Donated asset {$result['data']['swa_number']} added; Journal Entry Voucher {$jev['data']['jev_no']} created and "
+             . (!empty($sub['success']) ? 'submitted for approval.' : 'saved as a draft (it could not be submitted for approval: ' . ($sub['message'] ?? 'unknown error') . ').');
+
+        return $response->withJson(['success' => true, 'message' => $msg, 'data' => $result['data'] + ['jev_id' => $jevId, 'jev_no' => $jev['data']['jev_no']]], 201);
+    } catch (\Exception $ex) {
+        LogError('POST /infra-iar/donated/add ' . $ex->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($jwtMiddleware);
+
+// Update (?id=): the details (+ center / entry until the JEV is submitted); { multiple_node_id } alone only attaches the documents
+$app->put('/infra-iar/donated/update', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $result = $InfraIarService->donatedUpdate((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// Edit → more documents (?id=): body { file_data: [{document_name, link}] } — joins them to the donated asset's own document batch (the shared upload service is not used for this)
+$app->post('/infra-iar/donated/documents', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $body   = $request->getParsedBody() ?: [];
+    $result = $InfraIarService->donatedAddDocuments((int) ($params['id'] ?? 0), is_array($body['file_data'] ?? null) ? $body['file_data'] : [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['success'] ? 201 : 400);
+})->add($jwtMiddleware);
+
+// Disposed asset (Fixed Assets / Investment Property → Actions → Disposed Asset). The pro-forma JEV (?id=): the asset's OLD accounting entries reversed (debit ↔ credit), the books,
+// the default book (the transfer JEV's); once disposed, the disposal JEV's own lines (read only).
+$app->get('/infra-iar/disposal-proforma', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $result = $InfraIarService->disposalProforma((int) ($params['id'] ?? 0));
+
+    return $response->withJson($result, $result['success'] ? 200 : 404);
+})->add($jwtMiddleware);
+
+// Submit the disposal pro-forma: creates the JEV, sends it for approval and sets the asset's status to Demolished.
+// body: { id, book_id, particulars?, lines[{account_code, debit, credit}] } — the entries must balance and credit the asset's account; 409 when already disposed.
+$app->post('/infra-iar/disposal-submit', function ($request, $response, $args) use ($InfraIarService) {
+    try {
+        $body = $request->getParsedBody() ?: [];
+        $id   = (int) ($body['id'] ?? 0);
+        if ($id <= 0) {
+            return $response->withJson(['success' => false, 'message' => 'The asset is required.'], 400);
+        }
+        [$payload, $err] = $InfraIarService->prepareDisposal($id, $body);
+        if ($err) {
+            return $response->withJson(['success' => false, 'message' => $err[0]], $err[1]);
+        }
+        $amount = $payload['_amount'];
+        unset($payload['_amount']);
+        $uid     = (int) $request->getAttribute('user_id');
+        $voucher = new \PHPMaker2024\FIMS\Service\DisbursementVoucherService();
+        $result  = $voucher->createStandaloneJev($payload, $uid);
+        if (!empty($result['success'])) {
+            $jevId = (int) $result['data']['jev_id'];
+            $InfraIarService->linkDisposal($id, $jevId, (string) $result['data']['jev_no'], $payload['lines'], $amount, $uid);
+            $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $uid);   // DRAFT -> FOR_SECTION_CHIEF
+            $result['message'] = 'Journal Entry Voucher ' . $result['data']['jev_no'] . ' created and ' . (!empty($sub['success']) ? 'submitted for approval' : 'saved as a draft (it could not be submitted for approval: ' . ($sub['message'] ?? 'unknown error') . ')') . '; the asset is now Demolished.';
+        }
+
+        return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+    } catch (\Exception $e) {
+        LogError('POST /infra-iar/disposal-submit ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($jwtMiddleware);
 // The SWA number the next record will get (shown read-only in the Add form; the number is assigned again when saving)
 $app->get('/infra-iar/next-number', function ($request, $response, $args) use ($InfraIarService) {
     return $response->withJson(['success' => true, 'data' => ['swa_number' => $InfraIarService->nextSwaNumber()]]);

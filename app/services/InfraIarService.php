@@ -426,6 +426,8 @@ class InfraIarService
     private const COLS = "s.swa_id, s.swa_number, s.allocation_id, a.allocation_number AS rfa_number, a.vendor_id, s.contract,
                           TO_CHAR(s.date_started, 'YYYY-MM-DD') AS date_started, TO_CHAR(s.completion_date_revised, 'YYYY-MM-DD') AS completion_date_revised,
                           s.contract_duration, s.total_land_area, s.tct_number, s.category, s.line_transaction, s.transfer_line, rc.rc_name AS requesting_office,
+                          s.status AS asset_status, (s.donation_details IS NOT NULL) AS donated, COALESCE(s.donation_details ->> 'contractor', s.donation_details ->> 'description') AS contractor, s.donation_details ->> 'description' AS project_name,
+                          s.donation_details ->> 'location' AS location, s.donation_details ->> 'rc_id' AS donated_rc_id, s.donation_details ->> 'multiple_node_id' AS multiple_node_id,
                           (SELECT xs.name FROM fims.journal_entry_vouchers xj JOIN fims.settings_status xs ON xs.id = xj.status_id
                             WHERE xj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int) AS transfer_jev_status";
 
@@ -474,6 +476,7 @@ class InfraIarService
         foreach ($items as $it) {
             $cost += (float) ($it['cost'] ?? 0);
         }
+        $r['donated']        = in_array($r['donated'] ?? false, [true, 't', 'true', 1, '1'], true);   // a donated asset (no RFA, no progress)
         $r['entries']        = array_values(array_filter($tx['lines'] ?? [], 'is_array'));
         $r['items']          = $items;
         $r['items_cost']     = round($cost, 2);
@@ -514,7 +517,7 @@ class InfraIarService
     {
         return "FROM {$this->t} s
                 LEFT JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id
-                LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
+                LEFT JOIN fims.responsibility_code rc ON rc.rc_id = COALESCE(a.requesting_rc_id, s.donation_details ->> 'rc_id')
                 {$this->projectBlockSql()}";
     }
 
@@ -522,7 +525,7 @@ class InfraIarService
     private function searchWhere(string $s): string
     {
         return "(s.swa_number ILIKE {$s} OR a.allocation_number ILIKE {$s} OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(s.line_transaction -> 0 -> 'items', '[]'::jsonb)) it WHERE it ->> 'description' ILIKE {$s})
-                           OR s.contract ILIKE {$s} OR s.tct_number ILIKE {$s}
+                           OR s.contract ILIKE {$s} OR s.tct_number ILIKE {$s} OR s.donation_details::text ILIKE {$s}
                            OR EXISTS (SELECT 1 FROM fims.vendors v WHERE v.vendor_id = a.vendor_id AND v.vendor_name ILIKE {$s})
                            OR EXISTS (SELECT 1 FROM fims.project pr WHERE pr.project_code = blk.project_code AND (pr.project_code ILIKE {$s} OR pr.project_name ILIKE {$s}))
                            OR EXISTS (SELECT 1 FROM fims.budget_req_project brp WHERE brp.project_code = blk.project_code AND brp.location ILIKE {$s}))";
@@ -1067,7 +1070,7 @@ class InfraIarService
                 $where .= ' AND tj.book_id = ' . (int) $bookId;
             }
             if (trim($rcId) !== '') {
-                $where .= ' AND a.requesting_rc_id = ' . $this->q(trim($rcId));
+                $where .= " AND COALESCE(a.requesting_rc_id, s.donation_details ->> 'rc_id') = " . $this->q(trim($rcId));
             }
             if ($search !== '') {
                 $s      = $this->q('%' . $search . '%');
@@ -1112,14 +1115,14 @@ class InfraIarService
     {
         try {
             $cat = '(' . implode(' OR ', array_map(fn ($c) => 's.category LIKE ' . $this->q($c . ' - %'), $accounts)) . ')';
-            $from = "FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->miJoin()}";
+            $from = "FROM {$this->t} s LEFT JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->miJoin()}";
             $books = App\ExecuteRows(
                 "SELECT DISTINCT tj.book_id::text AS value, bk.name AS label {$from} WHERE s.transfer_line IS NOT NULL AND {$cat} AND {$this->approvedJevSql('tj')} AND tj.book_id IS NOT NULL AND COALESCE(bk.name, '') <> '' ORDER BY label",
                 'DB'
             ) ?: [];
             $regions = App\ExecuteRows(
-                "SELECT DISTINCT a.requesting_rc_id AS value, COALESCE(rc.rc_name, a.requesting_rc_id) AS label {$from} LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
-                  WHERE s.transfer_line IS NOT NULL AND {$cat} AND {$this->approvedJevSql('tj')} AND COALESCE(a.requesting_rc_id, '') <> '' ORDER BY label",
+                "SELECT DISTINCT COALESCE(a.requesting_rc_id, s.donation_details ->> 'rc_id') AS value, COALESCE(rc.rc_name, a.requesting_rc_id, s.donation_details ->> 'rc_id') AS label {$from} LEFT JOIN fims.responsibility_code rc ON rc.rc_id = COALESCE(a.requesting_rc_id, s.donation_details ->> 'rc_id')
+                  WHERE s.transfer_line IS NOT NULL AND {$cat} AND {$this->approvedJevSql('tj')} AND COALESCE(a.requesting_rc_id, s.donation_details ->> 'rc_id', '') <> '' ORDER BY label",
                 'DB'
             ) ?: [];
 
@@ -1201,10 +1204,10 @@ class InfraIarService
     public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = ''): array
     {
         try {
-            $where = '1=1';
+            $where = 's.donation_details IS NULL';   // donated assets have their own list (donatedList)
             if ($search !== '') {
-                $s     = $this->q('%' . $search . '%');
-                $where = $this->searchWhere($s);
+                $s      = $this->q('%' . $search . '%');
+                $where .= ' AND ' . $this->searchWhere($s);
             }
             if (trim($rcId) !== '') {            // filter: Regional Office/District Office (the RFA's requesting office)
                 $where .= ' AND a.requesting_rc_id = ' . $this->q(trim($rcId));
@@ -1687,5 +1690,635 @@ class InfraIarService
         $this->stampProjectCodeForJev($jevId);
 
         return true;
+    }
+
+    /* ═══════════════ DONATED ASSETS — IAR → Infrastructure → "Add Donated Asset" ═══════════════
+     * A donated asset is a row of statement_work_accomplishments with donation_details (JSONB) set: NOT based on an RFA (allocation_id empty), no started date / progress.
+     *   donation_details = { description (the Donation Name), contractor (the donor), location, rc_id (responsibility center), multiple_node_id (its documents) }
+     *   completion_date_revised = the DONATED DATE, total_land_area, tct_number — the existing columns,
+     *   line_transaction = [ { items: [], lines: [ { account_code, account_title, amount } ] (ONE permanent fixed-asset account), jev_id: null, jev_no: null } ].
+     * There is NO pro-forma: saving the asset creates its JEV (Debit the fixed-asset account, Credit 4-04-02-020 Donations in Kind unless the user chose another account; the book is chosen in the form) and sends it
+     * for approval at once (route POST /infra-iar/donated/add); the JEV is recorded in transfer_line + category like a transfer, so the Fixed Assets page lists the asset
+     * (date acquired / donated = the donated date) once that JEV is approved.
+     */
+
+    /** The credit of a donated asset's JEV (default; the user may choose another account in the form). */
+    public const DONATION_CREDIT = '4-04-02-020';
+
+    /** The credit account of a donated asset's JEV: the one chosen (default 4-04-02-020 Donations in Kind) — an account that accepts postings. [code, null] or [null, message]. */
+    public function donatedCreditAccount(?string $code): array
+    {
+        $code = trim((string) $code) ?: self::DONATION_CREDIT;
+        $row  = App\ExecuteRows("SELECT account_code, COALESCE(posting_allowed, TRUE) AS pa, COALESCE(status, 'Active') AS st,
+                                          EXISTS (SELECT 1 FROM fims.chart_of_accounts ch WHERE ch.parent_account_id = c.account_id AND ch.posting_allowed) AS has_sl
+                                     FROM fims.chart_of_accounts c WHERE account_code = " . $this->q($code), 'DB');
+        if (!$row) {
+            return [null, "The account '{$code}' was not found in the chart of accounts."];
+        }
+        if (!in_array($row[0]['pa'], [true, 't', 'true', 1, '1'], true)) {   // like the JEV itself: a posting account (4-04-02-020 Donations in Kind is marked Inactive in the chart but accepts postings)
+            return [null, "The account '{$code}' does not accept postings."];
+        }
+        if (in_array($row[0]['has_sl'], [true, 't', 'true', 1, '1'], true)) {
+            return [null, "The account '{$code}' has sub-ledgers — choose one of them."];
+        }
+
+        return [$code, null];
+    }
+
+    /** Next donation number of the month: DON-YYYY-MM-0001 (kept in swa_number). */
+    public function nextDonationNumber(): string
+    {
+        $prefix = 'DON-' . date('Y-m') . '-';
+        $max    = (int) App\ExecuteScalar(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING(swa_number FROM '[0-9]+\$') AS INTEGER)), 0) FROM {$this->t} WHERE swa_number LIKE " . $this->q($prefix . '%') . " AND swa_number ~ '-[0-9]+\$'",
+            'DB'
+        );
+
+        return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /** The name shown for a fixed-asset account (the Fixed Assets tab names, else the chart title). */
+    private function faName(string $code, string $title): string
+    {
+        return self::FA_TAB_TITLES[$code] ?? $title;
+    }
+
+    /** What the Add Donated Asset form offers: the permanent fixed-asset accounts (the MPLC ones flagged), the books (with code) and the active responsibility centers. */
+    public function donatedOptions(): array
+    {
+        try {
+            $codes = array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
+            $in    = implode(',', array_map(fn ($c) => $this->q($c), $codes));
+            $t     = [];
+            foreach (App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ({$in})", 'DB') ?: [] as $x) {
+                $t[$x['account_code']] = (string) $x['account_title'];
+            }
+            $accounts = [];
+            foreach ($codes as $c) {
+                if (isset($t[$c])) {
+                    $accounts[] = ['account_code' => $c, 'account_title' => $this->faName($c, $t[$c]), 'mplc' => in_array($c, self::MPLC_FA_ACCOUNTS, true)];
+                }
+            }
+            $books   = App\ExecuteRows('SELECT book_id::text AS value, name AS label, code FROM fims.books ORDER BY name', 'DB') ?: [];
+            $offices = App\ExecuteRows("SELECT rc_id AS value, rc_name AS label FROM fims.responsibility_code WHERE COALESCE(status, 'Active') ILIKE 'active' ORDER BY rc_name", 'DB') ?: [];
+
+            return ['success' => true, 'data' => ['accounts' => $accounts, 'books' => $books, 'offices' => $offices, 'credit_account' => self::DONATION_CREDIT]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Validates a donated asset. $full = also the responsibility center and the account entry (they cannot change once the JEV was submitted).
+     * Returns [clean, null] or [null, message].
+     */
+    private function donatedClean(array $b, bool $full): array
+    {
+        $out  = [];
+        $desc = $this->nullable($b['description'] ?? null);
+        if ($desc === null) {
+            return [null, 'Donation Name is required.'];
+        }
+        if (mb_strlen($desc) > 1000) {
+            return [null, 'Donation Name must be 1000 characters or fewer.'];
+        }
+        $con = $this->nullable($b['contractor'] ?? null);
+        if ($con === null) {
+            return [null, 'Contractor (the donor) is required.'];
+        }
+        if (mb_strlen($con) > 255) {
+            return [null, 'Contractor must be 255 characters or fewer.'];
+        }
+        $loc = $this->nullable($b['location'] ?? null);
+        if ($loc === null) {
+            return [null, 'Location is required.'];
+        }
+        if (mb_strlen($loc) > 255) {
+            return [null, 'Location must be 255 characters or fewer.'];
+        }
+        $areaRaw = str_replace(',', '', trim((string) ($b['total_land_area'] ?? '')));
+        if ($areaRaw === '') {
+            return [null, 'Area in SQM / Units is required.'];
+        }
+        if (!is_numeric($areaRaw) || (float) $areaRaw <= 0 || (float) $areaRaw >= 1e14) {
+            return [null, 'Area in SQM / Units must be a valid amount greater than 0.'];
+        }
+        $tct = $this->nullable($b['tct_number'] ?? null);
+        if ($tct !== null && mb_strlen($tct) > 100) {
+            return [null, 'TCT number must be 100 characters or fewer.'];
+        }
+        $date = $this->nullable($b['donated_date'] ?? null);
+        if ($date === null) {
+            return [null, 'Donated date is required.'];
+        }
+        if (!$this->validDate($date)) {
+            return [null, 'Donated date must be a valid date.'];
+        }
+        if ($date > date('Y-m-d')) {
+            return [null, 'The donated date cannot be in the future.'];
+        }
+        $out += ['description' => $desc, 'contractor' => $con, 'location' => $loc, 'total_land_area' => number_format((float) $areaRaw, 2, '.', ''), 'tct_number' => $tct, 'donated_date' => $date];
+
+        if ($full) {
+            $rc = trim((string) ($b['rc_id'] ?? ''));
+            if ($rc === '' || !App\ExecuteScalar('SELECT 1 FROM fims.responsibility_code WHERE rc_id = ' . $this->q($rc), 'DB')) {
+                return [null, 'Choose the Responsibility Center (Regional Office / District Office).'];
+            }
+            // the accounting entries: ONE permanent fixed-asset account (the donated asset, a debit) plus any other accounts the user adds (e.g. the credit, Donations in Kind);
+            // the total debit equals the total credit. The book is chosen in the form (the JEV checks the MPLC accounts against it).
+            $fa   = array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
+            $rows = array_values(array_filter(is_array($b['entries'] ?? null) ? $b['entries'] : [], 'is_array'));
+            if (count($rows) < 2) {
+                return [null, 'Enter the accounting entries: the fixed-asset account (debit) and at least one credit.'];
+            }
+            $entries = [];
+            $assets  = 0;
+            $faCodes = [];
+            $dCents  = 0;
+            $cCents  = 0;
+            foreach ($rows as $i => $row) {
+                $n    = $i + 1;
+                $code = trim((string) ($row['account_code'] ?? ''));
+                if ($code === '') {
+                    return [null, "Accounting entry {$n}: choose an account."];
+                }
+                $dr = $this->num($row['debit'] ?? null);
+                $cr = $this->num($row['credit'] ?? null);
+                if ($dr === null || $cr === null) {
+                    return [null, "Accounting entry {$n}: the amounts must be valid."];
+                }
+                if (((float) $dr > 0) === ((float) $cr > 0)) {
+                    return [null, "Accounting entry {$n}: enter a debit OR a credit amount."];
+                }
+                if (in_array($code, $fa, true)) {
+                    if ((float) $dr <= 0) {
+                        return [null, "Accounting entry {$n}: a fixed-asset account is a debit."];
+                    }
+                    $assets++;
+                    $faCodes[$code] = true;
+                } else {
+                    [, $accErr] = $this->donatedCreditAccount($code);
+                    if ($accErr) {
+                        return [null, "Accounting entry {$n}: " . $accErr];
+                    }
+                }
+                $title = (string) App\ExecuteScalar('SELECT account_title FROM fims.chart_of_accounts WHERE account_code = ' . $this->q($code), 'DB');
+                $dCents += (int) round((float) $dr * 100);
+                $cCents += (int) round((float) $cr * 100);
+                $entry   = ['account_code' => $code, 'account_title' => $this->faName($code, $title), 'debit' => $dr, 'credit' => $cr];
+                if (in_array($code, $fa, true)) {
+                    array_unshift($entries, $entry);   // the asset first
+                } else {
+                    $entries[] = $entry;
+                }
+            }
+            if ($assets === 0) {
+                return [null, 'The donation must be recorded in a permanent fixed-asset account (Building, Leased Assets Improvements, Land, Other Structure, Land Improvements, or an MPLC account) as a debit — none of the accounting entries uses one.'];
+            }
+            if ($assets > 1) {
+                return [null, 'The donation can be recorded in ONE permanent fixed-asset account only — not in several (' . implode(', ', array_keys($faCodes)) . '). Use one fixed-asset row; record the other amounts in other accounts, or add another donated asset.'];
+            }
+            if ($dCents !== $cCents) {
+                return [null, 'The accounting entries are not balanced: total debit ' . number_format($dCents / 100, 2) . ' and total credit ' . number_format($cCents / 100, 2) . ' must be equal.'];
+            }
+            $out += ['rc_id' => $rc, 'entries' => $entries];
+        }
+
+        return [$out, null];
+    }
+
+    /** Add Donated Asset: { description, contractor, location, total_land_area, tct_number, donated_date, rc_id, entries: [{account_code, debit, credit}] (one fixed-asset debit + other rows, balanced), multiple_node_id? (its documents) } → { id, swa_number }. The route then creates its JEV. */
+    public function donatedCreate(array $body, ?int $userId = null): array
+    {
+        try {
+            [$d, $err] = $this->donatedClean($body, true);
+            if ($err) {
+                return ['success' => false, 'message' => $err];
+            }
+            $node = strtolower(trim((string) ($body['multiple_node_id'] ?? '')));
+            if ($node !== '' && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $node)) {
+                return ['success' => false, 'message' => 'multiple_node_id must be a UUID.'];
+            }
+            $no  = $this->nextDonationNumber();
+            $by  = $userId ? (int) $userId : 'NULL';
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->t} (swa_number, allocation_id, status, donation_details, completion_date_revised, total_land_area, tct_number, line_transaction, created_by)
+                 VALUES (" . implode(', ', [
+                    $this->q($no), 'NULL', $this->q('Existing'),   // a donated asset is an existing asset
+                    $this->jsonSql(array_filter(['description' => $d['description'], 'contractor' => $d['contractor'], 'location' => $d['location'], 'rc_id' => $d['rc_id'], 'multiple_node_id' => $node ?: null], fn ($v) => $v !== null)),
+                    $this->q($d['donated_date']), $d['total_land_area'], $this->sqlOrNull($d['tct_number']),
+                    $this->jsonSql([['items' => [], 'lines' => $d['entries'], 'jev_id' => null, 'jev_no' => null]]), $by,
+                ]) . ') RETURNING swa_id',
+                'DB'
+            );
+
+            return ['success' => true, 'message' => "Donated asset {$no} added.", 'data' => ['id' => (int) $row['swa_id'], 'swa_number' => $no]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** Edit a donated asset. Once its JEV was submitted only the details change (description, location, area, TCT, donated date); { multiple_node_id } alone attaches the documents. */
+    public function donatedUpdate(int $id, array $body, ?int $userId = null): array
+    {
+        try {
+            $cur = App\ExecuteRows("SELECT swa_id, swa_number, line_transaction, transfer_line FROM {$this->t} WHERE donation_details IS NOT NULL AND swa_id = " . (int) $id, 'DB');
+            if (!$cur) {
+                return ['success' => false, 'message' => 'Donated asset not found.'];
+            }
+            $by   = $userId ? (int) $userId : 'NULL';
+            $node = strtolower(trim((string) ($body['multiple_node_id'] ?? '')));
+            $json = [];   // what is merged into donation_details
+            if ($node !== '') {
+                if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $node)) {
+                    return ['success' => false, 'message' => 'multiple_node_id must be a UUID.'];
+                }
+                $json['multiple_node_id'] = $node;
+            }
+            if (!isset($body['description']) && $json) {   // only the documents are attached
+                App\Execute("UPDATE {$this->t} SET donation_details = donation_details || " . $this->jsonSql($json) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE swa_id = " . (int) $id, 'DB');
+
+                return ['success' => true, 'message' => 'Documents attached.'];
+            }
+            $submitted = !empty($this->txOf($cur[0]['transfer_line'])['jev_id']);
+            [$d, $err] = $this->donatedClean($body, !$submitted);
+            if ($err) {
+                return ['success' => false, 'message' => $err];
+            }
+            $json += ['description' => $d['description'], 'contractor' => $d['contractor'], 'location' => $d['location']];
+            $set   = 'completion_date_revised = ' . $this->q($d['donated_date']) . ', total_land_area = ' . $d['total_land_area'] . ', tct_number = ' . $this->sqlOrNull($d['tct_number']);
+            if (!$submitted) {
+                $json['rc_id'] = $d['rc_id'];
+                $tx   = $this->txOf($cur[0]['line_transaction']);
+                $set .= ', line_transaction = ' . $this->jsonSql([array_merge($tx, ['items' => [], 'lines' => $d['entries']])]);
+            }
+            App\Execute("UPDATE {$this->t} SET {$set}, donation_details = donation_details || " . $this->jsonSql($json) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE swa_id = " . (int) $id, 'DB');
+
+            return ['success' => true, 'message' => "Donated asset {$cur[0]['swa_number']} updated."];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /* ═══════════ DISPOSED ASSET (Fixed Assets / Investment Property → Actions → Disposed Asset) ═══════════
+     * The status of an asset is Existing (automatic: an infrastructure record, or a donated asset) or Demolished. An asset becomes Demolished ONLY through its disposal JEV:
+     * the pro-forma pops up pre-filled with the OLD accounting entries reversed (what was a debit is now a credit and the other way round — for a donated asset the old credit,
+     * 4-04-02-020 Donations in Kind, becomes the debit and the fixed-asset account the credit), the user chooses the Book, may edit the rows and the particulars, and submitting it
+     * creates the JEV, sends it for approval and sets the status to Demolished. The disposal JEV is kept as the SECOND element of transfer_line (the first is the transfer JEV).
+     */
+
+    /** transfer_line as an array of its elements: [ transfer, disposal? ]. */
+    private function transferElements(int $id): array
+    {
+        $r = App\ExecuteRows("SELECT transfer_line FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
+        $a = $r ? (is_string($r[0]['transfer_line']) ? json_decode($r[0]['transfer_line'], true) : $r[0]['transfer_line']) : [];
+
+        return is_array($a) ? array_values($a) : [];
+    }
+
+    /** The lines of a JEV: [{account_code, account_title, debit, credit, rc_id}]. */
+    private function jevLines(int $jevId): array
+    {
+        return App\ExecuteRows(
+            "SELECT l.account_code, (SELECT c.account_title FROM fims.chart_of_accounts c WHERE c.account_code = l.account_code) AS account_title, l.debit, l.credit, l.rc_id
+               FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = " . (int) $jevId . ' ORDER BY l.line_number',
+            'DB'
+        ) ?: [];
+    }
+
+    /**
+     * The disposal pro-forma of an asset: { id, swa_number, project_name, contractor, requesting_office, category, amount, disposed, books[], book_id, particulars, rows[] }.
+     * Not yet disposed: rows = the transfer JEV's lines REVERSED, book_id = that JEV's book. Already disposed: rows = the disposal JEV's own lines and jev = its details (read only).
+     */
+    public function disposalProforma(int $id): array
+    {
+        try {
+            $f = $this->fetchById($id);
+            if (empty($f['success'])) {
+                return ['success' => false, 'message' => 'Record not found.'];
+            }
+            $r = $f['data'];
+            if (empty($r['transfer_approved'])) {
+                return ['success' => false, 'message' => 'An asset can be disposed once it is listed in Fixed Assets / Investment Property (its transfer JEV approved).'];
+            }
+            $el   = $this->transferElements($id);
+            $disp = $el[1] ?? [];
+            $out  = [
+                'id' => (int) $r['swa_id'], 'swa_number' => $r['swa_number'], 'project_name' => $r['project_name'], 'contractor' => $r['contractor'] ?? null,
+                'requesting_office' => $r['requesting_office'] ?? null, 'category' => $r['category'], 'amount' => round((float) ($r['transfer_amount'] ?? 0), 2),
+                'asset_account' => $r['transfer_account'], 'donated' => !empty($r['donated']),
+                'disposed' => ($r['asset_status'] ?? '') === 'Demolished',
+                'books' => App\ExecuteRows('SELECT book_id::text AS value, name AS label, code FROM fims.books ORDER BY name', 'DB') ?: [],
+            ];
+            if ($out['disposed'] && !empty($disp['jev_id'])) {
+                $j = App\ExecuteRows("SELECT j.jev_no, j.jev_date::text AS jev_date, j.particulars, b.name AS book_name, st.name AS jev_status
+                                        FROM fims.journal_entry_vouchers j LEFT JOIN fims.books b ON b.book_id = j.book_id LEFT JOIN fims.settings_status st ON st.id = j.status_id
+                                       WHERE j.jev_id = " . (int) $disp['jev_id'], 'DB');
+                $out['jev']  = $j[0] ?? ['jev_no' => $disp['jev_no'] ?? null];
+                $out['rows'] = $this->jevLines((int) $disp['jev_id']);
+
+                return ['success' => true, 'data' => $out];
+            }
+            $tj = (int) ($r['transfer_jev_id'] ?? 0);
+            $jv = $tj ? App\ExecuteRows('SELECT j.book_id, b.name AS book_name FROM fims.journal_entry_vouchers j LEFT JOIN fims.books b ON b.book_id = j.book_id WHERE j.jev_id = ' . $tj, 'DB') : [];
+            $out['book_id']     = $jv ? (string) $jv[0]['book_id'] : '';   // the book of the original submission: read only
+            $out['book_name']   = $jv ? (string) ($jv[0]['book_name'] ?? '') : '';
+            $out['particulars'] = 'To record the disposal (demolition) of ' . $r['project_name'] . ' (' . $r['swa_number'] . ').';
+            $out['rows']        = array_map(fn ($l) => ['account_code' => $l['account_code'], 'account_title' => $l['account_title'], 'debit' => (float) $l['credit'], 'credit' => (float) $l['debit']], $tj ? $this->jevLines($tj) : []);   // the OLD entries reversed
+
+            return ['success' => true, 'data' => $out];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Validates a submitted disposal and builds its JEV payload: [payload, null] or [null, [message, httpCode]]. body = { particulars?, lines[{account_code, debit, credit}] } — the book is the original submission's.
+     * The entries must balance and CREDIT the asset's own account (that is what takes the asset out of the books).
+     */
+    public function prepareDisposal(int $id, array $body): array
+    {
+        $f = $this->fetchById($id);
+        if (empty($f['success'])) {
+            return [null, ['Record not found.', 404]];
+        }
+        $r = $f['data'];
+        if (empty($r['transfer_approved'])) {
+            return [null, ['An asset can be disposed once it is listed in Fixed Assets / Investment Property (its transfer JEV approved).', 409]];
+        }
+        if (($r['asset_status'] ?? '') === 'Demolished') {
+            return [null, ['This asset was already disposed (Demolished).', 409]];
+        }
+        // the book is the one of the original submission (the transfer JEV's) — never taken from the client
+        $tj     = (int) ($r['transfer_jev_id'] ?? 0);
+        $bk     = $tj ? App\ExecuteRows('SELECT book_id FROM fims.journal_entry_vouchers WHERE jev_id = ' . $tj, 'DB') : [];
+        $bookId = $bk ? (string) $bk[0]['book_id'] : '';
+        if (!ctype_digit($bookId)) {
+            return [null, ['The book of the original Journal Entry Voucher was not found.', 400]];
+        }
+        $rows = array_values(array_filter(is_array($body['lines'] ?? null) ? $body['lines'] : [], 'is_array'));
+        if (count($rows) < 2) {
+            return [null, ['A Journal Entry needs at least two lines (one debit, one credit).', 400]];
+        }
+        $rc = '';
+        foreach ($tj ? $this->jevLines($tj) : [] as $l) {
+            if (!empty($l['rc_id'])) {
+                $rc = (string) $l['rc_id'];
+                break;
+            }
+        }
+        $lines = [];
+        $d     = 0;
+        $c     = 0;
+        $credAsset = false;
+        foreach ($rows as $i => $row) {
+            $n    = $i + 1;
+            $code = trim((string) ($row['account_code'] ?? ''));
+            $dr   = $this->num($row['debit'] ?? null);
+            $cr   = $this->num($row['credit'] ?? null);
+            if ($code === '') {
+                return [null, ["Entry {$n}: choose an account.", 400]];
+            }
+            if ($dr === null || $cr === null || ((float) $dr > 0) === ((float) $cr > 0)) {
+                return [null, ["Entry {$n}: enter a debit OR a credit amount.", 400]];
+            }
+            $d += (int) round((float) $dr * 100);
+            $c += (int) round((float) $cr * 100);
+            if ($code === (string) $r['transfer_account'] && (float) $cr > 0) {
+                $credAsset = true;
+            }
+            $lines[] = ['account_code' => $code, 'rc_id' => $rc, 'debit' => (float) $dr, 'credit' => (float) $cr];
+        }
+        if ($d !== $c) {
+            return [null, ['The entries are not balanced: total debit ' . number_format($d / 100, 2) . ' and total credit ' . number_format($c / 100, 2) . ' must be equal.', 400]];
+        }
+        if (!$credAsset) {
+            return [null, ["The disposal must CREDIT the asset's account ({$r['transfer_account']}) to take it out of the books.", 400]];
+        }
+
+        return [[
+            'jev_date'    => date('Y-m-d'),
+            'book_id'     => (int) $bookId,
+            'particulars' => trim((string) ($body['particulars'] ?? '')) ?: ('To record the disposal (demolition) of ' . $r['project_name'] . ' (' . $r['swa_number'] . ').'),
+            'lines'       => $lines,
+            '_amount'     => number_format($d / 100, 2, '.', ''),
+        ], null];
+    }
+
+    /** Records the submitted disposal JEV (second element of transfer_line) and sets the status to Demolished. */
+    public function linkDisposal(int $id, int $jevId, string $jevNo, array $lines, string $amount, ?int $userId = null): void
+    {
+        $el = $this->transferElements($id);
+        $el = [$el[0] ?? new \stdClass(), [
+            'disposal' => true, 'jev_id' => $jevId, 'jev_no' => $jevNo, 'jev_date' => date('Y-m-d'), 'amount' => $amount,
+            'lines' => array_map(fn ($l) => ['account_code' => (string) $l['account_code'], 'debit' => number_format((float) $l['debit'], 2, '.', ''), 'credit' => number_format((float) $l['credit'], 2, '.', '')], $lines),
+        ]];
+        $by = $userId ? (int) $userId : 'NULL';
+        App\Execute("UPDATE {$this->t} SET transfer_line = " . $this->jsonSql($el) . ", status = 'Demolished', updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE swa_id = " . (int) $id, 'DB');
+    }
+    /**
+     * Edit → more documents: adds { document_name, link } files to the asset's document batch (its multiple_node_id), or starts one. The files are stored the way
+     * POST /upload/multi-upload stores them (fims.ip_filemeta + fims.file_attachments); this only joins them to the asset's EXISTING batch, which the shared upload service
+     * does not do. Returns { multiple_node_id, saved }.
+     */
+    public function donatedAddDocuments(int $id, array $files, ?int $userId = null): array
+    {
+        try {
+            $cur = App\ExecuteRows("SELECT donation_details ->> 'multiple_node_id' AS node FROM {$this->t} WHERE donation_details IS NOT NULL AND swa_id = " . (int) $id, 'DB');
+            if (!$cur) {
+                return ['success' => false, 'message' => 'Donated asset not found.'];
+            }
+            $files = array_values(array_filter($files, 'is_array'));
+            if (!$files || count($files) > 50) {
+                return ['success' => false, 'message' => 'Send 1 to 50 documents.'];
+            }
+            foreach ($files as $i => $fl) {
+                $name = trim((string) ($fl['document_name'] ?? ''));
+                $link = trim((string) ($fl['link'] ?? ''));
+                if ($name === '' || mb_strlen($name) > 225 || $link === '') {
+                    return ['success' => false, 'message' => 'Document ' . ($i + 1) . ': a name (up to 225 characters) and a link are required.'];
+                }
+            }
+            $by   = $userId ? (int) $userId : 'NULL';
+            $node = strtolower(trim((string) ($cur[0]['node'] ?? '')));
+            $new  = !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $node);
+            App\Execute('BEGIN', 'DB');
+            try {
+                if ($new) {
+                    $node = (string) App\ExecuteScalar('SELECT gen_random_uuid()::TEXT', 'DB');
+                }
+                foreach ($files as $fl) {
+                    $row = App\ExecuteRow(
+                        'INSERT INTO fims.ip_filemeta (document_name, link, created_by) VALUES (' . $this->q(trim((string) $fl['document_name'])) . ', ' . $this->q(trim((string) $fl['link'])) . ", {$by}) RETURNING id, node_id",
+                        'DB'
+                    );
+                    if (empty($row['id'])) {
+                        throw new \RuntimeException('Failed to save a document.');
+                    }
+                    App\Execute("INSERT INTO fims.file_attachments (multiple_node_id, file_node_id, created_by) VALUES (" . $this->q($node) . '::uuid, ' . $this->q((string) $row['node_id']) . "::uuid, {$by})", 'DB');
+                }
+                if ($new) {
+                    App\Execute("UPDATE {$this->t} SET donation_details = donation_details || " . $this->jsonSql(['multiple_node_id' => $node]) . " WHERE swa_id = " . (int) $id, 'DB');
+                }
+                App\Execute('COMMIT', 'DB');
+            } catch (\Throwable $e) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $ignored) {
+                }
+                throw $e;
+            }
+
+            return ['success' => true, 'message' => count($files) . ' document(s) added.', 'data' => ['multiple_node_id' => $node, 'saved' => count($files)]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::donatedAddDocuments ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the documents.'];
+        }
+    }
+
+    /** Removes a donated asset that has no JEV (the add is undone when its JEV could not be created). */
+    public function donatedDelete(int $id): void
+    {
+        App\Execute("DELETE FROM {$this->t} WHERE donation_details IS NOT NULL AND transfer_line IS NULL AND swa_id = " . (int) $id, 'DB');
+    }
+
+    /** One row of the donated assets list / read, with the fields the pages use. */
+    private function donatedShape(array $r): array
+    {
+        $r      = $this->shape($r);
+        $fa     = array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
+        $en     = [];
+        foreach ($r['entries'] as $x) {   // the donated asset = the fixed-asset debit row
+            if (in_array((string) ($x['account_code'] ?? ''), $fa, true) && (float) ($x['debit'] ?? 0) > 0) {
+                $en = $x;
+                break;
+            }
+        }
+        $amount = round((float) ($en['debit'] ?? 0), 2);
+        $r['id']            = (int) $r['swa_id'];
+        $r['amount']        = $amount;
+        $r['account_code']  = $en['account_code'] ?? null;
+        $r['account_title'] = $en['account_title'] ?? null;
+        $r['submitted']     = !empty($r['transfer_jev_id']);
+        $r['jev_status']    = $r['transfer_jev_status'] ?? null;
+        $r['donated_date']  = $r['completion_date_revised'] ?? null;
+        $r['rc_id']         = $r['donated_rc_id'] ?? null;
+
+        return $r;
+    }
+
+    /** The donated assets list (IAR → Infrastructure → Donated Assets): search + paging. */
+    public function donatedList(int $page = 1, int $limit = 10, string $search = ''): array
+    {
+        try {
+            $where = 's.donation_details IS NOT NULL';
+            if ($search !== '') {
+                $where .= ' AND ' . $this->searchWhere($this->q('%' . $search . '%'));
+            }
+            $limit  = max(1, $limit);
+            $page   = max(1, $page);
+            $offset = ($page - 1) * $limit;
+            $total  = (int) App\ExecuteScalar("SELECT COUNT(*) {$this->from()} WHERE {$where}", 'DB');
+            $rows   = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE {$where} ORDER BY s.swa_id DESC LIMIT {$limit} OFFSET {$offset}", 'DB') ?: [];
+
+            return [
+                'success'    => true,
+                'data'       => array_map(fn ($r) => $this->donatedShape($r), $rows),
+                'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => (int) ceil($total / $limit)],
+            ];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** One donated asset with its documents (file_attachments). */
+    public function donatedRead(int $id): array
+    {
+        try {
+            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.donation_details IS NOT NULL AND s.swa_id = " . (int) $id, 'DB');
+            if (!$rows) {
+                return ['success' => false, 'message' => 'Donated asset not found.'];
+            }
+            $r = $this->donatedShape($rows[0]);
+            $r['file_attachments'] = (new \PHPMaker2024\FIMS\Service\FileUploadServices())->attachmentsFor($r['multiple_node_id'] ?? null);
+
+            return ['success' => true, 'data' => $r];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The default particulars of a donated asset's JEV. */
+    private function donatedParticulars(array $r): string
+    {
+        return 'To record the donated asset ' . $r['swa_number'] . ' — ' . $r['project_name'] . ' from ' . $r['contractor'] . ' per Certification of Donation.';
+    }
+
+    /**
+     * Validates the entry of a donated asset and builds its JEV payload (the book chosen in the form, the rows Debit the fixed-asset account / Credit Donations in Kind, the record's documents):
+     * [payload, null] or [null, [message, httpCode]]. The debit side must be ONE permanent fixed-asset account (an MPLC account only for the MPLC book, and the other books never
+     * use one); that account and its debit become the asset's account and cost.
+     */
+    public function prepareDonatedJev(int $id, array $body): array
+    {
+        $f = $this->donatedRead($id);
+        if (empty($f['success'])) {
+            return [null, [$f['message'], 404]];
+        }
+        $r = $f['data'];
+        if ($r['submitted']) {
+            return [null, ["This donated asset was already submitted as Journal Entry Voucher {$r['transfer_jev_no']}.", 409]];
+        }
+        if (empty($r['file_attachments'])) {
+            return [null, ['Upload the Certification of Donation before submitting the Journal Entry Voucher (Actions → Edit).', 400]];
+        }
+        $bookId = trim((string) ($body['book_id'] ?? ''));
+        $book   = ctype_digit($bookId) ? App\ExecuteRows('SELECT book_id, code FROM fims.books WHERE book_id = ' . (int) $bookId, 'DB') : [];
+        if (!$book) {
+            return [null, ['Choose the Book of Accounts.', 400]];
+        }
+        $mplc    = strtoupper((string) $book[0]['code']) === 'MPLC';
+        $allowed = $mplc ? self::MPLC_FA_ACCOUNTS : self::FA_TAB_ACCOUNTS;
+        $fa      = array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
+        $assets  = [];
+        foreach (is_array($body['lines'] ?? null) ? $body['lines'] : [] as $ln) {
+            if ((float) ($ln['debit'] ?? 0) > 0 && in_array((string) ($ln['account_code'] ?? ''), $fa, true)) {
+                $assets[] = $ln;
+            }
+        }
+        if (count($assets) !== 1 || !in_array((string) $assets[0]['account_code'], $allowed, true)) {
+            return [null, [$mplc ? 'For the MPLC book the donated asset must be ONE MPLC fixed-asset account (debit).' : 'The donated asset must be ONE permanent fixed-asset account (Building, Leased Assets Improvements, Land, Other Structure, Land Improvements) as a debit — an MPLC account is for the MPLC book only.', 400]];
+        }
+        $accts  = [(string) $assets[0]['account_code']];
+        $amount = (float) $assets[0]['debit'];        $payload = [
+            'jev_date'    => trim((string) ($body['jev_date'] ?? '')) ?: date('Y-m-d'),
+            'book_id'     => (int) $bookId,
+            'particulars' => trim((string) ($body['particulars'] ?? '')) ?: $this->donatedParticulars($r),
+            'lines'       => $body['lines'],
+            '_account'    => $accts[0], '_amount' => number_format($amount, 2, '.', ''),
+        ];
+        if (!empty($r['multiple_node_id'])) {
+            $payload['multiple_node_id'] = (string) $r['multiple_node_id'];   // the Certification of Donation travels with the JEV
+        }
+
+        return [$payload, null];
+    }
+
+    /** Records the submitted JEV on the donated asset (transfer_line) and sets its category = the fixed-asset account, so the Fixed Assets page lists it once the JEV is approved. */
+    public function linkDonatedJev(int $id, int $jevId, string $jevNo, string $account, string $amount, array $lines = []): void
+    {
+        $out = [];
+        foreach ($lines as $l) {   // the other rows first, the fixed-asset debit last: shape() takes the LAST debit line as the account the asset was moved to
+            if ((string) ($l['account_code'] ?? '') !== $account) {
+                $out[] = ['account_code' => (string) $l['account_code'], 'debit' => number_format((float) ($l['debit'] ?? 0), 2, '.', ''), 'credit' => number_format((float) ($l['credit'] ?? 0), 2, '.', '')];
+            }
+        }
+        $out[] = ['account_code' => $account, 'debit' => $amount, 'credit' => '0.00'];
+        $t = [[
+            'jev_id' => $jevId, 'jev_no' => $jevNo, 'jev_date' => date('Y-m-d'), 'amount' => $amount, 'from_account_code' => null,
+            'lines' => $out,
+        ]];        $title = (string) App\ExecuteScalar('SELECT account_title FROM fims.chart_of_accounts WHERE account_code = ' . $this->q($account), 'DB');
+        App\Execute("UPDATE {$this->t} SET transfer_line = " . $this->jsonSql($t) . ', category = ' . $this->q($account . ' - ' . $title) . ' WHERE donation_details IS NOT NULL AND swa_id = ' . (int) $id, 'DB');
     }
 }

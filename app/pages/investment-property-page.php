@@ -54,7 +54,19 @@ html.afims-dark[data-bs-theme="dark"] .ipr-menu-trigger { color:#FFFFFF;backgrou
 #ipr-root .nha-tbl tr.ipr-new td:first-child { box-shadow:inset 3px 0 0 #16A34A; }
 html.afims-dark[data-bs-theme="dark"] #ipr-root .nha-tbl tr.ipr-new td { background:#12301F; }
 .ipr-newtag { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#DCF1E3;color:#166534;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap; }
+.ipr-stat { display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#DCF1E3;color:#166534; }
+.ipr-stat-demolished { background:#FEE2E2;color:#991B1B; }
 .ipr-newnote { margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:12px;font-weight:600; }
+/* Preview Report / Quarterly Report: the quarter picker and the year box */
+.ipr-qtr-picker { display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px; }
+.ipr-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:700;font-family:inherit;
+    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21); }
+.ipr-qtr-opt small { font-size:10px;font-weight:500;color:var(--afims-text-muted, #62657E); }
+.ipr-qtr-opt:hover, .ipr-qtr-opt.active { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
+.ipr-ef { display:flex;flex-direction:column;gap:4px; }
+.ipr-ef label { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
+.ipr-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:14px;font-family:inherit;color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+.ipr-ef-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
 /* View window */
 .ipr-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
 .ipr-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
@@ -79,6 +91,14 @@ html.afims-dark[data-bs-theme="dark"] .ipr-card h4 { color:#FFFFFF; }
             <p class="app-page-subtitle">Infrastructure projects transferred from Construction in Progress to Investment Property (Land / Buildings), with their area and cost per unit.</p>
         </div>
         <div class="app-page-header-actions">
+            <button id="ipr-preview-report" type="button" class="nha-btn-hdr" title="Preview the Lapsing Schedule of the selected tab (print for signature)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                Preview Report
+            </button>
+            <button id="ipr-qtr-report" type="button" class="nha-btn-hdr" title="Preview the Quarterly Depreciation Schedule of the selected tab (print for signature)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Quarterly Report
+            </button>
             <button id="ipr-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -125,19 +145,21 @@ html.afims-dark[data-bs-theme="dark"] .ipr-card h4 { color:#FFFFFF; }
                         <th>PROJECT</th>
                         <th>DATE</th>
                         <th>LOCATION</th>
+                        <th>STATUS</th>
                         <th style="text-align:right;">AREA</th>
                         <th>TCT NO.</th>
                         <th style="text-align:right;">COST</th>
                         <th style="text-align:right;">TOTAL BOOK <br> BALANCE</th>
                         <th class="ipr-dep-col" style="text-align:right;">ESTIMATED USEFUL <br> LIFE (IN YEARS)</th>
                         <th class="ipr-dep-col" style="text-align:right;">SALVAGE / <br> RESIDUAL VALUE</th>
+                        <th class="ipr-dep-col" style="text-align:right;">MONTHLY <br> DEPRECIATION</th>
                         <th class="ipr-dep-col" style="text-align:right;">ACCUM. <br> DEPRECIATION</th>
                         <th style="text-align:right;">BOOK <br> VALUE</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="ipr-tbody">
-                    <tr><td colspan="13"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="15"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -160,6 +182,28 @@ html.afims-dark[data-bs-theme="dark"] .ipr-card h4 { color:#FFFFFF; }
             </div>
         </div>
     </div>
+
+    <!-- ── QUARTERLY REPORT: the year (the current year unless another is entered) and the quarter ── -->
+    <div class="nha-overlay" id="ipr-qtr-overlay">
+        <div class="nha-modal" style="max-width:380px;">
+            <div class="nha-modal-hdr">
+                <h3>Quarterly Depreciation Report</h3>
+                <button type="button" class="nha-modal-close" id="ipr-qtr-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div class="ipr-ef" style="margin-bottom:14px;"><label for="ipr-qtr-year">Year</label><input type="number" id="ipr-qtr-year" class="ipr-ef-input" min="2000" max="2100" step="1" inputmode="numeric"></div>
+                <div class="ipr-k" style="margin-bottom:8px;">Choose the quarter</div>
+                <div id="ipr-qtr-picker" class="ipr-qtr-picker">
+                    <button type="button" class="ipr-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
+                    <button type="button" class="ipr-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
+                    <button type="button" class="ipr-qtr-opt" data-qtr="3">Q3<small>Jul – Sep</small></button>
+                    <button type="button" class="ipr-qtr-opt" data-qtr="4">Q4<small>Oct – Dec</small></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <?php include __DIR__ . '/form/asset-disposal-form.php'; ?>
 
 </div><!-- /#ipr-root -->
 
@@ -188,7 +232,7 @@ const IPR_LAND = '1-05-01-010';
 const ipr_life = r => ipr_isLand(r) ? '—' : ipr_esc(String(r.useful_life_years));
 const ipr_dep  = (r, v) => ipr_isLand(r) ? '—' : ipr_money(v);
 const ipr_area = v => (v === null || v === undefined || v === '') ? '—' : ipr_esc(Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.');   // e.g. 160,431 sq.m.
-const ipr_cols = () => ipr_tab === IPR_LAND ? 10 : 13;   // Land hides the 3 depreciation columns           // columns shown (the table's colspan)
+const ipr_cols = () => ipr_tab === IPR_LAND ? 11 : 15;   // Land hides the 3 depreciation columns           // columns shown (the table's colspan)
 
 /* ── Filters: Book of Accounts and Regional Office/District Office — searchable dropdowns ── */
 const IPR_FC = { 'ipr-fc-book': { param: 'book_id', key: 'books' }, 'ipr-fc-region': { param: 'rc_id', key: 'regions' } };
@@ -267,6 +311,7 @@ function ipr_selectTab(code, force) {
         b.classList.toggle('active', on);
         if (on) ipr_tabTitle = b.dataset.title;
     });
+    ipr_$('ipr-qtr-report').style.display = code === IPR_LAND ? 'none' : '';      // Land is not depreciated: no quarterly report
     ipr_$('ipr-root').classList.toggle('ipr-land', code === IPR_LAND);   // Land is not depreciated: its tab hides the depreciation columns
     ipr_page = 1;
     ipr_load();
@@ -297,6 +342,8 @@ async function ipr_load() {
     }
 }
 
+/* the status of the property: Existing (set automatically, a donated asset too) / Demolished (set by its disposal JEV: Actions → Disposed Asset) */
+const ipr_statusChip = v => `<span class="ipr-stat ipr-stat-${ipr_esc(String(v || 'Existing').toLowerCase())}">${ipr_esc(v || 'Existing')}</span>`;
 function ipr_render(rows, error) {
     const tbody = ipr_$('ipr-tbody');
     ipr_rows = rows;
@@ -309,12 +356,14 @@ function ipr_render(rows, error) {
         <td>${ipr_dash(r.project_name)}</td>
         <td style="white-space:nowrap;">${ipr_dash(r.completion_date_revised)}</td>
         <td>${ipr_dash(r.location)}</td>
+        <td>${ipr_statusChip(r.asset_status)}</td>
         <td class="ipr-num">${ipr_area(r.total_land_area)}</td>
         <td>${ipr_dash(r.tct_number)}</td>
         <td class="ipr-num"><strong>${ipr_money(r.total_amount)}</strong></td>
         <td class="ipr-num">${ipr_money(r.total_book_balance)}</td>
         <td class="ipr-num ipr-dep-col">${ipr_life(r)}</td>
         <td class="ipr-num ipr-dep-col">${ipr_dep(r, r.salvage_value)}</td>
+        <td class="ipr-num ipr-dep-col">${ipr_dep(r, r.monthly_depreciation)}</td>
         <td class="ipr-num ipr-dep-col">${ipr_dep(r, r.accum_depreciation)}</td>
         <td class="ipr-num"><strong>${ipr_money(r.book_value)}</strong></td>
         <td style="white-space:nowrap;">
@@ -327,6 +376,10 @@ function ipr_render(rows, error) {
                     <button type="button" class="ipr-menu-item" onclick="ipr_closeMenus();ipr_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
+                    </button>
+                    <button type="button" class="ipr-menu-item" onclick="ipr_closeMenus();ipr_dispose(${i})" title="Pro-forma JEV of the disposal: the property becomes Demolished">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        Disposed Asset
                     </button>
                 </div>
             </div>
@@ -386,7 +439,8 @@ function ipr_view(i) {
             ${kv('TCT Number', ipr_dash(r.tct_number))}
         </div></div>
         <div class="ipr-card"><h4>Investment Property</h4><div class="ipr-grid">
-            ${kv('Category', ipr_dash(r.category))}${kv('Transfer JEV', ipr_dash(r.transfer_jev_no))}
+            ${kv('Category', ipr_dash(r.category))}${kv('Status', ipr_statusChip(r.asset_status))}
+            ${kv('Transfer JEV', ipr_dash(r.transfer_jev_no))}
             ${kv('Area in SQM / Units', (v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area))}${kv('Total Amount (transferred)', '<strong>' + ipr_money(r.total_amount) + '</strong>')}
             ${kv('Cost Per Sqm / Unit', ipr_orDash(r.cost_per_unit))}${kv('Date Transferred', ipr_dash(r.transfer_date))}
         </div></div>
@@ -400,12 +454,403 @@ function ipr_view(i) {
         `;
     ipr_$('ipr-overlay').classList.add('open');
 }
+/* ── Actions → Disposed Asset: the pro-forma JEV window (form/asset-disposal-form.php); submitting it makes the property Demolished ── */
+function ipr_dispose(i) { const r = ipr_rows[i]; if (r) dsp_open(r.swa_id, ipr_load); }
 function ipr_closeView() { ipr_$('ipr-overlay').classList.remove('open'); }
+
+/* ══════════════════════════════════════════════════════════════
+   PREVIEW REPORT — "Lapsing Schedule - {account}" (print for signature); the layout of the old Fixed Assets lapsing schedule (the same as the Fixed Assets page)
+   (old_data_for_report/js/fixed-assets-register.js → _printLapsingForSignature). It lists every project of the selected tab with the page's Search / Book / Regional Office filters, grouped by Responsibility Center with a SUB-TOTAL each and an
+   Ending Book Balance. Land has no depreciation columns. Depreciation is the page's own (Cost × .9 ÷ life months):
+   Accum. Depreciation January 1 = months used up to January 1 of the current year; for the year = the rest; Accum. Depreciation = as of today.
+═══════════════════════════════════════════════════════════════ */
+/* the report is always as of TODAY (the date it is generated) */
+async function ipr_previewReport() {
+    if (!ipr_tab) return;
+    const t = new Date(), asOf = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    const btn = ipr_$('ipr-preview-report');
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');   // opened in the click, then filled (a pop-up blocker would refuse it after the fetch)
+    if (!win) { alert('Pop-up blocked. Allow pop-ups for this site and try again.'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading report…</p>');
+    btn.disabled = true;
+    try {
+        const params = new URLSearchParams({ search: ipr_$('ipr-filter-search').value || '', page: 1, limit: 100000, account: ipr_tab });
+        if (ipr_fcSel.book_id) params.set('book_id', ipr_fcSel.book_id);
+        if (ipr_fcSel.rc_id)   params.set('rc_id', ipr_fcSel.rc_id);
+        const res  = await fetch(`${IPR_API}/investment-property?${params}`, { credentials: 'same-origin', headers: ipr_authHeaders() });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the report.');
+        const rows = json.data || [];
+        if (!rows.length) { win.close(); alert('No records found for the selected tab and filters.'); return; }
+        ipr_printLapsing(win, rows, asOf);
+    } catch (e) {
+        win.close();
+        alert(e.message);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function ipr_printLapsing(win, rows, asOfDate) {
+    const money   = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return raw ? new Date(raw + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''; };
+    const now     = asOfDate;                                       // the report is as of this date (today)
+    const asOf    = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();   // e.g. DECEMBER 2, 2026
+    const jan1    = new Date(now.getFullYear(), 0, 1);
+    const ymd     = v => String(v || '').split('T')[0];
+    const cut     = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    rows = rows.filter(r => !r.transfer_date || ymd(r.transfer_date) <= cut);          // a project transferred after the as-of date is not yet in the books
+    if (!rows.length) { win.close(); alert('No records as of ' + asOf + '.'); return; }
+    const monthsTo = (acq, to) => (to.getFullYear() - acq.getFullYear()) * 12 + (to.getMonth() - acq.getMonth()) - (to.getDate() < acq.getDate() ? 1 : 0);
+    const isLand  = ipr_tab === IPR_LAND;
+    const title   = ipr_tabTitle;
+
+    // the depreciation of each row: the accumulated depreciation at January 1, the depreciation of the year, and the accumulated depreciation as of today
+    const data = rows.map(r => {
+        const life    = r.useful_life_years ? r.useful_life_years * 12 : 0;
+        const monthly = Number(r.monthly_depreciation || 0);
+        const acq     = r.date_acquired ? new Date(String(r.date_acquired).split('T')[0] + 'T00:00:00') : null;
+        const used = to => (life && acq && acq < to) ? Math.min(life, Math.max(0, monthsTo(acq, to))) : 0;
+        const atJan = Math.round(monthly * used(jan1) * 100) / 100;                    // months used up to January 1
+        const mAsOf = used(now);                                                       // months used up to the as-of date
+        const accum = Math.round(monthly * mAsOf * 100) / 100;
+        const cost  = Number(r.acquisition_cost || 0);
+        return { ...r, _life: life, _atJan: atJan, _year: Math.round((accum - atJan) * 100) / 100, _accum: accum, book_value: Math.round((cost - accum) * 100) / 100, _full: !!life && mAsOf >= life };
+    });
+    const groups = {}, order = [];
+    data.forEach(r => { const k = r.requesting_office || 'N/A'; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(r); });
+    const KEYS = ['acquisition_cost', 'total_book_balance', 'salvage_value', '_atJan', '_year', '_accum', 'book_value'];
+    const sum  = list => { const s = {}; KEYS.forEach(k => { s[k] = list.reduce((a, r) => a + Number(r[k] || 0), 0); }); return s; };
+    const cols = isLand ? 12 : 18;
+    const depCells = o => isLand ? '' : `<td class="frp-amt">${money(o.salvage_value)}</td><td class="frp-amt">${money(o._atJan)}</td><td class="frp-amt">${money(o._year)}</td><td class="frp-amt">${money(o._accum)}</td><td class="frp-amt">${money(o.book_value)}</td>`;
+
+    let body = '';
+    order.forEach(k => {
+        body += `<tr class="frp-rc-row"><td colspan="${cols}">${ipr_esc(k)}:</td></tr>`;
+        groups[k].forEach(r => {
+            body += `<tr>
+                <td></td>
+                <td class="frp-wrap-cell">${ipr_esc(r.project_name || '')}</td>
+                <td class="frp-wrap-cell">${ipr_esc(r.location || '')}</td>
+                <td style="text-align:center;">${ipr_esc(r.asset_status || 'Existing')}</td>
+                <td class="frp-wrap-cell">${ipr_esc(r.contractor || '')}</td>
+                <td style="white-space:nowrap;">${ipr_esc(r.transfer_jev_no || '')}${r.transfer_date ? '<br>' + ipr_esc(fmtDate(r.transfer_date)) : ''}</td>
+                <td style="text-align:center;">${r.donated ? 'Certification<br>of Donation' : (r.transfer_jev_no ? 'Journal Entry<br>Voucher' : '')}</td>
+                <td style="text-align:center;">${ipr_esc(fmtDate(r.date_acquired))}</td>
+                <td class="frp-amt">${money(r.acquisition_cost)}</td>
+                <td class="frp-amt"></td>
+                <td class="frp-amt">${money(r.total_book_balance)}</td>
+                ${isLand ? '' : `<td style="text-align:center;">${r._life ? r._life / 12 : ''}</td>${depCells(r)}`}
+                <td style="white-space:nowrap;${r._full ? 'font-style:italic;' : ''}">${r._full ? 'Fully Depreciated' : ''}</td>
+            </tr>`;
+        });
+        const s = sum(groups[k]);
+        body += `<tr class="frp-sub-row"><td></td><td>SUB-TOTAL</td><td></td><td></td><td></td><td></td><td></td><td></td>
+            <td class="frp-amt">${money(s.acquisition_cost)}</td><td class="frp-amt"></td><td class="frp-amt">${money(s.total_book_balance)}</td>
+            ${isLand ? '' : '<td></td>' + depCells(s)}<td></td></tr>`;
+    });
+    const T = sum(data);
+    const sig = (label, pos) => `<td><input type="text" class="rpt-sig-input rpt-sig-name" placeholder="Name"></td>`;
+    const html = `<div class="frp-wrap">
+        <div class="frp-title"><div>National Housing Authority</div><div>Lapsing Schedule - ${ipr_esc(title)}</div><div>As of ${ipr_esc(asOf)}</div></div>
+        <table class="frp-tbl frp-boxed">
+            <thead>
+            <tr>
+                <th rowspan="2" style="white-space:nowrap;">Responsibility Area</th>
+                <th rowspan="2" style="width:270px;min-width:270px;white-space:nowrap;">Complete description of building and others<br>(including name and number of buildings built)</th>
+                <th rowspan="2" style="width:170px;max-width:170px;">Location</th>
+                <th rowspan="2">STATUS</th>
+                <th rowspan="2" style="width:130px;max-width:130px;">Contractor</th>
+                <th rowspan="2" style="white-space:nowrap;">JEV Reference/Date**</th>
+                <th colspan="2" style="white-space:nowrap;">Basis of the Acquisition/Additional Cost</th>
+                <th rowspan="2" style="white-space:nowrap;">Acquisition Cost</th>
+                <th rowspan="2" style="white-space:nowrap;">Additional Cost****</th>
+                <th rowspan="2" style="white-space:nowrap;">Total book balance</th>
+                ${isLand ? '' : `<th rowspan="2" style="white-space:nowrap;">Estimated<br>Useful Life<br>(in Years)</th><th rowspan="2">Salvage/Residual<br>value</th>
+                <th rowspan="2" style="white-space:nowrap;">Accum. Depreciation<br>January 1, ${now.getFullYear()}</th><th rowspan="2" style="white-space:nowrap;">Depreciation for<br>the year</th>
+                <th rowspan="2">Accum. Depreciation</th><th rowspan="2">Book Value</th>`}
+                <th rowspan="2">Remarks *****</th>
+            </tr>
+            <tr><th>Particular<br>document***</th><th>Date<br>Acquired/Donated</th></tr>
+            </thead>
+            <tbody>${body}</tbody>
+            <tfoot><tr class="frp-total-row">
+                <td colspan="8" style="text-align:left;">Ending Book Balance*</td>
+                <td class="frp-amt">${money(T.acquisition_cost)}</td><td class="frp-amt"></td><td class="frp-amt">${money(T.total_book_balance)}</td>
+                ${isLand ? '' : '<td></td>' + depCells(T)}<td></td>
+            </tr></tfoot>
+        </table>
+        <table class="rpt-sig-tbl">
+            <tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr>
+            <tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
+            <tr>${sig()}${sig()}${sig()}</tr>
+            <tr>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Sr. Accounting Processor A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Chief Corporate Accountant A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Division Manager, BAPD"></td>
+            </tr>
+        </table>
+    </div>`;
+    const doc = win.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lapsing Schedule — Print for Signature</title>
+    <style>
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky; top:0; z-index:100; background:#0035A9; color:#fff; padding:10px 14px; display:flex; align-items:center; gap:12px; box-shadow:0 2px 4px rgba(0,0,0,.15); font-family:Arial, Helvetica, sans-serif; }
+        .frp-print-hint { flex:1; font-size:.82rem; opacity:.9; }
+        .frp-print-btn { padding:6px 16px; border:1px solid #fff; background:#fff; color:#0035A9; font-weight:600; border-radius:4px; cursor:pointer; font-size:.85rem; }
+        .frp-print-btn:hover { background:#FCD20F; color:#0035A9; border-color:#FCD20F; }
+        .frp-print-btn.secondary { background:transparent; color:#fff; }
+        @media print { .no-print { display:none !important; } }
+        @page { margin:0; size:landscape; }
+        body { font-family:Arial, Helvetica, sans-serif; font-size:10pt; color:#1A1B21; }
+        * { box-sizing:border-box; }
+        .frp-wrap { width:100%; padding:10mm 12mm; }
+        .frp-title { text-align:left; margin-bottom:10px; }
+        .frp-title div { font-weight:700; font-size:10pt; }
+        .frp-tbl { width:100%; border-collapse:collapse; font-size:7pt; }
+        .frp-tbl th, .frp-tbl td { padding:3px 6px; vertical-align:middle; }
+        .frp-tbl thead th { font-weight:700; text-align:center; }
+        .frp-amt { text-align:right; }
+        .frp-tbl td.frp-wrap-cell { white-space:normal; word-break:break-word; overflow-wrap:anywhere; }   /* the long texts wrap inside their column */
+        .frp-boxed th, .frp-boxed td { border:1px solid #1A1B21; }
+        .frp-rc-row td { font-weight:700; text-align:left; }
+        .frp-sub-row td, .frp-total-row td { font-weight:700; }
+        .frp-total-row td { border-top:2px solid #1A1B21; }
+        .rpt-sig-tbl { width:100%; border-collapse:collapse; margin-top:24px; table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px; font-size:11px; vertical-align:top; text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700; padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px; vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:1px dashed #E6EBF6; border-radius:3px; background:#F4F7FA; font-family:inherit; color:#1A1B21; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-size:11px; font-weight:700; text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { font-size:10px; }
+        @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important; background:transparent !important; padding:0 !important; } }
+    </style></head><body>
+        <div class="frp-print-toolbar no-print">
+            <span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <button type="button" class="frp-print-btn" onclick="window.print()">Print</button>
+            <button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button>
+        </div>${html}
+        <script>
+        /* the print has the SAME layout as this preview: the table keeps the width it has on screen and the whole page is scaled to fit the paper (so the headers wrap alike) */
+        window.addEventListener('beforeprint', function () {
+            var w = document.querySelector('.frp-wrap'), pw = document.documentElement.clientWidth;
+            w.style.width = pw + 'px';
+            w.style.zoom = String(1050 / pw);
+        });
+        window.addEventListener('afterprint', function () {
+            var w = document.querySelector('.frp-wrap');
+            w.style.width = ''; w.style.zoom = '';
+        });
+        <\/script></body></html>`);
+    doc.close();
+}
+
+/* ══════════════════════════════════════════════════════════════
+   QUARTERLY REPORT — "Depreciation Schedule of {account} - Nth Quarter {year}" (print for signature); the layout of the old Fixed Assets
+   Quarterly Report (old_data_for_report/js/fixed-assets-register.js → _printQuarterlyReportForSignature). The year is the current year unless another one is
+   entered; the quarter is picked in a small window. Same figures as the old report, from this page's own data:
+     Total Cost = the amount transferred          10% Residual Value = 10% of the cost          Monthly Depreciation = (Cost − Residual) ÷ life months
+     Accum. Depreciation as of the prior period   = Monthly × months used up to the end of the PREVIOUS quarter (Q1: December 31 of last year), at most Cost − Residual
+     Depreciation of the quarter                  = Monthly × the months used in this quarter (0–3);   Accum. Depreciation as of the quarter end = prior + quarter
+     Balance = the months of life left            Net Book Value = Total Cost − Accum. Depreciation as of the quarter end
+   Land is not depreciated (no report); a project fully depreciated before the quarter is left out, and so is one transferred after the quarter end.
+═══════════════════════════════════════════════════════════════ */
+const IPR_QTR_LABEL = { 1: '1ST', 2: '2ND', 3: '3RD', 4: '4TH' };
+function ipr_openQtr() {
+    if (!ipr_tab || ipr_tab === IPR_LAND) return;
+    const now = new Date(), cur = Math.ceil((now.getMonth() + 1) / 3);
+    ipr_$('ipr-qtr-year').value = now.getFullYear();                 // always starts as the current year
+    document.querySelectorAll('#ipr-qtr-picker .ipr-qtr-opt').forEach(b => b.classList.toggle('active', Number(b.dataset.qtr) === cur));
+    ipr_$('ipr-qtr-overlay').classList.add('open');
+}
+async function ipr_quarterlyReport(q) {
+    if (!ipr_tab || ipr_tab === IPR_LAND) return;
+    const year = parseInt(ipr_$('ipr-qtr-year').value, 10);
+    if (!(year >= 2000 && year <= 2100)) { alert('Enter a valid year (2000 – 2100).'); ipr_$('ipr-qtr-year').focus(); return; }
+    ipr_$('ipr-qtr-overlay').classList.remove('open');
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');   // opened in the click, then filled
+    if (!win) { alert('Pop-up blocked. Allow pop-ups for this site and try again.'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading report…</p>');
+    try {
+        const params = new URLSearchParams({ search: ipr_$('ipr-filter-search').value || '', page: 1, limit: 100000, account: ipr_tab });
+        if (ipr_fcSel.book_id) params.set('book_id', ipr_fcSel.book_id);
+        if (ipr_fcSel.rc_id)   params.set('rc_id', ipr_fcSel.rc_id);
+        const res  = await fetch(`${IPR_API}/investment-property?${params}`, { credentials: 'same-origin', headers: ipr_authHeaders() });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the report.');
+        ipr_printQuarterly(win, json.data || [], q, year);
+    } catch (e) {
+        win.close();
+        alert(e.message);
+    }
+}
+function ipr_printQuarterly(win, rows, q, year) {
+    const money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ymd   = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; if (!raw) return ''; const d = new Date(raw + 'T00:00:00'); return d.toLocaleDateString('en-US', { month: 'short' }) + '-' + d.toLocaleDateString('en-US', { year: '2-digit' }); };
+    const qEnd  = new Date(year, q * 3, 0);                                              // the last day of the quarter
+    const prior = q === 1 ? new Date(year - 1, 11, 31) : new Date(year, (q - 1) * 3, 0);   // the end of the previous quarter (Q1: December 31 of last year)
+    const monthsTo = (acq, to) => acq >= to ? 0 : Math.max(0, (to.getFullYear() - acq.getFullYear()) * 12 + (to.getMonth() - acq.getMonth()) - (to.getDate() < acq.getDate() ? 1 : 0));
+    const qEndLabel  = qEnd.toLocaleDateString('en-US', { month: 'numeric', year: 'numeric' });                       // 9-2026
+    const priorLabel = prior.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }).toUpperCase();            // DEC 2025
+    const cut = ymd(qEnd);
+    const name = ipr_tabTitle;
+    const subject = String(name || '').toUpperCase();
+
+    const data = [];
+    rows.forEach(r => {
+        if (r.transfer_date && String(r.transfer_date).split('T')[0] > cut) return;     // not yet in the books at the quarter end
+        const life = r.useful_life_years ? r.useful_life_years * 12 : 0;
+        const acq  = r.date_acquired ? new Date(String(r.date_acquired).split('T')[0] + 'T00:00:00') : null;
+        const cost = Number(r.acquisition_cost || 0);
+        if (!life || !acq || cost <= 0) return;
+        const res  = Number(r.salvage_value || 0), base = Math.max(0, cost - res), n = base / life;
+        const j    = monthsTo(acq, prior), jEnd = monthsTo(acq, qEnd);
+        const k    = Math.min(base, n * j), l = Math.max(0, life - j);
+        if (l === 0) return;                                                           // fully depreciated before this quarter: nothing to depreciate
+        const p    = Math.min(Math.max(0, Math.min(3, jEnd - j)), l);
+        const o    = n * p, qa = Math.min(base, k + o);
+        data.push({ rc: r.requesting_office || 'N/A', description: r.project_name || '', acq: r.date_acquired, yrs: life / 12, mos: life, cost, res, j, k, l, m: Math.max(0, base - k),
+            n, p, o, usedEnd: Math.min(life, j + p), qa, bal: Math.max(0, life - (j + p)), nbv: cost - qa });
+    });
+    if (!data.length) { win.close(); alert('No depreciating records for ' + name + ' in the ' + IPR_QTR_LABEL[q] + ' quarter ' + year + '.'); return; }
+
+    const groups = {}, order = [];
+    data.forEach(r => { if (!groups[r.rc]) { groups[r.rc] = []; order.push(r.rc); } groups[r.rc].push(r); });
+    const SUM = ['cost', 'res', 'k', 'm', 'n', 'o', 'qa', 'nbv'];
+    const tot = list => { const s = {}; SUM.forEach(c => { s[c] = list.reduce((a, r) => a + r[c], 0); }); return s; };
+    const amtRow = (label, s, cls) => `<tr class="${cls}"><td class="qds-desc" style="text-align:right;">${label}</td><td></td><td></td><td></td>
+        <td class="qds-amt">${money(s.cost)}</td><td class="qds-amt">${money(s.res)}</td><td></td><td class="qds-amt">${money(s.k)}</td><td></td>
+        <td class="qds-amt">${money(s.m)}</td><td class="qds-amt">${money(s.n)}</td><td></td><td class="qds-amt">${money(s.o)}</td><td></td>
+        <td class="qds-amt">${money(s.qa)}</td><td></td><td class="qds-amt">${money(s.nbv)}</td></tr>`;
+    let body = '';
+    order.forEach(rc => {
+        body += `<tr class="qds-rc-row qds-noline"><td>${ipr_esc(rc)}</td>${'<td></td>'.repeat(16)}</tr>`;
+        groups[rc].forEach((r, i) => {
+            body += `<tr class="${i === groups[rc].length - 1 ? '' : 'qds-noline'}">
+                <td class="qds-desc qds-indent-1">${i + 1}.&nbsp;${ipr_esc(r.description)}</td>
+                <td style="text-align:center;white-space:nowrap;font-weight:700;font-style:italic;">${ipr_esc(fmtDate(r.acq))}</td>
+                <td style="text-align:center;">${r.yrs}</td>
+                <td style="text-align:center;">${r.mos}</td>
+                <td class="qds-amt">${money(r.cost)}</td>
+                <td class="qds-amt">${money(r.res)}</td>
+                <td style="text-align:center;">${r.j || ''}</td>
+                <td class="qds-amt">${money(r.k)}</td>
+                <td style="text-align:center;">${r.l || ''}</td>
+                <td class="qds-amt">${money(r.m)}</td>
+                <td class="qds-amt">${money(r.n)}</td>
+                <td style="text-align:center;">${r.p || ''}</td>
+                <td class="qds-amt">${money(r.o)}</td>
+                <td style="text-align:center;">${r.usedEnd || ''}</td>
+                <td class="qds-amt">${money(r.qa)}</td>
+                <td style="text-align:center;">${r.bal}</td>
+                <td class="qds-amt">${money(r.nbv)}</td>
+            </tr>`;
+        });
+        body += amtRow('Total ' + ipr_esc(rc), tot(groups[rc]), 'qds-total-row');
+    });
+    body += amtRow('TOTAL', tot(data), 'qds-grand-total-row');
+
+    const sigIn = '<td><input type="text" class="rpt-sig-input rpt-sig-name" placeholder="Name"></td>';
+    const html = `<div class="qds-wrap">
+        <table class="qds-title-tbl"><tr><td>&nbsp;</td></tr></table>
+        <div class="qds-title">DEPRECIATION SCHEDULE OF ${ipr_esc(subject)} &nbsp;- ${IPR_QTR_LABEL[q]} QUARTER ${year}</div>
+        <table class="qds-title-tbl"><tr><td>&nbsp;</td></tr></table>
+        <table class="qds-tbl">
+            <colgroup>
+                <col style="width:18%;"><col style="width:5%;"><col style="width:3%;"><col style="width:3%;"><col style="width:6%;"><col style="width:6%;"><col style="width:3%;"><col style="width:6%;">
+                <col style="width:3%;"><col style="width:6%;"><col style="width:5%;"><col style="width:3%;"><col style="width:5%;"><col style="width:3%;"><col style="width:6%;"><col style="width:6%;"><col style="width:6%;">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th rowspan="3"></th><th rowspan="3"></th>
+                    <th colspan="2" rowspan="2" style="font-weight:normal;">Life in</th>
+                    <th rowspan="3">TOTAL<br>COST</th>
+                    <th rowspan="2" style="border-bottom:none;">10%<br>RESIDUAL</th>
+                    <th colspan="2" rowspan="2">ACCUMULATED<br>DEPRECIATION</th>
+                    <th colspan="2" rowspan="2">DEPRECIABLE<br>COST</th>
+                    <th rowspan="3">Monthly<br>Depreciation</th>
+                    <th colspan="2" rowspan="3">DEPRECIATION<br>${IPR_QTR_LABEL[q]} QTR ${year}</th>
+                    <th colspan="4">As of ${ipr_esc(qEndLabel)}</th>
+                </tr>
+                <tr><th style="border-bottom:none;"></th><th style="border-bottom:none;">ACCUM.</th><th style="border-bottom:none;"></th><th style="border-bottom:none;">NET BOOK</th></tr>
+                <tr>
+                    <th style="font-weight:normal;">Yrs.</th><th style="font-weight:normal;">Mos.</th>
+                    <th style="border-top:none;">VALUE</th>
+                    <th style="font-weight:normal;">Used</th><th>As of ${ipr_esc(priorLabel)}</th>
+                    <th></th><th>COST</th>
+                    <th style="border-top:none;font-weight:normal;">Used</th><th style="border-top:none;">DEPRECIATION</th>
+                    <th style="border-top:none;font-weight:normal;">Bal.</th><th style="border-top:none;">VALUE</th>
+                </tr>
+            </thead>
+            <tbody>${body}</tbody>
+        </table>
+        <table class="rpt-sig-tbl">
+            <tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr>
+            <tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
+            <tr>${sigIn}${sigIn}${sigIn}</tr>
+            <tr>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Sr. Accounting Processor A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Chief Corporate Accountant A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Division Manager, BAPD"></td>
+            </tr>
+        </table>
+    </div>`;
+    const doc = win.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quarterly Depreciation Schedule — Print for Signature</title>
+    <style>
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky; top:0; z-index:100; background:#0035A9; color:#fff; padding:10px 14px; display:flex; align-items:center; gap:12px; box-shadow:0 2px 4px rgba(0,0,0,.15); font-family:Arial, Helvetica, sans-serif; }
+        .frp-print-hint { flex:1; font-size:.82rem; opacity:.9; }
+        .frp-print-btn { padding:6px 16px; border:1px solid #fff; background:#fff; color:#0035A9; font-weight:600; border-radius:4px; cursor:pointer; font-size:.85rem; }
+        .frp-print-btn:hover { background:#FCD20F; color:#0035A9; border-color:#FCD20F; }
+        .frp-print-btn.secondary { background:transparent; color:#fff; }
+        @media print { .no-print { display:none !important; } body, .qds-tbl { font-size:6pt !important; } }
+        @page { margin:8mm; size:landscape; }
+        * { box-sizing:border-box; }
+        body { font-family:Arial, Helvetica, sans-serif; font-size:7pt; color:#1A1B21; }
+        .qds-wrap { width:100%; padding:6mm 8mm; }
+        .qds-title-tbl { width:100%; border-collapse:collapse; }
+        .qds-title-tbl td { height:10px; border:none; }
+        .qds-title { text-align:left; font-weight:700; font-size:11pt; }
+        .qds-tbl { width:100%; border-collapse:collapse; font-size:7pt; table-layout:fixed; }
+        .qds-tbl th { border:1px solid #1A1B21; padding:3px 4px; vertical-align:middle; }
+        .qds-tbl td { border:1px solid #1A1B21; padding:3px 4px; vertical-align:middle; overflow:hidden; }
+        .qds-noline td { border-bottom:hidden !important; }
+        .qds-tbl thead th { font-weight:700; text-align:center; background:#fff; }
+        .qds-desc { text-align:left; }
+        .qds-tbl td.qds-indent-1 { padding-left:20px; }
+        .qds-amt { text-align:right; font-family:'Courier New', monospace; white-space:nowrap; }
+        .qds-rc-row td { font-weight:700; text-align:left; }
+        .qds-total-row td { font-weight:700; }
+        .qds-grand-total-row td { font-weight:700; background:#F4F7FA; }
+        .rpt-sig-tbl { width:100%; border-collapse:collapse; margin-top:24px; table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px; font-size:11px; vertical-align:top; text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700; padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px; vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:1px dashed #E6EBF6; border-radius:3px; background:#F4F7FA; font-family:inherit; color:#1A1B21; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-size:11px; font-weight:700; text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { font-size:10px; }
+        @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important; background:transparent !important; padding:0 !important; } }
+    </style></head><body>
+        <div class="frp-print-toolbar no-print">
+            <span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <button type="button" class="frp-print-btn" onclick="window.print()">Print</button>
+            <button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button>
+        </div>${html}</body></html>`);
+    doc.close();
+}
 
 /* ── wiring ── */
 (function () {
     const run = () => {
         ipr_$('ipr-refresh').addEventListener('click', () => { ipr_load(); });
+        ipr_$('ipr-preview-report').addEventListener('click', ipr_previewReport);
+        ipr_$('ipr-qtr-report').addEventListener('click', ipr_openQtr);
+        ipr_$('ipr-qtr-close').addEventListener('click', () => ipr_$('ipr-qtr-overlay').classList.remove('open'));
+        ipr_$('ipr-qtr-picker').addEventListener('click', e => { const b = e.target.closest('.ipr-qtr-opt'); if (b) ipr_quarterlyReport(Number(b.dataset.qtr)); });
         const search = ipr_$('ipr-filter-search'), clear = ipr_$('ipr-search-clear');
         search.addEventListener('input', () => {
             clear.hidden = !search.value;
