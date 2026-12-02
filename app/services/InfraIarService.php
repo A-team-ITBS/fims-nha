@@ -834,6 +834,10 @@ class InfraIarService
      */
     public const FA_TAB_ACCOUNTS = ['1-06-04-010', '1-06-09-020', '1-06-01-010', '1-06-04-990-03', '1-06-02-990-02'];
 
+    /** The names shown for the Fixed Assets tabs (and its report) — shorter than the chart of accounts' titles of the same accounts. */
+    public const FA_TAB_TITLES = ['1-06-04-010' => 'Building', '1-06-09-020' => 'Leased Assets Improvements', '1-06-01-010' => 'Land',
+        '1-06-04-990-03' => 'Other Structure - Properties Held for Rent Building', '1-06-02-990-02' => 'Land Improvements'];
+
     /** The tabs of the Fixed Assets page (titles read live from the chart of accounts, in the order above). */
     public function faCategories(): array
     {
@@ -841,6 +845,10 @@ class InfraIarService
         if (!empty($r['success'])) {
             $order = array_flip(self::FA_TAB_ACCOUNTS);
             usort($r['data'], fn ($a, $b) => ($order[$a['account_code']] ?? 99) <=> ($order[$b['account_code']] ?? 99));
+            foreach ($r['data'] as &$t) {
+                $t['account_title'] = self::FA_TAB_TITLES[$t['account_code']] ?? $t['account_title'];   // the short names, not the chart of accounts' long titles
+            }
+            unset($t);
             $r['data'][] = ['account_code' => 'MPLC', 'account_title' => 'MPLC'];   // the MPLC tab: the projects transferred to MPLC_FA_ACCOUNTS (MPLC book)
         }
 

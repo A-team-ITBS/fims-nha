@@ -66,6 +66,16 @@ html.afims-dark[data-bs-theme="dark"] .fxa-menu-trigger { color:#FFFFFF;backgrou
 html.afims-dark[data-bs-theme="dark"] #fxa-root .nha-tbl tr.fxa-new td { background:#12301F; }
 .fxa-newtag { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#DCF1E3;color:#166534;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap; }
 .fxa-newnote { margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:12px;font-weight:600; }
+/* Edit window */
+.fxa-ef { display:flex;flex-direction:column;gap:4px; }
+.fxa-ef label { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
+.fxa-ef label i { color:#DC2626;font-style:normal; }
+.fxa-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:14px;font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+.fxa-ef-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
+.fxa-ef-input[readonly] { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
+.fxa-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:600; }
+.fxa-ef-err.show { display:block; }
 /* View window */
 .fxa-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
 .fxa-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
@@ -90,6 +100,10 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
             <p class="app-page-subtitle">Infrastructure projects transferred from Construction in Progress to Fixed Assets, with their area and cost per unit.</p>
         </div>
         <div class="app-page-header-actions">
+            <button id="fxa-preview-report" type="button" class="nha-btn-hdr" title="Preview the Lapsing Schedule of the selected tab (print for signature)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                Preview Report
+            </button>
             <button id="fxa-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -175,6 +189,33 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
         </div>
     </div>
 
+    <!-- ── EDIT WINDOW (PUT /infra-iar/update): the project details; the cost, the account and the transfer are not changed here ── -->
+    <div class="nha-overlay" id="fxa-edit-overlay">
+        <div class="nha-modal">
+            <div class="nha-modal-hdr">
+                <h3 id="fxa-edit-title">Edit Fixed Asset</h3>
+                <button type="button" class="nha-modal-close" id="fxa-edit-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div class="fxa-grid">
+                    <div class="fxa-ef"><label>SWA No.</label><input type="text" id="fxa-e-swa" class="fxa-ef-input" readonly tabindex="-1"></div>
+                    <div class="fxa-ef"><label>Project</label><input type="text" id="fxa-e-project" class="fxa-ef-input" readonly tabindex="-1"></div>
+                    <div class="fxa-ef"><label>Contract</label><input type="text" id="fxa-e-contract" class="fxa-ef-input" maxlength="255"></div>
+                    <div class="fxa-ef"><label>TCT No.</label><input type="text" id="fxa-e-tct" class="fxa-ef-input" maxlength="100"></div>
+                    <div class="fxa-ef"><label>Area in SQM / Units <i>*</i></label><input type="text" id="fxa-e-area" class="fxa-ef-input" inputmode="decimal"></div>
+                    <div class="fxa-ef"><label>Contract Duration</label><input type="text" id="fxa-e-duration" class="fxa-ef-input" maxlength="100"></div>
+                    <div class="fxa-ef"><label>Date Started <i>*</i></label><input type="date" id="fxa-e-start" class="fxa-ef-input"></div>
+                    <div class="fxa-ef"><label>Completion Date (Revised) <i>*</i></label><input type="date" id="fxa-e-end" class="fxa-ef-input"></div>
+                </div>
+                <div class="fxa-ef-err" id="fxa-e-err"></div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-ghost" id="fxa-edit-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="fxa-edit-save">Save</button>
+            </div>
+        </div>
+    </div>
+
 </div><!-- /#fxa-root -->
 
 <script>
@@ -202,6 +243,10 @@ const FXA_LAND = '1-06-01-010';
 let fxa_sub = new URLSearchParams(window.location.search).get('sub') || '';   // the MPLC card selected ('' = all four); ?sub= comes from the Construction in Progress page
 const FXA_MPLC = 'MPLC';                                         // the MPLC tab: Power Supply Systems, School Buildings, Hospitals and Health Centers, Markets                                  // the Land account: not depreciated
 const fxa_cols = () => fxa_tab === FXA_LAND ? 10 : (fxa_tab === FXA_MPLC ? 14 : 13);           // columns shown (the table's colspan)
+/* the account names shown on this page (the same as the tabs): "1-06-02-990-02 - Other Land Improvements …" reads "1-06-02-990-02 - Land Improvements" */
+const FXA_NAMES = { '1-06-04-010': 'Building', '1-06-09-020': 'Leased Assets Improvements', '1-06-01-010': 'Land',
+    '1-06-04-990-03': 'Other Structure - Properties Held for Rent Building', '1-06-02-990-02': 'Land Improvements' };
+const fxa_catName = c => { const code = String(c || '').split(' - ')[0].trim(); return FXA_NAMES[code] ? code + ' - ' + FXA_NAMES[code] : c; };
 const fxa_life = r => fxa_isLand(r) ? '—' : fxa_esc(String(r.useful_life_years));
 const fxa_dep  = (r, v) => fxa_isLand(r) ? '—' : fxa_money(v);
 
@@ -355,7 +400,7 @@ function fxa_render(rows, error) {
     tbody.innerHTML = rows.map((r, i) => `<tr class="${r.new_acquisition ? 'fxa-new' : ''}">
         <td>${fxa_dash(r.requesting_office)}${r.new_acquisition ? `<br><span class="fxa-newtag" title="Added to this account in ${r.acquisition_year}">NEW ASSET ACQUISITION ${r.acquisition_year}</span>` : ''}</td>
         <td>${fxa_dash(r.project_name)}</td>
-        <td class="fxa-mplc-col">${fxa_dash(r.category)}</td>
+        <td class="fxa-mplc-col">${fxa_dash(fxa_catName(r.category))}</td>
         <td>${fxa_dash(r.location)}</td>
         <td>${fxa_dash(r.contractor)}</td>
         <td>${fxa_dash(r.transfer_jev_no)}</td>
@@ -376,6 +421,10 @@ function fxa_render(rows, error) {
                     <button type="button" class="fxa-menu-item" onclick="fxa_closeMenus();fxa_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
+                    </button>
+                    <button type="button" class="fxa-menu-item" onclick="fxa_closeMenus();fxa_edit(${i})">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        Edit
                     </button>
                 </div>
             </div>
@@ -435,24 +484,268 @@ function fxa_view(i) {
             ${kv('TCT Number', fxa_dash(r.tct_number))}
         </div></div>
         <div class="fxa-card"><h4>Fixed Asset</h4><div class="fxa-grid">
-            ${kv('Category', fxa_dash(r.category))}${kv('Transfer JEV', fxa_dash(r.transfer_jev_no))}
+            ${kv('Category', fxa_dash(fxa_catName(r.category)))}${kv('Transfer JEV', fxa_dash(r.transfer_jev_no))}
             ${kv('Area in SQM / Units', (v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area))}${kv('Total Amount (transferred)', '<strong>' + fxa_money(r.total_amount) + '</strong>')}
             ${kv('Cost Per Sqm / Unit', fxa_orDash(r.cost_per_unit))}${kv('Date Transferred', fxa_dash(r.transfer_date))}
         </div></div>
         ${fxa_isLand(r) ? '' : `<div class="fxa-card"><h4>Depreciation</h4><div class="fxa-grid">
             ${kv('Date Acquired / Donated (Completion Date)', fxa_dash(r.date_acquired))}${kv('Acquisition Cost', fxa_money(r.acquisition_cost))}
             ${kv('Total Book Balance', fxa_money(r.total_book_balance))}${kv('Estimated Useful Life (in Years)', fxa_life(r))}
-            ${kv('Salvage / Residual Value', fxa_dep(r, r.salvage_value))}${kv('Monthly Depreciation (Cost × .9 ÷ ' + (fxa_isLand(r) ? '—' : r.useful_life_years * 12) + ' months)', fxa_dep(r, r.monthly_depreciation))}
-            ${kv('Months Used', fxa_isLand(r) ? '—' : fxa_esc(String(r.months_used)))}${kv('Accumulated Depreciation (Monthly × Months Used)', fxa_dep(r, r.accum_depreciation))}
-            ${kv('Book Value (Acquisition Cost − Accumulated Depreciation)', '<strong>' + fxa_money(r.book_value) + '</strong>')}
+            ${kv('Salvage / Residual Value', fxa_dep(r, r.salvage_value))}${kv('Months Used', fxa_isLand(r) ? '—' : fxa_esc(String(r.months_used)))}
+            ${kv('Accumulated Depreciation', fxa_dep(r, r.accum_depreciation))}${kv('Book Value', '<strong>' + fxa_money(r.book_value) + '</strong>')}
         </div></div>`}`;
     fxa_$('fxa-overlay').classList.add('open');
 }
 function fxa_closeView() { fxa_$('fxa-overlay').classList.remove('open'); }
 
+/* ── Edit window: the project details (contract, TCT, area, dates, duration) through PUT /infra-iar/update ── */
+let fxa_editId = null;
+function fxa_editErr(msg) { const e = fxa_$('fxa-e-err'); e.textContent = msg || ''; e.classList.toggle('show', !!msg); }
+async function fxa_edit(i) {
+    const r = fxa_rows[i];
+    if (!r) return;
+    fxa_editId = r.swa_id;
+    fxa_editErr('');
+    window.PagePreloader?.show();
+    try {
+        const res  = await fetch(`${FXA_API}/read?id=${encodeURIComponent(r.swa_id)}`, { credentials: 'same-origin', headers: fxa_authHeaders() });   // the current saved values
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load.');
+        const d = json.data;
+        fxa_$('fxa-edit-title').textContent = 'Edit Fixed Asset — ' + (d.project_name || d.swa_number || '');
+        fxa_$('fxa-e-swa').value      = d.swa_number || '';
+        fxa_$('fxa-e-project').value  = d.project_name || '';
+        fxa_$('fxa-e-contract').value = d.contract || '';
+        fxa_$('fxa-e-tct').value      = d.tct_number || '';
+        fxa_$('fxa-e-area').value     = d.total_land_area ?? '';
+        fxa_$('fxa-e-duration').value = d.contract_duration || '';
+        fxa_$('fxa-e-start').value    = d.date_started || '';
+        fxa_$('fxa-e-end').value      = d.completion_date_revised || '';
+        fxa_$('fxa-edit-overlay').classList.add('open');
+    } catch (e) {
+        alert(e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+function fxa_closeEdit() { fxa_$('fxa-edit-overlay').classList.remove('open'); }
+async function fxa_saveEdit() {
+    const body = {
+        contract: fxa_$('fxa-e-contract').value.trim(), tct_number: fxa_$('fxa-e-tct').value.trim(),
+        total_land_area: fxa_$('fxa-e-area').value.trim(), contract_duration: fxa_$('fxa-e-duration').value.trim(),
+        date_started: fxa_$('fxa-e-start').value, completion_date_revised: fxa_$('fxa-e-end').value,
+    };
+    const btn = fxa_$('fxa-edit-save');
+    btn.disabled = true;
+    fxa_editErr('');
+    try {
+        const res  = await fetch(`${FXA_API}/update?id=${encodeURIComponent(fxa_editId)}`, {
+            method: 'PUT', credentials: 'same-origin', headers: fxa_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
+        });
+        const json = await res.json();
+        if (!json.success) { fxa_editErr(json.message || 'Failed to save.'); return; }
+        fxa_closeEdit();
+        fxa_load();                                           // the list (and the depreciation worked out from the completion date) is refreshed
+    } catch (e) {
+        fxa_editErr(e.message);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PREVIEW REPORT — "Lapsing Schedule - {account}" (print for signature); the layout of the old Fixed Assets lapsing schedule
+   (old_data_for_report/js/fixed-assets-register.js → _printLapsingForSignature). It lists every project of the selected tab (and
+   MPLC card) with the page's Search / Book / Regional Office filters, grouped by Responsibility Center with a SUB-TOTAL each and an
+   Ending Book Balance. Land has no depreciation columns. Depreciation is the page's own (Cost × .9 ÷ life months):
+   Accum. Depreciation January 1 = months used up to January 1 of the current year; for the year = the rest; Accum. Depreciation = as of today.
+═══════════════════════════════════════════════════════════════ */
+/* the report is always as of TODAY (the date it is generated) */
+async function fxa_previewReport() {
+    if (!fxa_tab) return;
+    const t = new Date(), asOf = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    const btn = fxa_$('fxa-preview-report');
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');   // opened in the click, then filled (a pop-up blocker would refuse it after the fetch)
+    if (!win) { alert('Pop-up blocked. Allow pop-ups for this site and try again.'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading report…</p>');
+    btn.disabled = true;
+    try {
+        const params = new URLSearchParams({ search: fxa_$('fxa-filter-search').value || '', page: 1, limit: 100000, account: (fxa_tab === FXA_MPLC && fxa_sub) ? fxa_sub : fxa_tab });
+        if (fxa_fcSel.book_id) params.set('book_id', fxa_fcSel.book_id);
+        if (fxa_fcSel.rc_id)   params.set('rc_id', fxa_fcSel.rc_id);
+        const res  = await fetch(`${FXA_API}/fixed-assets?${params}`, { credentials: 'same-origin', headers: fxa_authHeaders() });
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'Failed to load the report.');
+        const rows = json.data || [];
+        if (!rows.length) { win.close(); alert('No records found for the selected tab and filters.'); return; }
+        fxa_printLapsing(win, rows, asOf);
+    } catch (e) {
+        win.close();
+        alert(e.message);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function fxa_printLapsing(win, rows, asOfDate) {
+    const money   = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return raw ? new Date(raw + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''; };
+    const now     = asOfDate;                                       // the report is as of this date (today)
+    const asOf    = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();   // e.g. DECEMBER 2, 2026
+    const jan1    = new Date(now.getFullYear(), 0, 1);
+    const ymd     = v => String(v || '').split('T')[0];
+    const cut     = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    rows = rows.filter(r => !r.transfer_date || ymd(r.transfer_date) <= cut);          // a project transferred after the as-of date is not yet in the books
+    if (!rows.length) { win.close(); alert('No records as of ' + asOf + '.'); return; }
+    const monthsTo = (acq, to) => (to.getFullYear() - acq.getFullYear()) * 12 + (to.getMonth() - acq.getMonth()) - (to.getDate() < acq.getDate() ? 1 : 0);
+    const isLand  = fxa_tab === FXA_LAND;
+    const title   = fxa_tab === FXA_MPLC && fxa_sub ? ((fxa_$('fxa-cards').querySelector(`.fxa-card-btn[data-code="${fxa_sub}"] .nha-sc-label`) || {}).textContent || fxa_tabTitle) : fxa_tabTitle;
+
+    // the depreciation of each row: the accumulated depreciation at January 1, the depreciation of the year, and the accumulated depreciation as of today
+    const data = rows.map(r => {
+        const life    = r.useful_life_years ? r.useful_life_years * 12 : 0;
+        const monthly = Number(r.monthly_depreciation || 0);
+        const acq     = r.date_acquired ? new Date(String(r.date_acquired).split('T')[0] + 'T00:00:00') : null;
+        const used = to => (life && acq && acq < to) ? Math.min(life, Math.max(0, monthsTo(acq, to))) : 0;
+        const atJan = Math.round(monthly * used(jan1) * 100) / 100;                    // months used up to January 1
+        const mAsOf = used(now);                                                       // months used up to the as-of date
+        const accum = Math.round(monthly * mAsOf * 100) / 100;
+        const cost  = Number(r.acquisition_cost || 0);
+        return { ...r, _life: life, _atJan: atJan, _year: Math.round((accum - atJan) * 100) / 100, _accum: accum, book_value: Math.round((cost - accum) * 100) / 100, _full: !!life && mAsOf >= life };
+    });
+    const groups = {}, order = [];
+    data.forEach(r => { const k = r.requesting_office || 'N/A'; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(r); });
+    const KEYS = ['acquisition_cost', 'total_book_balance', 'salvage_value', '_atJan', '_year', '_accum', 'book_value'];
+    const sum  = list => { const s = {}; KEYS.forEach(k => { s[k] = list.reduce((a, r) => a + Number(r[k] || 0), 0); }); return s; };
+    const cols = isLand ? 12 : 18;
+    const depCells = o => isLand ? '' : `<td class="frp-amt">${money(o.salvage_value)}</td><td class="frp-amt">${money(o._atJan)}</td><td class="frp-amt">${money(o._year)}</td><td class="frp-amt">${money(o._accum)}</td><td class="frp-amt">${money(o.book_value)}</td>`;
+
+    let body = '';
+    order.forEach(k => {
+        body += `<tr class="frp-rc-row"><td colspan="${cols}">${fxa_esc(k)}:</td></tr>`;
+        groups[k].forEach(r => {
+            body += `<tr>
+                <td></td>
+                <td class="frp-wrap-cell">${fxa_esc(r.project_name || '')}</td>
+                <td class="frp-wrap-cell">${fxa_esc(r.location || '')}</td>
+                <td style="text-align:center;">${r.status_label || 'Existing'}</td>
+                <td class="frp-wrap-cell">${fxa_esc(r.contractor || '')}</td>
+                <td style="white-space:nowrap;">${fxa_esc(r.transfer_jev_no || '')}${r.transfer_date ? '<br>' + fxa_esc(fmtDate(r.transfer_date)) : ''}</td>
+                <td style="text-align:center;">${r.transfer_jev_no ? 'Journal Entry<br>Voucher' : ''}</td>
+                <td style="text-align:center;">${fxa_esc(fmtDate(r.date_acquired))}</td>
+                <td class="frp-amt">${money(r.acquisition_cost)}</td>
+                <td class="frp-amt"></td>
+                <td class="frp-amt">${money(r.total_book_balance)}</td>
+                ${isLand ? '' : `<td style="text-align:center;">${r._life ? r._life / 12 : ''}</td>${depCells(r)}`}
+                <td style="${r._full ? 'font-style:italic;' : ''}">${r._full ? 'Fully<br>Depreciated' : ''}</td>
+            </tr>`;
+        });
+        const s = sum(groups[k]);
+        body += `<tr class="frp-sub-row"><td></td><td>SUB-TOTAL</td><td></td><td></td><td></td><td></td><td></td><td></td>
+            <td class="frp-amt">${money(s.acquisition_cost)}</td><td class="frp-amt"></td><td class="frp-amt">${money(s.total_book_balance)}</td>
+            ${isLand ? '' : '<td></td>' + depCells(s)}<td></td></tr>`;
+    });
+    const T = sum(data);
+    const sig = (label, pos) => `<td><input type="text" class="rpt-sig-input rpt-sig-name" placeholder="Name"></td>`;
+    const html = `<div class="frp-wrap">
+        <div class="frp-title"><div>National Housing Authority</div><div>Lapsing Schedule - ${fxa_esc(title)}</div><div>As of ${fxa_esc(asOf)}</div></div>
+        <table class="frp-tbl frp-boxed">
+            <thead>
+            <tr>
+                <th rowspan="2" style="white-space:nowrap;">Responsibility Area</th>
+                <th rowspan="2" style="width:270px;min-width:270px;white-space:nowrap;">Complete description of building and others<br>(including name and number of buildings built)</th>
+                <th rowspan="2" style="width:170px;max-width:170px;">Location</th>
+                <th rowspan="2">STATUS</th>
+                <th rowspan="2" style="width:130px;max-width:130px;">Contractor</th>
+                <th rowspan="2" style="white-space:nowrap;">JEV Reference/Date**</th>
+                <th colspan="2" style="white-space:nowrap;">Basis of the Acquisition/Additional Cost</th>
+                <th rowspan="2" style="white-space:nowrap;">Acquisition Cost</th>
+                <th rowspan="2" style="white-space:nowrap;">Additional Cost****</th>
+                <th rowspan="2" style="white-space:nowrap;">Total book balance</th>
+                ${isLand ? '' : `<th rowspan="2" style="white-space:nowrap;">Estimated<br>Useful Life<br>(in Years)</th><th rowspan="2">Salvage/Residual<br>value</th>
+                <th rowspan="2" style="white-space:nowrap;">Accum. Depreciation<br>January 1, ${now.getFullYear()}</th><th rowspan="2" style="white-space:nowrap;">Depreciation for<br>the year</th>
+                <th rowspan="2">Accum. Depreciation</th><th rowspan="2">Book Value</th>`}
+                <th rowspan="2">Remarks *****</th>
+            </tr>
+            <tr><th>Particular<br>document***</th><th>Date<br>Acquired/Donated</th></tr>
+            </thead>
+            <tbody>${body}</tbody>
+            <tfoot><tr class="frp-total-row">
+                <td colspan="8" style="text-align:left;">Ending Book Balance*</td>
+                <td class="frp-amt">${money(T.acquisition_cost)}</td><td class="frp-amt"></td><td class="frp-amt">${money(T.total_book_balance)}</td>
+                ${isLand ? '' : '<td></td>' + depCells(T)}<td></td>
+            </tr></tfoot>
+        </table>
+        <table class="rpt-sig-tbl">
+            <tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr>
+            <tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
+            <tr>${sig()}${sig()}${sig()}</tr>
+            <tr>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Sr. Accounting Processor A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Chief Corporate Accountant A"></td>
+                <td><input type="text" class="rpt-sig-input rpt-sig-title" placeholder="Position/Title" value="Division Manager, BAPD"></td>
+            </tr>
+        </table>
+    </div>`;
+    const doc = win.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lapsing Schedule — Print for Signature</title>
+    <style>
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky; top:0; z-index:100; background:#0035A9; color:#fff; padding:10px 14px; display:flex; align-items:center; gap:12px; box-shadow:0 2px 4px rgba(0,0,0,.15); font-family:Arial, Helvetica, sans-serif; }
+        .frp-print-hint { flex:1; font-size:.82rem; opacity:.9; }
+        .frp-print-btn { padding:6px 16px; border:1px solid #fff; background:#fff; color:#0035A9; font-weight:600; border-radius:4px; cursor:pointer; font-size:.85rem; }
+        .frp-print-btn:hover { background:#FCD20F; color:#0035A9; border-color:#FCD20F; }
+        .frp-print-btn.secondary { background:transparent; color:#fff; }
+        @media print { .no-print { display:none !important; } }
+        @page { margin:0; size:landscape; }
+        body { font-family:Arial, Helvetica, sans-serif; font-size:10pt; color:#1A1B21; }
+        * { box-sizing:border-box; }
+        .frp-wrap { width:100%; padding:10mm 12mm; }
+        .frp-title { text-align:left; margin-bottom:10px; }
+        .frp-title div { font-weight:700; font-size:10pt; }
+        .frp-tbl { width:100%; border-collapse:collapse; font-size:7pt; }
+        .frp-tbl th, .frp-tbl td { padding:3px 6px; vertical-align:middle; }
+        .frp-tbl thead th { font-weight:700; text-align:center; }
+        .frp-amt { text-align:right; }
+        .frp-tbl td.frp-wrap-cell { white-space:normal; word-break:break-word; overflow-wrap:anywhere; }   /* the long texts wrap inside their column */
+        .frp-boxed th, .frp-boxed td { border:1px solid #1A1B21; }
+        .frp-rc-row td { font-weight:700; text-align:left; }
+        .frp-sub-row td, .frp-total-row td { font-weight:700; }
+        .frp-total-row td { border-top:2px solid #1A1B21; }
+        .rpt-sig-tbl { width:100%; border-collapse:collapse; margin-top:24px; table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px; font-size:11px; vertical-align:top; text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700; padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px; vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:1px dashed #E6EBF6; border-radius:3px; background:#F4F7FA; font-family:inherit; color:#1A1B21; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-size:11px; font-weight:700; text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { font-size:10px; }
+        @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important; background:transparent !important; padding:0 !important; } }
+    </style></head><body>
+        <div class="frp-print-toolbar no-print">
+            <span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <button type="button" class="frp-print-btn" onclick="window.print()">Print</button>
+            <button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button>
+        </div>${html}
+        <script>
+        /* the print has the SAME layout as this preview: the table keeps the width it has on screen and the whole page is scaled to fit the paper (so the headers wrap alike) */
+        window.addEventListener('beforeprint', function () {
+            var w = document.querySelector('.frp-wrap'), pw = document.documentElement.clientWidth;
+            w.style.width = pw + 'px';
+            w.style.zoom = String(1050 / pw);
+        });
+        window.addEventListener('afterprint', function () {
+            var w = document.querySelector('.frp-wrap');
+            w.style.width = ''; w.style.zoom = '';
+        });
+        <\/script></body></html>`);
+    doc.close();
+}
+
 /* ── wiring ── */
 (function () {
     const run = () => {
+        fxa_$('fxa-preview-report').addEventListener('click', fxa_previewReport);
         fxa_$('fxa-refresh').addEventListener('click', () => { fxa_load(); fxa_loadCards(); });
         const search = fxa_$('fxa-filter-search'), clear = fxa_$('fxa-search-clear');
         search.addEventListener('input', () => {
@@ -463,7 +756,9 @@ function fxa_closeView() { fxa_$('fxa-overlay').classList.remove('open'); }
         clear.addEventListener('click', () => { search.value = ''; clear.hidden = true; fxa_page = 1; fxa_load(); });
         ['fxa-view-close', 'fxa-view-close2'].forEach(id => fxa_$(id).addEventListener('click', fxa_closeView));
         fxa_$('fxa-overlay').addEventListener('click', e => { if (e.target === fxa_$('fxa-overlay')) fxa_closeView(); });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') fxa_closeView(); });
+        ['fxa-edit-close', 'fxa-edit-cancel'].forEach(id => fxa_$(id).addEventListener('click', fxa_closeEdit));
+        fxa_$('fxa-edit-save').addEventListener('click', fxa_saveEdit);
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') { fxa_closeView(); fxa_closeEdit(); } });
         fxa_fcBuild();
         fxa_loadFilterOptions();
         const q0 = new URLSearchParams(window.location.search).get('q');               // ?q= (from the Construction in Progress page): the project that was transferred
