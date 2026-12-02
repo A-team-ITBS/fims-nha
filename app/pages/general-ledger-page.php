@@ -166,6 +166,15 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                     <input type="date" id="gl-sched-asof" class="nha-filter-input" style="flex:1;min-width:0;padding:4px 8px;">
                     <button type="button" class="nha-btn" id="gl-sched-go" style="padding:5px 12px;">Preview</button>
                 </div>
+                <div style="height:1px;background:var(--afims-border,#E4ECF2);margin:4px 2px;"></div>
+                <div style="padding:6px 10px 4px;">
+                    <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Per Project / Program</strong>
+                    <div style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Uses the "As of" date above — a ledger sheet per project, or a summary per program</div>
+                </div>
+                <div style="display:flex;gap:6px;padding:2px 10px 8px;">
+                    <button type="button" class="nha-btn" id="gl-proj-go" style="padding:5px 12px;flex:1;">Per Project</button>
+                    <button type="button" class="nha-btn" id="gl-prog-go" style="padding:5px 12px;flex:1;">Per Program</button>
+                </div>
             </div>
         </div>
     </div>
@@ -379,6 +388,12 @@ function gl_bindEvents() {
         gl_togglePrintMenu(false);
         gl_printSchedule(gl_printCode, asOf);
     });
+    [['gl-proj-go', 'project'], ['gl-prog-go', 'program']].forEach(([id, mode]) => $gl(id)?.addEventListener('click', e => {
+        e.stopPropagation();
+        const asOf = $gl('gl-sched-asof').value;
+        gl_togglePrintMenu(false);
+        gl_printProject(gl_printCode, asOf, mode);
+    }));
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintMenu(false); });
     $gl('gl-filter-fy')?.addEventListener('change', () => gl_load());
     $gl('gl-filter-book')?.addEventListener('change', () => gl_load());
@@ -396,7 +411,14 @@ function gl_bindEvents() {
     });
     $gl('gl-sl-tbody')?.addEventListener('click', e => {
         const row = e.target.closest('tr.gl-node.gl-clickable');
-        if (row) gl_toggleNode(row);
+        if (!row) return;
+        const id = row.dataset.id;
+        if (gl_nodes[id]?.has_children) {   // an SL with sub-SLs → show / hide them; a sub-SL (or an SL without any) → its transactions
+            gl_open[id] = !gl_open[id];
+            gl_applyTree(row.closest('tbody'));
+        } else {
+            gl_openSlTxns(id);
+        }
     });
     $gl('gl-sl-close')?.addEventListener('click', gl_closeGlPopup);
     $gl('gl-sl-print')?.addEventListener('click', gl_previewTxns);
@@ -718,7 +740,8 @@ let gl_open  = {};   // account_id → true when expanded in the popup
 let gl_list  = [];   // nodes in display order
 
 function gl_nodeRow(n, popup) {
-    const expandable = popup ? (n.has_children || n.own_count > 0) : (n.has_children || n.own_count > 0);
+    // in the SL popup a row is a click target (opens its transactions popup), never expandable
+    const expandable = popup ? !n.direct : (n.has_children || n.own_count > 0);
     const bal = Number(n.balance);
     const side = bal === 0 ? '' : (bal > 0 ? ' Dr' : ' Cr');
     const abnormal = bal !== 0 && ((bal > 0) !== !!n.debit_normal);
@@ -728,9 +751,9 @@ function gl_nodeRow(n, popup) {
     const amt = (html, show) => (!popup && show) ? `<a href="#" class="gl-amt" role="button" title="Click to see all transactions">${html}</a>` : html;
     return `<tr class="gl-node gl-k-${n.kind}${expandable && popup ? ' gl-clickable' : ''}" data-id="${gl_esc(n.account_id)}" data-parent="${gl_esc(n.parent_id ?? '')}" data-code="${gl_esc(n.account_code)}" style="--gl-depth:${depth};">
         ${popup ? '' : `<td class="gl-lbl"><span class="nha-mono gl-code">${gl_esc(n.account_code)}</span></td><td colspan="3">${expandable ? `<a href="#" class="gl-link" role="button" title="Click to see the subsidiary ledgers">${gl_esc(n.account_title)}<svg class="gl-link-icon" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6                M15 3h6v6M10 14L21 3"/></svg></a>` : gl_esc(n.account_title)}</td>`}
-                ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${expandable ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
-        <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(Number(n.total_debit) ? gl_peso(n.total_debit) : '-', Number(n.total_debit))}</td>
-        <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(Number(n.total_credit) ? gl_peso(n.total_credit) : '-', Number(n.total_credit))}</td>
+                ${!popup ? '' : `<td colspan="4" class="gl-lbl"><span class="gl-sl-toggle">${n.has_children ? '&#9656;' : ''}</span><span class="nha-mono gl-code">${n.direct ? '' : gl_esc(n.account_code)}</span> ${n.direct ? 'Direct postings to ' + gl_esc(n.account_code) : gl_esc(n.account_title)}</td>`}
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_debit), Number(n.total_debit))}</td>
+        <td class="text-end nha-mono u-tabular-nums u-text-sm">${blank ? '' : amt(gl_peso(n.total_credit), Number(n.total_credit))}</td>
         ${popup ? '<td class="gl-bal-col"></td>' : ''}
     </tr>`;
 }
@@ -1168,11 +1191,14 @@ function gl_detailCard(c, brk, excel) {
     const body = c.blocks.map(b => {
         const begD = Math.abs(b.beg) >= 0.005 && (b.beg > 0) === !!dn ? Math.abs(b.beg) : 0;
         const begC = Math.abs(b.beg) >= 0.005 && !begD ? Math.abs(b.beg) : 0;
+        // Ending Balance row: the net balance on the side it sits on (both "-" when it is zero), not the sum of all postings
+        const endD = Math.abs(b.end) >= 0.005 && (b.end > 0) === !!dn ? Math.abs(b.end) : 0;
+        const endC = Math.abs(b.end) >= 0.005 && !endD ? Math.abs(b.end) : 0;
         return `<tr><td class="d"><b>${gl_esc(b.year)}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
 <tr><td class="d">JAN 1</td><td>Beginning Balance</td><td></td><td></td><td></td>${dashAmt(begD)}${dashAmt(begC)}<td class="n">${gl_dBal(b.beg, dn)}</td></tr>`
             + b.lines.map(l => `<tr><td class="d">${gl_esc(l.date)}</td><td>${gl_esc(l.part)}</td><td class="c">${gl_esc(l.ref)}</td><td>${gl_esc(l.jd)}</td><td>${gl_esc(l.chk)}</td>`
                 + `<td class="n"${xf(l.d)}>${show(l.d)}</td><td class="n"${xf(l.c)}>${show(l.c)}</td><td class="n">${gl_dBal(l.bal, dn)}</td></tr>`).join('')
-            + `<tr class="end"><td class="d">DEC 31</td><td>Ending Balance</td><td></td><td></td><td></td>${dashAmt(b.td)}${dashAmt(b.tc)}<td class="n">${gl_dBal(b.end, dn)}</td></tr>`;
+            + `<tr class="end"><td class="d">DEC 31</td><td>Ending Balance</td><td></td><td></td><td></td>${dashAmt(endD)}${dashAmt(endC)}<td class="n">${gl_dBal(b.end, dn)}</td></tr>`;
     }).join('');
     return `<div class="gd-wrap${brk ? ' pb' : ''}">
 <div class="gd-form">${isGl ? 'NHA Form No. 11' : ''}</div>
@@ -1361,6 +1387,161 @@ async function gl_excelSchedule(s = gl_schedData) {
     }
 }
 
+/* ── Per Project / Per Program (header Print ▾ → Per Project | Per Program) ───────────────────────────────────────────────
+   GET /general_ledger/project-ledger → every posting of the account (all years up to "As of") tagged with its project + program.
+   Layout = the NHA Subsidiary Ledger sheet: a PROJECT BLOCK is a title row (account on the left, project on the right), a region /
+   office row, the DATE | REF. / JEV NO. | DEBIT | CREDIT | BALANCE header, then yearly blocks (year → postings → Ending Balance, the next
+   year opens with the Beginning Balance).
+     Per Project : one sheet (page / Excel tab) per project, headed "SUBSIDIARY LEDGER" + the account.
+     Per Program : one sheet per program — a green banner (account, program, regions) and every project of the program stacked below. */
+let gl_projData = null;   // { mode, account, as_of, fund, dn, projects[], programs[] } — what the preview's Excel button exports
+const gl_pjNum = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${gl_num(-v)})` : gl_num(v));
+const gl_pjSplit = s => { const m = String(s || '').match(/^(.*?)\s*-\s+(.*)$/); return m ? [m[1], m[2]] : [String(s || ''), '']; };   // "Region 3 - Bulacan District Office" → ["Region 3", "Bulacan District Office"]
+function gl_projGroups(rows, dn) {
+    const r2 = v => Math.round(v * 100) / 100, sg = dn ? 1 : -1;
+    const byProj = new Map();
+    rows.forEach(r => {
+        const k = r.project || 'Unassigned project';
+        if (!byProj.has(k)) byProj.set(k, { project: k, program: r.program_name || '', rgn: '', office: '', rows: [] });
+        const p = byProj.get(k);
+        if (!p.rgn && r.rc_name) [p.rgn, p.office] = gl_pjSplit(r.rc_name);
+        p.rows.push({ ...r, jev_particulars: r.particulars, journal: '', jev_no: r.jev_no ? 'JEV # ' + r.jev_no : '', dv_no: r.dv_no ? 'DV # ' + r.dv_no : '' });
+    });
+    const projects = [...byProj.values()].map(p => {
+        const blocks = gl_detailBlocks(p.rows, dn, 0, null);
+        blocks.forEach(b => b.lines.forEach(l => {
+            const [mon, day] = l.date.split(' ');
+            l.fdate = `${day.padStart(2, '0')}-${mon[0]}${mon.slice(1).toLowerCase()}-${b.year.slice(2)}`;
+            l.jd = l.jd.replace(' / ', '    ');
+        }));
+        return { ...p, blocks, bal: r2(sg * p.rows.reduce((s, r) => s + (Number(r.debit) || 0) - (Number(r.credit) || 0), 0)) };
+    });
+    projects.sort((a, b) => (a.program || '￿').localeCompare(b.program || '￿') || a.project.localeCompare(b.project));
+    const programs = [];
+    projects.forEach(p => {
+        const nm = p.program || 'Unassigned program';
+        let g = programs[programs.length - 1];
+        if (!g || g.name !== nm) { g = { name: nm, projects: [], rgns: [] }; programs.push(g); }
+        g.projects.push(p);
+        if (p.rgn && !g.rgns.includes(p.rgn)) g.rgns.push(p.rgn);
+    });
+    return { projects, programs };
+}
+// the lines of one project block as plain rows: { k: 'yr'|'line'|'end', date, part, ref, d, c, bal } — shared by the preview and the Excel
+function gl_pjRows(p, dn) {
+    const out = [];
+    p.blocks.forEach((b, i) => {
+        const yy = b.year.slice(2), side = dn ? 'd' : 'c';
+        out.push({ k: 'yr', date: b.year });
+        if (i > 0) out.push({ k: 'line', date: `01-Jan-${yy}`, part: 'Beginning Balance', ref: '/', [side]: b.beg, bal: b.beg });
+        b.lines.forEach(l => out.push({ k: 'line', date: l.fdate, part: l.part, ref: l.jd, d: l.d || 0, c: l.c || 0, bal: l.bal }));
+        if (i < p.blocks.length - 1) out.push({ k: 'end', date: `31-Dec-${yy}`, part: 'Ending Balance', ref: '/', [dn ? 'c' : 'd']: b.end, bal: 0 });
+    });
+    return out;
+}
+const GL_PJ_CSS = `<style>
+.pj{font-family:Arial,Helvetica,sans-serif;color:#000;margin-bottom:26px} .pj.pb{page-break-before:always;break-before:page}
+.pj-top{text-align:center;font-weight:bold;font-size:14px;line-height:1.5;margin-bottom:10px}
+.pj-ban{background:#b6e6a1;border:1px solid #000;text-align:center;font-weight:bold;padding:4px 0;line-height:1.35} .pj-ban .a{font-size:20px} .pj-ban .b{font-size:15px} .pj-ban .c{font-size:12px;border-top:1px solid #000;margin-top:3px;padding-top:3px}
+.pj-blk{margin-top:16px} .pj-bh{display:flex;justify-content:space-between;gap:12px;font-weight:bold;font-size:12px;border-top:1px solid #000;padding:2px 0} .pj-bh+.pj-bh{border-top:0}
+table.pj-tb{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11.5px;border-top:1px solid #000;border-bottom:2px solid #000}
+table.pj-tb th{border-bottom:1px solid #000;padding:3px 4px;text-align:center;font-size:11px;background:#fff}
+table.pj-tb td{padding:3px 6px;vertical-align:top;border-bottom:1px dotted #777} table.pj-tb td.n{text-align:right;white-space:nowrap} table.pj-tb td.d{white-space:nowrap;text-align:center} table.pj-tb td.c{text-align:center}
+table.pj-tb tr{page-break-inside:avoid;break-inside:avoid} table.pj-tb tr.yr td{font-weight:bold;text-align:center} table.pj-tb tr.end td{font-weight:bold;border-bottom:2px solid #000}
+.pj-gap td{height:14px}
+</style>`;
+function gl_pjBlock(p, d) {
+    const t = `${d.account.account_title.toUpperCase()} (${d.account.account_code})`;
+    const body = gl_pjRows(p, d.dn).map(r => r.k === 'yr'
+        ? `<tr class="yr"><td>${gl_esc(r.date)}</td><td></td><td></td><td></td><td></td><td></td></tr>`
+        : `<tr class="${r.k}"><td class="d">${gl_esc(r.date)}</td><td>${gl_esc(r.part)}</td><td class="c">${gl_esc(r.ref)}</td>`
+          + `<td class="n">${r.d ? gl_num(r.d) : ''}</td><td class="n">${r.c ? gl_num(r.c) : ''}</td><td class="n">${gl_pjNum(r.bal)}</td></tr>`).join('');
+    return `<div class="pj-blk"><div class="pj-bh"><span>${gl_esc(t)}</span><span>${gl_esc(p.project.toUpperCase())}</span></div>
+<div class="pj-bh"><span>${gl_esc(p.rgn)}</span><span>${gl_esc(p.office)}</span></div>
+<table class="pj-tb"><colgroup><col style="width:9%"><col style="width:38%"><col style="width:17%"><col style="width:12%"><col style="width:12%"><col style="width:12%"></colgroup>
+<tr><th>DATE</th><th></th><th>REF. / JEV NO.</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>${body}</table></div>`;
+}
+function gl_projHtml(d) {
+    if (!d.projects.length) return `<p style="font:14px Arial">No postings as of ${gl_longDate(d.as_of)}.</p>`;
+    if (d.mode === 'project') {
+        return GL_PJ_CSS + d.projects.map((p, i) => `<div class="pj${i ? ' pb' : ''}"><div class="pj-top">SUBSIDIARY LEDGER<br>${gl_esc(d.account.account_title.toUpperCase())} (${gl_esc(d.account.account_code)})</div>${gl_pjBlock(p, d)}</div>`).join('');
+    }
+    return GL_PJ_CSS + d.programs.map((g, i) => `<div class="pj${i ? ' pb' : ''}"><div class="pj-ban"><div class="a">${gl_esc(d.account.account_title.toUpperCase())}</div><div class="b">${gl_esc(g.name)}</div>`
+        + `${g.rgns.length ? `<div class="c">${gl_esc(g.rgns.join(', ').toUpperCase())}</div>` : ''}</div>${g.projects.map(p => gl_pjBlock(p, d)).join('')}</div>`).join('');
+}
+async function gl_printProject(code, asOf, mode) {   // mode: 'project' | 'program'
+    if (!code) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf || '')) { gl_showError('Pick the "As of" date first.'); return; }
+    const w = window.open('', '_blank', 'width=1000,height=800');   // opened inside the click, before any await
+    if (!w) { gl_showError('Allow pop-ups for this site to open the preview.'); return; }
+    w.document.write('<p style="font-family:Arial;padding:24px">Preparing the report…</p>');
+    try {
+        gl_hideError();
+        const params = new URLSearchParams({ account_code: code, as_of: asOf });
+        const book = $gl('gl-filter-book').value;
+        if (book) params.set('book_id', book);
+        const res  = await gl_authFetch(`${GL_API}/project-ledger?${params}`);
+        const json = await res.json();
+        if (!res.ok || !json.success) throw new Error(json.message || 'HTTP ' + res.status);
+        const dn = json.debit_normal !== false;
+        gl_projData = { mode, account: json.account, as_of: asOf, fund: gl_fund(), dn, ...gl_projGroups(json.data ?? [], dn) };
+        gl_writePreview(w, gl_projHtml(gl_projData), `${mode === 'project' ? 'Per-Project' : 'Per-Program'}_${code}_${asOf}`, 'gl_excelProject');
+    } catch (e) {
+        w.close();
+        gl_showError('Could not prepare the report: ' + e.message);
+    }
+}
+async function gl_excelProject(d = gl_projData) {
+    if (!d || !d.projects.length) return;
+    if (!window.ExcelJS) { alert('The Excel library failed to load. Check your internet connection and reload the page.'); return; }
+    try {
+        const wb = new ExcelJS.Workbook();
+        const fmt = '#,##0.00;(#,##0.00);"-"', blk = { argb: 'FF000000' }, thin = { style: 'thin', color: blk }, dot = { style: 'dotted', color: { argb: 'FF777777' } };
+        const used = new Set();
+        const tabName = s => { let n = String(s).replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Sheet', k = n, i = 2; while (used.has(k.toLowerCase())) k = n.slice(0, 26) + ' ' + i++; used.add(k.toLowerCase()); return k; };
+        const newSheet = name => { const ws = wb.addWorksheet(tabName(name), { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+            ws.columns = [{ width: 12 }, { width: 62 }, { width: 26 }, { width: 17 }, { width: 17 }, { width: 17 }]; return ws; };
+        const title = `${d.account.account_title.toUpperCase()} (${d.account.account_code})`;
+        const merged = (ws, text, o = {}) => { const r = ws.addRow([text]); ws.mergeCells(r.number, 1, r.number, 6); const c = r.getCell(1);
+            c.font = { bold: true, size: o.size || 11 }; c.alignment = { horizontal: 'center' }; if (o.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: o.fill } }; return r; };
+        const block = (ws, p) => {
+            ws.addRow([]);
+            const h1 = ws.addRow([title, '', '', '', '', p.project.toUpperCase()]); const h2 = ws.addRow([p.rgn, '', '', '', '', p.office]);
+            [h1, h2].forEach(r => { r.font = { bold: true }; r.getCell(6).alignment = { horizontal: 'right' }; });
+            h1.eachCell({ includeEmpty: true }, c => { c.border = { top: thin }; });
+            ws.addRow(['DATE', '', 'REF. / JEV NO.', 'DEBIT', 'CREDIT', 'BALANCE']).eachCell({ includeEmpty: true }, c => { c.font = { bold: true }; c.alignment = { horizontal: 'center' }; c.border = { top: thin, bottom: thin }; });
+            gl_pjRows(p, d.dn).forEach(x => {
+                const r = ws.addRow(x.k === 'yr' ? [x.date] : [x.date, x.part, x.ref, x.d || '', x.c || '', x.bal]);
+                if (x.k === 'yr') { r.font = { bold: true }; r.getCell(1).alignment = { horizontal: 'center' }; return; }
+                r.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
+                r.getCell(2).alignment = { wrapText: true, vertical: 'top' }; r.getCell(3).alignment = { horizontal: 'center', wrapText: true, vertical: 'top' };
+                [4, 5, 6].forEach(i => { r.getCell(i).numFmt = fmt; r.getCell(i).alignment = { horizontal: 'right', vertical: 'top' }; });
+                r.eachCell({ includeEmpty: true }, c => { c.border = { bottom: x.k === 'end' ? thin : dot }; });
+                if (x.k === 'end') r.font = { bold: true };
+            });
+        };
+        if (d.mode === 'project') {
+            d.projects.forEach(p => { const ws = newSheet(p.project); merged(ws, 'SUBSIDIARY LEDGER'); merged(ws, title); block(ws, p); });
+        } else {
+            d.programs.forEach(g => {
+                const ws = newSheet(g.name);
+                merged(ws, d.account.account_title.toUpperCase(), { size: 16, fill: 'FFB6E6A1' }); merged(ws, g.name, { size: 13, fill: 'FFB6E6A1' });
+                if (g.rgns.length) merged(ws, g.rgns.join(', ').toUpperCase(), { fill: 'FFB6E6A1' });
+                g.projects.forEach(p => block(ws, p));
+            });
+        }
+        const buf = await wb.xlsx.writeBuffer();
+        const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = `${d.mode === 'project' ? 'Per-Project' : 'Per-Program'}_${d.account.account_code}_${d.as_of}.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+        gl_showError('Could not build the Excel file: ' + e.message);
+        alert('Could not build the Excel file: ' + e.message);
+    }
+}
+
 /* ── Print (tree view) — every GL's report in ONE preview window ──────────────────────────────────────────────────────
    Header "Print ▾" → Print GL | Print SL. Both are still previews (the preview window has its own Print / Excel buttons).
      GL : the "All transactions" report (GENERAL LEDGER card) of every GL account — what clicking a Debit / Credit
@@ -1510,15 +1691,66 @@ async function gl_openGlTxns(id) {
         if (req !== gl_txnReq) return;
         if (!json.success) throw new Error(json.message || 'Failed to load the transactions.');
         const rows = json.data ?? [];
+        const endNet = Math.round((Number(json.total_debit) - Number(json.total_credit)) * 100) / 100;   // ending balance: one side only
         gl_txnData = { kind: 'txn', gl, json };
         gl_showExport(rows.length > 0);
         $gl('gl-sl-subtitle').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'} · ${json.normal_balance}-normal, ${json.account.account_type}`;
         tbody.innerHTML = rows.length
-            ? rows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Total</td>
-                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(json.total_debit)}</td>
-                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(json.total_credit)}</td>
+            ? rows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Ending Balance</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${endNet > 0 ? gl_peso(endNet) : gl_peso(0)}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${endNet < 0 ? gl_peso(-endNet) : gl_peso(0)}</td>
                 <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_peso(Math.abs(json.ending_balance))}${gl_balSide(json.ending_balance, json.debit_normal)}</td></tr>`
             : '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this account.</span></div></td></tr>';
+    } catch (e) {
+        if (req !== gl_txnReq) return;
+        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+    }
+}
+// SL name click → popup with every transaction of that SL (and of its sub-SLs), with Preview like the GL
+async function gl_openSlTxns(id) {
+    const sl = gl_nodes[id];
+    if (!sl) return;
+    const req = ++gl_txnReq;
+    // the SL plus every sub-SL under it
+    const ids = new Set([id]);
+    const sls = [sl];
+    gl_list.forEach(n => { if (n.kind !== 'gl' && !n.direct && ids.has(n.parent_id) && !ids.has(n.account_id)) { ids.add(n.account_id); sls.push(n); } });
+    let gl = null;
+    for (const n of gl_list) { if (n.kind === 'gl') gl = n; if (n.account_id === id) break; }
+    gl_txnData = null; gl_showExport(false);
+    const tbody = $gl('gl-sl-tbody');
+    gl_setSlHead(false);
+    $gl('gl-sl-title').textContent = `${sl.account_code} — ${sl.account_title}`;
+    $gl('gl-sl-subtitle').textContent = 'All transactions';
+    tbody.innerHTML = '<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    $gl('gl-sl-overlay').classList.add('open');
+    try {
+        const fy = $gl('gl-filter-fy').value, book = $gl('gl-filter-book').value;
+        const jsons = await Promise.all(sls.map(async n => {
+            const p = new URLSearchParams({ account_code: n.account_code });
+            if (fy) p.set('fiscal_yr', fy);
+            if (book) p.set('book_id', book);
+            const res = await gl_authFetch(`${GL_API}/postings?${p}`);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const j = await res.json();
+            if (!j.success) throw new Error(j.message || 'Failed to load the transactions.');
+            return j;
+        }));
+        if (req !== gl_txnReq) return;
+        const dn = jsons[0].debit_normal;
+        const rows = jsons.flatMap(j => j.data ?? []).sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)));
+        let run = 0, td = 0, tc = 0;
+        rows.forEach(r => { const d = Number(r.debit) || 0, c = Number(r.credit) || 0; td += d; tc += c; run += dn ? d - c : c - d; r.running_balance = run; });
+        const endNet = Math.round((td - tc) * 100) / 100;
+        gl_txnData = { kind: 'sl', gl, sls, json: null };   // Preview fetches the parent GL's postings and keeps these SLs
+        gl_showExport(rows.length > 0);
+        $gl('gl-sl-subtitle').textContent = `${rows.length} transaction${rows.length === 1 ? '' : 's'}`;
+        tbody.innerHTML = rows.length
+            ? rows.map(r => gl_rowHtml(r, dn)).join('') + `<tr class="gl-k-group"><td colspan="4" style="font-weight:700;">Ending Balance</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet > 0 ? endNet : 0)}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(endNet < 0 ? -endNet : 0)}</td>
+                <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_peso(Math.abs(run))}${gl_balSide(run, dn)}</td></tr>`
+            : '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions for this subsidiary ledger.</span></div></td></tr>';
     } catch (e) {
         if (req !== gl_txnReq) return;
         tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
@@ -1537,7 +1769,7 @@ function gl_applyTree(tbody) {
             vis[id] = !(p in vis) || (vis[p] && gl_open[p]);
             tr.style.display = (vis[id] && !tr.classList.contains('gl-self')) ? '' : 'none';
             const t = tr.querySelector('.gl-sl-toggle');
-            if (t && tr.classList.contains('gl-clickable')) t.innerHTML = gl_open[id] ? '&#9662;' : '&#9656;';
+            if (t && tr.classList.contains('gl-clickable') && gl_nodes[id]?.has_children) t.innerHTML = gl_open[id] ? '&#9662;' : '&#9656;';
         } else if (tr.dataset.txnOf !== undefined) {
             tr.style.display = (vis[tr.dataset.txnOf] && gl_open[tr.dataset.txnOf]) ? '' : 'none';
         }
@@ -1565,8 +1797,14 @@ async function gl_loadTxns(row, n) {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load the transactions.');
         const label = (json.data ?? []).length ? `<tr class="gl-txn-head">${GL_TXN_HEAD_CELLS}</tr>` : '';
+        const pRows = json.data ?? [];
+        const pNet  = Math.round(pRows.reduce((t, r) => t + Number(r.debit || 0) - Number(r.credit || 0), 0) * 100) / 100;   // ending balance, one side only
+        const endRow = pRows.length ? `<tr><td colspan="4" style="font-weight:700;">Ending Balance</td>
+            <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(pNet > 0 ? pNet : 0)}</td>
+            <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(pNet < 0 ? -pNet : 0)}</td>
+            <td class="gl-bal-col"></td></tr>` : '';
         const tpl = document.createElement('tbody');
-        tpl.innerHTML = label + ((json.data ?? []).length ? json.data.map(r => gl_rowHtml(r, json.debit_normal)).join('') : '<tr><td colspan="7" style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);">No postings.</td></tr>');
+        tpl.innerHTML = label + (pRows.length ? pRows.map(r => gl_rowHtml(r, json.debit_normal)).join('') + endRow : '<tr><td colspan="7" style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);">No postings.</td></tr>');
         tpl.querySelectorAll('tr').forEach(tr => {
             tr.classList.add('gl-txn');
             tr.dataset.txnOf = n.account_id;

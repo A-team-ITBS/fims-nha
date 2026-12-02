@@ -637,7 +637,10 @@ let vf_selectedRfaIds = [];  // allocation_id values picked in the RFA multi-sel
 let vf_payrollPeriodId = null; // imported payroll month (payroll_period_id) this DV pays — picked in the Vendor dropdown's Payroll group — or null
 let vf_payrollGovShare = 0;    // that month's government share: in its JEV (not in Amount / deductions / net) and drawn from its RFA
 let vf_remittanceId = null;    // payroll remittance this DV pays — the month's agencies (GSIS / BIR / …), one DV per month — Voucher?remittance={id} — or null (no RFA needed)
-let vf_dvRemit = null;       // {period}: the month whose withheld taxes (EWT + Withholding VAT + Penalty Tax, every vendor) this one DV pays to BIR — Remittance List "Create DV" → Voucher?remit_period=YYYY-MM — or null (no RFA needed, no FMD step)
+let vf_adminFeeId = null;      // approved admin fee billing this DV collects the fee of — Administration Fee → Collect Admin Fee → Voucher?admin_fee={id} — or null.
+                               // Its RFA is the billing DV's RFA, filled in and locked; the fee does not use the RFA's balance (see vf_applyAdminFee()).
+let vf_dvRemitVendors = [];   // the vendors the month's open withholding came from (new Remittance DV only) — the select under the claimant
+let vf_dvRemit = null;       // {period, type}: a month's EWT / Withholding VAT / Penalty Tax this DV pays to BIR — Remittance List "Remit" → Voucher?remit_period=YYYY-MM&remit_type={type} — or null (no RFA needed)
 let vf_payrollMonths = [];     // imported payroll months a DV can be prepared from (GET payroll-management/available)
 let vf_attachments = [];     // staged Supporting Documents: { document_name, link, size, uploading }
 let vf_attDirty = false;     // true once the attachments list has changed since open — avoids re-registering an unchanged batch on every save
@@ -765,6 +768,9 @@ function vf_reset() {
     vf_payrollPeriodId = null;
     vf_payrollGovShare = 0;
     vf_remittanceId = null;
+    vf_adminFeeId = null;
+    $vf('vf-rfa-col').style.display = '';
+    $vf('vf-rfa-breakdown').style.display = '';
     vf_dvRemit = null;
     vf_renderRemitSchedule(null);
     vf_renderDedTypeButtons();
@@ -1118,7 +1124,8 @@ function vf_renderRfaChips() {
         return `<div class="vf-rfa-chip">
             <div class="vf-rfa-chip-hdr">
                 <strong>${vf_esc(r.allocation_number)}</strong>
-                <button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>
+                ${vf_adminFeeId ? '<span class="nha-bdg nha-bdg-gray" title="The same RFA as the billing DV — the admin fee does not use its balance">Locked</span>'
+                    : `<button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>`}
             </div>
             <dl class="vf-rfa-chip-dl">
                 <div><dt>Department</dt><dd>${vf_esc(r.department_name) || 'Unassigned'}</dd></div>
@@ -1143,6 +1150,7 @@ let vf_renderedGross = 0;    // gross the table was last rendered/summed to; vf_
 
 function vf_rfaBreakdownRows() {
     const rows = [];
+    if (vf_adminFeeId) return rows;   // an Admin Fee DV's amount is the fee, not a draw on its RFA's lines: only the Gross amount row shows
     vf_selectedRfaIds.map(id => vf_rfas[id]).filter(Boolean).forEach(r => {
         const lines = (r.lines || []).length
             ? r.lines.map(l => ({ code: l.account_code, text: l.account_title || l.description, cap: Number(l.amount) || 0 }))
@@ -1287,7 +1295,7 @@ async function vf_onRfaSelectionChange() {
         // (e.g. a partial draw), this just stops it from defaulting to blank/stale on every
         // selection change.
         // …except a payroll DV: its Amount is the imported payroll's gross (vf_applyPayroll()).
-        if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit) {
+        if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && !vf_adminFeeId) {
             $vf('vf-gross').value = vf_fmtMoneyVal(details.filter(Boolean).reduce((s, r) => s + (Number(r.remaining_balance) || 0), 0));
         }
 
@@ -1359,7 +1367,8 @@ async function vf_onVendorChange() {
     }
 
     const vendorId  = $vf('vf-vendor').value;
-    const mismatched = vf_selectedRfaIds.some(id => String(vf_rfas[id]?.vendor_id || '') !== String(vendorId || ''));
+    // (an Admin Fee DV has no vendor but keeps the billing's RFA, whose vendor is the contractor — never drop it)
+    const mismatched = !vf_adminFeeId && vf_selectedRfaIds.some(id => String(vf_rfas[id]?.vendor_id || '') !== String(vendorId || ''));
     if (mismatched) {
         vf_selectedRfaIds = [];
         vf_onRfaSelectionChange();
@@ -1403,8 +1412,18 @@ function vf_renderAcctPreview() {
     const money = n => vf_fmtMoneyVal(n);
     const drs = [], crs = [];
 
+    // An Admin Fee DV brings its own entry (Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others, Cr 4-02-02-340 Management Fees — the lines filled in from
+    // admin-fee/dv-data), not one generated from the RFA: show those lines.
+    if (vf_adminFeeId) {
+        vf_collectJevLines().forEach(l => {
+            const desc = title(l.account_code) || l.description || '';
+            if (l.debit > 0) drs.push({ code: l.account_code, desc, amt: l.debit });
+            if (l.credit > 0) crs.push({ code: l.account_code, desc, amt: l.credit });
+        });
+    }
+
     const byKey = {};
-    vf_rfaBreakdownRows().forEach(r => { byKey[r.key] = r; });
+    vf_rfaBreakdownRows().forEach(r => { byKey[r.key] = r; });   // (none for an Admin Fee DV, so only its own lines above count)
     $vf('vf-rfa-breakdown-body').querySelectorAll('.vf-rfa-line-amt').forEach(inp => {
         const amt = vf_numVal(inp.value), r = byKey[inp.dataset.key];
         if (r && amt > 0) drs.push({ code: r.code || '', desc: r.text || title(r.code), amt });
@@ -1429,7 +1448,7 @@ function vf_renderAcctPreview() {
 
     const gross = drs.reduce((a, d) => a + d.amt, 0);
     const ap = r2(gross - credited);
-    if (ap > 0.004) {
+    if (ap > 0.004 && !vf_adminFeeId) {   // an Admin Fee DV's own lines are the whole entry (no Accounts Payable line)
         const v = vf_vendors[$vf('vf-vendor').value];
         const apCode = v?.coa_account_code || '2-01-01-010';
         crs.push({ code: apCode, desc: title(apCode) || 'Accounts Payable', amt: ap });
@@ -2159,7 +2178,8 @@ function vf_recalc() {
     // Any other DV: its net amount, as before.
     const thisRequest   = vf_payrollPeriodId ? gross + vf_payrollGovShare : netAmount;
     const totalPayments = vf_paymentsPrior + thisRequest;
-    const balance       = obligation - totalPayments;
+    // a payroll remittance DV has no RFA, so nothing is drawn from an allotment: no balance (not 0 − amount)
+    const balance       = vf_remittanceId ? 0 : obligation - totalPayments;
 
     $vf('vf-payments').textContent       = vf_peso(vf_paymentsPrior);
     $vf('vf-this-request').textContent   = vf_peso(thisRequest);
@@ -2416,6 +2436,60 @@ function vf_applyRemittance(d) {
     vf_fillRemittance(d);
 }
 
+/**
+ * Administration Fee's "Create Admin Fee DV" (Voucher?admin_fee={id}, read when this form loads — see the end of this script): a new DV
+ * collecting the admin fee of ONE approved project billing for the NHA Corporate Fund — GET admin-fee/dv-data/{id}: claimant, particulars,
+ * account, amount (= the fee), the entry (Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others, Cr 4-02-02-340 Management Fees) and the billing DV's RFA.
+ */
+async function vf_openForAdminFee(adminFeeId) {
+    await vf_open(0);
+    window.PagePreloader?.show();
+    try {
+        const json = await vf_getJson('admin-fee/dv-data/' + Number(adminFeeId));
+        await vf_applyAdminFee(json.data);
+    } catch (e) {
+        vf_showErrors([e.message]);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+/** Fills the form like a remittance (claimant, particulars, amount, entry), then puts the billing DV's RFA in, locked. */
+async function vf_applyAdminFee(d) {
+    vf_adminFeeId = Number(d.admin_fee_id);
+    vf_fillRemittance(d);   // claimant / particulars / amount / entry lines / card; hides vendor, deductions (and the RFA column — shown again below)
+    await vf_lockAdminFeeRfa(d.rfa_allocation_ids || [], d);
+}
+
+/**
+ * The Admin Fee DV's RFA: the billing DV's own RFA(s), shown as chips marked Locked (no search, no remove). The RFA usually has no balance
+ * left (the billing used it) — the fee does not use it, so the RFA Breakdown table and the balance checks are left out for this DV.
+ */
+async function vf_lockAdminFeeRfa(ids, d) {
+    const qs = vf_id ? `?exclude_dv_id=${vf_id}` : '';
+    const rows = await Promise.all(ids.map(id => vf_getJson(`voucher/rfa/read/${id}${qs}`).then(j => j.data).catch(() => null)));
+    rows.filter(Boolean).forEach(r => { vf_rfas[r.allocation_id] = r; });
+    vf_selectedRfaIds = rows.filter(Boolean).map(r => String(r.allocation_id));
+    // Unlike a remittance DV, every field stays on screen: what an Admin Fee DV does not use (Vendor, PO Number, Address, TIN, Deductions) is left blank
+    const sel = $vf('vf-vendor');
+    sel.querySelector('option[data-remittance]')?.remove();
+    sel.value = '';
+    sel.disabled = true;   // the payee is the NHA Corporate Fund, filled in; picking a vendor would replace it
+    [sel, $vf('vf-po-number'), $vf('vf-claimant-tin'), $vf('vf-claimant-address')].forEach(el => { const g = el.closest('.nha-fg'); if (g) g.style.display = ''; });
+    $vf('vf-ded-section').style.display = '';
+    $vf('vf-rfa-col').style.display = '';
+    $vf('vf-rfa-req').style.display = '';
+    $vf('vf-sec-b-note').style.display = 'none';      // "amounts are filled in from the RFAs" does not apply: the amount is the fee
+    $vf('vf-claimant-title').textContent = 'Claimant & RFA';
+    $vf('vf-claimant-grid').classList.remove('vf-remit-on');
+    $vf('vf-rfa-search').disabled = true;
+    $vf('vf-rfa-search').placeholder = 'Locked — the billing DV\'s RFA';
+    $vf('vf-rfa-note').textContent = d?.rfa_note || '(locked — the same RFA as the billing DV; the fee does not use its balance)';
+    $vf('vf-dept-project').value = [...new Set(rows.filter(Boolean).map(r => r.department_name).filter(Boolean))].join('; ');
+    vf_renderRfaChips();
+    vf_recalc();
+}
+
 /** Fills the form from a remittance (payroll month or a voucher's withheld tax): claimant, particulars, amount, entry; no RFA. */
 function vf_fillRemittance(d) {
     vf_selectedRfaIds = [];
@@ -2532,6 +2606,7 @@ async function vf_loadExisting() {
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
+    if (dv.admin_fee) vf_adminFeeId = Number(dv.admin_fee.admin_fee_id);   // before vf_onVendorChange() below, so it keeps the billing's RFA
     vf_renderRfaChips();
 
     // dv.saro — the SARO currently linked to this voucher (fims.fund_tracking.dv_id), if any; added
@@ -2571,7 +2646,14 @@ async function vf_loadExisting() {
         vf_showRemittanceCard({ ...dv.remittance, claimant_name: dv.claimant_name });
         vf_markRemittanceFields(dv.remittance);
     }
-    // The monthly Remittance DV (Remittance List) for the month's withheld taxes: keeps its month, no RFA, no FMD step
+    // An Admin Fee DV: keeps its billing and the billing DV's RFA, locked
+    if (dv.admin_fee) {
+        vf_adminFeeId = Number(dv.admin_fee.admin_fee_id);
+        vf_showRemittanceCard({ ...dv.admin_fee, claimant_name: dv.claimant_name });
+        vf_markRemittanceFields(dv.admin_fee);
+        await vf_lockAdminFeeRfa((dv.rfas ?? []).map(r => Number(r.allocation_id)), dv.admin_fee);
+    }
+    // A Remittance DV for a month's withheld EWT / VAT / Penalty Tax (Remittance List): keeps its month and tax, no RFA
     if (dv.dv_remit) {
         vf_dvRemit = { period: dv.dv_remit.remit_period };
         $vf('vf-rfa-search').disabled = true;
@@ -2641,13 +2723,13 @@ function vf_validate() {
     // (persistJournalEntry() allows that for this pre-fill path); Accounting picks the Book when it
     // saves the Journal Entry at the FOR_ACCOUNTING stage, where it is required.
     // a remittance DV pays deductions the payroll DV's RFA already obligated — no RFA of its own
-    check(vf_remittanceId || vf_dvRemit || vf_selectedRfaIds.length > 0, 'rfa', 'At least one RFA is required.');
+    check(vf_remittanceId || vf_dvRemit || vf_selectedRfaIds.length > 0, 'rfa', vf_adminFeeId ? 'The billing DV has no RFA.' : 'At least one RFA is required.');
     check(!!$vf('vf-claimant').value.trim(), 'claimant', 'Payee Name is required.');
     check(!!$vf('vf-particulars').value.trim(), 'particulars', 'Particulars is required.');
     check((vf_numVal($vf('vf-gross').value)) > 0, 'gross', 'Amount must be greater than zero.');
     // Same ceiling the server enforces: a manual DV can't draw more than its RFA(s) have left (RFAs with no
     // known budget are ignored; payroll/remittance DVs take their amount from their own import).
-    if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit) {
+    if (!vf_payrollPeriodId && !vf_remittanceId && !vf_dvRemit && !vf_adminFeeId) {   // an Admin Fee DV does not use its RFA's balance
         const known = vf_selectedRfaIds.map(id => vf_rfas[id]).filter(r => r && Number(r.budget_amount) > 0);
         const remaining = known.reduce((s, r) => s + (Number(r.remaining_balance) || 0), 0);
         if (known.length && vf_numVal($vf('vf-gross').value) - remaining > 0.005) {
@@ -2768,6 +2850,7 @@ async function vf_save(status) {
         lines              : vf_collectJevLines(),
         payroll_period_id  : vf_payrollPeriodId,
         payroll_remittance_id : vf_remittanceId,
+        admin_fee_id          : vf_adminFeeId,
         remit_period          : vf_dvRemit ? vf_dvRemit.period : null,
         status,
     };
@@ -2873,4 +2956,14 @@ function vf_esc(text) {
     d.textContent = text;
     return d.innerHTML.replace(/"/g, '&quot;');
 }
+
+/* Administration Fee → Collect Admin Fee → "Create Admin Fee DV" redirects to Voucher?admin_fee={id}. The form reads it itself (so the
+   page that includes it needs no change), opens the New DV filled in, and clears the URL so a refresh does not open another one. */
+(function vf_bootAdminFee() {
+    const id = Number(new URLSearchParams(location.search).get('admin_fee')) || 0;
+    if (id <= 0) return;
+    history.replaceState(null, '', location.pathname);
+    const go = () => vf_openForAdminFee(id);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
 </script>

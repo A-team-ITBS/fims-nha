@@ -283,9 +283,14 @@ class DisbursementVoucherService
         $remittanceId = $body['payroll_remittance_id'] ?? null;
         $fields['_remittanceId'] = ($remittanceId !== null && $remittanceId !== '' && ctype_digit((string) $remittanceId)) ? (int) $remittanceId : null;
 
-        // Likewise the monthly Remittance DV from the Remittance List page (Create DV button): the one DV that pays everything the month's
-        // approved vouchers withheld (EWT + Withholding VAT + Penalty Tax, every vendor → BIR). Validated / linked in create()/update()
-        // (RemittanceListService). It has no FMD step — see the status below.
+        // An ADMIN FEE DV (Administration Fee → Collect Admin Fee → Create Admin Fee DV) collects the fee of ONE approved project billing for the
+        // NHA Corporate Fund, on the SAME RFA as the billing DV. The fee is not spent from that RFA: no balance check (checkAmountAgainstRfas),
+        // not counted in its paid amount (priorPaymentsForRfa) and the RFA's dv_id stays on the billing DV (linkRfas). Checked / linked by AdminFeeService.
+        $adminFeeId = $body['admin_fee_id'] ?? null;
+        $fields['_adminFeeId'] = ($adminFeeId !== null && $adminFeeId !== '' && ctype_digit((string) $adminFeeId)) ? (int) $adminFeeId : null;
+
+        // Likewise a Remittance DV from the Remittance List page (Remit button): it pays what the month's approved vouchers withheld
+        // (EWT / Withholding VAT / Penalty Tax → BIR). Validated / linked in create()/update() (RemittanceListService).
         $remitPeriod = trim((string) ($body['remit_period'] ?? ''));
         $fields['_dvRemit'] = $remitPeriod !== '' ? ['period' => $remitPeriod] : null;
 
@@ -710,6 +715,7 @@ class DisbursementVoucherService
              FROM {$this->table} dv
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
              WHERE {$rfaId} = ANY(dv.rfa_allocation_ids){$exclude}
+               AND dv.admin_fee_id IS NULL   -- an Admin Fee DV cites its billing's RFA but does not spend from it
                AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')",
             'DB'
         );
@@ -758,6 +764,7 @@ class DisbursementVoucherService
                     SELECT dv.dv_id FROM {$this->table} dv
                     LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                     WHERE a.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
+                      AND dv.admin_fee_id IS NULL   -- an Admin Fee DV never becomes the RFA's dv_id (it stays on the billing DV)
                     ORDER BY dv.dv_id DESC LIMIT 1)
                  WHERE a.allocation_id IN ({$idList})",
                 'DB'
@@ -814,6 +821,40 @@ class DisbursementVoucherService
      * from "active", so they don't block re-linking, but their own net_amount still counted here
      * while they held it).
      */
+    /**
+     * Budget / paid / remaining of several RFAs at once — the same figures withRfaBudget() gives the voucher
+     * form's picker, without the line items. Keyed by allocation_id. Used by FtlaService::getAllocationOptions().
+     */
+    public function rfaBalances(array $allocationIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $allocationIds))));
+        if (!$ids) {
+            return [];
+        }
+        $rows = App\ExecuteRows(
+            "SELECT a.allocation_id, a.po_amount, {$this->rfaLineTransactionSql()}
+             FROM {$this->tableRfa} a WHERE a.allocation_id IN (" . implode(',', $ids) . ')',
+            'DB'
+        ) ?: [];
+        $out = [];
+        foreach ($rows as $rfa) {
+            $budget = is_numeric($rfa['po_amount']) && (float) $rfa['po_amount'] > 0 ? (float) $rfa['po_amount'] : 0.0;
+            if ($budget <= 0) {
+                foreach (json_decode((string) ($rfa['line_transaction'] ?? '[]'), true) ?: [] as $line) {
+                    $budget += (float) ($line['requested_amount'] ?? $line['allocated_amount'] ?? 0);
+                }
+            }
+            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], null);
+            $out[(int) $rfa['allocation_id']] = [
+                'budget_amount'     => round($budget, 2),
+                'paid_amount'       => round($paid, 2),
+                'remaining_balance' => round($budget - $paid, 2),
+            ];
+        }
+
+        return $out;
+    }
+
     private function withRfaBudget(array $rfa, ?int $excludeDvId = null): array
     {
         $budgetAmount = is_numeric($rfa['po_amount']) && (float) $rfa['po_amount'] > 0 ? (float) $rfa['po_amount'] : 0.0;
@@ -1103,7 +1144,7 @@ class DisbursementVoucherService
         if ($f['_payrollPeriodId'] && $f['_rfaRows']) {
             return $this->checkPayrollAgainstRfas($f, $excludeDvId);
         }
-        if ($f['_payrollPeriodId'] || $f['_remittanceId'] || $f['_dvRemit'] || !$f['_rfaRows']) {
+        if ($f['_payrollPeriodId'] || $f['_remittanceId'] || $f['_dvRemit'] || $f['_adminFeeId'] || !$f['_rfaRows']) {
             return [[], null];
         }
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
@@ -1430,6 +1471,8 @@ class DisbursementVoucherService
             $row['atc_lines']          = $this->fetchAtcLines($dvId);
             $row['payroll']            = (new PayrollManagementService())->forDv($dvId); // imported payroll month this DV pays, or null
             $row['remittance']         = (new DeductionRemittanceService())->forDv($dvId); // payroll remittance this DV pays (GSIS/BIR/…), or null
+            $row['admin_fee']          = (new AdminFeeService())->forDv($dvId); // the approved billing this Admin Fee DV collects the fee of, or null
+            $row['dv_remit']           = (new RemittanceListService())->forDv($dvId); // what this Remittance DV pays to BIR (a voucher's EWT / VAT / Penalty Tax), or null
 
             // Every RFA currently linked to this DV — the link lives on the RFA side
             // (budget_allocation.dv_id, see linkRfas()), so this is a plain reverse lookup, not a
@@ -1976,7 +2019,7 @@ class DisbursementVoucherService
         if (count($clean) === 1 || ($requireBalancedEntry && count($clean) === 0)) {
             $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
         }
-        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+        if (count($clean) >= 2 && !$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
             $errors[] = "Total debits (" . number_format($totalDebit, 2) . ") must equal total credits (" . number_format($totalCredit, 2) . ') and be greater than zero.';
         }
         if ($errors) {
@@ -1995,6 +2038,9 @@ class DisbursementVoucherService
         $payrollMonth    = (new PayrollManagementService())->forDv($dvId);
         $balance         = round((float) $dv['obligation_amount'] - ((float) $dv['payments_prior_amount']
             + $this->rfaDraw($payrollMonth ? (int) $payrollMonth['payroll_period_id'] : null, (float) $dv['gross_amount'], $netAmount)), 2);
+        if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.payroll_remittances WHERE disbursement_voucher_id = {$dvId}", 'DB') > 0) {
+            $balance = 0.0;   // a payroll remittance DV has no RFA: no balance (not 0 − amount)
+        }
 
         $uid = $userId > 0 ? (string) $userId : 'NULL';
 
@@ -2168,7 +2214,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 
@@ -2276,7 +2322,7 @@ class DisbursementVoucherService
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
                 $errors[] = 'A Journal Entry needs at least two lines (one debit, one credit).';
-            } elseif (!$errors && ($totalDebit <= 0 || $totalDebit !== $totalCredit)) {
+            } elseif (!$errors && ($totalDebit <= 0 || abs($totalDebit - $totalCredit) >= 0.005)) {
                 $errors[] = 'Total debits (' . number_format($totalDebit, 2) . ') must equal total credits (' . number_format($totalCredit, 2) . ') and be greater than zero.';
             }
 
@@ -2597,6 +2643,10 @@ class DisbursementVoucherService
             if ($f['_remittanceId'] && ($remError = (new DeductionRemittanceService())->validateDvLink($f['_remittanceId'])) !== null) {
                 $errors[] = $remError;
             }
+            if ($f['_adminFeeId'] && ($afeeError = (new AdminFeeService())->validateDvLink($f['_adminFeeId'], 0, (float) $f['gross_amount'],
+                    array_map(fn ($r) => (int) $r['allocation_id'], $f['_rfaRows']))) !== null) {
+                $errors[] = $afeeError;
+            }
             if ($f['_dvRemit'] && ($dvRemitError = (new RemittanceListService())->validateLink($f['_dvRemit']['period'], 0, (float) $f['gross_amount'])) !== null) {
                 $errors[] = $dvRemitError;
             }
@@ -2614,6 +2664,9 @@ class DisbursementVoucherService
 
             $paymentsPrior = $this->priorPaymentsForRfas(array_column($f['_rfaRows'], 'allocation_id'), null);
             $balance       = round($f['obligation_amount'] - ($paymentsPrior + $this->rfaDraw($f['_payrollPeriodId'], (float) $f['gross_amount'], (float) $f['net_amount'])), 2);
+            if ($f['_remittanceId']) {
+                $balance = 0.0;   // a payroll remittance DV has no RFA: nothing is drawn from an allotment, so no balance (not 0 − amount)
+            }
 
             $submitted = in_array($f['status'], ['FOR_FMD_REVIEW', 'FOR_ACCOUNTING'], true);   // FOR_ACCOUNTING only for a Remittance DV (no FMD step)
             $uid       = $userId > 0 ? (string) $userId : 'NULL';
@@ -2653,6 +2706,9 @@ class DisbursementVoucherService
                 }
                 if ($f['_remittanceId']) {
                     (new DeductionRemittanceService())->syncDvLink((int) $row['dv_id'], $f['_remittanceId']);
+                }
+                if ($f['_adminFeeId']) {
+                    (new AdminFeeService())->syncDvLink((int) $row['dv_id'], $f['_adminFeeId']);
                 }
                 if ($f['_dvRemit']) {
                     (new RemittanceListService())->syncLink((int) $row['dv_id'], $f['_dvRemit']['period'], $userId);
@@ -2734,6 +2790,10 @@ class DisbursementVoucherService
             if ($f['_remittanceId'] && ($remError = (new DeductionRemittanceService())->validateDvLink($f['_remittanceId'], $dvId)) !== null) {
                 $errors[] = $remError;
             }
+            if ($f['_adminFeeId'] && ($afeeError = (new AdminFeeService())->validateDvLink($f['_adminFeeId'], $dvId, (float) $f['gross_amount'],
+                    array_map(fn ($r) => (int) $r['allocation_id'], $f['_rfaRows']))) !== null) {
+                $errors[] = $afeeError;
+            }
             if ($f['_dvRemit'] && ($dvRemitError = (new RemittanceListService())->validateLink($f['_dvRemit']['period'], $dvId, (float) $f['gross_amount'])) !== null) {
                 $errors[] = $dvRemitError;
             }
@@ -2748,6 +2808,9 @@ class DisbursementVoucherService
 
             $paymentsPrior = $this->priorPaymentsForRfas(array_column($f['_rfaRows'], 'allocation_id'), $dvId);
             $balance       = round($f['obligation_amount'] - ($paymentsPrior + $this->rfaDraw($f['_payrollPeriodId'], (float) $f['gross_amount'], (float) $f['net_amount'])), 2);
+            if ($f['_remittanceId']) {
+                $balance = 0.0;   // a payroll remittance DV has no RFA: nothing is drawn from an allotment, so no balance (not 0 − amount)
+            }
 
             $submitted = in_array($f['status'], ['FOR_FMD_REVIEW', 'FOR_ACCOUNTING'], true);   // FOR_ACCOUNTING only for a Remittance DV (no FMD step)
             $uid       = $userId > 0 ? (string) $userId : 'NULL';
@@ -2791,6 +2854,9 @@ class DisbursementVoucherService
                 $this->replaceDeductions($dvId, $f['deductions']);
                 (new PayrollManagementService())->syncDvLink($dvId, $f['_payrollPeriodId']); // also releases a month no longer picked
                 (new DeductionRemittanceService())->syncDvLink($dvId, $f['_remittanceId']);
+                if ($f['_adminFeeId'] || (new AdminFeeService())->forDv($dvId)) {
+                    (new AdminFeeService())->syncDvLink($dvId, $f['_adminFeeId']); // also frees a billing no longer linked
+                }
                 (new RemittanceListService())->syncLink($dvId, $f['_dvRemit']['period'] ?? null, $userId);
 
                 $rfaError = $this->linkRfas($dvId, $f['_rfaRows']);
@@ -3048,6 +3114,7 @@ class DisbursementVoucherService
                 if ($new === 'CANCELLED') {
                     (new PayrollManagementService())->releaseDv($dvId); // a payroll month this DV paid can get a new DV
                     (new DeductionRemittanceService())->releaseDv($dvId); // a remittance this DV paid is Scheduled again
+                    (new AdminFeeService())->releaseDv($dvId); // an approved billing this Admin Fee DV collected can get a new DV
                     (new RemittanceListService())->releaseDv($dvId); // a voucher's EWT / VAT / Penalty Tax this DV paid is "Ready to remit" again
                 }
 
@@ -3109,12 +3176,14 @@ class DisbursementVoucherService
                     SELECT dv.dv_id FROM {$this->table} dv
                     LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                     WHERE a.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
+                      AND dv.admin_fee_id IS NULL   -- an Admin Fee DV never becomes the RFA's dv_id (it stays on the billing DV)
                     ORDER BY dv.dv_id DESC LIMIT 1)
                  WHERE a.dv_id = {$dvId}",
                 'DB'
             );
             (new PayrollManagementService())->releaseDv($dvId); // same for a payroll month this DV paid
             (new DeductionRemittanceService())->releaseDv($dvId); // and a payroll remittance it paid
+            (new AdminFeeService())->releaseDv($dvId); // and an admin fee billing it collected
             (new RemittanceListService())->releaseDv($dvId); // and the voucher deductions it remitted
             App\Execute("DELETE FROM {$this->table} WHERE dv_id = {$dvId}", 'DB');
 

@@ -68,7 +68,7 @@ class BankReconciliationService
 
         $rows = App\ExecuteRowsAssociative(
             "SELECT ba.bank_account_id, ba.account_name, ba.account_number, ba.bank_name,
-                    r.reconciliation_id, r.period_year, r.period_month, r.as_of_date,
+                    r.reconciliation_id, r.period_year, r.period_month, r.period_start, r.as_of_date,
                     r.adjusted_book_balance, r.adjusted_bank_balance, r.bank_balance, r.status
              FROM {$this->tableBankAccounts} ba
              LEFT JOIN LATERAL (
@@ -335,8 +335,7 @@ class BankReconciliationService
 
         foreach ($rows as &$row) {
             $row['debit'] = $this->num($row['debit']);
-            $row['credit'] = $this->num($row['credit']);
-        }
+            $row['credit'] = $this->num($row['credit']);        }
         unset($row);
 
         $soaMatches = $this->matchSoaLines($id, $asOfDate, $rows);
@@ -452,7 +451,18 @@ class BankReconciliationService
             return $this->fail('Bank account not found.');
         }
 
-        $periodStart = date('Y-m-d', mktime(0, 0, 0, $periodMonth, 1, $periodYear));
+        // period_year/period_month is the END ("To") month. The optional From month (default: the same
+        // month, i.e. a single-month reconciliation) sets where the ledger window starts.
+        $fromYear  = (int) ($data['period_from_year'] ?? $periodYear);
+        $fromMonth = (int) ($data['period_from_month'] ?? $periodMonth);
+        if ($fromMonth < 1 || $fromMonth > 12 || $fromYear < 2000) {
+            return $this->fail('Select a valid From month.');
+        }
+        $periodStart = date('Y-m-d', mktime(0, 0, 0, $fromMonth, 1, $fromYear));
+        $toMonthStart = date('Y-m-d', mktime(0, 0, 0, $periodMonth, 1, $periodYear));
+        if ($periodStart > $toMonthStart) {
+            return $this->fail('The From month cannot be after the To month.');
+        }
         $asOfDate = date('Y-m-t', mktime(0, 0, 0, $periodMonth, 1, $periodYear));
 
         // ── Per Books ──
@@ -470,6 +480,30 @@ class BankReconciliationService
             - $lessDebitMemo - $lessWithholdingTax - $lessBankCharges - $lessBookErrorOver,
             2
         );
+
+        // Once the adjusting JEV is POSTED, these Add/Less amounts are already in the General Ledger (so
+        // already inside $bookBalance, the ledger's ending balance). They're locked: keep the figures that
+        // were posted instead of whatever the client sent, and don't add them on top of the ledger again —
+        // that double-counted them and inflated the Reconciled Balance.
+        $postedRow = App\ExecuteRow(
+            "SELECT r.* FROM {$this->tableRecon} r
+             JOIN {$this->tableJev} jev ON jev.jev_id = r.jev_id
+             JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+             WHERE r.bank_account_id = {$bankAccountId} AND r.period_year = {$periodYear} AND r.period_month = {$periodMonth}
+               AND st.name = 'POSTED'",
+            'DB'
+        );
+        if ($postedRow) {
+            $addUnrecordedDeposit = $this->num($postedRow['add_unrecorded_deposit']);
+            $addCreditMemo        = $this->num($postedRow['add_credit_memo']);
+            $addInterestIncome    = $this->num($postedRow['add_interest_income']);
+            $addBookErrorUnder    = $this->num($postedRow['add_book_error_under']);
+            $lessDebitMemo        = $this->num($postedRow['less_debit_memo']);
+            $lessWithholdingTax   = $this->num($postedRow['less_withholding_tax']);
+            $lessBankCharges      = $this->num($postedRow['less_bank_charges']);
+            $lessBookErrorOver    = $this->num($postedRow['less_book_error_over']);
+            $adjustedBookBalance  = round($bookBalance, 2);
+        }
 
         // Deposits in transit / outstanding checks come from the ledger's cleared
         // markers, not the client — same "never trust the client for computed
@@ -502,13 +536,14 @@ class BankReconciliationService
             . "{$bookBalance}, {$addUnrecordedDeposit}, {$lessBankCharges}, {$addCreditMemo}, {$addInterestIncome}, {$lessDebitMemo}, {$adjustedBookBalance}, "
             . "{$bankBalance}, {$addDepositInTransit}, {$lessOutstandingCheck}, {$adjustedBankBalance}, "
             . $this->str($status) . ', ' . ($remarks === '' ? 'NULL' : $this->str($remarks)) . ", {$userId}, "
-            . "{$lessWithholdingTax}, {$addBookErrorUnder}, {$lessBookErrorOver}, {$addBankErrorUnder}, {$lessBankErrorOver}";
+            . "{$lessWithholdingTax}, {$addBookErrorUnder}, {$lessBookErrorOver}, {$addBankErrorUnder}, {$lessBankErrorOver}, "
+            . $this->str($periodStart);
 
         if ($existing) {
             $id = (int) $existing['reconciliation_id'];
             App\Execute(
                 "UPDATE {$this->tableRecon} SET
-                    as_of_date = " . $this->str($asOfDate) . ",
+                    as_of_date = " . $this->str($asOfDate) . ", period_start = " . $this->str($periodStart) . ",
                     book_balance = {$bookBalance}, add_unrecorded_deposit = {$addUnrecordedDeposit},
                     less_bank_charges = {$lessBankCharges}, add_credit_memo = {$addCreditMemo},
                     add_interest_income = {$addInterestIncome}, less_debit_memo = {$lessDebitMemo},
@@ -532,7 +567,8 @@ class BankReconciliationService
                      book_balance, add_unrecorded_deposit, less_bank_charges, add_credit_memo, add_interest_income, less_debit_memo, adjusted_book_balance,
                      bank_balance, add_deposit_in_transit, less_outstanding_check, adjusted_bank_balance,
                      status, remarks, prepared_by,
-                     less_withholding_tax, add_book_error_under, less_book_error_over, add_bank_error_under, less_bank_error_over)
+                     less_withholding_tax, add_book_error_under, less_book_error_over, add_bank_error_under, less_bank_error_over,
+                     period_start)
                  VALUES ({$values})
                  RETURNING reconciliation_id",
                 'DB'
@@ -667,14 +703,22 @@ class BankReconciliationService
             return $this->fail('Nothing to post — every Per Books Add/Less item on this reconciliation is zero.');
         }
 
+        // When the Add and Less items cancel out (net 0) there's no Cash movement at all — the contra
+        // lines already balance among themselves, and a zero-amount Cash line would be rejected by
+        // the JEV line validator ("enter either a debit or a credit").
         $netCash = round($netCash, 2);
-        $cashLine = $netCash > 0
-            ? ['account_code' => $cashAccountCode, 'debit' => $netCash, 'credit' => 0, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry']
-            : ['account_code' => $cashAccountCode, 'debit' => 0, 'credit' => -$netCash, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry'];
-        array_unshift($lines, $cashLine);
+        if ($netCash != 0.0) {
+            $cashLine = $netCash > 0
+                ? ['account_code' => $cashAccountCode, 'debit' => $netCash, 'credit' => 0, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry']
+                : ['account_code' => $cashAccountCode, 'debit' => 0, 'credit' => -$netCash, 'description' => 'Cash in Bank — Bank Reconciliation adjusting entry'];
+            array_unshift($lines, $cashLine);
+        }
 
+        $toLabel = str_pad((string) $row['period_month'], 2, '0', STR_PAD_LEFT) . '/' . $row['period_year'];
+        $fromLabel = !empty($row['period_start']) ? date('m/Y', strtotime($row['period_start'])) : $toLabel;
+        $periodLabel = $fromLabel === $toLabel ? $toLabel : ($fromLabel . ' - ' . $toLabel);
         $particulars = 'Bank Reconciliation adjusting entry — ' . $row['bank_name'] . ' ' . $row['account_name']
-            . ' (' . str_pad((string) $row['period_month'], 2, '0', STR_PAD_LEFT) . '/' . $row['period_year'] . ')';
+            . ' (' . $periodLabel . ')';
 
         $voucher = new DisbursementVoucherService();
         $result = $voucher->createStandaloneJev([
@@ -703,6 +747,19 @@ class BankReconciliationService
         if (!($postResult['success'] ?? false)) {
             return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => false, 'message' => "Adjusting JEV {$jevNo} was created but could not be posted to the General Ledger automatically: " . ($postResult['message'] ?? 'unknown error') . ' Post it manually from the Journal Entry Voucher screen.']);
         }
+
+        // The entry records items the bank already processed (interest, charges, ...), so its Cash in Bank
+        // line is cleared by definition — mark it, or it would show up as an uncleared Deposit in
+        // Transit / Outstanding Check and throw the Per Bank side off by that amount.
+        $cashCodes = implode(',', array_map(fn ($c) => $this->str($c), $this->resolveAccountCodes($cashAccountCode)));
+        App\Execute(
+            "INSERT INTO {$this->tableCleared} (bank_account_id, gl_id, forced_cleared, cleared_by)
+             SELECT " . (int) $row['bank_account_id'] . ", gl_id, TRUE, " . ($userId > 0 ? $userId : 'NULL') . "
+             FROM {$this->tableGl}
+             WHERE jev_id = {$jevId} AND reversed_gl_id IS NULL AND account_code IN ({$cashCodes})
+             ON CONFLICT (bank_account_id, gl_id) DO UPDATE SET forced_cleared = TRUE, cleared_at = CURRENT_TIMESTAMP",
+            'DB'
+        );
 
         return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => true, 'message' => "Adjusting JEV {$jevNo} posted to the General Ledger."]);
     }

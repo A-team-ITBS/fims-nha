@@ -62,7 +62,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <th>Bank Name</th>
                         <th>Account No.</th>
                         <th>Account Name</th>
-                        <th>As of</th>
+                        <th>Period / As of</th>
                         <th class="text-right">Balance</th>
                         <th class="text-center">Status</th>
                         <th class="text-center" style="width:140px">Actions</th>
@@ -84,7 +84,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <button class="fims-modal-close" data-close="m-br-recon">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <div class="fims-form-grid" style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:14px;">
+                    <div class="fims-form-grid br-head-grid" style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:14px;">
                         <div class="fims-form-group">
                             <label class="fims-label">Bank</label>
                             <select class="fims-select" id="field-bank-account-id">
@@ -92,7 +92,11 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                             </select>
                         </div>
                         <div class="fims-form-group">
-                            <label class="fims-label">As of (Month)</label>
+                            <label class="fims-label">From (Month)</label>
+                            <input type="month" class="fims-input" id="field-period-from">
+                        </div>
+                        <div class="fims-form-group">
+                            <label class="fims-label">To (Month) <span class="br-hint">(as of month-end)</span></label>
                             <input type="month" class="fims-input" id="field-period">
                         </div>
                     </div>
@@ -150,15 +154,15 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                 <input type="text" class="fims-input br-mono" id="field-book-balance" readonly>
                             </div>
                             <div class="br-recon-sub">Add:</div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Deposits</label><input type="number" step="0.01" class="fims-input br-mono" id="field-add-unrecorded-deposit" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Credit Memo</label><input type="number" step="0.01" class="fims-input br-mono" id="field-add-credit-memo" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Interest Income</label><input type="number" step="0.01" class="fims-input br-mono" id="field-add-interest-income" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(under recording of deposits / misposting)</span></label><input type="number" step="0.01" class="fims-input br-mono" id="field-add-book-error-under" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Deposits</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-unrecorded-deposit" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Credit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-credit-memo" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Interest Income</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-interest-income" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(under recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-book-error-under" value="0"></div>
                             <div class="br-recon-sub">Less:</div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Debit Memo</label><input type="number" step="0.01" class="fims-input br-mono" id="field-less-debit-memo" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Withholding Tax</label><input type="number" step="0.01" class="fims-input br-mono" id="field-less-withholding-tax" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Bank Charges/Cost of Checkbooks</label><input type="number" step="0.01" class="fims-input br-mono" id="field-less-bank-charges" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(over recording of deposits / misposting)</span></label><input type="number" step="0.01" class="fims-input br-mono" id="field-less-book-error-over" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Debit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-debit-memo" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Withholding Tax</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-withholding-tax" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Unrecorded Bank Charges/Cost of Checkbooks</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-charges" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(over recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-book-error-over" value="0"></div>
                             <div class="br-recon-total">
                                 <span>Reconciled Balance</span>
                                 <span class="br-mono" id="calc-adjusted-book">0.00</span>
@@ -170,7 +174,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                             <div class="br-recon-col-title">PER BANK</div>
                             <div class="fims-form-group">
                                 <label class="fims-label">Unreconciled Balance <span class="br-hint">(per bank statement)</span></label>
-                                <input type="number" step="0.01" class="fims-input br-mono" id="field-bank-balance" value="0">
+                                <input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-bank-balance" value="0">
                                 <p class="br-hint" id="brSoaBalanceHint" style="margin:4px 2px 0;">No SOA uploaded for this account yet.</p>
                             </div>
                             <div class="br-recon-sub">Add:</div>
@@ -179,14 +183,14 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                 <ul class="br-item-list" id="brDepositsInTransitList"><li class="br-item-empty">None</li></ul>
                                 <input type="text" class="fims-input br-mono" id="field-add-deposit-in-transit" value="0.00" readonly>
                             </div>
-                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(under validation of deposits)</span></label><input type="number" step="0.01" class="fims-input br-mono" id="field-add-bank-error-under" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(under validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-bank-error-under" value="0"></div>
                             <div class="br-recon-sub">Less:</div>
                             <div class="fims-form-group">
                                 <label class="fims-label">Outstanding Checks</label>
                                 <ul class="br-item-list" id="brOutstandingChecksList"><li class="br-item-empty">None</li></ul>
                                 <input type="text" class="fims-input br-mono" id="field-less-outstanding-check" value="0.00" readonly>
                             </div>
-                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(over validation of deposits)</span></label><input type="number" step="0.01" class="fims-input br-mono" id="field-less-bank-error-over" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(over validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-error-over" value="0"></div>
                             <div class="br-recon-total">
                                 <span>Reconciled Balance</span>
                                 <span class="br-mono" id="calc-adjusted-bank">0.00</span>
@@ -207,6 +211,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <div class="br-recon-col-title" style="text-align:left;">Adjusting Journal Entry</div>
 
                         <div id="brJevAlreadyPosted" style="display:none;" class="br-jev-posted"></div>
+                        <p id="brJevLockedNote" class="br-hint" style="display:none;margin:6px 0 0;"><i class="fas fa-lock mr-1"></i>The Per Books Add/Less amounts are locked — they're already in the General Ledger through this JEV, so the Reconciled Balance counts the ledger balance only.</p>
 
                         <div id="brJevForm" style="display:none;">
                             <p class="br-hint" style="margin:0 0 8px;">These Per Books amounts aren't in the General Ledger yet. Pick a contra account for each, choose a Book, and post the adjusting entry — once reconciled, it posts straight to the General Ledger (no separate Accounting review step).</p>
@@ -263,7 +268,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 
 #brModule .br-ledger-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
 #brModule .br-ledger-wrap { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
-@media (max-width:900px) { #brModule .br-ledger-grid { grid-template-columns:1fr; } }
+@media (max-width:900px) { #brModule .br-ledger-grid { grid-template-columns:1fr; } #brModule .br-head-grid { grid-template-columns:1fr !important; } }
 #brModule .br-ledger-table { table-layout:fixed; width:100%; box-sizing:border-box; }
 #brModule .br-ledger-table th, #brModule .br-ledger-table td { padding:6px 8px; font-size:var(--fs-sm); overflow-wrap:break-word; word-break:break-word; box-sizing:border-box; }
 #brModule .br-ledger-table th { font-size:var(--fs-xs); white-space:normal; line-height:1.25; vertical-align:bottom; }
@@ -273,18 +278,20 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-ledger-table input[type="checkbox"] { width:16px; height:16px; cursor:pointer; vertical-align:middle; }
 #brModule .br-ledger-table .fims-badge { white-space:nowrap; }
 #brModule .br-match-cell { line-height:1.5; }
-#brModule .br-match-ref { display:block; font-size:var(--fs-2xs); font-family:var(--afims-mono, ui-monospace, 'IBM Plex Mono', monospace); color:var(--fims-text-subtle); margin-top:2px; }
+#brModule .br-match-ref { display:block; font-size:var(--fs-2xs); font-family:var(--font-body); font-variant-numeric:tabular-nums; color:var(--fims-text-subtle); margin-top:2px; }
 #brModule .br-soa-tag { display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle; white-space:nowrap; }
 #brModule .br-soa-tag-soa { background:var(--afims-primary-soft); color:var(--afims-primary-text); }
-#brModule .br-soa-tag-manual { background:var(--afims-warning-soft); color:var(--afims-warning-text); }
-#brModule .br-item-list { list-style:none; margin:0 0 6px; padding:0; font-size:var(--fs-sm); }
+#brModule .br-soa-tag-manual { background:var(--afims-warning-soft); color:var(--afims-warning-text); }#brModule .br-item-list { list-style:none; margin:0 0 6px; padding:0; font-size:var(--fs-sm); }
 #brModule .br-item-list li { display:flex; justify-content:space-between; gap:8px; padding:2px 4px; border-bottom:1px dashed var(--fims-border,#E4ECF2); }
 #brModule .br-item-list .br-item-empty { color:var(--fims-text-subtle); justify-content:center; border-bottom:none; }
 #brModule .br-recon-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
 #brModule .br-recon-col { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
 #brModule .br-recon-col-title { font-size:var(--fs-sm); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:10px; text-align:center; }
 #brModule .br-recon-sub { font-size:var(--fs-xs); font-weight:600; color:var(--fims-text-subtle); margin:8px 0 4px; }
-#brModule .br-mono { font-family:var(--afims-mono, ui-monospace, 'IBM Plex Mono', monospace); text-align:right; }
+/* amounts: the page's normal font with tabular (equal-width) digits, so columns still line up but the zero is
+   a plain 0 — the monospace font drew a dotted/slashed zero */
+#brModule .br-mono { font-family:var(--font-body); font-variant-numeric:tabular-nums; text-align:right; }
+#brModule .fims-col-mono { font-family:var(--font-body); font-variant-numeric:tabular-nums; }
 #brModule .br-hint { font-weight:400; font-size:var(--fs-2xs); color:var(--fims-text-subtle); text-transform:none; letter-spacing:0; }
 #brModule .br-recon-total { display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:2px solid var(--afims-heading-fill); font-weight:700; font-size:var(--fs-base); }
 #brModule .br-status-banner { margin-top:14px; padding:10px 14px; border-radius:6px; font-size:var(--fs-base); font-weight:600; text-align:center; }
@@ -292,7 +299,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-status-banner.unreconciled { background:var(--afims-danger-soft); color:var(--afims-danger-text); border:1px solid var(--afims-danger); }
 
 #brModule .br-jev-panel { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
-#brModule .br-jev-posted { padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
+#brModule .br-jev-posted { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
 #brModule .br-jev-account-cell { position:relative; }
 #brModule .br-jev-account-search { width:100%; }
 #brModule .br-jev-account-dropdown { display:none; position:absolute; top:100%; left:0; right:0; margin-top:2px; background:var(--afims-surface); border:1px solid var(--afims-border); border-radius:6px; max-height:160px; overflow-y:auto; z-index:1002; box-shadow:0 4px 12px rgba(0,0,0,.1); }
@@ -403,7 +410,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     return;
                 }
                 tbody.innerHTML = rows.map(function (r) {
-                    const asOf = r.as_of_date ? r.as_of_date : '—';
+                    // A multi-month reconciliation shows its whole range, a single month just the as-of date.
+                    const isRange = r.period_start && r.as_of_date && String(r.period_start).slice(0, 7) !== String(r.as_of_date).slice(0, 7);
+                    const asOf = r.as_of_date ? (isRange ? r.period_start + ' to ' + r.as_of_date : r.as_of_date) : '—';
                     const balance = r.adjusted_bank_balance != null ? r.adjusted_bank_balance : (r.adjusted_book_balance != null ? r.adjusted_book_balance : null);
                     return '<tr>' +
                         '<td>' + escapeHtml(r.bank_name || '') + '</td>' +
@@ -430,6 +439,39 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     });
     document.getElementById('brSearch').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadList(); });
 
+    // ── Amount fields ──
+    // Shown with thousands separators (60,350.00) but kept as plain text inputs: a type="number" box can't
+    // display commas. amtVal() reads the number back out; setAmt() writes it formatted. While a field is being
+    // typed in it shows the raw digits, and it's re-formatted when it loses focus.
+    function parseAmt(v) {
+        const n = Number(String(v == null ? '' : v).replace(/,/g, '').trim());
+        return isFinite(n) ? n : 0;
+    }
+    function amtVal(id) { return parseAmt(document.getElementById(id).value); }
+    function setAmt(id, v) { document.getElementById(id).value = peso(parseAmt(v)); }
+
+    const amtBox = document.getElementById('brModule');
+    amtBox.addEventListener('focusin', function (e) {
+        const el = e.target;
+        if (!el.classList || !el.classList.contains('br-amt') || el.readOnly) return;
+        const n = parseAmt(el.value);
+        el.value = n === 0 ? '' : String(n); // raw digits while editing; an empty box instead of "0" to type over
+        el.select();
+    });
+    amtBox.addEventListener('focusout', function (e) {
+        const el = e.target;
+        if (!el.classList || !el.classList.contains('br-amt') || el.readOnly) return;
+        el.value = peso(parseAmt(el.value));
+        recompute();
+    });
+    amtBox.addEventListener('input', function (e) {
+        const el = e.target;
+        if (!el.classList || !el.classList.contains('br-amt')) return;
+        // digits, one decimal point and a leading minus only — paste of "1,234.50" is fine too (commas dropped)
+        const cleaned = el.value.replace(/,/g, '').replace(/[^0-9.\-]/g, '').replace(/(?!^)-/g, '').replace(/(\..*)\./g, '$1');
+        if (cleaned !== el.value) el.value = cleaned;
+    });
+
     // ── Reconciliation modal ──
     const ADD_FIELD_IDS = [
         'field-add-unrecorded-deposit', 'field-add-credit-memo', 'field-add-interest-income', 'field-add-book-error-under',
@@ -440,14 +482,30 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     let currentBankAccountId = null;
     let currentReconciliationId = null;
 
+    // The Per Books Add/Less fields the adjusting JEV posts. Locked (read-only) once that JEV is POSTED.
+    const PER_BOOKS_ITEM_IDS = [
+        'field-add-unrecorded-deposit', 'field-add-credit-memo', 'field-add-interest-income', 'field-add-book-error-under',
+        'field-less-debit-memo', 'field-less-withholding-tax', 'field-less-bank-charges', 'field-less-book-error-over',
+    ];
+    let jevLocked = false;
+    function setJevLocked(locked) {
+        jevLocked = locked;
+        PER_BOOKS_ITEM_IDS.forEach(function (id) { document.getElementById(id).readOnly = locked; });
+        document.getElementById('brJevLockedNote').style.display = locked ? 'block' : 'none';
+        recompute();
+    }
+
     function clearReconModal() {
+        setJevLocked(false);
         document.getElementById('field-bank-account-id').value = '';
         document.getElementById('field-bank-account-id').disabled = false;
         document.getElementById('field-period').value = '';
-        document.getElementById('field-book-balance').value = '';
-        document.getElementById('field-add-deposit-in-transit').value = '0.00';
-        document.getElementById('field-less-outstanding-check').value = '0.00';
-        ADD_FIELD_IDS.forEach(id => document.getElementById(id).value = '0');
+        document.getElementById('field-period-from').value = '';
+        delete document.getElementById('field-period-from').dataset.touched;
+        setAmt('field-book-balance', 0);
+        setAmt('field-add-deposit-in-transit', 0);
+        setAmt('field-less-outstanding-check', 0);
+        ADD_FIELD_IDS.forEach(id => setAmt(id, 0));
         delete document.getElementById('field-bank-balance').dataset.touched;
         document.getElementById('brSoaBalanceHint').textContent = 'No SOA uploaded for this account yet.';
         document.getElementById('field-remarks').value = '';
@@ -463,23 +521,25 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     }
 
     function recompute() {
-        const bookBalance = Number(document.getElementById('field-book-balance').value) || 0;
-        const addUnrecordedDeposit = Number(document.getElementById('field-add-unrecorded-deposit').value) || 0;
-        const addCm = Number(document.getElementById('field-add-credit-memo').value) || 0;
-        const addInt = Number(document.getElementById('field-add-interest-income').value) || 0;
-        const addBookErrorUnder = Number(document.getElementById('field-add-book-error-under').value) || 0;
-        const lessDm = Number(document.getElementById('field-less-debit-memo').value) || 0;
-        const lessWht = Number(document.getElementById('field-less-withholding-tax').value) || 0;
-        const lessBankCharges = Number(document.getElementById('field-less-bank-charges').value) || 0;
-        const lessBookErrorOver = Number(document.getElementById('field-less-book-error-over').value) || 0;
-        const adjBook = bookBalance + addUnrecordedDeposit + addCm + addInt + addBookErrorUnder
-            - lessDm - lessWht - lessBankCharges - lessBookErrorOver;
+        const bookBalance = amtVal('field-book-balance');
+        const addUnrecordedDeposit = amtVal('field-add-unrecorded-deposit');
+        const addCm = amtVal('field-add-credit-memo');
+        const addInt = amtVal('field-add-interest-income');
+        const addBookErrorUnder = amtVal('field-add-book-error-under');
+        const lessDm = amtVal('field-less-debit-memo');
+        const lessWht = amtVal('field-less-withholding-tax');
+        const lessBankCharges = amtVal('field-less-bank-charges');
+        const lessBookErrorOver = amtVal('field-less-book-error-over');
+        // Once the adjusting JEV is posted these items are already inside the ledger balance above — adding
+        // them again would double-count them.
+        const adjBook = bookBalance + (jevLocked ? 0 : (addUnrecordedDeposit + addCm + addInt + addBookErrorUnder
+            - lessDm - lessWht - lessBankCharges - lessBookErrorOver));
 
-        const bankBalance = Number(document.getElementById('field-bank-balance').value) || 0;
-        const addDit = Number(document.getElementById('field-add-deposit-in-transit').value) || 0;
-        const addBankErrorUnder = Number(document.getElementById('field-add-bank-error-under').value) || 0;
-        const lessOc = Number(document.getElementById('field-less-outstanding-check').value) || 0;
-        const lessBankErrorOver = Number(document.getElementById('field-less-bank-error-over').value) || 0;
+        const bankBalance = amtVal('field-bank-balance');
+        const addDit = amtVal('field-add-deposit-in-transit');
+        const addBankErrorUnder = amtVal('field-add-bank-error-under');
+        const lessOc = amtVal('field-less-outstanding-check');
+        const lessBankErrorOver = amtVal('field-less-bank-error-over');
         const adjBank = bankBalance + addDit + addBankErrorUnder - lessOc - lessBankErrorOver;
 
         document.getElementById('calc-adjusted-book').textContent = peso(adjBook);
@@ -495,14 +555,19 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
 
         return { adjBook, adjBank };
     }
-    document.querySelectorAll('#brModule .br-recon-col input[type="number"]').forEach(function (inp) {
+    document.querySelectorAll('#brModule .br-recon-col .br-amt').forEach(function (inp) {
         inp.addEventListener('input', recompute);
     });
     document.getElementById('field-bank-balance').addEventListener('input', function () { this.dataset.touched = '1'; });
 
+    // Last day of the 'YYYY-MM' month as 'YYYY-MM-DD'. Built from the parts, not via Date.toISOString(): that
+    // converts local midnight to UTC, which in UTC+ zones (e.g. Asia/Manila) lands on the PREVIOUS day and
+    // silently dropped every month-end transaction from the ledger (the server's save() uses the right date,
+    // so the page and the saved status disagreed).
     function periodToAsOfDate(period) {
-        const d = new Date(period + '-01');
-        return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10);
+        const parts = period.split('-').map(Number);
+        const lastDay = new Date(parts[0], parts[1], 0).getDate();
+        return period + '-' + String(lastDay).padStart(2, '0');
     }
 
     function renderItemList(elId, rows, amountKey) {
@@ -537,8 +602,11 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     function loadLedger(bankAccountId, period) {
         if (!bankAccountId || !period) return;
         currentBankAccountId = bankAccountId;
+        // `period` is the To month; the From month (blank = same month) widens the ledger window to a range.
+        const fromPeriod = document.getElementById('field-period-from').value || period;
+        if (fromPeriod > period) { toast('The From month cannot be after the To month.', true); return; }
         const asOfDate = periodToAsOfDate(period);
-        const periodStart = period + '-01';
+        const periodStart = fromPeriod + '-01';
         fetch(API + '/ledger?bank_account_id=' + encodeURIComponent(bankAccountId) + '&period_start=' + periodStart + '&as_of_date=' + asOfDate, { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
@@ -547,19 +615,19 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 const tbody = document.getElementById('brLedgerBody');
 
                 if (!d.has_gl_account) {
-                    document.getElementById('field-book-balance').value = '0';
+                    setAmt('field-book-balance', 0);
                     document.getElementById('field-book-balance').readOnly = false;
                     tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">This bank account has no GL account tagged yet — enter the Book Balance manually.</td></tr>';
                     renderSoaLedger(d.soa_rows);
                     renderItemList('brDepositsInTransitList', [], 'debit');
                     renderItemList('brOutstandingChecksList', [], 'credit');
-                    document.getElementById('field-add-deposit-in-transit').value = '0.00';
-                    document.getElementById('field-less-outstanding-check').value = '0.00';
+                    setAmt('field-add-deposit-in-transit', 0);
+                    setAmt('field-less-outstanding-check', 0);
                     recompute();
                     return;
                 }
 
-                document.getElementById('field-book-balance').value = d.ending_balance;
+                setAmt('field-book-balance', d.ending_balance);
                 document.getElementById('field-book-balance').readOnly = true;
 
                 let rowsHtml = '<tr><td colspan="3"><strong>Beginning Balance</strong></td><td class="text-right br-mono"></td><td class="text-right br-mono"></td><td class="text-right br-mono"><strong>' + peso(d.beginning_balance) + '</strong></td><td></td></tr>';
@@ -603,14 +671,14 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 renderSoaLedger(d.soa_rows);
                 renderItemList('brDepositsInTransitList', d.outstanding_deposits, 'debit');
                 renderItemList('brOutstandingChecksList', d.outstanding_checks, 'credit');
-                document.getElementById('field-add-deposit-in-transit').value = d.outstanding_deposits.reduce((s, r) => s + r.debit, 0).toFixed(2);
-                document.getElementById('field-less-outstanding-check').value = d.outstanding_checks.reduce((s, r) => s + r.credit, 0).toFixed(2);
+                setAmt('field-add-deposit-in-transit', d.outstanding_deposits.reduce((s, r) => s + r.debit, 0));
+                setAmt('field-less-outstanding-check', d.outstanding_checks.reduce((s, r) => s + r.credit, 0));
 
                 const soaHint = document.getElementById('brSoaBalanceHint');
                 const bankBalanceField = document.getElementById('field-bank-balance');
                 if (d.soa_bank_balance !== null) {
                     soaHint.textContent = 'Per uploaded SOA: ' + peso(d.soa_bank_balance) + ' as of ' + d.soa_as_of_date + '.';
-                    if (!bankBalanceField.dataset.touched) { bankBalanceField.value = d.soa_bank_balance; }
+                    if (!bankBalanceField.dataset.touched) { setAmt('field-bank-balance', d.soa_bank_balance); }
                 } else {
                     soaHint.textContent = 'No SOA uploaded for this account yet — enter the Bank Balance manually.';
                 }
@@ -621,25 +689,39 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     document.getElementById('field-bank-account-id').addEventListener('change', function () {
         loadLedger(this.value, document.getElementById('field-period').value);
     });
+    // From follows To until the user picks a From month by hand (then it's a range). If To is moved before From,
+    // From is pulled back to To so the range is never inverted.
     document.getElementById('field-period').addEventListener('change', function () {
+        const from = document.getElementById('field-period-from');
+        if (!from.dataset.touched || !from.value || from.value > this.value) { from.value = this.value; }
         loadLedger(document.getElementById('field-bank-account-id').value, this.value);
+    });
+    document.getElementById('field-period-from').addEventListener('change', function () {
+        this.dataset.touched = '1';
+        const to = document.getElementById('field-period');
+        if (!to.value || this.value > to.value) { to.value = this.value; }
+        loadLedger(document.getElementById('field-bank-account-id').value, to.value);
     });
 
     function fillReconFields(d) {
         document.getElementById('field-bank-account-id').value = d.bank_account_id;
         document.getElementById('field-bank-account-id').disabled = true; // editing an existing reconciliation — the bank account is fixed, changing it would silently start a different record
         document.getElementById('field-period').value = String(d.period_year) + '-' + String(d.period_month).padStart(2, '0');
-        document.getElementById('field-add-unrecorded-deposit').value = d.add_unrecorded_deposit;
-        document.getElementById('field-add-credit-memo').value = d.add_credit_memo;
-        document.getElementById('field-add-interest-income').value = d.add_interest_income;
-        document.getElementById('field-add-book-error-under').value = d.add_book_error_under;
-        document.getElementById('field-less-debit-memo').value = d.less_debit_memo;
-        document.getElementById('field-less-withholding-tax').value = d.less_withholding_tax;
-        document.getElementById('field-less-bank-charges').value = d.less_bank_charges;
-        document.getElementById('field-less-book-error-over').value = d.less_book_error_over;
-        document.getElementById('field-add-bank-error-under').value = d.add_bank_error_under;
-        document.getElementById('field-less-bank-error-over').value = d.less_bank_error_over;
-        document.getElementById('field-bank-balance').value = d.bank_balance;
+        // period_start NULL (saved before ranges existed) = a single month, so From = To
+        const fromEl = document.getElementById('field-period-from');
+        fromEl.value = d.period_start ? String(d.period_start).slice(0, 7) : document.getElementById('field-period').value;
+        if (fromEl.value !== document.getElementById('field-period').value) { fromEl.dataset.touched = '1'; }
+        setAmt('field-add-unrecorded-deposit', d.add_unrecorded_deposit);
+        setAmt('field-add-credit-memo', d.add_credit_memo);
+        setAmt('field-add-interest-income', d.add_interest_income);
+        setAmt('field-add-book-error-under', d.add_book_error_under);
+        setAmt('field-less-debit-memo', d.less_debit_memo);
+        setAmt('field-less-withholding-tax', d.less_withholding_tax);
+        setAmt('field-less-bank-charges', d.less_bank_charges);
+        setAmt('field-less-book-error-over', d.less_book_error_over);
+        setAmt('field-add-bank-error-under', d.add_bank_error_under);
+        setAmt('field-less-bank-error-over', d.less_bank_error_over);
+        setAmt('field-bank-balance', d.bank_balance);
         document.getElementById('field-bank-balance').dataset.touched = '1'; // preserve the saved figure — don't let loadLedger() overwrite it with the live SOA balance
         document.getElementById('field-remarks').value = d.remarks || '';
         currentReconciliationId = d.reconciliation_id;
@@ -668,7 +750,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             document.getElementById('field-bank-account-id').value = bankAccountId;
             document.getElementById('field-bank-account-id').disabled = true; // opened against a specific row (Reconcile) — bank is fixed, same as Edit
             const now = new Date();
-            document.getElementById('field-period').value = now.toISOString().slice(0, 7);
+            document.getElementById('field-period').value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0'); // local month, not UTC
+            document.getElementById('field-period-from').value = document.getElementById('field-period').value;
             loadLedger(bankAccountId, document.getElementById('field-period').value);
         }
         openModal('m-br-recon');
@@ -746,6 +829,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 if (!json || !json.success) { toast((json && json.message) || 'Could not post the adjusting JEV.', true); return; }
                 toast(json.data.message || ('Adjusting JEV ' + json.data.jev_no + ' posted.'), !json.data.posted);
                 loadJevPanel(currentReconciliationId);
+                // the entry now sits in the General Ledger — refresh the book side so it includes it
+                loadLedger(currentBankAccountId, document.getElementById('field-period').value);
             })
             .catch(() => toast('Could not reach the server.', true));
     }
@@ -759,6 +844,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const needsReconciledEl = document.getElementById('brJevNeedsReconciled');
         panel.style.display = 'block';
         [alreadyEl, formEl, nothingEl, needsSaveEl, needsReconciledEl].forEach(el => el.style.display = 'none');
+        setJevLocked(false); // re-evaluated below once we know whether the JEV is POSTED
 
         if (!reconciliationId) {
             needsSaveEl.style.display = 'block';
@@ -773,8 +859,13 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 if (d.already_posted) {
                     alreadyEl.style.display = 'block';
                     const posted = d.jev_status === 'POSTED';
-                    alreadyEl.innerHTML = '<i class="fas fa-check-circle mr-1"></i>Adjusting JEV <strong>' + escapeHtml(d.jev_no) + '</strong> '
-                        + (posted ? 'posted to the General Ledger' : ('created (status: ' + escapeHtml(d.jev_status || 'unknown') + ')')) + ' for this reconciliation.';
+                    setJevLocked(posted);
+                    // Same deep link Collections uses: opens this voucher on the Journal Entry Vouchers page
+                    // (DRAFT in the editable form, anything else in the print view).
+                    const viewUrl = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.jev_id) + '&status=' + encodeURIComponent(d.jev_status || '');
+                    alreadyEl.innerHTML = '<span><i class="fas fa-check-circle mr-1"></i>Adjusting JEV <strong>' + escapeHtml(d.jev_no) + '</strong> '
+                        + (posted ? 'posted to the General Ledger' : ('created (status: ' + escapeHtml(d.jev_status || 'unknown') + ')')) + ' for this reconciliation.</span>'
+                        + '<a href="' + viewUrl + '" class="fims-btn fims-btn-outline fims-btn-sm" id="brViewJevBtn"><i class="fas fa-eye mr-1"></i>View</a>';
                     return;
                 }
                 if (!d.items.length) {
@@ -828,24 +919,29 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const period = document.getElementById('field-period').value;
         if (!bankAccountId) { toast('Select a Bank.', true); return; }
         if (!period) { toast('Select the reconciliation month.', true); return; }
+        const fromPeriod = document.getElementById('field-period-from').value || period;
+        if (fromPeriod > period) { toast('The From month cannot be after the To month.', true); return; }
         const [year, month] = period.split('-').map(Number);
+        const [fromYear, fromMonth] = fromPeriod.split('-').map(Number);
 
         const payload = {
             bank_account_id: bankAccountId,
             period_year: year,
             period_month: month,
-            book_balance: document.getElementById('field-book-balance').value,
-            add_unrecorded_deposit: document.getElementById('field-add-unrecorded-deposit').value,
-            add_credit_memo: document.getElementById('field-add-credit-memo').value,
-            add_interest_income: document.getElementById('field-add-interest-income').value,
-            add_book_error_under: document.getElementById('field-add-book-error-under').value,
-            less_debit_memo: document.getElementById('field-less-debit-memo').value,
-            less_withholding_tax: document.getElementById('field-less-withholding-tax').value,
-            less_bank_charges: document.getElementById('field-less-bank-charges').value,
-            less_book_error_over: document.getElementById('field-less-book-error-over').value,
-            bank_balance: document.getElementById('field-bank-balance').value,
-            add_bank_error_under: document.getElementById('field-add-bank-error-under').value,
-            less_bank_error_over: document.getElementById('field-less-bank-error-over').value,
+            period_from_year: fromYear,
+            period_from_month: fromMonth,
+            book_balance: amtVal('field-book-balance'),
+            add_unrecorded_deposit: amtVal('field-add-unrecorded-deposit'),
+            add_credit_memo: amtVal('field-add-credit-memo'),
+            add_interest_income: amtVal('field-add-interest-income'),
+            add_book_error_under: amtVal('field-add-book-error-under'),
+            less_debit_memo: amtVal('field-less-debit-memo'),
+            less_withholding_tax: amtVal('field-less-withholding-tax'),
+            less_bank_charges: amtVal('field-less-bank-charges'),
+            less_book_error_over: amtVal('field-less-book-error-over'),
+            bank_balance: amtVal('field-bank-balance'),
+            add_bank_error_under: amtVal('field-add-bank-error-under'),
+            less_bank_error_over: amtVal('field-less-bank-error-over'),
             remarks: document.getElementById('field-remarks').value.trim(),
         };
 
