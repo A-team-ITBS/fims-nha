@@ -24,20 +24,26 @@ KPI cards, then one card to configure a report, then **Preview Report**.
 
 | Report (`report=`) | Tree | Columns |
 |---|---|---|
-| **Funds Raised by Source** (`fundsraised`) | Type of Fund → Component → Program → Sub-Program → Project | Revised Budget, Funds Raised, % to Budget, % to Total Accom. |
+| **Funds Raised by Source** (`fundsraised`) | Type of Fund → Component → Sub-Component → Program → Sub-Program → Project | Revised Budget, Funds Raised, % to Budget, % to Total Accom. |
 | **Funds Obligated and Balances by Source** (`fundsobligated`) | by Source | Revised Budget, Funds Raised, Funds Obligated, Funds Disbursed, % to Total, % Obligated vs. Funds Raised, % Disbursed vs. Obligated, Balance, % to Funds Raised, % to Total Accom. |
-| **Funds Obligated by Use** (`obligatedbyuse`) | Component → Program → Sub-Program → Project (`GET /cob/rollup?layout_by=use`) | Revised Budget, Funds Raised, Obligated (Total, RFA Approved, LAA Issued), % to Budget, % to Total Actual |
+| **Funds Obligated by Use** (`obligatedbyuse`) | Component → Sub-Component → Program → Sub-Program → Project (the `use` layout) | Revised Budget, Funds Raised, Obligated (Total, RFA Approved, LAA Issued), % to Budget, % to Total Actual |
 | **Funds Disbursed by Use** (`disbursedbyuse`) | by Use | Revised Budget, Funds Raised, Obligated, Disbursed, % to Funds Raised / Obligated / Disbursed |
 | **Funds Raised vs Target** (`fundsvstarget`) | by Source | Revised Budget, Funds Raised, Difference, % of Raised over Budget (zero prints as 0.00, percents with %) |
 | **Status of Funds** (`statusoffunds`) | by Source | Revised Budget, Funds Raised, Funds Utilized, Fund Balance, % of Utilized/Raised, Funds Disbursed, % of Disbursed/Utilized, Accounts Payable |
-| **Status of Corporate and Other Receipts** (`corpreceipts`) | the Corporate Receipt fund only: Component → Program | Funds / Cash, then Obligations / Payments — the printed form: I. Corporate and Other Receipts, II. Obligations/Disbursements, Balance after Obligation/Payment |
+| **Status of Corporate and Other Receipts** (`corpreceipts`) | the Corporate Receipt fund only: Component → Sub-Component → Program | Funds / Cash, then Obligations / Payments — the printed form: I. Corporate and Other Receipts, II. Obligations/Disbursements, Balance after Obligation/Payment |
 
 Every report is the COB's own roll-up (`CobService::rollup()`), so it shows **only Approved** budget requests, only what the caller's RC may see, for the Fiscal Year range, and every row foots to the
 one above it. A first row **TOTAL** comes before the tree. A program with no Sub-Program has no Sub-Program row (its projects sit one step in). A line with no Type of Fund / Component / Program is kept, as
 *Unassigned* / *No program* / *No project*, and sorted last. With several fiscal years in the report a project carries its year (`· FY 2026`), because a long-running project is budgeted every year.
 
-*Detail* is "down to" a level: for the by-Source reports Type of Fund → + Component → + Program → + Sub-Program → + Projects; for the by-Use ones Component → + Program → + Sub-Program → + Projects; the
-corporate report has two (Component, + Program).
+**Sub-Components** are a level under every Component, named and ordered as in the COB's Generate Report (Project Development — its carry-over and new-works Sub-Components are one row —, Housing Support, Land
+Acquisition, Other Project-Related Capital Outlay, NHA Building Construction and Repair, Equipment, Personnel Services, MOOE; any other name title-cased after them), and *No Sub-Component* (last) for a line
+that has none. **COE stops at its Sub-Components** — *Personnel Services*, *MOOE* — because a COE budget request has no program and no project; every other component goes on from its Sub-Components to Program →
+Sub-Program → Project. In the by-Use reports the rows under a Component are drawn plain, not bold, like the COB sheet. The amounts do not move: it is the same lines cut one level finer, and every row still foots.
+
+*Detail* is "down to" a level: for the by-Source reports Type of Fund → + Component → + Sub-Component → + Program → + Sub-Program → + Projects; for the by-Use ones Component → + Sub-Component → + Program →
++ Sub-Program → + Projects; the corporate report has three (Component, + Sub-Component, + Program). The Detail list on the page is built from these, so it gained a *+ Sub-Component* choice and the
+deepest one is still the default.
 
 ## Where the figures come from
 
@@ -75,6 +81,9 @@ The reports say so themselves: each carries a line under its notes naming what F
 - `GET /fmr/options`, `GET /fmr/summary`, `GET /fmr/report` — see `app/routes/README.md`. Filters are the COB's (`CobService::normalizeFilters()`); the FMR page sends `fiscal_yr_from` / `fiscal_yr_to`, which the
   COB gained for it (a range of years, either end optional; `fiscal_yr`, when sent, still wins).
 - `CobService` gained one layout for the FMR, **`use`** (Component → Program → Sub-Program → Project, no Type of Fund between), and the range filter. Nothing the COB page shows changes.
+- `FmrService::build()` calls `rollup(..., $withSubComponents = true)` (the last argument; the `fund_source` and `use` layouts only). Every Component's children are then `subcomponent` nodes (read off the
+  line's Sub-Component, `fims.sub_component_type`, labelled by `CobService::subLabel()` — the Generate Report's names), a COE one cut off there and every other one going on to the program levels. Off by
+  default, so the COB page, the COB report and the RFA / LAA Monitoring get the tree they always had; with it on, every figure of every node is the same as without (checked).
 - `FmrService::report()` answers `json` with the report's header, `row_count`, `has_data`, `report_html` and `print_html` (the rows themselves stay on the server), or the file as `{ filename, mime, data: base64 }`.
 
 ## Who sees what

@@ -43,6 +43,12 @@ class BankReconciliationService
         return is_numeric($v) ? (float) $v : 0.0;
     }
 
+    /** Postgres boolean as PDO may hand it back: true / 't' / 'true' / 1 / '1'. NULL and false → false. */
+    private function isTrue(mixed $v): bool
+    {
+        return $v === true || $v === 't' || $v === 'true' || $v === 1 || $v === '1';
+    }
+
     private function ok($data = [])
     {
         return json_encode(['success' => true, 'data' => $data]);
@@ -53,7 +59,8 @@ class BankReconciliationService
         return json_encode(['success' => false, 'message' => $message]);
     }
 
-    // ── Listing (one row per bank account, latest reconciliation if any) ──
+    // ── Listing: one row per saved reconciliation (every month, newest first), plus one "not yet
+    //    reconciled" row for a bank account that has none ──
     public function getList(array $params)
     {
         $search = trim((string) ($params['search'] ?? ''));
@@ -69,16 +76,16 @@ class BankReconciliationService
         $rows = App\ExecuteRowsAssociative(
             "SELECT ba.bank_account_id, ba.account_name, ba.account_number, ba.bank_name,
                     r.reconciliation_id, r.period_year, r.period_month, r.period_start, r.as_of_date,
-                    r.adjusted_book_balance, r.adjusted_bank_balance, r.bank_balance, r.status
+                    r.adjusted_book_balance, r.adjusted_bank_balance, r.bank_balance, r.status,
+                    r.approval_status_id, ast.name AS approval_status, ast.color AS approval_color,
+                    r.jev_id, r.jev_no, jst.name AS jev_status
              FROM {$this->tableBankAccounts} ba
-             LEFT JOIN LATERAL (
-                 SELECT * FROM {$this->tableRecon} x
-                 WHERE x.bank_account_id = ba.bank_account_id
-                 ORDER BY x.period_year DESC, x.period_month DESC
-                 LIMIT 1
-             ) r ON TRUE
+             LEFT JOIN {$this->tableRecon} r ON r.bank_account_id = ba.bank_account_id
+             LEFT JOIN {$this->tableSettingsStatus} ast ON ast.id = r.approval_status_id
+             LEFT JOIN {$this->tableJev} jv ON jv.jev_id = r.jev_id
+             LEFT JOIN {$this->tableSettingsStatus} jst ON jst.id = jv.status_id
              WHERE {$whereSql}
-             ORDER BY ba.account_name",
+             ORDER BY ba.account_name, r.period_year DESC NULLS LAST, r.period_month DESC NULLS LAST",
             'DB'
         ) ?: [];
 
@@ -133,13 +140,263 @@ class BankReconciliationService
 
     private function fetch(int $id): ?array
     {
-        return App\ExecuteRow(
+        $row = App\ExecuteRow(
             "SELECT r.*, ba.account_name, ba.account_number, ba.bank_name
              FROM {$this->tableRecon} r
              JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = r.bank_account_id
              WHERE r.reconciliation_id = {$id}",
             'DB'
         ) ?: null;
+        if ($row) {
+            $row['approval'] = $this->approvalInfo($row);
+        }
+
+        return $row;
+    }
+
+    // ══ Approval workflow: Draft -> Prepared -> Reviewed -> Certified Correct ══════════════════════
+    // Statuses live in fims.settings_status (status_for = 'bank_reconciliation'); a status's next_actors says
+    // who may act on a record that has REACHED it (see "03 - alter_table/71"). REVIEWED and CERTIFIED lock
+    // the reconciliation until it is returned to DRAFT.
+    private const APPROVAL_FOR = 'bank_reconciliation';
+    private const APPROVAL_FLOW = ['DRAFT', 'PREPARED', 'REVIEWED', 'CERTIFIED'];
+    private ?array $approvalStatusCache = null;
+
+    /** @return array<string, array{id:int,name:string,color:?string,next_actors:?array}> keyed by status name */
+    private function approvalStatuses(): array
+    {
+        if ($this->approvalStatusCache === null) {
+            $this->approvalStatusCache = [];
+            $rows = App\ExecuteRowsAssociative(
+                "SELECT id, name, color, next_actors FROM {$this->tableSettingsStatus} WHERE status_for = " . $this->str(self::APPROVAL_FOR),
+                'DB'
+            ) ?: [];
+            foreach ($rows as $r) {
+                $actors = $r['next_actors'];
+                if (is_string($actors)) {
+                    $actors = json_decode($actors, true);
+                }
+                $this->approvalStatusCache[$r['name']] = [
+                    'id' => (int) $r['id'], 'name' => $r['name'], 'color' => $r['color'],
+                    'next_actors' => is_array($actors) ? $actors : null,
+                ];
+            }
+        }
+
+        return $this->approvalStatusCache;
+    }
+
+    private function approvalStatusName(?int $statusId): string
+    {
+        foreach ($this->approvalStatuses() as $name => $s) {
+            if ($s['id'] === (int) $statusId) {
+                return $name;
+            }
+        }
+
+        return 'DRAFT'; // NULL / unknown = never submitted
+    }
+
+    /** Superadmin = user level -1 (the built-in administrator, or a uac.users row listing -1). Fails closed. */
+    private function isSuperAdmin(int $userId): bool
+    {
+        try {
+            if ($userId === -1) {
+                return true;
+            }
+            $raw = $userId > 0
+                ? (string) App\ExecuteScalar("SELECT user_level_id FROM uac.users WHERE user_id = {$userId}", 'DB')
+                : (string) App\CurrentUserLevel();
+            foreach (explode(',', $raw) as $part) {
+                if (trim($part) === '-1') {
+                    return true;
+                }
+            }
+        } catch (\Throwable $e) {
+            App\LogError('BankReconciliationService::isSuperAdmin ' . $e->getMessage());
+        }
+
+        return false;
+    }
+
+    /**
+     * Does this user match a settings_status.next_actors value — {"users": [ids], "userLevel": "<name>",
+     * "department": "<name, optional>"}? A listed user id matches outright; otherwise the user must hold the
+     * named user level (uac.users.user_level_id is a comma list) and, when a department is given, be in it.
+     * Superadmins always match. Empty/NULL actors match nobody else.
+     */
+    private function userMatchesActors(?array $actors, int $userId): bool
+    {
+        if ($this->isSuperAdmin($userId)) {
+            return true;
+        }
+        if (!$actors || $userId <= 0) {
+            return false;
+        }
+        if (in_array($userId, array_map('intval', (array) ($actors['users'] ?? [])), true)) {
+            return true;
+        }
+        $level = trim((string) ($actors['userLevel'] ?? ''));
+        if ($level === '') {
+            return false;
+        }
+        $dept = trim((string) ($actors['department'] ?? ''));
+        $deptSql = $dept === '' ? '' : ' AND LOWER(TRIM(d.department_name)) = LOWER(' . $this->str($dept) . ')';
+        $hit = App\ExecuteScalar(
+            'SELECT 1 FROM uac.users u
+             LEFT JOIN uac.departments d ON d.department_id = u.department_id
+             WHERE u.user_id = ' . $userId . $deptSql . '
+               AND EXISTS (
+                 SELECT 1 FROM regexp_split_to_table(COALESCE(u.user_level_id, \'\'), \',\') AS part(id)
+                 JOIN uac.user_levels ul ON part.id ~ \'^\s*-?\d+\s*$\' AND ul.user_level_id = TRIM(part.id)::int
+                 WHERE LOWER(TRIM(ul.name)) = LOWER(' . $this->str($level) . ')
+               )
+             LIMIT 1',
+            'DB'
+        );
+
+        return (bool) $hit;
+    }
+
+    /** Name / position of a signer for the sign-off lines and the printout. */
+    private function signerCard($userId, $at): ?array
+    {
+        $userId = (int) $userId;
+        if ($userId === 0 || $at === null) {
+            return null;
+        }
+        if ($userId === -1) {
+            return ['user_id' => -1, 'name' => 'Administrator', 'position' => null, 'at' => $at];
+        }
+        $u = App\ExecuteRow(
+            "SELECT TRIM(CONCAT_WS(' ', u.first_name, NULLIF(u.middle_name, ''), u.last_name, NULLIF(u.suffix, ''))) AS name,
+                    p.position_title
+             FROM uac.users u LEFT JOIN uac.positions p ON p.position_id = u.position_id
+             WHERE u.user_id = {$userId}",
+            'DB'
+        );
+
+        return ['user_id' => $userId, 'name' => $u['name'] ?? ('User #' . $userId), 'position' => $u['position_title'] ?? null, 'at' => $at];
+    }
+
+    /** Workflow state of one reconciliation row + what the CURRENT user may do next. */
+    private function approvalInfo(array $row): array
+    {
+        $statuses = $this->approvalStatuses();
+        $name = $this->approvalStatusName(isset($row['approval_status_id']) ? (int) $row['approval_status_id'] : null);
+        $userId = (int) App\CurrentUserID();
+        $can = fn (string $status) => $this->userMatchesActors($statuses[$status]['next_actors'] ?? null, $userId);
+        $previous = ['PREPARED' => 'DRAFT', 'REVIEWED' => 'PREPARED', 'CERTIFIED' => 'REVIEWED'];
+        $reached = fn (string $s) => array_search($name, self::APPROVAL_FLOW, true) >= array_search($s, self::APPROVAL_FLOW, true);
+        // Superadmin bypasses the workflow: may skip steps and is not held back by the lock. The one thing that
+        // still applies to everyone is that the two reconciled balances must match before anything is signed.
+        $super = $this->isSuperAdmin($userId);
+        $reconciled = ($row['status'] ?? '') === 'RECONCILED';
+
+        return [
+            'status'    => $name,
+            'color'     => $statuses[$name]['color'] ?? '#6B7280',
+            'bypass'    => $super,
+            'locked'    => !$super && in_array($name, ['REVIEWED', 'CERTIFIED'], true),
+            'prepared'  => $reached('PREPARED') ? $this->signerCard($row['prepared_by'] ?? null, $row['prepared_at'] ?? null) : null,
+            'reviewed'  => $reached('REVIEWED') ? $this->signerCard($row['reviewed_by'] ?? null, $row['reviewed_at'] ?? null) : null,
+            'certified' => $reached('CERTIFIED') ? $this->signerCard($row['certified_by'] ?? null, $row['certified_at'] ?? null) : null,
+            // a reconciliation can only be signed as correct once both reconciled balances match
+            'can_prepare' => $name === 'DRAFT' && ($row['status'] ?? '') === 'RECONCILED' && $can('DRAFT'),
+            'can_review'  => ($name === 'PREPARED' && $can('PREPARED')) || ($super && $name === 'DRAFT' && $reconciled),
+            'can_certify' => ($name === 'REVIEWED' && $can('REVIEWED')) || ($super && in_array($name, ['DRAFT', 'PREPARED'], true) && $reconciled),
+            'can_return'  => isset($previous[$name]) && ($can($name) || $can($previous[$name])),
+        ];
+    }
+
+    /** Move one reconciliation through the workflow. $action: prepare | review | certify | return. */
+    public function workflow($id, string $action)
+    {
+        $id = (int) $id;
+        $row = App\ExecuteRow("SELECT * FROM {$this->tableRecon} WHERE reconciliation_id = {$id}", 'DB');
+        if (!$row) {
+            return $this->fail('Reconciliation not found.');
+        }
+        $statuses = $this->approvalStatuses();
+        foreach (self::APPROVAL_FLOW as $n) {
+            if (!isset($statuses[$n])) {
+                return $this->fail("The approval statuses are not set up (Settings Status, status_for = '" . self::APPROVAL_FOR . "').");
+            }
+        }
+        $info = $this->approvalInfo($row);
+        $uid = (int) App\CurrentUserID();
+
+        switch ($action) {
+            case 'prepare':
+                if ($info['status'] !== 'DRAFT') {
+                    return $this->fail('This reconciliation is already ' . $info['status'] . '.');
+                }
+                if (($row['status'] ?? '') !== 'RECONCILED') {
+                    return $this->fail('Only a RECONCILED reconciliation can be marked Prepared — both reconciled balances must match first.');
+                }
+                if (!$info['can_prepare']) {
+                    return $this->fail('You are not allowed to prepare this reconciliation.');
+                }
+                $set = "approval_status_id = {$statuses['PREPARED']['id']}, prepared_by = {$uid}, prepared_at = CURRENT_TIMESTAMP, reviewed_by = NULL, reviewed_at = NULL, certified_by = NULL, certified_at = NULL";
+                break;
+            case 'review':
+                if (!$info['can_review']) {
+                    if ($info['status'] === 'DRAFT' && ($row['status'] ?? '') !== 'RECONCILED') {
+                        return $this->fail('Only a RECONCILED reconciliation can be signed — both reconciled balances must match first.');
+                    }
+
+                    return $this->fail($info['status'] === 'PREPARED' ? 'You are not allowed to review this reconciliation.' : 'Only a Prepared reconciliation can be reviewed.');
+                }
+                $set = "approval_status_id = {$statuses['REVIEWED']['id']}, reviewed_by = {$uid}, reviewed_at = CURRENT_TIMESTAMP, certified_by = NULL, certified_at = NULL";
+                if ($info['status'] === 'DRAFT') { // superadmin skipped "Prepared": sign that step too, so no sign-off line is left blank
+                    $set .= ", prepared_by = {$uid}, prepared_at = CURRENT_TIMESTAMP";
+                }
+                break;
+            case 'certify':
+                if (!$info['can_certify']) {
+                    if ($info['status'] === 'DRAFT' && ($row['status'] ?? '') !== 'RECONCILED') {
+                        return $this->fail('Only a RECONCILED reconciliation can be signed — both reconciled balances must match first.');
+                    }
+
+                    return $this->fail($info['status'] === 'REVIEWED' ? 'You are not allowed to certify this reconciliation.' : 'Only a Reviewed reconciliation can be certified.');
+                }
+                $set = "approval_status_id = {$statuses['CERTIFIED']['id']}, certified_by = {$uid}, certified_at = CURRENT_TIMESTAMP";
+                if (in_array($info['status'], ['DRAFT', 'PREPARED'], true)) { // superadmin skipped steps: sign them too
+                    $set .= ", reviewed_by = {$uid}, reviewed_at = CURRENT_TIMESTAMP";
+                }
+                if ($info['status'] === 'DRAFT') {
+                    $set .= ", prepared_by = {$uid}, prepared_at = CURRENT_TIMESTAMP";
+                }
+                break;
+            case 'return':
+                if (!$info['can_return']) {
+                    return $this->fail($info['status'] === 'DRAFT' ? 'This reconciliation is already a Draft.' : 'You are not allowed to return this reconciliation to Draft.');
+                }
+                $set = "approval_status_id = {$statuses['DRAFT']['id']}, prepared_at = NULL, reviewed_by = NULL, reviewed_at = NULL, certified_by = NULL, certified_at = NULL";
+                break;
+            default:
+                return $this->fail('Unknown action.');
+        }
+
+        App\Execute("UPDATE {$this->tableRecon} SET {$set}, updated_at = CURRENT_TIMESTAMP WHERE reconciliation_id = {$id}", 'DB');
+        $fresh = $this->fetch($id);
+
+        return $this->ok(['approval' => $fresh['approval']]);
+    }
+
+    /** Is any REVIEWED/CERTIFIED reconciliation of this bank account covering this GL line's date? */
+    private function isGlLineLocked(int $bankAccountId, int $glId): bool
+    {
+        return (bool) App\ExecuteScalar(
+            "SELECT 1 FROM {$this->tableRecon} r
+             JOIN {$this->tableSettingsStatus} st ON st.id = r.approval_status_id AND st.status_for = " . $this->str(self::APPROVAL_FOR) . "
+             JOIN {$this->tableGl} g ON g.gl_id = {$glId}
+             WHERE r.bank_account_id = {$bankAccountId} AND st.name IN ('REVIEWED', 'CERTIFIED')
+               AND g.posting_date >= COALESCE(r.period_start, date_trunc('month', r.as_of_date)::date)
+               AND g.posting_date <= r.as_of_date
+             LIMIT 1",
+            'DB'
+        );
     }
 
     /**
@@ -161,6 +418,31 @@ class BankReconciliationService
         ) ?: [];
 
         return array_merge([$accountCode], array_column($children, 'account_code'));
+    }
+
+    /**
+     * Net (debit - credit) Opening Balance for a bank account's GL codes, from the Opening Balance
+     * module (fims.opening_balances). Those rows are NOT posted to fims.general_ledger, so a balance
+     * read from the GL alone misses them — same reason GeneralLedgerService adds them on top.
+     * Only the EARLIEST fiscal year's row per book/account counts (later years' openings are
+     * carry-forwards of the prior close and would double count — the same rule the Trial Balance
+     * and General Ledger use for a multi-year range), and only if that fiscal year has started by
+     * $upToDate, so a period before the opening year is unaffected.
+     */
+    private function getOpeningBalance(string $codeList, string $upToDate): float
+    {
+        $year = (int) substr($upToDate, 0, 4);
+        $row = App\ExecuteRow(
+            "SELECT COALESCE(SUM(ob.debit - ob.credit), 0) AS bal
+             FROM fims.opening_balances ob
+             WHERE ob.account_code IN ({$codeList})
+               AND ob.fiscal_yr <= {$year}
+               AND ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2
+                                   WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)",
+            'DB'
+        );
+
+        return round((float) ($row['bal'] ?? 0), 2);
     }
 
     /**
@@ -194,7 +476,9 @@ class BankReconciliationService
             'DB'
         );
 
-        return $this->ok(['book_balance' => round((float) ($row['bal'] ?? 0), 2)]);
+        $opening = $this->getOpeningBalance($codeList, (string) $asOfDate);
+
+        return $this->ok(['book_balance' => round((float) ($row['bal'] ?? 0) + $opening, 2)]);
     }
 
     // Balance of the most recent uploaded SOA line on/before $asOfDate — the
@@ -217,71 +501,22 @@ class BankReconciliationService
         ];
     }
 
-    /**
-     * Greedy match of GL ledger lines against uploaded SOA (bank statement)
-     * lines — a GL debit (book-side deposit) matches an SOA credit_amount
-     * (bank-side deposit) of the same amount, a GL credit (book-side check/
-     * payment) matches an SOA debit_amount (bank-side withdrawal); same
-     * sign-flip the Per Bank adjustments already use. Each SOA line can only
-     * satisfy one GL line. Within $toleranceDays, closest date wins — good
-     * enough for statement lines that post a few days after the book entry
-     * (the usual "outstanding check" gap), without needing exact-day matches.
-     * Returns gl_id => soa_transaction_id for every line that matched.
-     */
-    private function matchSoaLines(int $bankAccountId, string $asOfDate, array $glRows): array
+    /** Check-number key: upper-case alphanumerics with leading zeros dropped, so "CHECK NO. 001" and "001" compare equal. */
+    private function checkKey(?string $s): string
     {
-        $soaRows = App\ExecuteRowsAssociative(
-            "SELECT soa_transaction_id, transaction_date, debit_amount, credit_amount
-             FROM {$this->tableSoa}
-             WHERE bank_account_id = {$bankAccountId} AND transaction_date <= " . $this->str($asOfDate) . '
-             ORDER BY transaction_date, soa_transaction_id',
-            'DB'
-        ) ?: [];
-        if (!$soaRows) {
-            return [];
-        }
+        return ltrim(strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', (string) $s)), '0');
+    }
 
-        $toleranceDays = 15;
-        $used = [];
-        $matched = [];
-
-        foreach ($glRows as $gl) {
-            $debit = $this->num($gl['debit']);
-            $credit = $this->num($gl['credit']);
-            $isDeposit = $debit > 0;
-            $amount = $isDeposit ? $debit : $credit;
-            if ($amount <= 0) {
-                continue;
-            }
-            $glTime = strtotime($gl['posting_date']);
-
-            $bestId = null;
-            $bestDiff = null;
-            foreach ($soaRows as $soa) {
-                $soaId = $soa['soa_transaction_id'];
-                if (isset($used[$soaId])) {
-                    continue;
-                }
-                $soaAmount = (float) ($isDeposit ? $soa['credit_amount'] : $soa['debit_amount']);
-                if (abs($soaAmount - $amount) >= 0.01) {
-                    continue;
-                }
-                $diffDays = abs((strtotime($soa['transaction_date']) - $glTime)) / 86400;
-                if ($diffDays > $toleranceDays) {
-                    continue;
-                }
-                if ($bestDiff === null || $diffDays < $bestDiff) {
-                    $bestDiff = $diffDays;
-                    $bestId = $soaId;
-                }
-            }
-            if ($bestId !== null) {
-                $used[$bestId] = true;
-                $matched[$gl['gl_id']] = $bestId;
+    /** The check number a book line refers to (e.g. "Payment via CHECK NO. 001" -> "1"), or '' when it has none. */
+    private function bookCheckNo(array $gl): string
+    {
+        foreach ([$gl['doc_ref_no'] ?? '', $gl['description'] ?? ''] as $text) {
+            if (preg_match('/CHECK\s*(?:NO\.?|NUMBER|#)\s*:?\s*([A-Za-z0-9\-]+)/i', (string) $text, $m)) {
+                return $this->checkKey($m[1]);
             }
         }
 
-        return $matched;
+        return '';
     }
 
     /**
@@ -291,10 +526,9 @@ class BankReconciliationService
      * between the aggregate and the line items), every posted GL line for
      * the account's tagged GL account_code within the period, a running
      * balance, and whether each line has cleared the bank yet. "Cleared" is
-     * auto-matched against the uploaded SOA (bank statement, see
-     * matchSoaLines()) unless the user has explicitly overridden it
-     * (fims.bank_reconciliation_cleared_items.forced_cleared — see
-     * setCleared()). Mirrors the Date/Reference/Particulars/Debit/Credit/
+     * only ever set by the user (fims.bank_reconciliation_cleared_items.forced_cleared —
+     * see setCleared()), optionally with an explicit pair to a bank statement (SOA) line
+     * (soa_transaction_id). Same-check-number lines are offered as suggestions only. Mirrors the Date/Reference/Particulars/Debit/Credit/
      * Balance register the worksheet is built from.
      */
     public function getLedger($bankAccountId, $periodStart, $asOfDate)
@@ -321,11 +555,12 @@ class BankReconciliationService
              WHERE account_code IN ({$codeList}) AND posting_date < {$start}",
             'DB'
         );
-        $beginningBalance = round((float) ($beginRow['bal'] ?? 0), 2);
+        // GL activity before the period + the Opening Balance module's figure (not posted to the GL).
+        $beginningBalance = round((float) ($beginRow['bal'] ?? 0) + $this->getOpeningBalance($codeList, (string) $periodStart), 2);
 
         $rows = App\ExecuteRowsAssociative(
             "SELECT g.gl_id, g.posting_date, g.reference_no, g.doc_ref_no, g.description, g.debit, g.credit,
-                    c.forced_cleared
+                    c.forced_cleared, c.soa_transaction_id AS paired_soa_id
              FROM {$this->tableGl} g
              LEFT JOIN {$this->tableCleared} c ON c.gl_id = g.gl_id AND c.bank_account_id = {$id}
              WHERE g.account_code IN ({$codeList}) AND g.posting_date >= {$start} AND g.posting_date <= {$date}
@@ -338,12 +573,79 @@ class BankReconciliationService
             $row['credit'] = $this->num($row['credit']);        }
         unset($row);
 
-        $soaMatches = $this->matchSoaLines($id, $asOfDate, $rows);
         $soaBalance = $this->getLatestSoaBalance($id, $asOfDate);
         $glById = [];
         foreach ($rows as $r) {
             $glById[$r['gl_id']] = $r;
         }
+
+        // Bank side of the same period.
+        $soaRows = App\ExecuteRowsAssociative(
+            "SELECT soa_transaction_id, transaction_date, description, debit_amount, credit_amount, check_no
+             FROM {$this->tableSoa}
+             WHERE bank_account_id = {$id} AND transaction_date >= {$start} AND transaction_date <= {$date}
+             ORDER BY transaction_date, soa_transaction_id",
+            'DB'
+        ) ?: [];
+        foreach ($soaRows as &$soaRow) {
+            $soaRow['soa_transaction_id'] = (int) $soaRow['soa_transaction_id'];
+            $soaRow['debit_amount'] = $this->num($soaRow['debit_amount']);
+            $soaRow['credit_amount'] = $this->num($soaRow['credit_amount']);
+        }
+        unset($soaRow);
+
+        // The basis for "Matched" is a RECORDED pair (the user's explicit choice), never a guess from
+        // amount/date. soa_id => gl_id for every book line the user has cleared against a bank line.
+        $pairedSoa = [];
+        foreach ($rows as $r) {
+            if ($this->isTrue($r['forced_cleared']) && $r['paired_soa_id'] !== null) {
+                $pairedSoa[(int) $r['paired_soa_id']] = (int) $r['gl_id'];
+            }
+        }
+        // A paired bank line may sit outside this window (or the amount may differ) — load them for the warning.
+        $pairSoaById = [];
+        if ($pairedSoa) {
+            $ids = implode(',', array_keys($pairedSoa));
+            foreach (App\ExecuteRowsAssociative("SELECT soa_transaction_id, debit_amount, credit_amount FROM {$this->tableSoa} WHERE soa_transaction_id IN ({$ids})", 'DB') ?: [] as $s) {
+                $pairSoaById[(int) $s['soa_transaction_id']] = $s;
+            }
+        }
+
+        // SUGGESTIONS only (never ticked for the user): a book check line and a bank line carrying the SAME
+        // check number. Amount is not required — a check-number match with a different amount is exactly the
+        // case worth surfacing (flagged as an amount difference).
+        $suggestGl = [];   // gl_id  => soa_id
+        $suggestSoa = [];  // soa_id => gl_id
+        foreach ($rows as $r) {
+            if ($r['credit'] <= 0 || ($this->isTrue($r['forced_cleared']) && $r['paired_soa_id'] !== null)) {
+                continue;
+            }
+            $key = $this->bookCheckNo($r);
+            if ($key === '') {
+                continue;
+            }
+            foreach ($soaRows as $s) {
+                $sid = $s['soa_transaction_id'];
+                if (isset($pairedSoa[$sid]) || isset($suggestSoa[$sid]) || $s['debit_amount'] <= 0 || $this->checkKey($s['check_no']) !== $key) {
+                    continue;
+                }
+                $suggestGl[(int) $r['gl_id']] = $sid;
+                $suggestSoa[$sid] = (int) $r['gl_id'];
+                break;
+            }
+        }
+        $soaById = [];
+        foreach ($soaRows as $s) {
+            $soaById[$s['soa_transaction_id']] = $s;
+        }
+        // Amount of one book line vs one bank line (book debit pairs with bank credit, book credit with bank debit).
+        $amountsDiffer = function (array $gl, array $soa): bool {
+            $isDeposit = $gl['debit'] > 0;
+            $bookAmt = $isDeposit ? $gl['debit'] : $gl['credit'];
+            $bankAmt = (float) ($isDeposit ? $soa['credit_amount'] : $soa['debit_amount']);
+
+            return abs($bookAmt - $bankAmt) >= 0.01;
+        };
 
         $running = $beginningBalance;
         $outstandingDeposits = [];
@@ -351,10 +653,16 @@ class BankReconciliationService
         foreach ($rows as &$row) {
             $running = round($running + $row['debit'] - $row['credit'], 2);
             $row['balance'] = $running;
-            $row['soa_matched'] = isset($soaMatches[$row['gl_id']]);
+            // Cleared only when the user ticked it. Paired = also tied to a specific bank line.
+            $row['cleared'] = $this->isTrue($row['forced_cleared']);
+            $pairedId = ($row['cleared'] && $row['paired_soa_id'] !== null) ? (int) $row['paired_soa_id'] : null;
+            $row['soa_id'] = $pairedId;
+            $row['soa_matched'] = $pairedId !== null;
+            $row['suggested_soa_id'] = $pairedId === null ? ($suggestGl[(int) $row['gl_id']] ?? null) : null;
+            $otherSoa = $pairedId !== null ? ($pairSoaById[$pairedId] ?? null) : (isset($row['suggested_soa_id']) ? ($soaById[$row['suggested_soa_id']] ?? null) : null);
+            $row['amount_mismatch'] = $otherSoa !== null && $amountsDiffer($row, $otherSoa);
             $row['overridden'] = $row['forced_cleared'] !== null;
-            $row['cleared'] = $row['forced_cleared'] !== null ? (bool) $row['forced_cleared'] : $row['soa_matched'];
-            unset($row['forced_cleared']);
+            unset($row['forced_cleared'], $row['paired_soa_id']);
 
             if (!$row['cleared']) {
                 if ($row['debit'] > 0) {
@@ -367,24 +675,21 @@ class BankReconciliationService
         unset($row);
 
         // Bank side of the same period, for the user to visually match against the
-        // book-side rows above — each line flagged with which (if any) GL line it
-        // satisfied in matchSoaLines(), or left unmatched (a bank-only item, e.g. a
+        // book-side rows above — each line flagged with the GL line it was explicitly
+        // paired with (or a check-number suggestion), or left unmatched (a bank-only item, e.g. a
         // charge/interest the book hasn't recorded yet — see Per Book's Credit
         // Memo/Interest Income/Debit Memo fields).
-        $soaIdToGl = array_flip($soaMatches);
-        $soaRows = App\ExecuteRowsAssociative(
-            "SELECT soa_transaction_id, transaction_date, description, debit_amount, credit_amount, check_no
-             FROM {$this->tableSoa}
-             WHERE bank_account_id = {$id} AND transaction_date >= {$start} AND transaction_date <= {$date}
-             ORDER BY transaction_date, soa_transaction_id",
-            'DB'
-        ) ?: [];
         foreach ($soaRows as &$soaRow) {
-            $soaRow['debit_amount'] = $this->num($soaRow['debit_amount']);
-            $soaRow['credit_amount'] = $this->num($soaRow['credit_amount']);
-            $matchedGlId = $soaIdToGl[$soaRow['soa_transaction_id']] ?? null;
+            $sid = $soaRow['soa_transaction_id'];
+            $matchedGlId = $pairedSoa[$sid] ?? null;
+            $suggestedGlId = $matchedGlId === null ? ($suggestSoa[$sid] ?? null) : null;
             $soaRow['matched'] = $matchedGlId !== null;
+            $soaRow['matched_gl_id'] = $matchedGlId;
             $soaRow['matched_reference_no'] = $matchedGlId !== null ? ($glById[$matchedGlId]['reference_no'] ?? null) : null;
+            $soaRow['suggested_gl_id'] = $suggestedGlId;
+            $soaRow['suggested_reference_no'] = $suggestedGlId !== null ? ($glById[$suggestedGlId]['reference_no'] ?? null) : null;
+            $linkedGl = $matchedGlId ?? $suggestedGlId;
+            $soaRow['amount_mismatch'] = $linkedGl !== null && isset($glById[$linkedGl]) && $amountsDiffer($glById[$linkedGl], $soaRow);
         }
         unset($soaRow);
 
@@ -404,20 +709,56 @@ class BankReconciliationService
     // ── Toggle whether one GL line has cleared the bank — always an explicit
     // override (TRUE forces cleared, FALSE forces NOT cleared even if the SOA
     // auto-match says otherwise). See getLedger()'s forced_cleared handling. ──
-    public function setCleared($bankAccountId, $glId, bool $cleared)
+    //
+    // $soaId (optional, only with $cleared = true) records the EXPLICIT pair: this book line was cleared
+    // against that exact bank statement line. Un-ticking always clears the pair. A bank line can belong
+    // to one book line only — pairing it again releases it from the previous one.
+    public function setCleared($bankAccountId, $glId, bool $cleared, $soaId = null)
     {
         $id = (int) $bankAccountId;
         $gl = (int) $glId;
         $userId = (int) App\CurrentUserID();
+        $soa = ($cleared && $soaId) ? (int) $soaId : null;
+        $warning = null;
+
+        if (!$this->isSuperAdmin($userId) && $this->isGlLineLocked($id, $gl)) {
+            return $this->fail('This period\'s reconciliation is Reviewed/Certified and locked. Return it to Draft to change what has cleared.');
+        }
+
+        if ($soa !== null) {
+            $s = App\ExecuteRow("SELECT debit_amount, credit_amount FROM {$this->tableSoa} WHERE soa_transaction_id = {$soa} AND bank_account_id = {$id}", 'DB');
+            if (!$s) {
+                return $this->fail('That bank statement line does not belong to this bank account.');
+            }
+            $g = App\ExecuteRow("SELECT debit, credit FROM {$this->tableGl} WHERE gl_id = {$gl}", 'DB');
+            if (!$g) {
+                return $this->fail('Book ledger line not found.');
+            }
+            $isDeposit = $this->num($g['debit']) > 0;
+            $bankAmt = $this->num($isDeposit ? $s['credit_amount'] : $s['debit_amount']);
+            if ($bankAmt <= 0) {
+                return $this->fail($isDeposit
+                    ? 'A book deposit (debit) can only be paired with a bank credit.'
+                    : 'A book payment (credit) can only be paired with a bank debit.');
+            }
+            $bookAmt = $isDeposit ? $this->num($g['debit']) : $this->num($g['credit']);
+            if (abs($bookAmt - $bankAmt) >= 0.01) {
+                $warning = 'Amounts differ: book ' . number_format($bookAmt, 2) . ' vs bank ' . number_format($bankAmt, 2) . '. Treat the difference as a bank error or an Add/Less item.';
+            }
+            // release this bank line from any other book line
+            App\Execute("UPDATE {$this->tableCleared} SET soa_transaction_id = NULL WHERE bank_account_id = {$id} AND soa_transaction_id = {$soa} AND gl_id <> {$gl}", 'DB');
+        }
+
         App\Execute(
-            "INSERT INTO {$this->tableCleared} (bank_account_id, gl_id, forced_cleared, cleared_by)
-             VALUES ({$id}, {$gl}, " . ($cleared ? 'TRUE' : 'FALSE') . ", {$userId})
+            "INSERT INTO {$this->tableCleared} (bank_account_id, gl_id, forced_cleared, cleared_by, soa_transaction_id)
+             VALUES ({$id}, {$gl}, " . ($cleared ? 'TRUE' : 'FALSE') . ", {$userId}, " . ($soa !== null ? $soa : 'NULL') . ")
              ON CONFLICT (bank_account_id, gl_id) DO UPDATE SET
-                 forced_cleared = EXCLUDED.forced_cleared, cleared_by = EXCLUDED.cleared_by, cleared_at = CURRENT_TIMESTAMP",
+                 forced_cleared = EXCLUDED.forced_cleared, cleared_by = EXCLUDED.cleared_by, cleared_at = CURRENT_TIMESTAMP,
+                 soa_transaction_id = EXCLUDED.soa_transaction_id",
             'DB'
         );
 
-        return $this->ok(['gl_id' => $gl, 'cleared' => $cleared]);
+        return $this->ok(['gl_id' => $gl, 'cleared' => $cleared, 'soa_transaction_id' => $soa, 'warning' => $warning]);
     }
 
     // ── Create / update (upsert by bank_account_id + period) ──
@@ -527,10 +868,71 @@ class BankReconciliationService
         $userId = (int) App\CurrentUserID();
 
         $existing = App\ExecuteRow(
-            "SELECT reconciliation_id FROM {$this->tableRecon}
+            "SELECT reconciliation_id, approval_status_id FROM {$this->tableRecon}
              WHERE bank_account_id = {$bankAccountId} AND period_year = {$periodYear} AND period_month = {$periodMonth}",
             'DB'
         );
+
+        // ── Month validations (new reconciliations only — re-saving an existing month stays free) ──
+        if (!$existing) {
+            // 1) Not a month that hasn't started yet. The current month is allowed (its as-of date is month-end).
+            if ($toMonthStart > date('Y-m-01')) {
+                return $this->fail('You cannot reconcile a future month — ' . date('F Y', strtotime($toMonthStart)) . ' has not started yet.');
+            }
+
+            // 2) No overlap with another saved reconciliation of the same bank (a range like Jan–Dec would
+            //    otherwise silently double-cover the months saved separately).
+            $overlap = App\ExecuteRow(
+                "SELECT period_year, period_month FROM {$this->tableRecon}
+                 WHERE bank_account_id = {$bankAccountId}
+                   AND COALESCE(period_start, date_trunc('month', as_of_date)::date) <= '{$asOfDate}'
+                   AND as_of_date >= '{$periodStart}'
+                 ORDER BY period_year, period_month LIMIT 1",
+                'DB'
+            );
+            if ($overlap) {
+                return $this->fail('This period overlaps the reconciliation already saved for ' . date('F Y', mktime(0, 0, 0, (int) $overlap['period_month'], 1, (int) $overlap['period_year'])) . ' on this bank account.');
+            }
+
+            // 3) Months in order: when the bank already has an earlier reconciliation, the one just before this
+            //    period must end the month right before it (no skipped month) and must have been Submitted.
+            //    A bank's first reconciliation (nothing earlier) is free. Superadmin may skip this, like other workflow steps.
+            if (!$this->isSuperAdmin($userId)) {
+                $prev = App\ExecuteRow(
+                    "SELECT period_year, period_month, as_of_date, approval_status_id FROM {$this->tableRecon}
+                     WHERE bank_account_id = {$bankAccountId} AND as_of_date < '{$periodStart}'
+                     ORDER BY as_of_date DESC LIMIT 1",
+                    'DB'
+                );
+                if ($prev) {
+                    $expectedPrevEnd = date('Y-m-t', strtotime($periodStart . ' -1 month'));
+                    $prevLabel = date('F Y', strtotime($expectedPrevEnd));
+                    if ($prev['as_of_date'] !== $expectedPrevEnd) {
+                        return $this->fail("Reconcile {$prevLabel} first — months must be reconciled in order, none skipped.");
+                    }
+                    $prevState = $this->approvalStatusName(isset($prev['approval_status_id']) ? (int) $prev['approval_status_id'] : null);
+                    if ($prevState === null || $prevState === 'DRAFT') {
+                        return $this->fail("The {$prevLabel} reconciliation is still a Draft — submit it before starting the next month.");
+                    }
+                }
+            }
+        }
+
+        // Approval workflow: Reviewed/Certified are locked; editing a Prepared one voids the sign-off (back to Draft).
+        $draftId = $this->approvalStatuses()['DRAFT']['id'] ?? null;
+        $resetApprovalSql = '';
+        $approvalReset = false;
+        if ($existing) {
+            $state = $this->approvalStatusName(isset($existing['approval_status_id']) ? (int) $existing['approval_status_id'] : null);
+            $super = $this->isSuperAdmin($userId); // superadmin bypasses the lock and is never bounced back to Draft by an edit
+            if (!$super && in_array($state, ['REVIEWED', 'CERTIFIED'], true)) {
+                return $this->fail('This reconciliation is ' . $state . ' and locked. Return it to Draft to change it.');
+            }
+            if (!$super && $state === 'PREPARED' && $draftId !== null) {
+                $resetApprovalSql = ", approval_status_id = {$draftId}, prepared_at = NULL";
+                $approvalReset = true;
+            }
+        }
 
         $values = "{$bankAccountId}, {$periodYear}, {$periodMonth}, " . $this->str($asOfDate) . ", "
             . "{$bookBalance}, {$addUnrecordedDeposit}, {$lessBankCharges}, {$addCreditMemo}, {$addInterestIncome}, {$lessDebitMemo}, {$adjustedBookBalance}, "
@@ -556,7 +958,7 @@ class BankReconciliationService
                     adjusted_bank_balance = {$adjustedBankBalance},
                     status = " . $this->str($status) . ",
                     remarks = " . ($remarks === '' ? 'NULL' : $this->str($remarks)) . ",
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = CURRENT_TIMESTAMP{$resetApprovalSql}
                  WHERE reconciliation_id = {$id}",
                 'DB'
             );
@@ -568,16 +970,19 @@ class BankReconciliationService
                      bank_balance, add_deposit_in_transit, less_outstanding_check, adjusted_bank_balance,
                      status, remarks, prepared_by,
                      less_withholding_tax, add_book_error_under, less_book_error_over, add_bank_error_under, less_bank_error_over,
-                     period_start)
-                 VALUES ({$values})
+                     period_start, approval_status_id)
+                 VALUES ({$values}, " . ($draftId !== null ? $draftId : 'NULL') . ")
                  RETURNING reconciliation_id",
                 'DB'
             );
             $id = (int) $row['reconciliation_id'];
         }
 
-        return $this->ok(['reconciliation_id' => $id, 'status' => $status, 'adjusted_book_balance' => $adjustedBookBalance, 'adjusted_bank_balance' => $adjustedBankBalance]);
+        return $this->ok(['reconciliation_id' => $id, 'status' => $status, 'adjusted_book_balance' => $adjustedBookBalance, 'adjusted_bank_balance' => $adjustedBankBalance, 'approval_reset' => $approvalReset]);
     }
+
+    // fims.journal_entry_vouchers.source_module is VARCHAR(20) — keep this within it.
+    private const JEV_SOURCE_MODULE = 'BANK_RECONCILIATION';
 
     // Per Books item key => [label, side ('add'|'less'), default contra account_code or null].
     // 'add' items increase Cash (Dr Cash / Cr contra); 'less' items decrease Cash (Dr contra / Cr Cash).
@@ -624,14 +1029,32 @@ class BankReconciliationService
         foreach (self::JEV_ITEMS as $key => $meta) {
             $amount = $this->num($row[$key] ?? 0);
             if ($amount > 0) {
-                $items[] = ['key' => $key, 'label' => $meta['label'], 'side' => $meta['side'], 'amount' => round($amount, 2), 'default_account' => $meta['default_account']];
+                $defaultTitle = $meta['default_account'] === null ? null : App\ExecuteScalar(
+                    "SELECT account_title FROM {$this->tableCoa} WHERE account_code = " . $this->str($meta['default_account']),
+                    'DB'
+                );
+                $items[] = ['key' => $key, 'label' => $meta['label'], 'side' => $meta['side'], 'amount' => round($amount, 2),
+                            'default_account' => $meta['default_account'], 'default_account_title' => $defaultTitle ?: null];
                 if ($meta['default_account'] === null) {
                     $autoPostable = false;
                 }
             }
         }
 
-        return $this->ok(['already_posted' => false, 'status' => $row['status'], 'items' => $items, 'auto_postable' => $autoPostable && !empty($items)]);
+        // The bank's own GL account is the Cash line of the entry (postAdjustingJev() posts one net Cash line).
+        $cashCode = App\ExecuteScalar("SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = " . (int) $row['bank_account_id'], 'DB');
+        $cashTitle = $cashCode ? App\ExecuteScalar("SELECT account_title FROM {$this->tableCoa} WHERE account_code = " . $this->str($cashCode), 'DB') : null;
+        $toLabel = str_pad((string) $row['period_month'], 2, '0', STR_PAD_LEFT) . '/' . $row['period_year'];
+
+        return $this->ok([
+            'already_posted' => false,
+            'status' => $row['status'],
+            'items' => $items,
+            'auto_postable' => $autoPostable && !empty($items),
+            'cash_account' => ['code' => $cashCode ?: null, 'title' => $cashTitle ?: null],
+            'cash_particulars' => 'Cash in Bank — Bank Reconciliation adjusting entry',
+            'period_label' => $toLabel,
+        ]);
     }
 
     /**
@@ -660,6 +1083,16 @@ class BankReconciliationService
         }
         if ($row['status'] !== 'RECONCILED') {
             return $this->fail('This reconciliation is Unreconciled — the Adjusted Book Balance and Adjusted Bank Balance must match before an adjusting entry can post.');
+        }
+
+        // The JEV is created from the listing's Actions menu only after the reconciliation was Submitted
+        // (approval status moved past Draft) — enforce it here too, not just by hiding the menu item.
+        $approvalName = !empty($row['approval_status_id']) ? App\ExecuteScalar(
+            "SELECT name FROM {$this->tableSettingsStatus} WHERE id = " . (int) $row['approval_status_id'],
+            'DB'
+        ) : null;
+        if (!$approvalName || $approvalName === 'DRAFT') {
+            return $this->fail('Submit this reconciliation first — an adjusting JEV can only be created once it has been submitted.');
         }
 
         $bank = App\ExecuteRow(
@@ -734,24 +1167,92 @@ class BankReconciliationService
 
         $jevId = (int) $result['data']['jev_id'];
         $jevNo = $result['data']['jev_no'];
-        // Link it to the reconciliation regardless of whether the GL post below succeeds — the JEV
-        // already exists either way, and "already has adjusting JEV X" must keep this from re-posting.
+        // Source document: createStandaloneJev() defaults source_module to 'ACCOUNTING', but this entry comes
+        // from a bank reconciliation — say so, with the reconciliation id as the document reference (same
+        // source_module/doc_ref_no columns Collections and Treasury JEVs use; postJev() copies both onto every
+        // GL row, so the General Ledger and the JEV registers show where the entry came from).
+        App\Execute(
+            "UPDATE {$this->tableJev} SET source_module = " . $this->str(self::JEV_SOURCE_MODULE) . ', doc_ref_no = ' . $this->str('BANKREC #' . (int) $id) . "
+             WHERE jev_id = {$jevId}",
+            'DB'
+        );
+        // Link it to the reconciliation right away — "already has adjusting JEV X" must keep this from creating a second one.
         App\Execute(
             "UPDATE {$this->tableRecon} SET jev_id = {$jevId}, jev_no = " . $this->str($jevNo) . ', updated_at = CURRENT_TIMESTAMP
              WHERE reconciliation_id = ' . (int) $id,
             'DB'
         );
 
-        $gl = new GeneralLedgerService();
-        $postResult = $gl->postJev($jevId, $userId);
-        if (!($postResult['success'] ?? false)) {
-            return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => false, 'message' => "Adjusting JEV {$jevNo} was created but could not be posted to the General Ledger automatically: " . ($postResult['message'] ?? 'unknown error') . ' Post it manually from the Journal Entry Voucher screen.']);
+        // NOT posted here. The JEV is only SUBMITTED into the normal Journal Entry review chain
+        // (DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED); the last
+        // approver's approval posts it to the General Ledger (DisbursementVoucherService::changeJevStatus()).
+        // The Cash-line "cleared" marking happens at that moment — see onJevPosted().
+        $submit = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $userId);
+        if (!($submit['success'] ?? false)) {
+            return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => false, 'message' => "Adjusting JEV {$jevNo} was created as a Draft but could not be submitted for review: " . ($submit['message'] ?? 'unknown error') . ' Submit it from the Journal Entry Voucher screen.']);
         }
 
-        // The entry records items the bank already processed (interest, charges, ...), so its Cash in Bank
-        // line is cleared by definition — mark it, or it would show up as an uncleared Deposit in
-        // Transit / Outstanding Check and throw the Per Bank side off by that amount.
-        $cashCodes = implode(',', array_map(fn ($c) => $this->str($c), $this->resolveAccountCodes($cashAccountCode)));
+        return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => true, 'message' => "Adjusting JEV {$jevNo} created and submitted for review — it posts to the General Ledger once the Department Manager approves it."]);
+    }
+
+    /**
+     * Advances this reconciliation's adjusting JEV ONE step along the Journal Entry review chain — the same
+     * chain, rules and permissions as the Journal Entry Voucher screen (DisbursementVoucherService::
+     * changeJevStatus(): Accounting Department or superadmin, a different person at each step, and the last
+     * step posts to the General Ledger):
+     *   DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED
+     * The next step is always derived from the JEV's CURRENT status here, never taken from the client.
+     */
+    public function advanceJev($id, int $userId, ?string $remarks = null)
+    {
+        $row = $this->fetch((int) $id);
+        if (!$row) {
+            return $this->fail('Reconciliation not found.');
+        }
+        if (empty($row['jev_id'])) {
+            return $this->fail('This reconciliation has no adjusting JEV yet.');
+        }
+        $status = (string) App\ExecuteScalar(
+            "SELECT st.name FROM {$this->tableJev} jev LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+             WHERE jev.jev_id = " . (int) $row['jev_id'],
+            'DB'
+        );
+        $next = [
+            'DRAFT'                  => 'FOR_SECTION_CHIEF',
+            'FOR_SECTION_CHIEF'      => 'FOR_DIVISION_MANAGER',
+            'FOR_DIVISION_MANAGER'   => 'FOR_DEPARTMENT_MANAGER',
+            'FOR_DEPARTMENT_MANAGER' => 'POSTED',
+        ][$status] ?? null;
+        if ($next === null) {
+            return $this->fail("Adjusting JEV {$row['jev_no']} is {$status} — there is no next step.");
+        }
+
+        $result = (new DisbursementVoucherService())->changeJevStatus((int) $row['jev_id'], $next, $userId, $remarks);
+        if (!($result['success'] ?? false)) {
+            return $this->fail($result['message'] ?? 'Could not move the adjusting JEV to the next step.');
+        }
+
+        return $this->ok(['jev_id' => (int) $row['jev_id'], 'jev_no' => $row['jev_no'], 'jev_status' => $next, 'message' => "Adjusting JEV {$row['jev_no']}: " . ($result['message'] ?? "now {$next}.")]);
+    }
+
+    /**
+     * Called by GeneralLedgerService::postJev() after ANY JEV is posted. When that JEV is a bank
+     * reconciliation's adjusting entry, its Cash in Bank line records items the bank already processed
+     * (interest, charges, ...), so it is cleared by definition — mark it, or it would show up as an uncleared
+     * Deposit in Transit / Outstanding Check and throw the Per Bank side off by that amount.
+     */
+    public function onJevPosted(int $jevId, int $userId): void
+    {
+        $row = App\ExecuteRow(
+            "SELECT r.bank_account_id, ba.account_code
+             FROM {$this->tableRecon} r JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = r.bank_account_id
+             WHERE r.jev_id = {$jevId}",
+            'DB'
+        );
+        if (!$row || empty($row['account_code'])) {
+            return;
+        }
+        $cashCodes = implode(',', array_map(fn ($c) => $this->str($c), $this->resolveAccountCodes($row['account_code'])));
         App\Execute(
             "INSERT INTO {$this->tableCleared} (bank_account_id, gl_id, forced_cleared, cleared_by)
              SELECT " . (int) $row['bank_account_id'] . ", gl_id, TRUE, " . ($userId > 0 ? $userId : 'NULL') . "
@@ -760,7 +1261,5 @@ class BankReconciliationService
              ON CONFLICT (bank_account_id, gl_id) DO UPDATE SET forced_cleared = TRUE, cleared_at = CURRENT_TIMESTAMP",
             'DB'
         );
-
-        return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => true, 'message' => "Adjusting JEV {$jevNo} posted to the General Ledger."]);
     }
 }

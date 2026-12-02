@@ -222,7 +222,7 @@ flowchart TD
 **Sidebar:** COB Preparation → Budget Amendment → the **Supplemental** tab. **Statuses:** Saved → Submitted → Approved (or Declined), the same as above.
 
 A supplemental request is for a project that is **not in the approved COB**. There is no payee and no budget line to pick: you pick the Program (and Sub-Program), the SARO, name the project and enter its line items.
-The **Project Code is not on the form** — it is generated when the request is approved.
+The form follows the Budget Request form: **Fiscal Year** (read-only — the SARO's) · **Region** (one for the whole request, required before a project can be typed) · **Grand Total**, then a Program block with a card per project. The card's **Project Code** is read-only — an existing project's own, or a **preview** of the code a new project is given when the request is approved (it carries the Region, like a Budget Request's; nothing is reserved, so the real code can differ if another project is created in between). An existing project also shows its remaining balance from the preceding fiscal year, as a reference only. **Component** and **Sub-Component** work as on the Budget Request form: Component does not offer COE, and Sub-Component stays disabled until a Component is picked, then lists only that Component's own entries.
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
