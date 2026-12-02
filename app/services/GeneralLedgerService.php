@@ -709,10 +709,10 @@ class GeneralLedgerService
                         COALESCE(p.total_debit, 0) - COALESCE(p.total_credit, 0) AS balance
                  FROM {$this->tableCoa} gl
                  LEFT JOIN posted p ON p.gl_account_id = gl.account_id
-                 WHERE p.gl_account_id IS NOT NULL
-                    OR (gl.posting_allowed = TRUE
-                        AND gl.status = 'Active'
-                        AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id))
+                 WHERE gl.posting_allowed = TRUE
+                   AND (p.gl_account_id IS NOT NULL
+                        OR (gl.status = 'Active'
+                            AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)))
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];

@@ -343,20 +343,7 @@ function tb_render(json) {
                 header += `<tr class="fims-report-table-major-row"><td colspan="4">${tb_esc(r.major_group)}</td></tr>`;
                 lastGroup = null; // a new major group always restarts its own sub-groups
             }
-            if (r.account_group && r.account_group !== lastGroup) {
-                // Assets keep the filled sub-header (e.g. "Cash and Cash Equivalents"). Every other class —
-                // Liabilities especially — lists its group (e.g. "Financial Liabilities" 2-01, "Inter-Agency
-                // Payables" 2-02) as a plain row at the same level as the accounts, like the NHA reference.
-                if (/^assets$/i.test(String(r.major_group).trim())) {
-                    header += `<tr class="fims-report-table-group-row"><td colspan="4">${tb_esc(r.account_group)}</td></tr>`;
-                } else {
-                    header += `<tr class="fims-report-table-row">
-                        <td>${tb_esc(r.account_group)}</td>
-                        <td class="nha-mono fims-report-table-num">${tb_esc(r.account_group_code)}</td>
-                        <td></td><td></td>
-                    </tr>`;
-                }
-            }
+            // Account-group sub-headers (e.g. "Financial Liabilities") are intentionally not shown — postable accounts only.
             lastMajor = r.major_group;
             lastGroup = r.account_group;
 
@@ -402,7 +389,7 @@ function tb_printPayload() {
         as_of: $tb('tb-report-date').textContent,
         book_name: book ? book.name : '',
         rows: (tb_last.data ?? []).map(r => ({
-            major_group: r.major_group, account_group: r.account_group, account_group_code: r.account_group_code,
+            major_group: r.major_group, account_group: '', account_group_code: '',
             account_title: r.account_title, account_code: r.account_code, total_debit: r.total_debit, total_credit: r.total_credit,
         })),
     };
@@ -540,7 +527,6 @@ function tb_excelPreviewHtml() {
             merged(r.major_group, 'font-weight:700;');
             lastGroup = null;
         }
-        if (r.account_group && r.account_group !== lastGroup) merged(r.account_group, 'padding-left:16px;');
         lastMajor = r.major_group;
         lastGroup = r.account_group;
         row(`<td style="padding-left:40px;">${tb_esc(r.account_title) || '—'}</td><td style="text-align:center;">${tb_esc(r.account_code ?? '')}</td><td class="n">${num(r.total_debit)}</td><td class="n">${num(r.total_credit)}</td>`);
@@ -611,11 +597,6 @@ function tb_buildWorkbook() {
             ws.mergeCells(m.number, 1, m.number, 4);
             m.getCell(1).font = { bold: true };
             lastGroup = null;
-        }
-        if (r.account_group && r.account_group !== lastGroup) {
-            const g = ws.addRow([r.account_group]);
-            ws.mergeCells(g.number, 1, g.number, 4);
-            g.getCell(1).alignment = { indent: 1 };
         }
         lastMajor = r.major_group;
         lastGroup = r.account_group;

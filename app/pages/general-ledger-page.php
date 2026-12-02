@@ -130,7 +130,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                         <button type="button" class="nha-btn" id="gl-pa-clear" style="padding:2px 10px;font-size:var(--fs-xs);" title="Clear the format and go back to the account list">Clear</button>
                     </div>
                     <div style="display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
-                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, JEV / DV #, check</span></label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-pa-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, Reference No., check</span></label>
                         <label style="cursor:pointer;"><input type="radio" name="gl-pa-fmt" value="card"> Ledger card <span style="color:var(--afims-text-muted,#62657E);">— yearly blocks</span></label>
                     </div>
                 </div>
@@ -154,7 +154,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
                 <div style="padding:6px 10px 6px;">
                     <strong style="font-size:var(--fs-base);color:var(--afims-text,#1e293b);">Format</strong>
                     <div id="gl-print-fmt" style="display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:var(--fs-sm);color:var(--afims-text,#1e293b);">
-                        <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, JEV / DV #, check</span></label>
+                        <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="detail" checked> Detailed <span style="color:var(--afims-text-muted,#62657E);">— every transaction, Reference No., check</span></label>
                         <label style="cursor:pointer;"><input type="radio" name="gl-print-fmt" value="card"> Ledger card <span style="color:var(--afims-text-muted,#62657E);">— yearly blocks</span></label>
                     </div>
                 </div>
@@ -331,7 +331,7 @@ function gl_setHead(tree) {
         ? '<tr><th>Account code</th><th colspan="5">Account description</th><th class="text-end">Debit</th><th class="text-end">Credit</th></tr>'
         : `<tr>${GL_TXN_HEAD_CELLS}</tr>`;
 }
-const GL_TXN_HEAD_CELLS = '<th>Date</th><th>Particulars</th><th>REF</th><th>JEV / DV #</th><th>Check No. / Check Date</th><th class="text-end">DEBIT</th><th class="text-end">CREDIT</th><th class="text-end gl-bal-col">BALANCE</th>';
+const GL_TXN_HEAD_CELLS = '<th>Date</th><th>Particulars</th><th>REF</th><th>Reference No.</th><th>Check No. / Check Date</th><th class="text-end">DEBIT</th><th class="text-end">CREDIT</th><th class="text-end gl-bal-col">BALANCE</th>';
 // Popup header: the SL list gets the light account header (each expanded SL adds its own transaction header row); "All transactions" gets the transaction header
 function gl_setSlHead(slList) {
     const h = $gl('gl-sl-thead'); h.style.display = '';
@@ -1262,7 +1262,7 @@ ${isGl ? '' : `<div class="gd-gltitle">${gl_esc(c.gl.account_title.toUpperCase()
 <table class="gd-meta"><tr><td><b>Account Code:</b> ${gl_esc(isGl ? c.gl.account_code : c.sl.code)}</td><td class="r"><b>Book:</b> ${gl_esc(c.fund)}</td></tr>
  <tr><td><b>Account Title:</b> <i>${gl_esc(isGl ? c.gl.account_title : c.sl.title)}</i></td><td class="r"><b>Page No.</b></td></tr></table>
 <table class="gd-t"><colgroup><col style="width:7%"><col style="width:28%"><col style="width:7%"><col style="width:15%"><col style="width:12%"><col style="width:10%"><col style="width:10%"><col style="width:11%"></colgroup>
-<tr><th>Date</th><th>Particulars</th><th>REF</th><th>JEV / DV #</th><th>Check No. / Check Date</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>
+<tr><th>Date</th><th>Particulars</th><th>REF</th><th>Reference No.</th><th>Check No. / Check Date</th><th>DEBIT</th><th>CREDIT</th><th>BALANCE</th></tr>
 ${body || '<tr><td></td><td>No postings.</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>'}
 </table></div>`;
 }
