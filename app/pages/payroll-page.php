@@ -409,6 +409,7 @@ const PR_API = <?= json_encode($_pr_api) ?>;
 const PR_VOUCHER_URL = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher (Create DV / View DV)
 let pr_rowsById = {}; // payroll_period_id -> summary row of the list
 const PR_SETUP_URL = <?= json_encode(GetUrl('PayrollSetupPage')) ?>; // Accounts Set-up → Payroll Setup: the items / accounts the import maps columns to
+const PR_RFA_URL = <?= json_encode(GetUrl('RfaLaaMemoRequestPage')) ?>; // RFA/LAA Memo Request: where the RFA is edited, submitted and approved
 const PR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const $pr = id => document.getElementById(id);
 let pr_previewed = false;   // the file / month currently in the form was previewed successfully
@@ -536,7 +537,7 @@ function pr_listMsg(kind, html) {
 }
 
 /** Create RFA: the API builds the month's RFA (Draft, direct COE draw — one line per imported account, the imported amounts),
-    then the memo request form opens on it to review and submit for approval. */
+    then the RFA/LAA Memo Request page opens, where it is reviewed, submitted and approved. */
 async function pr_createRfa(periodId, btn) {
     pr_listMsg('', '');
     if (btn) btn.disabled = true;
@@ -549,8 +550,6 @@ async function pr_createRfa(periodId, btn) {
             if (json.data?.allocation_id) pr_load(); // it already had one: show it
             return;
         }
-        pr_listMsg('', '');
-        await pr_load();
         pr_openRfa(json.data.allocation_id);
     } catch (e) {
         pr_listMsg('err', pr_esc(e.message));
@@ -560,16 +559,10 @@ async function pr_createRfa(periodId, btn) {
     }
 }
 
-/** The memo request form (form/budget-allocation-form.php, included below as a modal) opened on the payroll RFA. */
+/** The payroll RFA is processed on its own page (RFA/LAA Memo Request), which opens its form on arrival (?open=id). */
 function pr_openRfa(allocationId) {
-    if (!window.cbaModal) {
-        pr_listMsg('err', 'The RFA form could not be loaded. Please refresh the page.');
-        return;
-    }
-    window.cbaModal.open(allocationId);
+    window.location.href = PR_RFA_URL + '?open=' + encodeURIComponent(allocationId);
 }
-// the memo request form calls window.mrq_load() after a save (its host page's list): here, refresh the payroll list
-if (typeof window.mrq_load !== 'function') window.mrq_load = () => pr_load();
 
 /* ── Import modal ───────────────────────────────────────────── */
 function pr_open() {
@@ -1077,10 +1070,4 @@ else pr_boot();
 <?php
 // Annualization → each employee's BIR 2316 through the shared print preview (prp_open({ fiscal_yr, employee_id }, { type: 'BIR2316' })).
 include_once __DIR__ . '/readone/print-preview-readone.php';
-
-// Create RFA / Open RFA → the memo request form as a modal (window.cbaModal.open(id)), RFA only — the same form the
-// RFA/LAA Memo Request page uses (pr_openRfa()).
-$cbaAsModal = true;
-$cbaAllowedTypes = ['RFA'];
-include __DIR__ . '/form/budget-allocation-form.php';
 ?>
