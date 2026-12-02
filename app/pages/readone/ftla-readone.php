@@ -27,7 +27,7 @@ $_ftro_api = $apiBase ?? Config('API.FIMS_URL');
 
     #ftro-card {
         background: var(--afims-surface, #FFFFFF);
-        border-radius: 16px;
+        border-radius: 16px;
         max-height: 92vh;
         display: flex;
         flex-direction: column;
@@ -694,6 +694,7 @@ $_ftro_api = $apiBase ?? Config('API.FIMS_URL');
         POOL_MOVEMENT:           'Pool Movement',
         REVERSION:               'Reversion',
         SETTLEMENT_TO_MAIN:      'Settlement to Main Depository',
+        ADMIN_FEE_FUND_TRANSFER: 'Admin Fee Fund Transfer',
     };
 
     const STATUS_MAP = {

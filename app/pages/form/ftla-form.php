@@ -1502,9 +1502,8 @@ function ftlm_setDebitAccounts(rows) {
 }
 
 /* ── LAA / RFA pickers ─────────────────────────────────────
-   Reuses the same /budget_allocation/variance/list endpoint (and terminal
-   status filters) already used by ba-form.php's Parent LAA combobox and
-   dv-form.php's RFA reference picker — see those files for precedent. */
+   Loaded from /ftla/allocations?type=LAA|RFA (FtlaService::getAllocationOptions():
+   every Approved allocation, not office-scoped). */
 function ftlm_allocOptsHtml(placeholder, rows) {
     return `<option value="">${placeholder}</option>` + rows.map(r => {
         const num = r.allocation_number || '';
@@ -1518,8 +1517,8 @@ async function ftlm_loadAllocationOptions() {
     const rfaSel = ftlm$('ftlm_rfa_number');
     try {
         const [laaRes, rfaRes] = await Promise.all([
-            ftlm_fetch('budget_allocation/variance/list?type=LAA&status=PROCESSED&limit=500'),
-            ftlm_fetch('budget_allocation/variance/list?type=RFA&status=APPROVED,PROCESSED&limit=500'),
+            ftlm_fetch('ftla/allocations?type=LAA'),   // every Approved LAA / RFA — FtlaService::getAllocationOptions()
+            ftlm_fetch('ftla/allocations?type=RFA'),
         ]);
         ftlm_laaOptions = laaRes.data || [];
         ftlm_rfaOptions = rfaRes.data || [];

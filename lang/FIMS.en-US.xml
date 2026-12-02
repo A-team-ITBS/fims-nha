@@ -1,4 +1,4 @@
-<ew-language date="2026/12/1" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/2" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -189,7 +189,7 @@
       <phrase id="menutext" value="Responsibilty Center" />
     </menu>
     <menu id="332">
-      <phrase id="menutext" value="Banks Accounts" />
+      <phrase id="menutext" value="Bank Accounts" />
     </menu>
     <menu id="391">
       <phrase id="menutext" value="Vendors" />
