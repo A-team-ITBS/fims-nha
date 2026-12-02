@@ -814,7 +814,7 @@ function gl_openGlPopup(id) {
     }
     tbody.innerHTML = sls.map(n => gl_nodeRow(n, true)).join('');
     gl_txnData = { kind: 'sl', gl, sls: sls.filter(n => !n.direct), json: null };   // Preview fetches the postings when clicked
-    gl_showExport(false);   // the SL list has no Print — it appears on the transactions popup
+    gl_showExport(true);   // Print — the Subsidiary Ledger breakdown of this one GL account (gl_previewTxns already handles kind 'sl')
     $gl('gl-sl-overlay').classList.add('open');
     gl_applyTree(tbody);
 }
