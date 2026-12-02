@@ -31,29 +31,37 @@ _assets/sql/
 │   ├── 02 - alter_table/     4 files  — ALTER TABLE
 │   ├── 03 - views/           1 file   — CREATE VIEW
 │   └── 04 - seed_data/       3 files  — INSERT seed/sample data
-└── 01 - fims/                36 files  — budgeting/procurement/reference data (fims schema)
-    ├── 01 - table/           19 files — CREATE TABLE
-    ├── 02 - alter_table/      1 file   — ALTER TABLE (first batch, pre-seed)
-    ├── 02 - sample_data/      5 files  — INSERT sample data
-    ├── 02 - seed_data/        1 file   — INSERT seed data
-    └── 03 - alter_table/     10 files — ALTER TABLE (second batch, added after 02-* already ran)
+└── 01 - fims/                 budgeting/procurement/reference data (fims schema)
+    ├── 01 - table/            CREATE TABLE
+    ├── 02 - alter_table/      ALTER TABLE (every alter on a fims table, in one flat numbered folder)
+    ├── 03 - views/            CREATE VIEW
+    ├── 04 - seed_data/        INSERT seed/sample data
+    └── 05 - maintenance/      manual, parameterized utility scripts — excluded from install, run by hand
 ```
 
 Unlike the old multi-schema FIMS project, folders here are organized **module-first, then
 phase-type**, not phase-first-then-module. `00 - public` and `00 - uac` sort before `01 - fims`
 because of the leading number; within each module folder, the phase-type subfolder decides order.
 
-### Why `01 - fims` has two `alter_table` folders
+### `01 - fims` is 5 folders — consolidated from what used to be 9
 
-`02 - alter_table` ran before `02 - sample_data`/`02 - seed_data` (so new columns exist before data
-references them). `03 - alter_table` is a **separate, later batch** — changes added after seed data
-already existed (FK additions, column renames/drops that depend on already-seeded rows, or simply
-alterations written after the initial build). **When you add a new alter that must run after
-existing data is in place, add it to (or create a new) `03 - alter_table`-style folder — don't
-insert it into the already-executed `02 - alter_table`.** `.sql_run_history.json` (see below) only
-tracks files by path, so inserting a new file into an old folder is harmless for history purposes,
-but the *numbering convention* exists precisely so humans can tell at a glance which batch (relative
-to data) a change belongs to — keep using it.
+`01 - fims` used to have two separate `alter_table` folders (an early pre-seed batch and a later
+post-seed batch), a `sample_data`/`seed_data` split, and its own `maintenance` folder — nine folders
+in total. These were consolidated down to the 5 shown above:
+
+- **All alters now live in one `02 - alter_table`.** The old "two batches" distinction (alters that
+  must run before seed data vs. after) is gone because **all of `02 - alter_table` now runs before
+  `04 - seed_data`**, full stop — see the loader order below. When you add a new alter, it always
+  goes in `02 - alter_table`, numbered after the current highest file there.
+- **`sample_data` and `seed_data` merged into one `04 - seed_data`.** This repo never meaningfully
+  distinguished the two; splitting them just added a second place to look.
+- **`maintenance` was renamed from `06 -` to `05 -`** to close the gap left by the folder merges
+  above — it's still excluded from the installer the same way (see `EXCLUDED_SQL_DIR_NAMES` in
+  `install_system.js`).
+
+Trivially-duplicate migration pairs (two files touching the exact same table/columns with no
+dependency between them, found during the consolidation) were merged into one file each; nothing
+else about individual file contents changed.
 
 ### Number reuse within a phase folder
 

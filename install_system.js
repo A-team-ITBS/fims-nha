@@ -49,9 +49,13 @@ const TRUNCATE_TRANSACTIONS_SQL = path.join(
 );
 
 // Demo-only SQL trees that should never run in the standard installer flow.
+// '05 - maintenance' (under _assets/sql/01 - fims) holds manual, parameterized utility scripts
+// (e.g. deleting one budget request by its budget_reference_number) — run by hand against a single
+// target, never part of install/seed.
 const EXCLUDED_SQL_DIR_NAMES = new Set([
     '07 - cross-module-demo',
-    '03 - afims'
+    '03 - afims',
+    '05 - maintenance'
 ]);
 
 async function walkFiles(rootDir, shouldIncludeFile, shouldSkipDir) {
