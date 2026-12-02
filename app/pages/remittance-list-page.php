@@ -9,8 +9,8 @@ namespace PHPMaker2024\FIMS;
 // lists January to December and opens on the current month; the Year filter lists the years that have taxes, plus the current year — and it shows, top to bottom:
 //   1) what will be paid to BIR — the total, per tax (withholding tax · withholding VAT · penalty tax), every vendor — and the single "Create DV" button;
 //   2) the tax lines behind that amount (vouchers already RELEASED and in no remittance DV yet — exactly what the DV will pay).
-// There is no "Remitted" list: what the month has already put in a remittance DV (still in process or paid) is in "Summary of Tax Deductions",
-// which lists the month's remittance DVs with a link to each.
+// There is no "Remitted" list of tax lines: what the month has already put in a remittance DV (still in process or paid) shows as that DV in a small table
+// under the total — its number (a link that opens it) and where it stands now — and in "Summary of Tax Deductions".
 // ONE remittance DV per month pays all of it: nothing to pick (no tax, no vendor) and no FMD step — the DV goes from Draft straight to
 // Accounting. Only Accounting Department staff (RC 012) and the superadmin create it (RemittanceListService::canCreateDv(), enforced on the
 // server; the summary carries `can_create` and the button is replaced by a note for everyone else). Retention, advance recoupment and other deductions are not remitted to BIR, so they are not on this page. Payroll deductions
@@ -21,7 +21,7 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
-<!-- nhaSearchableSelect — the account / ATC pickers of the DV form and view modal included at the bottom of this page need it -->
+<!-- nhaSearchableSelect — the account / ATC pickers of the DV form modal included at the bottom of this page need it -->
 <script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
@@ -33,6 +33,7 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 #rl-root .rl-lbl { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 /* 1. What will be paid to BIR */
 #rl-root .rl-sum { margin: 0 0 18px; }
+#rl-root .rl-dvs { margin: 0 0 18px; }
 #rl-root .rl-sum-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 18px; }
 #rl-root .rl-sum-amt { font-family: "IBM Plex Mono", monospace; font-size: 28px; font-weight: 600; line-height: 1.2; color: var(--afims-text, #1e293b); }
 #rl-root .rl-sum-amt.none { color: var(--afims-text-muted, #62657E); }
@@ -51,6 +52,7 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 #rl-root tr.rl-grp .rl-grp-meta { margin-left: 10px; font-weight: 400; font-size: 12px; color: var(--afims-text-muted, #62657E); }
 /* the shared .nha-tbl forces header cells left and only knows th.text-right: right-align the amount columns' headers over their figures */
 #rl-root .nha-tbl thead th.text-end { text-align: right; }
+#rl-sum-body .nha-tabs { margin: 14px 0 12px; }
 #rl-sum-body td.nha-mono { white-space: nowrap; }
 #rl-sum-body th { white-space: nowrap; }
 #rl-root .rl-h { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--afims-text, #1e293b); }
@@ -113,6 +115,9 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
         <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
     </div>
 
+    <!-- ── THE MONTH'S REMITTANCE DVs — each one just created or in process, with where it stands now ── -->
+    <div class="rl-panel rl-dvs" id="rl-dvs" style="display:none;"></div>
+
     <!-- ── 2. THE TAX LINES to remit ── -->
     <div class="rl-panel" id="rl-pane" style="display:none;">
         <div class="rl-toolbar no-print" id="rl-toolbar">
@@ -149,8 +154,8 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 </div><!-- /#rl-root -->
 
 <?php
-include __DIR__ . '/voucher/form.php';   // the DV add / edit modal — "Create DV" opens it filled in (vf_openForDvRemit) and it calls window.vf_onSaved after saving
-include __DIR__ . '/voucher/readone.php'; // the DV view modal — opens a remittance DV (vr_open); its footer has the submit / forward / reject / release buttons and it calls window.vf_onSaved after a status change
+include __DIR__ . '/voucher/form.php';   // the DV form modal — "Create DV" opens it filled in (vf_openForDvRemit), "View" opens a remittance DV in it read-only (vf_openView); it calls window.vf_onSaved after saving.
+                                          // No other modal: a DV number goes to the Voucher page (where the DV is submitted, forwarded, returned or released).
 ?>
 
 <script>
@@ -159,7 +164,7 @@ include __DIR__ . '/voucher/readone.php'; // the DV view modal — opens a remit
 ═══════════════════════════════════════════════════════════════ */
 
 const RL_API     = <?= json_encode($_rl_api) ?> + '/remittance-list';
-const RL_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // ?dv=<dv_id> opens that voucher's view
+const RL_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // ?dv=<dv_id> opens that voucher's view — every DV number on this page links there
 
 const RL_TAX = { EWT: 'Withholding Tax (EWT)', VAT: 'Withholding VAT', PENALTY_TAX: 'Penalty Tax' };
 
@@ -258,6 +263,7 @@ async function rl_load() {
 
 function rl_renderAll() {
     rl_renderSummary();
+    rl_renderDvs();
     $rl('rl-pane').style.display = rl_period && Object.keys(rl_sum).length ? '' : 'none';
     rl_renderList();
 }
@@ -266,7 +272,7 @@ function rl_renderAll() {
 /* The total the next DV pays, per tax, and the ONE "Create DV" button. It opens the new-DV FORM right here (the Voucher page's own, included below)
    filled in: claimant BIR, the month's total, the breakdown by tax and rate, entry Dr the liabilities / Cr Cash in Bank, with the voucher-by-voucher
    schedule. Accounting reviews it and saves it as a draft or submits it (straight to Accounting — there is no FMD step); saving creates the DV and
-   links the month's released vouchers, then this page reloads (those taxes leave the list; the DV is under "Summary of Tax Deductions"). */
+   links the month's released vouchers, then this page reloads (those taxes leave the list; the DV appears in the "Remittance DV" table with its status). */
 function rl_remit() {
     if (rl_sum.can_create === false) { rl_toast('Only Accounting Department staff can create the remittance DV.', 'warning'); return; }
     if (!rl_period) { rl_toast('Choose a month first — one remittance DV pays one month.', 'warning'); return; }
@@ -322,6 +328,21 @@ function rl_renderSummary() {
     box.innerHTML = top + (tiles ? `<div class="rl-tiles">${tiles}</div>` : '') + wait;
 }
 
+/* The month's remittance DVs (the summary's `dvs`) with the status each one is in now — a DV that was just created shows up here at once (the page reloads
+   after the form saves), and a later status change shows after the page is reloaded (Refresh). Hidden while the month has none. The DV number goes to the Voucher
+   page; "View" shows the DV in the Create DV form, read-only. */
+function rl_renderDvs() {
+    const box = $rl('rl-dvs');
+    const dvs = rl_period ? (rl_sum.dvs || []) : [];
+    if (!dvs.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="rl-toolbar"><span class="rl-lbl">Remittance DV — ${rl_esc(rl_sum.period_label)}</span></div>
+        <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>DV number</th><th>Status</th><th class="text-end">Tax in the DV</th><th class="no-print">Action</th></tr></thead><tbody>${dvs.map(v =>
+            `<tr><td class="nha-mono"><a href="${rl_esc(RL_VOUCHER)}?dv=${Number(v.dv_id)}" class="nha-tbl-link" title="Open this remittance DV on the Voucher page">${rl_esc(v.dv_no) || '—'}</a></td>
+                <td>${rl_dvStageBadge(v.status)}</td><td class="text-end nha-mono" style="font-weight:600;">${rl_peso(v.amount)}</td>
+                <td class="no-print" style="white-space:nowrap;"><button type="button" class="nha-btn-act view" onclick="rl_viewDv(${Number(v.dv_id)})" title="View this remittance DV">View</button></td></tr>`).join('')}</tbody></table></div>`;
+    box.style.display = '';
+}
+
 /* ── 2. The lists ──────────────────────────────────────────── */
 function rl_matches(l, q) {
     return !q || [l.dv_no, l.claimant_name, l.atc_code, l.type_name].some(v => String(v ?? '').toLowerCase().includes(q));
@@ -335,10 +356,10 @@ function rl_renderList() {
     $rl('rl-count').textContent = lines.length ? `${lines.length} line${lines.length === 1 ? '' : 's'} · ${new Set(lines.map(l => l.dv_id)).size} voucher${new Set(lines.map(l => l.dv_id)).size === 1 ? '' : 's'}` : '';
 
     // grouped by tax (the columns are the same in every group)
-    $rl('rl-thead').innerHTML = bare ? '' : '<tr><th>DV number</th><th>Date</th><th>Vendor</th><th>ATC code</th><th class="text-end">Rate</th><th class="text-end">Tax base</th><th class="text-end">Tax to remit</th></tr>';
+    $rl('rl-thead').innerHTML = bare ? '' : '<tr><th>DV number</th><th>Vendor</th><th>ATC code</th><th class="text-end">Rate</th><th class="text-end">Tax base</th><th class="text-end">Tax to remit</th></tr>';
     const tbody = $rl('rl-tbody');
     if (!lines.length) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="rl-empty">${rl_emptyText(q)}</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6"><div class="rl-empty">${rl_emptyText(q)}</div></td></tr>`;
         return;
     }
     const groups = [];
@@ -351,24 +372,23 @@ function rl_renderList() {
     tbody.innerHTML = groups.map(g => {
         const n = g.rows.length;
         const head = rl_esc(RL_TAX[g.line.type_key] || g.line.type_name);
-        return `<tr class="rl-grp"><td colspan="7"><span class="rl-grp-sum">${rl_peso(g.sum)}</span>${head}<span class="rl-grp-meta">${n} line${n === 1 ? '' : 's'}</span></td></tr>` +
+        return `<tr class="rl-grp"><td colspan="6"><span class="rl-grp-sum">${rl_peso(g.sum)}</span>${head}<span class="rl-grp-meta">${n} line${n === 1 ? '' : 's'}</span></td></tr>` +
             g.rows.map(l => `<tr>
-                <td class="nha-mono"><a href="${rl_esc(RL_VOUCHER)}?dv=${Number(l.dv_id)}" class="nha-tbl-link" title="Open this voucher" onclick="event.preventDefault();rl_reviewDv(${Number(l.dv_id)})">${rl_esc(l.dv_no) || '—'}</a></td>
-                <td class="nha-td-date">${rl_fmtDate(l.dv_date)}</td>
+                <td class="nha-mono"><a href="${rl_esc(RL_VOUCHER)}?dv=${Number(l.dv_id)}" class="nha-tbl-link" title="Open this voucher on the Voucher page">${rl_esc(l.dv_no) || '—'}</a></td>
                 <td style="max-width:260px;" title="${rl_esc(l.claimant_name)}"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rl_esc(l.claimant_name) || '—'}</div></td>
                 <td>${l.atc_code ? `<span class="nha-mono">${rl_esc(l.atc_code)}</span>` : '<span class="rl-sub">—</span>'}</td>
                 <td class="text-end nha-mono">${rl_rate(l.rate)}</td>
                 <td class="text-end nha-mono">${rl_peso(l.base)}</td>
                 <td class="text-end nha-mono" style="font-weight:600;">${rl_peso(l.amount)}</td>
             </tr>`).join('');
-    }).join('') + `<tr class="rl-total"><td colspan="7"><span class="rl-grp-sum">${rl_peso(lines.reduce((a, l) => a + (Number(l.amount) || 0), 0))}</span>Total to remit${q ? ' (matching the search)' : ''}</td></tr>`;
+    }).join('') + `<tr class="rl-total"><td colspan="6"><span class="rl-grp-sum">${rl_peso(lines.reduce((a, l) => a + (Number(l.amount) || 0), 0))}</span>Total to remit${q ? ' (matching the search)' : ''}</td></tr>`;
 }
 
 function rl_emptyText(q) {
     if (q) return 'Nothing matches the search.';
     const s = rl_sum;
     if (!rl_period) return '<strong>No taxes to remit yet</strong>';
-    if (s.has_remitted && !(Number(s.withheld) > 0)) return '<strong>Nothing left to remit</strong>Everything withheld in ' + rl_esc(s.period_label) + ' is already in a remittance DV — see Summary of Tax Deductions for the DV.';
+    if (s.has_remitted && !(Number(s.withheld) > 0)) return '<strong>Nothing left to remit</strong>Everything withheld in ' + rl_esc(s.period_label) + ' is already in a remittance DV — its status is shown above.';
     if (Number(s.withheld) > 0) return '<strong>Nothing to remit yet</strong>The vouchers of ' + rl_esc(s.period_label) + ' have not been released. Their taxes appear here once they are.';
     if (!(Number(s.vouchers) > 0)) return '<strong>No taxes withheld</strong>No voucher dated ' + rl_esc(s.period_label) + ' has a withholding tax, withholding VAT or penalty tax.';
     return '<strong>Nothing to remit</strong>';
@@ -385,10 +405,10 @@ function rl_dvStageBadge(st) {
     return `<span class="nha-bdg ${cls}">${rl_esc(label)}</span>`;
 }
 
-/* Open a voucher in the voucher view modal — for a remittance DV its footer has the submit / forward / reject / release buttons for whoever may use them. */
-function rl_reviewDv(id) {
-    if (typeof vr_open !== 'function') { window.location.href = `${RL_VOUCHER}?dv=${Number(id)}`; return; }
-    vr_open(Number(id));
+/* "View": the remittance DV in the same form as Create DV, read-only (no save buttons). To submit / forward / return / release it, open it on the Voucher page. */
+function rl_viewDv(id) {
+    if (typeof vf_openView !== 'function') { window.location.href = `${RL_VOUCHER}?dv=${Number(id)}`; return; }
+    vf_openView(Number(id));
 }
 
 /* ── Summary of Tax Deductions ─────────────────────────────── */
@@ -470,28 +490,35 @@ function rl_renderMonthDetail(d) {
     const dvs = d.dvs || [];
     const dvBlock = dvs.length
         ? `<div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Remittance DV</th><th>Status</th><th class="text-end">Tax in the DV</th></tr></thead><tbody>${dvs.map(v =>
-            `<tr><td class="nha-mono"><a href="#" class="nha-tbl-link" title="Open this remittance DV" onclick="event.preventDefault();rl_reviewDv(${Number(v.dv_id)})">${rl_esc(v.dv_no)}</a></td>
+            `<tr><td class="nha-mono"><a href="${rl_esc(RL_VOUCHER)}?dv=${Number(v.dv_id)}" class="nha-tbl-link" title="Open this remittance DV on the Voucher page">${rl_esc(v.dv_no)}</a></td>
                 <td>${rl_dvStageBadge(v.status)}</td><td class="text-end nha-mono">${rl_peso(v.amount)}</td></tr>`).join('')}</tbody></table></div>`
         : `<p class="rl-sub" style="margin:0;">No remittance DV has been made for ${rl_esc(d.period_label)} yet.</p>`;
 
     return `<p class="rl-sub" style="margin:0 0 12px;">The month is the voucher's date. <strong>Remitted</strong> = already in a remittance DV (in process or paid) · <strong>To remit</strong> = released, not in a DV yet · <strong>Not released yet</strong> = the voucher is still with Treasury.</p>
         ${tiles}
-        <h4 class="rl-h">By tax and ATC code</h4>${byTax}
-        <h4 class="rl-h">By vendor <small>${(d.by_vendor || []).length} vendor${(d.by_vendor || []).length === 1 ? '' : 's'} — the payees the BIR 2307s are issued to</small></h4>
-        ${noTin.length ? `<div class="rl-wait" style="margin:0 0 10px;border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;">${noTin.length} of ${(d.by_vendor || []).length} payee${noTin.length === 1 ? ' has' : 's have'} no TIN on record — a BIR 2307 and the alphalist need the payee's TIN. Add it to the vendor (or the voucher's TIN field) before issuing: ${noTin.map(v => rl_esc(v.vendor)).join(', ')}.</div>` : ''}
-        ${byVendor}
+        <div class="nha-tabs" role="tablist">
+            <button type="button" class="nha-tab active" role="tab" data-pane="tax" onclick="rl_sumTab('tax')">By tax and ATC code</button>
+            <button type="button" class="nha-tab" role="tab" data-pane="vendor" onclick="rl_sumTab('vendor')">By vendor</button>
+        </div>
+        <div id="rl-sum-pane-tax" role="tabpanel">${byTax}</div>
+        <div id="rl-sum-pane-vendor" role="tabpanel" style="display:none;">
+            <p class="rl-sub" style="margin:0 0 8px;">${(d.by_vendor || []).length} vendor${(d.by_vendor || []).length === 1 ? '' : 's'} — the payees the BIR 2307s are issued to</p>
+            ${noTin.length ? `<div class="rl-wait" style="margin:0 0 10px;border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;">${noTin.length} of ${(d.by_vendor || []).length} payee${noTin.length === 1 ? ' has' : 's have'} no TIN on record — a BIR 2307 and the alphalist need the payee's TIN. Add it to the vendor (or the voucher's TIN field) before issuing: ${noTin.map(v => rl_esc(v.vendor)).join(', ')}.</div>` : ''}
+            ${byVendor}
+        </div>
         <h4 class="rl-h">Remittance DVs for ${rl_esc(d.period_label)}</h4>${dvBlock}`;
+}
+
+/* The two tabs of the summary: By tax and ATC code / By vendor (the month's remittance DVs stay below, whichever is open). Reopening the summary starts on the first. */
+function rl_sumTab(pane) {
+    document.querySelectorAll('#rl-sum-body .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.pane === pane));
+    ['tax', 'vendor'].forEach(p => { const el = $rl('rl-sum-pane-' + p); if (el) el.style.display = p === pane ? '' : 'none'; });
 }
 
 /* ── Formatters ────────────────────────────────────────────── */
 function rl_rate(r) { return r !== null && r !== undefined && r !== '' ? Number(r) + '%' : '—'; }
 function rl_peso(v) {
     return '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-function rl_fmtDate(s) {
-    if (!s) return '—';
-    const d = new Date(String(s).slice(0, 10) + 'T00:00:00');
-    return isNaN(d) ? '—' : d.toLocaleDateString('en-PH', { month: 'short', day: '2-digit', year: 'numeric' });
 }
 function rl_esc(text) {
     if (text === null || text === undefined) return '';

@@ -643,8 +643,8 @@ class RemittanceListService
 
     /**
      * What a set of lines adds up to: the total, the breakdown by tax and rate (the paper form's "1% Withholding Tax … 15%" rows — for EWT the
-     * rates in RATE_ROWS are always listed — each with the vendors it was withheld from and their amounts), the per-tax totals, the accounts to
-     * debit and the voucher-by-voucher schedule (one entry per line).
+     * rates in RATE_ROWS are always listed — each with the vendors it was withheld from, their amounts and the DV numbers of the vouchers it was
+     * withheld on), the per-tax totals, the accounts to debit and the voucher-by-voucher schedule (one entry per line).
      *
      * @return array{total: float, vouchers: int, breakdown: array, taxes: array, accounts: array, schedule: array}
      */
@@ -667,6 +667,7 @@ class RemittanceListService
             $byRate[$type][$rate] ??= ['amount' => 0.0, 'vendors' => []];
             $byRate[$type][$rate]['amount'] += $amt;
             $byRate[$type][$rate]['vendors'][$vendor] = ($byRate[$type][$rate]['vendors'][$vendor] ?? 0.0) + $amt;   // who the rate's amount was withheld from
+            $byRate[$type][$rate]['dvs'][$vendor][(string) $l['dv_no']] = true;   // and on which vouchers (DV numbers)
             $acct = trim((string) $l['account_code']) !== '' ? $l['account_code'] : self::DUE_ACCOUNT[$type];
             $accounts[$acct] = ($accounts[$acct] ?? 0.0) + $amt;
             $vouchers[(int) $l['dv_id']] = true;
@@ -688,7 +689,9 @@ class RemittanceListService
                 uksort($list, fn ($a, $b) => $list[$b] <=> $list[$a] ?: strcasecmp($a, $b)); // biggest first
                 $vendors = [];
                 foreach ($list as $name => $vAmt) {
-                    $vendors[] = ['vendor' => (string) $name, 'amount' => round($vAmt, 2)];
+                    $dvNos = array_map('strval', array_keys($row['dvs'][$name] ?? []));
+                    natcasesort($dvNos);
+                    $vendors[] = ['vendor' => (string) $name, 'amount' => round($vAmt, 2), 'dv_nos' => array_values($dvNos)];
                 }
                 $rateVal     = $rate === '' ? null : (float) $rate;
                 $breakdown[] = ['type_key' => $type, 'type_name' => $this->taxName($type), 'rate' => $rateVal, 'amount' => round($row['amount'], 2),
