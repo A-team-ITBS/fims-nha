@@ -88,6 +88,8 @@ $app->post("/check-processing/preparation/save", function ($request, $response) 
     return $response->withHeader('Content-Type', 'application/json')->write($service->saveCheck($data));
 });
 
+// Wired to a real query (not a stub, despite this file's header note) — see
+// CheckProcessingService::getSubsidyReport()'s own docblock.
 $app->get("/check-processing/preparation/subsidy-report", function ($request, $response) {
     $service = new Service\CheckProcessingService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->getSubsidyReport($request->getQueryParams()));
