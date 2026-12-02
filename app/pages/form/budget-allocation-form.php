@@ -1263,10 +1263,14 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			</div>
 		</div>
 
-		<!-- ── SARO (RFA only) ─────────────────────────────────────────── -->
+		<!-- ── SARO (RFA only, FMD/admin only) ─────────────────────────────────────────── -->
 		<!-- The SARO this RFA is charged to — GET /budget_allocation/saros (dropdown pick only, see sarSetupSearch()); saved as
 		     fund_tracking_id ("03 - alter_table/68"). Optional. It prints in the RFA's "C. Funding Source" block (SARO No. / Date) and is
-		     what Status of Funds lists the RFA under. Shown for an RFA only — sarApplyMode() hides it (and clears it) for every other type. -->
+		     what Status of Funds lists the RFA under. Shown for an RFA only, AND only to FMD / a superadmin
+		     (CBA_CAN_PRINT_FORM) — it's FMD's own call which SARO an RFA is charged to, not the requesting
+		     office's. sarApplyMode() hides it (and clears it) otherwise; an existing value survives that for a
+		     non-FMD user re-opening a saved RFA regardless — sarSelectFromRecord() restores it from the loaded
+		     record right after, unconditionally. -->
 		<div class="form-section" id="saro_section" style="display:none;">
 			<h2 class="section-header">SARO</h2>
 
@@ -3515,11 +3519,15 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// The section shows for an RFA only; for any other type it is hidden and whatever was picked is dropped.
+	// SARO is for FMD (and a superadmin) to assign, not the requesting office that originates the RFA —
+	// CBA_CAN_PRINT_FORM is the same FMD-or-admin population already computed server-side for the Print
+	// Preview button ($cbaCanPrintForm), reused here since it's exactly the population this needs too.
 	function sarApplyMode() {
 		var isRfa = document.getElementById('allocation_type').value === 'RFA';
+		var show = isRfa && CBA_CAN_PRINT_FORM;
 		var section = sarEl('saro_section');
-		if (section) section.style.display = isRfa ? '' : 'none';
-		if (!isRfa) sarClear();
+		if (section) section.style.display = show ? '' : 'none';
+		if (!show) sarClear();
 	}
 
 	function sarSetupSearch() {
@@ -4234,7 +4242,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	function cobApplyAccountCodeVisibility(idx, rec) {
 		var group = document.getElementById('bv_group_' + idx);
 		if (!group) return;
-		var isCo = !rec || !!rec.project_code; // no selection yet, or a CO line once resolved
+		// A Direct COE Account line (lineIsDirectDraw()) has no Project to resolve a CO line from — its
+		// Account Code box IS the picker (cobRequiresProjectFirst() lets it load the full COE list
+		// straight away), so it must never be hidden by the "no selection yet" default below, or there
+		// would be no way to ever select one.
+		var isCo = !lineIsDirectDraw(idx) && (!rec || !!rec.project_code); // no selection yet, or a CO line once resolved
 		group.style.display = isCo ? 'none' : '';
 		// .baa-no-account redistributes the row's own grid columns so the remaining fields fill the gap
 		// left by Account Code's own 2fr track instead of just leaving it empty — see its own CSS rule.
@@ -4586,6 +4598,8 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				if (!json.success || !Array.isArray(json.data)) throw new Error(json.message ||
 					'Unexpected response format');
 
+				// Accounts Payable-sourced COBs never come back from the API at all — GET /budget_line_item/approved
+				// (BudgetLineItemService::approvedConditions()) excludes them outright, CBA or RFA/LAA alike.
 				COB_DATA[idx] = json.data;
 				var el = cobEl('bv_search', idx);
 				if (!el) return;
@@ -5189,8 +5203,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		document.querySelectorAll('.baa-line').forEach(function(rowEl) {
 			var bvGroup = rowEl.querySelector('.baa-bv-group');
 			if (bvGroup) {
-				var sel = COB_SEL[rowEl.dataset.idx];
-				var isCo = !sel || !!sel.project_code; // no selection yet, or a CO line once resolved
+				var idx = rowEl.dataset.idx;
+				var sel = COB_SEL[idx];
+				// Same Direct COE Account exception as cobApplyAccountCodeVisibility() — never hidden,
+				// selected or not.
+				var isCo = !lineIsDirectDraw(idx) && (!sel || !!sel.project_code); // no selection yet, or a CO line once resolved
 				bvGroup.style.display = isCo ? 'none' : '';
 				rowEl.classList.toggle('baa-no-account', isCo); // see cobApplyAccountCodeVisibility()'s own CSS comment
 			}

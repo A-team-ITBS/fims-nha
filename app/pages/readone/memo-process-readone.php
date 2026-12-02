@@ -156,6 +156,21 @@ html.afims-dark[data-bs-theme="dark"] .mpr-code { color:#FFFFFF;background:#3861
 html.afims-dark[data-bs-theme="dark"] .mpr-modal .nha-bdg-blue { color:#FFFFFF;background:#3861BC; }
 html.afims-dark[data-bs-theme="dark"] .mpr-modal .nha-bdg-gray { color:#FFFFFF;background:#4A5270; }
 html.afims-dark[data-bs-theme="dark"] .mpr-docs a { color:var(--afims-primary-text, #94AADB); }
+/* SARO (RFA only) — editable in Process mode (any FMD reviewer), same latitude as Purpose / Description above;
+   read-only in View mode. Saved together with Endorse / Return / Approve — see mpr_decide(). */
+.mpr-saro-wrap { position:relative;max-width:420px; }
+.mpr-saro-input { display:block;width:100%;padding:8px 10px;font:13px/1.4 inherit;color:inherit;
+    background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-sizing:border-box; }
+.mpr-saro-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:#8A94A6; }
+.mpr-saro-dd { display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:20;max-height:220px;overflow-y:auto;
+    background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14); }
+.mpr-saro-dd.open { display:block; }
+.mpr-saro-item { padding:8px 12px;font-size:13px;cursor:pointer; }
+.mpr-saro-item:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.mpr-saro-item .mpr-sub { margin-top:1px; }
+html.afims-dark[data-bs-theme="dark"] .mpr-saro-input,
+html.afims-dark[data-bs-theme="dark"] .mpr-saro-dd { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);color:var(--afims-text, #E4ECF2); }
+html.afims-dark[data-bs-theme="dark"] .mpr-saro-item:hover { background:var(--afims-primary-soft, #0F2456); }
 </style>
 
 <!-- ── MEMO REQUEST: DETAILS MODAL (View / Process) ───────── -->
@@ -201,6 +216,9 @@ let mpr_opener = null;    // what had the focus before the modal opened
 let mpr_viewOnly = false; // opened by "View": the details only, no decision buttons
 let mpr_cafs   = [];      // the CAFs saved for the RFA shown (rows of fims.caf); [] for an RFA without one and for CBA / LAA
 let mpr_tab    = 'details'; // the tab shown: 'details' (the default) or 'caf' — only meaningful while mpr_cafs is not empty
+let mpr_saros  = [];      // every live SARO (Process mode, RFA only — see mpr_loadSaros()); [] otherwise
+let mpr_saroPicked = null; // the SARO currently chosen in the picker (Process mode); null = none picked
+let mpr_saroDebounce = null;
 
 /* ── Open / close ──────────────────────────────────────────── */
 // viewOnly = true: the read-only "View" (the details, for any user); otherwise "Process" (the details + the decision buttons
@@ -232,10 +250,14 @@ async function mpr_open(id, viewOnly = false) {
     try {
         const json = await mrq_request(`${MRQ_API}/read/${encodeURIComponent(id)}`);
         if (seq !== mpr_seq) return;
-        const cafs = await mpr_loadCafs(json.data);   // an RFA's CAFs; [] for anything else (never throws)
+        // An RFA's CAFs (any mode) and, Process mode only, the live SARO list to pick from (mpr_loadSaros()) — in
+        // parallel, neither depends on the other.
+        const [cafs, saros] = await Promise.all([mpr_loadCafs(json.data), mpr_loadSaros(json.data)]);
         if (seq !== mpr_seq) return;
         mpr_row  = json.data;
         mpr_cafs = cafs;
+        mpr_saros = saros;
+        mpr_saroPicked = null; // mpr_render() seeds it from mpr_row.saro, below
         mpr_render(mpr_row);
     } catch (e) {
         if (seq !== mpr_seq) return;
@@ -256,6 +278,21 @@ async function mpr_loadCafs(row) {
         return Array.isArray(json.data) ? json.data : [];
     } catch (e) {
         mrq_toast(`Could not load the CAF of this RFA: ${e.message}`, 'warning');
+        return [];
+    }
+}
+
+// Every live SARO (GET /budget_allocation/saros) — the same data form/budget-allocation-form.php's own SARO
+// picker uses, so this modal's own picker (Process mode only — mpr_render()/mpr_saroPickerHtml()) can offer an
+// RFA the one it is charged to, or let FMD assign/change it. Not asked for in View mode, or for a CBA/LAA:
+// nothing there would show it.
+async function mpr_loadSaros(row) {
+    if (mpr_viewOnly || !row || String(row.allocation_type || '').toUpperCase() !== 'RFA') return [];
+    try {
+        const json = await mrq_request(`${MRQ_BASE}/budget_allocation/saros`);
+        return Array.isArray(json.data) ? json.data : [];
+    } catch (e) {
+        mrq_toast(`Could not load the list of SAROs: ${e.message}`, 'warning');
         return [];
     }
 }
@@ -360,6 +397,23 @@ async function mpr_decide(action) {
             }
         }
 
+        // SARO — same "edited in place, saved together with the decision" convention as Purpose / Description
+        // above (RFA, Process mode only — see mpr_render()). Only sent if it actually changed; mpr_saroResolveTyped()
+        // settles a SARO number typed in full first, same as the create form's own sarEnsure() does before its save.
+        if (mpr_$('mpr-saro-search')) {
+            mpr_saroResolveTyped();
+            const newSaroId = mpr_saroPicked ? Number(mpr_saroPicked.id) : null;
+            const originalSaroId = mpr_row.fund_tracking_id ? Number(mpr_row.fund_tracking_id) : null;
+            if (newSaroId !== originalSaroId) {
+                await mrq_request(`${MRQ_API}/update/${encodeURIComponent(mpr_row.allocation_id)}`, {
+                    method : 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body   : JSON.stringify({ fund_tracking_id: newSaroId }),
+                });
+                mpr_row.fund_tracking_id = newSaroId;
+            }
+        }
+
         const json = await mrq_request(`${MRQ_API}/process/${encodeURIComponent(mpr_row.allocation_id)}`, {
             method : 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -400,6 +454,107 @@ const mpr_chip   = text => text ? `<code class="mpr-code">${mrq_esc(text)}</code
 const mpr_named  = (name, code) => (name || code) ? `${mrq_esc(name || '')}${code ? ` ${mpr_chip(code)}` : ''}` : '';
 const mpr_docRow = (label, number, amount) => mpr_row_(label, (number || (amount !== null && amount !== undefined && amount !== ''))
     ? `${number ? mpr_chip(number) : ''}${amount !== null && amount !== undefined && amount !== '' ? `<div class="mpr-sub">${mrq_money(amount)}</div>` : ''}` : '');
+
+/* ── SARO (RFA only, Process mode) ──────────────────────────── */
+// "FY 2026 · ₱120,000,000.00 · dated Aug 05, 2026 · description" — same shape form/budget-allocation-form.php's
+// own sarSub() builds, using this file's own mpr_fmtDate()/mrq_money() instead.
+function mpr_saroSub(s) {
+    const date = mpr_fmtDate(s.date);
+    return [s.fiscal_year ? `FY ${s.fiscal_year}` : '', mrq_money(s.amount), date ? `dated ${date}` : '', s.description || ''].filter(Boolean).join(' · ');
+}
+
+// View mode: a plain read-out, nothing to pick.
+function mpr_saroReadHtml(s) {
+    if (!s) return '<div class="mpr-empty">No SARO charged.</div>';
+    return `<div>${mpr_chip(s.saro_id || ('#' + s.id))}<div class="mpr-sub">${mrq_esc(mpr_saroSub(s))}</div></div>`;
+}
+
+// Process mode: a type-to-search, pick-only combobox — same idea as the create form's own SARO field
+// (form/budget-allocation-form.php, sar*), rebuilt here since this modal is self-contained (no shared JS).
+function mpr_saroPickerHtml(s) {
+    const label = s ? (s.saro_id || ('#' + s.id)) : '';
+    return `<div class="mpr-saro-wrap">
+            <input type="text" id="mpr-saro-search" class="mpr-saro-input" placeholder="Search SARO number or description…" value="${mrq_esc(label)}" autocomplete="off">
+            <input type="hidden" id="mpr-saro-id" value="${s ? mrq_esc(s.id) : ''}">
+            <div class="mpr-saro-dd" id="mpr-saro-dd"></div>
+        </div>
+        <p class="mpr-hint" id="mpr-saro-hint">${s ? mrq_esc(mpr_saroSub(s)) : 'The SARO this RFA is charged to. Optional — leave blank for none.'}</p>`;
+}
+
+function mpr_saroFilter(q) {
+    if (!q) return mpr_saros;
+    return mpr_saros.filter(s => String(s.saro_id || '').toLowerCase().includes(q) || String(s.description || '').toLowerCase().includes(q));
+}
+
+function mpr_saroRenderDropdown(rows) {
+    const dd = mpr_$('mpr-saro-dd');
+    if (!dd) return;
+    if (!rows.length) {
+        dd.innerHTML = '<div class="mpr-saro-item mpr-muted">No matching SARO</div>';
+        dd.classList.add('open');
+        return;
+    }
+    dd.innerHTML = rows.map(s => `<div class="mpr-saro-item" data-id="${mrq_esc(s.id)}">
+            <div>${mrq_esc(s.saro_id || ('#' + s.id))}</div>
+            <div class="mpr-sub">${mrq_esc(mpr_saroSub(s))}</div>
+        </div>`).join('');
+    dd.classList.add('open');
+    dd.querySelectorAll('.mpr-saro-item[data-id]').forEach(item => {
+        item.addEventListener('mousedown', e => {
+            e.preventDefault();
+            const s = mpr_saros.find(x => String(x.id) === item.dataset.id);
+            if (s) mpr_saroSelect(s);
+        });
+    });
+}
+
+function mpr_saroSelect(s) {
+    mpr_saroPicked = s;
+    const idEl = mpr_$('mpr-saro-id'), searchEl = mpr_$('mpr-saro-search'), hint = mpr_$('mpr-saro-hint'), dd = mpr_$('mpr-saro-dd');
+    if (idEl) idEl.value = s.id;
+    if (searchEl) searchEl.value = s.saro_id || ('#' + s.id);
+    if (hint) hint.textContent = mpr_saroSub(s);
+    if (dd) dd.classList.remove('open');
+}
+
+// The text in the box was edited: whatever was picked is withdrawn (pick-only — nothing is kept from typed
+// text until it matches a real SARO, same convention the create form's own picker uses).
+function mpr_saroWithdraw() {
+    mpr_saroPicked = null;
+    const idEl = mpr_$('mpr-saro-id'), hint = mpr_$('mpr-saro-hint');
+    if (idEl) idEl.value = '';
+    if (hint) hint.textContent = 'The SARO this RFA is charged to. Optional — leave blank for none.';
+}
+
+// A SARO number typed in full (case-insensitive) counts as picking it.
+function mpr_saroResolveTyped() {
+    const searchEl = mpr_$('mpr-saro-search');
+    if (!searchEl) return;
+    const text = searchEl.value.trim().toLowerCase();
+    if (!text || mpr_saroPicked) return;
+    const exact = mpr_saros.filter(s => String(s.saro_id || '').trim().toLowerCase() === text);
+    if (exact.length === 1) mpr_saroSelect(exact[0]); // two SAROs of one number: ambiguous, left unpicked
+}
+
+function mpr_saroSetupSearch() {
+    const searchEl = mpr_$('mpr-saro-search'), dd = mpr_$('mpr-saro-dd');
+    if (!searchEl || !dd) return;
+
+    searchEl.addEventListener('input', () => {
+        const q = searchEl.value.trim().toLowerCase();
+        mpr_saroWithdraw();
+        clearTimeout(mpr_saroDebounce);
+        mpr_saroDebounce = setTimeout(() => mpr_saroRenderDropdown(mpr_saroFilter(q)), 150);
+    });
+    searchEl.addEventListener('focus', () => {
+        if (!mpr_$('mpr-saro-id')?.value && !searchEl.value.trim()) mpr_saroRenderDropdown(mpr_saroFilter(''));
+    });
+    searchEl.addEventListener('blur', () => {
+        clearTimeout(mpr_saroDebounce);
+        setTimeout(() => dd.classList.remove('open'), 150);
+        mpr_saroResolveTyped();
+    });
+}
 
 function mpr_linesHtml(lines) {
     lines = Array.isArray(lines) ? lines : [];
@@ -552,6 +707,15 @@ function mpr_render(r) {
         `<p class="mpr-hint">Required when returning${rv.return_actor ? ` — they go to the ${mrq_esc(rv.return_actor)}` : ' — they go to the requesting office'}. Not used when endorsing or approving.</p>` +
         `<textarea id="mpr-remarks" class="mpr-desc-input" rows="3" maxlength="${MPR_REMARKS_MAX}" placeholder="e.g. missing supporting documents, wrong amount"></textarea>`);
 
+    // SARO — RFA only. Editable in Process mode (any FMD reviewer, same latitude as Purpose / Description
+    // above), read-only in View mode. mpr_saroPicked seeds from r.saro (the SARO this RFA is already charged
+    // to, attached by BudgetAllocationService::attachSaro()) — null for an RFA with none yet.
+    const isRfa = String(r.allocation_type || '').toUpperCase() === 'RFA';
+    mpr_saroPicked = isRfa ? (r.saro || null) : null;
+    const saroCard = !isRfa ? '' : mpr_card('SARO', mpr_viewOnly
+        ? mpr_saroReadHtml(mpr_saroPicked)
+        : mpr_saroPickerHtml(mpr_saroPicked));
+
     const detailsHtml = [
         returnedCard,
         mpr_card('Request',
@@ -571,6 +735,7 @@ function mpr_render(r) {
         mpr_card('Purchase Documents',
             mpr_docRow('Purchase Request (PR)', r.pr_number, r.pr_amount) +
             mpr_docRow('Purchase Order (PO)', r.po_number, r.po_amount)),
+        saroCard,
         mpr_card('Purpose / Description', mpr_viewOnly
             ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
             : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`),
@@ -586,6 +751,7 @@ function mpr_render(r) {
         : detailsHtml;
     mpr_renderTabs();
     mpr_$('mpr-remarks')?.addEventListener('input', e => { e.target.classList.remove('is-invalid'); mpr_showErr(''); });
+    if (!mpr_viewOnly && isRfa) mpr_saroSetupSearch();
     mpr_setButtons(canDecide);
 
     mpr_renderPrint();

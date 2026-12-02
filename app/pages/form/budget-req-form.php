@@ -104,8 +104,15 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     #bgr-top-row.bgr-coe-row #bgr-region-group { display:none; }
     /* A Project's own Type of Fund/Component/Sub-Component/Proposed Amount row — four fields. */
     .bgr-row-4 { display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px;margin-bottom:16px; }
-    /* Same row, plus Source of Fund and Program Source (both before Proposed Amount) — six fields. */
-    .bgr-row-6 { display:grid;grid-template-columns:repeat(6, 1fr);gap:14px;margin-bottom:16px; }
+    /* A Project's own repeatable Line Items — one ".bgr-proj-li-row" (Type of Fund, Component,
+       Sub-Component, Source of Fund, Program Source, Proposed Amount, plus its own remove button) per
+       "+ Add Line Item" click; see bgr_addProjectLineItemRow(). */
+    .bgr-proj-li-wrap { display:flex;flex-direction:column;gap:14px; }
+    .bgr-proj-li-row { display:grid;grid-template-columns:repeat(6, 1fr) 36px;gap:14px;align-items:start; }
+    .bgr-proj-li-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
+        background:transparent;color:var(--afims-danger, #DC3545);font-size:18px;line-height:1;cursor:pointer;
+        width:36px;height:36px;border-radius:8px;margin-top:20px;transition:background .15s,color .15s; }
+    .bgr-proj-li-remove:hover { background:var(--afims-danger, #DC3545);color:var(--afims-pure-white, #FFFFFF); }
     .bgr-group { display:flex;flex-direction:column;gap:5px; }
     .bgr-group.full { margin-bottom:16px; }
     .bgr-label { font-size:11px;font-weight:700;color:var(--afims-text, #1A1B21);
@@ -156,8 +163,12 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-block:hover { border-color:color-mix(in srgb, var(--afims-heading-fill, #000E3E) 30%, var(--afims-border, #E4ECF2));
         box-shadow:0 2px 10px rgba(15,32,69,.12); }
     .bgr-block-hd { display:flex;align-items:flex-start;gap:10px;padding-bottom:14px;margin-bottom:14px;
-        border-bottom:1px solid color-mix(in srgb, var(--afims-border, #E4ECF2) 55%, var(--afims-text-disabled, #A9AAB8)); }
-    .bgr-block.bgr-collapsed .bgr-block-hd { padding-bottom:0;margin-bottom:0;border-bottom:none; }
+        border-bottom:1px solid color-mix(in srgb, var(--afims-border, #E4ECF2) 55%, var(--afims-text-disabled, #A9AAB8));
+        transition:padding-bottom .25s ease,margin-bottom .25s ease,border-bottom-color .25s ease; }
+    /* border-bottom-color (not border-bottom:none) — only a property's VALUE can transition smoothly;
+       toggling between a style and "none" can't, so the border stays 1px solid always and just fades to
+       transparent instead, same color-fade trick .bgr-block-body-inner's own opacity uses below. */
+    .bgr-block.bgr-collapsed .bgr-block-hd { padding-bottom:0;margin-bottom:0;border-bottom-color:transparent; }
     .bgr-block-project-wrap { flex:1;min-width:0; }
     .bgr-block-project-code-wrap { flex:0 0 260px;min-width:0; }
     .bgr-block-project-code-display { font-family:'IBM Plex Mono',monospace;background:var(--afims-surface, #FFFFFF);
@@ -173,8 +184,18 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         margin-top:20px;transition:transform .15s,background .15s; }
     .bgr-block-toggle:hover { background:var(--afims-surface-subtle, #F4F7FA); }
     .bgr-block.bgr-collapsed .bgr-block-toggle { transform:rotate(-90deg); }
-    .bgr-block-body { display:flex;flex-direction:column;gap:12px; }
-    .bgr-block.bgr-collapsed .bgr-block-body { display:none; }
+    /* Collapse/expand animates smoothly via the "0fr/1fr grid track" technique — animating a plain
+       height isn't possible (height:auto can't be transitioned), and max-height needs a guessed-too-tall
+       value that makes the animation's speed inconsistent across projects with different numbers of line
+       items. .bgr-block-body itself is the single-row grid track (its size is what actually animates);
+       .bgr-block-body-inner is that one row's own content — overflow:hidden and min-height:0 on it are
+       both required for the track to actually clip visually as it shrinks toward 0fr, not just logically
+       resize while the (still natural-height) content pokes out the bottom. */
+    .bgr-block-body { display:grid;grid-template-rows:1fr;transition:grid-template-rows .25s ease; }
+    .bgr-block-body-inner { display:flex;flex-direction:column;gap:12px;overflow:hidden;min-height:0;
+        transition:opacity .2s ease; }
+    .bgr-block.bgr-collapsed .bgr-block-body { grid-template-rows:0fr; }
+    .bgr-block.bgr-collapsed .bgr-block-body-inner { opacity:0; }
     .bgr-block-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
         background:var(--afims-danger-soft, #FAE1E3);color:var(--afims-danger, #DC3545);
         font-size:24px;line-height:1;cursor:pointer;width:42px;height:42px;border-radius:8px;margin-top:20px;
@@ -290,7 +311,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .tt-menu { width:100%;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);
         border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);margin-top:4px;z-index:10000;
         max-height:260px;overflow-y:auto;overflow-x:hidden; }
-    /* Program Source's own column is one of six in its row (.bgr-row-6) — far too narrow for its
+    /* Program Source's own column is one of six in its row (.bgr-proj-li-row) — far too narrow for its
        entries (full sentences), which wrapped onto 3-4 lines each at 100% width. Widened past the
        input's own width (anchored to its left edge, extending right over whatever sits next to it) —
        #bgr-body has no horizontal clipping, and the modal itself (.u-modal-2xl) is comfortably wider
@@ -332,9 +353,9 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     @media (max-width: 520px) { .bgr-row { grid-template-columns:1fr; } }
     @media (max-width: 760px) { .bgr-row-4 { grid-template-columns:1fr; } }
     @media (max-width: 640px) { .bgr-row-3 { grid-template-columns:1fr; } }
-    @media (max-width: 1100px) { .bgr-row-6 { grid-template-columns:1fr 1fr 1fr; } }
-    @media (max-width: 760px) { .bgr-row-6 { grid-template-columns:1fr 1fr; } }
-    @media (max-width: 480px) { .bgr-row-6 { grid-template-columns:1fr; } }
+    @media (max-width: 1100px) { .bgr-proj-li-row { grid-template-columns:1fr 1fr 1fr 36px; } }
+    @media (max-width: 760px) { .bgr-proj-li-row { grid-template-columns:1fr 1fr 36px; } }
+    @media (max-width: 480px) { .bgr-proj-li-row { grid-template-columns:1fr 36px; } }
 
     /* ── Dark mode ──────────────────────────────────────────────────────
        --afims-heading-fill stays NAVY in dark mode (it is a fill colour for white text), so every place above that
@@ -802,9 +823,11 @@ function bgr_syncSubComponentForComponent(subSel, componentId, keep = '') {
         .catch(e => bgr_toast(e.message, 'error'));
 }
 
-// A Project block's own Component changed — its paired Sub-Component (same block) narrows to match.
+// A Line Item row's own Component changed — its paired Sub-Component (same row — a Project block can
+// have several rows, each with its own Component/Sub-Component pair, see bgr_addProjectLineItemRow())
+// narrows to match.
 function bgr_onBlockComponentChange(selectEl) {
-    const subSel = selectEl.closest('.bgr-block')?.querySelector('.bgr-block-sub-component');
+    const subSel = selectEl.closest('.bgr-proj-li-row')?.querySelector('.bgr-block-sub-component');
     bgr_syncSubComponentForComponent(subSel, selectEl.value, subSel?.value);
 }
 
@@ -1123,15 +1146,15 @@ function bgr_updatePblockRemoveVisibility() {
     });
 }
 
-/* ── Project blocks — one per "Project line item" (fims.budget_req_project) ────────────────────
-   The regular Program/Project flow simplifies a Project down to ONE Proposed Amount, posted at save
-   time as a single budget_line_items row against a fixed account (chart-of-accounts id 214, "Work-
-   in-Process Inventory" — see bgr_save()). Its own Region (fims.project.rc_id) is no longer picked
-   per block — the whole request now shares the ONE Region picked at #bgr-region (see
-   bgr_buildProgramPayload) — so a brand-new project here simply inherits it. `wrapEl` is the
-   container this block is appended to — a Program block's own .bgr-pblock-projects-wrap. COE mode
-   has no Project at all — see #bgr-coe-blocks-wrap/bgr_addCoeSubComponentBlock() instead, which
-   keeps the flexible chart-of-accounts line-items table this used to also build in coeMode. */
+/* ── Project blocks — one per fims.budget_req_project ────────────────────────────────────────────
+   Each holds one or more repeatable Line Item rows (bgr_addProjectLineItemRow(), "+ Add Line Item"),
+   every one posted at save time as its own budget_line_items row against a fixed account (chart-of-
+   accounts id 214, "Work-in-Process Inventory" — see bgr_buildProgramPayload()). Its own Region
+   (fims.project.rc_id) is no longer picked per block — the whole request now shares the ONE Region
+   picked at #bgr-region (see bgr_buildProgramPayload) — so a brand-new project here simply inherits
+   it. `wrapEl` is the container this block is appended to — a Program block's own
+   .bgr-pblock-projects-wrap. COE mode has no Project at all — see #bgr-coe-blocks-wrap/
+   bgr_addCoeSubComponentBlock() instead, which keeps its own, differently-shaped line-items table. */
 function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     bgr_blockSeq++;
     const block = document.createElement('div');
@@ -1160,65 +1183,33 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
             <button type="button" class="bgr-block-remove" title="Remove project">&times;</button>
         </div>
         <div class="bgr-block-body">
-            <div class="bgr-row-6">
-                <div class="bgr-group">
-                    <label class="bgr-label">Type of Fund <span class="req">*</span></label>
-                    <select class="bgr-select bgr-block-type-of-fund"><option value="">— Select type of fund —</option></select>
-                </div>
-                <div class="bgr-group">
-                    <label class="bgr-label">Component</label>
-                    <select class="bgr-select bgr-block-component"><option value="">— None —</option></select>
-                </div>
-                <div class="bgr-group">
-                    <label class="bgr-label">Sub-Component</label>
-                    <select class="bgr-select bgr-block-sub-component"><option value="">— None —</option></select>
-                </div>
-                <!-- Fixed 3-option list, plain text (fims.budget_line_items.source_of_fund) — no lookup
-                     table/loader, unlike Type of Fund/Component/Sub-Component above (see
-                     BudgetLineItemService::SOURCE_OF_FUND_OPTIONS). -->
-                <div class="bgr-group">
-                    <label class="bgr-label">Source of Fund <span class="req">*</span></label>
-                    <select class="bgr-select bgr-block-source-of-fund">
-                        <option value="">— Select source of fund —</option>
-                        <option value="BEGINNING BALANCE">Beginning Balance</option>
-                        <option value="NEW FUNDS">New Funds</option>
-                        <option value="ACCOUNTS PAYABLE">Accounts Payable</option>
-                    </select>
-                </div>
-                <!-- Flat list (fims.program_source — specific named source programs/projects), optional,
-                     independent of the header's own Program/Sub-Program. A plain <select> here listed
-                     all 26+ entries (full sentences) with no search — a type-to-search typeahead
-                     instead, same widget Project uses (bgr_initProjectTypeahead), but filtered locally
-                     against BGR_PROGRAM_SOURCES (already fully loaded at bootstrap — see
-                     bgr_loadProgramSources) rather than fetched per keystroke. -->
-                <div class="bgr-group bgr-block-program-source-wrap">
-                    <label class="bgr-label">Program Source</label>
-                    <input type="text" class="bgr-input bgr-block-program-source-name" placeholder="Type to search…" autocomplete="off">
-                    <input type="hidden" class="bgr-block-program-source" value="">
-                </div>
-                <div class="bgr-group">
-                    <label class="bgr-label">Proposed Amount <span class="req">*</span></label>
-                    <div class="bgr-amt-wrap">
-                        <span class="bgr-amt-prefix">₱</span>
-                        <input type="text" inputmode="decimal" class="bgr-input bgr-block-amount" placeholder="0.00" oninput="bgr_fmtAmount(this);bgr_updateGrandTotal();">
-                    </div>
-                </div>
-            </div>
+            <!-- The single grid row .bgr-block-body itself animates (see its own CSS comment) — everything
+                 that collapses/expands lives in this one inner wrapper, never as a direct child of
+                 .bgr-block-body. -->
+            <div class="bgr-block-body-inner">
+                <!-- One ".bgr-proj-li-row" per line item (see bgr_addProjectLineItemRow()/"+ Add Line Item"
+                     below) — each carries its own full Type of Fund/Component/Sub-Component/Source of
+                     Fund/Program Source/Proposed Amount, all posted as a separate fims.budget_line_items row
+                     against the same chart-of-accounts entry (id 214, "Work-in-Process Inventory"; see
+                     bgr_buildProgramPayload()). A brand-new project starts with exactly one, blank. -->
+                <div class="bgr-proj-li-wrap"></div>
+                <button type="button" class="bgr-block-add-li bgr-btn-ghost">+ Add Line Item</button>
 
-            <div class="bgr-block-docs">
-                <p class="bgr-block-docs-title">Supporting Documents</p>
-                <p class="bgr-block-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>
-                <table class="bgr-block-doc-tbl" style="display:none;">
-                    <thead><tr>
-                        <th style="width:35%;">Document Name</th>
-                        <th>Attachment</th>
-                        <th style="width:26px;"></th>
-                    </tr></thead>
-                    <tbody class="bgr-block-doc-tbody"></tbody>
-                </table>
-                <div class="bgr-block-doc-actions">
-                    <button type="button" class="bgr-block-doc-add-upload bgr-btn-ghost">+ Upload File</button>
-                    <button type="button" class="bgr-block-doc-add-link bgr-btn-ghost">+ Paste Link</button>
+                <div class="bgr-block-docs">
+                    <p class="bgr-block-docs-title">Supporting Documents</p>
+                    <p class="bgr-block-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>
+                    <table class="bgr-block-doc-tbl" style="display:none;">
+                        <thead><tr>
+                            <th style="width:35%;">Document Name</th>
+                            <th>Attachment</th>
+                            <th style="width:26px;"></th>
+                        </tr></thead>
+                        <tbody class="bgr-block-doc-tbody"></tbody>
+                    </table>
+                    <div class="bgr-block-doc-actions">
+                        <button type="button" class="bgr-block-doc-add-upload bgr-btn-ghost">+ Upload File</button>
+                        <button type="button" class="bgr-block-doc-add-link bgr-btn-ghost">+ Paste Link</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1228,34 +1219,11 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     const $nameInput = $(block.querySelector('.bgr-block-project-name'));
     bgr_initProjectTypeahead($nameInput);
 
-    // Editing an existing project under the old multi-account model: there is no longer a single
-    // "the" Type of Fund/Component once it had more than one line item — the first one's own is
-    // as good a starting point as any (saving replaces them all with the one simplified line item
-    // anyway).
-    const existingTypeOfFund = (prefillBlock?.line_items ?? []).find(li => li.type_of_fund_id)?.type_of_fund_id ?? '';
-    bgr_fillBlockTypeOfFund(block.querySelector('.bgr-block-type-of-fund'), existingTypeOfFund);
-    const componentSel = block.querySelector('.bgr-block-component');
-    const existingComponent = (prefillBlock?.line_items ?? []).find(li => li.component_id)?.component_id ?? '';
-    bgr_fillBlockComponents(componentSel, existingComponent, ['COE']);
-    const existingSubComponent = (prefillBlock?.line_items ?? []).find(li => li.sub_component_id)?.sub_component_id ?? '';
-    // componentSel.value (not existingComponent) — bgr_fillBlockComponents may have reset it to '' if
-    // existingComponent wasn't actually offered (e.g. stale "COE" data on an old CO row). Disabled
-    // until a Component is picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the
-    // backend (not awaited — bgr_addProjectBlock stays synchronous, same "briefly empty until it
-    // resolves" tradeoff the Project Code preview already makes elsewhere in this form).
-    bgr_syncSubComponentForComponent(block.querySelector('.bgr-block-sub-component'), componentSel.value, existingSubComponent);
-    // Source of Fund is a fixed, static <option> list (no loader to call) — just preselect it directly.
-    const existingSourceOfFund = (prefillBlock?.line_items ?? []).find(li => li.source_of_fund)?.source_of_fund ?? '';
-    const sourceOfFundSel = block.querySelector('.bgr-block-source-of-fund');
-    if (existingSourceOfFund) sourceOfFundSel.value = existingSourceOfFund;
-    const $programSourceInput = $(block.querySelector('.bgr-block-program-source-name'));
-    bgr_initProgramSourceTypeahead($programSourceInput);
-    const existingProgramSourceId = (prefillBlock?.line_items ?? []).find(li => li.program_source_id)?.program_source_id ?? '';
-    const existingProgramSource = BGR_PROGRAM_SOURCES.find(p => String(p.program_source_id) === String(existingProgramSourceId));
-    if (existingProgramSource) {
-        $programSourceInput.val(existingProgramSource.name).data('bgr-matched-text', existingProgramSource.name);
-        block.querySelector('.bgr-block-program-source').value = existingProgramSource.program_source_id;
-    }
+    // One ".bgr-proj-li-row" per existing line item (see bgr_addProjectLineItemRow()) — a brand-new
+    // project starts with exactly one, blank.
+    const existingLineItems = prefillBlock?.line_items ?? [];
+    (existingLineItems.length ? existingLineItems : [{}]).forEach(li => bgr_addProjectLineItemRow(block, li));
+    block.querySelector('.bgr-block-add-li').addEventListener('click', () => bgr_addProjectLineItemRow(block, {}));
 
     if (prefillBlock && prefillBlock.project_code) {
         const label = `${prefillBlock.project_code} — ${prefillBlock.project_name || ''}`;
@@ -1272,13 +1240,6 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     if (prefillBlock && prefillBlock.location) {
         block.querySelector('.bgr-block-location').value = prefillBlock.location;
     }
-    // A brand-new project block starts at zero — editing an existing one sums whatever line
-    // items it already has under the old multi-account model (collapsing them into the one
-    // figure this simplified field shows; saving replaces them with a single line item against
-    // account 214, see bgr_save()).
-    const amount = (prefillBlock?.line_items ?? []).reduce((sum, li) => sum + (Number(li.proposed_amount) || 0), 0);
-    if (amount) block.querySelector('.bgr-block-amount').value = bgr_fmtAmountInitial(amount);
-
     block.querySelector('.bgr-block-remove').addEventListener('click', () => bgr_removeProjectBlock(block));
     block.querySelector('.bgr-block-toggle').addEventListener('click', () => bgr_toggleProjectBlock(block));
 
@@ -1287,6 +1248,107 @@ function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     bgr_syncProjectInputsRegionState(); // this new block's own Project field needs its disabled state set too
     bgr_updateGrandTotal();
     return block;
+}
+
+// Appends one repeatable Line Item row to a Project block — Type of Fund, Component, Sub-Component,
+// Source of Fund, Program Source and Proposed Amount, each posted as its own fims.budget_line_items
+// row (always against chart-of-accounts id 214, "Work-in-Process Inventory" — see
+// bgr_buildProgramPayload()). `prefill` is one existing line item ({} for a brand-new row).
+function bgr_addProjectLineItemRow(block, prefill = {}) {
+    const row = document.createElement('div');
+    row.className = 'bgr-proj-li-row';
+    row.innerHTML = `
+        <div class="bgr-group">
+            <label class="bgr-label">Type of Fund <span class="req">*</span></label>
+            <select class="bgr-select bgr-block-type-of-fund"><option value="">— Select type of fund —</option></select>
+        </div>
+        <div class="bgr-group">
+            <label class="bgr-label">Component</label>
+            <select class="bgr-select bgr-block-component"><option value="">— None —</option></select>
+        </div>
+        <div class="bgr-group">
+            <label class="bgr-label">Sub-Component</label>
+            <select class="bgr-select bgr-block-sub-component"><option value="">— None —</option></select>
+        </div>
+        <!-- Fixed 3-option list, plain text (fims.budget_line_items.source_of_fund) — no lookup
+             table/loader, unlike Type of Fund/Component/Sub-Component above (see
+             BudgetLineItemService::SOURCE_OF_FUND_OPTIONS). -->
+        <div class="bgr-group">
+            <label class="bgr-label">Source of Fund <span class="req">*</span></label>
+            <select class="bgr-select bgr-block-source-of-fund">
+                <option value="">— Select source of fund —</option>
+                <option value="BEGINNING BALANCE">Beginning Balance</option>
+                <option value="NEW FUNDS">New Funds</option>
+                <option value="ACCOUNTS PAYABLE">Accounts Payable</option>
+            </select>
+        </div>
+        <!-- Flat list (fims.program_source — specific named source programs/projects), optional,
+             independent of the header's own Program/Sub-Program. A plain <select> here listed
+             all 26+ entries (full sentences) with no search — a type-to-search typeahead
+             instead, same widget Project uses (bgr_initProjectTypeahead), but filtered locally
+             against BGR_PROGRAM_SOURCES (already fully loaded at bootstrap — see
+             bgr_loadProgramSources) rather than fetched per keystroke. -->
+        <div class="bgr-group bgr-block-program-source-wrap">
+            <label class="bgr-label">Program Source</label>
+            <input type="text" class="bgr-input bgr-block-program-source-name" placeholder="Type to search…" autocomplete="off">
+            <input type="hidden" class="bgr-block-program-source" value="">
+        </div>
+        <div class="bgr-group">
+            <label class="bgr-label">Proposed Amount <span class="req">*</span></label>
+            <div class="bgr-amt-wrap">
+                <span class="bgr-amt-prefix">₱</span>
+                <input type="text" inputmode="decimal" class="bgr-input bgr-block-amount" placeholder="0.00" oninput="bgr_fmtAmount(this);bgr_updateGrandTotal();">
+            </div>
+        </div>
+        <button type="button" class="bgr-proj-li-remove" title="Remove line item">&times;</button>
+    `;
+    block.querySelector('.bgr-proj-li-wrap').appendChild(row);
+
+    // A brand-new row (no prefill at all) defaults to this office's usual Type of Fund, "NG Support -
+    // GAA" — still a plain <select>, so it can be changed before saving, same as every other field here.
+    const defaultTypeOfFundId = bgr_lookupIdByName(BGR_TYPES_OF_FUND, 'type_of_fund_id', 'NG SUPPORT - GAA');
+    bgr_fillBlockTypeOfFund(row.querySelector('.bgr-block-type-of-fund'), prefill.type_of_fund_id ?? defaultTypeOfFundId);
+    const componentSel = row.querySelector('.bgr-block-component');
+    bgr_fillBlockComponents(componentSel, prefill.component_id ?? '', ['COE']);
+    // componentSel.value (not prefill.component_id) — bgr_fillBlockComponents may have reset it to '' if
+    // that id wasn't actually offered (e.g. stale "COE" data on an old CO row). Disabled until a
+    // Component is picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the backend
+    // (not awaited — this stays synchronous, same "briefly empty until it resolves" tradeoff the
+    // Project Code preview already makes elsewhere in this form).
+    bgr_syncSubComponentForComponent(row.querySelector('.bgr-block-sub-component'), componentSel.value, prefill.sub_component_id ?? '');
+    // Source of Fund is a fixed, static <option> list (no loader to call) — just preselect it directly.
+    if (prefill.source_of_fund) row.querySelector('.bgr-block-source-of-fund').value = prefill.source_of_fund;
+    const $programSourceInput = $(row.querySelector('.bgr-block-program-source-name'));
+    bgr_initProgramSourceTypeahead($programSourceInput);
+    const existingProgramSource = BGR_PROGRAM_SOURCES.find(p => String(p.program_source_id) === String(prefill.program_source_id ?? ''));
+    if (existingProgramSource) {
+        $programSourceInput.val(existingProgramSource.name).data('bgr-matched-text', existingProgramSource.name);
+        row.querySelector('.bgr-block-program-source').value = existingProgramSource.program_source_id;
+    }
+    if (prefill.proposed_amount != null) row.querySelector('.bgr-block-amount').value = bgr_fmtAmountInitial(prefill.proposed_amount);
+
+    row.querySelector('.bgr-proj-li-remove').addEventListener('click', () => bgr_removeProjectLineItemRow(block, row));
+    bgr_updateProjLiRemoveVisibility(block);
+    bgr_updateGrandTotal();
+    return row;
+}
+
+function bgr_removeProjectLineItemRow(block, row) {
+    const wrap = block.querySelector('.bgr-proj-li-wrap');
+    if (wrap.children.length <= 1) { bgr_toast('At least one line item is required.', 'error'); return; }
+    row.remove();
+    bgr_updateProjLiRemoveVisibility(block);
+    bgr_updateGrandTotal();
+}
+
+// Hides a lone Line Item row's own Remove button (nothing to remove down to zero) — shown once a
+// second row exists, same convention bgr_updatePblockRemoveVisibility()/bgr_updateCoeSubcompRemoveVisibility() use.
+function bgr_updateProjLiRemoveVisibility(block) {
+    const rows = block.querySelectorAll('.bgr-proj-li-wrap .bgr-proj-li-row');
+    rows.forEach(row => {
+        const btn = row.querySelector('.bgr-proj-li-remove');
+        if (btn) btn.style.display = rows.length > 1 ? '' : 'none';
+    });
 }
 
 /* ── Supporting Documents — per project block, staged client-side until the
@@ -2204,24 +2266,31 @@ function bgr_buildProgramPayload(pblock, label) {
         const location    = block.querySelector('.bgr-block-location').value.trim();
         if (!projectCode && !projectName) return `${label}, project ${pi + 1}: select or enter a project.`;
 
-        const typeOfFundId = block.querySelector('.bgr-block-type-of-fund').value;
-        if (!typeOfFundId) return `${label}, project ${pi + 1}: select a type of fund.`;
+        // One fims.budget_line_items row per "+ Add Line Item" row (see bgr_addProjectLineItemRow()),
+        // always against the same chart-of-accounts entry (id 214, "Work-in-Process Inventory").
+        const liRows = Array.from(block.querySelectorAll('.bgr-proj-li-wrap .bgr-proj-li-row'));
+        const lineItems = [];
+        for (let li = 0; li < liRows.length; li++) {
+            const row = liRows[li];
+            const liLabel = `${label}, project ${pi + 1}, line item ${li + 1}`;
 
-        const componentId = block.querySelector('.bgr-block-component').value; // optional — '' = none
-        const subComponentId = block.querySelector('.bgr-block-sub-component').value; // optional — '' = none
+            const typeOfFundId = row.querySelector('.bgr-block-type-of-fund').value;
+            if (!typeOfFundId) return `${liLabel}: select a type of fund.`;
 
-        const sourceOfFund = block.querySelector('.bgr-block-source-of-fund').value;
-        if (!sourceOfFund) return `${label}, project ${pi + 1}: select a source of fund.`;
+            const componentId = row.querySelector('.bgr-block-component').value; // optional — '' = none
+            const subComponentId = row.querySelector('.bgr-block-sub-component').value; // optional — '' = none
 
-        const programSourceId = block.querySelector('.bgr-block-program-source').value; // optional — '' = none
+            const sourceOfFund = row.querySelector('.bgr-block-source-of-fund').value;
+            if (!sourceOfFund) return `${liLabel}: select a source of fund.`;
 
-        const amount = bgr_unformatAmount(block.querySelector('.bgr-block-amount').value);
-        if (!amount || Number(amount) <= 0) return `${label}, project ${pi + 1}: proposed amount is required.`;
+            const programSourceId = row.querySelector('.bgr-block-program-source').value; // optional — '' = none
 
-        // One line item, always against the same chart-of-accounts entry (id 214, "Work-in-Process
-        // Inventory") — see bgr_addProjectBlock's own doc comment for why the per-line Account Code
-        // picker was dropped from this flow.
-        const lineItems = [{ account_id: '214', type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, source_of_fund: sourceOfFund, program_source_id: programSourceId, particulars: projectName || projectCode, proposed_amount: amount }];
+            const amount = bgr_unformatAmount(row.querySelector('.bgr-block-amount').value);
+            if (!amount || Number(amount) <= 0) return `${liLabel}: proposed amount is required.`;
+
+            lineItems.push({ account_id: '214', type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, source_of_fund: sourceOfFund, program_source_id: programSourceId, particulars: projectName || projectCode, proposed_amount: amount });
+        }
+        if (!lineItems.length) return `${label}, project ${pi + 1}: add at least one line item.`;
 
         const supportingDocuments = bgr_getProjectDocPayload(block, docFiles);
 
@@ -2443,9 +2512,10 @@ function bgr_updateGrandTotal() {
     const display = $bgr('bgr-grand-total-display');
     if (!display) return;
     // COE mode's per-project line-item totals (.bgr-block-li-total-amt, #bgr-coe-blocks-wrap's one
-    // block) and the regular flow's single Proposed Amount fields (.bgr-block-amount, summed across
-    // EVERY Program block's own Projects) never coexist in the same modal session — summing both,
-    // unscoped, is just a convenient way to cover either mode with one function.
+    // block) and the regular flow's own Proposed Amount fields (.bgr-block-amount, one per Line Item
+    // row — see bgr_addProjectLineItemRow() — summed across EVERY Program block's own Projects) never
+    // coexist in the same modal session — summing both, unscoped, is just a convenient way to cover
+    // either mode with one function.
     const liTotal = Array.from(document.querySelectorAll('.bgr-block-li-total-amt'))
         .reduce((sum, cell) => sum + (parseFloat(bgr_unformatAmount(cell.textContent)) || 0), 0);
     const amtTotal = Array.from(document.querySelectorAll('.bgr-block-amount'))

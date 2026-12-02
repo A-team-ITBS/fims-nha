@@ -21,9 +21,9 @@ BEGIN
     END IF;
 END $$;
 
--- Retention withheld from a contractor is a liability until released — Guaranty/Security Deposits
--- Payable, the same account fims.sl_masters.'SL-RETENTION-01' already breaks down by SL.
-UPDATE fims.deduction_types SET account_code = '2-04-01-040' WHERE code = 'RETENTION';
+-- The RETENTION/ATC default account_code backfills (this file originally set them directly) now run
+-- in "04 - seed_data/41 - deduction_types_atc_codes_backfill_account_code.sql" instead — account_code
+-- FKs to fims.chart_of_accounts, which isn't seeded yet when this alter-phase file runs.
 
 ALTER TABLE fims.atc_codes
 ADD COLUMN IF NOT EXISTS account_code VARCHAR(30);
@@ -40,7 +40,3 @@ BEGIN
         FOREIGN KEY (account_code) REFERENCES fims.chart_of_accounts(account_code);
     END IF;
 END $$;
-
--- All of this project's seeded ATC codes are BIR withholding — they all post to the same Due to
--- BIR liability, same account fims.sl_masters.'SL-DUEBIR-WTAX' already breaks down by SL.
-UPDATE fims.atc_codes SET account_code = '2-02-01-010' WHERE account_code IS NULL;
