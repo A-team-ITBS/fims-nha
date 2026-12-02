@@ -182,6 +182,7 @@ return [
     "admin_fee_rates_page" => \DI\create(AdminFeeRatesPage::class),
     "investment_property_page" => \DI\create(InvestmentPropertyPage::class),
     "financial_schedules_page" => \DI\create(FinancialSchedulesPage::class),
+    "project_costing_page" => \DI\create(ProjectCostingPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

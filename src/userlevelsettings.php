@@ -251,7 +251,9 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}investment-property-page.php","-2","0"],
     ["{FIMS}investment-property-page.php","0","0"],
     ["{FIMS}financial-schedules-page.php","-2","0"],
-    ["{FIMS}financial-schedules-page.php","0","0"]];
+    ["{FIMS}financial-schedules-page.php","0","0"],
+    ["{FIMS}project-costing-page.php","-2","0"],
+    ["{FIMS}project-costing-page.php","0","0"]];
 
 /**
  * Tables
@@ -378,4 +380,5 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["admin-fee-page.php","admin_fee_page","Administration Fees",true,"{FIMS}","AdminFeePage"],
     ["admin-fee-rates-page.php","admin_fee_rates_page","Administration Fee Rate",true,"{FIMS}","AdminFeeRatesPage"],
     ["investment-property-page.php","investment_property_page","Investment Property",true,"{FIMS}","InvestmentPropertyPage"],
-    ["financial-schedules-page.php","financial_schedules_page","Financial Schedules",true,"{FIMS}","FinancialSchedulesPage"]];
+    ["financial-schedules-page.php","financial_schedules_page","Financial Schedules",true,"{FIMS}","FinancialSchedulesPage"],
+    ["project-costing-page.php","project_costing_page","Project Costing",true,"{FIMS}","ProjectCostingPage"]];
