@@ -10,13 +10,13 @@ use PHPMaker2024\FIMS as App;
  * Seven reports (the old FMR page's, same names and layouts), each a tree of figures over the APPROVED budget requests — the very roll-up the COB page shows
  * (CobService::rollup(), so only Approved requests, only what the caller's RC may see, one Fiscal Year range):
  *
- *   fundsraised     Funds Raised by Source                       Type of Fund > Component > Program > Sub-Program > Project
+ *   fundsraised     Funds Raised by Source                       Type of Fund > Component > Sub-Component > Program > Sub-Program > Project
  *   fundsobligated  Funds Obligated and Balances by Source       (same tree)
- *   obligatedbyuse  Funds Obligated by Use                       Component > Program > Sub-Program > Project   (CobService layout 'use')
+ *   obligatedbyuse  Funds Obligated by Use                       Component > Sub-Component > Program > Sub-Program > Project   (CobService layout 'use')
  *   disbursedbyuse  Funds Disbursed by Use                       (same tree)
  *   fundsvstarget   Funds Raised vs Target                       by Source
  *   statusoffunds   Status of Funds                              by Source
- *   corpreceipts    Status of Corporate and Other Receipts       the Corporate Receipt fund only: Component > Program
+ *   corpreceipts    Status of Corporate and Other Receipts       the Corporate Receipt fund only: Component > Sub-Component > Program
  *
  * WHERE THE FIGURES COME FROM. The old FMR was built on the old COB preparation's fund balance, carry-over obligations and new funds, and on its own obligation /
  * voucher tables; none of those has a source in the new system (see COB-MONITORING.md, "Not in this version"). So, per row of the COB tree:
@@ -32,6 +32,10 @@ use PHPMaker2024\FIMS as App;
  *
  * The by-Source layouts had Beginning Balances (Fund Balance, Carry-over Obligations) and New Funds sections above the tree, and "Obligated by Use" a Carry Over /
  * Current split; with no source for those they are gone (the Obligated column splits into RFA Approved / LAA Issued instead).
+ *
+ * SUB-COMPONENTS, named as in the COB's Generate Report (CobService::SUB_LABELS; "No Sub-Component" for a line with none), are a level under every Component. A COE budget request has no
+ * program or project, so COE stops at them (Personnel Services, MOOE) where every other component goes on to Program > Sub-Program > Project. It is the roll-up's `$withSubComponents`
+ * option (CobService::rollup()); the totals do not change.
  *
  *   options()   what the page's form offers: the fiscal years that have approved data, the seven reports and their levels, the units
  *   summary()   the KPI cards, for the Fiscal Year range chosen
@@ -63,22 +67,22 @@ class FmrService
     private const TREES = [
         'source' => [
             'layout_by' => 'fund_source',
-            'types' => ['fund', 'component', 'program', 'subprogram', 'project'],
-            'labels' => ['Type of Fund', 'Component', 'Program', 'Sub-Program', 'Projects'],
-            'styles' => ['fund' => 'fund', 'component' => 'comp', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
+            'types' => ['fund', 'component', 'subcomponent', 'program', 'subprogram', 'project'],
+            'labels' => ['Type of Fund', 'Component', 'Sub-Component', 'Program', 'Sub-Program', 'Projects'],
+            'styles' => ['fund' => 'fund', 'component' => 'comp', 'subcomponent' => 'cat', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
         ],
         'use' => [
             'layout_by' => 'use',
-            'types' => ['component', 'program', 'subprogram', 'project'],
-            'labels' => ['Component', 'Program', 'Sub-Program', 'Projects'],
-            'styles' => ['component' => 'section', 'program' => 'fund', 'subprogram' => 'comp', 'project' => 'proj'],
+            'types' => ['component', 'subcomponent', 'program', 'subprogram', 'project'],
+            'labels' => ['Component', 'Sub-Component', 'Program', 'Sub-Program', 'Projects'],
+            'styles' => ['component' => 'section', 'subcomponent' => 'comp', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
         ],
-        // the Corporate Receipt fund's own components and programs: the by-Source tree, cut to that fund (corporateRows())
+        // the Corporate Receipt fund's own components, sub-components and programs: the by-Source tree, cut to that fund (corporateRows())
         'corp' => [
             'layout_by' => 'fund_source',
-            'types' => ['component', 'program'],
-            'labels' => ['Component', 'Program'],
-            'styles' => ['component' => 'fund', 'program' => 'comp'],
+            'types' => ['component', 'subcomponent', 'program'],
+            'labels' => ['Component', 'Sub-Component', 'Program'],
+            'styles' => ['component' => 'fund', 'subcomponent' => 'comp', 'program' => 'cat'],
         ],
     ];
 
@@ -330,7 +334,8 @@ class FmrService
         $depth = max(0, min(count($tree['types']) - 1, $depth));   // "down to" a level the report has; 99 = all the way
         $unit = isset(self::UNITS[$unit]) ? $unit : 'full';
 
-        $rolled = $this->cob->rollup($tree['layout_by'], $filters, $scopeRcId);
+        // $withSubComponents (the last flag): every Component goes down to its Sub-Components, and COE stops there (Personnel Services, MOOE) — it has no program or project. See rollup()
+        $rolled = $this->cob->rollup($tree['layout_by'], $filters, $scopeRcId, false, false, false, false, true);
         if (!$rolled['success']) {
             return ['success' => false, 'httpCode' => 500, 'message' => 'Failed to load the report data.'];
         }
@@ -398,6 +403,7 @@ class FmrService
     /**
      * COB tree -> flat, ordered rows { style, depth, label, ...the base figures }. A node is kept when its type is one of $types, the levels the report goes down to;
      * depth is how far down the tree the row really sits (a project directly under a program is one step in, not two).
+     * Under a Component come its Sub-Components (rollup()'s $withSubComponents); COE stops there, because a COE request has no program or project.
      */
     private function flatten(array $nodes, array $types, array $styles, bool $showYear, array &$rows, int $depth = 0): void
     {
@@ -419,7 +425,7 @@ class FmrService
 
     /**
      * Status of Corporate and Other Receipts: the by-Source tree cut to the Corporate Receipt fund (the same name test CobService orders the funds by). Section I is its funds raised
-     * over the printed form's blank detail lines; Section II its obligations / payments by Component > Program; the last row is what is left. A cell with no figure is null (blank).
+     * over the printed form's blank detail lines; Section II its obligations / payments by Component > Sub-Component > Program; the last row is what is left. A cell with no figure is null (blank).
      *
      * @return array{0: array, 1: bool, 2: string} the rows, whether there is any data, "Fund type: …"
      */
@@ -455,13 +461,22 @@ class FmrService
         foreach ($components as $c) {
             $m = $this->metrics($c);
             $add('fund', 1, (string) $c['label'], $m['obligated'], $m['disbursed']);
-            if ($depth >= 1) {
-                foreach ($c['children'] ?? [] as $p) {
-                    if ($p['type'] !== 'program') {
+            if ($depth >= 1) {   // + Sub-Component (COE has nothing below them)
+                foreach ($c['children'] ?? [] as $s) {
+                    if ($s['type'] !== 'subcomponent') {
                         continue;
                     }
-                    $pm = $this->metrics($p);
-                    $add('comp', 2, (string) $p['label'], $pm['obligated'], $pm['disbursed']);
+                    $sm = $this->metrics($s);
+                    $add('comp', 2, (string) $s['label'], $sm['obligated'], $sm['disbursed']);
+                    if ($depth >= 2) {   // + Program
+                        foreach ($s['children'] ?? [] as $p) {
+                            if ($p['type'] !== 'program') {
+                                continue;
+                            }
+                            $pm = $this->metrics($p);
+                            $add('cat', 3, (string) $p['label'], $pm['obligated'], $pm['disbursed']);
+                        }
+                    }
                 }
             }
         }

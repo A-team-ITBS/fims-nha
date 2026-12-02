@@ -1759,8 +1759,8 @@ class BudgetRevisionService
     //   2. the budget request (fims.budget_req) of the SARO's fiscal year for the office of the user who FILED the request — it must be Approved for the COB to show
     //      the projects; one that does not exist yet is created, already Approved (this approval is its approval);
     //   3. then, per project, in the order entered: its program row (reused when that program / sub-program is already in the budget request); the project — the one
-    //      picked in the form, else one of that name under the program, otherwise a NEW one with a GENERATED code (GlobalService::generateProjectCode(), for the filing
-    //      user's office; the form never asks for it) and the picked Region as its rc_id; its row in the budget request (with the location); and ONE budget line
+    //      picked in the form, else one of that name under the program, otherwise a NEW one with a GENERATED code (GlobalService::generateProjectCode(), with the picked Region
+    //      as its office segment — the form previews that code but never asks for it) and the picked Region as its rc_id; its row in the budget request (with the location); and ONE budget line
     //      (fims.budget_line_items against account 214, as the Budget Request does: proposed_amount = the project's amount, suggested_amount left at 0 — nothing is
     //      "approved" — with its type of fund / component / sub-component) with one ledger row (transaction_type SUPPLEMENTAL, previous 0, amount, new = amount). The
     //      ledger's triggers then set the line's adjustment, so the amount is its Revision Amount (the COB's Amendment / Realignment column), its Approved Amount stays 0;
@@ -1889,8 +1889,9 @@ class BudgetRevisionService
                     if ($existing) {
                         $projectCode = (string) $existing['project_code'];
                     } else {
-                        // the code is generated for the user who FILED the request (its office segment), not for whoever approves it; the Region is the picked one
-                        $projectCode = GlobalService::generateProjectCode($p['program_code'], $p['sub_program_code'], $filerId, $fiscalYr);
+                        // the code's office segment is the request's Region — the one picked on the form, which is also the project's rc_id below — exactly as the Budget Request form
+                        // previews it (GET /project/next-code with the Region); only a project with no Region falls back to the office of the user who FILED the request (not the approver's)
+                        $projectCode = GlobalService::generateProjectCode($p['program_code'], $p['sub_program_code'], $filerId, $fiscalYr, $p['rc_id'] !== '' ? $p['rc_id'] : null);
                         App\Execute(
                             "INSERT INTO {$this->tableProject} (project_code, project_name, program_code, sub_program_code, rc_id)
                              VALUES (" . $str($projectCode) . ', ' . $this->q($name) . ", {$progSql}, {$subSql}, " . $str($p['rc_id'] !== '' ? $p['rc_id'] : $rcId) . ')',
