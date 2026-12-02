@@ -402,7 +402,7 @@ function vr_render(dv) {
                     <div class="vr-a-f"><dt>Payee Name</dt><dd>${vr_esc(dv.claimant_name) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>Address</dt><dd>${vr_esc(dv.claimant_address) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>TIN / Employee No.</dt><dd>${vr_esc(dv.employee_no_tin) || '—'}</dd></div>
-                    <div class="vr-a-f"><dt>Vendor (Supplier / Contractor) or Payroll</dt><dd>${vr_esc(dv.vendor_name || (dv.rfas ?? []).find(r => r.vendor_name)?.vendor_name) || '—'}</dd></div>
+                    <div class="vr-a-f"><dt>Vendor (Supplier / Contractor) or Payroll</dt><dd>${vr_esc(dv.vendor_name || (dv.vendor_id ? dv.claimant_name : '') || (dv.admin_fee ? '' : (dv.rfas ?? []).find(r => r.vendor_name)?.vendor_name)) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
@@ -1485,7 +1485,9 @@ function vje_syncAutoLines() {
     // and arrive balanced. The vendor-DV auto lines below (Dr Account Code for the gross, Cr each deduction
     // type, Cr AP) would take over / double those lines, so they are left exactly as saved.
     // A Remittance DV from the Remittance List (dv_remit: Dr Due to BIR / VAT Payable, Cr Accounts Payable) is the same.
-    if (vje_dv?.payroll || vje_dv?.remittance || vje_dv?.dv_remit) {
+    // So is an Admin Fee DV (admin_fee): its saved entry (AdminFeeService::entryFor() — Dr the billing's account / Cr AP – NHA Corporate
+    // Fund SL) is already complete; re-adding "Cr AP for the rest" would double the credit.
+    if (vje_dv?.payroll || vje_dv?.remittance || vje_dv?.dv_remit || vje_dv?.admin_fee) {
         $vr('vje-lines-tbody').querySelectorAll('tr.vje-line[data-auto-source]').forEach(tr => { delete tr.dataset.autoSource; });
         vje_recalc();
         return;
@@ -1789,6 +1791,34 @@ function vr_peso(v) {
    what the form shows by default. No Gross Amount row here: the summary below has it. */
 function vr_rfaBreakdownHtml(dv) {
     const gross = Number(dv.gross_amount) || 0;
+    // An Admin Fee DV (dv.admin_fee, AdminFeeService::forDv()): ONE account line = the fee, on the billing's RFA (locked; the fee does not
+    // use the RFA's balance) — its account is the saved entry's debit (dv.account_code, AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    if (dv.admin_fee) {
+        const code = dv.account_code || '';
+        const desc = dv.account_title || (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
+        const rfaNos = (dv.rfas ?? []).map(r => vr_esc(r.allocation_number)).join(', ') || vr_esc(dv.admin_fee.rfa_number || '—');
+        return `<table class="vr-bd-table">
+            <thead><tr>
+                <th style="text-align:left;">Account Code &ndash; Description</th>
+                <th style="text-align:left;">RFA</th>
+                <th style="text-align:right;">RFA Balance / %</th>
+                <th style="text-align:right;">Amount</th>
+                <th></th>
+            </tr></thead>
+            <tbody><tr>
+                <td>${[code, desc].filter(Boolean).map(vr_esc).join(' - ') || '—'}</td>
+                <td>${rfaNos}</td>
+                <td class="vr-bd-muted" style="text-align:right;">billing's RFA — not used</td>
+                <td><span class="vr-bd-amt">${vr_fmtNum(gross)}</span></td>
+                <td></td>
+            </tr></tbody>
+            <tfoot><tr class="vr-bd-gross">
+                <td colspan="3"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td><b>${vr_peso(gross)}</b></td>
+                <td></td>
+            </tr></tfoot>
+        </table>`;
+    }
     const rows = [];
     (dv.rfas ?? []).forEach(r => {
         const lines = (r.lines || []).length
@@ -1840,6 +1870,26 @@ function vr_fmtNum(v) {
 function vr_acctEntryHtml(dv) {
     if (dv.payroll || dv.remittance || dv.dv_remit) return '';
     const title = code => (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
+    // An Admin Fee DV: its SAVED SETUP JEV is the entry (AdminFeeService::entryFor() — one source for the form, this view, Accounting, the
+    // print and the GL), never re-derived from the RFA here.
+    if (dv.admin_fee) {
+        const saved = (dv.jev?.lines ?? []).filter(l => (Number(l.debit) || 0) > 0 || (Number(l.credit) || 0) > 0);
+        if (!saved.length) return '';
+        const td = saved.reduce((x, l) => x + (Number(l.debit) || 0), 0), tc = saved.reduce((x, l) => x + (Number(l.credit) || 0), 0);
+        const rowsHtml = saved.map(l => {
+            const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0, desc = title(l.account_code) || l.description || '';
+            return `<tr><td>${vr_esc(l.account_code)}</td><td${cr > 0 ? ' class="vr-ap-cr"' : ''}>${vr_esc(desc)}</td><td>${dr > 0 ? vr_fmtNum(dr) : ''}</td><td>${cr > 0 ? vr_fmtNum(cr) : ''}</td></tr>`;
+        }).join('');
+        return `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">C. Accounting Entry (Auto-generated)</p>
+            <div class="vr-card vr-ap-card"><table class="vr-ap-table">
+                <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
+                <tbody>${rowsHtml}
+                    <tr class="vr-ap-total${Math.abs(td - tc) > 0.005 ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(td)}</td><td>${vr_fmtNum(tc)}</td></tr>
+                </tbody>
+            </table></div>
+        </div>`;
+    }
     const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
     const gross = Number(dv.gross_amount) || 0;
     const drs = [], crs = [];

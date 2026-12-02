@@ -1045,25 +1045,36 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
    - **Create Admin Fee DV** — exactly **one** ticked row (one DV per billing, so it matches the billing's RFA; several ticked → an alert).
      Redirects to `Voucher?admin_fee=<id>`. `voucher/form.php` reads the parameter itself (`vf_bootAdminFee()` at the end of its script →
      `vf_openForAdminFee(id)`; `voucher.php` is unchanged) and fills the New DV form from `GET /admin-fee/dv-data/{id}`: payee
-     "NHA Corporate Fund", amount = the fee, particulars naming the billing DV and RFA, entry **Dr 5-02-14-990**
-     Assistance/Subsidies/Contribution-Others / **Cr 4-02-02-340** Management Fees, the fee each (`AdminFeeService::ACCT_EXPENSE` / `ACCT_INCOME`;
-     Accounting can still edit it at FOR_ACCOUNTING). There is no Accounts Payable line, so releasing the DV (check or FTLA) creates **no payment JEV**
-     (`GeneralLedgerService::createPaymentJev()` / `FtlaService` skip a DV with nothing on 2-01-01-010). The trust / subsidy split stays on the
-     billing (`trust_fee` / `subsidy_fee`) and on the DV card only. And the **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`: no search, no remove, no RFA
-     Breakdown lines). The row then shows **In DV**, and **Collected** once the DV is `RELEASED`.
+     **V-SB-005 NHA Corporate Fund** (locked, with its address / TIN), amount = the fee (editable), particulars naming the billing DV and RFA, the
+     **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`), the **Book** = the billing DV's book, section B = **one account line**
+     (the entry's debit account, on the billing's RFA, amount = the fee, editable — `vf_rfaBreakdownRows()`); deductions can be added.
+     Saving with another amount sets the billing's `fee_amount` to it (trust / subsidy kept in proportion — `syncDvLink($dvId, $id, $amount)`).
+     **Entry (CPA-approved 2026-12-02) — one source of truth.** `AdminFeeService::entryFor($id, $amount, $deductions)` builds it once:
+     Dr the billing DV's account (`app_settings.admin_fee_debit_account` = `BILLING`, e.g. 1-04-03-020 Work-in-Process) /
+     Cr `admin_fee_credit_account` 2-01-01-010 as the payee's SL under it (2-01-01-010-05 AP – NHA Corporate Fund); Dr = the DV amount, one Cr per deduction (its account, else the type's), AP = the net; in the
+     billing DV's SETUP JEV book; the payee is `admin_fee_payee_vendor_code` = V-SB-005 (`payee()`). Settings seeded by migration
+     `02 - alter_table/83` (the constants in `SETTING_DEFAULTS` are only fallbacks). `DisbursementVoucherService::prepare()` forces that
+     vendor, entry (`lines`), account and book on every create / update of an Admin Fee DV — whatever the client sends — and saves it as
+     the SETUP JEV. Everything reads that saved entry: the New DV preview (`vf_renderAcctPreview()`), the DV view (`vr_rfaBreakdownHtml()` /
+     `vr_acctEntryHtml()` for `dv.admin_fee`), Accounting's editor (`vje_syncAutoLines()` leaves an Admin Fee DV as saved — no auto AP line),
+     the print (`prp_dvEntriesWithObligation()`) and the GL posting. Release makes the normal payment JEV (Dr AP – Corporate Fund / Cr Cash).
+     4-02-02-340 Management Fees is on the DV only as a deduction (the Corporate Fund's own receipt entry is not built — PROCESS-FLOW §12). Empty "Other"
+     deductions (no rate, 0.00) are dropped on save for every DV (`prepareDeductions()`); migration 83 also deleted the old ones and moved
+     the unposted Admin Fee DVs (vendor, account, SETUP lines, book). The trust / subsidy split stays on the billing (`trust_fee` /
+     `subsidy_fee`) and the DV card. The row then shows **In DV**, and **Collected** once the DV is `RELEASED`.
    - **Create FTLA Request Memo** — one or more ticked rows. Redirects to
      `CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]`
      (`rfa` only when every ticked billing has the same RFA). That page embeds `ftla-page.php` as its **FTLA Preparation** tab;
      `ftlreq_openFromUrl()` clicks that tab (`#cpTabNav [data-cp-tab="ftla"]`, a no-op on the standalone `FtlaPage`), then
      `ftlreq_open(prefill)` → `ftlreq_selectRfa()` opens the memo filled in. The memo can be saved — see **FTLA Request Memo** below.
      The link also carries `admin_fee_ids`; **Submit to Treasury** links those billings in the same transaction
-     (`AdminFeeService::linkMemo()` → `admin_fee_billings.fund_transfer_id`, migration `03 - alter_table/70`; APPROVED, no live Admin Fee DV,
+     (`AdminFeeService::linkMemo()` → `admin_fee_billings.fund_transfer_id`, migration `02 - alter_table/70`; APPROVED, no live Admin Fee DV,
      no other live memo, Accounting / superadmin only — any failure rolls the memo back). A linked billing leaves Collect Admin Fee
      (`af_freeApproved()`), shows **In FTLA** (FTLA no. · status) and **Collected** once the FTLA is COMPLETED; `validateDvLink()` refuses
      an Admin Fee DV for it. A CANCELLED FTLA frees them: every query joins the FTLA with `status <> 'CANCELLED'`, the link is kept.
 
 **FTLA Request Memo** (`ftla-page.php`, prefix `ftlreq_`; `FtlaService::saveMemo()` / `getMemo()` / `memoDefaults()`; migration
-`_assets/sql/01 - fims/03 - alter_table/69 - fund_transfers_add_memo_request.sql`)
+`_assets/sql/01 - fims/02 - alter_table/69 - fund_transfers_add_memo_request.sql`)
 
 - A memo is saved as a **Draft FTLA** in `fims.fund_transfers`, marked by the new `memo_status` column (NULL = ordinary FTLA,
   `DRAFT`, `SUBMITTED`) plus `memo_submitted_at` / `memo_submitted_by`.
@@ -1094,8 +1105,9 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 - Links: `disbursement_vouchers.admin_fee_id` (FK → `admin_fee_billings`, added in migration 57) marks an Admin Fee DV and keeps its billing
   even after a cancel (history, so no unique index); `admin_fee_billings.disbursement_voucher_id` is the billing's **live** DV.
 - `DisbursementVoucherService` reads `admin_fee_id` from the body (`$fields['_adminFeeId']`); `AdminFeeService::validateDvLink()` in
-  `create()` / `update()` (row APPROVED, not in another live DV, amount = the fee, the DV's RFAs = the billing DV's `rfa_allocation_ids`);
-  `syncDvLink()` after the insert / update (sets both links); `releaseDv()` on cancel and delete; `forDv()` in `fetchById()` (`$row['admin_fee']`,
+  `create()` / `update()` (row APPROVED, not in another live DV, not in a live FTLA memo, the DV's RFAs = the billing DV's `rfa_allocation_ids`);
+  `syncDvLink($dvId, $id, $amount)` after the insert / update (sets both links; a DV amount different from the fee becomes the billing's
+  `fee_amount`, `trust_fee` / `subsidy_fee` scaled in proportion); `releaseDv()` on cancel and delete; `forDv()` in `fetchById()` (`$row['admin_fee']`,
   restored by `vf_loadExisting()` with the RFA kept locked).
 - **The fee does not use the RFA** (the billing usually used all of it): `checkAmountAgainstRfas()` skips the balance check,
   `priorPaymentsForRfa()` leaves Admin Fee DVs out of the RFA's paid amount, and `linkRfas()` / the delete re-derive skip them so the RFA's
@@ -1130,7 +1142,7 @@ a superadmin (user level `-1`) can do everything. Opening the two pages is the u
 - "Submit all to FMD" / "Submit all to Accounting" act on **every** row in that status, not per user or per batch.
 - The FTLA Request Memo is not a transfer: a non-settlement FTLA can only reach `SUBMITTED_TO_ACCOUNTING` when it pays a DV
   (`FtlaService::submitPaymentJev()`), so the money itself still moves through the Admin Fee DV (paid by check or by an FTLA).
-- Migration `03 - alter_table/69` must be run before the memo code is deployed — without `memo_status` every memo save fails.
+- Migration `02 - alter_table/69` must be run before the memo code is deployed — without `memo_status` every memo save fails.
 - A memo's Draft FTLA can be cancelled from the FTLA list like any FTLA; there is no memo delete.
 - The "billing" check is a plain text match on `disbursement_vouchers.particulars`; sample data tagged `SAMPLE BILLING:` always matches.
 - The PHPMaker scaffold of both pages (controller / model / view / menu / lang / `userlevelsettings`) is generated in PHPMaker — don't hand-write it.
