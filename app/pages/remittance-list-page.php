@@ -429,13 +429,12 @@ function rl_renderMonthDetail(d) {
     const tile  = (label, amount, count, note) => `<div class="rl-tile"><div class="rl-lbl">${label}</div><div class="rl-tile-amt">${rl_peso(amount)}</div><div class="rl-sub">${nv(count)} · ${note}</div></div>`;
     const tiles = '<div class="rl-tiles" style="padding:0 0 2px;">' +
         tile('Total withheld', t.total, t.vouchers, 'all three taxes') +
-        tile('Remitted', t.remitted, t.remitted_vouchers, 'in a remittance DV') +
         tile('To remit', t.ready, t.ready_vouchers, 'released, not in a DV yet') +
         tile('Not released yet', t.withheld, t.withheld_vouchers, 'voucher not released') + '</div>';
 
     // the split of an amount: already in a remittance DV / ready for the next one / voucher not released yet
-    const split = b => `<td class="text-end nha-mono">${amt(b.remitted)}</td><td class="text-end nha-mono">${amt(b.ready)}</td><td class="text-end nha-mono">${amt(b.withheld)}</td>`;
-    const splitHead = '<th class="text-end">Remitted</th><th class="text-end">To remit</th><th class="text-end">Not released yet</th>';
+    const split = b => `<td class="text-end nha-mono">${amt(b.ready)}</td>`;
+    const splitHead = '<th class="text-end">To remit</th>';
 
     // 1) each tax, and under it each ATC code with its rate and description — BIR's withholding returns and the quarterly alphalist are organized by ATC
     //    (the VAT and Penalty Tax deductions carry no ATC code, so they are listed by rate)
@@ -444,35 +443,35 @@ function rl_renderMonthDetail(d) {
         const label = r => r.atc_code
             ? `<span class="nha-mono" style="font-weight:600;">${rl_esc(r.atc_code)}</span> · ${rl_rate(r.rate)}${r.atc_description ? `<div class="rl-sub" title="${rl_esc(r.atc_description)}">${rl_esc(r.atc_description)}</div>` : ''}`
             : `at ${rl_rate(r.rate)}`;
-        return `<tr><td style="font-weight:700;">${rl_esc(x.type_name)}</td><td class="text-end">${Number(x.vouchers)}</td><td class="text-end nha-mono">${amt(x.base)}</td>
+        return `<tr><td style="font-weight:700;">${rl_esc(x.type_name)}</td><td class="text-end nha-mono">${amt(x.base)}</td>
             <td class="text-end nha-mono" style="font-weight:700;">${rl_peso(x.total)}</td>${split(x)}</tr>` +
-            rows.map(r => `<tr class="rl-rate"><td>${label(r)}</td><td class="text-end">${Number(r.vouchers)}</td><td class="text-end nha-mono">${amt(r.base)}</td>
+            rows.map(r => `<tr class="rl-rate"><td>${label(r)}</td><td class="text-end nha-mono">${amt(r.base)}</td>
                 <td class="text-end nha-mono">${rl_peso(r.total)}</td>${split(r)}</tr>`).join('');
     }).join('');
     const byTax = `<div class="nha-tbl-scroll"><table class="nha-tbl">
-        <thead><tr><th>Tax / ATC code / rate</th><th class="text-end">Vouchers</th><th class="text-end">Tax base</th><th class="text-end">Tax withheld</th>${splitHead}</tr></thead>
-        <tbody>${taxRows}<tr class="rl-total"><td>Total</td><td class="text-end">${Number(t.vouchers)}</td><td></td><td class="text-end nha-mono">${rl_peso(t.total)}</td>${split(t)}</tr></tbody>
+        <thead><tr><th>Tax / ATC code / rate</th><th class="text-end">Tax base</th><th class="text-end">Tax withheld</th>${splitHead}</tr></thead>
+        <tbody>${taxRows}<tr class="rl-total"><td>Total</td><td></td><td class="text-end nha-mono">${rl_peso(t.total)}</td>${split(t)}</tr></tbody>
     </table></div>`;
 
     // 2) each vendor (payee) — the same people the BIR 2307s are issued to
     const taxTotal = k => ((d.by_tax || []).find(x => x.type_key === k) || {}).total || 0;
     const noTin = (d.by_vendor || []).filter(v => v.missing_tin);
     const tinCell = v => v.tin ? `<span class="nha-mono">${rl_esc(v.tin)}</span>` : (v.missing_tin ? '<span class="nha-bdg nha-bdg-amber" title="This payee has a creditable tax line, so its BIR 2307 and the alphalist need its TIN">No TIN</span>' : '<span class="rl-sub">—</span>');
-    const vendorRows = (d.by_vendor || []).map(v => `<tr><td style="font-weight:600;">${rl_esc(v.vendor)}</td><td>${tinCell(v)}</td><td class="text-end">${Number(v.vouchers)}</td>
+    const vendorRows = (d.by_vendor || []).map(v => `<tr><td style="font-weight:600;">${rl_esc(v.vendor)}</td><td>${tinCell(v)}</td>
         ${Object.keys(RL_TAX).map(k => `<td class="text-end nha-mono">${amt((v.taxes || {})[k])}</td>`).join('')}
         <td class="text-end nha-mono" style="font-weight:700;">${rl_peso(v.total)}</td>${split(v)}</tr>`).join('');
     const byVendor = `<div class="nha-tbl-scroll"><table class="nha-tbl">
-        <thead><tr><th>Vendor</th><th>TIN</th><th class="text-end">Vouchers</th>${Object.keys(RL_TAX).map(k => `<th class="text-end">${rl_esc(RL_TAX[k])}</th>`).join('')}<th class="text-end">Total withheld</th>${splitHead}</tr></thead>
-        <tbody>${vendorRows}<tr class="rl-total"><td>Total</td><td></td><td class="text-end">${Number(t.vouchers)}</td>${Object.keys(RL_TAX).map(k => `<td class="text-end nha-mono">${amt(taxTotal(k))}</td>`).join('')}
+        <thead><tr><th>Vendor</th><th>TIN</th>${Object.keys(RL_TAX).map(k => `<th class="text-end">${rl_esc(RL_TAX[k])}</th>`).join('')}<th class="text-end">Total withheld</th>${splitHead}</tr></thead>
+        <tbody>${vendorRows}<tr class="rl-total"><td>Total</td><td></td>${Object.keys(RL_TAX).map(k => `<td class="text-end nha-mono">${amt(taxTotal(k))}</td>`).join('')}
             <td class="text-end nha-mono">${rl_peso(t.total)}</td>${split(t)}</tr></tbody>
     </table></div>`;
 
     // 3) the remittance DVs already made for the month
     const dvs = d.dvs || [];
     const dvBlock = dvs.length
-        ? `<div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Remittance DV</th><th>Status</th><th class="text-end">Vouchers</th><th class="text-end">Tax in the DV</th></tr></thead><tbody>${dvs.map(v =>
+        ? `<div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Remittance DV</th><th>Status</th><th class="text-end">Tax in the DV</th></tr></thead><tbody>${dvs.map(v =>
             `<tr><td class="nha-mono"><a href="#" class="nha-tbl-link" title="Open this remittance DV" onclick="event.preventDefault();rl_reviewDv(${Number(v.dv_id)})">${rl_esc(v.dv_no)}</a></td>
-                <td>${rl_dvStageBadge(v.status)}</td><td class="text-end">${Number(v.vouchers)}</td><td class="text-end nha-mono">${rl_peso(v.amount)}</td></tr>`).join('')}</tbody></table></div>`
+                <td>${rl_dvStageBadge(v.status)}</td><td class="text-end nha-mono">${rl_peso(v.amount)}</td></tr>`).join('')}</tbody></table></div>`
         : `<p class="rl-sub" style="margin:0;">No remittance DV has been made for ${rl_esc(d.period_label)} yet.</p>`;
 
     return `<p class="rl-sub" style="margin:0 0 12px;">The month is the voucher's date. <strong>Remitted</strong> = already in a remittance DV (in process or paid) · <strong>To remit</strong> = released, not in a DV yet · <strong>Not released yet</strong> = the voucher is still with Treasury.</p>

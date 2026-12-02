@@ -2384,11 +2384,7 @@ function vf_renderRemitSchedule(d) {
         g.total += Number(sc.amount || 0);
         g.lines.push(sc);
     });
-    // the payee's BIR 2307 belongs to the SOURCE voucher the tax was withheld from (this DV pays BIR, so it has none of its own): offered for a voucher with a
-    // creditable ATC line only (WV… withholding VAT is not on a 2307) — same preview as the voucher's own BIR 2307 button
-    const cert = g => g.lines.some(sc => sc.atc_code && !/^WV/i.test(String(sc.atc_code)))
-        ? ` <a href="#" style="margin-left:8px;font-weight:600;" title="Print the BIR 2307 (Certificate of Creditable Tax Withheld at Source) for this payee" onclick="event.preventDefault();vf_print2307(${Number(g.dv_id)})">BIR 2307</a>` : '';
-    const sched = groups.map(g => `<tr class="dv"><td class="m">${vf_esc(g.dv_no)}${cert(g)}</td><td>${vf_esc(String(g.dv_date || '').slice(0, 10))}</td>${oneVendor ? '' : `<td>${vf_esc(g.vendor)}</td>`}<td></td><td></td><td class="r">${vf_peso(g.total)}</td></tr>` +
+    const sched = groups.map(g => `<tr class="dv"><td class="m">${vf_esc(g.dv_no)}</td><td>${vf_esc(String(g.dv_date || '').slice(0, 10))}</td>${oneVendor ? '' : `<td>${vf_esc(g.vendor)}</td>`}<td></td><td></td><td class="r">${vf_peso(g.total)}</td></tr>` +
         g.lines.map(sc => `<tr class="atc"><td class="m">↳ ${vf_esc(sc.atc_code || sc.type_name)}</td><td></td>${oneVendor ? '' : '<td></td>'}<td class="r">${sc.rate === null || sc.rate === undefined ? '' : vf_esc(Number(sc.rate) + '%')}</td><td class="r">${vf_peso(sc.base)}</td><td class="r">${vf_peso(sc.amount)}</td></tr>`).join('')).join('');
     const nv = Number(d.vouchers) || 0, nl = (d.schedule || []).length;
 
@@ -2404,12 +2400,6 @@ function vf_renderRemitSchedule(d) {
         <div style="overflow-x:auto;"><table class="vf-rs-tbl"><thead><tr><th>Account code</th><th>Account title</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${ent}</tbody></table></div></details>`;
     box.classList.add('vf-remit-main');
     box.style.display = '';
-}
-
-/** Opens the BIR 2307 preview of a source voucher the remittance DV pays (readone/print-preview-readone.php, included with the view modal on the same page). */
-function vf_print2307(dvId) {
-    if (typeof prp_open !== 'function') { vf_showErrors(['The print preview is not available on this page.']); return; }
-    prp_open({ dv_id: Number(dvId) }, { type: 'BIR2307' });
 }
 
 function vf_applyRemittance(d) {
