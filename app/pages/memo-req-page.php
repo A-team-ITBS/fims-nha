@@ -370,6 +370,18 @@ async function mrq_bootstrapLoad() {
     mrq_bindEvents();
     mrq_applyTypes();
     await mrq_load();
+    mrq_openFromUrl();
+}
+
+// ?open=<allocation id> (e.g. Payroll Management → Create RFA): open that request's form right away. The parameter is
+// then dropped from the address so a refresh doesn't reopen it.
+function mrq_openFromUrl() {
+    const url = new URL(window.location.href);
+    const id  = Number(url.searchParams.get('open'));
+    if (!id) return;
+    url.searchParams.delete('open');
+    history.replaceState(null, '', url);
+    mrq_edit(id);
 }
 
 /* ── Kind of request (CBA / RFA+LAA) ──────────────────────────── */

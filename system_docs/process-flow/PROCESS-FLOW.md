@@ -2,7 +2,7 @@
 
 **Step-by-step walkthrough, from set-up to the posted ledgers — for SQA testing and CPA review**
 
-> **Status:** written 2026-11-17, updated 2026-12-02 (8C: Admin Fee DV amount editable — saving updates the billing's fee — and deductions allowed, e.g. "Other" on 4-02-02-340 / 5-02-14-990; new 8C Administration Fee — rate, FMD approval, Admin Fee DV with the CPA-approved entry Dr the billing's account / Cr AP – NHA Corporate Fund SL in the billing's book, vendor V-SB-005, FTLA memo path; Section 1 step 12; Section 9 step 6d; Section 12 limitations), 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
+> **Status:** written 2026-11-17, updated 2026-12-02 (Section 11 step 6: Project Costing, no Financial % column; 8C step 1c: "No data available."; 8C: Admin Fee DV amount editable — saving updates the billing's fee — and deductions allowed, e.g. "Other" on 4-02-02-340 / 5-02-14-990; new 8C Administration Fee — rate, FMD approval, Admin Fee DV with the CPA-approved entry Dr the billing's account / Cr AP – NHA Corporate Fund SL in the billing's book, vendor V-SB-005, FTLA memo path; Section 1 step 12; Section 9 step 6d; Section 12 limitations), 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
 > Management YTD / File Template, print notes) from the current code (`app/`) and the status chains in its services. Follows the
 > sidebar modules (`views/menu.php`). Tables behind each step: `system_docs/ERD/README.md`.
 > PDF version: `system_docs/process-flow/PROCESS-FLOW.pdf` — the flowcharts of this file, one process per page in
@@ -518,6 +518,7 @@ Management Fees income (4-02-02-340) is on this DV only if Accounting adds it as
 | 1 | Accounting Section Chief (RC 012) | Accounts Set-up → Administration Fees → **Select Billing DVs** | Filter (program, released dates, search); tick one or more released billing DVs; **Add to Draft** | One **Draft** row per DV; fee = billing amount × the Active rate (shown per row with the rate); the DVs leave the Select list |
 | 1a | Accounting (alternative) | Select Billing DVs | No Active rate | Refused — "There is no Active admin fee rate — set one on the Admin Fee Rates page first" |
 | 1b | Accounting (alternative) | Administration Fees → **Remove** on a Draft row | Remove it | Row deleted; its DV can be picked again |
+| 1c | Any user (alternative) | Administration Fees | Open the page with no billings, filter to nothing, or the list cannot be loaded | The table says **"No data available."** ("… for the selected filters"; when loading fails, the reason and "Press Refresh to try again" — no action buttons) |
 | 2 | Accounting Section Chief | Administration Fees → **Submit all to FMD** | Confirm | Every Draft row → **For FMD Approval** (it can no longer be removed). "Submit all" acts on every Draft row, not only yours |
 | 3 | FMD user (RC 013) | Administration Fees | **Approve** or **Disapprove** each row (Disapprove needs remarks; **Undo** until sent) | The row shows "✓ Approved / ✗ Disapproved — not yet submitted" |
 | 3a | FMD (alternative) | Administration Fees → **Submit all to Accounting** | Submit while a row is undecided | Refused — "decide every row first" |
@@ -642,6 +643,7 @@ every approved amount from the earlier sections shows up correctly.
 | 4 | Any user | Ledgers → Trial Balance | Pick the fiscal year and book | Total debits = total credits; the figures include the year's Opening Balances |
 | 4a | Any user | Reports → Trial Balance, Balance Sheet, Income Statement, Statement of Changes in Net Assets / Equity, Cash Flow | Pick the fiscal year / book; **Print** or **Export to Excel** (header buttons) | The statements agree with the Trial Balance; the print and the Excel file show the same figures |
 | 5 | Any user | Monitoring → COB Monitoring | Open the office and fiscal year from Section 3 | Approved, Revision, CBA, RFA, LAA, Available and Remaining agree with Sections 3–6; PDF and Excel reports download |
+| 6 | Any user | Monitoring → **Project Costing** | Pick the fiscal year (and a program / region, or search a project); expand Program › Sub-Program › Region › Project; click a project | Per project: Approved Budget (Section 3), RFA / LAA (Section 6), Disbursed — Released / In Process (Sections 8–9; a DV over several projects is split between them; Admin Fee DVs not counted), JEV / GL Cost (posted cost accounts, Sections 8–10), % Accomplishment (latest IAR Infrastructure statement, Section 7). Each level totals its projects. The project window has tabs RFA / LAA, DV Billings, JEVs (click for the lines) and Accomplishment |
 
 ```mermaid
 flowchart TD
@@ -656,6 +658,8 @@ flowchart TD
     FS --> END(["Verification complete"])
     MON --> FMRS["STEP 5A — FMR<br/>Any user — Reports, FMR<br/>• Seven reports from the approved COB<br/>• Preview, print, PDF / Excel"]
     FMRS --> END
+    MON --> PCS["STEP 6 — PROJECT COSTING<br/>Any user — Monitoring, Project Costing<br/>• Program › Sub-Program › Region › Project<br/>• Budget, RFA / LAA, DVs, GL cost<br/>• % Accomplishment"]
+    PCS --> END
 ```
 
 ## 12. Not built yet and known limitations
