@@ -61,6 +61,18 @@ use PHPMaker2024\FIMS\DataType;
  *   account_payable     rfa_laa_amount - disbursement — what the RFAs / LAAs have drawn that has not been disbursed yet. Worked out per line, so
  *                       it takes the vouchers into account; the stored budget_line_items.account_payable column is not used
  *
+ * Three more figures per line item split the APPROVED (SUGGESTED) AMOUNT — budget_line_items.suggested_amount, what FMD suggested in the Budget Proposal module, before any revision —
+ * by the Source of Fund the line was filed with (budget_line_items.source_of_fund, "03 - alter_table/65": BEGINNING BALANCE /
+ * NEW FUNDS / ACCOUNTS PAYABLE — the Budget Request form's field). They are what the Generate Report's Beginning Balance / New Funds columns show, and ONLY the report has them:
+ * rollup() works them out only with $withSources = true (CobReportService), and sourcesAndUses() is the report's own query, so no other caller — the COB page, RFA / LAA Monitoring, the FMR,
+ * the RFA print — gets them or pays for them:
+ *
+ *   source_fund_balance  the Approved Amount of the lines whose Source of Fund is BEGINNING BALANCE — the "Fund Balance" under Beginning Balance
+ *   source_carry_over    … ACCOUNTS PAYABLE — the "Carry-over Obligations" under Beginning Balance (the prior year's payables carried over into this budget)
+ *   source_new_funds     … NEW FUNDS
+ *                        A line with no Source of Fund (a request filed before the field existed) is in none of the three, so they can add up to less than approved_amount.
+ *   coe_amount           (COE_KEY — not a column) the Approved Amount of the lines whose COMPONENT is COE, whatever their Source of Fund: how the report tells a COE-only program / project row apart
+ *
  * Revised, Available and Remaining are all worked out, so the identities  Approved + Revision = Revised (Revision is signed: a decrease is negative,
  * i.e. Approved less the decrease),  Revised - CBA - RFA - LAA = Available = Remaining  hold on every row, group and total.
  * NOTE: suggested_amount is never changed after Budget Processing sets it. A CBA only reserves (an earmark row), an RFA / LAA draws that reservation, and an
@@ -91,6 +103,7 @@ use PHPMaker2024\FIMS\DataType;
  *                   'component' (Component > Type of Fund > ...), 'region' (Region > Program > Sub-Program > Project),
  *                   'program' (Program > Sub-Program > Originating Unit > Project) or
  *                   'use' (Component > Program > Sub-Program > Project — the FMR's by-Use reports)
+ *                   — 'fund_source' and 'use' optionally with a Sub-Component level after the Component ($withSubComponents, which the FMR asks for)
  *   fetchById()     one approved request in full: its programs, projects, line items and attachments
  *   filterOptions() what the filter drop-downs offer (only values that exist in approved data)
  *
@@ -108,6 +121,80 @@ class CobService
     public const AMOUNT_KEYS = ['approved_amount', 'revision_amount', 'revised_amount', 'cba_requested', 'available_amount', 'rfa_approved', 'laa_issued', 'remaining_balance',
         'revised_computed', 'rfa_laa_amount', 'disbursement', 'unallocated_amount', 'account_payable',
         'latest_revision_amount', 'latest_realignment_amount'];
+
+    /**
+     * The Source of Fund figures (see the header comment): Fund Balance, Carry-over Obligations, New Funds. NOT part of AMOUNT_KEYS: they are worked out only for rollup(..., $withSources = true), which only the COB's
+     * Generate Report asks for — so the COB page, the RFA / LAA Monitoring page, the FMR and the RFA print get exactly the figures, rows and SQL they always had.
+     */
+    public const SOURCE_KEYS = ['source_fund_balance', 'source_carry_over', 'source_new_funds'];
+
+    /**
+     * Carried with the SOURCE_KEYS by rollup(..., $withSources = true), and not one of the report's columns: the Approved Amount of the lines whose COMPONENT is COE. The report uses it to tell a
+     * COE-only program / project row ("No program", "No project" — a COE request has neither) from a real one, so COE can go by Component and not by program or project.
+     */
+    public const COE_KEY = 'coe_amount';
+
+    /**
+     * Whether a tree node (a rollup() node carrying COE_KEY) holds ONLY COE amounts: all its Approved Amount is on lines whose Component is COE. The COB report leaves such a
+     * program / sub-program / project row out ("No program", "No project" — a COE request has neither), so COE goes by Component and ends at its Component row.
+     */
+    public static function isCoeOnly(array $n): bool
+    {
+        $coe = (float) ($n[self::COE_KEY] ?? 0);
+
+        return abs($coe) >= 0.005 && abs((float) ($n['approved_amount'] ?? 0) - $coe) < 0.005;
+    }
+
+    /** Set by rollup() for the length of one call: whether the Source of Fund figures are worked out and carried by the rows, groups and totals. */
+    private bool $withSources = false;
+
+    /** Set by rollup() for the length of one call: whether every Component goes down to its Sub-Components first (levelsFor()), and the COE component stops there. */
+    private bool $withSubComponents = false;
+
+    /** What a line with no Sub-Component is called. */
+    public const NO_SUB = 'No Sub-Component';
+
+    /**
+     * Sub-Components as the board presentation writes them, in its order (the two Project Development ones are ONE row): budget line Sub-Component name => label. Another name is title-cased
+     * and comes after these, "No Sub-Component" last. The Generate Report (CobReportService) and the FMR's by-Sub-Component levels read the same names.
+     */
+    public const SUB_LABELS = [
+        'PROJECT DEVELOPMENT - CARRY-OVER WORKS' => 'Project Development',
+        'PROJECT DEVELOPMENT - NEW WORKS' => 'Project Development',
+        'HOUSING SUPPORT' => 'Housing Support',
+        'LAND ACQUISITION/ASSEMBLY' => 'Land Acquisition',
+        'OTHER PROJECT RELATED CAPITAL OUTLAY' => 'Other Project-Related Capital Outlay',
+        'NHA BUILDING CONSTRUCTION AND REPAIR' => 'NHA Building Construction and Repair',
+        'EQUIPMENT OUTLAY' => 'Equipment',
+        'PERSONNEL SERVICES' => 'Personnel Services',
+        'MOOE' => 'MOOE',
+    ];
+
+    /** A Sub-Component name (budget_line_items -> sub_component_type.name) as a report writes it: SUB_LABELS, else title case; a blank one is NO_SUB. */
+    public static function subLabel(string $name): string
+    {
+        $n = strtoupper(trim($name));
+        if ($n === '') {
+            return self::NO_SUB;
+        }
+
+        return self::SUB_LABELS[$n] ?? mb_convert_case(mb_strtolower($n), MB_CASE_TITLE);
+    }
+
+    /** Where a Sub-Component label sits among its siblings: SUB_LABELS' order, any other name after them, NO_SUB last. */
+    private static function subRank(string $label): int
+    {
+        static $order = null;
+        $order ??= array_flip(array_values(array_unique(self::SUB_LABELS)));
+
+        return $order[$label] ?? ($label === self::NO_SUB ? 2000 : 1000);
+    }
+
+    /** The figures every row, group and total carries: AMOUNT_KEYS, plus SOURCE_KEYS while rollup() was asked for them. */
+    private function amountKeys(): array
+    {
+        return $this->withSources ? array_merge(self::AMOUNT_KEYS, self::SOURCE_KEYS, [self::COE_KEY]) : self::AMOUNT_KEYS;
+    }
 
     public const LAYOUTS = ['region', 'fund_source', 'component', 'program', 'use'];
 
@@ -270,8 +357,7 @@ class CobService
         // Disbursement = what the vouchers connected to the line's RFAs / LAAs have disbursed (disbursementSql()); the stored
         // budget_line_items.disbursement column, which nothing writes, is not used
         $disb = 'COALESCE(dvl.dv_gross, 0)';
-
-        return [
+        $exprs = [
             'approved_amount' => $b['approved_amount'],
             'revision_amount' => $b['revision_amount'],
             'revised_amount' => $revised,
@@ -293,6 +379,19 @@ class CobService
             // Account Payable = RFA / LAA Amount - Disbursement (it foots on every row, group and total)
             'account_payable' => "({$rfaLaa} - {$disb})",
         ];
+
+        // The Approved (suggested) Amount by Source of Fund (the Generate Report's Beginning Balance / New Funds columns) — only when rollup() was asked for them. A line with no Source of Fund is in none.
+        if ($this->withSources) {
+            $suggested = $b['approved_amount'];   // budget_line_items.suggested_amount: what FMD suggested, before any revision — not the revised amount
+            $bySource = static fn (string $source): string => "CASE WHEN UPPER(TRIM(COALESCE(li.source_of_fund, ''))) = '{$source}' THEN {$suggested} ELSE 0 END";
+            $exprs['source_fund_balance'] = $bySource('BEGINNING BALANCE');
+            $exprs['source_carry_over'] = $bySource('ACCOUNTS PAYABLE');
+            $exprs['source_new_funds'] = $bySource('NEW FUNDS');
+            // the Approved Amount of the lines whose Component is COE (any Source of Fund) — see COE_KEY. Needs the `ct` (component_type) join.
+            $exprs[self::COE_KEY] = "CASE WHEN UPPER(TRIM(COALESCE(ct.name, ''))) = 'COE' THEN {$suggested} ELSE 0 END";
+        }
+
+        return $exprs;
     }
 
     /**
@@ -442,7 +541,7 @@ class CobService
     private function amountsOf(array $row): array
     {
         $out = [];
-        foreach (self::AMOUNT_KEYS as $k) {
+        foreach ($this->amountKeys() as $k) {
             $out[$k] = $this->num($row[$k] ?? 0);
         }
 
@@ -530,6 +629,72 @@ class CobService
     }
 
     // -------------------------------------------------------------------------
+    // The Generate Report's "Sources and Uses of Funds" summary
+    // -------------------------------------------------------------------------
+
+    /**
+     * The Approved (suggested) Amount — budget_line_items.suggested_amount, what FMD suggested, before any revision — of every approved budget line, cut by the things the board summary is made of,
+     * and by Source of Fund — one row per combination, for CobReportService::buildSummary() / buildDbm():
+     *   fund_group      NG (Type of Fund NG SUPPORT … / NG SUBSIDY …) · TRUST (TRUST FUND …) · OTHER (corporate receipts, any other Type of Fund, or none)
+     *   component       the line's Component name, upper-cased ('' = none)
+     *   sub_id/sub_name the line's Sub-Component (0 / '' = none)
+     *   source_of_fund  BEGINNING BALANCE · ACCOUNTS PAYABLE · NEW FUNDS, or '' when the line has none
+     *   amount          the sum of the lines' Approved (suggested) Amount
+     * $detail says how far the rows are cut beyond that (the report's deeper levels; the fewer columns, the fewer rows):
+     *   1  also by program and sub-program — program_code, program_name, sub_program_code, sub_program_name ('' for a line with none: a COE request's lines have no program)
+     *   2  also by project — fiscal_yr, project_code, project_name ('' / 0 for a line with no project)
+     *   0  those columns are constants
+     * With $withRegion every row is also cut by the REGION of the line — region_id, region_name, region_code — worked out as regionOf() does for the trees: a District office -> its Regional
+     * office, a Regional office -> itself, any other RC -> 'central' / 'Central Office' (the DBM Submission's per-region sheet); without it they are constants.
+     * The same Approved-only rule, filters and RC scope as every other COB query (conditions()).
+     *
+     * @return array{success: bool, data?: list<array>, message?: string}
+     */
+    public function sourcesAndUses(array $filters, string $scopeRcId = '', int $detail = 0, bool $withRegion = false): array
+    {
+        try {
+            $f = $this->normalizeFilters($filters);
+            $suggested = $this->lineAmountExprs()['approved_amount'];   // suggested_amount, not the revised amount
+            $program = $detail >= 1
+                ? ", COALESCE(brpg.program_code, '') AS program_code, COALESCE(pg.program_name, '') AS program_name, COALESCE(brpg.sub_program_code, '') AS sub_program_code, COALESCE(sp.sub_program_name, '') AS sub_program_name"
+                : ", '' AS program_code, '' AS program_name, '' AS sub_program_code, '' AS sub_program_name";
+            $project = $detail >= 2
+                ? ", br.fiscal_yr AS fiscal_yr, COALESCE(brpj.project_code, '') AS project_code, COALESCE(pj.project_name, '') AS project_name"
+                : ", 0 AS fiscal_yr, '' AS project_code, '' AS project_name";
+            // the region of a line, as regionOf(): `rc` = the project's office (else the filing one), `prc` = the RC above it
+            $isDistrict = "LOWER(TRIM(COALESCE(rc.office_type, ''))) = 'district' AND COALESCE(rc.parent_rc_id, '') <> ''";
+            $isRegional = "LOWER(TRIM(COALESCE(rc.office_type, ''))) = 'regional' AND COALESCE(rc.rc_id, '') <> ''";
+            $regionId = "CASE WHEN {$isDistrict} THEN rc.parent_rc_id WHEN {$isRegional} THEN rc.rc_id ELSE 'central' END";
+            $regionName = "CASE WHEN {$isDistrict} THEN COALESCE(prc.rc_name, rc.parent_rc_id) WHEN {$isRegional} THEN COALESCE(rc.rc_name, rc.rc_id) ELSE 'Central Office' END";
+            $regionCode = "CASE WHEN {$isDistrict} THEN COALESCE(prc.rc_code, '') WHEN {$isRegional} THEN COALESCE(rc.rc_code, '') ELSE '' END";
+            $region = $withRegion
+                ? ", {$regionId} AS region_id, {$regionName} AS region_name, {$regionCode} AS region_code"
+                : ", '' AS region_id, '' AS region_name, '' AS region_code";
+            $rows = App\ExecuteRows(
+                "SELECT CASE WHEN UPPER(COALESCE(tof.name, '')) LIKE 'NG SUPPORT%' OR UPPER(COALESCE(tof.name, '')) LIKE 'NG SUBSIDY%' THEN 'NG'
+                             WHEN UPPER(COALESCE(tof.name, '')) LIKE 'TRUST FUND%' THEN 'TRUST'
+                             ELSE 'OTHER' END AS fund_group,
+                        UPPER(TRIM(COALESCE(ct.name, ''))) AS component,
+                        COALESCE(sct.sub_component_type_id, 0) AS sub_id, COALESCE(sct.name, '') AS sub_name,
+                        UPPER(TRIM(COALESCE(li.source_of_fund, ''))) AS source_of_fund,
+                        COALESCE(SUM({$suggested}), 0) AS amount{$program}{$project}{$region}
+                 ".$this->fromSql().'
+                 LEFT JOIN fims.sub_component_type sct ON sct.sub_component_type_id = li.sub_component_id
+                 WHERE '.implode(' AND ', $this->conditions($f, $scopeRcId)).'
+                 GROUP BY 1, 2, 3, 4, 5'
+                .($detail >= 1 ? ', brpg.program_code, pg.program_name, brpg.sub_program_code, sp.sub_program_name' : '')
+                .($detail >= 2 ? ', br.fiscal_yr, brpj.project_code, pj.project_name' : '')
+                .($withRegion ? ", {$regionId}, {$regionName}, {$regionCode}" : ''),
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            return $this->failure('sourcesAndUses', 'Failed to load the sources and uses of funds.', $e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Roll-ups — the tree tabs
     // -------------------------------------------------------------------------
 
@@ -544,14 +709,23 @@ class CobService
      * 'COE' node (PS / MOOE -> Originating Unit -> the request, or the project when the line has one) — see splitCoe(). Off by default: the
      * Generate Report and the other callers see the tree as it always was, where a programless line sits under "No program".
      *
+     * With $withSources every node, and the totals, also carry the three SOURCE_KEYS (the Revised Amount by Source of Fund). Only the Generate Report (CobReportService) asks:
+     * everyone else gets the tree, the figures and the SQL they always had.
+     *
+     * With $withSubComponents (only the 'fund_source' and 'use' layouts, the FMR's) every Component goes down to its SUB-COMPONENTS first: under it come 'subcomponent' nodes (see SUB_LABELS — a line
+     * with none is "No Sub-Component", last). The COE component stops there, because a COE request has no program or project (Personnel Services, MOOE); every other component goes on from its
+     * Sub-Components to Program > Sub-Program > Project. Every figure is unchanged — the same lines, only cut another way. Off by default, so no other caller sees a different tree.
+     *
      * @return array{success: bool, layout_by?: string, data?: array, totals?: array, message?: string}
      */
-    public function rollup(string $layoutBy, array $filters, string $scopeRcId = '', bool $withAllocations = false, bool $splitCoe = false, bool $withRevisions = false): array
+    public function rollup(string $layoutBy, array $filters, string $scopeRcId = '', bool $withAllocations = false, bool $splitCoe = false, bool $withRevisions = false, bool $withSources = false, bool $withSubComponents = false): array
     {
         if (!in_array($layoutBy, self::LAYOUTS, true)) {
             return ['success' => false, 'message' => 'Unknown layout_by: '.$layoutBy];
         }
 
+        $this->withSources = $withSources;   // read by lineAmountExprs() / amountKeys() for the length of this call; put back below
+        $this->withSubComponents = $withSubComponents && !$splitCoe && in_array($layoutBy, ['fund_source', 'use'], true);   // read by levelsFor(); put back below
         try {
             $f = $this->normalizeFilters($filters);
 
@@ -568,14 +742,17 @@ class CobService
                         brpj.project_code, pj.project_name, brpj.location,
                         COALESCE(att.attachment_count, 0) AS attachment_count,
                         '.$this->expenseClassSql().' AS expense_class,
+                        '.($this->withSubComponents ? "COALESCE(sct.sub_component_type_id, 0) AS sub_id, COALESCE(sct.name, '') AS sub_name," : '').'
                         '.$this->sumsSql().'
                  '.$this->fromSql().'
+                 '.($this->withSubComponents ? 'LEFT JOIN fims.sub_component_type sct ON sct.sub_component_type_id = li.sub_component_id' : '').'
                  WHERE '.implode(' AND ', $this->conditions($f, $scopeRcId)).'
                  GROUP BY tof.type_of_fund_id, tof.name, ct.component_type_id, ct.name,
                           br.budget_reference_number, br.fiscal_yr,
                           '.$this->effectiveRcSql().', rc.rc_code, rc.rc_name, rc.office_type, rc.parent_rc_id, prc.rc_code, prc.rc_name,
                           brpg.budget_req_program_id, brpg.program_code, pg.program_name, brpg.sub_program_code, sp.sub_program_name,
-                          brpj.project_code, pj.project_name, brpj.location, att.attachment_count, '.$this->expenseClassSql(),
+                          brpj.project_code, pj.project_name, brpj.location, att.attachment_count, '.$this->expenseClassSql()
+                          .($this->withSubComponents ? ', sct.sub_component_type_id, sct.name' : ''),
                 'DB'
             ) ?: [];
 
@@ -613,6 +790,9 @@ class CobService
             return ['success' => true, 'layout_by' => $layoutBy, 'data' => $tree, 'totals' => $totals] + $extra;
         } catch (\Throwable $e) {
             return $this->failure('rollup', 'Failed to load the COB roll-up.', $e);
+        } finally {
+            $this->withSources = false;
+            $this->withSubComponents = false;
         }
     }
 
@@ -870,12 +1050,12 @@ class CobService
 
     private function zeroAmounts(): array
     {
-        return array_fill_keys(self::AMOUNT_KEYS, 0.0) + ['line_count' => 0];
+        return array_fill_keys($this->amountKeys(), 0.0) + ['line_count' => 0];
     }
 
     private function addTo(array $into, array $from): array
     {
-        foreach (self::AMOUNT_KEYS as $k) {
+        foreach ($this->amountKeys() as $k) {
             $into[$k] = round($into[$k] + (float) ($from[$k] ?? 0), 2);
         }
         $into['line_count'] += (int) ($from['line_count'] ?? 0);
@@ -919,15 +1099,45 @@ class CobService
         ]];
         $project = ['type' => 'project', 'of' => fn (array $r): array => [$this->leafKey($r, false), $this->projectAttrs($r)]];
 
+        // By Sub-Component (rollup()'s $withSubComponents): every line goes down to its Sub-Component after its Component; a COE line is cut there — it has no program or project — while every
+        // other line goes on to Program > Sub-Program > Project
+        if ($this->withSubComponents) {
+            $subComponent = ['type' => 'subcomponent', 'of' => fn (array $r): array => $this->subComponentOf($r)];
+            $notCoe = fn (array $level): array => ['type' => $level['type'], 'of' => fn (array $r): ?array => $this->isCoeComponent($r) ? null : $level['of']($r)];
+            [$program, $subProgram, $project] = [$notCoe($program), $notCoe($subProgram), $notCoe($project)];
+            $below = [$subComponent, $program, $subProgram, $project];
+        } else {
+            $below = [$program, $subProgram, $project];
+        }
+
         return match ($layoutBy) {
-            'fund_source' => [$fund, $component, $program, $subProgram, $project],
+            'fund_source' => [$fund, $component, ...$below],
             'component' => [$component, $fund, $program, $subProgram, $project],
             // a program block with no Sub-Program has no Sub-Program level (see insertRow): its offices sit directly under the program
             'program' => [$program, $subProgram, $unit, $project],
             // by USE of funds (the FMR's "by Use" reports): what the money is spent on — Component > Program > Sub-Program > Project, with no Type of Fund (the source) in between
-            'use' => [$component, $program, $subProgram, $project],
+            'use' => [$component, ...$below],
             default => [$region, $program, $subProgram, $project],
         };
+    }
+
+    /** Whether a flat roll-up row is on the COE component (by name, as everywhere else: the ids of the seeded lookup rows are not guaranteed). */
+    private function isCoeComponent(array $r): bool
+    {
+        return strtoupper(trim((string) ($r['component_name'] ?? ''))) === 'COE';
+    }
+
+    /**
+     * The Sub-Component node of a row (rollup()'s $withSubComponents), named as subLabel() does. Its key is that label, so Sub-Components the presentation writes as one row (the two Project
+     * Development ones) are one node; a line with no Sub-Component is "No Sub-Component", unassigned (so it sorts last).
+     *
+     * @return array{0: string, 1: array}
+     */
+    private function subComponentOf(array $r): array
+    {
+        $label = self::subLabel((string) ($r['sub_name'] ?? ''));
+
+        return [$label, ['label' => $label, 'code' => null, 'unassigned' => $label === self::NO_SUB]];
     }
 
     /**
@@ -1143,6 +1353,12 @@ class CobService
             case 'class':   // PS, then MOOE, then anything else
                 $rank = ['PS' => 0, 'MOOE' => 1];
                 $byRank = ($rank[$a['code'] ?? ''] ?? 2) <=> ($rank[$b['code'] ?? ''] ?? 2);
+                if ($byRank !== 0) {
+                    return $byRank;
+                }
+                break;
+            case 'subcomponent':   // the presentation's order (SUB_LABELS), any other name after them ("No Sub-Component" is unassigned, so already last)
+                $byRank = self::subRank($a['label']) <=> self::subRank($b['label']);
                 if ($byRank !== 0) {
                     return $byRank;
                 }

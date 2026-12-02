@@ -3,15 +3,17 @@
  * COB — "Generate Report" dialog. prefix: cobr_
  *
  * Opened by the Generate Report button of the COB page (app/pages/cob-page.php): window.cobReport.open([tab]). The dialog has three tabs, one report each —
- *     Sources and Uses of Funds      (layout_by = fund_source)   Type of Fund → Component → Program → Sub-Program → Project
- *     Uses of Funds Per Component    (layout_by = component)     Component → Type of Fund → Program → Sub-Program → Project
- *     Uses of Funds Per Region       (layout_by = region)        Region → Program → Sub-Program → Project
+ *     Sources and Uses of Funds      (layout_by = fund_source)   the board presentation's summary: Sources by fund source, Uses by Component and Sub-Component
+ *     Uses of Funds Per Component    (layout_by = component)     the Uses of Funds table on its own: TOTAL, Capital Outlay (Project Related, Other Capital Outlay), COE — and their Sub-Components
+ *     Uses of Funds Per Region       (layout_by = region)        the Regional Offices under a TOTAL row (Summary 5) → optionally Program → Sub-Program → Project
  * — the page's own table (Per Program) is not touched. On a tab the user picks how deep the report goes (the first level only … down to the projects), checks a
- * PREVIEW (switchable PDF / Excel look), then exports to PDF or Excel.
+ * PREVIEW (switchable PDF / Excel look), then exports to PDF or Excel. Every report's table has the Source of Fund columns and only those — Total · Beginning Balance (Fund Balance,
+ * Carry-over Obligations) · New Funds, under a two-row header (CobReportService); the COB table's own eight amount columns are not in the report.
  *
  * Everything is built by the server (GET /cob/report, CobReportService): the preview is the very HTML the PDF is laid out from, the Excel
  * preview an imitation of the sheet from the same rows and palette — so a file always matches what was previewed. The report covers every record
- * matching the page's filters (not just the rows expanded on screen) in the page's Amount Unit, and only what the caller's RC may see.
+ * matching the page's filters (not just the rows expanded on screen), in the Amount Unit picked in the dialog (a dropdown of its own; it starts at the page's Amount Unit and
+ * changing it leaves the page's untouched), and only what the caller's RC may see.
  * Export buttons stay off while the preview loads or is empty, and the export asks for exactly the parameters the preview was drawn from.
  *
  * Included INSIDE the page's .nha-root (the overlay / modal rules of _shared/css/nha-fims.css are scoped to it).
@@ -28,6 +30,8 @@ $_cobr_tabs = [
         '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 4H9L8 4zm-1 4h10l1.5 4.5h-13L7 8z"/>'],
     'region' => ['Uses of Funds Per Region',
         '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><circle cx="12" cy="11" r="3" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>'],
+    'dbm' => ['DBM Submission',
+        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>'],
 ];
 ?>
 <style>
@@ -48,13 +52,16 @@ $_cobr_tabs = [
 #cobr-overlay .cobr-opt input { margin-top: 3px; accent-color: var(--afims-heading-fill, #000E3E); }
 #cobr-overlay .cobr-opt strong { display: block; font-size: 12.5px; color: var(--afims-heading, #000E3E); }
 #cobr-overlay .cobr-opt small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
+#cobr-overlay .cobr-unitbar { margin-bottom: 16px; }
+#cobr-overlay .cobr-unitbar .cobr-lbl { display: block; }
+#cobr-overlay #cobr-unit-sel { width: 100%; max-width: 260px; }
 #cobr-overlay .cobr-pvbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 #cobr-overlay .cobr-pvbar .cobr-lbl { margin: 0; }
 #cobr-overlay .cobr-seg { display: inline-flex; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; overflow: hidden; }
 #cobr-overlay .cobr-seg button { padding: 5px 14px; font-size: 12px; font-weight: 600; border: 0; background: var(--afims-surface, #fff); color: var(--afims-text-muted, #62657E); cursor: pointer; font-family: inherit; }
 #cobr-overlay .cobr-seg button.active { background: var(--afims-heading-fill, #000E3E); color: #fff; }
 #cobr-overlay .cobr-stage { max-height: 44vh; overflow: auto; padding: 14px; background: #E8ECF2; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
-#cobr-overlay .cobr-paper-wrap { min-width: 1000px; padding: 14px 16px; background: #fff; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
+#cobr-overlay .cobr-paper-wrap { min-width: 760px; padding: 14px 16px; background: #fff; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
 #cobr-overlay .cobr-empty { padding: 28px 8px; text-align: center; font-size: 13px; color: var(--afims-text-muted, #62657E); }
 #cobr-overlay .cobr-note { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
 #cobr-overlay .cobr-msg { min-height: 16px; margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: #b42318; }
@@ -80,6 +87,23 @@ $_cobr_tabs = [
             <div id="cobr-panel" role="tabpanel">
                 <p class="cobr-lbl" id="cobr-opts-lbl">What to include</p>
                 <div class="cobr-opts" id="cobr-opts" role="radiogroup" aria-labelledby="cobr-opts-lbl"></div>
+
+                <!-- Filter: which sheet of the open report, chosen apart from how deep it goes. Only a tab that defines `extras` (below) shows it — today the DBM Submission. -->
+                <div id="cobr-extra-wrap" hidden>
+                    <p class="cobr-lbl" id="cobr-extra-lbl">Additional filter</p>
+                    <div class="cobr-opts" id="cobr-extra" role="radiogroup" aria-labelledby="cobr-extra-lbl"></div>
+                </div>
+
+                <!-- Amount Unit: the report's own — it starts at the page's, picking another here reloads the preview and goes with the export; the page's own Amount Unit is not touched. -->
+                <div class="cobr-unitbar">
+                    <label class="cobr-lbl" for="cobr-unit-sel">Amount Unit</label>
+                    <select id="cobr-unit-sel" class="nha-filter-select">
+                        <option value="full">Full Amount</option>
+                        <option value="thousand">Thousands (K)</option>
+                        <option value="million">Millions (M)</option>
+                        <option value="billion">Billions (B)</option>
+                    </select>
+                </div>
 
                 <div class="cobr-pvbar">
                     <p class="cobr-lbl">Preview <span id="cobr-count"></span></p>
@@ -115,32 +139,44 @@ $_cobr_tabs = [
     // shallowest first (the server's CobReportService::LAYOUTS says the same, longhand). A level means "down to it": a program with no Sub-Program simply
     // has no Sub-Program row.
     const TABS = {
-        fund_source: { title: 'Sources and Uses of Funds', levels: [
-            ['Type of Fund', 'Only the type of fund rows'],
-            ['Type of Fund + Component', 'Fund types and their components'],
-            ['Type of Fund + Component + Program', 'Components split by program'],
-            ['Type of Fund + Component + Program + Sub-Program', 'Programs split by sub-program'],
-            ['Type of Fund + Component + Program + Sub-Program + Projects', 'Down to the projects'],
+        // The board presentation's summary — Sources by fund source (NG Support, Trust Funds, Corporate & Other Receipts), Uses by Component (Capital Outlay: Project Related and Other Capital
+        // Outlay, and COE), optionally down to the Sub-Components. `def` = the level it opens on (the full summary).
+        fund_source: { title: 'Sources and Uses of Funds', def: 1, levels: [
+            ['Uses by Component', 'Fund sources, then Capital Outlay (Project Related, Other Capital Outlay) and COE'],
+            ['Uses by Component and Sub-Component', 'As in the board presentation — down to Project Development, Housing Support … MOOE'],
+            ['Uses by Component, Sub-Component, Program and Sub-Program', 'Also the programs and sub-programs under each Capital Outlay sub-component (COE has none)'],
+            ['Uses by Component, Sub-Component, Program, Sub-Program and Project', 'Also the projects under them'],
         ] },
-        component: { title: 'Uses of Funds Per Component', levels: [
-            ['Component', 'Only the component rows'],
-            ['Component + Type of Fund', 'Components and the funds paying for them'],
-            ['Component + Type of Fund + Program', 'Funds split by program'],
-            ['Component + Type of Fund + Program + Sub-Program', 'Programs split by sub-program'],
-            ['Component + Type of Fund + Program + Sub-Program + Projects', 'Down to the projects'],
+        // The Uses of Funds table on its own: TOTAL, then Capital Outlay (Project Related, Other Capital Outlay) and COE, optionally down to the Sub-Components (the level it opens on).
+        component: { title: 'Uses of Funds Per Component', def: 1, levels: [
+            ['Component', 'TOTAL, then Capital Outlay (Project Related, Other Capital Outlay) and COE'],
+            ['Component and Sub-Component', 'Down to Project Development, Housing Support … Personnel Services, MOOE'],
+            ['Component, Sub-Component, Program and Sub-Program', 'Also the programs and sub-programs under each Capital Outlay sub-component (COE has none)'],
+            ['Component, Sub-Component, Program, Sub-Program and Project', 'Also the projects under them'],
         ] },
+        // Summary 5: the Regional Offices under a TOTAL row (the first level — as on the board slide); deeper levels split each one by program / sub-program / project.
         region: { title: 'Uses of Funds Per Region', levels: [
-            ['Region', 'Only the region rows'],
-            ['Region + Program', 'Regions split by program'],
-            ['Region + Program + Sub-Program', 'Programs split by sub-program'],
-            ['Region + Program + Sub-Program + Projects', 'Down to the projects'],
+            ['Regional Office', 'TOTAL, then one row per regional office'],
+            ['Regional Office + Program', 'Offices split by program'],
+            ['Regional Office + Program + Sub-Program', 'Programs split by sub-program'],
+            ['Regional Office + Program + Sub-Program + Projects', 'Down to the projects'],
         ] },
     };
+    // DBM Submission: the COB as sent to the DBM. It has no "What to include" (each sheet is as deep as it is); its FILTER is the sheet — COB per Component, per Region or per Program — and one is
+    // always picked (`defExtra`). The columns are those of the old sheet: Proposed Budget · Beginning Balance · New Funds · Accounts Payable.
+    TABS.dbm = { title: 'DBM Submission', levels: [], extrasLabel: 'Filter', defExtra: 'dbm_component', extras: [
+        { key: 'dbm_component', label: 'COB per Component', hint: 'Capital Outlay (Project Related, Other Capital Outlay) and COE by Sub-Component — Project Development as New Works and Carry-over Works' },
+        { key: 'dbm_region', label: 'COB per Region', hint: 'The same, with Project Development split by regional office' },
+        { key: 'dbm_program', label: 'COB per Program', hint: 'The same, with Project Development, Housing Support and Land Acquisition/Assembly split by program and sub-program' },
+    ] };
     const ORDER = Object.keys(TABS);
 
     const state = {
         tab: ORDER[0], depth: 0, mode: 'pdf',
         depths: {},        // tab -> the level chosen on it, so going back to a tab finds it as it was left (until the dialog is closed)
+        unit: '',          // the Amount Unit picked in the dialog (full | thousand | million | billion); set from the page's own when the dialog opens
+        extra: '',         // the filter of the open tab ('' = none) — the DBM Submission's sheet
+        extras: {},        // tab -> its filter, remembered like depths
         seq: 0,            // bumped on every load / close: a slow answer for an older request is dropped
         ready: false,      // there is a loaded, non-empty preview
         busy: false,       // an export is running
@@ -154,16 +190,17 @@ $_cobr_tabs = [
     function syncButtons() {
         const off = state.busy || !state.ready;
         $('cobr-pdf').disabled = $('cobr-xlsx').disabled = off;
+        $('cobr-unit-sel').disabled = state.busy;   // not while an export runs: the dialog must keep showing what is being exported
         $('cobr-pdf').textContent = state.busy && state.busyFormat === 'pdf' ? 'Preparing PDF…' : 'Export to PDF';
         $('cobr-xlsx').textContent = state.busy && state.busyFormat === 'xlsx' ? 'Preparing Excel…' : 'Export to Excel';
     }
     const preview = html => { $('cobr-preview').innerHTML = html; };
     const previewMessage = t => { preview(`<div class="cobr-empty">${esc(t)}</div>`); $('cobr-count').textContent = ''; };
 
-    // The page's filters (and central=1) as the page itself would send them, plus the Amount Unit — read now, not at load.
+    // The page's filters (and central=1) as the page itself would send them, plus the Amount Unit — the one picked in this dialog (it starts at the page's), read now, not at load.
     function pageQuery() {
         if (typeof cob_params !== 'function' || typeof cob_state === 'undefined') throw new Error('The COB page is not ready.');
-        return Object.assign({}, cob_params(), { unit: cob_state.unit });
+        return Object.assign({}, cob_params(), { unit: state.unit || cob_state.unit });
     }
 
     async function call(query) {
@@ -187,9 +224,20 @@ $_cobr_tabs = [
 
     function renderOptions() {
         const tab = TABS[state.tab];
+        $('cobr-opts-lbl').hidden = $('cobr-opts').hidden = !tab.levels.length;   // a tab with no levels (DBM Submission) has no "What to include"
         $('cobr-opts').innerHTML = tab.levels.map(([label, hint], i) => `<label class="cobr-opt${i === state.depth ? ' on' : ''}">
             <input type="radio" name="cobr-depth" value="${i}"${i === state.depth ? ' checked' : ''}>
             <span><strong>${esc(label)}</strong><small>${esc(hint)}</small></span></label>`).join('');
+    }
+
+    // The filter block: shown only on a tab that has `extras` (the DBM Submission), under its own title (`extrasLabel`).
+    function renderExtras() {
+        const extras = TABS[state.tab].extras;
+        $('cobr-extra-wrap').hidden = !extras;
+        $('cobr-extra-lbl').textContent = TABS[state.tab].extrasLabel || 'Additional filter';
+        $('cobr-extra').innerHTML = (extras || []).map(x => `<label class="cobr-opt${x.key === state.extra ? ' on' : ''}">
+            <input type="radio" name="cobr-extra" value="${esc(x.key)}"${x.key === state.extra ? ' checked' : ''}>
+            <span><strong>${esc(x.label)}</strong><small>${esc(x.hint)}</small></span></label>`).join('');
     }
 
     function renderPreview(model) {
@@ -211,7 +259,7 @@ $_cobr_tabs = [
         syncButtons(); setMsg('');
         previewMessage('Loading preview…');
         try {
-            const query = Object.assign(pageQuery(), { layout_by: state.tab, depth: state.depth, format: 'json' });
+            const query = Object.assign(pageQuery(), { layout_by: state.tab, depth: state.depth, format: 'json' }, state.extra ? { extra: state.extra } : {});
             const json = await call(query);
             if (my !== state.seq) return;                 // closed, or another tab / depth chosen, while loading
             state.query = query; state.model = json.data;
@@ -225,9 +273,9 @@ $_cobr_tabs = [
     // Another report. Not while an export runs (it would leave the dialog showing something other than what is being exported).
     function setTab(tab, focus) {
         if (!TABS[tab] || tab === state.tab || state.busy) return;
-        state.depths[state.tab] = state.depth;
-        state.tab = tab; state.depth = state.depths[tab] || 0;
-        renderTabs(); renderOptions();
+        state.depths[state.tab] = state.depth; state.extras[state.tab] = state.extra;
+        state.tab = tab; state.depth = state.depths[tab] ?? TABS[tab].def ?? 0; state.extra = state.extras[tab] ?? TABS[tab].defExtra ?? '';
+        renderTabs(); renderOptions(); renderExtras();
         if (focus) $('cobr-tab-' + tab).focus();
         load();
     }
@@ -236,8 +284,11 @@ $_cobr_tabs = [
     function open(tab) {
         const overlay = $('cobr-overlay');
         if (!overlay.classList.contains('open')) state.lastFocus = document.activeElement;
-        state.tab = TABS[tab] ? tab : ORDER[0]; state.depth = 0; state.depths = {}; state.busy = false;
-        renderTabs(); renderOptions();
+        state.tab = TABS[tab] ? tab : ORDER[0]; state.depth = TABS[state.tab].def ?? 0; state.depths = {}; state.extra = TABS[state.tab].defExtra ?? ''; state.extras = {}; state.busy = false;
+        renderTabs(); renderOptions(); renderExtras();
+        // the Amount Unit starts at the page's (read now: the page's script loads after this one); changing it here leaves the page's own as it is
+        state.unit = (typeof cob_state !== 'undefined' && cob_state.unit) || 'full';
+        $('cobr-unit-sel').value = state.unit;
         $('cobr-unit').textContent = '—';
         overlay.classList.add('open');
         $('cobr-tab-' + state.tab).focus();
@@ -303,6 +354,17 @@ $_cobr_tabs = [
             if (e.target.name !== 'cobr-depth') return;
             state.depth = parseInt(e.target.value, 10) || 0;
             $('cobr-opts').querySelectorAll('.cobr-opt').forEach(l => l.classList.toggle('on', l.contains(e.target)));
+            load();
+        });
+        $('cobr-extra').addEventListener('change', e => {
+            if (e.target.name !== 'cobr-extra') return;
+            state.extra = e.target.value;
+            $('cobr-extra').querySelectorAll('.cobr-opt').forEach(l => l.classList.toggle('on', l.contains(e.target)));
+            load();
+        });
+        $('cobr-unit-sel').addEventListener('change', e => {
+            if (state.busy) return;
+            state.unit = e.target.value;
             load();
         });
         $('cobr-seg-pdf').addEventListener('click', () => setMode('pdf'));

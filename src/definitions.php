@@ -181,6 +181,7 @@ return [
     "admin_fee_page" => \DI\create(AdminFeePage::class),
     "admin_fee_rates_page" => \DI\create(AdminFeeRatesPage::class),
     "investment_property_page" => \DI\create(InvestmentPropertyPage::class),
+    "financial_schedules_page" => \DI\create(FinancialSchedulesPage::class),
 
     // User table
     "usertable" => \DI\get("users"),
