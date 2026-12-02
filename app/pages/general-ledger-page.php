@@ -1247,10 +1247,8 @@ async function gl_detailCards(kind, json, opts, sls) {
         .filter(o => byCode[o.code] || Math.abs(ops[o.code] || 0) >= 0.005)
         .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_detailBlocks(byCode[o.code] || [], dn, ops[o.code] || 0, opts.fiscal_year) }));
 }
-// a balance as the Detailed sheet prints it: "-" for zero, else the amount with the side it sits on
-const gl_dBal = (v, dn) => Math.abs(v) < 0.005 ? '-' : (v > 0 ? '+' : '−') + gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
-// Monthly print: the same balance, without the leading +/− (just the amount and Dr/Cr side)
-const gl_dBalPlain = (v, dn) => Math.abs(v) < 0.005 ? '-' : gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
+// a balance as the printed reports show it: "-" for zero, else the amount and the side it sits on (no leading +/-)
+const gl_dBal = (v, dn) => Math.abs(v) < 0.005 ? '-' : gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
 const GL_DETAIL_CSS = `<style>
 .gd-wrap{font-family:Arial,Helvetica,sans-serif;color:#000;margin-bottom:26px} .gd-wrap.pb{page-break-before:always;break-before:page}
 .gd-form{font-size:11px;font-weight:bold;min-height:13px} .gd-title{text-align:center;font-size:26px;font-weight:bold;margin:2px 0}
@@ -1347,12 +1345,12 @@ function gl_monthlyCard(c, brk, excel) {
     const dashAmt = v => `<td class="n"${xf(v)}>${v ? show(v) : '-'}</td>`;
     const body = c.blocks.map(b => {
         let rows = `<tr class="yr"><td class="d" colspan="6">${gl_esc(b.year)}</td></tr>
-<tr><td class="d">Jan 1</td><td>Balance</td><td></td><td class="n">-</td><td class="n">-</td><td class="n">${gl_dBalPlain(b.beg, dn)}</td></tr>`;
+<tr><td class="d">Jan 1</td><td>Balance</td><td></td><td class="n">-</td><td class="n">-</td><td class="n">${gl_dBal(b.beg, dn)}</td></tr>`;
         b.months.forEach((mo, i) => {
             mo.cats.forEach((cat, ci) => {
                 rows += `<tr><td class="d">${ci === 0 ? gl_esc(`${GL_MON[mo.m - 1]} ${mo.day}`) : mo.day}</td>`
                     + `<td>${gl_esc(cat.label)}</td><td class="c">${gl_esc(cat.code)}</td>${dashAmt(cat.d)}${dashAmt(cat.c)}`
-                    + `<td class="n">${ci === mo.cats.length - 1 ? gl_dBalPlain(mo.bal, dn) : ''}</td></tr>`;
+                    + `<td class="n">${ci === mo.cats.length - 1 ? gl_dBal(mo.bal, dn) : ''}</td></tr>`;
             });
             if (i < b.months.length - 1) rows += '<tr class="sep"><td colspan="6"></td></tr>';
         });
