@@ -24,7 +24,7 @@ namespace PHPMaker2024\FIMS;
  *   /fund_tracking/list                                      (the tree table; app/routes/fund_tracking.php)
  *
  * The Statement opens as a modal: the Status of Funds of ONE SARO (the client's `for print` sheet — the SARO and its NCAs, then the RFAs / LAAs obligated under it with
- * what has been disbursed against each, and the balance), optionally limited to one RC (Responsibility Center). It is PDF only: the preview is the PDF the server renders
+ * what has been disbursed against each, and the balance), optionally limited to one RC (shown as "Region" on the page and the PDF). It is PDF only: the preview is the PDF the server renders
  * (POST /print/sof → StatusOfFundPrintService) and Print / Download PDF use that same file. The RFAs / LAAs listed are, first, the ones CONNECTED to the SARO — its number picked on
  * the RFA form (SARO section, budget_allocation.fund_tracking_id) — which are exact and count whatever their Sub-Program; the SARO picker says how many each SARO has, and the
  * info line under the filters how many of the listed rows are connected. Besides them: the RFAs / LAAs on the budget lines of the supplemental budgets linked to the SARO, or — a
@@ -278,8 +278,8 @@ $_sof_api = Config('API.FIMS_URL');
                         <select id="sof-rp-saro" class="nha-filter-select"></select>
                     </div>
                     <div class="nha-filter-group nha-filter-group-md">
-                        <label class="nha-filter-label" for="sof-rp-rc">Responsibility Center</label>
-                        <select id="sof-rp-rc" class="nha-filter-select"><option value="">All RCs</option></select>
+                        <label class="nha-filter-label" for="sof-rp-rc">Region</label>
+                        <select id="sof-rp-rc" class="nha-filter-select"><option value="">All Regions</option></select>
                     </div>
                 </div>
                 <p class="sof-rp-info" id="sof-rp-info"></p>
@@ -828,7 +828,7 @@ async function sof_openReport() {
     $sof('sof-rp-title').textContent = 'Status of Funds — Statement';
     $sof('sof-rp-saro').innerHTML = '<option value="">Loading…</option>';
     $sof('sof-rp-saro').disabled = true;
-    $sof('sof-rp-rc').innerHTML = '<option value="">All RCs</option>';
+    $sof('sof-rp-rc').innerHTML = '<option value="">All Regions</option>';
     $sof('sof-rp-rc').disabled = true;
     $sof('sof-rp-info').textContent = '';
     sof_rpRelease(); sof_rpReady(false); sof_rpMsg('Loading the SAROs…');
@@ -865,7 +865,7 @@ async function sof_rpLoad() {
         const d = rp.stmt = json.data;
 
         const rcs = d.rcs || [], rcSel = $sof('sof-rp-rc');
-        rcSel.innerHTML = '<option value="">All RCs</option>' + rcs.map(rc => `<option value="${sof_esc(rc.rc_id)}">${sof_esc(rc.rc_name)} (${rc.count})</option>`).join('');
+        rcSel.innerHTML = '<option value="">All Regions</option>' + rcs.map(rc => `<option value="${sof_esc(rc.rc_id)}">${sof_esc(rc.rc_name)} (${rc.count})</option>`).join('');
         rcSel.value = rp.rcId;
         rcSel.disabled = !rcs.length;
 

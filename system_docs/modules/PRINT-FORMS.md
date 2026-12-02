@@ -1358,7 +1358,7 @@ the choice opens a preview modal with **Print** (PDF only) and **Download** on a
 
 `StatusOfFundPrintService` (print type `SOF`). A4 portrait, Helvetica 8pt, no letterhead (its own title block). **HTML / PDF only** — registered without a `script`, so
 `format: 'docx'` answers 400. The client's per-SARO `for print` sheet: left-aligned title (NATIONAL HOUSING AUTHORITY / STATUS OF FUNDS FOR <SARO description> / (In Million Pesos) /
-As of <today> / optional *Responsibility Center*), a ruled table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE (heading repeats on every page): the SARO and
+As of <today> / optional *Region* — the RC's name), a ruled table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE (heading repeats on every page): the SARO and
 each NCA, **TOTAL**, *Obligations:* with one row per RFA / LAA, **Total**, **B A L A N C E**, then Prepared / Reviewed / Noted by. Million pesos to three decimals, a negative in brackets,
 a zero left blank on an RFA row.
 
