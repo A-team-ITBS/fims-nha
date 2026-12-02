@@ -1290,6 +1290,88 @@ class PayrollManagementService
 
     // ═══ Import ══════════════════════════════════════════════════════════════════════════
 
+    /**
+     * The checks that depend on the payroll month / year and on the rest of FIMS, added to parseUpload()'s blocking / warnings so
+     * Preview shows now what would otherwise fail later at Create RFA, the DV or the remittances:
+     *   blocking  the fiscal year is not set up (the RFA needs it);
+     *   warnings  an expense account with no approved budget line of that year, or not enough left on it (Create RFA is refused
+     *             until the budget covers it); a government share whose account has no Due to … (GOV_SHARE_PAYABLE — its JEV
+     *             would credit Accounts Payable); the payroll deduction types not set up (the DV shows them as "Other"); an
+     *             employee no. already on file under another name.
+     */
+    private function readinessChecks(array &$parsed, array $period): void
+    {
+        $y = (int) $period['year'];
+        if (!(int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.fiscal_year WHERE fiscal_yr = {$y}", 'DB')) {
+            $parsed['blocking'][] = "Fiscal year {$y} is not set up in FIMS — the month's RFA can't be made. Ask an administrator to add it.";
+        }
+
+        // what the month's RFA will request per expense account: the employees' pay (by_account) + the government share
+        $need = $parsed['by_account'] ?? [];
+        $catById = [];
+        foreach ($parsed['used_items'] ?? [] as $it) {
+            $catById[(int) $it['payroll_item_id']] = $it['category'];
+        }
+        $govAccts = [];
+        foreach ($parsed['employees'] as $e) {
+            foreach ($e['lines'] as $id => $l) {
+                if (($catById[$id] ?? '') === 'EMPLOYER_SHARE' && str_starts_with((string) $l['account_code'], '5-')) {
+                    $need[$l['account_code']] = ($need[$l['account_code']] ?? 0) + $l['amount'];
+                    $govAccts[$l['account_code']] = true;
+                }
+            }
+        }
+        $unmappedGov = array_values(array_filter(array_keys($govAccts), fn ($a) => self::govSharePayable((string) $a) === self::DV_AP_ACCOUNT));
+        if ($unmappedGov) {
+            $parsed['warnings'][] = 'Government share on ' . implode(', ', $unmappedGov) . ' has no Due to … account set (PayrollManagementService::GOV_SHARE_PAYABLE) — its JEV line would credit Accounts Payable.';
+        }
+
+        $need = array_filter($need, fn ($a) => $a >= 0.005);
+        if ($need) {
+            $approved = (new BudgetLineItemService())->fetchApproved('', '', '', (string) $y);
+            $best = [];
+            foreach (($approved['success'] ?? false) ? $approved['data'] : [] as $li) {
+                $a = (string) $li['account_code'];
+                $best[$a] = max($best[$a] ?? 0, (float) $li['available_amount']);
+            }
+            $short = [];
+            ksort($need);
+            foreach ($need as $acct => $amt) {
+                if (!isset($best[$acct])) {
+                    $short[] = "{$acct} (needs " . number_format($amt, 2) . ', no approved line)';
+                } elseif ($best[$acct] + 0.005 < $amt) {
+                    $short[] = "{$acct} (needs " . number_format($amt, 2) . ', only ' . number_format($best[$acct], 2) . ' available)';
+                }
+            }
+            if ($short) {
+                $parsed['warnings'][] = "The FY {$y} budget doesn't cover every account yet, so Create RFA will be refused until it does: " . implode('; ', $short) . '.';
+            }
+        }
+
+        if (!(int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.deduction_types WHERE is_active AND code LIKE 'PAYROLL\\_%'", 'DB')) {
+            $parsed['warnings'][] = 'The payroll deduction types (GSIS, PhilHealth, Pag-IBIG, Withholding Tax) are not set up — the DV will show the deductions as "Other".';
+        }
+
+        $nos = array_map(fn ($e) => $this->str($e['employee_no']), $parsed['employees']);
+        if ($nos) {
+            $onFile = [];
+            foreach (App\ExecuteRows("SELECT employee_no, last_name, first_name FROM {$this->tEmp} WHERE employee_no IN (" . implode(', ', $nos) . ')', 'DB') ?: [] as $o) {
+                $onFile[$o['employee_no']] = $o;
+            }
+            $diff = [];
+            foreach ($parsed['employees'] as $e) {
+                $o = $onFile[$e['employee_no']] ?? null;
+                if ($o && (strcasecmp(trim($o['last_name']), $e['last_name']) !== 0 || strcasecmp(trim((string) $o['first_name']), $e['first_name']) !== 0)) {
+                    $diff[] = "{$e['employee_no']} (file: {$e['last_name']}, {$e['first_name']} — on file: {$o['last_name']}, {$o['first_name']})";
+                }
+            }
+            if ($diff) {
+                $parsed['warnings'][] = 'These employee nos. are already on file under another name — check they are the right person: '
+                    . implode('; ', array_slice($diff, 0, 10)) . (count($diff) > 10 ? ' …' : '') . '.';
+            }
+        }
+    }
+
     /** Parse the uploaded file and return its totals and what blocks / needs checking — nothing is saved. */
     public function preview($file, array $data): array
     {
@@ -1302,6 +1384,7 @@ class PayrollManagementService
             if (!$parsed['success']) {
                 return $parsed;
             }
+            $this->readinessChecks($parsed, $period);
             $existing = $this->periodState($period['month'], $period['year']);
 
             return ['success' => true, 'data' => $this->summaryOf($parsed, $period) + ['existing' => $existing]];
@@ -1327,6 +1410,7 @@ class PayrollManagementService
             if (!$parsed['success']) {
                 return $parsed;
             }
+            $this->readinessChecks($parsed, $period);
             if ($parsed['blocking']) {
                 return ['success' => false, 'message' => 'The payroll file cannot be imported yet.', 'errors' => $parsed['blocking'], 'fix_items' => $parsed['fix_items'] ?? []];
             }
@@ -1520,6 +1604,16 @@ class PayrollManagementService
         }
         $usedItems    = [];   // item_code => item row: active items with amounts in this file
         $inactiveUsed = [];   // item_code => true: INACTIVE items with amounts in this file
+        // the same payroll item twice in the header row: both columns would be added together (counted twice)
+        $dupCols = [];
+        foreach (array_count_values(array_map(fn ($it) => $it['item_code'], $amountCols + $inactiveCols)) as $code => $n) {
+            if ($n > 1) {
+                $dupCols[] = $code;
+            }
+        }
+        $negCells = [];       // "Row r, ITEM: -500.00" — an amount below zero (refunds / reductions have their own columns)
+        $manyDecimals = [];   // item codes with amounts of more than 2 decimals (stored rounded to the centavo)
+        $byAccount = [];      // expense account (5-…) => net amount, signed as dvData() / the RFA count it
 
         $employees = [];
         $errors = [];
@@ -1575,6 +1669,17 @@ class PayrollManagementService
                 if (abs($num) < 0.005) {
                     continue;
                 }
+                if ($num < 0) {
+                    $negCells[] = "Row {$r}, {$item['item_code']}: " . number_format($num, 2);
+                    continue;
+                }
+                if (abs($num * 100 - round($num * 100)) > 0.0001) {
+                    $manyDecimals[$item['item_code']] = true;
+                }
+                $acct = (string) ($item['account_code'] ?? '');
+                if (str_starts_with($acct, '5-') && $item['category'] !== 'EMPLOYER_SHARE') {
+                    $byAccount[$acct] = ($byAccount[$acct] ?? 0) + ($item['category'] === 'DEDUCTION' ? -$num : $num);
+                }
                 $id = (int) $item['payroll_item_id'];
                 $usedItems[$item['item_code']] = $item;
                 $emp['lines'][$id] ??= ['amount' => 0.0, 'account_code' => $item['account_code']];
@@ -1601,6 +1706,27 @@ class PayrollManagementService
         }
 
         $blocking = $errors;
+        if ($dupCols) {
+            $blocking[] = 'These columns appear more than once in the header row — keep one of each (their amounts would be counted twice): ' . implode(', ', $dupCols) . '.';
+        }
+        if ($negCells) {
+            $blocking[] = 'Amounts must not be negative (use the refund / reduction columns instead): '
+                . implode('; ', array_slice($negCells, 0, 15)) . (count($negCells) > 15 ? ' … and ' . (count($negCells) - 15) . ' more.' : '.');
+        }
+        // the month's RFA requests each expense account's total: one that comes out negative (leave without pay / reductions
+        // larger than the earnings on it) can't be requested
+        $negAccounts = array_keys(array_filter($byAccount, fn ($a) => $a < -0.004));
+        if ($negAccounts) {
+            $blocking[] = 'These expense accounts total below zero (deductions such as leave without pay are larger than the earnings on them), so the '
+                . 'month\'s RFA can\'t be made: ' . implode(', ', array_map(fn ($a) => $a . ' (' . number_format($byAccount[$a], 2) . ')', $negAccounts)) . '.';
+        }
+        if ($employees && round($tot['EARNING'] + $tot['REFUND'] - $tot['DEDUCTION'], 2) < 0) {
+            $blocking[] = 'Total deductions (' . number_format($tot['DEDUCTION'], 2) . ') are larger than total pay ('
+                . number_format($tot['EARNING'] + $tot['REFUND'], 2) . ') — the payroll DV can\'t be made.';
+        }
+        if ($manyDecimals) {
+            $warnings[] = 'Amounts with more than 2 decimals are rounded to the centavo: ' . implode(', ', array_keys($manyDecimals)) . '.';
+        }
         if ($unmappedUsed) {
             $blocking[] = 'These columns have amounts but are not in Payroll Setup (add each as a payroll item with this item code): '
                 . implode(', ', array_map(fn ($u) => $u['column'] . ($u['code'] !== '' ? " [{$u['code']}]" : ''), $unmappedUsed)) . '.';
@@ -1620,7 +1746,7 @@ class PayrollManagementService
         // template columns that are not set up and carry no amounts in this file are simply ignored (not reported)
         return ['success' => true, 'file_name' => $name, 'employees' => $employees, 'totals' => $tot,
             'blocking' => array_slice($blocking, 0, 40), 'warnings' => array_slice($warnings, 0, 50), 'skipped_columns' => array_values(array_unique($inactive)),
-            'fix_items' => $fixItems];
+            'fix_items' => $fixItems, 'used_items' => $usedItems, 'by_account' => $byAccount];
     }
 
     /**

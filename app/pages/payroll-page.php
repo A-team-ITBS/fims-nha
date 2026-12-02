@@ -352,7 +352,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <li>Fill employees from row 2. A row of account codes just under the column names is allowed.</li>
                 <li>Don't add Gross or Net Pay columns: they are computed from the amounts.</li>
                 <li>A column marked <strong>Not set up</strong> can stay blank. If it has amounts, the import stops until it is added in Payroll Setup.</li>
-                <li><strong>Inactive</strong> columns are skipped when importing.</li>
+                <li>An <strong>Inactive</strong> column can stay blank. If it has amounts, the import stops until the item is set back to Active in Payroll Setup.</li>
             </ul>
         </details>
     </div>
