@@ -14,9 +14,6 @@ namespace PHPMaker2024\FIMS;
 $_dr_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 ?>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
 #dr-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
@@ -24,8 +21,6 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 #dr-root .dr-hint { font-size: 11.5px; color: var(--afims-text-muted, #62657E); margin-top: 2px; }
 #dr-root .dr-link { color: inherit; text-decoration: none; border-bottom: 1px dashed currentColor; }
 #dr-root .dr-link:hover { color: var(--afims-primary, #0035A9); }
-#dr-root .dr-modal { max-width: 560px; width: 94%; }
-#dr-root .dr-modal-xl { max-width: 1100px; width: 96%; }
 #dr-root .dr-scroll { max-height: 70vh; overflow: auto; }
 #dr-root .dr-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #dr-root .dr-form .dr-full { grid-column: 1 / -1; }
@@ -46,22 +41,21 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 #dr-root .dr-sub td:first-child { padding-left: 34px; }
 #dr-root .dr-progress { font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
 @media (max-width: 900px) { #dr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
+
 </style>
 
 <div id="dr-root" class="nha-root">
 
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
-            </div>
-            <div>
-                <div class="nha-hdr-tag">National Housing Authority · FIMS</div>
-                <div class="nha-hdr-title">Deductions &amp; Remittances</div>
-                <div class="nha-hdr-sub">Deductions withheld in each imported payroll month — paid to each agency through its own remittance DV.</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"/></svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Deductions &amp; Remittances</h1>
+            <p class="app-page-subtitle">Deductions withheld in each imported payroll month — paid to each agency through its own remittance DV.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="dr-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -126,7 +120,7 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 
     <!-- Detail: one month + agency -->
     <div id="dr-det-overlay" class="nha-overlay">
-        <div class="nha-modal dr-modal-xl" role="dialog" aria-modal="true" aria-labelledby="dr-det-title">
+        <div class="nha-modal dr-modal-xl u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="dr-det-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="dr-det-title">Deductions</h3>
                 <button type="button" class="nha-modal-close" onclick="dr_close('dr-det-overlay')" aria-label="Close">&times;</button>
@@ -148,7 +142,7 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 
     <!-- Step form: confirm receipt -->
     <div id="dr-act-overlay" class="nha-overlay">
-        <div class="nha-modal dr-modal" role="dialog" aria-modal="true" aria-labelledby="dr-act-title">
+        <div class="nha-modal dr-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="dr-act-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="dr-act-title">Remittance</h3>
                 <button type="button" class="nha-modal-close" onclick="dr_close('dr-act-overlay')" aria-label="Close">&times;</button>

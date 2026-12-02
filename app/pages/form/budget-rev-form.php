@@ -27,12 +27,11 @@ try {
 }
 ?>
 <style>
-/* ── Budget revision form ──────────────────────────────────────────────────
+/* ── Budget amendment form ──────────────────────────────────────────────────
    Scoped to .nha-root so it picks up the nha-fims.css tokens. It does not rely on Bootstrap's form classes: every control is
    styled here, so the form looks the same wherever it is included. */
 
 /* a wide modal for the two budget-line cards and the arrow between them */
-.nha-root #brv-overlay .nha-modal.brv-modal-wide { max-width: 1120px; }
 
 /* The modal is a flex column (header · scrolling body · footer) capped at 90vh, but this form's body and footer sit INSIDE a <form>.
    The form has to be the flex item that passes the height on; left as a plain block it just grows past the modal, which clips it —
@@ -254,6 +253,130 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-cancel {
 }
 html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save { color: #FFFFFF; background: #3861BC; border-color: #3861BC; }
 html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not([disabled]) { background: #2E59B8; }
+
+/* ── Supplemental tab: NEW projects released by a SARO ──
+   The Amendment / Realignment steps and the Supplemental panel are two <fieldset>s; setType() hides AND disables the one that is not on, so the
+   required fields of the hidden tab never block the submit. The Program blocks and the project cards follow the Budget Request form's (Region, Project, Location /
+   Type of Fund, Component, Sub-Component, Proposed Amount / Supporting Documents; the Project Code field is kept but hidden). */
+.nha-root #brv-overlay fieldset.brv-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.nha-root #brv-overlay fieldset.brv-fs[hidden] { display: none; }
+.nha-root .brv-sp-saro {
+    margin-top: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5;
+    background: var(--blue-bg, #E6EBF6); border: 1px solid var(--navy-bdr, #E6EBF6); border-left: 4px solid var(--afims-heading-fill, #000E3E); border-radius: 4px 10px 10px 4px;
+}
+.nha-root .brv-sp-saro[hidden] { display: none; }
+.nha-root .brv-sp-saro-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nha-root .brv-sp-saro-sub { color: var(--subtle, #62657E); }
+
+/* a Program block: its Program / Sub-Program and the project cards under it */
+.nha-root .brv-sp-pblock {
+    padding: 16px; background: var(--afims-surface, #FFFFFF); border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--afims-heading-fill, #000E3E) 20%, var(--bdr, #E4ECF2));
+}
+.nha-root .brv-sp-pblock + .brv-sp-pblock { margin-top: 18px; }
+.nha-root .brv-sp-pblock-hd { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px; }
+.nha-root .brv-sp-pblock-fields { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 768px) { .nha-root .brv-sp-pblock-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.nha-root .brv-sp-subhd {
+    margin: 12px 0 10px; padding-bottom: 7px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    color: var(--afims-heading-fill, #000E3E); border-bottom: 2px solid var(--bdr, #E4ECF2);
+}
+.nha-root .brv-sp-cards { display: flex; flex-direction: column; gap: 16px; margin-bottom: 12px; }
+
+/* a project card */
+.nha-root .brv-sp-card {
+    padding: 14px; background: var(--surf, #F4F7FA); border-radius: 10px; box-shadow: 0 1px 3px rgba(15, 32, 69, .08);
+    border: 1px solid color-mix(in srgb, var(--bdr, #E4ECF2) 55%, var(--subtle, #62657E));
+}
+.nha-root .brv-sp-card-hd {
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding-bottom: 14px; margin-bottom: 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bdr, #E4ECF2) 55%, var(--subtle, #62657E));
+}
+/* wide enough: the whole header on one row — chevron · Region · Project · Project Code · Location · remove (the last track is empty while the card cannot be removed) */
+@media (min-width: 1000px) {
+    .nha-root .brv-sp-card-hd {
+        display: grid; align-items: start;
+        grid-template-columns: 42px minmax(180px, 1.3fr) minmax(190px, 1.8fr) minmax(160px, 1.2fr) auto;
+    }
+}
+.nha-root .brv-sp-card.is-collapsed .brv-sp-card-hd { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
+.nha-root .brv-sp-card.is-collapsed .brv-sp-card-body { display: none; }
+.nha-root .brv-sp-card-region  { flex: 0 0 200px; min-width: 0; }
+.nha-root .brv-sp-card-project { flex: 1 1 240px; min-width: 0; }
+.nha-root .brv-sp-card-code    { flex: 0 0 230px; min-width: 0; }
+/* The Project Code field is kept in the card (it holds a picked project's code, which goes with the save) but not shown: a new project's code is generated on approval. */
+.nha-root .brv-sp-card-code[hidden] { display: none; }
+.nha-root .brv-sp-card-loc     { flex: 0 0 230px; min-width: 0; }
+.nha-root .brv-sp-codeview::placeholder { font-family: 'IBM Plex Sans', sans-serif; }
+.nha-root .brv-sp-codeview { font-family: 'IBM Plex Mono', monospace; background: var(--afims-surface, #FFFFFF); border-style: dashed; color: var(--subtle, #62657E); cursor: default; }
+.nha-root .brv-sp-toggle, .nha-root .brv-sp-card-rm, .nha-root .brv-sp-pblock-rm {
+    flex-shrink: 0; width: 42px; height: 42px; margin-top: 20px; border-radius: 8px; line-height: 1; cursor: pointer; transition: background .15s, color .15s, transform .15s;
+}
+.nha-root .brv-sp-toggle { display: flex; align-items: center; justify-content: center; border: 1px solid var(--bdr, #E4ECF2); background: var(--afims-surface, #FFFFFF); color: var(--afims-heading-fill, #000E3E); }
+.nha-root .brv-sp-toggle:hover { background: var(--surf, #F4F7FA); }
+.nha-root .brv-sp-card.is-collapsed .brv-sp-toggle { transform: rotate(-90deg); }
+.nha-root .brv-sp-card-rm, .nha-root .brv-sp-pblock-rm { border: 1px solid var(--red-bg, #FAE1E3); background: var(--red-bg, #FAE1E3); color: var(--red, #DC3545); font-size: 24px; }
+.nha-root .brv-sp-card-rm:hover, .nha-root .brv-sp-pblock-rm:hover { background: var(--red, #DC3545); color: #FFFFFF; }
+.nha-root .brv-sp-card-rm[hidden], .nha-root .brv-sp-pblock-rm[hidden] { display: none; }
+.nha-root .brv-sp-card-body { display: flex; flex-direction: column; gap: 12px; }
+/* Type of Fund · Component · Sub-Component · Source of Fund · Program Source · Proposed Amount — six fields, as on the Budget Request form */
+.nha-root .brv-sp-row6 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 640px) { .nha-root .brv-sp-row6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .nha-root .brv-sp-row6 { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* Program Source: type to search (a list of full sentences), so once the fields sit side by side its menu is wider than its own column and floats over the fields
+   to its LEFT while open (anchored to the right edge: it is the fifth of six columns, so growing rightwards would run out of the modal) */
+.nha-root .brv-sp-ps { position: relative; }
+.nha-root .brv-sp-ps-menu {
+    position: absolute; z-index: 30; top: 100%; left: 0; width: 100%; margin-top: 4px; max-height: 260px; overflow-y: auto;
+    background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .14);
+}
+@media (min-width: 640px) { .nha-root .brv-sp-ps-menu { left: auto; right: 0; width: 420px; max-width: min(420px, 85vw); } }
+.nha-root .brv-sp-ps-menu[hidden] { display: none; }
+.nha-root .brv-sp-ps-opt { padding: 8px 12px; font-size: 13px; line-height: 1.35; color: var(--afims-text, #1A1B21); cursor: pointer; }
+.nha-root .brv-sp-ps-opt:hover, .nha-root .brv-sp-ps-opt.is-active { background: var(--afims-heading-fill, #000E3E); color: #FFFFFF; }
+.nha-root .brv-sp-ps-none { padding: 8px 12px; font-size: 12px; font-style: italic; color: var(--afims-text-disabled, #A9AAB8); }
+.nha-root .brv-sp-amtwrap { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #FFFFFF); }
+.nha-root .brv-sp-amtwrap:focus-within { border-color: var(--afims-heading-fill, #000E3E); box-shadow: 0 0 0 3px rgba(15, 32, 69, .08); }
+.nha-root .brv-sp-amtpre { display: flex; align-items: center; padding: 0 12px; font-size: 13px; font-weight: 700; color: var(--subtle, #62657E); background: var(--surf, #F4F7FA); border-right: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .brv-sp-amtwrap .brv-in { border: 0; border-radius: 0; text-align: right; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+.nha-root .brv-sp-amtwrap .brv-in:focus { box-shadow: none; }
+
+/* supporting documents of a project */
+.nha-root .brv-sp-docs { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .brv-sp-docs-title { margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.nha-root .brv-sp-docs-hint { margin: 0 0 10px; font-size: 11px; color: var(--subtle, #62657E); }
+.nha-root .brv-sp-doctbl { width: 100%; margin-bottom: 10px; border-collapse: collapse; }
+.nha-root .brv-sp-doctbl th {
+    height: 30px; padding: 0 6px; text-align: left; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--sec, #62657E); background: var(--surf, #F4F7FA); border-bottom: 2px solid var(--bdr, #E4ECF2);
+}
+.nha-root .brv-sp-doctbl td { padding: 6px; vertical-align: middle; border-bottom: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .brv-sp-doctbl .brv-in { padding: 6px 9px; font-size: 12.5px; border-radius: 6px; }
+.nha-root .brv-sp-docpanel { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nha-root .brv-sp-docpick {
+    flex-shrink: 0; padding: 6px 10px; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; border-radius: 6px;
+    color: var(--afims-text, #1A1B21); background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2);
+}
+.nha-root .brv-sp-docpick:hover { background: var(--afims-surface, #FFFFFF); }
+.nha-root .brv-sp-docfile { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--subtle, #62657E); }
+.nha-root .brv-sp-docopen { flex-shrink: 0; font-size: 11.5px; font-weight: 600; white-space: nowrap; text-decoration: none; color: var(--afims-heading-fill, #000E3E); }
+.nha-root .brv-sp-docrm { flex-shrink: 0; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--red, #DC3545); font-size: 16px; line-height: 1; cursor: pointer; }
+.nha-root .brv-sp-docrm:hover { background: var(--red-bg, #FAE1E3); }
+.nha-root .brv-sp-docactions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.nha-root .brv-sp-ghost {
+    height: 34px; padding: 0 16px; font-size: 12px; font-weight: 600; cursor: pointer; border-radius: 8px;
+    color: var(--afims-text, #1A1B21); background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2);
+}
+.nha-root .brv-sp-ghost:hover { background: var(--surf, #F4F7FA); }
+.nha-root .brv-sp-add-program { margin-top: 14px; }
+.nha-root .brv-sp-grand {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 14px;
+    font-size: 13px; background: var(--blue-bg, #E6EBF6); border: 1px solid var(--navy-bdr, #E6EBF6); border-radius: 8px;
+}
+.nha-root .brv-sp-grand strong { font-variant-numeric: tabular-nums; }
+.nha-root .brv-sp-note { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--red-txt, #8F222D); }
+.nha-root .brv-sp-note[hidden] { display: none; }
 </style>
 
 <!-- The wrapper makes the modal styles apply wherever this form is included
@@ -263,9 +386,9 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 
 <!-- ── ADD / EDIT MODAL ─────────────────────────────────── -->
 <div id="brv-overlay" class="nha-overlay">
-    <div class="nha-modal nha-modal-md brv-modal-wide">
+    <div class="nha-modal brv-modal-wide u-modal-xl">
         <div class="nha-modal-hdr">
-            <h3 class="nha-modal-title" id="brv-modal-title">Add Budget Revision Request</h3>
+            <h3 class="nha-modal-title" id="brv-modal-title">Add Budget Amendment Request</h3>
             <button type="button" class="nha-modal-close" id="brv-modal-close" aria-label="Close">&times;</button>
         </div>
         <form id="brv-form">
@@ -278,11 +401,15 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 
                 <!-- what is being filed: a Revision changes one line's amount; a Realignment moves funds to a second line (setType) -->
                 <div class="nha-tabs brv-type-tabs" id="brv-type-tabs" role="tablist" aria-label="What are you filing?">
-                    <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-type="REVISION">Revision</button>
+                    <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-type="REVISION">Amendment</button>
                     <button type="button" class="nha-tab" role="tab" aria-selected="false" data-type="REALIGNMENT">Realignment</button>
+                    <button type="button" class="nha-tab" role="tab" aria-selected="false" data-type="SUPPLEMENTAL">Supplemental</button>
                 </div>
 
                 <p class="brv-intro" id="brv-intro"></p>
+
+                <!-- Amendment / Realignment: steps 1 and 2. A <fieldset> so the Supplemental tab can disable all of it (setType) — disabled fields are not validated. -->
+                <fieldset id="brv-std" class="brv-fs">
 
                 <!-- ── 1 · the budget lines: From → To (a Revision has no To line) ── -->
                 <section class="brv-step">
@@ -294,7 +421,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                         <div class="brv-cobcol">
                             <div class="brv-cob-hd">
                                 <label class="brv-lbl" for="brv-req-input">From Budget Line <span class="brv-req">*</span></label>
-                                <span class="brv-cob-role">The line being revised</span>
+                                <span class="brv-cob-role">The line being amended</span>
                             </div>
 
                             <div class="brv-reqgroup">
@@ -440,7 +567,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 
                 <!-- ── 2 · the revision: amounts and reason ── -->
                 <section class="brv-step">
-                    <h4 class="brv-step-hd"><span class="brv-step-n">2</span> <span id="brv-step2-title">Revision</span></h4>
+                    <h4 class="brv-step-hd"><span class="brv-step-n">2</span> <span id="brv-step2-title">Amendment</span></h4>
 
                     <div class="brv-rev is-single">
                         <div class="brv-fld">
@@ -468,9 +595,46 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
 
                     <div class="brv-fld brv-reason-fld">
                         <label class="brv-lbl" for="brv-reason">Reason</label>
-                        <textarea class="brv-in" id="brv-reason" rows="3" placeholder="Explain why this budget needs to be revised"></textarea>
+                        <textarea class="brv-in" id="brv-reason" rows="3" placeholder="Explain why this budget needs to be amended"></textarea>
                     </div>
                 </section>
+
+                </fieldset><!-- /#brv-std -->
+
+<!-- ── SUPPLEMENTAL: NEW projects released by a SARO — shown (and enabled) by setType('SUPPLEMENTAL'); filled by the script at the bottom of this file (window.brvSupp).
+                     The SARO is the request's; the Programs and the projects under them are built by the script (the same cards the Budget Request form uses). No Project Code
+                     field to fill in: a new project's code is generated when the request is approved (BudgetRevisionService::approveSupplemental()). ── -->
+                <fieldset id="brv-supp" class="brv-fs" hidden disabled>
+
+                    <section class="brv-step">
+                        <h4 class="brv-step-hd">SARO <span class="brv-step-sub">Pick the SARO DBM released the projects under. Only this year's SAROs (FY <?php echo date('Y'); ?>) are listed, and the Program / Sub-Program picked below narrow them to the SAROs tagged to it.</span></h4>
+
+                        <div class="brv-fld">
+                            <label class="brv-lbl" for="brv-sp-saro">SARO <span class="brv-req">*</span></label>
+                            <select class="brv-in" id="brv-sp-saro" required><option value="">Loading…</option></select>
+                        </div>
+                        <div class="brv-sp-saro" id="brv-sp-saro-card" hidden></div>
+                        <div class="brv-hint" id="brv-sp-hint"></div>
+                    </section>
+
+                    <section class="brv-step">
+                        <h4 class="brv-step-hd">Projects <span class="brv-step-sub">Add a Program, then the new projects under it — none of them is in the approved COB. "+ Add Program" adds another Program with its own projects.</span></h4>
+
+                        <!-- one block per Program (built by the script): its Program / Sub-Program and the project cards under it -->
+                        <div id="brv-sp-pblocks"></div>
+                        <button type="button" class="brv-sp-ghost brv-sp-add-program" id="brv-sp-add-program">+ Add Program</button>
+
+                        <!-- the total of every project's Proposed Amount: what is checked against the SARO's amount (shown once there is more than one project) -->
+                        <div class="brv-sp-grand" id="brv-sp-grand" hidden><span>Total of all projects</span><strong id="brv-sp-total">0.00</strong></div>
+                        <div class="brv-sp-note" id="brv-sp-note" hidden></div>
+
+                        <div class="brv-fld brv-reason-fld">
+                            <label class="brv-lbl" for="brv-sp-reason">Reason <span class="brv-optional">(optional)</span></label>
+                            <textarea class="brv-in" id="brv-sp-reason" rows="2" placeholder="Anything FMD should know about these projects"></textarea>
+                        </div>
+                    </section>
+
+                </fieldset><!-- /#brv-supp -->
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" id="brv-cancel">Cancel</button>
@@ -519,6 +683,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
    From line fills it with that line's current amount; clearing the line
    clears it.
 
+   Originating unit: a Realignment stays within the From line's originating unit, so the To picker's Originating Unit filter cannot be
+   changed — it follows the From side (the picked From line's office, else the unit picked in the From filter) and is locked to it
+   (syncToUnit()). Until the From side has a unit the To filter is free; a To line of another unit does not stay. UI only — the server
+   (BudgetRevisionService) still accepts a realignment into another office's line.
+
    Year: there is no Year filter. The From picker offers the budget lines of the CURRENT year only (CURRENT_YEAR, the server's date). A
    Realignment moves funds only within one fiscal year, so the To picker offers the From line's year — the current year until a From line
    is picked, which for a new request is the same thing (see toYear()). A request filed earlier against another year's line still opens
@@ -556,11 +725,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     let type = 'REVISION';
     const TYPE_TEXT = {
         REVISION: {
-            intro: "Revise a budget line's amount. Saving files it as Saved, and you can still edit it; choose Process in its Actions menu to submit it for review (after that it cannot be edited). A revision only takes effect once it has been approved; then the line's adjustment and revised amount change by the difference.",
-            step1: 'Budget line', step1Sub: 'Pick the budget line to revise.',
-            step2: 'Revision', from: 'Current Amount', to: 'New Amount',
+            intro: "Amend a budget line's amount. Saving files it as Saved, and you can still edit it; choose Process in its Actions menu to submit it for review (after that it cannot be edited). An amendment only takes effect once it has been approved; then the line's adjustment and revised amount change by the difference.",
+            step1: 'Budget line', step1Sub: 'Pick the budget line to amend.',
+            step2: 'Amendment', from: 'Current Amount', to: 'New Amount',
             fromHint: "The budget line's current amount.", toHint: "What the budget line's amount becomes.",
-            reasonPh: 'Explain why this budget needs to be revised',
+            reasonPh: 'Explain why this budget needs to be amended',
         },
         REALIGNMENT: {
             intro: "Move funds from one budget line to another. Saving files it as Saved, and you can still edit it; choose Process in its Actions menu to submit it for review (after that it cannot be edited). A realignment only takes effect once it has been approved; then the From line's adjustment and revised amount go down and the To line's go up.",
@@ -571,6 +740,10 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             reasonPh: 'Explain why this budget needs to be realigned',
         },
     };
+    // SUPPLEMENTAL has its own panel (#brv-supp, window.brvSupp): only the intro is used; the rest keeps the (hidden) Amendment wording so setType never meets an undefined text.
+    TYPE_TEXT.SUPPLEMENTAL = Object.assign({}, TYPE_TEXT.REVISION, {
+        intro: "Record the additional projects DBM released a SARO for — projects that are not in the approved COB. One request can carry several projects. Saving files it as Saved, and you can still edit it; choose Process in its Actions menu to submit it for review (after that it cannot be edited). Once it is approved the projects are added to the budget, and their amounts go to the Amendment column of the COB, not to the Approved Amount.",
+    });
 
     // Only a line of an Approved budget request may be revised or receive funds (status compared ignoring case and spaces,
     // the same rule BudgetLineItemService::fetchApproved() uses for the Memo Request form's COBs)
@@ -720,10 +893,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     };
 
     /* ── searchable dropdown helper ────────────────────────────────────── */
-    function combo({ input, list, clear, items, query, empty, onPick, onType, onClear, onBlur }) {
+    // locked: () => true while the field is held to a value it may not change — it never opens, and has no × to clear it
+    function combo({ input, list, clear, items, query, empty, onPick, onType, onClear, onBlur, locked = () => false }) {
         let shown = [], active = -1;
         const isOpen = () => !list.hidden;
-        const syncClear = () => { if (clear) clear.hidden = !input.value; };
+        const syncClear = () => { if (clear) clear.hidden = !input.value || locked(); };
 
         function render() {
             shown = items(query());
@@ -761,7 +935,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                 list.appendChild(li);
             }
         }
-        function open()  { render(); list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+        function open()  { if (locked()) return; render(); list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
         function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; }
         function setActive(i) {
             const opts = list.querySelectorAll('.brv-opt');
@@ -838,16 +1012,19 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                  (the To picker: only on the Realignment tab — call sync() when that changes)
        onSelect  (line, { autofill }) after the selection changed
        onClear   the user pressed × on the field (runs just before the selection is cleared)
-       year      () => the fiscal year whose budget lines this picker offers (the current year unless told otherwise) */
-    function makePicker(ids, { exclude = () => null, required = false, requiredMsg = '', onSelect = () => {}, onClear = () => {}, year = () => CURRENT_YEAR } = {}) {
+       year      () => the fiscal year whose budget lines this picker offers (the current year unless told otherwise)
+       onUnitChange  the Originating Unit filter was picked or cleared by the user (the From picker tells the To picker, see syncToUnit())
+       It also answers unit() — the originating unit it is narrowed to — and lockUnit(unit | null), which holds its Originating Unit
+       filter to a given unit (the user can no longer open, type in or clear it) or lets it go again. */
+    function makePicker(ids, { exclude = () => null, required = false, requiredMsg = '', onSelect = () => {}, onClear = () => {}, year = () => CURRENT_YEAR, onUnitChange = () => {} } = {}) {
         const isRequired = typeof required === 'function' ? required : () => required;
         const pe = {};
         Object.keys(ids).forEach(k => { pe[k] = $(ids[k]); });
 
         // unit: null | { key, label, full } (key = the originating office's rc_id) · program: null | { code, label, full }
         // project: null | { code, label, full, program }
-        // selected: the picked budget line or null
-        const P = { unit: null, program: null, project: null, selected: null };
+        // selected: the picked budget line or null · unitLocked: the unit was imposed (lockUnit()) and cannot be changed here
+        const P = { unit: null, program: null, project: null, selected: null, unitLocked: false };
 
         // every line this picker may offer: the approved lines of ITS year, less the one it must not offer (and what is the same budget line item as it)
         const baseRows = () => {
@@ -943,8 +1120,8 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
                 const all = baseRows().length;
                 pe.hint.textContent = all ? `Showing ${matchRows().length} of ${all} budget lines` : `No approved budget lines for ${year()}`;
             }
-            // "Clear filters" shows only while a filter is on
-            pe.reset.hidden = !(P.unit || P.program || P.project);
+            // "Clear filters" shows only while a filter is on — a locked unit does not count: clearing it is not allowed
+            pe.reset.hidden = !((P.unit && !P.unitLocked) || P.program || P.project);
         }
 
         // The native "pick one" message while the field is required and nothing is picked; none otherwise (a hidden, optional field must
@@ -957,7 +1134,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         // project — shown exactly as picking them in the filter bar would, and applied the same way (they narrow the list; "Clear filters"
         // drops them). A line with no program / project leaves that filter empty.
         function syncFiltersTo(l) {
-            P.unit    = l.rcId ? { key: l.rcId, label: l.office || l.rcId, full: withName(l.rcId, l.office) } : null;
+            if (!P.unitLocked) P.unit = l.rcId ? { key: l.rcId, label: l.office || l.rcId, full: withName(l.rcId, l.office) } : null;   // a locked unit stays
             P.program = l.programCode ? { code: l.programCode, label: withName(l.programCode, l.programName), full: withName(l.programCode, l.programName) } : null;
             P.project = l.projectCode ? { code: l.projectCode, label: l.projectCode, full: withName(l.projectCode, l.projectName), program: l.programCode } : null;
             showUnit(); showProgram(); showProject();
@@ -970,6 +1147,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         function select(line, opts = {}) {
             const ex = exclude();
             if (line && ex && sameItem(line, ex)) line = null;   // never the same budget line item as the other picker
+            if (line && P.unitLocked && P.unit && line.rcId !== P.unit.key) line = null;   // never a line of another originating unit than the locked one
             P.selected = line || null;
             pe.id.value = line ? keyOf(line) : '';   // the budget line's id
             pe.reqIn.value = line ? inputLabel(line) : '';
@@ -999,9 +1177,10 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         // it neither fills in nor clears Program or Project.
         const unCombo = combo({
             input: pe.unIn, list: pe.unList, clear: pe.unClear, items: unitItems, query: unQuery,
-            onPick: it => { P.unit = { key: it.key, label: it.label, full: it.full }; showUnit(); refresh(); },
-            onClear: () => { P.unit = null; showUnit(); refresh(); },
+            onPick: it => { if (P.unitLocked) return; P.unit = { key: it.key, label: it.label, full: it.full }; showUnit(); refresh(); onUnitChange(); },
+            onClear: () => { if (P.unitLocked) return; P.unit = null; showUnit(); refresh(); onUnitChange(); },
             onBlur: () => showUnit(),
+            locked: () => P.unitLocked,
         });
 
         const prCombo = combo({
@@ -1043,23 +1222,51 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             onBlur: () => { pe.reqIn.value = P.selected ? inputLabel(P.selected) : ''; },
         });
 
-        // Drop every filter. The picked budget line, if any, is left alone.
+        // Drop every filter. The picked budget line, if any, is left alone — and so is a locked unit, which is not the user's to drop.
         function clearFilters() {
-            P.unit = null; P.program = null; P.project = null;
+            if (!P.unitLocked) P.unit = null;
+            P.program = null; P.project = null;
             showUnit(); showProgram(); showProject();
             [unCombo, prCombo, pjCombo].forEach(c => { c.close(); c.syncClear(); });
             refresh();
+            onUnitChange();
         }
         pe.reset.addEventListener('click', clearFilters);
 
+        // The originating unit this picker is narrowed to: its picked line's own office — a line preselected for Edit has no filters
+        // set, so the line is what says — else its Originating Unit filter, else null.
+        function unit() {
+            const l = P.selected;
+            if (l && l.rcId) return { key: l.rcId, label: l.office || l.rcId, full: withName(l.rcId, l.office) };
+            return P.unit;
+        }
+
+        // Hold the Originating Unit filter to `u` ({ key, label, full }): it shows that unit and can no longer be opened, typed in or
+        // cleared, and "Clear filters" leaves it alone. null lets it go — the unit that was imposed goes with it. `why` is the tooltip.
+        function lockUnit(u, why = '') {
+            if (u) {
+                // moved to ANOTHER unit: the Program / Project filters were chosen against the old one, so they start over (left alone they
+                // would hide every line of the new unit — e.g. the program of the To line that just had to go)
+                if (P.unit && P.unit.key !== u.key) { P.program = null; P.project = null; showProgram(); showProject(); prCombo.syncClear(); pjCombo.syncClear(); }
+                P.unit = { key: u.key, label: u.label, full: u.full }; P.unitLocked = true;
+            }
+            else if (P.unitLocked) { P.unit = null; P.unitLocked = false; }
+            else return;   // nothing was locked: nothing to let go
+            pe.unIn.disabled = P.unitLocked;
+            pe.unIn.parentElement.title = P.unitLocked ? why : '';
+            unCombo.close(); showUnit(); unCombo.syncClear();
+            refresh();
+        }
+
         // filters + pick back to empty
         function reset() {
+            lockUnit(null);   // a form reset lets the unit go too
             clearFilters();
             reqCombo.close();
             select(null);
         }
 
-        return { select, selected: () => P.selected, refresh, reset, sync: syncRequired };
+        return { select, selected: () => P.selected, refresh, reset, sync: syncRequired, unit, lockUnit };
     }
 
     /* ── the two pickers ───────────────────────────────────────────────── */
@@ -1078,10 +1285,13 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             if (line && autofill) el.from.value = amtText(amountOf(line));   // From Amount (disabled) = its current amount
             if (toPicker) toPicker.refresh();   // the To list no longer offers the From line, and follows its year
             dropToIfOtherYear();                // a Realignment's To line has to be in the From line's fiscal year
+            syncToUnit();                       // ... and in the From line's originating unit
             updateChange();
         },
         // From Amount follows the From line, so clearing the line clears it too
         onClear: () => { el.from.value = ''; },
+        // an Originating Unit picked (or cleared) in the From filter carries over to the To picker
+        onUnitChange: () => syncToUnit(),
     });
     toPicker = makePicker(TO_IDS, {
         exclude: () => fromPicker && fromPicker.selected(),
@@ -1104,6 +1314,23 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     function dropToIfOtherYear() {
         const to = toPicker.selected();
         if (to && String(to.fy) !== toYear()) toPicker.select(null);   // a To line of another year cannot stay
+    }
+
+    /* ── which originating unit ─────────────────────────────────────────────────────────────────────────────────────────────────
+       A Realignment moves funds within the From line's originating unit, so the To picker's Originating Unit filter is not the user's
+       to choose: it follows the From side — the From line's own office once one is picked, else the unit picked in the From filter — and is
+       locked to it (greyed, no list, no ×). Until the From side has a unit the To filter is free; clearing the From unit frees it again. A To
+       line of another unit does not stay (returns true when it was dropped). The server does not enforce this: it only decides what the form offers. */
+    function dropToIfOtherUnit() {
+        const to = toPicker.selected(), u = fromPicker.unit();
+        if (to && u && to.rcId !== u.key) { toPicker.select(null); return true; }
+        return false;
+    }
+
+    function syncToUnit() {
+        if (!fromPicker || !toPicker) return;
+        toPicker.lockUnit(fromPicker.unit(), "Locked to the From budget line's originating unit — a realignment stays within one originating unit");
+        dropToIfOtherUnit();
     }
 
     // The From line may not be left with a negative balance. Its current amount is its remaining balance and approving sets it to To Amount, so it can go down as far as
@@ -1150,6 +1377,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         const f = amtRaw(el.from.value), t = amtRaw(el.to.value);   // without the thousands commas
         const from = fromPicker.selected(), to = toPicker.selected();
         el.to.setCustomValidity('');   // set again below when the amounts are invalid
+        if (type === 'SUPPLEMENTAL') { el.change.hidden = true; return; }   // no budget line, no From → To amounts
         const show = (cls, text, invalid) => {
             el.change.hidden = false;
             el.change.className = 'brv-change' + (cls ? ' ' + cls : '');
@@ -1192,9 +1420,13 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
        the modal (brvForm.setType) and reads it back from #brv-type when it saves. */
     const tabs = Array.from(document.querySelectorAll('#brv-type-tabs .nha-tab'));
     function setType(next) {
-        type = next === 'REALIGNMENT' ? 'REALIGNMENT' : 'REVISION';
-        const re = type === 'REALIGNMENT', t = TYPE_TEXT[type];
+        type = next === 'REALIGNMENT' ? 'REALIGNMENT' : next === 'SUPPLEMENTAL' ? 'SUPPLEMENTAL' : 'REVISION';
+        const re = type === 'REALIGNMENT', supp = type === 'SUPPLEMENTAL', t = TYPE_TEXT[type];
         $('brv-type').value = type;
+        // Supplemental: the budget-line steps are hidden and DISABLED (a disabled fieldset's fields are not validated, so their required inputs never block the
+        // submit), and the Supplemental panel is shown and enabled instead — the other way round on the other two tabs
+        $('brv-std').hidden = supp;   $('brv-std').disabled = supp;
+        $('brv-supp').hidden = !supp; $('brv-supp').disabled = !supp;
         tabs.forEach(b => {
             const on = b.dataset.type === type;
             b.classList.toggle('active', on);
@@ -1293,9 +1525,14 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         // A saved line is looked up among ALL lines, so a request filed against another year's line still opens with it.
         setBudgetLine: (fromId, toId) => ready.then(() => {
             const find = v => (v === '' || v == null ? null : (S.allLines.find(l => keyOf(l) === String(v)) || null));
-            fromPicker.select(find(fromId));
-            toPicker.select(find(toId));
+            fromPicker.select(find(fromId));   // (locks the To picker's Originating Unit to the From line's)
+            const to = find(toId), u = fromPicker.unit();
+            const otherUnit = !!(to && u && to.rcId !== u.key);   // a saved Realignment into another originating unit: the To picker refuses it (select())
+            toPicker.select(to);
             dropToIfOtherYear();   // a saved Realignment across two years (filed before the same-year rule) loses its To line here — it must be picked again
+            if (otherUnit && typeof window.brv_toast === 'function') {
+                window.brv_toast("The saved To budget line belongs to another originating unit than the From line, so it was cleared — pick the To line again.", 'warning');
+            }
             updateChange();
         }),
         // Re-fetch the budget requests — a line's amount changes when a revision is approved.
@@ -1314,6 +1551,636 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
             }
         },
     };
+})();
+</script>
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   Supplemental tab (#brv-supp) — NEW projects released by a SARO and not in the approved COB.
+
+   The user picks the SARO (the request's own), then builds the projects the way the Budget Request form does: a Program block (Program + optional Sub-Program),
+   and under it a card per project — Region, Project (type to search an existing project or enter a new one), Location, Type of Fund, Component, Sub-Component, Source of Fund (required;
+   a fixed list), Program Source (optional; type to search fims.program_source), ONE Proposed Amount and Supporting Documents (an uploaded
+   file ≤ 20 MB or a pasted link each). "+ Add Project" adds a card to a Program, "+ Add Program" adds another Program block. The card's chevron collapses it.
+   The total of ALL the projects' amounts is what is held to the SARO's amount.
+   The card has a Project Code field but it is not shown (hidden): it holds a picked existing project's code, which goes with the save; a NEW project has none — its code is
+   generated when the request is approved. (The code is still on the project and is shown in the request's details once it is approved.)
+
+   Lists (fetched once, the first time the tab is opened): GET /program/all, /sub_program/all, /fund_tracking/list?type=SARO&fiscal_year=<this year> (only this year's
+   SAROs are offered; a saved request whose SARO is of another year still shows that SARO when it is opened for Edit), /responsibility-center/all (the Regional offices are
+   the Regions), /type_of_fund/all, /component_type/all, /sub_component_type/all and /program_source/all. The Project field searches GET /project/all?search=&program_code=&sub_program_code=
+   as the user types. Picking a SARO whose sub-program is known fills the first empty Program block. The fiscal year is not asked for: the server takes it from the SARO.
+   Removing a SAVED document of an existing project is immediate (DELETE /budget_revision/attachment/delete/{id}, after a confirm); every other change is sent with Save.
+
+   The host page (budget-revision-page.php) uses it through window.brvSupp:
+     ready()     → promise, resolves once the lists are loaded
+     reset()     → empties the panel (the form's reset event does it too)
+     fill(row)   → shows a saved request (the row read from /budget_revision/read/{id}, with its projects[] and their supporting_documents[]) for Edit
+     payload()   → the body to save with: { request_type: 'SUPPLEMENTAL', fund_tracking_id, projects[], reason }; a project's new files are referenced by file_index
+     files()     → the File objects those file_index values point at (call after payload()); empty = a plain JSON save is enough, otherwise send multipart FormData
+     validate()  → '' or the message of what is wrong (the server checks everything again)
+══════════════════════════════════════════════════════════════════════════ */
+(function () {
+    const $ = id => document.getElementById(id);
+    const BASE = '<?php echo $_brv_form_api; ?>';
+    // The SARO dropdown lists only this year's SAROs (fims.fund_tracking.fiscal_year = this year, by the server's date — the same CURRENT_YEAR the budget-line pickers use).
+    const CURRENT_YEAR = '<?php echo date('Y'); ?>';
+    const peso = v => '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const amtRaw = s => String(s ?? '').replace(/,/g, '').trim();
+    const amtText = v => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? '' : Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    // Regroup what is typed into a Proposed Amount as it goes: digits and one dot only, at most two decimals, thousands commas added (1000 → 1,000).
+    function amtGroup(str) {
+        const s = String(str).replace(/[^\d.]/g, '');
+        const dot = s.indexOf('.');
+        const int = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        const dec = dot === -1 ? null : s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+        return dec === null ? int : (int || '0') + '.' + dec;
+    }
+    const round2 = n => Math.round(n * 100) / 100;
+    const DOC_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'gif'];   // keep in sync with BudgetRevisionService::ATTACHMENT_ALLOWED_EXT
+    const DOC_MAX = 20 * 1024 * 1024;                                                       // … and ATTACHMENT_MAX_BYTES
+
+    const saro = $('brv-sp-saro'), saroCard = $('brv-sp-saro-card'), pblocks = $('brv-sp-pblocks');
+    const total = $('brv-sp-total'), grand = $('brv-sp-grand'), note = $('brv-sp-note'), hint = $('brv-sp-hint');
+
+    // the lists; extra: the SARO of a request opened for Edit when it is not on this year's list (an earlier year's, or deleted since) — kept apart so it never joins the list for the next request
+    const S = { programs: [], subs: [], saros: [], regions: [], funds: [], components: [], subComponents: [], programSources: [], extra: null, ready: false, loading: null };
+    // Source of Fund is a fixed list (plain text on the budget line) — keep in sync with BudgetLineItemService::SOURCE_OF_FUND_OPTIONS and the Budget Request form
+    const SOURCE_FUNDS = [['BEGINNING BALANCE', 'Beginning Balance'], ['NEW FUNDS', 'New Funds'], ['ACCOUNTS PAYABLE', 'Accounts Payable']];
+    const NO_SARO_YET = `There is no SARO for FY ${CURRENT_YEAR} in Fund Tracking yet.`;
+    let seq = 0, lastFiles = [];
+
+    function toast(msg, type) { if (typeof window.brv_toast === 'function') window.brv_toast(msg, type); }
+
+    // The API wants the JWT PHPMaker puts on the page (ew.API_JWT_TOKEN), as the host page's own requests send it.
+    function authHeaders() {
+        const h = {};
+        if (typeof ew !== 'undefined' && ew.API_JWT_TOKEN) h[ew.API_JWT_AUTHORIZATION_HEADER || 'X-Authorization'] = 'Bearer ' + ew.API_JWT_TOKEN;
+        return h;
+    }
+    async function getList(url) {
+        const res = await fetch(url, { credentials: 'same-origin', headers: authHeaders() });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json || !json.success) throw new Error((json && json.message) || 'HTTP ' + res.status);
+        return json.data ?? [];
+    }
+
+    /* ── the blocks and cards ── */
+    const pblockEls = () => Array.from(pblocks.querySelectorAll('.brv-sp-pblock'));
+    const cardsOf = pb => Array.from(pb.querySelectorAll('.brv-sp-card'));
+    const allCards = () => Array.from(pblocks.querySelectorAll('.brv-sp-card'));
+
+    function fillSelect(sel, placeholder, items, valueKey, labelFn, keep) {
+        sel.innerHTML = `<option value="">${esc(placeholder)}</option>` + items.map(i => `<option value="${esc(i[valueKey])}">${esc(labelFn(i))}</option>`).join('');
+        sel.value = items.some(i => String(i[valueKey]) === String(keep)) ? String(keep) : '';
+    }
+    const fillPrograms = (sel, keep = '') => fillSelect(sel, 'Select a program', S.programs, 'program_code', p => `${p.program_code} — ${p.program_name}`, keep);
+    function fillSubs(sel, programCode, keep = '') {
+        fillSelect(sel, '— None —', programCode ? S.subs.filter(s => s.program_code === programCode) : [], 'sub_program_code', s => `${s.sub_program_code} — ${s.sub_program_name}`, keep);
+    }
+    function fillCardLists(card, keep = {}) {
+        const v = sel => card.querySelector(sel).value;
+        fillSelect(card.querySelector('.brv-sp-region'), '— Select region —', S.regions, 'rc_id', rc => rc.rc_name, keep.rc_id ?? v('.brv-sp-region'));
+        fillSelect(card.querySelector('.brv-sp-fund'), '— Select type of fund —', S.funds, 'type_of_fund_id', f => f.name, keep.type_of_fund_id ?? v('.brv-sp-fund'));
+        fillSelect(card.querySelector('.brv-sp-comp'), '— None —', S.components, 'component_type_id', c => c.name, keep.component_id ?? v('.brv-sp-comp'));
+        fillSelect(card.querySelector('.brv-sp-subcomp'), '— None —', S.subComponents, 'sub_component_type_id', c => c.name, keep.sub_component_id ?? v('.brv-sp-subcomp'));
+    }
+    // the lists arrived after the blocks were drawn (the panel is drawn before the tab is first opened): fill what is on screen, keeping what was picked
+    function refillAll() {
+        pblockEls().forEach(pb => {
+            const ps = pb.querySelector('.brv-sp-program'), ss = pb.querySelector('.brv-sp-subprogram');
+            const p = ps.value, sub = ss.value;
+            fillPrograms(ps, p); fillSubs(ss, ps.value, sub);
+            cardsOf(pb).forEach(c => fillCardLists(c));
+        });
+    }
+
+    /* ── SARO: narrowed by the Programs / Sub-Programs picked below ── */
+    const findSaro = id => S.saros.find(s => String(s.id) === String(id)) || (S.extra && String(S.extra.id) === String(id) ? S.extra : null);
+    const selSaro = () => findSaro(saro.value);
+    const saroOption = s => `<option value="${esc(s.id)}">${esc(s.saro_id)}${s.fiscal_year ? ' — FY ' + esc(s.fiscal_year) : ''}${Number(s.amount) > 0 ? ' — ' + peso(s.amount) : ''}</option>`;
+    // A SARO is tied to a program only through its sub-program (fims.fund_tracking.sub_program holds a sub-program code). With several Program blocks it is listed when it
+    // fits ANY of them: a picked Sub-Program keeps the SAROs of that sub-program, a Program alone those of any of its sub-programs. A SARO with no sub-program is only
+    // listed while no Program is picked at all.
+    function saroMatches(s) {
+        const picked = pblockEls().map(pb => [pb.querySelector('.brv-sp-program').value, pb.querySelector('.brv-sp-subprogram').value]).filter(p => p[0]);
+        if (!picked.length) return true;
+        const code = String(s.sub_program ?? '').trim();
+        const sp = S.subs.find(x => x.sub_program_code === code);
+        return picked.some(([prog, sub]) => (sub ? code === sub : !!sp && sp.program_code === prog));
+    }
+    // Rebuilds the SARO dropdown from this year's SAROs that fit; $keepId (a request's own SARO, when it is opened for Edit) is listed even when it does not fit. Returns how many are listed.
+    function fillSaros(keepId = '') {
+        const list = S.saros.filter(saroMatches);
+        const kept = keepId ? findSaro(keepId) : null;
+        if (kept && !list.includes(kept)) list.push(kept);
+        saro.innerHTML = '<option value="">Select a SARO</option>' + list.map(saroOption).join('');
+        return list.length;
+    }
+    // A Program / Sub-Program changed: narrow the SAROs. The one that was picked stays only if it still fits — otherwise it is cleared, with its card.
+    function refreshSaros() {
+        const cur = selSaro();
+        const keep = cur && saroMatches(cur) ? String(cur.id) : '';
+        const n = fillSaros(keep);
+        saro.value = keep;
+        renderSaro();
+        updateTotal();
+        if (S.ready && S.saros.length) hint.textContent = n === 0 ? 'No SARO for FY ' + CURRENT_YEAR + ' is tagged to the Program / Sub-Program picked.' : '';
+    }
+    // "2015-12-23" → "12-23-2015", as a SARO is written ("SARO NO. … dtd. 12-23-2015")
+    const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${m[2]}-${m[3]}-${m[1]}` : ''; };
+    function renderSaro() {
+        const s = selSaro();
+        saroCard.hidden = !s;
+        if (!s) return;
+        const dt = fmtDate(s.date);
+        saroCard.innerHTML = `<div class="brv-sp-saro-top"><span class="nha-bdg nha-bdg-blue">SARO</span> <strong>SARO NO. ${esc(s.saro_id)}${dt ? ' dtd. ' + esc(dt) : ''}</strong></div>`
+            + `<div class="brv-sp-saro-sub">${s.fiscal_year ? 'FY ' + esc(s.fiscal_year) + ' · ' : ''}Released through Fund Tracking</div>`
+            + (Number(s.amount) > 0 ? `<div>SARO amount <strong>${peso(s.amount)}</strong></div>` : '');
+    }
+    saro.addEventListener('change', () => {
+        // a SARO that names a known sub-program tells the program too — filled into the first Program block that has none yet
+        const s = selSaro();
+        const sp = s && s.sub_program ? S.subs.find(x => x.sub_program_code === String(s.sub_program).trim()) : null;
+        const empty = sp ? pblockEls().find(pb => !pb.querySelector('.brv-sp-program').value) : null;
+        if (empty) {
+            const ps = empty.querySelector('.brv-sp-program'), ss = empty.querySelector('.brv-sp-subprogram');
+            ps.value = sp.program_code; fillSubs(ss, sp.program_code, sp.sub_program_code);
+            refreshSaros(); const keep = String(s.id); if (findSaro(keep)) { saro.value = keep; renderSaro(); }
+            return;
+        }
+        renderSaro();
+        updateTotal();
+    });
+
+    /* ── totals ── */
+    const cardAmount = c => { const n = Number(amtRaw(c.querySelector('.brv-sp-amount').value)); return isNaN(n) ? 0 : n; };
+    const itemsTotal = () => round2(allCards().reduce((sum, c) => sum + cardAmount(c), 0));
+    function updateTotal() {
+        const t = itemsTotal(), s = selSaro(), cap = s ? Number(s.amount) : 0;
+        total.textContent = amtText(t) || '0.00';
+        grand.hidden = allCards().length < 2;   // with one project its own amount is the total
+        if (s && cap > 0 && t > cap + 0.004) {
+            note.hidden = false;
+            note.textContent = `The total (${peso(t)}) is more than the SARO's amount (${peso(cap)}).`;
+        } else {
+            note.hidden = true;
+            note.textContent = '';
+        }
+    }
+    // a lone Program block / a lone project card has nothing to be removed down to
+    function updateRemoveButtons() {
+        const blocks = pblockEls();
+        blocks.forEach(pb => {
+            pb.querySelector('.brv-sp-pblock-rm').hidden = blocks.length < 2;
+            const cards = cardsOf(pb);
+            cards.forEach(c => { c.querySelector('.brv-sp-card-rm').hidden = cards.length < 2; });
+        });
+    }
+
+    /* ── the Project field: type to search an existing project, or enter a new one ── */
+    const usedCodes = except => allCards().filter(c => c !== except && c._match).map(c => c._match.code);
+    function setMatch(card, p) {
+        card._match = { code: p.project_code, name: p.project_name, rc_id: p.rc_id || '', label: `${p.project_code} — ${p.project_name}` };
+        card.querySelector('.brv-sp-codeview').value = p.project_code;
+        const region = card.querySelector('.brv-sp-region');
+        region.value = S.regions.some(rc => String(rc.rc_id) === String(p.rc_id)) ? String(p.rc_id) : '';
+        region.disabled = true;   // an existing project's region is its own
+    }
+    function clearMatch(card) {
+        if (!card._match) return;
+        card._match = null;
+        card.querySelector('.brv-sp-codeview').value = '';
+        const region = card.querySelector('.brv-sp-region');
+        if (region.disabled) { region.value = ''; region.disabled = false; }
+    }
+    function onNameInput(card) {
+        const v = card.querySelector('.brv-sp-name').value.trim();
+        const hit = card._opts && card._opts.get(v);
+        if (hit && !usedCodes(card).includes(hit.project_code)) setMatch(card, hit);
+        else if (card._match && v !== card._match.label) clearMatch(card);
+        clearTimeout(card._timer);
+        card._timer = setTimeout(() => searchProjects(card), 250);
+    }
+    async function searchProjects(card) {
+        const pb = card.closest('.brv-sp-pblock');
+        if (!pb || !pb.querySelector('.brv-sp-program').value) { card.querySelector('.brv-sp-dl').innerHTML = ''; card._opts = new Map(); return; }
+        const v = card.querySelector('.brv-sp-name').value.trim();
+        const params = new URLSearchParams({ search: card._match ? '' : (v.includes(' — ') ? '' : v), program_code: pb.querySelector('.brv-sp-program').value, sub_program_code: pb.querySelector('.brv-sp-subprogram').value });
+        try {
+            const list = await getList(BASE + '/project/all?' + params);
+            const used = usedCodes(card);
+            card._opts = new Map(list.filter(p => !used.includes(p.project_code)).map(p => [`${p.project_code} — ${p.project_name}`, p]));
+            card.querySelector('.brv-sp-dl').innerHTML = Array.from(card._opts.keys()).slice(0, 12).map(l => `<option value="${esc(l)}"></option>`).join('');
+            const hit = card._opts.get(card.querySelector('.brv-sp-name').value.trim());
+            if (hit && !card._match) setMatch(card, hit);
+        } catch (e) { /* a failed search just offers no suggestions: the typed name is still a new project */ }
+    }
+
+    /* ── Supporting Documents ── */
+    function syncDocTable(card) {
+        const tbl = card.querySelector('.brv-sp-doctbl');
+        tbl.style.display = tbl.querySelector('tbody tr') ? '' : 'none';
+    }
+    // opts: { mode: 'upload'|'link', name?, attachmentId?, viewUrl?, link? }
+    function addDocRow(card, opts) {
+        const tr = document.createElement('tr');
+        tr.dataset.mode = opts.mode;
+        if (opts.attachmentId) tr.dataset.attachmentId = opts.attachmentId;
+        const open = opts.viewUrl ? `<a href="${esc(opts.viewUrl)}" target="_blank" rel="noopener" class="brv-sp-docopen">Open ↗</a>` : '';
+        const panel = opts.mode === 'link'
+            ? `<div class="brv-sp-docpanel"><input type="text" class="brv-in brv-sp-doclink" value="${esc(opts.link || '')}" placeholder="https://drive.google.com/…" aria-label="Link">${open}</div>`
+            : opts.attachmentId
+                ? `<div class="brv-sp-docpanel"><span class="brv-sp-docfile">${esc(opts.name || 'Saved file')}</span>${open}</div>`
+                : '<div class="brv-sp-docpanel"><input type="file" class="brv-sp-docinput" style="display:none" accept=".' + DOC_EXT.join(',.') + '">'
+                    + '<button type="button" class="brv-sp-docpick">Choose File</button><span class="brv-sp-docfile"></span></div>';
+        tr.innerHTML = `<td><input type="text" class="brv-in brv-sp-docname" value="${esc(opts.name || '')}" placeholder="Document name" aria-label="Document name"></td><td>${panel}</td>`
+            + '<td><button type="button" class="brv-sp-docrm" title="Remove document" aria-label="Remove document">&times;</button></td>';
+        card.querySelector('.brv-sp-doctbody').appendChild(tr);
+        syncDocTable(card);
+
+        const input = tr.querySelector('.brv-sp-docinput');
+        if (input) {
+            tr.querySelector('.brv-sp-docpick').addEventListener('click', () => input.click());
+            input.addEventListener('change', () => {
+                const f = input.files && input.files[0];
+                if (!f) return;
+                const ext = f.name.split('.').pop().toLowerCase();
+                if (!DOC_EXT.includes(ext)) { toast('File type not allowed. Accepted: ' + DOC_EXT.join(', '), 'error'); input.value = ''; return; }
+                if (f.size > DOC_MAX) { toast('File too large — max is ' + (DOC_MAX / 1024 / 1024) + ' MB.', 'error'); input.value = ''; return; }
+                tr._file = f;
+                const nm = tr.querySelector('.brv-sp-docname');
+                if (!nm.value.trim()) nm.value = f.name.replace(/\.[^.]+$/, '');
+                tr.querySelector('.brv-sp-docfile').textContent = f.name;
+                tr.querySelector('.brv-sp-docpick').textContent = 'Re-select';
+            });
+        }
+        tr.querySelector('.brv-sp-docrm').addEventListener('click', async () => {
+            const id = tr.dataset.attachmentId;
+            if (id) {
+                // a document that is already saved is removed at once, not with Save
+                if (!window.confirm('Delete this document now? This cannot be undone.')) return;
+                try {
+                    const res = await fetch(BASE + '/budget_revision/attachment/delete/' + id, { method: 'DELETE', credentials: 'same-origin', headers: authHeaders() });
+                    const json = await res.json().catch(() => null);
+                    if (!res.ok || !json || !json.success) throw new Error((json && json.message) || 'Failed to delete the document.');
+                    toast('Document deleted successfully.', 'success');
+                } catch (e) { toast(e.message, 'error'); return; }
+            }
+            tr.remove();
+            syncDocTable(card);
+        });
+        return tr;
+    }
+    // this card's supporting_documents for the body; each new file is pushed onto `files` and referenced by its running index (doc_file_N of the multipart upload)
+    function docsOf(card, files) {
+        const docs = [];
+        card.querySelectorAll('.brv-sp-doctbody tr').forEach(tr => {
+            const name = tr.querySelector('.brv-sp-docname').value.trim();
+            if (tr.dataset.attachmentId) docs.push({ attachment_id: Number(tr.dataset.attachmentId), document_name: name });
+            else if (tr.dataset.mode === 'upload' && tr._file) { docs.push({ file_index: files.length, document_name: name }); files.push(tr._file); }
+            else if (tr.dataset.mode === 'link') {
+                const link = tr.querySelector('.brv-sp-doclink').value.trim();
+                if (link) docs.push({ link, document_name: name });
+            }
+        });
+        return docs;
+    }
+
+    /* ── Program Source: type to search a flat list of named source programs / projects ──
+       The visible input is the search box (focusing it lists everything, typing narrows it); picking an entry keeps its id on the card (card._ps). The id is let go
+       the moment the text stops being that entry's name. Optional — an empty box is fine; text that is not a pick is not (validate()). */
+    function wireProgramSource(card) {
+        const input = card.querySelector('.brv-sp-ps-name'), menu = card.querySelector('.brv-sp-ps-menu');
+        let shown = [], active = -1;
+        const close = () => { menu.hidden = true; active = -1; };
+        const pick = item => {
+            card._ps = { id: item.program_source_id, name: item.name };
+            input.value = item.name; input.title = item.name;
+            close();
+        };
+        const mark = i => {
+            active = i;
+            Array.from(menu.querySelectorAll('.brv-sp-ps-opt')).forEach((el, n) => el.classList.toggle('is-active', n === i));
+            const el = menu.querySelector('.brv-sp-ps-opt.is-active');
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+        };
+        const open = () => {
+            const q = input.value.trim().toLowerCase();
+            // a picked entry's own name is not a search: the whole list is offered, so the pick can be changed
+            const all = q && !(card._ps && input.value === card._ps.name) ? S.programSources.filter(x => String(x.name).toLowerCase().includes(q)) : S.programSources;
+            shown = all.slice(0, 50);
+            menu.innerHTML = shown.length
+                ? shown.map((x, i) => `<div class="brv-sp-ps-opt" role="option" data-i="${i}">${esc(x.name)}</div>`).join('')
+                : `<div class="brv-sp-ps-none">${S.ready ? 'No matching program source.' : 'Loading…'}</div>`;
+            active = -1;
+            menu.hidden = false;
+        };
+        input.addEventListener('focus', open);
+        input.addEventListener('input', () => {
+            if (card._ps && input.value !== card._ps.name) { card._ps = null; input.title = ''; }
+            open();
+        });
+        input.addEventListener('blur', close);
+        input.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); close(); return; }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (menu.hidden) open();
+                if (shown.length) mark(e.key === 'ArrowDown' ? (active + 1) % shown.length : (active - 1 + shown.length) % shown.length);
+            } else if (e.key === 'Enter' && !menu.hidden && active >= 0 && shown[active]) {
+                e.preventDefault();   // picks the highlighted entry; it must not submit the form
+                pick(shown[active]);
+            }
+        });
+        // mousedown (not click) with preventDefault: the input keeps focus, so its blur does not close the menu before the pick lands
+        menu.addEventListener('mousedown', e => {
+            e.preventDefault();
+            const el = e.target.closest('.brv-sp-ps-opt');
+            if (el && shown[Number(el.dataset.i)]) pick(shown[Number(el.dataset.i)]);
+        });
+    }
+
+    /* ── a project card ── prefill: { supplemental_project_id, project_code, project_name, rc_id, location, type_of_fund_id, component_id, sub_component_id, source_of_fund, program_source_id, program_source_name, proposed_amount, supporting_documents } */
+    function addCard(pb, prefill) {
+        const p = prefill || {}, n = ++seq;
+        const card = document.createElement('div');
+        card.className = 'brv-sp-card';
+        card._pid = p.supplemental_project_id || null;
+        card._match = null; card._opts = new Map(); card._ps = null;
+        card.innerHTML =
+            '<div class="brv-sp-card-hd">'
+            + '<button type="button" class="brv-sp-toggle" title="Collapse" aria-label="Collapse project"><svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg></button>'
+            + `<div class="brv-sp-card-region"><label class="brv-lbl" for="brv-sp-rg-${n}">Region <span class="brv-req">*</span></label><select class="brv-in brv-sp-region" id="brv-sp-rg-${n}"><option value="">— Select region —</option></select></div>`
+            + `<div class="brv-sp-card-project"><label class="brv-lbl" for="brv-sp-nm-${n}">Project <span class="brv-req">*</span></label>`
+            +   `<input type="text" class="brv-in brv-sp-name" id="brv-sp-nm-${n}" list="brv-sp-dl-${n}" maxlength="255" autocomplete="off" placeholder="Type to search or add a new project…"><datalist class="brv-sp-dl" id="brv-sp-dl-${n}"></datalist></div>`
+            + `<div class="brv-sp-card-code" hidden><label class="brv-lbl" for="brv-sp-cd-${n}">Project Code</label><input type="text" class="brv-in brv-sp-codeview" id="brv-sp-cd-${n}" readonly placeholder="Generated on approval"></div>`
+            + `<div class="brv-sp-card-loc"><label class="brv-lbl" for="brv-sp-lc-${n}">Location</label><input type="text" class="brv-in brv-sp-loc" id="brv-sp-lc-${n}" maxlength="255" autocomplete="off" placeholder="e.g. Brgy. San Jose, Quezon City"></div>`
+            + '<button type="button" class="brv-sp-card-rm" title="Remove project" aria-label="Remove project">&times;</button>'
+            + '</div>'
+            + '<div class="brv-sp-card-body"><div class="brv-sp-row6">'
+            +   `<div><label class="brv-lbl" for="brv-sp-tf-${n}">Type of Fund <span class="brv-req">*</span></label><select class="brv-in brv-sp-fund" id="brv-sp-tf-${n}"><option value="">— Select type of fund —</option></select></div>`
+            +   `<div><label class="brv-lbl" for="brv-sp-cp-${n}">Component</label><select class="brv-in brv-sp-comp" id="brv-sp-cp-${n}"><option value="">— None —</option></select></div>`
+            +   `<div><label class="brv-lbl" for="brv-sp-sc-${n}">Sub-Component</label><select class="brv-in brv-sp-subcomp" id="brv-sp-sc-${n}"><option value="">— None —</option></select></div>`
+            +   `<div><label class="brv-lbl" for="brv-sp-sf-${n}">Source of Fund <span class="brv-req">*</span></label><select class="brv-in brv-sp-srcfund" id="brv-sp-sf-${n}"><option value="">— Select source of fund —</option>`
+            +     SOURCE_FUNDS.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('') + '</select></div>'
+            +   `<div class="brv-sp-ps"><label class="brv-lbl" for="brv-sp-ps-${n}">Program Source</label><input type="text" class="brv-in brv-sp-ps-name" id="brv-sp-ps-${n}" autocomplete="off" placeholder="Type to search…"><div class="brv-sp-ps-menu" role="listbox" hidden></div></div>`
+            +   `<div><label class="brv-lbl" for="brv-sp-am-${n}">Proposed Amount <span class="brv-req">*</span></label><div class="brv-sp-amtwrap"><span class="brv-sp-amtpre">₱</span><input type="text" inputmode="decimal" class="brv-in brv-sp-amount" id="brv-sp-am-${n}" autocomplete="off" placeholder="0.00"></div></div>`
+            + '</div>'
+            + '<div class="brv-sp-docs"><p class="brv-sp-docs-title">Supporting Documents</p><p class="brv-sp-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>'
+            +   '<table class="brv-sp-doctbl" style="display:none"><thead><tr><th style="width:35%">Document Name</th><th>Attachment</th><th style="width:34px"></th></tr></thead><tbody class="brv-sp-doctbody"></tbody></table>'
+            +   '<div class="brv-sp-docactions"><button type="button" class="brv-sp-ghost brv-sp-doc-upload">+ Upload File</button><button type="button" class="brv-sp-ghost brv-sp-doc-link">+ Paste Link</button></div></div>'
+            + '</div>';
+        pb.querySelector('.brv-sp-cards').appendChild(card);
+        fillCardLists(card, { rc_id: p.rc_id ?? '', type_of_fund_id: p.type_of_fund_id ?? '', component_id: p.component_id ?? '', sub_component_id: p.sub_component_id ?? '' });
+
+        const name = card.querySelector('.brv-sp-name'), amt = card.querySelector('.brv-sp-amount');
+        if (p.project_code) {
+            // an existing project was picked when the request was saved: its own name and region
+            const label = `${p.project_code} — ${p.project_name || ''}`;
+            name.value = label;
+            card._opts.set(label, { project_code: p.project_code, project_name: p.project_name || '', rc_id: p.rc_id || '' });
+            setMatch(card, { project_code: p.project_code, project_name: p.project_name || '', rc_id: p.rc_id || '' });
+        } else if (p.project_name) {
+            name.value = p.project_name;
+        }
+        card.querySelector('.brv-sp-loc').value = p.location || '';
+        // Source of Fund is a fixed list, so a saved value is simply selected (a value that is not in the list, which the server would not have accepted, leaves it empty)
+        card.querySelector('.brv-sp-srcfund').value = SOURCE_FUNDS.some(([v]) => v === p.source_of_fund) ? p.source_of_fund : '';
+        wireProgramSource(card);
+        if (p.program_source_id) {
+            card._ps = { id: p.program_source_id, name: p.program_source_name || '' };
+            const psIn = card.querySelector('.brv-sp-ps-name');
+            psIn.value = card._ps.name; psIn.title = card._ps.name;
+        }
+        if (p.proposed_amount !== undefined && p.proposed_amount !== null && p.proposed_amount !== '') amt.value = amtText(p.proposed_amount);
+
+        name.addEventListener('input', () => onNameInput(card));
+        name.addEventListener('focus', () => { if (!card._opts.size) searchProjects(card); });
+        amt.addEventListener('input', () => {
+            const before = amt.value, caret = amt.selectionStart;
+            const sig = before.slice(0, caret).replace(/[^\d.]/g, '').length;   // digits / dots left of the caret
+            const next = amtGroup(before);
+            if (next !== before) {
+                amt.value = next;
+                let pos = 0, seen = 0;   // put the caret back after the same digit it was after
+                while (pos < next.length && seen < sig) { if (/[\d.]/.test(next.charAt(pos))) seen++; pos++; }
+                amt.setSelectionRange(pos, pos);
+            }
+            updateTotal();
+        });
+        amt.addEventListener('blur', () => { const r = amtRaw(amt.value); if (r !== '' && !isNaN(Number(r))) amt.value = amtText(r); updateTotal(); });
+        card.querySelector('.brv-sp-toggle').addEventListener('click', () => {
+            const collapsed = card.classList.toggle('is-collapsed');
+            card.querySelector('.brv-sp-toggle').title = collapsed ? 'Expand' : 'Collapse';
+        });
+        card.querySelector('.brv-sp-card-rm').addEventListener('click', () => {
+            if (cardsOf(pb).length < 2) return;   // a Program keeps at least one project
+            card.remove(); updateRemoveButtons(); updateTotal();
+        });
+        card.querySelector('.brv-sp-doc-upload').addEventListener('click', () => addDocRow(card, { mode: 'upload' }));
+        card.querySelector('.brv-sp-doc-link').addEventListener('click', () => addDocRow(card, { mode: 'link' }));
+        (p.supporting_documents || []).forEach(d => addDocRow(card, {
+            mode: d.storage_key ? 'upload' : 'link', name: d.document_name, attachmentId: d.attachment_id, viewUrl: d.view_url, link: d.external_link || '',
+        }));
+        updateRemoveButtons();
+        updateTotal();
+        return card;
+    }
+
+    /* ── a Program block ── prefill: { program_code, sub_program_code, projects[] } */
+    function addPblock(prefill) {
+        const p = prefill || {}, n = ++seq;
+        const pb = document.createElement('div');
+        pb.className = 'brv-sp-pblock';
+        pb.innerHTML =
+            '<div class="brv-sp-pblock-hd"><div class="brv-sp-pblock-fields">'
+            + `<div class="brv-fld"><label class="brv-lbl" for="brv-sp-pg-${n}">Program <span class="brv-req">*</span></label><select class="brv-in brv-sp-program" id="brv-sp-pg-${n}"><option value="">Select a program</option></select></div>`
+            + `<div class="brv-fld"><label class="brv-lbl" for="brv-sp-sp-${n}">Sub-Program <span class="brv-optional">(optional)</span></label><select class="brv-in brv-sp-subprogram" id="brv-sp-sp-${n}"><option value="">— None —</option></select></div>`
+            + '</div><button type="button" class="brv-sp-pblock-rm" title="Remove program" aria-label="Remove program">&times;</button></div>'
+            + '<p class="brv-sp-subhd">Projects</p><div class="brv-sp-cards"></div>'
+            + '<button type="button" class="brv-sp-ghost brv-sp-add-project">+ Add Project</button>';
+        pblocks.appendChild(pb);
+
+        const ps = pb.querySelector('.brv-sp-program'), ss = pb.querySelector('.brv-sp-subprogram');
+        fillPrograms(ps, p.program_code || '');
+        fillSubs(ss, ps.value, p.sub_program_code || '');
+        // a different Program / Sub-Program: a picked existing project belongs to the old one, so it is let go; the SAROs are narrowed again
+        const projectsChanged = () => { cardsOf(pb).forEach(c => { if (c._match) { c.querySelector('.brv-sp-name').value = ''; clearMatch(c); } c._opts = new Map(); c.querySelector('.brv-sp-dl').innerHTML = ''; }); refreshSaros(); };
+        ps.addEventListener('change', () => { fillSubs(ss, ps.value); projectsChanged(); });
+        ss.addEventListener('change', projectsChanged);
+        pb.querySelector('.brv-sp-add-project').addEventListener('click', () => { const c = addCard(pb); c.querySelector('.brv-sp-name').focus(); });
+        pb.querySelector('.brv-sp-pblock-rm').addEventListener('click', () => {
+            if (pblockEls().length < 2) return;   // the request keeps at least one Program
+            pb.remove(); updateRemoveButtons(); refreshSaros();
+        });
+
+        const projects = p.projects && p.projects.length ? p.projects : [null];
+        projects.forEach(pr => addCard(pb, pr));
+        updateRemoveButtons();
+        return pb;
+    }
+    $('brv-sp-add-program').addEventListener('click', () => {
+        const pb = addPblock();
+        refreshSaros();
+        if (pb.scrollIntoView) pb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        pb.querySelector('.brv-sp-program').focus();
+    });
+
+    /* ── loading the lists ── */
+    async function load() {
+        hint.textContent = 'Loading programs, SAROs, regions and funds…';
+        try {
+            const [programs, subs, saros, rcs, funds, comps, subComps, programSources] = await Promise.all([
+                getList(BASE + '/program/all'),
+                getList(BASE + '/sub_program/all'),
+                getList(BASE + '/fund_tracking/list?type=SARO&fiscal_year=' + CURRENT_YEAR + '&limit=1000'),
+                getList(BASE + '/responsibility-center/all'),
+                getList(BASE + '/type_of_fund/all'),
+                getList(BASE + '/component_type/all'),
+                getList(BASE + '/sub_component_type/all'),
+                getList(BASE + '/program_source/all'),
+            ]);
+            S.programs = programs; S.subs = subs; S.saros = saros;
+            S.regions = rcs.filter(rc => rc.office_type === 'Regional');
+            S.funds = funds; S.components = comps; S.subComponents = subComps; S.programSources = programSources;
+            refillAll();
+            fillSaros('');
+            S.ready = true;
+            hint.textContent = saros.length ? '' : NO_SARO_YET;
+        } catch (e) {
+            S.loading = null;   // asked again the next time the tab is opened
+            hint.textContent = 'Could not load the lists: ' + e.message;
+            toast('Could not load the Supplemental form’s lists: ' + e.message, 'error');
+        }
+    }
+    function ensureLoaded() {
+        if (!S.loading) S.loading = load();
+        return S.loading;
+    }
+
+    /* ── the host page's hooks ── */
+    function reset() {
+        S.extra = null;
+        $('brv-sp-reason').value = '';
+        pblocks.innerHTML = '';
+        addPblock();
+        if (S.ready) { fillSaros(''); hint.textContent = S.saros.length ? '' : NO_SARO_YET; }   // this year's whole list again (before the first load there is nothing to list)
+        saro.value = '';
+        renderSaro();
+        updateTotal();
+    }
+
+    async function fill(row) {
+        await ensureLoaded();
+        const savedSaro = String(row.supp_fund_tracking_id ?? '');
+        S.extra = null;
+        if (savedSaro && !S.saros.some(s => String(s.id) === savedSaro)) {
+            // a SARO that is not on this year's list (an earlier year's, or deleted since) still shows on the request that was filed against it
+            S.extra = { id: row.supp_fund_tracking_id, saro_id: row.supp_saro_no || ('#' + savedSaro), fiscal_year: row.supp_fiscal_yr, amount: row.supp_saro_amount, date: row.supp_saro_date, sub_program: '' };
+        }
+        $('brv-sp-reason').value = row.reason || '';
+        pblocks.innerHTML = '';
+        // the projects come back flat, each with its Program: the Program blocks are rebuilt from them, in the order each Program first appears
+        const groups = new Map();
+        (row.projects || []).forEach(pr => {
+            const key = (pr.program_code || '') + '|' + (pr.sub_program_code || '');
+            if (!groups.has(key)) groups.set(key, { program_code: pr.program_code || '', sub_program_code: pr.sub_program_code || '', projects: [] });
+            groups.get(key).projects.push(pr);
+        });
+        if (groups.size) groups.forEach(g => addPblock(g)); else addPblock();
+        fillSaros(savedSaro);   // narrowed by those Programs / Sub-Programs, but never without the request's own SARO
+        saro.value = savedSaro;
+        renderSaro();
+        if (S.ready && S.saros.length) hint.textContent = '';
+        updateTotal();
+    }
+
+    function payload() {
+        const files = [];
+        let order = 0;
+        const projects = [];
+        pblockEls().forEach(pb => {
+            const program = pb.querySelector('.brv-sp-program').value, sub = pb.querySelector('.brv-sp-subprogram').value;
+            cardsOf(pb).forEach(c => {
+                order++;
+                const m = c._match;
+                projects.push({
+                    supplemental_project_id: c._pid || undefined,
+                    program_code: program,
+                    sub_program_code: sub,
+                    project_code: m ? m.code : '',
+                    project_name: m ? m.name : c.querySelector('.brv-sp-name').value.trim(),
+                    rc_id: c.querySelector('.brv-sp-region').value,
+                    location: c.querySelector('.brv-sp-loc').value.trim(),
+                    type_of_fund_id: c.querySelector('.brv-sp-fund').value,
+                    component_id: c.querySelector('.brv-sp-comp').value,
+                    sub_component_id: c.querySelector('.brv-sp-subcomp').value,
+                    source_of_fund: c.querySelector('.brv-sp-srcfund').value,
+                    program_source_id: c._ps ? c._ps.id : '',
+                    proposed_amount: amtRaw(c.querySelector('.brv-sp-amount').value),
+                    supporting_documents: docsOf(c, files),
+                });
+            });
+        });
+        lastFiles = files;
+        return { request_type: 'SUPPLEMENTAL', fund_tracking_id: saro.value, projects, reason: $('brv-sp-reason').value.trim() };
+    }
+    const getFiles = () => lastFiles;
+
+    function validate() {
+        const blocks = pblockEls();
+        if (!blocks.length || !allCards().length) return 'Add at least one project.';
+        const manyBlocks = blocks.length > 1, manyCards = allCards().length > 1;
+        const names = new Map(), codes = new Map();
+        let n = 0;
+        for (let b = 0; b < blocks.length; b++) {
+            const pb = blocks[b];
+            const program = pb.querySelector('.brv-sp-program').value;
+            if (!program) return (manyBlocks ? `Program ${b + 1}: ` : '') + 'select a program.';
+            for (const c of cardsOf(pb)) {
+                n++;
+                const pre = manyCards ? `Project ${n}: ` : '';
+                const m = c._match, name = m ? m.name : c.querySelector('.brv-sp-name').value.trim();
+                if (!name) return pre + 'pick a project or enter the name of the new one.';
+                if (!m && !c.querySelector('.brv-sp-region').value) return pre + 'select the region.';
+                if (!c.querySelector('.brv-sp-fund').value) return pre + 'select the type of fund.';
+                if (!c.querySelector('.brv-sp-srcfund').value) return pre + 'select the source of fund.';
+                if (!c._ps && c.querySelector('.brv-sp-ps-name').value.trim()) return pre + 'pick the program source from the list, or clear the field.';
+                if (!(Number(amtRaw(c.querySelector('.brv-sp-amount').value)) > 0)) return pre + 'the proposed amount must be more than zero.';
+                if (m) {
+                    if (codes.has(m.code)) return `Project ${n}: ${m.code} is already project ${codes.get(m.code)} of this request — a project can be in it once.`;
+                    codes.set(m.code, n);
+                }
+                const key = program + '|' + name.toLowerCase();
+                if (names.has(key)) return `Project ${n}: "${name}" is already project ${names.get(key)} of this request under the same program — a project can be in it once.`;
+                names.set(key, n);
+                const rows = Array.from(c.querySelectorAll('.brv-sp-doctbody tr'));
+                for (let i = 0; i < rows.length; i++) {
+                    const tr = rows[i];
+                    if (tr.dataset.attachmentId) continue;
+                    if (tr.dataset.mode === 'upload' && !tr._file) return `${pre}Document ${i + 1}: choose a file, or remove the row.`;
+                    if (tr.dataset.mode === 'link') {
+                        const l = tr.querySelector('.brv-sp-doclink').value.trim();
+                        if (l && !/^https?:\/\/\S+$/i.test(l)) return `${pre}Document ${i + 1}: the link must start with http:// or https://.`;
+                    }
+                }
+            }
+        }
+        const s = selSaro(), t = itemsTotal();
+        if (s && Number(s.amount) > 0 && t > Number(s.amount) + 0.004) return `The total (${peso(t)}) is more than the SARO's amount (${peso(s.amount)}).`;
+        return '';
+    }
+
+    $('brv-type-tabs').addEventListener('click', e => {
+        const b = e.target.closest('.nha-tab');
+        if (b && b.dataset.type === 'SUPPLEMENTAL') ensureLoaded();
+    });
+    $('brv-form').addEventListener('reset', () => setTimeout(reset, 0));
+    reset();
+
+    window.brvSupp = { ready: ensureLoaded, reset, fill, payload, files: getFiles, validate };
 })();
 </script>
 

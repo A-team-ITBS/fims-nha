@@ -20,7 +20,7 @@ use PHPMaker2024\FIMS\DataType;
  * fims.budget_line_item_earmark (see BudgetLineItemService).
  *
  * ONLY a request whose status is 'Approved' (fims.settings_status, status_for = 'budget_req') is part of the COB — every
- * method here goes through conditions(), which always starts from that, so a Draft / For Review / Endorsed / Returned
+ * method here goes through conditions(), which always starts from that, so a Draft / For Review / For Endorsement / Returned
  * request never shows up in a table, a total or a filter option.
  *
  * The eight columns of the COB Monitoring sheet, per budget line item (every row, group and total is a SUM of these). Every one is
@@ -30,9 +30,9 @@ use PHPMaker2024\FIMS\DataType;
  *                       Budget Revision ever moves it — so it is also the amount "as first suggested"
  *   revision_amount     the net of ALL the approved Budget Revisions and Realignments to date, signed (a decrease, or funds a budget gave up by realignment, is negative), read
  *                       straight from budget_line_items.adjustment (BudgetLineBalanceSql::revisionExpr()) — the total of the line's rows in the ledger
- *                       fims.budget_line_item_revision_transaction, kept by a trigger on it (03 - alter_table/53). This is what revised_amount is worked out from, so it is what reconciles Approved to Revised. The COB page's Revision /
- *                       Realignment column does NOT show it — not on a parent row, not in the TOTAL; a project shows only what the LATEST approved request changed (below)
- *   latest_revision_amount / latest_realignment_amount   (not columns — the figures of that cell, worked out after the SQL by latestByLeaf(), not in the line rows) what the
+ *                       fims.budget_line_item_revision_transaction, kept by a trigger on it (03 - alter_table/53). This is what revised_amount is worked out from, so it is what reconciles Approved to Revised. It is what the COB page's (and its View modal's)
+ *                       Amendment / Realignment column shows — on a project (a line, in the modal) only, so an amendment and a realignment into the same project add up; a parent row and the TOTAL show nothing there
+ *   latest_revision_amount / latest_realignment_amount   NO LONGER SHOWN by the COB page or its View modal (they show revision_amount); still computed here and nothing reads them. (not columns — the figures, worked out after the SQL by latestByLeaf(), not in the line rows) what the
  *                       most recent approved request changed on the budget: its revision (signed) and its realignment (− on the budget that gave funds up, + on the one that
  *                       received them). "The latest" is per project (per request and PS / MOOE class under COE): the request approved last among those that touched any of its
  *                       lines, and what it did on THAT project's lines; a group's figure is the sum of its projects'. They do not add up to revision_amount — an earlier
@@ -40,13 +40,13 @@ use PHPMaker2024\FIMS\DataType;
  *   revised_amount      budget_line_items.revised_amount — the table generates it as suggested_amount + adjustment (03 - alter_table/54), so it is approved_amount +
  *                       revision_amount (the revision is signed: the Approved Amount less a decrease), and a line no revision has touched shows its Approved Amount.
  *                       Nothing writes it; BudgetLineBalanceSql::revisedExpr() reads it.
- *   cba_requested       what approved CBAs / CFAs hold against the line ('active' earmark rows) plus what RFAs / LAAs have drawn from them ('converted'
- *                       rows) — a CBA's reservation and its later draws always add back up to what the CBA earmarked
- *   available_amount    revised_amount - cba_requested   (Available for Earmarking)
+ *   cba_requested       what approved CBAs / CFAs STILL hold against the line ('active' earmark rows). What an approved RFA / LAA has drawn from a CBA ('converted'
+ *                       rows) comes OFF this column and is shown as rfa_approved / laa_issued instead (a CBA's reservation and its later draws add back up to what it earmarked)
+ *   available_amount    revised_amount - cba_requested - rfa_approved - laa_issued   (Available for Earmarking)
  *   rfa_approved        what approved RFAs drew down the CBAs' reservations (their 'converted' earmark rows)
  *   laa_issued          the same for LAAs
- *   remaining_balance   revised_amount - cba_requested  (the same figure as available_amount: what is left of the revised budget once the CBAs' reservations — and
- *                       what RFAs / LAAs have drawn from them, which is part of cba_requested — are taken off)
+ *   remaining_balance   revised_amount - cba_requested - rfa_approved - laa_issued  (the same figure as available_amount: what is left of the revised budget once the
+ *                       CBAs' reservations — and what RFAs / LAAs have drawn from them — are taken off)
  *
  * Five more figures per line item are for the RFA / LAA Monitoring page (rfa-laa-monitoring-page.php), which starts at the Revised Amount:
  *
@@ -57,12 +57,12 @@ use PHPMaker2024\FIMS\DataType;
  *   disbursement        what the disbursement vouchers connected to the line's RFAs / LAAs (budget_allocation.dv_id) have disbursed: each voucher's
  *                       gross_amount spread over the draws of the RFAs / LAAs that point at it (disbursementSql()); cancelled / rejected vouchers
  *                       count for nothing. The stored budget_line_items.disbursement column, which nothing writes, is not used
- *   unallocated_amount  revised_computed - cba_requested — the remaining balance of the revised budget (the same figure as the COB's Remaining Balance)
+ *   unallocated_amount  revised_computed - cba_requested - rfa_laa_amount — the remaining balance of the revised budget (the same figure as the COB's Remaining Balance)
  *   account_payable     rfa_laa_amount - disbursement — what the RFAs / LAAs have drawn that has not been disbursed yet. Worked out per line, so
  *                       it takes the vouchers into account; the stored budget_line_items.account_payable column is not used
  *
  * Revised, Available and Remaining are all worked out, so the identities  Approved + Revision = Revised (Revision is signed: a decrease is negative,
- * i.e. Approved less the decrease),  Revised - CBA = Available = Remaining  hold on every row, group and total.
+ * i.e. Approved less the decrease),  Revised - CBA - RFA - LAA = Available = Remaining  hold on every row, group and total.
  * NOTE: suggested_amount is never changed after Budget Processing sets it. A CBA only reserves (an earmark row), an RFA / LAA draws that reservation, and an
  * approved Budget Revision writes one row per budget line to the ledger fims.budget_line_item_revision_transaction (BudgetRevisionService::approve(), a private
  * method of the review flow) — which is where Revision Amount comes from. So Approved is simply suggested_amount; see COB-MONITORING.md.
@@ -81,15 +81,16 @@ use PHPMaker2024\FIMS\DataType;
  * CO and COE. A budget line is told apart by its chart-of-accounts code (expenseClassSql()): 1… is CO (capital outlay), 5-01… is PS and 5-02… is MOOE — and
  * PS and MOOE together are the COE. A line with no program is COE too: a COE budget request carries line items of its own, with no Program, Sub-Program or
  * Project (budget_line_items.budget_req_project_id is NULL), and they were the "No program" / "No project" rows of the tree. With
- * rollup(..., $splitCoe = true) — both monitoring pages ask — the tree starts with two root nodes, 'CO' (Program > Sub-Program > Originating Unit >
- * Project, over the lines that have a program) and 'COE' (PS / MOOE > Originating Unit > the request; type 'class' then 'request'), see splitCoe().
+ * rollup(..., $splitCoe = true) — both monitoring pages ask — the tree starts with two root nodes, 'CO' (Program > Sub-Program > Region (the office level: the
+ * project's Region, else the filing office) > Project, over the lines that have a program) and 'COE' (PS / MOOE > Originating Unit > the request; type 'class' then 'request'), see splitCoe().
  * fetchById() gives every line item its `expense_class` ('CO' / 'PS' / 'MOOE' / null) and the programless ones come back in `unassigned_line_items` — the COE.
  *
  * Views:
  *   summary()       the KPI cards
  *   rollup()        a tree, by 'fund_source' (Type of Fund > Component > Program > Sub-Program > Project),
- *                   'component' (Component > Type of Fund > ...), 'region' (Region > Program > Sub-Program > Project) or
- *                   'program' (Program > Sub-Program > Originating Unit > Project)
+ *                   'component' (Component > Type of Fund > ...), 'region' (Region > Program > Sub-Program > Project),
+ *                   'program' (Program > Sub-Program > Originating Unit > Project) or
+ *                   'use' (Component > Program > Sub-Program > Project — the FMR's by-Use reports)
  *   fetchById()     one approved request in full: its programs, projects, line items and attachments
  *   filterOptions() what the filter drop-downs offer (only values that exist in approved data)
  *
@@ -101,14 +102,14 @@ class CobService
     /**
      * The amount columns every row, group and total carries (see the header comment for what each is): the eight of the COB Monitoring sheet,
      * then the five more the RFA / LAA Monitoring page shows (revised_computed, rfa_laa_amount, disbursement, unallocated_amount, account_payable), then the two figures of the
-     * COB page's Revision / Realignment cell (latest_revision_amount, latest_realignment_amount — worked out after the SQL, see latestByLeaf(); the SQL rows do not carry them).
+     * COB page's former "latest adjustment" cell (latest_revision_amount, latest_realignment_amount — worked out after the SQL, see latestByLeaf(); the SQL rows do not carry them; nothing shows them now).
      * The COB page, its View modal and its report name the keys they show, so the extras change nothing else there.
      */
     public const AMOUNT_KEYS = ['approved_amount', 'revision_amount', 'revised_amount', 'cba_requested', 'available_amount', 'rfa_approved', 'laa_issued', 'remaining_balance',
         'revised_computed', 'rfa_laa_amount', 'disbursement', 'unallocated_amount', 'account_payable',
         'latest_revision_amount', 'latest_realignment_amount'];
 
-    public const LAYOUTS = ['region', 'fund_source', 'component', 'program'];
+    public const LAYOUTS = ['region', 'fund_source', 'component', 'program', 'use'];
 
     /** What each expense class (see expenseClassSql()) is called on a COE tree's PS / MOOE / Other rows. */
     private const CLASS_LABELS = [
@@ -168,6 +169,27 @@ class CobService
                 GROUP BY e.budget_line_item_id";
     }
 
+    private static ?bool $projectHasRc = null;
+
+    /**
+     * The office (RC) a line is shown under — the Originating Unit / Region of the trees, the Region filter, the Search box: the REGION attached to its project
+     * (fims.project.rc_id, picked on the Budget Request / Supplemental project card) and, when the line has no project or its project has no region (a COE
+     * request's own lines, an older project), the office that filed the request (fims.budget_req.rc_id). It is the `rc` of fromSql(), so rc.rc_code / rc_name /
+     * office_type / parent_rc_id are the region's. A database without fims.project.rc_id ("03 - alter_table/54") has no region on a project: the filing office then.
+     * The caller's RC SCOPE (conditions()) is still the filing office, br.rc_id: who may see a request does not change.
+     */
+    private function effectiveRcSql(): string
+    {
+        if (self::$projectHasRc === null) {
+            self::$projectHasRc = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'fims' AND table_name = 'project' AND column_name = 'rc_id'",
+                'DB'
+            ) > 0;
+        }
+
+        return self::$projectHasRc ? "COALESCE(NULLIF(pj.rc_id, ''), br.rc_id)" : 'br.rc_id';
+    }
+
     /**
      * The joins every COB query shares. One row = one budget line item of a request that has a status; the project /
      * program joins are LEFT, so a line item of an older request that never got its program block still counts (it just
@@ -186,7 +208,7 @@ class CobService
                 LEFT JOIN fims.type_of_fund tof ON tof.type_of_fund_id = li.type_of_fund_id
                 LEFT JOIN fims.component_type ct ON ct.component_type_id = li.component_id
                 LEFT JOIN fims.chart_of_accounts coa ON coa.account_id = li.account_id
-                LEFT JOIN fims.responsibility_code rc ON rc.rc_id = br.rc_id
+                LEFT JOIN fims.responsibility_code rc ON rc.rc_id = {$this->effectiveRcSql()}
                 LEFT JOIN fims.responsibility_code prc ON prc.rc_id = rc.parent_rc_id
                 LEFT JOIN ({$this->earmarkSql()}) ear ON ear.budget_line_item_id = li.budget_line_item_id
                 LEFT JOIN ({$this->disbursementSql()}) dvl ON dvl.budget_line_item_id = li.budget_line_item_id
@@ -253,7 +275,10 @@ class CobService
             'approved_amount' => $b['approved_amount'],
             'revision_amount' => $b['revision_amount'],
             'revised_amount' => $revised,
-            'cba_requested' => $b['cba_requested'],
+            // CBA Requested = what approved CBAs / CFAs STILL hold ('active' rows). Once an RFA / LAA is approved it converts part of that reservation, and the converted
+            // part comes OFF CBA Requested (it is then shown under RFA Approved / LAA Issued). Available and Remaining are unchanged — they still take off both the
+            // reservation and what was drawn from it — so the sheet foots as Available = Remaining = Revised - CBA Requested - RFA Approved - LAA Issued.
+            'cba_requested' => $b['reserved_amount'],
             'available_amount' => $b['available_amount'],
             'rfa_approved' => $rfa,
             'laa_issued' => $laa,
@@ -263,7 +288,8 @@ class CobService
             'rfa_laa_amount' => $rfaLaa,
             'disbursement' => $disb,
             // Unallocated Amount = the remaining balance = Revised Amount - CBA Requested (so it foots on every row, group and total, and is the COB's Remaining Balance)
-            'unallocated_amount' => "({$revisedCalc} - {$b['cba_requested']})",
+            // (cba_requested above no longer includes what RFAs / LAAs drew, so this is worked out from the full amount held — the figure itself is unchanged)
+            'unallocated_amount' => $b['remaining_balance'],
             // Account Payable = RFA / LAA Amount - Disbursement (it foots on every row, group and total)
             'account_payable' => "({$rfaLaa} - {$disb})",
         ];
@@ -305,7 +331,10 @@ class CobService
      * The filters the COB understands, from a raw query string. Anything missing or malformed is dropped, so a hand-typed URL
      * can only ever narrow the list, never break the query.
      *
-     * @return array{fiscal_yr: ?int, type_of_fund_id: ?int, component_id: ?int, program_code: string, project_code: string,
+     * fiscal_yr is ONE fiscal year; fiscal_yr_from / fiscal_yr_to are a range of them, either end optional (the FMR page's "Fiscal Year From / To"). A range given the wrong way
+     * round (from > to) is turned the right way round, so a hand-typed URL still means what it says. fiscal_yr, when set, wins over a range.
+     *
+     * @return array{fiscal_yr: ?int, fiscal_yr_from: ?int, fiscal_yr_to: ?int, type_of_fund_id: ?int, component_id: ?int, program_code: string, project_code: string,
      *               account_id: string, region_id: string, search: string}
      */
     public function normalizeFilters(array $p): array
@@ -314,9 +343,16 @@ class CobService
             return is_scalar($v) && $v !== '' && ($i = filter_var($v, FILTER_VALIDATE_INT)) !== false ? (int) $i : null;
         };
         $str = static fn ($v): string => is_scalar($v) ? trim((string) $v) : '';
+        $from = $int($p['fiscal_yr_from'] ?? null);
+        $to = $int($p['fiscal_yr_to'] ?? null);
+        if ($from !== null && $to !== null && $from > $to) {
+            [$from, $to] = [$to, $from];
+        }
 
         return [
             'fiscal_yr' => $int($p['fiscal_yr'] ?? null),
+            'fiscal_yr_from' => $from,
+            'fiscal_yr_to' => $to,
             'type_of_fund_id' => $int($p['type_of_fund_id'] ?? null),
             'component_id' => $int($p['component_id'] ?? null),
             'program_code' => $str($p['program_code'] ?? null),
@@ -332,15 +368,15 @@ class CobService
         return App\QuotedValue($v, DataType::STRING, 'DB');
     }
 
-    /** "rc_id IN (...)" for an RC and everything below it, or null when $rcId is empty (no restriction). */
-    private function rcInSql(string $rcId): ?string
+    /** "rc_id IN (...)" for an RC and everything below it, or null when $rcId is empty (no restriction). $col = the column compared: the filing office by default (the scope), effectiveRcSql() for the Region filter. */
+    private function rcInSql(string $rcId, string $col = 'br.rc_id'): ?string
     {
         if (trim($rcId) === '') {
             return null;
         }
         $ids = GlobalService::getRcIdsInScope($rcId) ?: [$rcId];
 
-        return 'br.rc_id IN ('.implode(', ', array_map(fn ($id) => $this->str((string) $id), $ids)).')';
+        return $col.' IN ('.implode(', ', array_map(fn ($id) => $this->str((string) $id), $ids)).')';
     }
 
     /**
@@ -357,6 +393,13 @@ class CobService
         }
         if ($f['fiscal_yr'] !== null) {
             $where[] = 'br.fiscal_yr = '.$f['fiscal_yr'];
+        } else {
+            if ($f['fiscal_yr_from'] !== null) {
+                $where[] = 'br.fiscal_yr >= '.$f['fiscal_yr_from'];
+            }
+            if ($f['fiscal_yr_to'] !== null) {
+                $where[] = 'br.fiscal_yr <= '.$f['fiscal_yr_to'];
+            }
         }
         if ($f['type_of_fund_id'] !== null) {
             $where[] = 'li.type_of_fund_id = '.$f['type_of_fund_id'];
@@ -374,10 +417,10 @@ class CobService
             $where[] = 'li.account_id = '.$this->str($f['account_id']);
         }
         if ($f['region_id'] !== '') {
-            // 'central' = every office that is not a Regional / District one; otherwise the region's RC and its districts.
+            // 'central' = every office that is not a Regional / District one; otherwise the region's RC and its districts — of the office the line is shown under (effectiveRcSql()).
             $where[] = $f['region_id'] === 'central'
                 ? "LOWER(COALESCE(rc.office_type, '')) NOT IN ('regional', 'district')"
-                : $this->rcInSql($f['region_id']);
+                : $this->rcInSql($f['region_id'], $this->effectiveRcSql());
         }
         if ($f['search'] !== '') {
             $s = $this->str('%'.$f['search'].'%');
@@ -436,6 +479,57 @@ class CobService
     }
 
     // -------------------------------------------------------------------------
+    // Figures of chosen COB lines — the printed RFA's Part II
+    // -------------------------------------------------------------------------
+
+    /**
+     * What the printed RFA (RfaPrintService, Part II) reads off the COB lines it draws on, summed over those lines — the same figures the COB and the
+     * RFA / LAA Monitoring pages show for them, because they come from the same expressions (lineAmountExprs()):
+     *   fund_balance     the COB's current balance — its Remaining Balance (Revised - CBA Requested - RFA / LAA drawn)
+     *   account_payable  RFA / LAA Amount - Disbursement: what RFAs / LAAs have drawn from the line that has not been disbursed yet
+     *   disbursement     what the disbursement vouchers of the line's RFAs / LAAs have disbursed
+     * A line counts once however many times it is listed (an RFA with several project blocks can name the same COB twice). Unlike the COB pages,
+     * no 'Approved request' or office filter is applied: the ids are the ones the RFA itself drew on, and printing is FMD's.
+     *
+     * @param array<int, int|string> $budgetLineItemIds fims.budget_line_items ids
+     * @return array{lines: int, fund_balance: float, account_payable: float, disbursement: float}|null null when no id is given or none is found
+     */
+    public function figuresForLines(array $budgetLineItemIds): ?array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', array_filter($budgetLineItemIds, 'is_scalar')),
+            static fn (int $id): bool => $id > 0
+        )));
+        if (!$ids) {
+            return null;
+        }
+
+        try {
+            $row = App\ExecuteRow(
+                'SELECT '.$this->sumsSql().'
+                 '.$this->fromSql().'
+                 WHERE li.budget_line_item_id IN ('.implode(', ', $ids).')',
+                'DB'
+            ) ?: [];
+        } catch (\Throwable $e) {
+            App\LogError('CobService::figuresForLines '.$e->getMessage());
+
+            return null;
+        }
+        if ((int) ($row['line_count'] ?? 0) === 0) {
+            return null;
+        }
+        $a = $this->amountsOf($row);
+
+        return [
+            'lines' => (int) $row['line_count'],
+            'fund_balance' => $a['remaining_balance'],
+            'account_payable' => $a['account_payable'],
+            'disbursement' => $a['disbursement'],
+        ];
+    }
+
+    // -------------------------------------------------------------------------
     // Roll-ups — the tree tabs
     // -------------------------------------------------------------------------
 
@@ -467,7 +561,7 @@ class CobService
                 'SELECT tof.type_of_fund_id, tof.name AS type_of_fund_name,
                         ct.component_type_id, ct.name AS component_name,
                         br.budget_reference_number, br.fiscal_yr,
-                        br.rc_id, rc.rc_code, rc.rc_name, rc.office_type AS rc_office_type,
+                        '.$this->effectiveRcSql().' AS rc_id, rc.rc_code, rc.rc_name, rc.office_type AS rc_office_type,
                         rc.parent_rc_id, prc.rc_code AS parent_rc_code, prc.rc_name AS parent_rc_name,
                         brpg.budget_req_program_id, brpg.program_code, pg.program_name,
                         brpg.sub_program_code, sp.sub_program_name,
@@ -479,14 +573,15 @@ class CobService
                  WHERE '.implode(' AND ', $this->conditions($f, $scopeRcId)).'
                  GROUP BY tof.type_of_fund_id, tof.name, ct.component_type_id, ct.name,
                           br.budget_reference_number, br.fiscal_yr,
-                          br.rc_id, rc.rc_code, rc.rc_name, rc.office_type, rc.parent_rc_id, prc.rc_code, prc.rc_name,
+                          '.$this->effectiveRcSql().', rc.rc_code, rc.rc_name, rc.office_type, rc.parent_rc_id, prc.rc_code, prc.rc_name,
                           brpg.budget_req_program_id, brpg.program_code, pg.program_name, brpg.sub_program_code, sp.sub_program_name,
                           brpj.project_code, pj.project_name, brpj.location, att.attachment_count, '.$this->expenseClassSql(),
                 'DB'
             ) ?: [];
 
             $tree = $splitCoe ? $this->splitCoe($rows, $layoutBy) : $this->buildTree($rows, $this->levelsFor($layoutBy));
-            // The Revision / Realignment cell shows only what the LATEST approved request changed on each project (latestByLeaf()); a group's figure is the sum of its projects'
+            // latest_revision_amount / latest_realignment_amount: what the LATEST approved request changed on each project (latestByLeaf()), a group's figure the sum of its projects'.
+            // The COB page no longer shows them — its Amendment / Realignment cell is revision_amount, the total of all of them — so nothing reads these now.
             $tree = $this->withLatest($tree, $this->latestByLeaf($this->ledgerLeafRows($f, $scopeRcId), $splitCoe));
             $totals = $this->zeroAmounts();
             foreach ($tree as $node) {
@@ -636,6 +731,9 @@ class CobService
                 [$label, $code, $detail] = ['Revisions / realignments approved before the ledger', 'REV', ''];
             } elseif ($type === 'REVISION') {
                 [$label, $code, $detail] = ['Revision #'.$id, 'REV', $from];
+            } elseif ($type === 'SUPPLEMENTAL') {
+                // a budget line created by an approved supplemental request (a new project released by a SARO): its amount is the line's Revision Amount, and it has no From / To line
+                [$label, $code, $detail] = ['Supplemental #'.$id, 'SUP', ''];
             } elseif ($type === 'REALIGNMENT_OUT') {
                 [$label, $code, $detail] = ['Realignment #'.$id.' — out', 'REA OUT', trim($from.' → '.$to, ' →')];
             } else {
@@ -826,13 +924,16 @@ class CobService
             'component' => [$component, $fund, $program, $subProgram, $project],
             // a program block with no Sub-Program has no Sub-Program level (see insertRow): its offices sit directly under the program
             'program' => [$program, $subProgram, $unit, $project],
+            // by USE of funds (the FMR's "by Use" reports): what the money is spent on — Component > Program > Sub-Program > Project, with no Type of Fund (the source) in between
+            'use' => [$component, $program, $subProgram, $project],
             default => [$region, $program, $subProgram, $project],
         };
     }
 
     /**
-     * An Originating Unit is the office (RC) that requested the budget — fims.budget_req.rc_id. Like a Region node it shows its RC id as its
-     * code and is ordered by its RC code ('sort'). A request with no RC is kept, as 'No originating unit', and sorted last.
+     * The office level under a Sub-Program: the REGION attached to the project (fims.project.rc_id — effectiveRcSql()), else the office that requested the budget
+     * (fims.budget_req.rc_id: a COE request's own lines, or a project with no region). Like a Region node it shows its RC id as its code and is ordered by its RC
+     * code ('sort'). A line with no RC is kept, as 'No originating unit', and sorted last.
      */
     private function unitLevel(): array
     {
@@ -1185,8 +1286,8 @@ class CobService
                 'DB'
             ) ?: [];
 
-            // The Revision / Realignment cell shows only what the LATEST approved request changed (per project, per PS / MOOE class under COE — the same as the tree, latestByLeaf()),
-            // and each line what that request did on IT, so a project's lines add up to its figure
+            // latest_revision_amount / latest_realignment_amount per line: what the LATEST approved request changed (per project, per PS / MOOE class under COE — as latestByLeaf()), and
+            // on each line what that request did on IT. The View modal no longer shows them (it shows each line's revision_amount, the total of all), so nothing reads these now.
             $latestOf = $this->latestByLine($brn, $lineRows);
 
             // line items by project row, attachments by (program row, project code)

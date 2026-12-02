@@ -141,7 +141,8 @@ class InfraIarService
         } elseif ($ids) {   // several recorded RFAs (the list): no "can still be recorded" rules
             $where .= ' AND a.allocation_id IN (' . implode(',', array_map('intval', $ids)) . ')';
         } else {
-            $where .= " AND COALESCE(TRIM(a.po_number), '') = ''
+            // no PO — or a number in the PO field that is not a PO (a CONTRACT / other reference number): that is an Infrastructure RFA
+            $where .= " AND (COALESCE(TRIM(a.po_number), '') = '' OR NOT {$this->po->isPoSql()})
                         AND a.status_id = (SELECT st.id FROM fims.settings_status st WHERE st.name = 'Approved' AND st.status_for = 'budget_allocation' ORDER BY st.id LIMIT 1)
                         AND EXISTS (SELECT 1 FROM jsonb_array_elements({$lines}) ln(value)
                                      WHERE jsonb_typeof(ln.value) = 'object'
@@ -152,7 +153,7 @@ class InfraIarService
         }
         if ($search !== '') {
             $s      = $this->q('%' . $search . '%');
-            $where .= " AND (a.allocation_number ILIKE {$s} OR pr.project_name ILIKE {$s} OR v.vendor_name ILIKE {$s})";
+            $where .= " AND (a.allocation_number ILIKE {$s} OR a.po_number ILIKE {$s} OR pr.project_name ILIKE {$s} OR v.vendor_name ILIKE {$s})";   // the reference number is searchable too
         }
         $hasProposed = $this->hasColumn('budget_line_items', 'proposed_amount');
         $costSql     = $hasProposed ? 'SUM(bli.proposed_amount)' : 'NULL::numeric';
@@ -160,6 +161,7 @@ class InfraIarService
         // the line's Revision Amount: the signed net of its APPROVED Budget Revisions / Realignments (budget_line_items.adjustment, kept by the revision ledger's triggers)
         $adjSql      = $this->hasColumn('budget_line_items', 'adjustment') ? 'SUM(COALESCE(bli.adjustment, 0))' : 'NULL::numeric';
         $sql = "SELECT a.allocation_id, a.allocation_number AS rfa_number, a.fiscal_year, a.requesting_rc_id, rc.rc_name AS requesting_office,
+                       CASE WHEN COALESCE(TRIM(a.po_number), '') <> '' AND NOT {$this->po->isPoSql()} THEN TRIM(a.po_number) END AS reference_number,
                        a.vendor_id, v.vendor_name AS contractor,
                        blk.project_code, pr.project_name, COALESCE(NULLIF(blk.program_code, ''), pr.program_code) AS program_code, pg.program_name,
                        COALESCE(li.location, pl.location) AS location,
@@ -196,6 +198,11 @@ class InfraIarService
         $rows = App\ExecuteRows($sql, 'DB') ?: [];
         foreach ($rows as &$r) {
             $r['lines']         = $this->po->allocationLines($r['allocation_lines']);
+            $r['category']      = $this->categoryOf($r['lines']);   // 'CIP' | 'WIP': the group the Account Entries picker highlights for this RFA
+            foreach ($r['lines'] as &$ln) {                          // lines whose account cannot be posted as is: the form blanks them and opens the picker
+                $ln['pick'] = $this->pickGroupOf((string) ($ln['account_code'] ?? ''));
+            }
+            unset($ln);
             $rfaAmount = round((float) $r['contract_cost'], 2);   // what the RFA requests (the account entries are loaded from it and may not exceed it)
             $sug = $r['suggested_total'] !== null ? round((float) $r['suggested_total'], 2) : 0.0;
             $pro = $r['project_cost'] !== null ? round((float) $r['project_cost'], 2) : 0.0;
@@ -236,7 +243,7 @@ class InfraIarService
      * cleaned = { location, contract, date_started, completion_date_revised, contract_duration, items[] } — plus, when
      * $withEntries, allocation_id and entries[{account_code, account_title, amount}] (a new record).
      */
-    private function clean(array $body, bool $withEntries): array
+    private function clean(array $body, bool $withEntries, bool $withItems = true): array
     {
         $out = [];
         if ($withEntries) {
@@ -249,6 +256,19 @@ class InfraIarService
             $raw = $body['entries'] ?? [];
             if (!is_array($raw) || count($raw) < 1) {
                 return [null, 'Add at least one account row.'];
+            }
+            // ONE account row only, and only from the CIP / WIP lists (PoDrService::INFRA_CATEGORIES): the project is recorded either under
+            // ONE CIP account or under ONE WIP account — never several accounts, never CIP and WIP together, never any other account code.
+            // Other accounts (e.g. 1-99-02-010 Advances to Contractors) may be added beside it.
+            $allowed = array_merge(\PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['CIP'], \PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['WIP']);
+            $cipWip  = 0;
+            foreach (array_values($raw) as $en) {
+                if (in_array(trim((string) ($en['account_code'] ?? '')), $allowed, true)) {
+                    $cipWip++;
+                }
+            }
+            if ($cipWip > 1) {
+                return [null, 'Only one CIP or WIP account is allowed — you cannot enter several CIP / WIP accounts, or CIP and WIP together. Other accounts can still be added.'];
             }
             $entries = [];
             foreach (array_values($raw) as $i => $en) {
@@ -278,6 +298,34 @@ class InfraIarService
                 $en['account_title'] = $titles[$en['account_code']];
             }
             unset($en);
+            // An account that has sub-ledgers is never posted to directly: the amount goes under one of its sub-ledgers
+            // (e.g. 1-04-03-020 Work-in-Process Inventory -> 1-04-03-020-01 Sites and Services). Same rule as the account pickers.
+            foreach (App\ExecuteRows(
+                "SELECT c.account_code,
+                        (SELECT MIN(ch.account_code) FROM fims.chart_of_accounts ch
+                          WHERE ch.parent_account_id = c.account_id AND ch.posting_allowed AND COALESCE(ch.status, 'Active') ILIKE 'active') AS first_sl
+                   FROM fims.chart_of_accounts c
+                  WHERE c.account_code IN ({$in})
+                    AND EXISTS (SELECT 1 FROM fims.chart_of_accounts ch
+                                 WHERE ch.parent_account_id = c.account_id AND ch.posting_allowed AND COALESCE(ch.status, 'Active') ILIKE 'active')",
+                'DB'
+            ) ?: [] as $r) {
+                if ($this->pickGroupOf($r['account_code']) === 'CIP') {
+                    continue;   // a capital-asset account is refused below with the CIP message instead
+                }
+                foreach ($entries as $i => $en) {
+                    if ($en['account_code'] === $r['account_code']) {
+                        return [null, 'Account row ' . ($i + 1) . ": {$r['account_code']} {$en['account_title']} has sub-ledgers — enter the amount under one of them (e.g. {$r['first_sl']}), not under the account itself."];
+                    }
+                }
+            }
+            // A capital-asset account (building, land, leased assets improvements, investment property, …) is not recorded directly while the
+            // project is being built: the amount goes to a CIP account first (the form opens the CIP choice for such an RFA line).
+            foreach ($entries as $i => $en) {
+                if ($this->pickGroupOf($en['account_code']) === 'CIP') {
+                    return [null, 'Account row ' . ($i + 1) . ": {$en['account_code']} {$en['account_title']} is not valid here yet — record the amount under a CIP account (e.g. 1-06-99-010 CIP - Land Improvements, 1-06-99-020-01 CIP - Sites & Services)."];
+                }
+            }
             $out['entries'] = $entries;
         }
 
@@ -289,25 +337,49 @@ class InfraIarService
         if ($con !== null && mb_strlen($con) > 255) {
             return [null, 'Contract must be 255 characters or fewer.'];
         }
+        // Area in SQM / Units (total_land_area) is REQUIRED (the Merchandise Inventory's cost per sqm / unit is worked out from it); the TCT number is optional
+        $areaRaw = str_replace(',', '', trim((string) ($body['total_land_area'] ?? '')));
+        if ($areaRaw === '') {
+            return [null, 'Area in SQM / Units is required.'];
+        }
+        if (!is_numeric($areaRaw) || (float) $areaRaw <= 0 || (float) $areaRaw >= 1e14) {
+            return [null, 'Area in SQM / Units must be a valid amount greater than 0.'];
+        }
+        $area = number_format((float) $areaRaw, 2, '.', '');
+        $tct = $this->nullable($body['tct_number'] ?? null);
+        if ($tct !== null && mb_strlen($tct) > 100) {
+            return [null, 'TCT number must be 100 characters or fewer.'];
+        }
         $dur = $this->nullable($body['contract_duration'] ?? null);
         if ($dur !== null && mb_strlen($dur) > 100) {
             return [null, 'Contract duration must be 100 characters or fewer.'];
         }
         $start = $this->nullable($body['date_started'] ?? null);
         $end   = $this->nullable($body['completion_date_revised'] ?? null);
-        if ($start !== null && !$this->validDate($start)) {
+        // both dates are REQUIRED (the contract duration is worked out from them)
+        if ($start === null) {
+            return [null, 'Date started is required.'];
+        }
+        if ($end === null) {
+            return [null, 'Completion date (revised) is required.'];
+        }
+        if (!$this->validDate($start)) {
             return [null, 'Date started must be a valid date.'];
         }
-        if ($end !== null && !$this->validDate($end)) {
+        if (!$this->validDate($end)) {
             return [null, 'Completion date (revised) must be a valid date.'];
         }
-        if ($start !== null && $end !== null && $end < $start) {
+        if ($end < $start) {
             return [null, 'The completion date (revised) cannot be before the date started.'];
         }
         $out += [
-            'location' => $loc, 'contract' => $con, 'contract_duration' => $dur,
+            'location' => $loc, 'contract' => $con, 'contract_duration' => $dur, 'total_land_area' => $area, 'tct_number' => $tct,
             'date_started' => $start, 'completion_date_revised' => $end,
         ];
+
+        if (!$withItems) {
+            return [$out, null];   // an edit never touches the Statement of Work items (Actions → Add Accomplishment adds them)
+        }
 
         // Statement of Work Accomplishments: description, cost, % accomplishment — a line with nothing entered is skipped
         $items = [];
@@ -353,7 +425,17 @@ class InfraIarService
 
     private const COLS = "s.swa_id, s.swa_number, s.allocation_id, a.allocation_number AS rfa_number, a.vendor_id, s.contract,
                           TO_CHAR(s.date_started, 'YYYY-MM-DD') AS date_started, TO_CHAR(s.completion_date_revised, 'YYYY-MM-DD') AS completion_date_revised,
-                          s.contract_duration, s.line_transaction, rc.rc_name AS requesting_office";
+                          s.contract_duration, s.total_land_area, s.tct_number, s.category, s.line_transaction, s.transfer_line, rc.rc_name AS requesting_office,
+                          (SELECT xs.name FROM fims.journal_entry_vouchers xj JOIN fims.settings_status xs ON xs.id = xj.status_id
+                            WHERE xj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int) AS transfer_jev_status";
+
+    /** A transfer only counts (shows in MI / PED / Fixed Assets, and leaves CIP / WIP) once its JEV is approved (APPROVED, or POSTED after it). */
+    private const APPROVED_JEV = "('APPROVED', 'POSTED')";
+
+    private function approvedJevSql(string $alias): string
+    {
+        return "{$alias}.status_id IN (SELECT id FROM fims.settings_status WHERE status_for = 'journal_entry_voucher' AND name IN " . self::APPROVED_JEV . ')';
+    }
 
     /**
      * The RFA number, project, program, contractor and location are NOT kept on the record (the columns were dropped): they are read live from the RFA / project / program /
@@ -398,6 +480,23 @@ class InfraIarService
         $r['accomplishment'] = self::overallPct($items);
         $r['jev_id']         = !empty($tx['jev_id']) ? (int) $tx['jev_id'] : null;
         $r['jev_no']         = !empty($tx['jev_no']) ? (string) $tx['jev_no'] : null;
+        // the transfer to MI/PED (Work-In-Process page): transfer_line = [ { jev_id, jev_no, jev_date, amount, from_account_code, lines[{account_code, debit, credit}] } ], set once its reclassification JEV was submitted
+        $tl = $this->txOf($r['transfer_line'] ?? null);
+        $r['transfer_jev_id']  = !empty($tl['jev_id']) ? (int) $tl['jev_id'] : null;
+        $r['transfer_jev_no']  = !empty($tl['jev_no']) ? (string) $tl['jev_no'] : null;
+        $r['transfer_date']    = $tl['jev_date'] ?? null;
+        $r['transfer_amount']  = $tl['amount'] ?? null;
+        $r['transfer_from']    = $tl['from_account_code'] ?? null;   // the old WIP account the project was transferred from
+        $r['transfer_account'] = null;
+        foreach ($tl['lines'] ?? [] as $ln) {
+            if ((float) ($ln['debit'] ?? 0) > 0) {
+                $r['transfer_account'] = (string) $ln['account_code'];   // the account the project was transferred to (the Debit)
+            }
+        }
+        // moved (visible in MI / PED / Fixed Assets) only when the transfer JEV is approved; until then the project stays in CIP / WIP, marked "for approval"
+        $r['transfer_approved'] = !empty($tl['jev_id']) && in_array(strtoupper((string) ($r['transfer_jev_status'] ?? '')), ['APPROVED', 'POSTED'], true);
+        unset($r['transfer_line']);
+        // r['category'] is the stored column: the title of the record's one CIP / WIP account entry, set when the pro-forma JEV is submitted (linkJev)
         unset($r['line_transaction']);
 
         return $r;
@@ -423,7 +522,7 @@ class InfraIarService
     private function searchWhere(string $s): string
     {
         return "(s.swa_number ILIKE {$s} OR a.allocation_number ILIKE {$s} OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(s.line_transaction -> 0 -> 'items', '[]'::jsonb)) it WHERE it ->> 'description' ILIKE {$s})
-                           OR s.contract ILIKE {$s}
+                           OR s.contract ILIKE {$s} OR s.tct_number ILIKE {$s}
                            OR EXISTS (SELECT 1 FROM fims.vendors v WHERE v.vendor_id = a.vendor_id AND v.vendor_name ILIKE {$s})
                            OR EXISTS (SELECT 1 FROM fims.project pr WHERE pr.project_code = blk.project_code AND (pr.project_code ILIKE {$s} OR pr.project_name ILIKE {$s}))
                            OR EXISTS (SELECT 1 FROM fims.budget_req_project brp WHERE brp.project_code = blk.project_code AND brp.location ILIKE {$s}))";
@@ -438,6 +537,46 @@ class InfraIarService
 
     /** An RFA is an infrastructure one when any of its lines uses one of these accounts (or a sub-ledger of them). */
     public const INFRA_RFA_ACCOUNTS = ['1-04-03-020', '1-05-01-010', '1-05-01-020', '1-06-04-010', '1-06-09-020', '1-06-01-010', '1-06-04-990', '1-06-02-990'];
+
+    /**
+     * The RFA lines on these accounts (or a sub-ledger, e.g. 1-06-04-990-03 Other Structures - Properties Held for Rent Building) are
+     * capital assets that go through CIP; an RFA on any other infrastructure account (the Work-in-Process one) goes to WIP.
+     */
+    public const CIP_RFA_ACCOUNTS = ['1-06-04-010', '1-06-09-020', '1-06-01-010', '1-06-04-990', '1-06-02-990', '1-05-01-010', '1-05-01-020'];
+
+    /**
+     * Which group the user must choose from for an RFA line whose account is not valid as an Account Entry yet, or '' when it is fine:
+     * a capital-asset account (CIP_RFA_ACCOUNTS, e.g. 1-06-04-010 Buildings) is not posted directly — its amount goes to a CIP account;
+     * the Work-in-Process control account 1-04-03-020 has sub-ledgers — the amount goes under one of them (WIP).
+     */
+    private function pickGroupOf(string $code): string
+    {
+        if ($code === self::WIP_ACCOUNT) {
+            return 'WIP';
+        }
+        foreach (self::CIP_RFA_ACCOUNTS as $p) {
+            if ($code === $p || str_starts_with($code, $p . '-')) {
+                return 'CIP';
+            }
+        }
+
+        return '';
+    }
+
+    /** 'CIP' when any line of the RFA is on one of CIP_RFA_ACCOUNTS, else 'WIP' — which group the Account Entries picker highlights. */
+    private function categoryOf(array $lines): string
+    {
+        foreach ($lines as $ln) {
+            $code = (string) ($ln['account_code'] ?? '');
+            foreach (self::CIP_RFA_ACCOUNTS as $p) {
+                if ($code === $p || str_starts_with($code, $p . '-')) {
+                    return 'CIP';
+                }
+            }
+        }
+
+        return 'WIP';
+    }
 
     private function infraCodesSql(): string
     {
@@ -454,15 +593,112 @@ class InfraIarService
      * Work-in-Process account (1-04-03-020, or one of its sub-ledgers). One row per project (one record per RFA): the JEV's book, the office, project, location, contractor, contract,
      * the three contract costs (read live) and the physical accomplishment (the items' % added up).
      */
-    public function workInProcess(int $page = 1, int $limit = 10, string $search = ''): array
+    public function workInProcess(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = '', string $status = ''): array
+    {
+        return $this->jevProjects([self::WIP_ACCOUNT], $page, $limit, $search, $account, $bookId, $rcId, $status);
+    }
+
+    /**
+     * Construction in Progress page: the records whose submitted pro-forma JEV carries a CIP account (1-06-99-010 / -020 / -030 or a sub-ledger) — the same row shape,
+     * billing figures and filters as the Work in Process page, but ONE list (no category tabs).
+     */
+    public function constructionInProgress(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = '', string $status = ''): array
+    {
+        // $account = a tab (the stored category's account); $status = the card clicked — on this page the cards go by the PHYSICAL accomplishment, not by payments
+        return $this->jevProjects(self::CIP_BASES, $page, $limit, $search, $account, $bookId, $rcId, $status, 'physical');
+    }
+
+    /**
+     * The cards of the Construction in Progress page for ONE category ($account = a CIP account; empty = all), by PHYSICAL accomplishment (the work items' % added up):
+     *   ongoing      — projects under 100% (still being built);
+     *   for_transfer — projects at 90% or more;
+     *   completed    — projects at 100%.
+     */
+    public function cipSummary(string $account = ''): array
     {
         try {
-            $code = $this->q(self::WIP_ACCOUNT);
-            $like = $this->q(self::WIP_ACCOUNT . '-%');
+            $all = $this->constructionInProgress(1, 100000);
+            if (empty($all['success'])) {
+                return $all;
+            }
+            $ongoing = $forTransfer = $completed = 0;
+            foreach ($all['data'] as $r) {
+                $moved = !empty($r['transfer_approved']);   // transferred to Fixed Assets and approved
+                $cat   = !empty($r['transfer_jev_id']) ? (string) ($r['transfer_from'] ?? '') : trim(explode(' - ', (string) ($r['category'] ?? ''), 2)[0]);   // the CIP category it belongs to
+                if ($account !== '' && $cat !== $account && !str_starts_with($cat, $account . '-')) {
+                    continue;
+                }
+                $pct = (float) $r['accomplishment'];
+                if (!$moved && $pct < 100.0) {
+                    $ongoing++;
+                }
+                if (!$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id'])) {
+                    $forTransfer++;
+                }
+                if ($moved || $pct >= 100.0) {
+                    $completed++;
+                }
+            }
+
+            return ['success' => true, 'data' => ['ongoing' => $ongoing, 'for_transfer' => $forTransfer, 'completed' => $completed]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * The tabs of the Construction in Progress page: all seven CIP accounts — 1-06-99-010, 1-06-99-020 (Infrastructure Assets), its sub-ledgers 1-06-99-020-01…-04 and 1-06-99-030.
+     * Nothing is posted to 1-06-99-020 itself (it has sub-ledgers), so its tab is the GROUP: it lists the projects of all four of its sub-ledgers.
+     */
+    public function cipCategories(): array
+    {
+        try {
+            $codes = \PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['CIP'];
+            $in    = implode(',', array_map(fn ($c) => $this->q($c), $codes));
+            $rows  = App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ({$in}) ORDER BY account_code", 'DB') ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The CIP GL accounts (and, through the '-%' match, their sub-ledgers). */
+    public const CIP_BASES = ['1-06-99-010', '1-06-99-020', '1-06-99-030'];
+
+    /** Shared by the Work in Process and Construction in Progress pages: the projects whose submitted JEV debits one of $bases (or a sub-ledger of it). */
+    private function jevProjects(array $bases, int $page, int $limit, string $search, string $account, string $bookId, string $rcId, string $status = '', string $basis = 'payment'): array
+    {
+        try {
+            // $status = the card clicked on the Work in Process page, scoped to the tab ($account):
+            //   '' / 'ongoing' — the projects still in the category (not transferred);
+            //   'transfer'     — of those, the ones at 90% or more (they need to be transferred);
+            //   'completed'    — the projects that were transferred FROM the category (their category is now the new account) or are already 100% paid.
+            // The percentages come from the RFA's cost, so 'transfer' and 'completed' are filtered (and paged) here, not in SQL.
+            // $basis 'payment' (Work in Process): the percentage is Amount Paid / revised cost; 'physical' (Construction in Progress): the work items' % added up.
+            $physical = $basis === 'physical';
+            $status   = in_array($status, $physical ? ['ongoing', 'transfer', 'completed'] : ['transfer', 'completed'], true) ? $status : '';
+            $acct = implode(' OR ', array_map(fn ($b) => 'l.account_code = ' . $this->q($b) . ' OR l.account_code LIKE ' . $this->q($b . '-%'), $bases));
             $join = "JOIN fims.journal_entry_vouchers j ON j.jev_id = NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int
                      LEFT JOIN fims.books bk ON bk.book_id = j.book_id
                      LEFT JOIN fims.settings_status js ON js.id = j.status_id";
-            $where = "EXISTS (SELECT 1 FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id AND (l.account_code = {$code} OR l.account_code LIKE {$like}))";
+            $where = "EXISTS (SELECT 1 FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id AND ({$acct}))";
+            if ($account !== '') {   // a tab of the page: the projects whose stored category (set when the JEV was submitted, "code - title") is this WIP sub-ledger
+                // the account itself, or (for a control account such as 1-06-99-020) any of its sub-ledgers
+                $cat = 's.category LIKE ' . $this->q($account . ' - %') . ' OR s.category LIKE ' . $this->q($account . '-%');
+                // a transferred project's category is the NEW account: it still belongs to the category it was transferred from — while its JEV waits for approval
+                // (any card) and, once approved, under Completed
+                $from = "s.transfer_line -> 0 ->> 'from_account_code' = " . $this->q($account) . " OR s.transfer_line -> 0 ->> 'from_account_code' LIKE " . $this->q($account . '-%');
+                $cat .= $status === 'completed' ? " OR {$from}" : " OR (({$from}) AND NOT " . $this->approvedJevSql('j2') . ')';
+                $join .= ' LEFT JOIN fims.journal_entry_vouchers j2 ON j2.jev_id = NULLIF(s.transfer_line -> 0 ->> \'jev_id\', \'\')::int';
+                $where .= " AND ({$cat})";
+            }
+            if (ctype_digit(trim($bookId))) {      // filter: Book of Accounts (the JEV's book)
+                $where .= ' AND j.book_id = ' . (int) $bookId;
+            }
+            if (trim($rcId) !== '') {              // filter: Region (the RFA's Regional Office/District Office)
+                $where .= ' AND a.requesting_rc_id = ' . $this->q(trim($rcId));
+            }
             if ($search !== '') {
                 $s      = $this->q('%' . $search . '%');
                 $where .= " AND ({$this->searchWhere($s)} OR bk.name ILIKE {$s} OR j.jev_no ILIKE {$s})";
@@ -472,27 +708,501 @@ class InfraIarService
             $offset = ($page - 1) * $limit;
             $total  = (int) App\ExecuteScalar("SELECT COUNT(*) {$this->from()} {$join} WHERE {$where}", 'DB');
             $rows   = App\ExecuteRows(
-                'SELECT ' . self::COLS . ", j.jev_date, bk.name AS book_name, js.name AS jev_status {$this->from()} {$join} WHERE {$where} ORDER BY s.swa_id DESC LIMIT {$limit} OFFSET {$offset}",
+                'SELECT ' . self::COLS . ", j.jev_date, bk.name AS book_name, js.name AS jev_status,
+                        COALESCE((SELECT SUM(dv.gross_amount) FROM fims.disbursement_vouchers dv
+                                   JOIN fims.settings_status ds ON ds.id = dv.status_id
+                                  WHERE dv.dv_id = a.dv_id AND ds.name = 'RELEASED'), 0) AS amount_paid
+                 {$this->from()} {$join} WHERE {$where} ORDER BY s.swa_id DESC " . ($status === '' ? "LIMIT {$limit} OFFSET {$offset}" : ''),
                 'DB'
             ) ?: [];
 
+            // Billing figures from the project's Disbursement Voucher (the RFA's dv_id): Amount Paid = the DV's gross amount once it is RELEASED (paid);
+            // Percentage of Completion = amount paid / revised contract cost; Unbilled Amount = what is left of the revised contract cost (never below 0)
+            $data = array_map(function ($r) {
+                $r      = $this->shape($r);
+                $paid   = round((float) ($r['amount_paid'] ?? 0), 2);
+                $cost   = round((float) ($r['contract_cost'] ?? 0), 2);
+                $r['amount_paid']          = $paid;
+                $r['percent_completion']   = $cost > 0 ? round($paid / $cost * 100, 2) : 0.0;
+                $r['unbilled_amount']      = max(0.0, round($cost - $paid, 2));
+
+                return $r;
+            }, $this->live($rows));
+
+            if ($status !== '') {
+                $data = array_values(array_filter($data, function ($r) use ($status, $physical) {
+                    if ($physical) {   // Construction in Progress: by the physical accomplishment
+                        $p = (float) $r['accomplishment'];
+
+                        $mv   = !empty($r['transfer_approved']);   // approved transfer: gone from CIP
+                        $open = empty($r['transfer_jev_id']);       // not transferred, not waiting for approval
+
+                        return $status === 'ongoing' ? (!$mv && $p < 100.0) : ($status === 'transfer' ? ($open && $p >= self::TRANSFER_MIN_PCT) : ($mv || $p >= 100.0));
+                    }
+                    $moved = !empty($r['transfer_approved']);
+                    $open  = empty($r['transfer_jev_id']);
+                    $pct   = (float) $r['percent_completion'];
+
+                    return $status === 'transfer' ? ($open && $pct >= self::TRANSFER_MIN_PCT) : ($moved || $pct >= 100.0);
+                }));
+                $total = count($data);
+                $data  = array_slice($data, $offset, $limit);
+            }
+
             return [
                 'success'    => true,
-                'data'       => array_map(fn($r) => $this->shape($r), $this->live($rows)),
+                'data'       => $data,
                 'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => (int) ceil($total / $limit)],
             ];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
     }
+    /**
+     * The cards of the Work in Process page, for ONE category ($account = a WIP sub-ledger such as 1-04-03-020-01; empty = all of them):
+     *   ongoing      — projects of the category still in work in process (not transferred yet);
+     *   for_transfer — of those, the ones whose Percentage of Completion reached 90% (they need to be transferred);
+     *   completed    — projects of the category that were transferred (a transferred project keeps counting under the WIP category it came from),
+     *                  or whose payment is already 100% even if not transferred yet.
+     */
+    public function wipSummary(string $account = ""): array
+    {
+        try {
+            $all = $this->workInProcess(1, 100000);
+            if (empty($all["success"])) {
+                return $all;
+            }
+            $ongoing = $forTransfer = $completed = 0;
+            foreach ($all["data"] as $r) {
+                $moved = !empty($r["transfer_approved"]);   // transferred AND approved
+                // the WIP category the project belongs to: where it was transferred FROM, else its own category (account code before " - ")
+                $cat = !empty($r["transfer_jev_id"]) ? (string) ($r["transfer_from"] ?? "") : trim(explode(" - ", (string) ($r["category"] ?? ""), 2)[0]);
+                if ($account !== "" && $cat !== $account) {
+                    continue;
+                }
+                $pct = (float) $r["percent_completion"];
+                if (!$moved) {
+                    $ongoing++;
+                    if ($pct >= self::TRANSFER_MIN_PCT && empty($r["transfer_jev_id"])) {
+                        $forTransfer++;
+                    }
+                }
+                if ($moved || $pct >= 100.0) {
+                    $completed++;
+                }
+            }
+
+            return ['success' => true, 'data' => ['ongoing' => $ongoing, 'for_transfer' => $forTransfer, 'completed' => $completed]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /* ─────────────────────── Merchandise Inventory page (transferred projects) ─────────────────────── */
+
+    /** The tabs of the Merchandise Inventory page: the Completed Development for Sale accounts a WIP project is transferred to. */
+    public const MI_ACCOUNTS = ['1-04-01-010-01', '1-04-01-010-02'];
+
+    /** The tabs of the Property and Equipment for Distribution page: the accounts a WIP project can also be transferred to (Land / Building and Community Facilities). */
+    public const PED_ACCOUNTS = ['1-04-02-090-01', '1-04-02-090-02'];
+
+    /** The tabs: [{ account_code, account_title }] (titles read live from the chart of accounts). */
+    public function miCategories(): array { return $this->transferTabs(self::MI_ACCOUNTS); }
+
+    private function transferTabs(array $accounts): array
+    {
+        try {
+            $in   = implode(',', array_map(fn ($c) => $this->q($c), $accounts));
+            $rows = App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ({$in}) ORDER BY account_code", 'DB') ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The tabs of the Property and Equipment for Distribution page: 1-04-02-090-01 Land, 1-04-02-090-02 Building / Community Facilities (chart titles). */
+    public function pedCategories(): array
+    {
+        return $this->transferTabs(self::PED_ACCOUNTS);
+    }
+
+    /**
+     * The tabs of the Fixed Assets page: the accounts a CIP project is transferred to (Construction in Progress -> Transfer to Fixed Assets) —
+     * 1-06-04-010 Buildings, 1-06-09-020 Leased Asset Improvements, 1-06-01-010 Land, 1-06-04-990-03 Other Structures - Properties Held for Rent Building,
+     * 1-06-02-990-02 Other Land Improvements. (The Investment Property accounts 1-05-01-010 / -020 are also offered by the transfer window but have no tab here.)
+     */
+    public const FA_TAB_ACCOUNTS = ['1-06-04-010', '1-06-09-020', '1-06-01-010', '1-06-04-990-03', '1-06-02-990-02'];
+
+    /** The tabs of the Fixed Assets page (titles read live from the chart of accounts, in the order above). */
+    public function faCategories(): array
+    {
+        $r = $this->transferTabs(self::FA_TAB_ACCOUNTS);
+        if (!empty($r['success'])) {
+            $order = array_flip(self::FA_TAB_ACCOUNTS);
+            usort($r['data'], fn ($a, $b) => ($order[$a['account_code']] ?? 99) <=> ($order[$b['account_code']] ?? 99));
+            $r['data'][] = ['account_code' => 'MPLC', 'account_title' => 'MPLC'];   // the MPLC tab: the projects transferred to MPLC_FA_ACCOUNTS (MPLC book)
+        }
+
+        return $r;
+    }
+
+    /**
+     * Useful life in MONTHS of each fixed-asset account (the notes of the Fixed Assets page): buildings 360 months, land improvements 120 months;
+     * Land is not depreciated (0). 1-06-09-020 Leased Asset Improvements (Buildings and Other Structures) and 1-06-04-990-03 Other Structures - Properties Held for Rent
+     * Building are buildings (360); 1-06-02-990-02 Other Land Improvements is a land improvement (120).
+     */
+    public const FA_LIFE_MONTHS = ['1-06-04-010' => 360, '1-06-09-020' => 360, '1-06-04-990-03' => 360, '1-06-02-990-02' => 120, '1-06-01-010' => 0,
+        '1-06-04-020' => 360, '1-06-04-030' => 360, '1-06-04-040' => 360, '1-06-03-050' => 360,
+        '1-05-01-010' => 0, '1-05-01-020' => 360];   // Investment Property: Land is not depreciated, Buildings 360 months
+
+    /**
+     * Fixed Assets page: the projects transferred from CIP to those accounts, with the register columns:
+     *   acquisition_cost      = the amount transferred;      date_acquired = the project's Completion Date (Revised);
+     *   useful_life_years     = FA_LIFE_MONTHS / 12 (null for Land, which is not depreciated);
+     *   salvage_value         = 10% of the cost (the .9 in the formula keeps 10%);
+     *   monthly_depreciation  = acquisition cost x .9 / life months;
+     *   months_used           = whole months from the date acquired to today (0 before it, never more than the life);
+     *   accum_depreciation    = monthly depreciation x months used;
+     *   book_value            = acquisition cost - accumulated depreciation  (total_book_balance = the acquisition cost, the balance recorded before depreciation).
+     */
+    public function fixedAssets(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = ''): array
+    {
+        $mplcTab = $account === 'MPLC';   // the MPLC tab lists the four MPLC accounts together; the others one account each
+        $r = $this->transferList($mplcTab ? self::MPLC_FA_ACCOUNTS : array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS), $page, $limit, $search, $mplcTab ? '' : $account, $bookId, $rcId);
+        if (empty($r['success'])) {
+            return $r;
+        }
+        return $this->depreciate($r);
+    }
+
+    /** Adds the register / depreciation columns (see fixedAssets()) to the rows of a transferList() result; the life comes from FA_LIFE_MONTHS by the account transferred to. */
+    private function depreciate(array $r): array
+    {
+        $today = new \DateTime('today');
+        $r['data'] = array_map(function ($x) use ($today) {
+            $cost   = round((float) ($x['total_amount'] ?? 0), 2);
+            $months = (int) (self::FA_LIFE_MONTHS[(string) ($x['transfer_account'] ?? '')] ?? 0);
+            $acq    = !empty($x['completion_date_revised']) ? \DateTime::createFromFormat('Y-m-d', (string) $x['completion_date_revised']) : false;
+            $used   = 0;
+            if ($acq && $acq <= $today) {
+                $diff = $acq->diff($today);
+                $used = $diff->y * 12 + $diff->m;
+            }
+            $monthly = $months > 0 ? round($cost * 0.9 / $months, 2) : 0.0;
+            $used    = $months > 0 ? min($used, $months) : 0;
+            $accum   = round($monthly * $used, 2);
+            $x['acquisition_cost']     = $cost;
+            $x['total_book_balance']   = $cost;
+            $x['date_acquired']        = $x['completion_date_revised'] ?? null;
+            $x['useful_life_years']    = $months > 0 ? $months / 12 : null;
+            $x['salvage_value']        = $months > 0 ? round($cost * 0.1, 2) : null;
+            $x['monthly_depreciation'] = $monthly;
+            $x['months_used']          = $used;
+            $x['accum_depreciation']   = $accum;
+            $x['book_value']           = round($cost - $accum, 2);
+
+            return $x;
+        }, $r['data']);
+
+        return $r;
+    }
+
+    /**
+     * The cards under the MPLC tab of the Fixed Assets page: one per MPLC account (Power Supply Systems, School Buildings, Hospitals and Health Centers, Markets) with the
+     * number of projects transferred to it and their total amount: [{ account_code, account_title, projects, total_amount }]. Clicking a card filters the list to it.
+     */
+    public function faMplcCards(): array
+    {
+        try {
+            $tabs  = $this->transferTabs(self::MPLC_FA_ACCOUNTS);
+            $names = [];
+            foreach ($tabs['data'] ?? [] as $t) {
+                $names[$t['account_code']] = $t['account_title'];
+            }
+            $all  = $this->transferList(self::MPLC_FA_ACCOUNTS, 1, 100000, '', '', '', '');
+            $rows = [];
+            foreach (self::MPLC_FA_ACCOUNTS as $c) {
+                $rows[$c] = ['account_code' => $c, 'account_title' => $names[$c] ?? $c, 'projects' => 0, 'total_amount' => 0.0];
+            }
+            foreach ($all['data'] ?? [] as $x) {
+                $c = (string) ($x['transfer_account'] ?? '');
+                if (isset($rows[$c])) {
+                    $rows[$c]['projects']++;
+                    $rows[$c]['total_amount'] += (float) ($x['total_amount'] ?? 0);
+                }
+            }
+
+            return ['success' => true, 'data' => array_values(array_map(fn ($r) => $r + [], $rows))];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * The billing progress of ONE project (the View window of Work-In-Process / Construction in Progress): its billings in date order — first billing,
+     * second billing, … — each recognised through a Disbursement Voucher of the project's RFA (RELEASED, or its JEV approved) or through an APPROVED / POSTED
+     * JEV that references the project (doc_ref_no = the SWA or RFA number; the project's own recording and transfer JEVs are not billings).
+     * Returns { entries: [{ date, jev_no, jev_status, billed, running_total, particulars, label }], billed } — the cards (Contract Cost / Billing Progress /
+     * Unbilled Amount) are worked out by the page from the revised contract cost.
+     */
+    public function billingProgress(int $id): array
+    {
+        try {
+            $rec = App\ExecuteRows("SELECT s.swa_number, s.allocation_id, a.allocation_number, a.dv_id,
+                       NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int AS own_jev, NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int AS transfer_jev
+                  FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id WHERE s.swa_id = " . (int) $id, 'DB');
+            if (!$rec) {
+                return ['success' => false, 'message' => 'Record not found.'];
+            }
+            $rec  = $rec[0];
+            $aid  = (int) $rec['allocation_id'];
+            $appr = "('APPROVED', 'POSTED')";
+            $rows = [];
+            // 1) Disbursement Vouchers of the RFA — recognised when RELEASED (paid) or when the DV's JEV is approved
+            $dvs = App\ExecuteRows("SELECT dv.dv_id, dv.dv_no, dv.dv_date::text AS d, dv.gross_amount, dv.particulars, ds.name AS dv_status,
+                       (SELECT j.jev_no FROM fims.journal_entry_vouchers j WHERE j.dv_id = dv.dv_id ORDER BY j.jev_id LIMIT 1) AS jev_no,
+                       (SELECT js.name FROM fims.journal_entry_vouchers j JOIN fims.settings_status js ON js.id = j.status_id WHERE j.dv_id = dv.dv_id ORDER BY j.jev_id LIMIT 1) AS jev_status
+                  FROM fims.disbursement_vouchers dv LEFT JOIN fims.settings_status ds ON ds.id = dv.status_id
+                 WHERE (dv.dv_id = " . (int) ($rec['dv_id'] ?: 0) . " OR dv.rfa_allocation_ids @> ARRAY[{$aid}]) ORDER BY dv.dv_date, dv.dv_id", 'DB') ?: [];
+            foreach ($dvs as $d) {
+                $ok = strtoupper((string) $d['dv_status']) === 'RELEASED' || in_array(strtoupper((string) $d['jev_status']), ['APPROVED', 'POSTED'], true);
+                if ($ok) {
+                    $rows[] = ['date' => $d['d'], 'jev_no' => $d['jev_no'] ?: ('DV ' . $d['dv_no']), 'jev_status' => $d['jev_status'] ?: $d['dv_status'], 'billed' => (float) $d['gross_amount'], 'particulars' => (string) $d['particulars']];
+                }
+            }
+            // 2) approved JEVs that reference the project (not its recording / transfer JEV, not a DV's JEV)
+            $skip = array_filter([(int) $rec['own_jev'], (int) $rec['transfer_jev']]);
+            $jevs = App\ExecuteRows("SELECT j.jev_no, j.jev_date::text AS d, j.total_debit, j.particulars, js.name AS jev_status
+                  FROM fims.journal_entry_vouchers j JOIN fims.settings_status js ON js.id = j.status_id
+                 WHERE j.dv_id IS NULL AND js.name IN {$appr} AND j.doc_ref_no IN (" . $this->q($rec['swa_number']) . ', ' . $this->q($rec['allocation_number']) . ')'
+                . ($skip ? ' AND j.jev_id NOT IN (' . implode(',', array_map('intval', $skip)) . ')' : '') . ' ORDER BY j.jev_date, j.jev_id', 'DB') ?: [];
+            foreach ($jevs as $j) {
+                $rows[] = ['date' => $j['d'], 'jev_no' => $j['jev_no'], 'jev_status' => $j['jev_status'], 'billed' => (float) $j['total_debit'], 'particulars' => (string) $j['particulars']];
+            }
+            usort($rows, fn ($x, $y) => strcmp((string) $x['date'], (string) $y['date']));
+            $ord = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
+            $run = 0.0;
+            foreach ($rows as $i => &$r) {
+                $run += $r['billed'];
+                $r['running_total'] = round($run, 2);
+                $r['billed']        = round($r['billed'], 2);
+                $r['label']         = ($ord[$i] ?? (($i + 1) . 'th')) . ' Billing';
+            }
+            unset($r);
+
+            return ['success' => true, 'data' => ['entries' => $rows, 'billed' => round($run, 2)]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /* ─────────────────────── Investment Property page ─────────────────────── */
+
+    /** The tabs of the Investment Property page: 1-05-01-010 Investment Property - Land, 1-05-01-020 Investment Property - Buildings (also targets of Transfer to Fixed Assets). */
+    public const IP_ACCOUNTS = ['1-05-01-010', '1-05-01-020'];
+
+    public function ipCategories(): array
+    {
+        return $this->transferTabs(self::IP_ACCOUNTS);
+    }
+
+    /** The projects transferred to the Investment Property accounts (approved transfers only), with the same register / depreciation columns as Fixed Assets. */
+    public function investmentProperty(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = ''): array
+    {
+        $r = $this->transferList(self::IP_ACCOUNTS, $page, $limit, $search, $account, $bookId, $rcId);
+
+        return empty($r['success']) ? $r : $this->depreciate($r);
+    }
+
+    public function ipFilterOptions(): array
+    {
+        return $this->transferFilters(self::IP_ACCOUNTS);
+    }
+
+    public function faFilterOptions(): array
+    {
+        return $this->transferFilters(array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS));
+    }
+
+    /** Property and Equipment for Distribution page: the projects transferred to those accounts — same columns and filters as the Merchandise Inventory page. */
+    public function propertyDistribution(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = ''): array
+    {
+        return $this->transferList(self::PED_ACCOUNTS, $page, $limit, $search, $account, $bookId, $rcId);
+    }
+
+    /** Join of the transferred projects: the record's transfer JEV (transfer_line) gives the book. */
+    private function miJoin(): string
+    {
+        return "JOIN fims.journal_entry_vouchers tj ON tj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int
+                LEFT JOIN fims.books bk ON bk.book_id = tj.book_id";
+    }
+
+    /**
+     * Merchandise Inventory page: the projects that were TRANSFERRED (transfer_line set) to Completed Development for Sale — Land / Building (the record's
+     * category is now that account). One row per project: book (of the transfer JEV), office, project code / name (read live), Area / Units, Total Amount (the
+     * amount that was transferred) and Cost Per Sqm / Unit (total amount / area; empty when there is no area).
+     * $account = a tab (1-04-01-010-01 / -02), $bookId / $rcId = the filters.
+     */
+    public function merchandiseInventory(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = ''): array
+    {
+        return $this->transferList(self::MI_ACCOUNTS, $page, $limit, $search, $account, $bookId, $rcId);
+    }
+
+    private function transferList(array $accounts, int $page, int $limit, string $search, string $account, string $bookId, string $rcId): array
+    {
+        try {
+            $codes = in_array($account, $accounts, true) ? [$account] : $accounts;
+            $cat   = implode(' OR ', array_map(fn ($c) => 's.category LIKE ' . $this->q($c . ' - %'), $codes));
+            $where = "s.transfer_line IS NOT NULL AND ({$cat}) AND " . $this->approvedJevSql('tj');
+            if (ctype_digit(trim($bookId))) {
+                $where .= ' AND tj.book_id = ' . (int) $bookId;
+            }
+            if (trim($rcId) !== '') {
+                $where .= ' AND a.requesting_rc_id = ' . $this->q(trim($rcId));
+            }
+            if ($search !== '') {
+                $s      = $this->q('%' . $search . '%');
+                $where .= " AND ({$this->searchWhere($s)} OR bk.name ILIKE {$s} OR tj.jev_no ILIKE {$s})";
+            }
+            $limit  = max(1, $limit);
+            $page   = max(1, $page);
+            $offset = ($page - 1) * $limit;
+            $join   = $this->miJoin();
+            $total  = (int) App\ExecuteScalar("SELECT COUNT(*) {$this->from()} {$join} WHERE {$where}", 'DB');
+            $rows   = App\ExecuteRows('SELECT ' . self::COLS . ", bk.name AS book_name {$this->from()} {$join} WHERE {$where} ORDER BY s.swa_id DESC LIMIT {$limit} OFFSET {$offset}", 'DB') ?: [];
+            $data   = array_map(function ($r) {
+                $r      = $this->shape($r);
+                $amount = round((float) ($r['transfer_amount'] ?? 0), 2);
+                $area   = $r['total_land_area'] !== null && $r['total_land_area'] !== '' ? (float) $r['total_land_area'] : 0.0;
+                $r['total_amount']  = $amount;
+                // a NEW ASSET ACQUISITION: the project was added to the account (its transfer JEV date) in the current year
+                $r['acquisition_year'] = !empty($r['transfer_date']) ? (int) substr((string) $r['transfer_date'], 0, 4) : null;
+                $r['new_acquisition']  = $r['acquisition_year'] !== null && $r['acquisition_year'] === (int) date('Y');
+                $r['cost_per_unit'] = $area > 0 ? round($amount / $area, 2) : null;
+
+                return $r;
+            }, $this->live($rows));
+
+            return [
+                'success'    => true,
+                'data'       => $data,
+                'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => (int) ceil($total / $limit)],
+            ];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The Merchandise Inventory page's two filter dropdowns, from the transferred projects: { books: [{value, label}], regions: [{value, label}] }. */
+    public function miFilterOptions(): array { return $this->transferFilters(self::MI_ACCOUNTS); }
+
+    /** Same for the Property and Equipment for Distribution page. */
+    public function pedFilterOptions(): array { return $this->transferFilters(self::PED_ACCOUNTS); }
+
+    private function transferFilters(array $accounts): array
+    {
+        try {
+            $cat = '(' . implode(' OR ', array_map(fn ($c) => 's.category LIKE ' . $this->q($c . ' - %'), $accounts)) . ')';
+            $from = "FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->miJoin()}";
+            $books = App\ExecuteRows(
+                "SELECT DISTINCT tj.book_id::text AS value, bk.name AS label {$from} WHERE s.transfer_line IS NOT NULL AND {$cat} AND {$this->approvedJevSql('tj')} AND tj.book_id IS NOT NULL AND COALESCE(bk.name, '') <> '' ORDER BY label",
+                'DB'
+            ) ?: [];
+            $regions = App\ExecuteRows(
+                "SELECT DISTINCT a.requesting_rc_id AS value, COALESCE(rc.rc_name, a.requesting_rc_id) AS label {$from} LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
+                  WHERE s.transfer_line IS NOT NULL AND {$cat} AND {$this->approvedJevSql('tj')} AND COALESCE(a.requesting_rc_id, '') <> '' ORDER BY label",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => ['books' => $books, 'regions' => $regions]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The Work in Process page's two filter dropdowns, from the records it lists: { books: [{value: book_id, label}], regions: [{value: rc_id, label}] }. */
+    public function wipFilterOptions(): array { return $this->jevFilters([self::WIP_ACCOUNT]); }
+
+    /** The Construction in Progress page's Book / Region dropdowns. */
+    public function cipFilterOptions(): array { return $this->jevFilters(self::CIP_BASES); }
+
+    private function jevFilters(array $bases): array
+    {
+        try {
+            $acct = implode(' OR ', array_map(fn ($b) => 'l.account_code = ' . $this->q($b) . ' OR l.account_code LIKE ' . $this->q($b . '-%'), $bases));
+            $from = "FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id
+                     JOIN fims.journal_entry_vouchers j ON j.jev_id = NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int
+                    WHERE EXISTS (SELECT 1 FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id AND ({$acct}))";
+            $books = App\ExecuteRows(
+                "SELECT DISTINCT x.value, x.label FROM (SELECT j.book_id::text AS value, (SELECT bk.name FROM fims.books bk WHERE bk.book_id = j.book_id) AS label {$from}) x
+                  WHERE x.value IS NOT NULL AND COALESCE(x.label, '') <> '' ORDER BY x.label",
+                'DB'
+            ) ?: [];
+            $regions = App\ExecuteRows(
+                "SELECT DISTINCT x.value, x.label FROM (SELECT a.requesting_rc_id AS value, COALESCE((SELECT rc.rc_name FROM fims.responsibility_code rc WHERE rc.rc_id = a.requesting_rc_id), a.requesting_rc_id) AS label {$from}) x
+                  WHERE COALESCE(x.value, '') <> '' ORDER BY x.label",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => ['books' => $books, 'regions' => $regions]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The tabs of the Work in Process page: the WIP sub-ledgers (1-04-03-020-01 … -05) — [{ account_code, account_title }], by code. */
+    public function wipCategories(): array
+    {
+        try {
+            $codes = array_values(array_filter(\PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['WIP'], fn ($c) => $c !== self::WIP_ACCOUNT));
+            $in    = implode(',', array_map(fn ($c) => $this->q($c), $codes));
+            $rows  = App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ({$in}) ORDER BY account_code", 'DB') ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** The values of the list's two filter dropdowns, from the records that exist: { offices: [{value: rc_id, label}], contractors: [{value: vendor_id, label}] }. */
+    public function filterOptions(): array
+    {
+        try {
+            $from = "FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id";
+            $offices = App\ExecuteRows(
+                "SELECT DISTINCT a.requesting_rc_id AS value, COALESCE(rc.rc_name, a.requesting_rc_id) AS label
+                 {$from} LEFT JOIN fims.responsibility_code rc ON rc.rc_id = a.requesting_rc_id
+                 WHERE COALESCE(a.requesting_rc_id, '') <> '' ORDER BY label",
+                'DB'
+            ) ?: [];
+            $contractors = App\ExecuteRows(
+                "SELECT DISTINCT v.vendor_id::text AS value, v.vendor_name AS label
+                 {$from} JOIN fims.vendors v ON v.vendor_id = a.vendor_id
+                 WHERE COALESCE(v.vendor_name, '') <> '' ORDER BY label",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => ['offices' => $offices, 'contractors' => $contractors]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
     /** Paginated list: one row per infrastructure IAR. */
-    public function fetchAlls(int $page = 1, int $limit = 10, string $search = ''): array
+    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = ''): array
     {
         try {
             $where = '1=1';
             if ($search !== '') {
                 $s     = $this->q('%' . $search . '%');
                 $where = $this->searchWhere($s);
+            }
+            if (trim($rcId) !== '') {            // filter: Regional Office/District Office (the RFA's requesting office)
+                $where .= ' AND a.requesting_rc_id = ' . $this->q(trim($rcId));
+            }
+            if (ctype_digit(trim($vendorId))) {  // filter: Contractor (the RFA's vendor)
+                $where .= ' AND a.vendor_id = ' . (int) $vendorId;
             }
             $limit  = max(1, $limit);
             $page   = max(1, $page);
@@ -568,11 +1278,11 @@ class InfraIarService
             $by = $userId ? (int) $userId : 'NULL';
             App\Execute(
                 "INSERT INTO {$this->t} (swa_number, allocation_id,
-                                         contract, date_started, completion_date_revised, contract_duration, line_transaction, created_by)
+                                         contract, date_started, completion_date_revised, contract_duration, total_land_area, tct_number, line_transaction, created_by)
                  VALUES (" . implode(', ', [
                     $this->q($d['swa_number']), $aid,
                     $this->sqlOrNull($d['contract']), $this->sqlOrNull($d['date_started']), $this->sqlOrNull($d['completion_date_revised']),
-                    $this->sqlOrNull($d['contract_duration']), $this->jsonSql([['items' => $d['items'], 'lines' => $d['entries'], 'jev_id' => null, 'jev_no' => null]]), $by,
+                    $this->sqlOrNull($d['contract_duration']), $d['total_land_area'] === null ? 'NULL' : $d['total_land_area'], $this->sqlOrNull($d['tct_number']),$this->jsonSql([['items' => $d['items'], 'lines' => $d['entries'], 'jev_id' => null, 'jev_no' => null]]), $by,
                 ]) . ')',
                 'DB'
             );
@@ -608,7 +1318,7 @@ class InfraIarService
         return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
     }
 
-    /** EDIT — only the contract, dates, contract duration and the Statement of Work items change; the SWA number, the RFA and the account entries are kept. */
+    /** EDIT — only the project details change (contract, area, TCT, dates, contract duration); the SWA number, the RFA, the account entries and the Statement of Work items are kept. */
     public function update(int $id, array $body, ?int $userId = null): array
     {
         try {
@@ -616,29 +1326,80 @@ class InfraIarService
             if (!$cur) {
                 return ['success' => false, 'message' => 'Infrastructure IAR not found.'];
             }
-            [$d, $err] = $this->clean($body, false);   // the account entries are never changed here
+            [$d, $err] = $this->clean($body, false, false);   // neither the account entries nor the Statement of Work items are changed here
             if ($err) {
                 return ['success' => false, 'message' => $err];
             }
             $tx = $this->txOf($cur[0]['line_transaction']);
-            $entryCents = 0;
-            foreach ($tx['lines'] ?? [] as $en) {
-                $entryCents += (int) round((float) ($en['amount'] ?? 0) * 100);
-            }
-            $itemCents = $this->itemsCents($d['items']);
-            if ($itemCents > $entryCents) {
-                return ['success' => false, 'message' => 'The total cost of the Statement of Work Accomplishments (' . number_format($itemCents / 100, 2) . ') may not exceed the total of the Account Entries (' . number_format($entryCents / 100, 2) . ').'];
-            }
+            $d['items'] = array_values(array_filter($tx['items'] ?? [], 'is_array'));   // kept as they are
             $by = $userId ? (int) $userId : 'NULL';
             App\Execute(
                 "UPDATE {$this->t} SET contract = " . $this->sqlOrNull($d['contract'])
                 . ', date_started = ' . $this->sqlOrNull($d['date_started']) . ', completion_date_revised = ' . $this->sqlOrNull($d['completion_date_revised'])
-                . ', contract_duration = ' . $this->sqlOrNull($d['contract_duration']) . ', line_transaction = ' . $this->jsonSql([['items' => $d['items'], 'lines' => $tx['lines'] ?? [], 'jev_id' => $tx['jev_id'] ?? null, 'jev_no' => $tx['jev_no'] ?? null]])
+                . ', contract_duration = ' . $this->sqlOrNull($d['contract_duration'])
+                . ', total_land_area = ' . ($d['total_land_area'] === null ? 'NULL' : $d['total_land_area']) . ', tct_number = ' . $this->sqlOrNull($d['tct_number'])
+                . ', line_transaction = ' . $this->jsonSql([array_merge($tx, ['items' => $d['items'], 'lines' => $tx['lines'] ?? [], 'jev_id' => $tx['jev_id'] ?? null, 'jev_no' => $tx['jev_no'] ?? null])])
                 . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE swa_id = " . (int) $id,
                 'DB'
             );
 
             return ['success' => true, 'message' => "Infrastructure record {$cur[0]['swa_number']} updated."];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Actions → Add Accomplishment: appends ONE Statement of Work item (description, cost, % accomplishment) to a record without opening the
+     * whole edit. Same limits as a save: the items' total cost may not exceed the Account Entries total, and their % adds up to 100 at most.
+     * Returns the totals so the dialog can show them: { entries_total, items_cost, accomplishment }.
+     */
+    public function addAccomplishment(int $id, array $body, ?int $userId = null): array
+    {
+        try {
+            $cur = App\ExecuteRows("SELECT swa_id, swa_number, line_transaction FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
+            if (!$cur) {
+                return ['success' => false, 'message' => 'Infrastructure IAR not found.'];
+            }
+            $desc = $this->nullable($body['description'] ?? null);
+            if ($desc === null) {
+                return ['success' => false, 'message' => 'The description is required.'];
+            }
+            $cost = $this->num($body['cost'] ?? null);
+            if ($cost === null) {
+                return ['success' => false, 'message' => 'Cost must be a valid amount.'];
+            }
+            $pct = $this->num($body['accomplishment_pct'] ?? null, 100.0000001);
+            if ($pct === null) {
+                return ['success' => false, 'message' => 'The % accomplishment must be between 0 and 100.'];
+            }
+            $tx         = $this->txOf($cur[0]['line_transaction']);
+            $items      = array_values(array_filter($tx['items'] ?? [], 'is_array'));
+            $entryCents = 0;
+            foreach ($tx['lines'] ?? [] as $en) {
+                $entryCents += (int) round((float) ($en['amount'] ?? 0) * 100);
+            }
+            $itemCents = $this->itemsCents($items) + (int) round((float) $cost * 100);
+            if ($itemCents > $entryCents) {
+                return ['success' => false, 'message' => 'The total cost of the Statement of Work Accomplishments would be ' . number_format($itemCents / 100, 2) . ', which exceeds the total of the Account Entries (' . number_format($entryCents / 100, 2) . ').'];
+            }
+            $pctHundredths = (int) round((float) $pct * 100);
+            foreach ($items as $it) {
+                $pctHundredths += (int) round((float) ($it['accomplishment_pct'] ?? 0) * 100);
+            }
+            if ($pctHundredths > 10000) {
+                return ['success' => false, 'message' => 'The % Accomplishment would add up to ' . number_format($pctHundredths / 100, 2) . '%, which may not exceed 100%.'];
+            }
+            $items[] = ['description' => $desc, 'cost' => $cost, 'accomplishment_pct' => $pct];
+            $by      = $userId ? (int) $userId : 'NULL';
+            App\Execute(
+                "UPDATE {$this->t} SET line_transaction = " . $this->jsonSql([array_merge($tx, ['items' => $items, 'lines' => $tx['lines'] ?? [], 'jev_id' => $tx['jev_id'] ?? null, 'jev_no' => $tx['jev_no'] ?? null])])
+                . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE swa_id = " . (int) $id,
+                'DB'
+            );
+
+            return ['success' => true, 'message' => "Accomplishment added to {$cur[0]['swa_number']}.",
+                    'data' => ['entries_total' => round($entryCents / 100, 2), 'items_cost' => round($itemCents / 100, 2), 'accomplishment' => round($pctHundredths / 100, 2)]];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
@@ -675,7 +1436,7 @@ class InfraIarService
                 'requesting_office' => $r['requesting_office'] ?? null, 'program_name' => $r['program_name'] ?? null, 'project_code' => $r['project_code'], 'project_name' => $r['project_name'], 'location' => $r['location'], 'contractor' => $r['contractor'], 'rows' => $out, 'total' => $total,
                 'jev_id' => $r['jev_id'], 'jev_no' => $r['jev_no'],
             ]];
-        } catch (xception $e) {
+        } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
     }
@@ -689,14 +1450,233 @@ class InfraIarService
         return !empty($tx['jev_id']) ? ['jev_id' => (int) $tx['jev_id'], 'jev_no' => (string) ($tx['jev_no'] ?? '')] : null;
     }
 
+    /* ─────────────────────── transfer to MI/PED (Work-In-Process page) ─────────────────────── */
+
+    /** The accounts a completed project can be transferred to (the Debit of the reclassification entry). */
+    public const TRANSFER_ACCOUNTS = ['1-04-01-010-01', '1-04-01-010-02', '1-04-02-090-01', '1-04-02-090-02'];
+
+    /**
+     * The accounts a completed CIP project can be transferred to — Transfer to Fixed Assets (the Debit; the old CIP account is Credited):
+     * 1-06-04-010 Buildings, 1-06-09-020 Leased Asset Improvements, 1-06-01-010 Land, 1-06-04-990-03 Other Structures - Properties Held for Rent Building,
+     * 1-06-02-990-02 Other Land Improvements - Housing & Community Dev't Administrative Site, 1-05-01-010 / -020 Investment Property, Land / Buildings.
+     */
+    public const FA_ACCOUNTS = ['1-06-04-010', '1-06-09-020', '1-06-01-010', '1-06-04-990-03', '1-06-02-990-02', '1-05-01-010', '1-05-01-020'];
+
+    /**
+     * When the project's Book of Accounts is MPLC, the Transfer to Fixed Assets can ONLY go to these accounts (and the other books never see them):
+     * 1-06-03-050 Power Supply Systems, 1-06-04-020 School Buildings, 1-06-04-030 Hospitals and Health Centers, 1-06-04-040 Markets.
+     * The Fixed Assets page lists them under its MPLC tab.
+     */
+    public const MPLC_FA_ACCOUNTS = ['1-06-03-050', '1-06-04-020', '1-06-04-030', '1-06-04-040'];
+
+    /** The Percentage of Completion (payment) from which a project can be transferred. */
+    public const TRANSFER_MIN_PCT = 90.0;
+
+    /** What the project's Disbursement Voucher paid: the RFA's DV gross amount once it is RELEASED (same figure as the Work-In-Process page). */
+    private function paidFor(int $allocationId): float
+    {
+        return round((float) App\ExecuteScalar(
+            "SELECT COALESCE(SUM(dv.gross_amount), 0) FROM fims.budget_allocation a
+               JOIN fims.disbursement_vouchers dv ON dv.dv_id = a.dv_id
+               JOIN fims.settings_status ds ON ds.id = dv.status_id
+              WHERE a.allocation_id = " . (int) $allocationId . " AND ds.name = 'RELEASED'",
+            'DB'
+        ), 2);
+    }
+
+    /**
+     * Everything the transfer pro-forma needs, read-only except what the user chooses: the ORIGINAL entry (the record's submitted JEV: its book, lines),
+     * the old WIP account (the record's category), the amount (the WIP debit of the original JEV), the four possible Debit accounts, the percentage of
+     * completion and whether the project is eligible (>= 90%); or the submitted transfer JEV.
+     */
+    public function transferProforma(int $id, string $kind = 'wip'): array
+    {
+        try {
+            $fa = $kind === 'fa';   // 'fa' = Construction in Progress -> Transfer to Fixed Assets (physical accomplishment; Credit the CIP account); 'wip' = Work in Process -> MI/PED (payments)
+            $f = $this->fetchById($id);
+            if (empty($f['success'])) {
+                return ['success' => false, 'message' => 'Infrastructure IAR not found.'];
+            }
+            $r = $f['data'];
+            if (empty($r['jev_id'])) {
+                return ['success' => false, 'message' => 'The pro-forma JEV of this record was not submitted yet.'];
+            }
+            $oldCode = (string) ($r['transfer_from'] ?? '') !== '' ? (string) $r['transfer_from'] : trim(explode(' - ', (string) ($r['category'] ?? ''), 2)[0]);   // a transferred project's category is already the NEW account
+            if ($oldCode === '') {
+                return ['success' => false, 'message' => 'This record has no ' . ($fa ? 'CIP' : 'WIP') . ' category yet.'];
+            }
+            $jev = App\ExecuteRows(
+                "SELECT j.jev_id, j.jev_no, j.jev_date, j.book_id, (SELECT bk.name FROM fims.books bk WHERE bk.book_id = j.book_id) AS book_name, (SELECT bk.code FROM fims.books bk WHERE bk.book_id = j.book_id) AS book_code FROM fims.journal_entry_vouchers j WHERE j.jev_id = " . (int) $r['jev_id'],
+                'DB'
+            );
+            if (!$jev) {
+                return ['success' => false, 'message' => 'The original Journal Entry Voucher was not found.'];
+            }
+            $lines = App\ExecuteRows(
+                "SELECT l.account_code, (SELECT c.account_title FROM fims.chart_of_accounts c WHERE c.account_code = l.account_code) AS account_title, l.debit, l.credit, l.rc_id
+                   FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = " . (int) $r['jev_id'] . ' ORDER BY l.line_number',
+                'DB'
+            ) ?: [];
+            $amount = 0.0;
+            foreach ($lines as $l) {
+                foreach ($fa ? self::CIP_BASES : [self::WIP_ACCOUNT] as $b) {
+                    if ((string) $l['account_code'] === $b || str_starts_with((string) $l['account_code'], $b . '-')) {
+                        $amount += (float) $l['debit'];
+                        break;
+                    }
+                }
+            }
+            $paid = $this->paidFor((int) $r['allocation_id']);
+            $cost = round((float) $r['contract_cost'], 2);
+            $pct  = $fa ? round((float) $r['accomplishment'], 2) : ($cost > 0 ? round($paid / $cost * 100, 2) : 0.0);   // Fixed Assets: the physical accomplishment; MI/PED: payments
+            $mplc    = $fa && strtoupper((string) ($jev[0]['book_code'] ?? '')) === 'MPLC';   // an MPLC book transfers to the MPLC accounts only
+            $targets = $fa ? ($mplc ? self::MPLC_FA_ACCOUNTS : self::FA_ACCOUNTS) : self::TRANSFER_ACCOUNTS;
+            $in   = implode(',', array_map(fn($c) => $this->q($c), array_merge([$oldCode], $targets)));
+            $titles = [];
+            foreach (App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ({$in})", 'DB') ?: [] as $t) {
+                $titles[$t['account_code']] = $t['account_title'];
+            }
+            // 1-04-02-090-01 / -02 are shown with their group's name: "Property and Equipment for Distribution - Land" / "… - Building / Community Facilities"
+            $grp = (string) App\ExecuteScalar("SELECT account_title FROM fims.chart_of_accounts WHERE account_code = '1-04-02-090'", 'DB');
+            if ($grp !== '') {
+                foreach (['1-04-02-090-01', '1-04-02-090-02'] as $c) {
+                    if (isset($titles[$c]) && !str_starts_with($titles[$c], $grp)) {
+                        $titles[$c] = $grp . ' - ' . $titles[$c];
+                    }
+                }
+            }
+
+            return ['success' => true, 'data' => [
+                'id' => (int) $id, 'swa_number' => $r['swa_number'], 'rfa_number' => $r['rfa_number'], 'project_name' => $r['project_name'], 'location' => $r['location'],
+                'requesting_office' => $r['requesting_office'] ?? null,
+                'book_id' => (int) $jev[0]['book_id'], 'book_name' => $jev[0]['book_name'], 'book_code' => $jev[0]['book_code'] ?? null, 'mplc' => $mplc,
+                'original' => ['jev_id' => (int) $jev[0]['jev_id'], 'jev_no' => $jev[0]['jev_no'], 'jev_date' => $jev[0]['jev_date'], 'lines' => $lines],
+                'old_account' => ['account_code' => $oldCode, 'account_title' => $titles[$oldCode] ?? ''],
+                'amount' => round($amount, 2),
+                'debit_accounts' => array_map(fn($c) => ['account_code' => $c, 'account_title' => $titles[$c] ?? ''], $targets), 'kind' => $fa ? 'fa' : 'wip', 'basis' => $fa ? 'physical' : 'payment',
+                'amount_paid' => $paid, 'percent_completion' => $pct, 'min_percent' => self::TRANSFER_MIN_PCT,
+                'eligible' => $pct >= self::TRANSFER_MIN_PCT,
+                'transfer' => $r['transfer_jev_id'] ? ['jev_id' => $r['transfer_jev_id'], 'jev_no' => $r['transfer_jev_no'], 'account_code' => $r['transfer_account'], 'amount' => $r['transfer_amount'], 'jev_date' => $r['transfer_date']] : null,
+                'rc_id' => $lines[0]['rc_id'] ?? null,
+            ]];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Validates a transfer and builds the JEV payload: Debit the chosen new account, Credit the old WIP account, for the amount; the book is the ORIGINAL
+     * JEV's (never taken from the client). Returns [payload, null] or [null, [message, httpCode]].
+     */
+    public function prepareTransfer(int $id, array $body, string $kind = 'wip'): array
+    {
+        $fa = $kind === 'fa';
+        $p  = $this->transferProforma($id, $kind);
+        if (empty($p['success'])) {
+            return [null, [$p['message'], 404]];
+        }
+        $d = $p['data'];
+        if ($d['transfer']) {
+            return [null, ["This project was already transferred as Journal Entry Voucher {$d['transfer']['jev_no']}.", 409]];
+        }
+        if (!$d['eligible']) {
+            return [null, [($fa ? 'The Physical Accomplishment is ' : 'The Percentage of Completion is ') . number_format($d['percent_completion'], 2) . '%; the transfer needs ' . number_format(self::TRANSFER_MIN_PCT, 0) . '% or more.', 400]];
+        }
+        $debit = trim((string) ($body['debit_account'] ?? ''));
+        if (!in_array($debit, array_column($d['debit_accounts'], 'account_code'), true)) {   // the list offered for this project's book
+            return [null, ['Choose the account to transfer to (the Debit).', 400]];
+        }
+        $amount = $this->num($body['amount'] ?? null);
+        if ($amount === null || (float) $amount <= 0) {
+            return [null, ['Enter an amount greater than 0.', 400]];
+        }
+        if ($d['amount'] > 0 && round((float) $amount, 2) > $d['amount']) {
+            return [null, ['The amount (' . number_format((float) $amount, 2) . ') may not exceed the project\'s ' . ($fa ? 'construction in progress' : 'work in process') . ' (' . number_format($d['amount'], 2) . ').', 400]];
+        }
+        $rc = $d['rc_id'] ?: '';
+
+        return [[
+            'jev_date' => trim((string) ($body['jev_date'] ?? '')) ?: date('Y-m-d'),   // no date box: today, like the IAR pro-formas
+            'book_id' => $d['book_id'],
+            'particulars' => trim((string) ($body['particulars'] ?? '')),
+            'lines' => [
+                ['account_code' => $debit, 'rc_id' => $rc, 'debit' => (float) $amount, 'credit' => 0],
+                ['account_code' => $d['old_account']['account_code'], 'rc_id' => $rc, 'debit' => 0, 'credit' => (float) $amount],
+            ],
+            '_account' => $debit, '_amount' => $amount,
+        ], null];
+    }
+
+    /**
+     * Records the transfer in the transfer_line column (same shape idea as line_transaction: one element; the account titles are read live, not stored):
+     * [ { jev_id, jev_no, jev_date, amount, from_account_code, lines: [ {account_code, debit, credit} … ] } ] — the transfer cannot be submitted twice —
+     * and moves the CATEGORY from the old account to the new one ("account code - title" of the account the project was transferred to).
+     */
+    public function linkTransfer(int $id, int $jevId, string $jevNo, string $account, string $amount, string $oldAccount = ''): void
+    {
+        $t = [[
+            'jev_id' => $jevId, 'jev_no' => $jevNo, 'jev_date' => date('Y-m-d'), 'amount' => $amount, 'from_account_code' => $oldAccount,
+            'lines' => [
+                ['account_code' => $account, 'debit' => $amount, 'credit' => '0.00'],
+                ['account_code' => $oldAccount, 'debit' => '0.00', 'credit' => $amount],
+            ],
+        ]];
+        $title = (string) App\ExecuteScalar('SELECT account_title FROM fims.chart_of_accounts WHERE account_code = ' . $this->q($account), 'DB');
+        $grp   = (string) App\ExecuteScalar("SELECT account_title FROM fims.chart_of_accounts WHERE account_code = '1-04-02-090'", 'DB');
+        if ($grp !== '' && str_starts_with($account, '1-04-02-090-') && !str_starts_with($title, $grp)) {
+            $title = $grp . ' - ' . $title;   // the same name the transfer window shows
+        }
+        App\Execute("UPDATE {$this->t} SET transfer_line = " . $this->jsonSql($t) . ', category = ' . $this->q($account . ' - ' . $title) . ' WHERE swa_id = ' . (int) $id, 'DB');
+        $this->stampProjectCodeForJev($jevId);
+    }
+
+    /** Accounts whose JEV lines (and so General Ledger rows) carry the project code: WIP, CIP and the permanent accounts a CIP project is transferred to. */
+    private function projectCodeAccountsSql(): string
+    {
+        $fa = array_merge(self::FA_ACCOUNTS, self::MPLC_FA_ACCOUNTS);
+
+        return "(l.account_code LIKE '1-04-03-020-%' OR l.account_code LIKE '1-06-99-%' OR l.account_code IN (" . implode(', ', array_map(fn ($c) => $this->q($c), $fa)) . '))';
+    }
+
+    /**
+     * Sets project_code (the RFA's first project block) on the WIP / CIP / permanent-account lines of an Infrastructure JEV — the record's recording JEV or its
+     * transfer JEV — so the General Ledger rows posted from it carry it (GeneralLedgerService::postJev copies it from the line). Public and idempotent: it is called
+     * when the JEV is linked to the record AND again when the JEV is posted (a JEV edited in between re-creates its lines without the code).
+     */
+    public function stampProjectCodeForJev(int $jevId): void
+    {
+        if ($jevId <= 0) {
+            return;
+        }
+        App\Execute(
+            "UPDATE fims.journal_entry_voucher_lines l SET project_code = x.project_code
+               FROM (SELECT blk.project_code FROM {$this->t} s JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->projectBlockSql()}
+                      WHERE NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int = {$jevId} OR NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int = {$jevId} LIMIT 1) x
+              WHERE l.jev_id = {$jevId} AND x.project_code IS NOT NULL AND TRIM(x.project_code) <> '' AND l.project_code IS DISTINCT FROM x.project_code AND " . $this->projectCodeAccountsSql(),
+            'DB'
+        );
+    }
     /** Records the JEV its pro-forma was submitted as: the pro-forma cannot be submitted twice. */
     public function linkJev(int $id, int $jevId, string $jevNo): bool
     {
-        // jev_id / jev_no are recorded inside the record's line_transaction (like the IAR records them on its DR)
+        // jev_id / jev_no are recorded inside the record's line_transaction (like the IAR records them on its DR);
+        // the category column is set at the same time: the record's one CIP / WIP account entry as "account code - title" (e.g. "1-04-03-020-01 - Sites and Services")
+        $category = null;
+        $cur      = App\ExecuteRows("SELECT line_transaction FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB');
+        if ($cur) {
+            $cw = array_merge(\PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['CIP'], \PHPMaker2024\FIMS\Service\PoDrService::INFRA_CATEGORIES['WIP']);
+            foreach ($this->txOf($cur[0]['line_transaction'])['lines'] ?? [] as $en) {
+                if (in_array((string) ($en['account_code'] ?? ''), $cw, true)) {
+                    $category = (string) $en['account_code'] . ' - ' . (string) ($en['account_title'] ?? '');
+                    break;
+                }
+            }
+        }
         App\Execute(
-            "UPDATE {$this->t} SET line_transaction = jsonb_set(jsonb_set(line_transaction, '{0,jev_id}', to_jsonb(" . (int) $jevId . "::int)), '{0,jev_no}', to_jsonb(" . $this->q($jevNo) . '::text)) WHERE swa_id = ' . (int) $id,
+            "UPDATE {$this->t} SET category = " . $this->sqlOrNull($category) . ", line_transaction = jsonb_set(jsonb_set(line_transaction, '{0,jev_id}', to_jsonb(" . (int) $jevId . "::int)), '{0,jev_no}', to_jsonb(" . $this->q($jevNo) . '::text)) WHERE swa_id = ' . (int) $id,
             'DB'
         );
+        $this->stampProjectCodeForJev($jevId);
 
         return true;
     }

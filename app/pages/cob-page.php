@@ -5,17 +5,14 @@ namespace PHPMaker2024\FIMS;
 @session_start();
 $_cob_api = Config('API.FIMS_URL');
 
-// Generate Report (the PDF / Excel dialog on each table) is switched off: its button and its dialog are not rendered. Set this to true to bring both back.
-// (The dialog only knows the Per Region / Per Type of Fund / Per Component views — see readone/cob-report-readone.php — not the Per Program one.)
-$_cob_showReport = false;
+// Generate Report: the button above the table opens a PDF / Excel dialog (readone/cob-report-readone.php) with three tabs — Sources and Uses of Funds, Uses of Funds Per
+// Component, Uses of Funds Per Region — each with its own print preview. The table on this page is not changed by it. Set this to false to hide both the button and the dialog.
+$_cob_showReport = true;
 
 // The explanatory note under the table ("Only Approved budget requests are counted. …") is not shown. Set this to true to bring it back.
 $_cob_showNote = false;
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <?php /* The shared theme, linked the way every other custom page links it (GetUrl adds the app's base path; the version comes from the file
           next to this page, so a changed stylesheet is never served stale). */ ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
@@ -74,34 +71,29 @@ $_cob_showNote = false;
 #cob-root .cob-num { font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right; white-space: nowrap; }
 #cob-root .cob-neg { color: #dc2626; }
 #cob-root .cob-pos { color: var(--green-txt, #0C7539); }
-/* the Revision / Realignment cell: one line per part (Revision, Realignment), just the signed amount on the right. The "Revision" / "Realignment" label is not drawn
-   (it is visually hidden — still there for screen readers — and shows as a tooltip on the line), so the sign and colour carry the meaning. */
-#cob-root .cob-adj > div { display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; }
-#cob-root .cob-adj > div + div { margin-top: 2px; }
-#cob-root .cob-adj-k { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 #cob-root .cob-dash { color: var(--afims-text-disabled, #A9AAB8); }
 #cob-root .cob-clip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--afims-primary-text, #0035A9); }
 #cob-root .cob-clip svg { width: 12px; height: 12px; stroke: currentColor; }
 /* the TOTAL row sits at the top of the body, so its rule is underneath it */
 #cob-root .cob-total-row > td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-bottom: 2px solid var(--afims-border, #E4ECF2); }
+
 </style>
 
 <div id="cob-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-title">Corporate Operating Budget (COB)</div>
-                <div class="nha-hdr-sub">Corporate Operating Budget Monitoring — approved budget requests only, and how much of them has been earmarked and used</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Corporate Operating Budget (COB)</h1>
+            <p class="app-page-subtitle">Corporate Operating Budget Monitoring — approved budget requests only, and how much of them has been earmarked and used</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="cob-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -123,21 +115,21 @@ $_cob_showNote = false;
                 <div class="nha-sc-label">Revised Amount</div>
                 <div class="nha-sc-val" id="cob-kpi-revised">—</div>
             </div></div>
-            <p class="nha-kpi-sub" id="cob-kpi-revised-sub">Approved Amount net of Revision / Realignment</p>
+            <p class="nha-kpi-sub" id="cob-kpi-revised-sub">Approved Amount net of Amendment / Realignment</p>
         </div>
         <div class="nha-sc nha-sc-green">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Available for Earmarking</div>
                 <div class="nha-sc-val" id="cob-kpi-available">—</div>
             </div></div>
-            <p class="nha-kpi-sub">Revised Amount less CBA Requested</p>
+            <p class="nha-kpi-sub">Revised Amount less Outstanding CBA, RFA Approved and LAA Issued</p>
         </div>
         <div class="nha-sc nha-sc-amber">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Remaining Balance</div>
                 <div class="nha-sc-val" id="cob-kpi-remaining">—</div>
             </div></div>
-            <p class="nha-kpi-sub">Revised Amount less CBA Requested</p>
+            <p class="nha-kpi-sub">Revised Amount less Outstanding CBA, RFA Approved and LAA Issued</p>
         </div>
     </div>
 
@@ -192,22 +184,22 @@ $_cob_showNote = false;
     </div>
 
     <!-- ── ROLL-UP: one tree per view, same eight columns. There is no tab bar: the page opens on Per Program (Program → Sub-Program →
-         Originating Unit → Project) and that is the only view on screen. The Per Region, Per Type of Fund and Per Component panels are still
+         Region → Project) and that is the only view on screen. The Per Region, Per Type of Fund and Per Component panels are still
          defined here (hidden, never loaded) so a tab bar can be put back without rebuilding them. ──────── -->
     <?php
     // The columns of the COB Monitoring sheet (key = what the API sends, in this order) — cob-page's JS carries the same list (COB_COLS).
     $_cob_cols = [
         ['approved_amount', 'Approved Amount', 'The amount FMD suggested in the Budget Proposal module, before any revision or CBA'],
-        ['revision_amount', 'Revision / Realignment', 'A project shows only its LATEST revision or realignment, with its sign: an addition is + (green), a deduction − (red); a realignment is − on the budget that gave funds up and + on the one that received them. Parent rows and the TOTAL have no figure here. Revised Amount is still worked out from all the revisions and realignments'],
-        ['revised_amount', 'Revised Amount', 'Approved Amount net of Revision / Realignment (a decrease lowers it)'],
-        ['cba_requested', 'CBA Requested', 'Held against the budget by approved CBAs (Certificates of Budget Availability) — read from the earmark table, including what RFAs / LAAs have since drawn from them'],
-        ['available_amount', 'Available for Earmarking', 'Revised Amount less CBA Requested — what a new CBA can still draw'],
+        ['revision_amount', 'Amendment / Realignment', 'A project shows the total of ALL its approved amendments and realignments to date, with its sign: an addition is + (green), a deduction − (red); a realignment is − on the budget that gave funds up and + on the one that received them. Parent rows and the TOTAL have no figure here. Approved Amount + this = Revised Amount'],
+        ['revised_amount', 'Revised Amount', 'Approved Amount net of Amendment / Realignment (a decrease lowers it)'],
         ['rfa_approved', 'RFA Approved', 'Drawn from the CBAs by approved RFAs'],
         ['laa_issued', 'LAA Issued', 'Drawn from the CBAs by issued LAAs'],
-        ['remaining_balance', 'Remaining Balance', 'Revised Amount less CBA Requested — what is left of the revised budget once the CBAs (and what RFAs / LAAs drew from them) are taken off'],
+        ['remaining_balance', 'Budget Balance', 'Revised Amount less Outstanding CBA, RFA Approved and LAA Issued — what is left of the revised budget once the CBAs (and what RFAs / LAAs drew from them) are taken off'],
+        ['cba_requested', 'Outstanding CBA', 'Still held against the budget by approved CBAs (Certificates of Budget Availability) — read from the earmark table. Once an RFA / LAA is approved, the amount it drew comes off this column and shows under RFA Approved / LAA Issued'],
+        ['available_amount', 'Budget Balance Available for Earmarking', 'Revised Amount less Outstanding CBA, RFA Approved and LAA Issued — what a new CBA can still draw'],
     ];
     foreach ([
-        'program'     => 'CO: Program → Sub-Program → Originating Unit → Project · COE: PS / MOOE → Originating Unit → Request',
+        'program'     => 'CO: Program → Sub-Program → Region → Project · COE: PS / MOOE → Originating Unit → Request',
         'region'      => 'Region → Program → Sub-Program → Project',
         'fund_source' => 'Type of Fund → Component → Program → Sub-Program → Project',
         'component'   => 'Component → Type of Fund → Program → Sub-Program → Project',
@@ -218,7 +210,7 @@ $_cob_showNote = false;
                 <span class="cob-hint"><span id="cob-info-<?php echo $_cob_tab; ?>"><?php echo htmlspecialchars($_cob_levels); ?></span> · <span class="cob-unit-note">Amounts in ₱</span></span>
                 <span class="cob-tool-btns">
                     <?php if ($_cob_showReport) { ?>
-                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" data-tab="<?php echo $_cob_tab; ?>" title="Generate a PDF or Excel report of this table">
+                    <button type="button" class="nha-btn nha-btn-primary nha-btn-sm" data-act="report" title="Generate a PDF or Excel report — Sources and Uses of Funds, Uses of Funds Per Component or Per Region">
                         <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                         Generate Report
                     </button>
@@ -246,9 +238,8 @@ $_cob_showNote = false;
             </div>
             <?php if ($_cob_showNote) { ?>
             <p class="cob-note">Only <strong>Approved</strong> budget requests are counted. <strong>Approved Amount</strong> is what FMD suggested in the Budget Proposal module, as first suggested — before any revision or CBA;
-                <strong>Revision / Realignment</strong> shows, on a project, only its <strong>latest</strong> approved revision or realignment — signed and coloured: a deduction <strong>−</strong> in red and an addition <strong>+</strong> in green, so the budget that gave funds up reads <strong>−</strong> and the one that received them <strong>+</strong>. Parent rows and the <strong>TOTAL</strong> have no figure in this column; <strong>Revised Amount</strong> is still worked out from all of a budget's approved revisions and realignments. <strong>CBA Requested</strong> is what approved CBAs hold against the
-                budget (their reservations plus what RFAs and LAAs have since drawn from them — all read from the earmark table), which leaves <strong>Available for Earmarking</strong>. A CBA reserves money: <strong>RFA Approved</strong> and <strong>LAA Issued</strong> are what has
-                actually been drawn from those reservations (already part of CBA Requested), and <strong>Remaining Balance</strong> is the Revised Amount less CBA Requested. A dash means zero; brackets mean negative.
+                <strong>Amendment / Realignment</strong> shows, on a project, the <strong>total</strong> of all its approved amendments and realignments — signed and coloured: a deduction <strong>−</strong> in red and an addition <strong>+</strong> in green, so the budget that gave funds up reads <strong>−</strong> and the one that received them <strong>+</strong>. Parent rows and the <strong>TOTAL</strong> have no figure in this column; <strong>Approved Amount</strong> plus this column is the <strong>Revised Amount</strong>. <strong>Outstanding CBA</strong> is what approved CBAs still hold against the
+                budget (their active reservations, read from the earmark table). A CBA reserves money: once an RFA or LAA is approved, the amount it draws comes off Outstanding CBA and shows under <strong>RFA Approved</strong> / <strong>LAA Issued</strong> instead. <strong>Budget Balance</strong> and <strong>Budget Balance Available for Earmarking</strong> are the Revised Amount less Outstanding CBA, RFA Approved and LAA Issued. A dash means zero; brackets mean negative.
                 The table is in two parts. <strong>CO</strong> (capital outlay, accounts starting with 1) is the budget of the programs and their projects. <strong>COE</strong> is the budget
                 that belongs to no program — a COE budget request has only line items, no program or project — and is split into <strong>PS</strong> (accounts 5-01) and
                 <strong>MOOE</strong> (accounts 5-02), then by originating unit.</p>
@@ -262,8 +253,9 @@ $_cob_showNote = false;
 // window.cobModal.open(budgetReferenceNumber, projectCode) — GET /cob/read/{id}.
 include __DIR__.'/readone/cob-readone.php';
 
-// "Generate Report" on a tree tab: a dialog to pick how deep the report goes, preview it, and export it to PDF or Excel.
-// window.cobReport.open(tab) — GET /cob/report (CobReportService). Only loaded while $_cob_showReport is on (nothing opens it otherwise).
+// "Generate Report" above the table: a dialog with three tabs (Sources and Uses of Funds / Uses of Funds Per Component / Uses of Funds Per Region) to pick how deep the
+// report goes, preview it, and export it to PDF or Excel. window.cobReport.open() — GET /cob/report (CobReportService). Only loaded while $_cob_showReport is on
+// (nothing opens it otherwise).
 if ($_cob_showReport) {
     include __DIR__.'/readone/cob-report-readone.php';
 }
@@ -277,30 +269,32 @@ if ($_cob_showReport) {
    Backed by CobService → app/routes/cob.php:
      GET /cob/filters   the filter drop-downs        GET /cob/summary   the KPI cards
      GET /cob/rollup    one tree per tab (layout_by)
-   and, for the View modal, GET /cob/read/{id} (readone/cob-readone.php → window.cobModal), and for Generate Report — a button on each tree tab —
-   GET /cob/report (readone/cob-report-readone.php → window.cobReport): pick how deep the report goes, preview it, export PDF or Excel. The
-   report is built by the server from the same filters and the same Amount Unit as this page.
+   and, for the View modal, GET /cob/read/{id} (readone/cob-readone.php → window.cobModal), and for Generate Report — the button above the table —
+   GET /cob/report (readone/cob-report-readone.php → window.cobReport): a dialog with three tabs (Sources and Uses of Funds, Uses of Funds Per
+   Component, Uses of Funds Per Region); on a tab pick how deep the report goes, preview it, export PDF or Excel. The report is a print of its own and
+   leaves the table alone; the server builds it from the same filters and the same Amount Unit as this page.
 
    What it shows: ONLY the Approved budget requests (fims.budget_req, status 'Approved') and what hangs off them — programs, sub-programs, projects,
    chart-of-accounts line items, supporting documents — in the eight columns of the COB Monitoring sheet (CobService has the exact definitions):
      Approved Amount        what FMD suggested in the Budget Proposal module, as first suggested (before any revision or CBA)
-     Revision / Realignment on a project, only the LATEST approved one (signed: an addition is + in green, a deduction − in red; a realignment is − on the budget that
-                            gave funds up and + on the one that received them); nothing on a parent row or the TOTAL
-     Revised Amount         = Approved Amount + the net of all the revisions and realignments (worked out per line)
-     CBA Requested          held against the budget by approved CBAs: their active reservations plus what RFAs / LAAs have drawn from them
-     Available for Earmarking = Revised Amount - CBA Requested (what a new CBA can still draw)
+     Amendment / Realignment on a project, the TOTAL of all its approved ones (signed: an addition is + in green, a deduction − in red; a realignment is − on the budget that
+                            gave funds up and + on the one that received them; the server's revision_amount); nothing on a parent row or the TOTAL
+     Revised Amount         = Approved Amount + the net of all the amendments and realignments (worked out per line)
      RFA Approved / LAA Issued   drawn from the CBAs' reservations by approved RFAs / LAAs
-     Remaining Balance      = Revised Amount - CBA Requested (the same figure as Available for Earmarking; what RFAs / LAAs drew is inside CBA Requested)
-   CBA Requested, RFA Approved and LAA Issued are all summed by the server from fims.budget_line_item_earmark (BudgetLineBalanceSql::earmarkAggregateSql()), so they —
-   and Available and Remaining, which are worked out from them — change as soon as a CBA / RFA / LAA is approved or deleted; this page only displays them.
-   CO and COE: the Per Program tree is asked for with split_coe=1 and so starts with two rows — CO (capital outlay: Program > Sub-Program > Originating Unit >
-   Project) and COE (the lines of a budget request that has no program, as PS / MOOE > Originating Unit > Request). A line is told apart by its account code:
+     Budget Balance         = Revised Amount - Outstanding CBA - RFA Approved - LAA Issued (the server's remaining_balance)
+     Outstanding CBA        still held against the budget by approved CBAs: their active reservations only — what an approved RFA / LAA has drawn comes OFF it (the server's cba_requested)
+     Budget Balance Available for Earmarking = Revised Amount - Outstanding CBA - RFA Approved - LAA Issued (what a new CBA can still draw; the server's available_amount)
+   The columns are shown in that order (COB_COLS / $_cob_cols), after Approved Amount and Amendment / Realignment; the keys the API sends keep their old names.
+   Outstanding CBA, RFA Approved and LAA Issued are all summed by the server from fims.budget_line_item_earmark (BudgetLineBalanceSql::earmarkAggregateSql()), so they —
+   and Budget Balance and Budget Balance Available for Earmarking, which are worked out from them — change as soon as a CBA / RFA / LAA is approved or deleted; this page only displays them.
+   CO and COE: the Per Program tree is asked for with split_coe=1 and so starts with two rows — CO (capital outlay: Program > Sub-Program > Region >
+   Project — the Region attached to the project (fims.project.rc_id), else the office that filed the request) and COE (the lines of a budget request that has no program, as PS / MOOE > Originating Unit > Request). A line is told apart by its account code:
    1… is CO, 5-01… is PS, 5-02… is MOOE; PS and MOOE are the COE (CobService::expenseClassSql() / costTypeOf()). Those are the 'bucket', 'class' and 'request' nodes.
    The server decides what each user may see (their RC and the RCs below it; FMD and administrators see all) — nothing here can widen it.
 ═══════════════════════════════════════════════════════════════ */
 
 const COB_API = '<?php echo $_cob_api; ?>' + '/cob';
-// The trees the page can show; the FIRST is the one it opens on (Per Program: Program > Sub-Program > Originating Unit > Project). There is no tab
+// The trees the page can show; the FIRST is the one it opens on (Per Program: Program > Sub-Program > Region > Project). There is no tab
 // bar, so only that one is ever loaded — the others are kept so a tab bar can come back.
 const COB_TABS = ['program', 'region', 'fund_source', 'component'];
 const COB_UNITS = {
@@ -310,7 +304,7 @@ const COB_UNITS = {
     billion: { div: 1e9, suffix: ' B', note: 'Amounts in ₱ billions' },
 };
 // the eight amount columns, in table order (the header in this file's markup lists the same keys)
-const COB_COLS = ['approved_amount', 'revision_amount', 'revised_amount', 'cba_requested', 'available_amount', 'rfa_approved', 'laa_issued', 'remaining_balance'];
+const COB_COLS = ['approved_amount', 'revision_amount', 'revised_amount', 'rfa_approved', 'laa_issued', 'remaining_balance', 'cba_requested', 'available_amount'];
 const COB_UNIT_STORE = 'cob.amountUnit';
 // the id of each filter control -> the query-string key the API reads
 const COB_FILTER_IDS = { 'cob-f-fy': 'fiscal_yr', 'cob-f-fund': 'type_of_fund_id', 'cob-f-component': 'component_id', 'cob-f-region': 'region_id', 'cob-f-program': 'program_code' };
@@ -430,7 +424,7 @@ function cob_bindEvents() {
     document.querySelectorAll('#cob-root [data-act="report"]').forEach(b =>
         b.addEventListener('click', () => {
             if (!window.cobReport) { cob_toast('The report dialog is not available.', 'error'); return; }
-            window.cobReport.open(b.dataset.tab);
+            window.cobReport.open();      // the dialog has tabs of its own — it does not depend on the table on the page
         }));
 }
 
@@ -577,28 +571,19 @@ function cob_nodeLabel(n, tab) {
     return html;
 }
 
-// The Revision / Realignment column is SIGNED and coloured: funds taken off a budget (a decrease, or what a realignment gave up) read - in red, funds added to it (an
+// The Amendment / Realignment column is SIGNED and coloured: funds taken off a budget (a decrease, or what a realignment gave up) read - in red, funds added to it (an
 // increase, or what a realignment received) + in green. Every other column keeps the sheet's brackets.
 function cob_signed(v) {
     const n = Number(v || 0);
     if (Math.abs(n) < 0.005) return '<span class="cob-dash">-</span>';
     return n < 0 ? `<span class="cob-neg">−${cob_scaled(-n)}</span>` : `<span class="cob-pos">+${cob_scaled(n)}</span>`;
 }
-// The Revision / Realignment cell. A project (or a COE request) shows only what the LATEST approved request changed on it — the server sends latest_revision_amount and
-// latest_realignment_amount: the budget that gave funds up by realignment reads "Realignment − (red)", the one that received them "Realignment + (green)"; an older revision is not in
-// those lines. A part that is nothing is left out; no adjustment at all is a dash. A parent row (bucket, program, sub-program, unit, class) and the grand TOTAL row show NOTHING in this column:
-// there is no total of the revisions / realignments (Revised Amount is still worked out from all of them, per line, on the server).
-const cob_peso = n => '₱ ' + Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// The Amendment / Realignment cell. A project (or a COE request) shows the TOTAL of every approved amendment and realignment on it to date — the server's revision_amount, the same figure
+// Revised Amount is built on (Approved Amount + this = Revised Amount) — whether the funds came by amendment or by realignment: an amendment and a realignment into the same project ADD UP
+// (+1,000,000 and +1,000,000 read +2,000,000). Nothing at all is a dash. A parent row (bucket, program, sub-program, unit, class) and the grand TOTAL row show NOTHING in this column: the
+// figure is per project and is not rolled up.
 function cob_adjCell(o, leaf) {
-    if (!leaf) return '<td class="cob-num"></td>';
-    const rev = Number(o.latest_revision_amount || 0), rea = Number(o.latest_realignment_amount || 0), net = Number(o.revision_amount || 0);
-    const netText = Math.abs(net) < 0.005 ? '—' : (net < 0 ? '−' : '+') + cob_peso(net);
-    const line = (tag, n) => Math.abs(n) < 0.005 ? '' : `<div title="${tag}"><span class="cob-adj-k">${tag}</span>${cob_signed(n)}</div>`;
-    const lines = line('Revision', rev) + line('Realignment', rea);
-    // a leaf whose latest request nets to nothing on it (e.g. a realignment between two of its own lines) but that has earlier adjustments still shows its net, so it is never blank while Revised differs from Approved
-    if (!lines) return Math.abs(net) < 0.005 ? '<td class="cob-num cob-adj"><span class="cob-dash">-</span></td>' : `<td class="cob-num">${cob_signed(net)}</td>`;
-    const title = `Latest adjustment only. Net of all revisions and realignments to date: ${netText} (Approved Amount + this net = Revised Amount)`;
-    return `<td class="cob-num cob-adj" title="${cob_esc(title)}">${lines}</td>`;
+    return leaf ? `<td class="cob-num">${cob_signed(o.revision_amount)}</td>` : '<td class="cob-num"></td>';
 }
 function cob_amountCells(o, leaf) {
     return COB_COLS.map(k => k === 'revision_amount' ? cob_adjCell(o, !!leaf) : `<td class="cob-num">${cob_num(o[k])}</td>`).join('');

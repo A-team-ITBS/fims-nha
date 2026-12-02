@@ -37,6 +37,14 @@ use PHPMaker2024\FIMS as App;
  * the two can never disagree. A client may also send `request_type` when it files / edits a request to say which one it means; it is
  * then held to it (a realignment needs its To line, a revision cannot have one — see typeError()).
  * (03 - alter_table/42 also dropped the legacy from_budget_req_id / to_budget_req_id columns.)
+ *
+ * A third kind, SUPPLEMENTAL (03 - alter_table/62, 64, 01 - table/56, 57): one or more NEW projects, released by one DBM SARO and not in the approved COB, added under
+ * a Program / Sub-Program. It has no From / To budget line — what the user typed is kept on the request while it is Saved / Submitted: the SARO and the program
+ * (the supp_* columns of the request, shared by all its projects), and per project its name and location (fims.budget_revision_supplemental_project) and its line
+ * items — account, particulars, amount (fims.budget_revision_supplemental_item). from_amount is 0 and to_amount = the total of all the projects' items. Only
+ * APPROVING it changes the budget (approveSupplemental(), ONE transaction): each project is created (its code GENERATED for the user who filed the request), that
+ * user's office's Approved budget request of the SARO's fiscal year gets the projects and one budget line per item (suggested_amount stays 0), and the ledger gets
+ * one SUPPLEMENTAL row per line — so the amount is the line's Revision Amount (the COB's Amendment / Realignment column) and NOT part of its Approved Amount.
  */
 class BudgetRevisionService
 {
@@ -67,6 +75,28 @@ class BudgetRevisionService
     private string $tableRc        = 'fims.responsibility_code';
     private string $tableStatus    = 'fims.settings_status';
     private string $tableUser      = 'uac.users';
+    // SUPPLEMENTAL requests
+    private string $tableItems      = 'fims.budget_revision_supplemental_item';
+    private string $tableSuppProj   = 'fims.budget_revision_supplemental_project';
+    private string $tableSuppAttach = 'fims.budget_revision_supplemental_project_attachment';
+    private string $tableTypeOfFund = 'fims.type_of_fund';
+    private string $tableComponent  = 'fims.component_type';
+    private string $tableSubComponent = 'fims.sub_component_type';
+    private string $tableProgramSource = 'fims.program_source';
+    private string $tableSubProgram = 'fims.sub_program';
+    private string $tableFund       = 'fims.fund_tracking';
+    private string $tableFundType   = 'fims.fund_tracking_type';
+    private string $tableFiscalYear = 'fims.fiscal_year';
+
+    private const TYPE_SUPPLEMENTAL = 'SUPPLEMENTAL';
+
+    // A supplemental project's amount is recorded against this chart-of-accounts entry (Work-in-Process Inventory) — the same one the Budget Request form uses
+    // for a project's single Proposed Amount.
+    private const PROJECT_ACCOUNT_ID = '214';
+    // Supporting documents go to the same object storage as the Budget Request's, under their own prefix.
+    private const ATTACHMENT_KEY_PREFIX  = 'budget-revision-attachments/';
+    private const ATTACHMENT_ALLOWED_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'gif'];
+    private const ATTACHMENT_MAX_BYTES   = 20 * 1024 * 1024; // 20 MB
 
     // The JOINs that turn a revision's line id (rv.$col) into the line and everything shown with it, under the alias prefix $p:
     // {p}l the line, {p}b its budget request (+ {p}rc its office, {p}st its status), {p}bp its project (+ {p}bg its program row,
@@ -115,6 +145,11 @@ class BudgetRevisionService
                 LEFT JOIN {$this->tableStatus} rs ON rs.id = rv.status_id AND rs.status_for = " . App\QuotedValue(self::STATUS_FOR, App\DataType::STRING, 'DB') . "
                 " . $this->lineJoins('f', 'from_budget_line_item_id') . "
                 " . $this->lineJoins('t', 'to_budget_line_item_id') . "
+                LEFT JOIN LATERAL (SELECT sp1.program_code, sp1.sub_program_code FROM {$this->tableSuppProj} sp1
+                                    WHERE sp1.budget_revision_id = rv.id ORDER BY sp1.sort_order, sp1.supplemental_project_id LIMIT 1) fp ON TRUE
+                LEFT JOIN {$this->tableProgram} spg ON spg.program_code = fp.program_code
+                LEFT JOIN {$this->tableSubProgram} ssp ON ssp.sub_program_code = fp.sub_program_code
+                LEFT JOIN {$this->tableFund} sft ON sft.id = rv.supp_fund_tracking_id
                 LEFT JOIN {$this->tableUser} us ON us.user_id = rv.user_id";
     }
 
@@ -130,6 +165,13 @@ class BudgetRevisionService
         return "SELECT rv.*,
                        " . $this->lineSelect('f', '') . ",
                        " . $this->lineSelect('t', 'to_') . ",
+                       fp.program_code AS supp_program_code, fp.sub_program_code AS supp_sub_program_code,
+                       spg.program_name AS supp_program_name, ssp.sub_program_name AS supp_sub_program_name,
+                       (SELECT COUNT(DISTINCT sp.program_code || '|' || COALESCE(sp.sub_program_code, '')) FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id) AS supp_program_count,
+                       sft.saro_id AS supp_saro_no, sft.date AS supp_saro_date, sft.amount AS supp_saro_amount,
+                       (SELECT sp.project_name FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id
+                         ORDER BY sp.sort_order, sp.supplemental_project_id LIMIT 1) AS supp_project_name,
+                       (SELECT COUNT(*) FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id) AS supp_project_count,
                        COALESCE(UPPER(rs.name), 'UNKNOWN') AS status, rs.name AS status_name, rs.color AS status_color,
                        us.username AS requested_by_username,
                        NULLIF(TRIM(CONCAT_WS(' ', us.first_name, us.last_name)), '') AS requested_by_name "
@@ -218,8 +260,11 @@ class BudgetRevisionService
         if ($type === 'REVISION' && $toId !== null) {
             return 'A revision cannot have a To budget line — file a realignment to move funds to another budget line.';
         }
+        if ($type === self::TYPE_SUPPLEMENTAL) {
+            return 'A supplemental request cannot be filed against a budget line — use a REVISION or REALIGNMENT for that.';
+        }
         if ($type !== 'REVISION' && $type !== 'REALIGNMENT') {
-            return 'request_type must be REVISION or REALIGNMENT.';
+            return 'request_type must be REVISION, REALIGNMENT or SUPPLEMENTAL.';
         }
 
         return null;
@@ -337,6 +382,19 @@ class BudgetRevisionService
                 . '"_assets/sql/01 - fims/01 - table/50 - fims_budget_line_item_revision_transaction.sql" and then '
                 . '"_assets/sql/01 - fims/03 - alter_table/52 - budget_line_item_revision_transaction_backfill.sql" (or node install_system.js --sql-only), then reload. '
                 . '(' . $message . ')';
+        } elseif (preg_match('/(supp_[a-z_]+|supplemental_revision_id|supplemental_project_id|budget_revision_supplemental_(item|project)(_attachment)?|\bsp1?\.[a-z_]+).{0,80}does not exist/is', $message)
+            || preg_match('/chk_budget_(revision_request_type|line_item_revision_transaction_type)/i', $message)) {
+            // the SUPPLEMENTAL request type's columns / tables / check constraints (written by 01 - table/56 and 57, 03 - alter_table/62, 63 — the tag on budget lines — and 64)
+            $message = 'Supplemental requests need a database update that has not been applied yet. Run '
+                . '"_assets/sql/01 - fims/01 - table/56 - fims_budget_revision_supplemental_item.sql", '
+                . '"_assets/sql/01 - fims/01 - table/57 - fims_budget_revision_supplemental_project.sql", '
+                . '"_assets/sql/01 - fims/01 - table/58 - fims_budget_revision_supplemental_project_attachment.sql", '
+                . '"_assets/sql/01 - fims/03 - alter_table/62 - budget_revision_add_supplemental.sql", '
+                . '"_assets/sql/01 - fims/03 - alter_table/63 - budget_line_items_add_supplemental_revision_id.sql", '
+                . '"_assets/sql/01 - fims/03 - alter_table/64 - budget_revision_supplemental_multiple_projects.sql", '
+                . '"_assets/sql/01 - fims/03 - alter_table/65 - budget_revision_supplemental_project_fields.sql" and '
+                . '"_assets/sql/01 - fims/03 - alter_table/67 - budget_revision_supplemental_project_source_of_fund.sql" on the database '
+                . '(or node install_system.js --sql-only), then try again. (' . $message . ')';
         } elseif (preg_match('/request_type.{0,80}does not exist/is', $message)) {
             $message = 'Budget revisions need a database update that has not been applied yet. Run '
                 . '"_assets/sql/01 - fims/03 - alter_table/42 - budget_revision_add_request_type_drop_legacy_req_ids.sql" on the database, then reload. '
@@ -358,7 +416,8 @@ class BudgetRevisionService
             $where = ['rv.deleted_at IS NULL'];
 
             if ($fiscalYr !== '') {
-                $where[] = 'fb.fiscal_yr = ' . (int) $fiscalYr;
+                // a supplemental request has no budget line: its fiscal year is the SARO's (supp_fiscal_yr)
+                $where[] = 'COALESCE(fb.fiscal_yr, rv.supp_fiscal_yr) = ' . (int) $fiscalYr;
             }
             if (trim($budgetReference) !== '') {
                 // a revision touches both of its lines, so it belongs to either one's budget request
@@ -413,6 +472,10 @@ class BudgetRevisionService
             if (!$data) {
                 return ['success' => false, 'message' => "Budget revision request #{$id} not found."];
             }
+            // a supplemental request carries its projects, each with its line items
+            if ($this->isSupplemental($data)) {
+                $data['projects'] = $this->supplementalProjects($id);
+            }
 
             return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {
@@ -420,11 +483,17 @@ class BudgetRevisionService
         }
     }
 
-    public function create(array $body): array
+    // $uploadedFiles = $request->getUploadedFiles(): the files of the supporting documents added to a SUPPLEMENTAL request's projects (empty for a plain JSON body).
+    public function create(array $body, array $uploadedFiles = []): array
     {
         try {
             // The filing user is whoever is logged in (from the session / JWT), never the request body.
             $userId = App\CurrentUserID();
+
+            // a SUPPLEMENTAL request is a NEW project, not a change to a budget line: it has its own fields and checks
+            if (strtoupper(trim((string) ($body['request_type'] ?? ''))) === self::TYPE_SUPPLEMENTAL) {
+                return $this->createSupplemental($body, $userId, $uploadedFiles);
+            }
 
             $fromId     = $this->parseId($body['from_budget_line_item_id'] ?? null);
             $fromAmount = $body['from_amount'] ?? '';
@@ -496,7 +565,7 @@ class BudgetRevisionService
         }
     }
 
-    public function update(int|string $id, array $body): array
+    public function update(int|string $id, array $body, array $uploadedFiles = []): array
     {
         try {
             $check = $this->fetchById($id);
@@ -511,6 +580,15 @@ class BudgetRevisionService
                 $current = strtolower((string) ($check['data']['status'] ?? ''));
 
                 return ['success' => false, 'message' => "Budget revision request #{$id} is {$current} and can no longer be edited — only a saved request can be."];
+            }
+
+            // a supplemental request is edited as a whole (SARO, programs, projects with their documents) — see updateSupplemental()
+            if ($this->isSupplemental($check['data'])) {
+                return $this->updateSupplemental((int) $id, $body, $uploadedFiles);
+            }
+            $requested = strtoupper(trim((string) ($body['request_type'] ?? '')));
+            if ($requested === self::TYPE_SUPPLEMENTAL) {
+                return ['success' => false, 'message' => "Request #{$id} is not a supplemental request, so it cannot be changed into one — file a new supplemental request."];
             }
 
             $setParts = [];
@@ -631,20 +709,28 @@ class BudgetRevisionService
                 return ['success' => false, 'message' => "Only saved requests can be processed — request #{$id} is already {$current}."];
             }
 
-            $fromId = $row['from_budget_line_item_id'] === null ? null : (int) $row['from_budget_line_item_id'];
-            $toId   = $row['to_budget_line_item_id'] === null ? null : (int) $row['to_budget_line_item_id'];
-            if ($fromId === null || !$this->lineExists($fromId)) {
-                return ['success' => false, 'message' => "The From budget line for request #{$id} is missing — edit the request and pick it, then process it."];
-            }
-            if ($toId !== null) {
-                $error = $this->transferError($fromId, $toId, $row['from_amount'], $row['to_amount']);
+            if ($this->isSupplemental($row)) {
+                // no budget lines to check: the same checks as when it was filed, against the SARO / program / accounts as they are NOW
+                $ctx = $this->checkSupplemental($this->supplementalFromRow($row, $this->supplementalProjects((int) $id)), (int) $id);
+                if (isset($ctx['error'])) {
+                    return ['success' => false, 'message' => $ctx['error']];
+                }
+            } else {
+                $fromId = $row['from_budget_line_item_id'] === null ? null : (int) $row['from_budget_line_item_id'];
+                $toId   = $row['to_budget_line_item_id'] === null ? null : (int) $row['to_budget_line_item_id'];
+                if ($fromId === null || !$this->lineExists($fromId)) {
+                    return ['success' => false, 'message' => "The From budget line for request #{$id} is missing — edit the request and pick it, then process it."];
+                }
+                if ($toId !== null) {
+                    $error = $this->transferError($fromId, $toId, $row['from_amount'], $row['to_amount']);
+                    if ($error !== null) {
+                        return ['success' => false, 'message' => $error];
+                    }
+                }
+                $error = $this->fromBalanceError($fromId, $row['to_amount']);
                 if ($error !== null) {
                     return ['success' => false, 'message' => $error];
                 }
-            }
-            $error = $this->fromBalanceError($fromId, $row['to_amount']);
-            if ($error !== null) {
-                return ['success' => false, 'message' => $error];
             }
 
             $affected = App\Execute(
@@ -704,7 +790,9 @@ class BudgetRevisionService
             }
 
             if ($target === self::STATUS_APPROVED) {
-                return $this->approve((int) $id, $check['data']);
+                return $this->isSupplemental($check['data'])
+                    ? $this->approveSupplemental((int) $id, $check['data'])
+                    : $this->approve((int) $id, $check['data']);
             }
 
             // DECLINED — only the status changes; the budget lines are left alone.
@@ -971,6 +1059,940 @@ class BudgetRevisionService
             return $count;
         } catch (\Throwable $e) {
             App\LogError("BudgetRevisionService: could not notify for revision #{$id} — " . $e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /* ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+       SUPPLEMENTAL requests — a NEW project released by a SARO (see the class comment).
+       Filing / editing / processing only keep and check what the user typed; approveSupplemental() is what changes the budget.
+       ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+    private function isSupplemental(array $row): bool
+    {
+        return strtoupper((string) ($row['request_type'] ?? '')) === self::TYPE_SUPPLEMENTAL;
+    }
+
+    // Free text (project name, location, particulars) is quoted through the connection itself: App\QuotedValue() turns line breaks and backslashes
+    // into literal "\n" / "\\" text (see reasonSql()).
+    private function q(string $text): string
+    {
+        return App\Conn('DB')->quote($text);
+    }
+
+    private function money(float $value): string
+    {
+        return number_format($value, 2, '.', '');
+    }
+
+    // The projects of a supplemental request, in the order they were entered — each with its program, region, fund / component names, amount and supporting
+    // documents (each with a view_url: a signed link for an uploaded file, the pasted link otherwise).
+    private function supplementalProjects(int $id): array
+    {
+        $projects = App\ExecuteRows(
+            "SELECT sp.supplemental_project_id, sp.sort_order, sp.program_code, pg.program_name, sp.sub_program_code, sbp.sub_program_name,
+                    sp.project_code, sp.project_name, sp.location, sp.rc_id, rc.rc_name,
+                    sp.type_of_fund_id, tf.name AS type_of_fund_name, sp.component_id, ct.name AS component_name,
+                    sp.sub_component_id, sct.name AS sub_component_name, sp.source_of_fund, sp.program_source_id, psrc.name AS program_source_name,
+                    sp.proposed_amount, sp.budget_line_item_id
+               FROM {$this->tableSuppProj} sp
+               LEFT JOIN {$this->tableProgram} pg ON pg.program_code = sp.program_code
+               LEFT JOIN {$this->tableSubProgram} sbp ON sbp.sub_program_code = sp.sub_program_code
+               LEFT JOIN {$this->tableRc} rc ON rc.rc_id = sp.rc_id
+               LEFT JOIN {$this->tableTypeOfFund} tf ON tf.type_of_fund_id = sp.type_of_fund_id
+               LEFT JOIN {$this->tableComponent} ct ON ct.component_type_id = sp.component_id
+               LEFT JOIN {$this->tableSubComponent} sct ON sct.sub_component_type_id = sp.sub_component_id
+               LEFT JOIN {$this->tableProgramSource} psrc ON psrc.program_source_id = sp.program_source_id
+              WHERE sp.budget_revision_id = " . (int) $id . '
+              ORDER BY sp.sort_order, sp.supplemental_project_id',
+            'DB'
+        ) ?: [];
+        if (!$projects) {
+            return [];
+        }
+
+        $ids  = implode(', ', array_map(static fn (array $p): int => (int) $p['supplemental_project_id'], $projects));
+        $docs = App\ExecuteRows(
+            "SELECT attachment_id, supplemental_project_id, document_name, storage_key, external_link, uploaded_at
+               FROM {$this->tableSuppAttach} WHERE supplemental_project_id IN ({$ids}) ORDER BY attachment_id",
+            'DB'
+        ) ?: [];
+        $by = [];
+        foreach ($docs as $doc) {
+            try {
+                $doc['view_url'] = !empty($doc['storage_key']) ? \GetSignedUrl($doc['storage_key']) : $doc['external_link'];
+            } catch (\Throwable $e) {
+                $doc['view_url'] = null;   // storage not reachable: the document is still listed
+            }
+            $by[(int) $doc['supplemental_project_id']][] = $doc;
+        }
+        foreach ($projects as &$p) {
+            $p['supporting_documents'] = $by[(int) $p['supplemental_project_id']] ?? [];
+        }
+        unset($p);
+
+        return $projects;
+    }
+
+    // An optional id from the body: null when empty, false when it is not a positive whole number.
+    private function optionalId(mixed $raw): int|null|false
+    {
+        return $this->parseId($raw);
+    }
+
+    /**
+     * The supporting documents of one project, from the body: { attachment_id } for one already saved (kept as it is), or { document_name, link } /
+     * { document_name, file_index } for a new one (file_index = the doc_file_N of the multipart upload; uploadSupplementalDocs() turns it into a storage key).
+     * An empty row (no file, no link) is ignored. Returns ['error' => ...] or ['docs' => [...]].
+     */
+    private function supplementalDocsPayload(mixed $raw, string $pre): array
+    {
+        if ($raw === null || $raw === '') {
+            return ['docs' => []];
+        }
+        if (!is_array($raw)) {
+            return ['error' => $pre . 'supporting_documents must be a list.'];
+        }
+        $docs = [];
+        foreach (array_values($raw) as $i => $d) {
+            $n = $i + 1;
+            $d = is_array($d) ? $d : [];
+            if (!empty($d['attachment_id'])) {
+                $aid = $this->parseId($d['attachment_id']);
+                if (!$aid) {
+                    return ['error' => "{$pre}Document {$n}: attachment_id is not valid."];
+                }
+                $docs[] = ['attachment_id' => $aid];
+                continue;
+            }
+            $name = trim((string) ($d['document_name'] ?? ''));
+            $link = trim((string) ($d['link'] ?? ''));
+            $file = isset($d['file_index']) && $d['file_index'] !== '' ? (int) $d['file_index'] : null;
+            if ($file === null && $link === '') {
+                continue;
+            }
+            if (mb_strlen($name) > 255) {
+                return ['error' => "{$pre}Document {$n}: the name can be at most 255 characters."];
+            }
+            if ($link !== '' && (mb_strlen($link) > 1000 || !preg_match('#^https?://\S+$#i', $link))) {
+                return ['error' => "{$pre}Document {$n}: the link must start with http:// or https:// (at most 1000 characters)."];
+            }
+            $docs[] = ['document_name' => $name, 'link' => $file === null ? $link : '', 'file_index' => $file];
+        }
+
+        return ['docs' => $docs];
+    }
+
+    /**
+     * What a supplemental request is filed / edited with, read from the request body and cleaned up:
+     *   fund_tracking_id (the SARO — shared by every project) and projects[] = { supplemental_project_id (an existing one, when editing), program_code,
+     *   sub_program_code (optional), project_code (when an existing project was picked) or project_name (a new one), rc_id (the Region), location (optional),
+     *   type_of_fund_id, component_id (optional), sub_component_id (optional), source_of_fund (one of BudgetLineItemService::SOURCE_OF_FUND_OPTIONS),
+     *   program_source_id (optional), proposed_amount, supporting_documents[] }.
+     * Shape only — nothing is looked up here (checkSupplemental() does that). A new project's code is never part of it: it is generated on approval.
+     *
+     * @return array{error?: string, data?: array}
+     */
+    private function supplementalPayload(array $body): array
+    {
+        $fundId = $this->parseId($body['fund_tracking_id'] ?? null);
+        if ($fundId === null || $fundId === false) {
+            return ['error' => 'fund_tracking_id is required — pick the SARO the projects were released under.'];
+        }
+
+        $rawProjects = $body['projects'] ?? null;
+        if (!is_array($rawProjects) || !$rawProjects) {
+            return ['error' => 'Add at least one project.'];
+        }
+        $many     = count($rawProjects) > 1;
+        $projects = [];
+        $total    = 0.0;
+        foreach (array_values($rawProjects) as $pi => $rp) {
+            $pn  = $pi + 1;
+            $pre = $many ? "Project {$pn}: " : '';
+            $rp  = is_array($rp) ? $rp : [];
+
+            $program = trim((string) ($rp['program_code'] ?? ''));
+            if ($program === '') {
+                return ['error' => $pre . 'program_code is required — pick the program the project is under.'];
+            }
+            $code     = trim((string) ($rp['project_code'] ?? ''));
+            $name     = trim((string) ($rp['project_name'] ?? ''));
+            $location = trim((string) ($rp['location'] ?? ''));
+            if ($code === '' && $name === '') {
+                return ['error' => $pre . 'project_name is required — pick a project or enter the name of the new one.'];
+            }
+            if (mb_strlen($name) > 255 || mb_strlen($location) > 255) {
+                return ['error' => $pre . 'The project name and the location can each be at most 255 characters.'];
+            }
+
+            $ids = [];
+            foreach (['supplemental_project_id', 'type_of_fund_id', 'component_id', 'sub_component_id', 'program_source_id'] as $key) {
+                $v = $this->optionalId($rp[$key] ?? null);
+                if ($v === false) {
+                    return ['error' => $pre . "{$key} is not valid."];
+                }
+                $ids[$key] = $v;
+            }
+            if ($ids['type_of_fund_id'] === null) {
+                return ['error' => $pre . 'type_of_fund_id is required — pick the type of fund.'];
+            }
+            // Required when a request is filed / edited, like on the Budget Request form (BudgetReqService::validateLineItem()). A request stored before the column
+            // existed has none and is not re-checked for it (supplementalFromRow() / checkSupplemental()), so it can still be processed and approved.
+            $sourceOfFund = trim((string) ($rp['source_of_fund'] ?? ''));
+            if ($sourceOfFund === '') {
+                return ['error' => $pre . 'source_of_fund is required — pick the source of fund.'];
+            }
+            if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return ['error' => $pre . "Source of fund '{$sourceOfFund}' is not valid."];
+            }
+            $rc = trim((string) ($rp['rc_id'] ?? ''));
+            if ($code === '' && $rc === '') {
+                return ['error' => $pre . 'rc_id is required — pick the region of the new project.'];
+            }
+
+            $amount = $rp['proposed_amount'] ?? '';
+            if (!is_numeric($amount) || round((float) $amount, 2) <= 0) {
+                return ['error' => $pre . 'proposed_amount must be more than zero.'];
+            }
+            $amount = round((float) $amount, 2);
+            if ($amount >= self::MAX_LINE_AMOUNT) {
+                return ['error' => $pre . 'proposed_amount is too large for a budget line (maximum 9,999,999,999,999.99).'];
+            }
+
+            $docs = $this->supplementalDocsPayload($rp['supporting_documents'] ?? null, $pre);
+            if (isset($docs['error'])) {
+                return ['error' => $docs['error']];
+            }
+
+            $projects[] = [
+                'supplemental_project_id' => $ids['supplemental_project_id'],
+                'program_code'            => $program,
+                'sub_program_code'        => trim((string) ($rp['sub_program_code'] ?? '')),
+                'project_code'            => $code,
+                'project_name'            => $name,
+                'rc_id'                   => $rc,
+                'location'                => $location,
+                'type_of_fund_id'         => $ids['type_of_fund_id'],
+                'component_id'            => $ids['component_id'],
+                'sub_component_id'        => $ids['sub_component_id'],
+                'source_of_fund'          => $sourceOfFund,
+                'program_source_id'       => $ids['program_source_id'],
+                'proposed_amount'         => $amount,
+                'docs'                    => $docs['docs'],
+            ];
+            $total += $amount;
+        }
+        $total = round($total, 2);
+        if ($total >= self::MAX_LINE_AMOUNT) {
+            return ['error' => 'The total of the projects is too large (maximum 9,999,999,999,999.99).'];
+        }
+
+        return ['data' => ['fund_tracking_id' => (int) $fundId, 'projects' => $projects, 'total' => $total]];
+    }
+
+    // The same shape as supplementalPayload()['data'], read back from a stored request and its projects (supplementalProjects()) to re-check it when it is processed / approved.
+    private function supplementalFromRow(array $row, array $storedProjects): array
+    {
+        $projects = [];
+        foreach ($storedProjects as $p) {
+            $projects[] = [
+                'supplemental_project_id' => (int) $p['supplemental_project_id'],
+                'program_code'            => trim((string) ($p['program_code'] ?? '')),
+                'sub_program_code'        => trim((string) ($p['sub_program_code'] ?? '')),
+                'project_code'            => trim((string) ($p['project_code'] ?? '')),
+                'project_name'            => trim((string) ($p['project_name'] ?? '')),
+                'rc_id'                   => trim((string) ($p['rc_id'] ?? '')),
+                'location'                => trim((string) ($p['location'] ?? '')),
+                'type_of_fund_id'         => $p['type_of_fund_id'] === null ? null : (int) $p['type_of_fund_id'],
+                'component_id'            => $p['component_id'] === null ? null : (int) $p['component_id'],
+                'sub_component_id'        => $p['sub_component_id'] === null ? null : (int) $p['sub_component_id'],
+                'source_of_fund'          => trim((string) ($p['source_of_fund'] ?? '')),
+                'program_source_id'       => ($p['program_source_id'] ?? null) === null ? null : (int) $p['program_source_id'],
+                'proposed_amount'         => round((float) ($p['proposed_amount'] ?? 0), 2),
+                'docs'                    => [],
+            ];
+        }
+
+        return [
+            'fund_tracking_id' => (int) ($row['supp_fund_tracking_id'] ?? 0),
+            'projects'         => $projects,
+            'total'            => round(array_sum(array_column($projects, 'proposed_amount')), 2),
+        ];
+    }
+
+    /**
+     * Checks a supplemental request against the database: the SARO exists, is a SARO and has a fiscal year that is set up; per project — its program and
+     * (optional) sub-program exist and belong together, a picked existing project exists under that program (its name and region are then the project's own),
+     * a new project has a Regional office as its region, the type of fund / component / sub-component exist and the project is not in the request twice;
+     * account 214 (what a project's amount is recorded against) is usable; and the projects together do not take more of the SARO than it has left (what the
+     * SARO's other supplemental requests — not declined, not deleted — already use comes off its amount; a SARO with no amount is not capped).
+     * $exceptId is the request itself, left out of that sum when it is being edited / processed / approved.
+     *
+     * @return array{error?: string, fiscal_yr?: int, saro?: array, projects?: array} projects = the request's projects with a picked project's name / region filled in
+     */
+    private function checkSupplemental(array $d, ?int $exceptId): array
+    {
+        $fundId = (int) $d['fund_tracking_id'];
+        $incomplete = !$d['projects'];
+        foreach ($d['projects'] as $p) {
+            if ($p['program_code'] === '' || ($p['project_name'] === '' && $p['project_code'] === '') || !($p['proposed_amount'] > 0) || $p['type_of_fund_id'] === null) {
+                $incomplete = true;
+            }
+        }
+        if ($fundId <= 0 || $incomplete) {
+            return ['error' => 'This supplemental request is incomplete — fill in the SARO and, for every project, its program, name, type of fund and proposed amount.'];
+        }
+
+        $saro = App\ExecuteRow(
+            "SELECT ft.id, ft.saro_id, ft.fiscal_year, ft.amount, t.fund_tracking_code
+               FROM {$this->tableFund} ft
+               LEFT JOIN {$this->tableFundType} t ON t.fund_tracking_type_id = ft.tracking_type_id
+              WHERE ft.id = {$fundId} AND ft.deleted_at IS NULL",
+            'DB'
+        );
+        if (!$saro) {
+            return ['error' => "The SARO (fund tracking record #{$fundId}) does not exist."];
+        }
+        if (strtoupper(trim((string) ($saro['fund_tracking_code'] ?? ''))) !== 'SARO') {
+            return ['error' => 'The record picked is not a SARO.'];
+        }
+        $fy = (int) ($saro['fiscal_year'] ?? 0);
+        if ($fy <= 0) {
+            return ['error' => 'The SARO has no fiscal year, so the budget the projects belong to cannot be worked out. Set it on the SARO first.'];
+        }
+        if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableFiscalYear} WHERE fiscal_yr = {$fy}", 'DB') === 0) {
+            return ['error' => "Fiscal year {$fy} (the SARO's) is not set up in the system."];
+        }
+
+        $str      = static fn (string $v): string => App\QuotedValue($v, App\DataType::STRING, 'DB');
+        $many     = count($d['projects']) > 1;
+        $resolved = [];
+        $seenName = [];
+        $seenCode = [];
+        foreach (array_values($d['projects']) as $i => $p) {
+            $pn  = $i + 1;
+            $pre = $many ? "Project {$pn}: " : '';
+
+            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableProgram} WHERE program_code = " . $str($p['program_code']), 'DB') === 0) {
+                return ['error' => $pre . "Program '{$p['program_code']}' does not exist."];
+            }
+            if ($p['sub_program_code'] !== '') {
+                $sp = App\ExecuteRow("SELECT program_code FROM {$this->tableSubProgram} WHERE sub_program_code = " . $str($p['sub_program_code']), 'DB');
+                if (!$sp) {
+                    return ['error' => $pre . "Sub-program '{$p['sub_program_code']}' does not exist."];
+                }
+                if ((string) $sp['program_code'] !== $p['program_code']) {
+                    return ['error' => $pre . "Sub-program '{$p['sub_program_code']}' does not belong to program '{$p['program_code']}'."];
+                }
+            }
+
+            if ($p['project_code'] !== '') {
+                // an existing project, picked in the Project field: its name and region are its own
+                $pj = App\ExecuteRow("SELECT project_code, project_name, program_code, rc_id FROM {$this->tableProject} WHERE project_code = " . $str($p['project_code']), 'DB');
+                if (!$pj) {
+                    return ['error' => $pre . "Project '{$p['project_code']}' does not exist."];
+                }
+                if ((string) $pj['program_code'] !== $p['program_code']) {
+                    return ['error' => $pre . "Project '{$p['project_code']}' belongs to program '{$pj['program_code']}', not '{$p['program_code']}'."];
+                }
+                $p['project_name'] = (string) $pj['project_name'];
+                $p['rc_id']        = trim((string) ($pj['rc_id'] ?? ''));
+                if (isset($seenCode[$p['project_code']])) {
+                    return ['error' => "Project {$pn}: '{$p['project_code']}' is already project {$seenCode[$p['project_code']]} of this request — a project can be in it once."];
+                }
+                $seenCode[$p['project_code']] = $pn;
+            } elseif ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableRc} WHERE rc_id = " . $str($p['rc_id']) . " AND office_type = 'Regional'", 'DB') === 0) {
+                return ['error' => $pre . "Region '{$p['rc_id']}' is not a Regional office."];
+            }
+
+            $key = $p['program_code'] . '|' . mb_strtolower($p['project_name']);
+            if (isset($seenName[$key])) {
+                return ['error' => "Project {$pn}: \"{$p['project_name']}\" is already project {$seenName[$key]} of this request under the same program — a project can be in it once."];
+            }
+            $seenName[$key] = $pn;
+
+            foreach ([['type_of_fund_id', $this->tableTypeOfFund, 'type_of_fund_id', 'Type of fund'],
+                      ['component_id', $this->tableComponent, 'component_type_id', 'Component'],
+                      ['sub_component_id', $this->tableSubComponent, 'sub_component_type_id', 'Sub-component']] as [$field, $table, $idCol, $label]) {
+                if ($p[$field] !== null && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$table} WHERE {$idCol} = " . (int) $p[$field], 'DB') === 0) {
+                    return ['error' => $pre . "{$label} #{$p[$field]} does not exist."];
+                }
+            }
+            // Source of Fund: empty only on a request stored before the column existed (supplementalPayload() requires it for every new save)
+            if ($p['source_of_fund'] !== '' && !in_array($p['source_of_fund'], BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return ['error' => $pre . "Source of fund '{$p['source_of_fund']}' is not valid."];
+            }
+            if ($p['program_source_id'] !== null
+                && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableProgramSource} WHERE program_source_id = " . (int) $p['program_source_id'] . ' AND deleted_at IS NULL', 'DB') === 0) {
+                return ['error' => $pre . "Program source #{$p['program_source_id']} does not exist."];
+            }
+            $resolved[] = $p;
+        }
+
+        if ((int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableAccounts} WHERE account_id = " . $str(self::PROJECT_ACCOUNT_ID) . " AND status = 'Active' AND posting_allowed = TRUE",
+            'DB'
+        ) === 0) {
+            return ['error' => 'The chart-of-accounts entry ' . self::PROJECT_ACCOUNT_ID . ' (Work-in-Process Inventory), which a supplemental project is recorded against, is not available.'];
+        }
+
+        $saroAmount = round((float) ($saro['amount'] ?? 0), 2);
+        if ($saroAmount > 0) {
+            $declinedId = $this->statusId(self::STATUS_DECLINED);
+            $used = round((float) App\ExecuteScalar(
+                "SELECT COALESCE(SUM(to_amount), 0) FROM {$this->table}
+                  WHERE request_type = 'SUPPLEMENTAL' AND deleted_at IS NULL AND supp_fund_tracking_id = {$fundId}"
+                . ($exceptId !== null ? " AND id <> {$exceptId}" : '')
+                . ($declinedId !== null ? " AND status_id <> {$declinedId}" : ''),
+                'DB'
+            ), 2);
+            if ($used + $d['total'] > $saroAmount + 0.004) {
+                $left = max(0.0, round($saroAmount - $used, 2));
+
+                return ['error' => 'SARO ' . trim((string) ($saro['saro_id'] ?? '')) . ' is ₱' . number_format($saroAmount, 2) . ' and ₱' . number_format($used, 2)
+                    . ' of it is already used by other supplemental requests, so at most ₱' . number_format($left, 2)
+                    . ' is left for this one (its projects total ₱' . number_format($d['total'], 2) . ').'];
+            }
+        }
+
+        return ['fiscal_yr' => $fy, 'saro' => $saro, 'projects' => $resolved];
+    }
+
+    // The columns a supplemental request is stored with, as an assignment list for an UPDATE (its projects are written by saveSupplementalProjects()).
+    private function supplementalSetSql(array $d, int $fiscalYr): string
+    {
+        return 'from_amount = 0, to_amount = ' . $this->money($d['total']) . ", supp_fiscal_yr = {$fiscalYr}, supp_fund_tracking_id = {$d['fund_tracking_id']}";
+    }
+
+    /**
+     * Uploads the new files of the request's projects to object storage (same bucket and helper as the Budget Request's documents) and turns each document's
+     * file_index into a storage_key. $uploadedFiles = $request->getUploadedFiles() (doc_file_0, doc_file_1, … — one running index across the whole request).
+     * Returns the projects with the keys filled in, and the keys uploaded (to remove again if the save fails). Throws \InvalidArgumentException with a message the
+     * user can act on (file type / size, or a file that never arrived).
+     *
+     * @return array{0: array, 1: list<string>}
+     */
+    private function uploadSupplementalDocs(array $projects, array $uploadedFiles, string $keyPrefix): array
+    {
+        $uploaded = [];
+        foreach ($projects as $pi => &$p) {
+            foreach ($p['docs'] as $di => &$doc) {
+                if (!array_key_exists('file_index', $doc) || $doc['file_index'] === null) {
+                    continue;
+                }
+                $file = $uploadedFiles['doc_file_' . $doc['file_index']] ?? null;
+                if (!$file || $file->getError() !== UPLOAD_ERR_OK) {
+                    throw new \InvalidArgumentException('Project ' . ($pi + 1) . ', document ' . ($di + 1) . ': the file did not arrive (it may be over the server\'s upload limit). Choose it again.');
+                }
+                $doc['storage_key'] = GlobalService::uploadFileToStorage($file, $keyPrefix, self::ATTACHMENT_ALLOWED_EXT, self::ATTACHMENT_MAX_BYTES);
+                $uploaded[]         = $doc['storage_key'];
+                if ($doc['document_name'] === '') {
+                    $doc['document_name'] = pathinfo((string) $file->getClientFilename(), PATHINFO_FILENAME);
+                }
+                unset($doc['file_index']);
+            }
+            unset($doc);
+        }
+        unset($p);
+
+        return [$projects, $uploaded];
+    }
+
+    // Removes objects from storage — best effort: the database is the record, a stray object is not worth failing a request over.
+    private function deleteStoredObjects(array $keys): void
+    {
+        global $s3client;
+        foreach ($keys as $key) {
+            try {
+                $s3client->deleteObject(['Bucket' => \env('DO_SPACES_BUCKET', ''), 'Key' => $key]);
+            } catch (\Throwable $e) {
+                App\LogError('BudgetRevisionService: could not remove stored object ' . $key . ' — ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Writes a Saved supplemental request's projects: a project that carries the id of one the request already has is UPDATED in place (so its documents stay),
+     * any other is inserted, and one the request had that is no longer in the list is removed. Then each project's new documents are inserted. Inside the
+     * caller's transaction. Returns the storage keys of the documents of the removed projects — the caller deletes those objects once the save has committed.
+     *
+     * @return list<string>
+     */
+    private function saveSupplementalProjects(int $id, array $projects): array
+    {
+        $userId   = (int) App\CurrentUserID();
+        $existing = array_map('intval', array_column(App\ExecuteRows("SELECT supplemental_project_id FROM {$this->tableSuppProj} WHERE budget_revision_id = {$id}", 'DB') ?: [], 'supplemental_project_id'));
+        $kept     = [];
+        $str      = static fn (string $v): string => App\QuotedValue($v, App\DataType::STRING, 'DB');
+        $int      = static fn (?int $v): string => $v === null ? 'NULL' : (string) (int) $v;
+
+        foreach (array_values($projects) as $order => $p) {
+            $values = [
+                'sort_order'       => (string) $order,
+                'program_code'     => $str($p['program_code']),
+                'sub_program_code' => $p['sub_program_code'] === '' ? 'NULL' : $str($p['sub_program_code']),
+                'project_code'     => $p['project_code'] === '' ? 'NULL' : $str($p['project_code']),
+                'project_name'     => $this->q($p['project_name']),
+                'location'         => $p['location'] === '' ? 'NULL' : $this->q($p['location']),
+                'rc_id'            => $p['rc_id'] === '' ? 'NULL' : $str($p['rc_id']),
+                'type_of_fund_id'  => $int($p['type_of_fund_id']),
+                'component_id'     => $int($p['component_id']),
+                'sub_component_id' => $int($p['sub_component_id']),
+                'source_of_fund'   => $p['source_of_fund'] === '' ? 'NULL' : $str($p['source_of_fund']),
+                'program_source_id' => $int($p['program_source_id']),
+                'proposed_amount'  => $this->money($p['proposed_amount']),
+            ];
+            $pid = (int) ($p['supplemental_project_id'] ?? 0);
+            if ($pid > 0 && in_array($pid, $existing, true)) {
+                $set = [];
+                foreach ($values as $col => $sql) {
+                    $set[] = "{$col} = {$sql}";
+                }
+                App\Execute("UPDATE {$this->tableSuppProj} SET " . implode(', ', $set) . " WHERE supplemental_project_id = {$pid} AND budget_revision_id = {$id}", 'DB');
+            } else {
+                $row = App\ExecuteRow(
+                    "INSERT INTO {$this->tableSuppProj} (budget_revision_id, " . implode(', ', array_keys($values)) . ")
+                     VALUES ({$id}, " . implode(', ', $values) . ') RETURNING supplemental_project_id',
+                    'DB'
+                );
+                $pid = (int) ($row['supplemental_project_id'] ?? 0);
+            }
+            $kept[] = $pid;
+
+            foreach ($p['docs'] as $doc) {
+                if (!empty($doc['attachment_id'])) {
+                    // a document already saved: carried along as it is, but only when it really is this project's
+                    if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableSuppAttach} WHERE attachment_id = " . (int) $doc['attachment_id'] . " AND supplemental_project_id = {$pid}", 'DB') === 0) {
+                        throw new \InvalidArgumentException('Document #' . (int) $doc['attachment_id'] . ' is not a document of project ' . ($order + 1) . '.');
+                    }
+                    continue;
+                }
+                $storageKey = trim((string) ($doc['storage_key'] ?? ''));
+                $link       = trim((string) ($doc['link'] ?? ''));
+                if ($storageKey === '' && $link === '') {
+                    continue;
+                }
+                $name = trim((string) ($doc['document_name'] ?? ''));
+                if ($name === '') {
+                    $name = $storageKey !== '' ? pathinfo($storageKey, PATHINFO_FILENAME) : $link;
+                }
+                App\Execute(
+                    "INSERT INTO {$this->tableSuppAttach} (supplemental_project_id, document_name, storage_key, external_link, uploaded_by)
+                     VALUES ({$pid}, " . $this->q(mb_substr($name, 0, 255)) . ', ' . ($storageKey !== '' ? $str($storageKey) : 'NULL') . ', ' . ($link !== '' ? $str($link) : 'NULL') . ", {$userId})",
+                    'DB'
+                );
+            }
+        }
+
+        $removed = array_values(array_diff($existing, $kept));
+        $keys    = [];
+        if ($removed) {
+            $list = implode(', ', $removed);
+            $keys = array_column(App\ExecuteRows("SELECT storage_key FROM {$this->tableSuppAttach} WHERE supplemental_project_id IN ({$list}) AND storage_key IS NOT NULL", 'DB') ?: [], 'storage_key');
+            App\Execute("DELETE FROM {$this->tableSuppProj} WHERE supplemental_project_id IN ({$list}) AND budget_revision_id = {$id}", 'DB');
+        }
+
+        return $keys;
+    }
+
+    // $uploadedFiles = $request->getUploadedFiles() — the files of the documents added on the form (empty when a plain JSON body was sent).
+    private function createSupplemental(array $body, mixed $userId, array $uploadedFiles = []): array
+    {
+        if (!is_numeric($userId) || (int) $userId === 0) {
+            return ['success' => false, 'message' => 'Unable to determine the current user.'];
+        }
+        $payload = $this->supplementalPayload($body);
+        if (isset($payload['error'])) {
+            return ['success' => false, 'message' => $payload['error']];
+        }
+        $d   = $payload['data'];
+        $ctx = $this->checkSupplemental($d, null);
+        if (isset($ctx['error'])) {
+            return ['success' => false, 'message' => $ctx['error']];
+        }
+        $savedId = $this->statusId(self::STATUS_SAVED);
+        if ($savedId === null) {
+            return $this->missingStatus(self::STATUS_SAVED);
+        }
+
+        $uploaded = [];
+        $started  = false;
+        try {
+            [$projects, $uploaded] = $this->uploadSupplementalDocs($ctx['projects'], $uploadedFiles, self::ATTACHMENT_KEY_PREFIX . 'new');
+
+            App\Execute('BEGIN', 'DB');
+            $started = true;
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->table} (request_type, from_amount, to_amount, reason, user_id, status_id, supp_fiscal_yr, supp_fund_tracking_id)
+                 VALUES ('SUPPLEMENTAL', 0, " . $this->money($d['total']) . ', ' . $this->reasonSql($body) . ', ' . (int) $userId . ", {$savedId}, "
+                    . (int) $ctx['fiscal_yr'] . ", {$d['fund_tracking_id']})
+                 RETURNING id",
+                'DB'
+            );
+            $newId = (int) ($row['id'] ?? 0);
+            $this->saveSupplementalProjects($newId, $projects);
+            App\Execute('COMMIT', 'DB');
+            $started = false;
+
+            return [
+                'success' => true,
+                'message' => 'Supplemental request saved. Choose Process to submit it for review.',
+                'id'      => $newId,
+                'status'  => 'SAVED',
+            ];
+        } catch (\InvalidArgumentException $e) {
+            $this->rollbackQuietly($started);
+            $this->deleteStoredObjects($uploaded);
+
+            return ['success' => false, 'message' => $e->getMessage()];
+        } catch (\Throwable $e) {
+            $this->rollbackQuietly($started);
+            $this->deleteStoredObjects($uploaded);
+
+            return $this->failure($e);
+        }
+    }
+
+    private function rollbackQuietly(bool $started): void
+    {
+        if ($started) {
+            try {
+                App\Execute('ROLLBACK', 'DB');
+            } catch (\Throwable $ignored) {
+            }
+        }
+    }
+
+    // Edit a SAVED supplemental request: the whole request is sent again (SARO, projects with their fields and new documents). A project that carries the id of
+    // one the request has is updated in place (its documents stay); the others are added; one left out is removed. update() has already checked that it is Saved.
+    private function updateSupplemental(int $id, array $body, array $uploadedFiles = []): array
+    {
+        $payload = $this->supplementalPayload($body);
+        if (isset($payload['error'])) {
+            return ['success' => false, 'message' => $payload['error']];
+        }
+        $d   = $payload['data'];
+        $ctx = $this->checkSupplemental($d, $id);
+        if (isset($ctx['error'])) {
+            return ['success' => false, 'message' => $ctx['error']];
+        }
+        $savedId = $this->statusId(self::STATUS_SAVED);
+        if ($savedId === null) {
+            return $this->missingStatus(self::STATUS_SAVED);
+        }
+
+        $set = $this->supplementalSetSql($d, (int) $ctx['fiscal_yr']);
+        if (array_key_exists('reason', $body)) {
+            $set .= ', reason = ' . $this->reasonSql($body);   // the reason can be cleared, so it is applied whenever the key is sent
+        }
+
+        $uploaded = [];
+        $started  = false;
+        try {
+            [$projects, $uploaded] = $this->uploadSupplementalDocs($ctx['projects'], $uploadedFiles, self::ATTACHMENT_KEY_PREFIX . $id);
+
+            App\Execute('BEGIN', 'DB');
+            $started  = true;
+            $affected = App\Execute(
+                "UPDATE {$this->table} SET {$set}, update_at = NOW() WHERE id = {$id} AND deleted_at IS NULL AND status_id = {$savedId}",
+                'DB'
+            );
+            if (!$affected) {
+                App\Execute('ROLLBACK', 'DB');
+                $started = false;
+                $this->deleteStoredObjects($uploaded);
+
+                return ['success' => false, 'message' => "Request #{$id} was processed or changed by someone else, so it can no longer be edited."];
+            }
+            $removedKeys = $this->saveSupplementalProjects($id, $projects);
+            App\Execute('COMMIT', 'DB');
+            $started = false;
+            $this->deleteStoredObjects($removedKeys);   // the documents of the projects taken off the request: only now that the save is final
+
+            return ['success' => true, 'message' => 'Supplemental request updated successfully.'];
+        } catch (\InvalidArgumentException $e) {
+            $this->rollbackQuietly($started);
+            $this->deleteStoredObjects($uploaded);
+
+            return ['success' => false, 'message' => $e->getMessage()];
+        } catch (\Throwable $e) {
+            $this->rollbackQuietly($started);
+            $this->deleteStoredObjects($uploaded);
+
+            return $this->failure($e);
+        }
+    }
+
+    // Removes one saved document of a supplemental project (the "x" on a document row of an existing project — it takes effect at once, not with Save). Only while the request is Saved.
+    public function deleteSupplementalAttachment(int $attachmentId): array
+    {
+        try {
+            $row = App\ExecuteRow(
+                "SELECT a.storage_key, rv.status_id
+                   FROM {$this->tableSuppAttach} a
+                   JOIN {$this->tableSuppProj} sp ON sp.supplemental_project_id = a.supplemental_project_id
+                   JOIN {$this->table} rv ON rv.id = sp.budget_revision_id AND rv.deleted_at IS NULL
+                  WHERE a.attachment_id = {$attachmentId}",
+                'DB'
+            );
+            if (!$row) {
+                return ['success' => false, 'message' => "Document #{$attachmentId} not found."];
+            }
+            if ((int) $row['status_id'] !== (int) $this->statusId(self::STATUS_SAVED)) {
+                return ['success' => false, 'message' => 'Only the documents of a saved request can be removed.'];
+            }
+            App\Execute("DELETE FROM {$this->tableSuppAttach} WHERE attachment_id = {$attachmentId}", 'DB');
+            if (!empty($row['storage_key'])) {
+                $this->deleteStoredObjects([$row['storage_key']]);
+            }
+
+            return ['success' => true, 'message' => 'Document removed.'];
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        }
+    }
+
+    // Approve a SUBMITTED supplemental request = record the decision AND add its projects to the budget, in ONE transaction (everything happens or nothing does):
+    //   1. the request becomes Approved (guarded: only a Submitted one — a second approval, or a decline made meanwhile, finds no row);
+    //   2. the budget request (fims.budget_req) of the SARO's fiscal year for the office of the user who FILED the request — it must be Approved for the COB to show
+    //      the projects; one that does not exist yet is created, already Approved (this approval is its approval);
+    //   3. then, per project, in the order entered: its program row (reused when that program / sub-program is already in the budget request); the project — the one
+    //      picked in the form, else one of that name under the program, otherwise a NEW one with a GENERATED code (GlobalService::generateProjectCode(), for the filing
+    //      user's office; the form never asks for it) and the picked Region as its rc_id; its row in the budget request (with the location); and ONE budget line
+    //      (fims.budget_line_items against account 214, as the Budget Request does: proposed_amount = the project's amount, suggested_amount left at 0 — nothing is
+    //      "approved" — with its type of fund / component / sub-component) with one ledger row (transaction_type SUPPLEMENTAL, previous 0, amount, new = amount). The
+    //      ledger's triggers then set the line's adjustment, so the amount is its Revision Amount (the COB's Amendment / Realignment column), its Approved Amount stays 0;
+    //   4. each project's code and budget line are written back on its row of the request.
+    private function approveSupplemental(int $id, array $rev): array
+    {
+        $submittedId = $this->statusId(self::STATUS_SUBMITTED);
+        $approvedId  = $this->statusId(self::STATUS_APPROVED);
+        if ($submittedId === null) {
+            return $this->missingStatus(self::STATUS_SUBMITTED);
+        }
+        if ($approvedId === null) {
+            return $this->missingStatus(self::STATUS_APPROVED);
+        }
+
+        // the same checks as when it was filed, against the SARO / programs / accounts as they are NOW
+        $stored = $this->supplementalProjects($id);
+        $d      = $this->supplementalFromRow($rev, $stored);
+        $ctx    = $this->checkSupplemental($d, $id);
+        if (isset($ctx['error'])) {
+            return ['success' => false, 'message' => "Request #{$id} cannot be approved. " . $ctx['error']];
+        }
+        $fiscalYr = (int) $ctx['fiscal_yr'];
+        $projects = $ctx['projects'];   // a picked project's own name / region filled in
+
+        // whose budget it goes into: the office of the user who filed the request
+        $filerId = (int) ($rev['user_id'] ?? 0);
+        $rcId    = trim((string) App\ExecuteScalar("SELECT rc_id FROM {$this->tableUser} WHERE user_id = {$filerId}", 'DB'));
+        if ($rcId === '') {
+            return ['success' => false, 'message' => "Request #{$id} cannot be approved: the user who filed it has no office (uac.users.rc_id), so there is no office budget request to add the projects to."];
+        }
+        $budgetApprovedId = App\ExecuteScalar(
+            "SELECT id FROM {$this->tableStatus} WHERE status_for = 'budget_req' AND LOWER(name) = 'approved' ORDER BY id LIMIT 1",
+            'DB'
+        );
+        if (!$budgetApprovedId) {
+            return ['success' => false, 'message' => 'The "Approved" status of budget requests is not set up in the database, so the projects cannot be added to a budget request.'];
+        }
+
+        $ledger  = BudgetLineBalanceSql::REVISION_LEDGER_TABLE;
+        $byUser  = (int) App\CurrentUserID();
+        $str     = static fn (string $v): string => App\QuotedValue($v, App\DataType::STRING, 'DB');
+        $int     = static fn (?int $v): string => $v === null ? 'NULL' : (string) (int) $v;
+        $started = false;
+        try {
+            App\Execute('BEGIN', 'DB');
+            $started = true;
+
+            // 1 · the decision
+            $decided = App\ExecuteRow(
+                "UPDATE {$this->table} SET status_id = {$approvedId}, update_at = NOW()
+                  WHERE id = {$id} AND deleted_at IS NULL AND status_id = {$submittedId} AND request_type = 'SUPPLEMENTAL'
+                  RETURNING id",
+                'DB'
+            );
+            if (!$decided) {
+                App\Execute('ROLLBACK', 'DB');
+                $started = false;
+
+                return ['success' => false, 'message' => "Request #{$id} was already reviewed by someone else."];
+            }
+
+            // 2 · the office's budget request of that fiscal year (one per fiscal year and office)
+            $createdHeader = false;
+            $header        = App\ExecuteRow(
+                "SELECT b.budget_reference_number, st.name AS status_name FROM {$this->tableReq} b
+                   LEFT JOIN {$this->tableStatus} st ON st.id = b.status_id
+                  WHERE b.fiscal_yr = {$fiscalYr} AND b.rc_id = " . $str($rcId),
+                'DB'
+            );
+            if ($header) {
+                $ref = (string) $header['budget_reference_number'];
+                if (strtolower(trim((string) ($header['status_name'] ?? ''))) !== 'approved') {
+                    throw new \RuntimeException("The office's budget request for fiscal year {$fiscalYr} ({$ref}) is '" . trim((string) ($header['status_name'] ?? 'not approved'))
+                        . "', not Approved, so the projects cannot be added to it yet — the COB only shows approved budget requests. Approve that budget request first (or decline this request and file it again later).");
+                }
+            } else {
+                $ref = GlobalService::generateBudgetReferenceNumber();   // inside the open transaction, right before the INSERT that uses it
+                $row = App\ExecuteRow(
+                    "INSERT INTO {$this->tableReq} (budget_reference_number, fiscal_yr, status_id, rc_id, submitted_at)
+                     VALUES (" . $str($ref) . ", {$fiscalYr}, " . (int) $budgetApprovedId . ', ' . $str($rcId) . ', NOW())
+                     RETURNING budget_reference_number',
+                    'DB'
+                );
+                $ref           = (string) $row['budget_reference_number'];
+                $createdHeader = true;
+            }
+            $refSql = $str($ref);
+
+            // 3 · each project
+            $done       = [];
+            $lineIds    = [];
+            $programRow = [];   // "program|sub-program" => the budget_req_program row, made once for all the projects under it
+            foreach ($projects as $i => $p) {
+                $sp      = $stored[$i];
+                $name    = $p['project_name'];
+                $progSql = $str($p['program_code']);
+                $subSql  = $p['sub_program_code'] === '' ? 'NULL' : $str($p['sub_program_code']);
+
+                $pkey = $p['program_code'] . '|' . $p['sub_program_code'];
+                if (!isset($programRow[$pkey])) {
+                    $prog = App\ExecuteRow(
+                        "SELECT budget_req_program_id FROM {$this->tableReqProg}
+                          WHERE budget_reference_number = {$refSql} AND program_code = {$progSql} AND sub_program_code IS NOT DISTINCT FROM {$subSql}
+                          ORDER BY budget_req_program_id LIMIT 1",
+                        'DB'
+                    );
+                    if (!$prog) {
+                        $prog = App\ExecuteRow(
+                            "INSERT INTO {$this->tableReqProg} (budget_reference_number, program_code, sub_program_code) VALUES ({$refSql}, {$progSql}, {$subSql}) RETURNING budget_req_program_id",
+                            'DB'
+                        );
+                    }
+                    $programRow[$pkey] = (int) $prog['budget_req_program_id'];
+                }
+                $programRowId = $programRow[$pkey];
+
+                $createdProject = false;
+                if ($p['project_code'] !== '') {
+                    $projectCode = $p['project_code'];   // the one picked in the form (checked above to exist under this program)
+                } else {
+                    $existing = App\ExecuteRow(
+                        "SELECT project_code FROM {$this->tableProject} WHERE program_code = {$progSql} AND LOWER(project_name) = LOWER(" . $this->q($name) . ')',
+                        'DB'
+                    );
+                    if ($existing) {
+                        $projectCode = (string) $existing['project_code'];
+                    } else {
+                        // the code is generated for the user who FILED the request (its office segment), not for whoever approves it; the Region is the picked one
+                        $projectCode = GlobalService::generateProjectCode($p['program_code'], $p['sub_program_code'], $filerId, $fiscalYr);
+                        App\Execute(
+                            "INSERT INTO {$this->tableProject} (project_code, project_name, program_code, sub_program_code, rc_id)
+                             VALUES (" . $str($projectCode) . ', ' . $this->q($name) . ", {$progSql}, {$subSql}, " . $str($p['rc_id'] !== '' ? $p['rc_id'] : $rcId) . ')',
+                            'DB'
+                        );
+                        $createdProject = true;
+                    }
+                }
+                $codeSql = $str($projectCode);
+
+                $pj = App\ExecuteRow(
+                    "SELECT budget_req_project_id FROM {$this->tableReqProj}
+                      WHERE budget_reference_number = {$refSql} AND budget_req_program_id = {$programRowId} AND project_code = {$codeSql}
+                      ORDER BY budget_req_project_id LIMIT 1",
+                    'DB'
+                );
+                if (!$pj) {
+                    $pj = App\ExecuteRow(
+                        "INSERT INTO {$this->tableReqProj} (budget_reference_number, budget_req_program_id, project_code, location)
+                         VALUES ({$refSql}, {$programRowId}, {$codeSql}, " . ($p['location'] === '' ? 'NULL' : $this->q($p['location'])) . ')
+                         RETURNING budget_req_project_id',
+                        'DB'
+                    );
+                }
+                $projectRowId = (int) $pj['budget_req_project_id'];
+
+                $amount = $this->money($p['proposed_amount']);
+                // supplemental_revision_id is the TAG (03 - alter_table/63): the Budget Requirements (proposal) screens leave tagged lines out, COB / RFA-LAA Monitoring show them
+                $line   = App\ExecuteRow(
+                    "INSERT INTO {$this->tableLines} (budget_reference_number, budget_req_project_id, account_id, proposed_amount, particulars, type_of_fund_id, component_id, sub_component_id, source_of_fund, program_source_id, supplemental_revision_id)
+                     VALUES ({$refSql}, {$projectRowId}, " . $str(self::PROJECT_ACCOUNT_ID) . ", {$amount}, " . $this->q($name) . ', '
+                        . $int($p['type_of_fund_id']) . ', ' . $int($p['component_id']) . ', ' . $int($p['sub_component_id']) . ', '
+                        . ($p['source_of_fund'] === '' ? 'NULL' : $str($p['source_of_fund'])) . ', ' . $int($p['program_source_id']) . ", {$id})
+                     RETURNING budget_line_item_id",
+                    'DB'
+                );
+                $lineId = (int) $line['budget_line_item_id'];
+                App\Execute(
+                    "INSERT INTO {$ledger} (budget_revision_id, budget_line_item_id, transaction_type, previous_amount, amount, new_amount, created_by)
+                     VALUES ({$id}, {$lineId}, 'SUPPLEMENTAL', 0, {$amount}, {$amount}, {$byUser})",
+                    'DB'
+                );
+
+                // 4 · the project's code and its budget line, on its row of the request
+                App\Execute(
+                    "UPDATE {$this->tableSuppProj} SET project_code = {$codeSql}, budget_line_item_id = {$lineId} WHERE supplemental_project_id = " . (int) $sp['supplemental_project_id'],
+                    'DB'
+                );
+
+                $lineIds[] = $lineId;
+                $done[]    = ['project_name' => $name, 'project_code' => $projectCode, 'created' => $createdProject, 'budget_line_item_id' => $lineId];
+            }
+
+            App\Execute('COMMIT', 'DB');
+            $started = false;
+        } catch (\Throwable $e) {
+            $this->rollbackQuietly($started);
+            App\LogError("BudgetRevisionService: could not approve supplemental request #{$id} — " . $e->getMessage());
+
+            return $this->failure($e);
+        }
+
+        $made    = count(array_filter($done, static fn (array $p): bool => $p['created']));
+        $listing = implode(', ', array_map(static fn (array $p): string => "{$p['project_code']} ({$p['project_name']})", $done));
+        $message = count($done) === 1
+            ? "Supplemental request #{$id} approved: project {$listing} was " . ($made ? 'created' : 'found')
+            : "Supplemental request #{$id} approved: " . count($done) . " projects — {$listing} — {$made} created, " . (count($done) - $made) . ' already in the program,';
+
+        return [
+            'success'                 => true,
+            'message'                 => $message . ' and ₱' . number_format($d['total'], 2) . ' was added to FY ' . $fiscalYr . ' as an Amendment.',
+            'status'                  => 'APPROVED',
+            'projects'                => $done,   // per project: project_name, project_code, created (false = it was already in the program), budget_line_item_id
+            'budget_reference_number' => $ref,
+            'budget_created'          => $createdHeader,
+            'budget_line_item_ids'    => $lineIds,
+            'amount'                  => $d['total'],
+            // the approval is committed: tell the filing office (can never fail it)
+            'notified'                => $this->notifySupplementalApproved($id, $rcId, $fiscalYr, $done, $d['total']),
+        ];
+    }
+
+    // The office that filed a supplemental request is told it was approved: its users (uac.users.rc_id), once each, never the reviewer. Never throws; returns how many were notified.
+    // $projects = approveSupplemental()'s per-project result (project_name, project_code).
+    private function notifySupplementalApproved(int $id, string $rcId, int $fiscalYr, array $projects, float $total): int
+    {
+        try {
+            $sender = (int) App\CurrentUserID();
+            $named  = array_map(static fn (array $p): string => "\"{$p['project_name']}\" ({$p['project_code']})", $projects);
+            $what   = count($named) === 1
+                ? 'the project ' . $named[0] . ' was'
+                : count($named) . ' projects (' . implode(', ', array_slice($named, 0, 3)) . (count($named) > 3 ? ' and ' . (count($named) - 3) . ' more' : '') . ') were';
+
+            return NotificationService::toRc(
+                $rcId,
+                'Supplemental budget approved',
+                "Request #{$id}: {$what} added to your FY {$fiscalYr} budget — ₱" . number_format($total, 2) . ' as an Amendment.',
+                $this->budgetReqPageLink($fiscalYr),
+                ['sender_id' => $sender > 0 ? $sender : null, 'event_key' => "budget_revision_approved:{$id}:{$rcId}"]
+            );
+        } catch (\Throwable $e) {
+            App\LogError("BudgetRevisionService: could not notify for supplemental request #{$id} — " . $e->getMessage());
 
             return 0;
         }

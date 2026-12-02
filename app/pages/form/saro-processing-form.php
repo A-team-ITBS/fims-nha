@@ -14,11 +14,16 @@
  *     window.sarModal.open(42);      // Edit fims.fund_tracking.id = 42
  *     window.sarModal.open(null, { nature: 'SUPPLEMENTAL' });   // New entry with that nature of fund already chosen
  *     window.sarModal.open(null, { type: 'NCA' });              // New entry with that tracking type already chosen
+ *     window.sarModal.open(null, { type: 'NCA', parent: { id: 7, saro_id: 'SARO-1' } });                      // …an NCA with its SARO already picked
+ *     window.sarModal.open(null, { type: 'OR',  parent: { id: 9, saro_id: 'TF-1', agency_name: 'LGU' } });    // …an OR with its Trust Fund already picked
  *     window.sarModal.close();
  *   After a successful save the modal closes and calls window.sr_reload() when the host defines it.
  *
  *   $sarAllowedTypes — the tracking-type codes the Tracking Type dropdown offers. Defaults to
- *   SARO, NCA and OR. Trust Fund is never offered: it has its own page.
+ *   SARO, NCA and OR. Trust Fund is never offered: it has its own page. With ONE code (the Trust Funds page: ['OR']) there is nothing to
+ *   choose, so the Tracking Type field is not shown — that type is selected automatically — and, for OR, this is "the OR form": no Nature of
+ *   Fund and no Bank Account No., and the Parent Fund field is the "Trust Fund", shown disabled once it is set (an OR added from a Trust
+ *   Fund's "+", or an OR that already has one); an OR with no Trust Fund yet keeps the box enabled so one can be picked.
  *
  *   $sarTypeFirst — optional, defaults to false. When true (and more than one type is allowed) the form opens with a
  *   "What are you adding?" choice — SARO or NCA — instead of the Tracking Type dropdown, and the rest of the form follows it:
@@ -42,6 +47,7 @@
  *   GET  /fund_tracking/all?search=&lean=1 (Parent Fund search)            GET   /fund_tracking/list?type=TRUST_FUND
  *   GET  /fund-tracking-type/all  /nature-of-fund/all  /fiscal_year/all  /sub_program/all (a SARO's Sub-Program)
  *   GET  /responsibility-center/all?office_type=Regional   (Supplemental Details → Region)
+ *   GET  /bank-management/all                              (Bank Account No.)
  *   POST /upload/file (multipart)          POST /upload/multi-upload       (Supporting Documents)
  *
  * What changed from the FMD version (the table is fims.fund_tracking now):
@@ -49,7 +55,9 @@
  *                                 saved in fims.fund_tracking.sub_program ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
  *   Date                        → a required date picker: typed in, never filled in for the user (a request without one is dated the day it is created)
  *   Fiscal Year (period id)     → fiscal_year, a plain 4-digit year TYPED in (1900–2200) — not picked from fims.fiscal_year any more
- *   Bank Account (a picker)     → Bank Account No. (text) — there is no bank-accounts table in FIMS
+ *   Bank Account (a picker)     → Bank Account No.: a searchable list (like the Sub-Program) of every fims.bank_accounts row (GET /bank-management/all).
+ *                                 The saved value is the account NUMBER as text in fims.fund_tracking.bank_account_no (no FK), so a record whose
+ *                                 stored number is not on that list — free-hand or imported — still shows it when edited (setBank)
  *   NCA Releases                → no longer a part of the SARO's form. An NCA is its own entry: choose NCA first ($sarTypeFirst),
  *                                 then pick the SARO it was released under (the "SARO" field; a SARO itself has no parent)
  *   Agency and Remarks          → not on this form. Saving never sends them, so a record's existing
@@ -136,6 +144,8 @@ $_sar_type_first = !empty($sarTypeFirst);
     .nha-root .nha-fg .sar-has-value { border-color: var(--afims-heading-fill, #000E3E); }
     .nha-root .nha-fg input:disabled, .nha-root .nha-fg select:disabled { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-text-disabled, #A9AAB8); cursor: not-allowed; }
     .nha-root .nha-fg input[readonly] { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-text-muted, #62657E); cursor: not-allowed; }
+    /* an OR's Trust Fund, once it is set, is shown but not changeable (syncParentLock) — its text must stay readable, unlike an empty disabled box's */
+    .nha-root .nha-fg #sar-parent:disabled { color: var(--afims-text-muted, #62657E); -webkit-text-fill-color: var(--afims-text-muted, #62657E); opacity: 1; }
     .nha-root .sar-opt-sub { font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
     .nha-ss-dropdown mark { background: var(--afims-warning-soft, #FFF8DB); color: inherit; border-radius: 2px; padding: 0 1px; }
 
@@ -187,7 +197,7 @@ $_sar_type_first = !empty($sarTypeFirst);
      form is included; padding/background are neutralised so it takes no space. -->
 <div class="nha-root" style="padding:0;background:none;">
 <div id="sar-overlay" class="nha-overlay no-print">
-    <form id="sar-form" class="nha-modal nha-modal-lg sar-modal" novalidate autocomplete="off">
+    <form id="sar-form" class="nha-modal sar-modal u-modal-lg" novalidate autocomplete="off">
         <div class="nha-modal-hdr">
             <h3 class="nha-modal-title" id="sar-title">Fund Tracking — New Entry</h3>
             <button type="button" class="nha-modal-close" id="sar-close" aria-label="Close">&times;</button>
@@ -293,7 +303,12 @@ $_sar_type_first = !empty($sarTypeFirst);
                 <div class="nha-fg-row">
                     <div class="nha-fg" id="sar-bank-group" style="margin-bottom:0;">
                         <label for="sar-bank">Bank Account No.</label>
-                        <input type="text" id="sar-bank" maxlength="225" placeholder="e.g. 0702-1068-34">
+                        <input type="text" id="sar-bank" placeholder="Search account number…" autocomplete="off">
+                        <input type="hidden" id="sar-bank-no" value="">
+                        <!-- fims.bank_accounts.bank_account_id this picked account resolves to, kept alongside bank_account_no
+                             (see "03 - alter_table/61 - fund_tracking_add_dv_bank_account.sql") so Check Preparation can
+                             auto-fill the bank account once this SARO's linked DV is selected (CheckProcessingService::getSaroForDv()). -->
+                        <input type="hidden" id="sar-bank-id" value="">
                         <span class="sar-hint">Optional</span>
                     </div>
                     <div></div>
@@ -434,6 +449,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         natures: API + '/nature-of-fund/all',
         subs:    API + '/sub_program/all',
         regions: API + '/responsibility-center/all?office_type=Regional',
+        banks:   API + '/bank-management/all',
     };
     const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -453,6 +469,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         loaded: {},            // which lookups have been read
         types: [],             // [{id, code, name}]
         subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — the SARO's Sub-Program list
+        banks: [],             // bank accounts [{account_number, account_name, bank_name, status, …}] — the Bank Account No. list
         parentMode: 'search',  // 'search' (any record, by reference) | 'trust' (OR → pick a Trust Fund)
         parentKind: '',        // what the parent field is for: 'none' (hidden — a SARO) | 'saro' (an NCA's SARO) | 'search' | 'trust'
         trustPromise: null,    // the Trust Fund list, read once per open
@@ -682,6 +699,12 @@ $_sar_type_first = !empty($sarTypeFirst);
                     .map(r => opt(r.rc_name, r.rc_name)));
             },
         },
+        // Bank Account No.: every row of fims.bank_accounts (GET /bank-management/all). An account with no number has nothing to save, so it
+        // is left out. See the Bank Account picker (bankCombo) below.
+        banks: {
+            label: 'bank accounts', url: U.banks,
+            apply(rows) { S.banks = rows.filter(b => String(b.account_number || '').trim() !== ''); },
+        },
     };
 
     async function ensureLookups() {
@@ -721,7 +744,7 @@ $_sar_type_first = !empty($sarTypeFirst);
     // a Trust Fund as the OR's parent shows by its agency and SARO ID
     const trustLabel = r => {
         const ref = r.saro_id || '';
-        const head = (r.agency && r.agency.name) || '';
+        const head = (r.agency && r.agency.name) || r.agency_name || '';
         return head ? head + (ref ? ' — ' + ref : '') : (ref || 'Trust Fund #' + r.id);
     };
 
@@ -776,6 +799,47 @@ $_sar_type_first = !empty($sarTypeFirst);
         empty: () => 'No sub-programs found', noMatch: 'No matching sub-programs',
     });
 
+    /* ── Bank Account No. picker ────────────────────────────────────
+       A searchable list over fims.bank_accounts (GET /bank-management/all, read once), the same idea as the Sub-Program picker. What is
+       stored in fims.fund_tracking.bank_account_no is the account NUMBER, as text (no FK), and the number is all that is shown — in the list
+       and in the box — and all that is searched. Closed and dormant accounts are listed too. */
+    const bankNo = b => String(b.account_number).trim();
+    const bankCombo = makeCombo({
+        input: 'sar-bank', hidden: 'sar-bank-no',
+        minChars: () => 0, local: () => true,
+        source: () => S.banks,
+        match: bankNo,
+        key: bankNo,
+        label: bankNo,
+        render: (b, q) => `<span class="nha-ss-opt-code">${hl(bankNo(b), q)}</span>`,
+        empty: () => 'No bank accounts found', noMatch: 'No matching bank accounts',
+        // Every pick (or clear) also syncs sar-bank-id, the real fims.bank_accounts.bank_account_id
+        // (see "03 - alter_table/61") — bank_account_no alone can't tell two accounts sharing the
+        // same number apart, and is the only thing Check Preparation's auto-fill can act on.
+        onChange: () => syncBankId(),
+    });
+    // sar-bank-id follows whatever account number is currently in the box, by matching it against
+    // S.banks (the same list the combo searches) — unless the caller already knows the id (populate()
+    // restoring a saved record), in which case that wins outright.
+    function syncBankId(knownId) {
+        if (knownId !== undefined && knownId !== null && knownId !== '') {
+            $('sar-bank-id').value = String(knownId);
+            return;
+        }
+        const num = bankCombo.value();
+        const hit = num ? S.banks.find(b => bankNo(b) === num) : null;
+        $('sar-bank-id').value = hit ? String(hit.bank_account_id) : '';
+    }
+    // Show the record's saved Bank Account No. A number that is not on the list (typed in free-hand when this was a text box, or imported
+    // from a spreadsheet) is shown and saved again exactly as it is, so editing the record never wipes it. bankAccountId — the record's
+    // own saved bank_account_id, when it has one (older rows saved before "03 - alter_table/61" don't) — is preferred over re-matching by
+    // number, so a number shared by more than one account still restores the exact one that was picked.
+    function setBank(value, bankAccountId) {
+        const v = String(value ?? '').trim();
+        if (v) bankCombo.set(v, v); else bankCombo.reset();
+        syncBankId(bankAccountId);
+    }
+
     /* ── Field logic ────────────────────────────────────────────── */
     const selOpt = id => { const el = $(id); return el.options[el.selectedIndex] || null; };
     // Everything Supplemental-specific on this form (Purpose instead of Name, Supplemental Details, what is
@@ -799,10 +863,18 @@ $_sar_type_first = !empty($sarTypeFirst);
     // as the one place the choice is kept: the rest of the form reads it, and a button just sets it and fires its change event).
     // Only when the host asks for it (TYPE_FIRST) and there is something to choose between.
     const typeChooserOn = () => TYPE_FIRST && S.types.length > 1;
+    // A host that allows ONE tracking type (the Trust Funds page: OR only) has nothing to choose: the type is selected for the user
+    // (open() picks the first allowed type; an edit loads the record's own) and the Tracking Type field is not shown. It stays in the
+    // DOM as the one place the type is kept, exactly as it does behind the "What are you adding?" buttons.
+    const typeFixed = () => S.types.length === 1;
+    // The OR form: this form held to the OR type (nothing else to choose). Its own fields are fewer — no Nature of Fund, no Bank Account No.
+    // (syncNature). An OR edited on a host that offers other types too (the Supplemental page) keeps the full form: there the Nature of Fund
+    // is what puts a record on that page.
+    const orForm = () => typeFixed() && isOr();
     function renderTypeChooser() {
         const on = typeChooserOn();
         $('sar-typefirst').style.display = on && !S.typeLocked ? '' : 'none';
-        $('sar-type-group').style.display = on ? 'none' : '';
+        $('sar-type-group').style.display = on || typeFixed() ? 'none' : '';
         if (!on) return;
         $('sar-seg').innerHTML = S.types.map(t => `<button type="button" class="sar-seg-btn" role="radio" aria-checked="false" data-id="${esc(t.id)}">
             <strong>${esc(t.code)}</strong><span>${esc(TYPE_HINTS[t.code] || t.name || '')}</span></button>`).join('');
@@ -826,10 +898,16 @@ $_sar_type_first = !empty($sarTypeFirst);
     // re-syncs the SARO ID.
     function syncNature() {
         const hide = ncaFieldsHidden();
-        const cleared = hide && $('sar-nature').value !== '';
-        $('sar-nature-row').style.display = hide ? 'none' : '';
-        $('sar-bank-group').style.display = hide ? 'none' : '';
-        if (hide) { $('sar-nature').value = ''; $('sar-name').value = ''; $('sar-bank').value = ''; }
+        // On the OR form there is no Nature of Fund or Bank Account No. either (they belong to the fund the OR was received under): both fields go and
+        // the form holds nothing in them. Unlike an NCA it keeps its Description, and an edit never sends them (see buildPayload).
+        const noNatureBank = hide || orForm();
+        const cleared = noNatureBank && $('sar-nature').value !== '';
+        $('sar-nature-row').style.display = noNatureBank ? 'none' : '';
+        $('sar-bank-group').style.display = noNatureBank ? 'none' : '';
+        // bankCombo.reset() clears the account NUMBER only: the hidden sar-bank-id must go with it, or an NCA would be saved
+        // with the bank_account_id of an account picked while the form was still a SARO (and no number to go with it)
+        if (noNatureBank) { $('sar-nature').value = ''; bankCombo.reset(); $('sar-bank-id').value = ''; }
+        if (hide) $('sar-name').value = '';
         // Sub-Program belongs to a SARO only: any other type has no such field, and a choice made while it was a SARO goes with it
         const sub = isSaro();
         $('sar-sub-group').style.display = sub ? '' : 'none';
@@ -925,7 +1003,10 @@ $_sar_type_first = !empty($sarTypeFirst);
         $('sar-parent-group').style.display = hidden ? 'none' : '';
         // a SARO has nothing in that row (the Tracking Type is the buttons above), so the row goes with the field — no empty gap
         $('sar-class-row').style.display = hidden ? 'none' : '';
-        $('sar-parent-label').innerHTML = nca ? 'SARO <span class="nha-req">*</span>' : 'Parent Fund';   // an NCA must name its SARO
+        // an NCA must name its SARO; an OR's parent is always a Trust Fund, so the field says so
+        $('sar-parent-label').innerHTML = nca ? 'SARO <span class="nha-req">*</span>' : mode === 'trust' ? 'Trust Fund' : 'Parent Fund';
+        // with the Tracking Type not shown (a one-type host) the Trust Fund has the whole row to itself
+        $('sar-parent-group').style.gridColumn = typeFixed() ? '1 / -1' : '';
         $('sar-parent').placeholder = mode === 'trust' ? 'Select a trust fund or search…' : nca ? 'Search the SARO ID…' : 'Search SARO ID…';
         $('sar-parent-hint').textContent = mode === 'trust'
             ? 'Select the Trust Fund this OR is linked to'
@@ -934,6 +1015,18 @@ $_sar_type_first = !empty($sarTypeFirst);
         if (mode === 'trust') loadTrustFunds().catch(() => {});
         // a parent picked for another kind of field isn't valid here (a SARO has none; an NCA's must be a SARO); a hidden field never keeps one
         if ((changed && !keepSelection) || hidden) parentCombo.reset();
+        syncParentLock();
+    }
+
+    // An OR's Trust Fund is not changed here once it is set — it is the one the OR was added under (the "+" on the Trust Fund's row) or
+    // already belongs to — so the box shows it, disabled. An OR with NO Trust Fund yet keeps an enabled box: that is how one is picked
+    // for it. (The hidden id stays in sar-parent-id and is saved as it is.) Call after anything that sets or clears the parent.
+    function syncParentLock() {
+        const locked = S.parentMode === 'trust' && $('sar-parent-id').value !== '';
+        $('sar-parent').disabled = locked;
+        if (S.parentMode === 'trust') {
+            $('sar-parent-hint').textContent = locked ? 'The Trust Fund this OR is recorded under' : 'Select the Trust Fund this OR is linked to';
+        }
     }
 
     /* ── NCA under a SARO: what the SARO has left ───────────────────
@@ -1254,7 +1347,8 @@ $_sar_type_first = !empty($sarTypeFirst);
             parent_id: parentHidden() ? null : intOrNull('sar-parent-id'),   // a SARO has no parent (null also clears one on update)
             description: supp ? null : v('sar-name'),                       // a Supplemental record has no description — its Purpose is the text
             amount: parseMoney(v('sar-amount')) || null,
-            bank_account_no: v('sar-bank'),
+            bank_account_no: v('sar-bank-no'),
+            bank_account_id: intOrNull('sar-bank-id'),
         };
         // Purpose: the typed text for a Supplemental record, null (clears it) for any other. With SUPP_FIELDS off the field is
         // not on the form at all, so the key is left out and a record's stored purpose is left exactly as it is.
@@ -1265,6 +1359,9 @@ $_sar_type_first = !empty($sarTypeFirst);
         // and whatever the record already has stays exactly as it is.
         if (isSaro()) payload.sub_program = subCombo.value() || null;
         if (supp && (suppTouched() || S.hadSupp)) payload.supplemental = buildSupplemental();
+        // The OR form has no Nature of Fund or Bank Account No., so none of the three keys is sent: a new OR has none, and an
+        // OR saved earlier with one keeps it exactly as it is (null would clear it).
+        if (orForm()) { delete payload.nature_of_fund_id; delete payload.bank_account_no; delete payload.bank_account_id; }
         return payload;
     }
 
@@ -1279,6 +1376,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         showErr('');
         parentCombo.reset();
         subCombo.reset();
+        bankCombo.reset();
+        $('sar-bank-id').value = '';
         $('sar-docs').innerHTML = '';
         $('sar-form').querySelectorAll('.sar-invalid').forEach(el => el.classList.remove('sar-invalid'));
         delete $('sar-supp-status').dataset.manual;
@@ -1289,6 +1388,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         S.trustPromise = null;
         S.parentMode = 'search';
         S.parentKind = '';
+        $('sar-parent').disabled = false;                // the last OR's locked Trust Fund must not carry over (syncParentLock sets it again)
         S.typeLocked = false;
         S.saroBal = { id: null, ref: '', amount: 0, released: 0 };   // read again for this open: its NCAs may have changed since
         S.saroBalSeq++;
@@ -1318,6 +1418,7 @@ $_sar_type_first = !empty($sarTypeFirst);
                 }).catch(() => {});
             }
         }
+        syncParentLock();
 
         $('sar-nature').value = r.nature_of_fund_id != null ? String(r.nature_of_fund_id) : '';
         $('sar-year').value = r.fiscal_year != null ? String(r.fiscal_year) : '';
@@ -1335,7 +1436,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         $('sar-name').value = r.description || '';
         $('sar-purpose').value = r.purpose || '';
         $('sar-amount').value = r.amount != null ? fmtMoney(r.amount) : '';
-        $('sar-bank').value = r.bank_account_no || '';
+        if (!orForm()) setBank(r.bank_account_no, r.bank_account_id);   // the OR form has no Bank Account No. (syncNature)
         syncSaroBalance();   // an NCA being edited: its SARO's amount, with this NCA's amount deducted
 
         S.hadSupp = !!r.supplemental;
@@ -1349,7 +1450,9 @@ $_sar_type_first = !empty($sarTypeFirst);
     // opts.nature — a new entry starts with this nature of fund (its name, e.g. 'SUPPLEMENTAL') already chosen; ignored when editing.
     // opts.type — a new entry starts with this tracking type (its code, e.g. 'NCA') instead of the first allowed one; ignored when editing.
     // opts.parent — a new NCA starts with this record already picked as its SARO ({ id, saro_id, type }): the "+" on a SARO's
-    //               NCA Received cell in the registry. Only for an NCA (it has a parent field); ignored when editing.
+    //               NCA Received cell in the registry. A new OR starts with this Trust Fund already picked as its Parent Fund
+    //               ({ id, saro_id, agency_name }): the "+" on a Trust Fund's OR Total cell on the Trust Funds page. Only for an NCA /
+    //               an OR (the types that have a parent field to fill); ignored when editing.
     async function open(id, opts = {}) {
         if (S.opening) return;
         S.opening = true;
@@ -1392,7 +1495,11 @@ $_sar_type_first = !empty($sarTypeFirst);
                 if (opts && opts.parent && opts.parent.id && isNca() && !parentHidden()) {
                     parentCombo.set(opts.parent.id, (opts.parent.saro_id || '#' + opts.parent.id)
                         + ' (' + String(opts.parent.type || 'SARO').toUpperCase() + ')');
+                } else if (opts && opts.parent && opts.parent.id && isOr() && S.parentMode === 'trust') {
+                    // an OR opened from a Trust Fund's "+": that Trust Fund is already picked, labelled as the pick-list labels it
+                    parentCombo.set(opts.parent.id, trustLabel(opts.parent));
                 }
+                syncParentLock();
                 syncNature();
                 syncReference(false);
                 syncSaroBalance();
@@ -1410,6 +1517,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         $('sar-overlay').classList.remove('open');
         parentCombo.hide();
         subCombo.hide();
+        bankCombo.hide();
     }
 
     /* ── Save ───────────────────────────────────────────────────── */

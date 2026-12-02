@@ -2,9 +2,12 @@
 /*
  * COB — "Generate Report" dialog. prefix: cobr_
  *
- * Opened by the Generate Report button of each tree tab of the COB page (app/pages/cob-page.php): window.cobReport.open(tab), tab =
- * region | fund_source | component. The user picks how deep the report goes (the first level only … down to the projects), checks a PREVIEW
- * (switchable PDF / Excel look), then exports to PDF or Excel.
+ * Opened by the Generate Report button of the COB page (app/pages/cob-page.php): window.cobReport.open([tab]). The dialog has three tabs, one report each —
+ *     Sources and Uses of Funds      (layout_by = fund_source)   Type of Fund → Component → Program → Sub-Program → Project
+ *     Uses of Funds Per Component    (layout_by = component)     Component → Type of Fund → Program → Sub-Program → Project
+ *     Uses of Funds Per Region       (layout_by = region)        Region → Program → Sub-Program → Project
+ * — the page's own table (Per Program) is not touched. On a tab the user picks how deep the report goes (the first level only … down to the projects), checks a
+ * PREVIEW (switchable PDF / Excel look), then exports to PDF or Excel.
  *
  * Everything is built by the server (GET /cob/report, CobReportService): the preview is the very HTML the PDF is laid out from, the Excel
  * preview an imitation of the sheet from the same rows and palette — so a file always matches what was previewed. The report covers every record
@@ -16,8 +19,26 @@
  * LOAD ORDER: this file's <script> runs BEFORE the page's own <script>, so nothing here may touch the page's globals at load. COB_API, cob_params()
  * and cob_state are read when open() runs, never earlier.
  */
+
+// The tabs, in order: key (the server's layout_by) => [label, icon]. The labels and icons are the ones of the old COB page's tab bar.
+$_cobr_tabs = [
+    'fund_source' => ['Sources and Uses of Funds',
+        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>'],
+    'component' => ['Uses of Funds Per Component',
+        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 4H9L8 4zm-1 4h10l1.5 4.5h-13L7 8z"/>'],
+    'region' => ['Uses of Funds Per Region',
+        '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><circle cx="12" cy="11" r="3" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>'],
+];
 ?>
 <style>
+/* the three report tabs: a soft rounded bar, the open tab a white pill */
+#cobr-overlay .cobr-tabs { display: flex; gap: 4px; width: fit-content; max-width: 100%; margin: 0 0 16px; padding: 4px; overflow-x: auto; background: var(--afims-surface-subtle, #F4F7FA); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
+#cobr-overlay .cobr-tab { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 0 0 auto; padding: 9px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--afims-text-muted, #62657E); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
+#cobr-overlay .cobr-tab svg { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; }
+#cobr-overlay .cobr-tab:hover { color: var(--afims-heading, #000E3E); }
+#cobr-overlay .cobr-tab.active { background: var(--afims-surface, #fff); color: var(--afims-heading, #000E3E); box-shadow: 0 1px 3px rgba(15, 32, 69, .16); }
+#cobr-overlay .cobr-tab:focus-visible { outline: 2px solid var(--afims-heading-fill, #000E3E); outline-offset: 1px; }
+
 #cobr-overlay .cobr-sub { margin: 0 0 14px; font-size: 12.5px; color: var(--afims-text-muted, #62657E); }
 #cobr-overlay .cobr-lbl { margin: 0 0 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--afims-text-muted, #62657E); }
 #cobr-overlay .cobr-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px; margin-bottom: 16px; }
@@ -40,25 +61,35 @@
 </style>
 
 <div id="cobr-overlay" class="nha-overlay no-print">
-    <div class="nha-modal nha-modal-xl" role="dialog" aria-modal="true" aria-labelledby="cobr-title">
+    <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="cobr-title">
         <div class="nha-modal-hdr">
             <h3 id="cobr-title">Generate Report</h3>
             <button type="button" class="nha-modal-close" id="cobr-x" aria-label="Close">&times;</button>
         </div>
         <div class="nha-modal-body">
-            <p class="cobr-sub">Choose what to include, check the preview, then export to PDF or Excel.</p>
+            <p class="cobr-sub">Pick a report, choose what to include, check the preview, then export to PDF or Excel.</p>
 
-            <p class="cobr-lbl" id="cobr-opts-lbl">What to include</p>
-            <div class="cobr-opts" id="cobr-opts" role="radiogroup" aria-labelledby="cobr-opts-lbl"></div>
-
-            <div class="cobr-pvbar">
-                <p class="cobr-lbl">Preview <span id="cobr-count"></span></p>
-                <div class="cobr-seg" role="group" aria-label="Preview as">
-                    <button type="button" class="active" id="cobr-seg-pdf" aria-pressed="true">PDF</button>
-                    <button type="button" id="cobr-seg-xlsx" aria-pressed="false">Excel</button>
-                </div>
+            <div class="cobr-tabs" id="cobr-tabs" role="tablist" aria-label="Report">
+                <?php foreach ($_cobr_tabs as $_k => [$_label, $_icon]) { ?>
+                <button type="button" class="cobr-tab" id="cobr-tab-<?php echo $_k; ?>" data-tab="<?php echo $_k; ?>" role="tab" aria-selected="false" aria-controls="cobr-panel" tabindex="-1">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><?php echo $_icon; ?></svg><?php echo htmlspecialchars($_label); ?>
+                </button>
+                <?php } ?>
             </div>
-            <div class="cobr-stage"><div id="cobr-preview" aria-live="polite"></div></div>
+
+            <div id="cobr-panel" role="tabpanel">
+                <p class="cobr-lbl" id="cobr-opts-lbl">What to include</p>
+                <div class="cobr-opts" id="cobr-opts" role="radiogroup" aria-labelledby="cobr-opts-lbl"></div>
+
+                <div class="cobr-pvbar">
+                    <p class="cobr-lbl">Preview <span id="cobr-count"></span></p>
+                    <div class="cobr-seg" role="group" aria-label="Preview as">
+                        <button type="button" class="active" id="cobr-seg-pdf" aria-pressed="true">PDF</button>
+                        <button type="button" id="cobr-seg-xlsx" aria-pressed="false">Excel</button>
+                    </div>
+                </div>
+                <div class="cobr-stage"><div id="cobr-preview" aria-live="polite"></div></div>
+            </div>
 
             <p class="cobr-note">Covers every record matching the page's filters, not only the rows opened on screen. Amounts in <strong id="cobr-unit">—</strong>.
                 The file matches the preview.</p>
@@ -80,33 +111,36 @@
     const $ = id => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    // What each tab can include, shallowest first (the server's CobReportService::LAYOUTS says the same, longhand). A level means "down to it":
-    // a program with no Sub-Program simply has no Sub-Program row.
+    // The tabs, in the order of the tab bar (the first one is the one the dialog opens on). `key` is the server's layout_by. What each can include is listed
+    // shallowest first (the server's CobReportService::LAYOUTS says the same, longhand). A level means "down to it": a program with no Sub-Program simply
+    // has no Sub-Program row.
     const TABS = {
-        region: { title: 'Per Region', levels: [
-            ['Region', 'Only the region rows'],
-            ['Region + Program', 'Regions split by program'],
-            ['Region + Program + Sub-Program', 'Programs split by sub-program'],
-            ['Region + Program + Sub-Program + Projects', 'Down to the projects'],
-        ] },
-        fund_source: { title: 'Per Type of Fund', levels: [
+        fund_source: { title: 'Sources and Uses of Funds', levels: [
             ['Type of Fund', 'Only the type of fund rows'],
             ['Type of Fund + Component', 'Fund types and their components'],
             ['Type of Fund + Component + Program', 'Components split by program'],
             ['Type of Fund + Component + Program + Sub-Program', 'Programs split by sub-program'],
             ['Type of Fund + Component + Program + Sub-Program + Projects', 'Down to the projects'],
         ] },
-        component: { title: 'Per Component', levels: [
+        component: { title: 'Uses of Funds Per Component', levels: [
             ['Component', 'Only the component rows'],
             ['Component + Type of Fund', 'Components and the funds paying for them'],
             ['Component + Type of Fund + Program', 'Funds split by program'],
             ['Component + Type of Fund + Program + Sub-Program', 'Programs split by sub-program'],
             ['Component + Type of Fund + Program + Sub-Program + Projects', 'Down to the projects'],
         ] },
+        region: { title: 'Uses of Funds Per Region', levels: [
+            ['Region', 'Only the region rows'],
+            ['Region + Program', 'Regions split by program'],
+            ['Region + Program + Sub-Program', 'Programs split by sub-program'],
+            ['Region + Program + Sub-Program + Projects', 'Down to the projects'],
+        ] },
     };
+    const ORDER = Object.keys(TABS);
 
     const state = {
-        tab: null, depth: 0, mode: 'pdf',
+        tab: ORDER[0], depth: 0, mode: 'pdf',
+        depths: {},        // tab -> the level chosen on it, so going back to a tab finds it as it was left (until the dialog is closed)
         seq: 0,            // bumped on every load / close: a slow answer for an older request is dropped
         ready: false,      // there is a loaded, non-empty preview
         busy: false,       // an export is running
@@ -140,12 +174,22 @@
         return json;
     }
 
+    // The tab bar: the open tab is the one tab stop (roving tabindex), the arrow keys move between the tabs.
+    function renderTabs() {
+        for (const key of ORDER) {
+            const b = $('cobr-tab-' + key), on = key === state.tab;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        }
+        $('cobr-panel').setAttribute('aria-labelledby', 'cobr-tab-' + state.tab);
+    }
+
     function renderOptions() {
         const tab = TABS[state.tab];
         $('cobr-opts').innerHTML = tab.levels.map(([label, hint], i) => `<label class="cobr-opt${i === state.depth ? ' on' : ''}">
             <input type="radio" name="cobr-depth" value="${i}"${i === state.depth ? ' checked' : ''}>
             <span><strong>${esc(label)}</strong><small>${esc(hint)}</small></span></label>`).join('');
-        $('cobr-title').textContent = 'Generate Report — ' + tab.title;
     }
 
     function renderPreview(model) {
@@ -169,7 +213,7 @@
         try {
             const query = Object.assign(pageQuery(), { layout_by: state.tab, depth: state.depth, format: 'json' });
             const json = await call(query);
-            if (my !== state.seq) return;                 // closed, or another depth chosen, while loading
+            if (my !== state.seq) return;                 // closed, or another tab / depth chosen, while loading
             state.query = query; state.model = json.data;
             renderPreview(json.data);
         } catch (e) {
@@ -178,15 +222,25 @@
         }
     }
 
+    // Another report. Not while an export runs (it would leave the dialog showing something other than what is being exported).
+    function setTab(tab, focus) {
+        if (!TABS[tab] || tab === state.tab || state.busy) return;
+        state.depths[state.tab] = state.depth;
+        state.tab = tab; state.depth = state.depths[tab] || 0;
+        renderTabs(); renderOptions();
+        if (focus) $('cobr-tab-' + tab).focus();
+        load();
+    }
+
+    // open() / open('region'): the dialog on its first tab, or on the tab asked for
     function open(tab) {
-        if (!TABS[tab]) return;
         const overlay = $('cobr-overlay');
         if (!overlay.classList.contains('open')) state.lastFocus = document.activeElement;
-        state.tab = tab; state.depth = 0; state.busy = false;
-        renderOptions();
+        state.tab = TABS[tab] ? tab : ORDER[0]; state.depth = 0; state.depths = {}; state.busy = false;
+        renderTabs(); renderOptions();
         $('cobr-unit').textContent = '—';
         overlay.classList.add('open');
-        const first = $('cobr-opts').querySelector('input:checked'); if (first) first.focus();
+        $('cobr-tab-' + state.tab).focus();
         load();
     }
 
@@ -236,6 +290,15 @@
         $('cobr-x').addEventListener('click', close);
         $('cobr-cancel').addEventListener('click', close);
         $('cobr-overlay').addEventListener('click', e => { if (e.target === $('cobr-overlay')) close(); });
+        $('cobr-tabs').addEventListener('click', e => {
+            const b = e.target.closest('[data-tab]');
+            if (b) setTab(b.dataset.tab, false);
+        });
+        $('cobr-tabs').addEventListener('keydown', e => {
+            const i = ORDER.indexOf(state.tab);
+            const to = { ArrowRight: ORDER[(i + 1) % ORDER.length], ArrowLeft: ORDER[(i + ORDER.length - 1) % ORDER.length], Home: ORDER[0], End: ORDER[ORDER.length - 1] }[e.key];
+            if (to) { e.preventDefault(); setTab(to, true); }
+        });
         $('cobr-opts').addEventListener('change', e => {
             if (e.target.name !== 'cobr-depth') return;
             state.depth = parseInt(e.target.value, 10) || 0;

@@ -41,9 +41,6 @@ namespace PHPMaker2024\FIMS;
 $_sr_api = Config('API.FIMS_URL');
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
@@ -219,25 +216,24 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .srv-nca tr:last-child td { border-bottom: none; }
     #sr-root .srv-nca .r { text-align: right; white-space: nowrap; font-family: var(--mono); }
     @media (max-width: 640px) { #sr-root .srv-row { grid-template-columns: 1fr; gap: 2px; } }
+
 </style>
 
 <div id="sr-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-tag">National Housing Authority · FIMS</div>
-                <div class="nha-hdr-title">SARO / NCA Tracking</div>
-                <div class="nha-hdr-sub">Special Allotment Release Order — Fund Tracking &amp; Monitoring</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">SARO / NCA Tracking</h1>
+            <p class="app-page-subtitle">Special Allotment Release Order — Fund Tracking &amp; Monitoring</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="sr-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -347,7 +343,7 @@ $_sr_api = Config('API.FIMS_URL');
 
     <!-- ══════════════ VIEW MODAL ══════════════ -->
     <div id="sr-view-ov" class="nha-overlay no-print">
-        <div class="nha-modal nha-modal-lg">
+        <div class="nha-modal u-modal-lg">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="sr-view-title">SARO / NCA Record</h3>
                 <button type="button" class="nha-modal-close" id="sr-view-close" aria-label="Close">&times;</button>
@@ -378,7 +374,7 @@ $_sr_api = Config('API.FIMS_URL');
 
     <!-- ══════════════ EXPORT MODAL ══════════════ -->
     <div id="sr-xm-ov" class="nha-overlay no-print">
-        <div class="nha-modal nha-modal-sm">
+        <div class="nha-modal u-modal-sm">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title">Export SARO / NCA Tracking</h3>
                 <button type="button" class="nha-modal-close" id="sr-xm-close" aria-label="Close">&times;</button>

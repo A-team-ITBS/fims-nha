@@ -18,6 +18,21 @@ $ftlaUserId = static function ($request): int {
     return $userId !== null && $userId !== '' ? (int) $userId : 0;
 };
 
+// One-time backfill of FTLA JEVs for records already in a trigger status without one.
+// POST /ftla/backfill-jev  (add ?dry_run=1 to only list what would be posted).
+$app->post('/ftla/backfill-jev', function ($request, $response, $args) use ($FtlaService, $ftlaUserId) {
+    try {
+        $dryRun = !empty($request->getQueryParams()['dry_run']);
+        $result = $FtlaService->backfillJevs($ftlaUserId($request), $dryRun);
+
+        return $response->withJson($result, 200);
+    } catch (\Exception $e) {
+        LogError('POST /ftla/backfill-jev ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 $app->get('/ftla/transfer-types', function ($request, $response, $args) use ($FtlaService) {
     try {
         $result = $FtlaService->getTransferTypes();
@@ -43,7 +58,34 @@ $app->get('/ftla/used-dv-numbers', function ($request, $response, $args) use ($F
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-$app->get('/ftla/bank-accounts', function ($request, $response, $args) use ($FtlaService) {
+$app->get('/ftla/dv-rfa', function ($request, $response, $args) use ($FtlaService) {
+    try {
+        $dvNo   = (string) ($request->getQueryParams()['dv_no'] ?? '');
+        $result = ['success' => true, 'data' => $FtlaService->getRfaForDv($dvNo)];
+
+        return $response->withJson($result, 200);
+    } catch (\Exception $e) {
+        LogError('GET /ftla/dv-rfa ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// LAA / RFA Number dropdowns (FTLA Request Memo + FTLA form): every Approved allocation of ?type=RFA|LAA,
+// not office-scoped (an RFA also carries its budget / remaining) — see FtlaService::getAllocationOptions().
+$app->get('/ftla/allocations', function ($request, $response, $args) use ($FtlaService) {
+    try {
+        $result = $FtlaService->getAllocationOptions((string) ($request->getQueryParams()['type'] ?? ''));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /ftla/allocations ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get('/ftla/bank-accounts',function ($request, $response, $args) use ($FtlaService) {
     try {
         $all    = filter_var($request->getQueryParams()['all'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $result = $FtlaService->getBankAccounts($all);
@@ -146,8 +188,62 @@ $app->post('/ftla/add', function ($request, $response, $args) use ($FtlaService,
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// ── FTLA Request Memo (ftla-page.php): saved as a Draft FTLA marked memo_status — see FtlaService::saveMemo() ──
+// List: ?memo_status=DRAFT|SUBMITTED&search=&page=&page_size=
+$app->get('/ftla/memo/list', function ($request, $response, $args) use ($FtlaService) {
+    try {
+        $result = $FtlaService->getMemoList($request->getQueryParams());
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /ftla/memo/list ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The memo form's Type options + the user's default (Accounting RC 012 → Admin Fee Fund Transfer, else Regional Fund Transfer)
+$app->get('/ftla/memo/defaults', function ($request, $response, $args) use ($FtlaService, $ftlaUserId) {
+    try {
+        return $response->withJson($FtlaService->memoDefaults($ftlaUserId($request)), 200);
+    } catch (\Exception $e) {
+        LogError('GET /ftla/memo/defaults ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get('/ftla/memo/{id:[0-9]+}',function ($request, $response, $args) use ($FtlaService) {
+    try {
+        $result = $FtlaService->getMemo((int) $args['id']);
+
+        return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 500));
+    } catch (\Exception $e) {
+        LogError('GET /ftla/memo/{id} ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Save: POST /ftla/memo (new) | POST /ftla/memo/{id} (update a DRAFT memo). ?submit=1 also submits it to Treasury (locks it).
+$ftlaSaveMemo = function ($request, $response, $args) use ($FtlaService, $ftlaUserId) {
+    try {
+        $id     = isset($args['id']) ? (int) $args['id'] : null;
+        $submit = filter_var($request->getQueryParams()['submit'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $result = $FtlaService->saveMemo($id, $request->getParsedBody() ?: [], $ftlaUserId($request), $submit);
+
+        return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? ($id ? 200 : 201) : 400));
+    } catch (\Exception $e) {
+        LogError('POST /ftla/memo ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+};
+$app->post('/ftla/memo', $ftlaSaveMemo)->add($accessMiddleware)->add($jwtMiddleware);
+$app->post('/ftla/memo/{id:[0-9]+}', $ftlaSaveMemo)->add($accessMiddleware)->add($jwtMiddleware);
+
 // Single record.
-$app->get('/ftla/{id}', function ($request, $response, $args) use ($FtlaService) {
+$app->get('/ftla/{id}',function ($request, $response, $args) use ($FtlaService) {
     try {
         $result = $FtlaService->getRecord((int) $args['id']);
 

@@ -23,13 +23,29 @@ class CbaPrintService
      * sig_layout = 'right' (name / title lines centred in the right half) or
      * 'certified' ("Certified:", then the name and title on one line, the office
      * below — the regional CAF).
+     *
+     * The main-office (Department Manager) CAF's template spacing — all off by default:
+     *   date_align     'right' | 'left' | 'block' (the CAF template: centred over the right-hand part of the page —
+     *                  a 4in left indent, the first line a further 0.5in in)
+     *   blank_top      empty lines above the date
+     *   blank_date     pt gap after an EMPTY line placed between the date and the title (null = no such line)
+     *   title_after    pt gap under the title (null = the CBA's own 15pt)
+     *   blank_title    pt gap after an EMPTY line placed between the title and the certify paragraph (null = none)
+     *   cert_align     'justify' | 'left' — the certify paragraph (the CAF template is left-aligned)
+     *   allocnum_after pt gap under the allocation-number line of the footnote (DOCX)
      */
     public const STYLE = [
         'size'          => 11,      'title_size'  => 11,    'title_bold' => true,  'title_italic' => false,
         'date_italic'   => true,    'indent_pt'   => 0,     'line_height' => null, 'name_italic'  => false,
         'foot_size'     => 10,      'foot_italic' => false, 'foot_bold'  => 'label', 'allocnum_bold' => true,
         'date_align'    => 'right', 'sig_layout'  => 'right',
+        'blank_top'     => 0,       'blank_date'  => null,  'title_after' => null, 'blank_title'  => null,
+        'cert_align'    => 'justify', 'allocnum_after' => 0,
     ];
+
+    // The CBA's reminders (the CO prints both, the COE only the RFA one) — shared by the main-office and the regional CBA.
+    private const REMINDER_MOA = 'If the project is not bid out or a MOA (with developer and Community Association for CBIA Project or with LGU for LGU - implemented project) is not entered into during the year, this CBA shall be deemed null and void and a new CBA should be secured from FMD.';
+    private const REMINDER_RFA = 'If an RFA is not secured during the budget year, the project must again be included in your Proposed Work Program and Budget for the ensuing year.';
 
     /** self::STYLE with the given keys changed. */
     public static function style(array $changes = []): array
@@ -57,7 +73,7 @@ class CbaPrintService
      *   allocation_number, document_type (CO | COE), project_description,
      *   requested_amount, allocated_amount, fiscal_year, fiscal_year_label,
      *   fund_source_name, program_of_cob, category_name, is_bidding, date,
-     *   approved_by_name ("NAME" or "NAME — Title"; blank → the FMD Department Manager),
+     *   approved_by_name ("NAME" or "NAME — Title"; blank → the FMD Department Manager, first and last name only),
      *   issuing_office ('REGIONAL' → the regional office's CBA, see regionalModel())
      */
     public function model(array $p): array
@@ -115,13 +131,9 @@ class CbaPrintService
             $footnote[] = ['label' => 'Program: ', 'value' => $category];
         }
 
-        $rfaReminder = 'If an RFA is not secured during the budget year, the project must again be included in your Proposed Work Program and Budget for the ensuing year.';
         $reminders = $isCoe
-            ? ['heading' => 'Reminder:', 'items' => [$rfaReminder]]
-            : ['heading' => 'Reminders:', 'items' => [
-                'If the project is not bid out or a MOA (with developer and Community Association for CBIA Project or with LGU for LGU - implemented project) is not entered into during the year, this CBA shall be deemed null and void and a new CBA should be secured from FMD.',
-                $rfaReminder,
-            ]];
+            ? ['heading' => 'Reminder:', 'items' => [self::REMINDER_RFA]]
+            : ['heading' => 'Reminders:', 'items' => [self::REMINDER_MOA, self::REMINDER_RFA]];
 
         return [
             'kind'              => 'CBA',     // html() / gen_cba_docx.js also lay out the CAF
@@ -134,7 +146,8 @@ class CbaPrintService
             'style'             => self::style(['title_bold' => !$isCoe, 'indent_pt' => $isCoe ? 22 : 0]),
             'body'              => $body,
             'validity'          => $validity,
-            'signatory'         => PrintService::signatory($p['approved_by_name'] ?? ''),
+            // Signed by the FMD Department Manager: the user holding that uac.user_levels role, first and last name only.
+            'signatory'         => PrintService::signatory($p['approved_by_name'] ?? '', true),
             'footnote'          => $footnote,
             'reminders'         => $reminders,
             'footer_text'       => LetterheadLayoutService::DEFAULT_FOOTER_TEXT,   // set by PrintService::model()
@@ -146,14 +159,15 @@ class CbaPrintService
     /**
      * The regional office's CBA (issuing_office REGIONAL) — ported from the old
      * REGIONAL gen_cba_docx.js / BudgetAllocationPdfService::buildCbaHtml(): one
-     * italic paragraph "budgetary requirement … is provided for", always "whatever
-     * legal purpose", the regional signatory (name, title, office), "Source of
-     * Funds:", no reminders; 12pt at 1.5 lines, title 15pt.
+     * italic paragraph "budgetary requirement … is provided for" (the amount in
+     * bold), always "whatever legal purpose", the regional signatory (name, title,
+     * office), "Source of Funds:" and the CO's two Reminders; 12pt at 1.5 lines,
+     * title 15pt.
      * Payload: allocation_number (or cba_no), date, project_description (or
      * description), amount (else allocated_amount / requested_amount),
      * fiscal_year_label (or a 4-digit fiscal_year), fund_source_name (or
      * source_of_funds), signatory_name (or approved_by_name), signatory_title,
-     * signatory_office.
+     * signatory_office (all blank → the FMD Department Manager, first and last name only).
      */
     private function regionalModel(array $p): array
     {
@@ -163,14 +177,18 @@ class CbaPrintService
         $year   = preg_match('/\b(\d{4})\b/', PrintService::text($p['fiscal_year_label'] ?? $p['fiscal_year'] ?? ''), $y) ? $y[1] : '';
         $fund   = PrintService::text($p['fund_source_name'] ?? $p['source_of_funds'] ?? '');
 
-        // "One Thousand and 00/100 Pesos" — the regional form always writes the centavos.
+        // "One Million One Hundred Thousand Pesos" / "One Thousand and 50/100 Pesos" — the centavos are written only when
+        // there are some (a whole-peso total has none, so no "and 00/100").
         $cents = (int) round(abs($amount) * 100);
         $words = preg_replace('/\s+Pesos$/', '', PrintService::amountInWords((float) intdiv($cents, 100)))
-            . sprintf(' and %02d/100 Pesos', $cents % 100);
+            . ($cents % 100 > 0 ? sprintf(' and %02d/100', $cents % 100) : '') . ' Pesos';
 
-        $body = [['text' => 'This is to certify that budgetary requirement' . self::coverPhrase($desc)
-            . ' in the amount of ' . $words . ' (P' . PrintService::money($amount) . ')'
-            . ' is provided for in the Approved Corporate Operating Budget' . ($year !== '' ? ' for CY ' . $year : '') . '.', 'bold' => false]];
+        // The amount (in words + figure) is bold, as on the main-office CBA.
+        $body = [
+            ['text' => 'This is to certify that budgetary requirement' . self::coverPhrase($desc) . ' in the amount of ', 'bold' => false],
+            ['text' => $words . ' (P' . PrintService::money($amount) . ')', 'bold' => true],
+            ['text' => ' is provided for in the Approved Corporate Operating Budget' . ($year !== '' ? ' for CY ' . $year : '') . '.', 'bold' => false],
+        ];
 
         $signatory = [
             'name'        => PrintService::text($p['signatory_name'] ?? $p['approved_by_name'] ?? ''),
@@ -179,6 +197,11 @@ class CbaPrintService
                 PrintService::text($p['signatory_office'] ?? ''),
             ], fn ($l) => $l !== '')),
         ];
+        // Nobody named (the form sends no signatory): it is signed by the FMD Department Manager, as the main-office CBA is —
+        // the user holding that role, first and last name, over "Department Manager / Financial Management Department".
+        if ($signatory['name'] === '' && !$signatory['title_lines']) {
+            $signatory = PrintService::signatory('', true);
+        }
 
         return [
             'kind'              => 'CBA',
@@ -189,14 +212,14 @@ class CbaPrintService
             'title'             => 'CERTIFICATE OF BUDGET ALLOCATION',
             'style'             => self::style([
                 'size' => 12, 'title_size' => 15, 'indent_pt' => 72, 'line_height' => 1.5, 'name_italic' => true,
-                'foot_size' => 12, 'foot_italic' => true, 'foot_bold' => 'none', 'allocnum_bold' => false,
+                'foot_size' => 12, 'foot_italic' => true, 'foot_bold' => 'label', 'allocnum_bold' => true,
             ]),
             'body'              => $body,
             'validity'          => 'This certification is being issued for whatever legal purpose it may serve'
                 . ($year !== '' ? ' and valid up to December 31, ' . $year : '') . '.',
             'signatory'         => $signatory,
             'footnote'          => $fund !== '' ? [['label' => 'Source of Funds: ', 'value' => $fund]] : [],
-            'reminders'         => ['heading' => '', 'items' => []],
+            'reminders'         => ['heading' => 'Reminders:', 'items' => [self::REMINDER_MOA, self::REMINDER_RFA]],
             'footer_text'       => LetterheadLayoutService::DEFAULT_FOOTER_TEXT,
             'header_parts'      => null,
             'file_base'         => preg_replace('/[^A-Za-z0-9\-]/', '_', $allocationNumber) ?: 'CBA',
@@ -252,7 +275,11 @@ class CbaPrintService
                 : '')
             . ($s['foot_italic'] ? '.foot div{margin-bottom:4pt;}' : '')
             . (!$s['allocnum_bold'] ? '.allocnum{font-weight:normal;}' : '')
-            . ($s['date_align'] !== $d['date_align'] ? '.date{text-align:' . $s['date_align'] . ';}' : '')
+            . ($s['date_align'] === 'block'
+                ? '.date{text-align:center;margin-left:288pt;text-indent:36pt;}'
+                : ($s['date_align'] !== $d['date_align'] ? '.date{text-align:' . $s['date_align'] . ';}' : ''))
+            . ($s['title_after'] !== null ? '.title{margin-bottom:' . (float) $s['title_after'] . 'pt;}' : '')
+            . ($s['cert_align'] !== $d['cert_align'] ? '.cert{text-align:' . $s['cert_align'] . ';}' : '')
             // "Certified:" block: name at 1in, title at the 225pt tab (the template's tab stops).
             . ($s['sig_layout'] === 'certified'
                 ? '.sig-lbl{font-style:italic;margin:24pt 0 54pt;}.sig-c{border-collapse:collapse;margin-left:72pt;}'
@@ -275,6 +302,12 @@ class CbaPrintService
 
         $indent = $s['indent_pt'] ? 'text-indent:' . $s['indent_pt'] . 'pt;' : '';
         $title  = $s['title_bold'] ? '<b>' . $e($m['title']) . '</b>' : $e($m['title']);
+
+        // The CAF template's empty lines: above the date, and between date / title and title / certify paragraph.
+        $blank      = static fn (float $after = 0): string => '<p class="blank" style="margin:0 0 ' . $after . 'pt;">&nbsp;</p>';
+        $blankTop   = str_repeat($blank(), max(0, (int) $s['blank_top']));
+        $blankDate  = $s['blank_date'] !== null ? $blank((float) $s['blank_date']) : '';
+        $blankTitle = $s['blank_title'] !== null ? $blank((float) $s['blank_title']) : '';
 
         // Page box: A4 (595 × 842pt) with the DOCX's 1in side margins (468pt content).
         [$top, $hdrCss] = PrintService::repeatingHeaderCss($m, 468, 90, 36, 14);
@@ -316,8 +349,11 @@ class CbaPrintService
             . $styleCss
             . '</style></head>'
             . PrintService::bodyOpen($media, 'sheet', '<div class="hdr">' . $header . '</div>', '<div class="ftr">' . $footer . '</div>')
+            . $blankTop
             . '<p class="date">' . $e($m['date']) . '</p>'
+            . $blankDate
             . '<p class="title">' . $title . '</p>'
+            . $blankTitle
             . $certs
             . ($s['sig_layout'] === 'certified'
                 ? '<p class="sig-lbl">Certified:</p><table class="sig-c"><tr><td class="n">' . $e($m['signatory']['name']) . '</td>'

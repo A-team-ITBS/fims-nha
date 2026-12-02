@@ -37,7 +37,7 @@
  *
  * Markup/CSS classes (fims-page-header, fims-stat-grid, fims-table-panel,
  * fims-tabs-underline, fims-modal-overlay, etc.) match the real classes
- * defined in app/fims-css/fims.css (merged in from the TREASURY reference
+ * defined in _shared/css/nha-fims.css (merged in from the TREASURY reference
  * project's own fims-treasury.css), verified against actual usage in its
  * source pages rather than guessed.
  *
@@ -58,29 +58,25 @@
 
 namespace PHPMaker2024\FIMS;
 
-$cpCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-css/fims.css');
+$cpCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js');
 ?>
-<link rel="stylesheet" href="/app/fims-css/fims.css?v=<?= $cpCssVer ?>" />
+<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $cpCssVer ?>" />
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 <script src="/app/fims-js/fims-treasury.js?v=<?= $cpJsVer ?>" defer></script>
 <!-- Required by the embedded FTLA tab (app/pages/ftla-page.php) — its own
      head assets, duplicated here since that file is included mid-page
      rather than as a full standalone page render. -->
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <div class="fims-wrap" id="cpModule">
 
-    <div class="fims-page-header">
-        <div class="fims-page-header-bubbles"><span></span><span></span><span></span><span></span><span></span></div>
-        <div class="fims-page-header-left">
-            <div class="fims-page-header-icon"><i class="fas fa-money-check-alt"></i></div>
-            <h1>Check Disbursement Voucher</h1>
-            <p>Check preparation, release, and cancellation — Disbursing Section</p>
+    <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
+    <div class="app-page-header">
+        <div class="app-page-header-icon"><i class="fas fa-money-check-alt"></i></div>
+        <div>
+            <h1 class="app-page-title">Check Disbursement Voucher</h1>
+            <p class="app-page-subtitle">Check preparation, release, and cancellation — Disbursing Section</p>
         </div>
     </div>
 
@@ -103,7 +99,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                     <input type="text" class="fims-input fims-input-sm" id="prepFilterPayee" placeholder="Payee" style="width:160px">
                     <select class="fims-select fims-input-sm" id="prepFilterBank" style="width:180px"><option value="">All Banks</option></select>
                     <input type="date" class="fims-input fims-input-sm" id="prepFilterDateFrom">
-                    <span style="font-size:11px;color:var(--fims-text-subtle)">–</span>
+                    <span style="font-size:var(--fs-xs);color:var(--fims-text-subtle)">–</span>
                     <input type="date" class="fims-input fims-input-sm" id="prepFilterDateTo">
                     <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="prepFilterBtn"><i class="fas fa-filter mr-1"></i>Filter</button>
                     <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="prepResetBtn">Reset</button>
@@ -164,7 +160,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          MODAL: Prepare Check (primary action)
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-prepare-check" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:760px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-md">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Prepare Check</div></div>
@@ -180,28 +176,40 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                         <div class="fims-alert-icon"><i class="fas fa-exclamation-triangle"></i></div>
                         <div class="fims-alert-body"><strong>Low check stock!</strong> Only <span id="prepLowStockCount">0</span> unused check(s) left for this bank account — register a new batch in Check Registry soon.</div>
                     </div>
-                    <div class="row g-2">
-                        <div class="col-md-6"><label class="fims-label">DV Number <span class="text-danger">*</span></label>
-                            <select class="fims-select" id="prepDvSelect"><option value="">Select a DV...</option></select>
+                    <div style="display:flex;gap:20px;align-items:center;">
+                        <div style="flex:1 1 420px;min-width:380px;">
+                            <div class="row g-2">
+                                <div class="col-md-6"><label class="fims-label">DV Number <span class="text-danger">*</span></label>
+                                    <select class="fims-select" id="prepDvSelect"><option value="">Select a DV...</option></select>
+                                </div>
+                                <div class="col-md-6"><label class="fims-label">Program</label><input type="text" class="fims-input" id="prepProgram" disabled placeholder="—"></div>
+                                <div class="col-md-6"><label class="fims-label">Payee</label><input type="text" class="fims-input" id="prepPayee" disabled></div>
+                                <div class="col-md-6"><label class="fims-label">Bank Account <span class="text-danger">*</span></label>
+                                    <select class="fims-select" id="prepBankAccount"><option value="">Select bank account...</option></select>
+                                </div>
+                                <div class="col-md-6"><label class="fims-label">SARO Reference</label><input type="text" class="fims-input" id="prepSaro" disabled placeholder="— (no SARO linked to this DV)"></div>
+                                <div class="col-md-6"><label class="fims-label">Check Date <span class="text-danger">*</span></label><input type="date" class="fims-input" id="prepCheckDate"></div>
+                                <div class="col-md-6"><label class="fims-label">Check Number <span class="text-danger">*</span></label>
+                                    <input type="text" class="fims-input" id="prepCheckNumber" placeholder="Select bank account first..." disabled>
+                                </div>
+                                <div class="col-md-6"><label class="fims-label">Net Amount</label><input type="text" class="fims-input" id="prepNetAmount" disabled></div>
+                            </div>
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-6"><label class="fims-label">Signatory 1 Name</label><input type="text" class="fims-input" id="prepSig1Name" placeholder="e.g. JUAN D. DELA CRUZ"></div>
+                                <div class="col-md-6"><label class="fims-label">Signatory 1 Designation</label><input type="text" class="fims-input" id="prepSig1Desig" placeholder="e.g. Manager"></div>
+                            </div>
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-6"><label class="fims-label">Signatory 2 Name</label><input type="text" class="fims-input" id="prepSig2Name" placeholder="e.g. MARIA S. SANTOS"></div>
+                                <div class="col-md-6"><label class="fims-label">Signatory 2 Designation</label><input type="text" class="fims-input" id="prepSig2Desig" placeholder="e.g. Department Manager"></div>
+                            </div>
                         </div>
-                        <div class="col-md-6"><label class="fims-label">Program</label><input type="text" class="fims-input" id="prepProgram" disabled placeholder="—"></div>
-                        <div class="col-md-6"><label class="fims-label">Payee</label><input type="text" class="fims-input" id="prepPayee" disabled></div>
-                        <div class="col-md-6"><label class="fims-label">Bank Account <span class="text-danger">*</span></label>
-                            <select class="fims-select" id="prepBankAccount"><option value="">Select bank account...</option></select>
+                        <div style="flex:0 0 661px;max-width:100%;">
+                            <label class="fims-label">Live Preview</label>
+                            <div id="prepLivePreviewBox" style="width:661px;max-width:100%;height:245px;overflow:hidden;border:1px solid var(--fims-border,#dde3ea);border-radius:6px;background:#fff;">
+                                <div id="prepLivePreview" style="transform:scale(0.85);transform-origin:top left;width:777.6px;"></div>
+                            </div>
+                            <div style="font-size:var(--fs-xs);color:var(--fims-text-subtle,#8a8f9b);margin-top:4px;text-align:center;">Updates as you fill in the form.</div>
                         </div>
-                        <div class="col-md-6"><label class="fims-label">Check Date <span class="text-danger">*</span></label><input type="date" class="fims-input" id="prepCheckDate"></div>
-                        <div class="col-md-6"><label class="fims-label">Check Number <span class="text-danger">*</span></label>
-                            <input type="text" class="fims-input" id="prepCheckNumber" placeholder="Select bank account first..." disabled>
-                        </div>
-                        <div class="col-md-6"><label class="fims-label">Net Amount</label><input type="text" class="fims-input" id="prepNetAmount" disabled></div>
-                    </div>
-                    <div class="row g-2 mt-1">
-                        <div class="col-md-6"><label class="fims-label">Signatory 1 Name</label><input type="text" class="fims-input" id="prepSig1Name" placeholder="e.g. JUAN D. DELA CRUZ"></div>
-                        <div class="col-md-6"><label class="fims-label">Signatory 1 Designation</label><input type="text" class="fims-input" id="prepSig1Desig" placeholder="e.g. Manager"></div>
-                    </div>
-                    <div class="row g-2 mt-1">
-                        <div class="col-md-6"><label class="fims-label">Signatory 2 Name</label><input type="text" class="fims-input" id="prepSig2Name" placeholder="e.g. MARIA S. SANTOS"></div>
-                        <div class="col-md-6"><label class="fims-label">Signatory 2 Designation</label><input type="text" class="fims-input" id="prepSig2Desig" placeholder="e.g. Department Manager"></div>
                     </div>
                 </div>
                 <div class="fims-modal-footer">
@@ -221,10 +229,10 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          in this module sets on its own.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-set-check-status" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:420px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-sm">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
-                    <div><div class="fims-modal-title">Set Check Status</div><p class="fims-modal-subtitle" id="setStatusSubtitle" style="margin:0;font-size:12px;color:var(--fims-text-subtle);"></p></div>
+                    <div><div class="fims-modal-title">Set Check Status</div><p class="fims-modal-subtitle" id="setStatusSubtitle" style="margin:0;font-size:var(--fs-sm);color:var(--fims-text-subtle);"></p></div>
                     <button class="fims-modal-close" data-close="m-set-check-status">&times;</button>
                 </div>
                 <div class="fims-modal-body">
@@ -278,12 +286,12 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          table actions and its own Prepare Check "Preview" button actually use.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-check-preview" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:900px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-lg">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div>
                         <div class="fims-modal-title">Check Disbursement Voucher</div>
-                        <p class="fims-modal-subtitle" id="previewSubtitle" style="margin:0;font-size:12px;color:var(--fims-text-subtle);">Preview</p>
+                        <p class="fims-modal-subtitle" id="previewSubtitle" style="margin:0;font-size:var(--fs-sm);color:var(--fims-text-subtle);">Preview</p>
                     </div>
                     <button class="fims-modal-close" data-close="m-check-preview">&times;</button>
                 </div>
@@ -292,11 +300,11 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                 </div>
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-close="m-check-preview">Close</button>
-                    <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-left:12px;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);cursor:pointer;margin-left:12px;">
                         <input type="checkbox" id="chk-pchc-preview">
                         PCHC preview (print mode)
                     </label>
-                    <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-right:auto;margin-left:14px;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);cursor:pointer;margin-right:auto;margin-left:14px;">
                         <input type="checkbox" id="chk-show-dv">
                         Show DV No.
                     </label>
@@ -311,7 +319,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          (http://127.0.0.1:9123), ported from TREASURY's check-preparation.php.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-print-options" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:480px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-sm">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Print Check</div></div>
@@ -323,7 +331,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                         <div class="fims-form-group">
                             <label class="fims-label">Printer</label>
                             <select class="fims-select" id="pqPrinter"></select>
-                            <span style="font-size:11px;color:var(--fims-text-subtle)" id="pqPrinterStatus"></span>
+                            <span style="font-size:var(--fs-xs);color:var(--fims-text-subtle)" id="pqPrinterStatus"></span>
                         </div>
                         <div class="row g-2">
                             <div class="col-md-6"><label class="fims-label">Copies</label><input type="number" class="fims-input" id="pqCopies" value="1" min="1"></div>
@@ -349,7 +357,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          checkboxes; this modal only picks the template + confirms.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-batch-print" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:640px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-md">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Batch Print</div></div>
@@ -382,7 +390,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          opened it) and a bundled monthly notice to a region/department.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-send-notice" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:720px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-md">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Send Notice</div></div>
@@ -431,7 +439,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          MODAL: Cancel Check (tab 5 primary action)
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-cancel-check" style="display:none;">
-        <div class="fims-modal-dialog" style="max-width:560px;width:95vw;">
+        <div class="fims-modal-dialog u-modal-sm">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Cancel Check</div></div>
@@ -453,7 +461,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                         <div class="col-md-6"><label class="fims-label">Cancelled Date <span class="text-danger">*</span></label><input type="date" class="fims-input" id="cancelDate"></div>
                         <div class="col-md-12"><label class="fims-label">Reason Description</label><textarea class="fims-input" id="cancelDescription" rows="2"></textarea></div>
                         <div class="col-md-12">
-                            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;">
+                            <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-base);cursor:pointer;">
                                 <input type="checkbox" id="cancelIssueReplacement"> Issue a replacement check immediately
                             </label>
                         </div>
@@ -471,10 +479,11 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
         </div>
     </div>
 
-    <div id="cpToast" style="display:none;position:fixed;bottom:20px;right:20px;z-index:2000;padding:10px 16px;border-radius:8px;color:#fff;font-size:13px;"></div>
+    <div id="cpToast" style="display:none;position:fixed;bottom:20px;right:20px;z-index:2000;padding:10px 16px;border-radius:8px;color:#fff;font-size:var(--fs-base);"></div>
 </div>
 
 <style>
+    #cpModule :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 /* Classes local to this page (not part of the shared fims-treasury.css
    design system) — tab buttons reuse the real .fims-tab-underline look, but
    need no-border/background reset since <button> isn't styled by default
@@ -505,17 +514,17 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 #cpModule .fims-card-red,
 #cpModule .fims-card-gray,
 #cpModule .fims-card-indigo,
-#cpModule .fims-card-violet { --fims-card-color: #000E3E; }
+#cpModule .fims-card-violet { --fims-card-color: var(--afims-heading-fill); }
 
 /* Buttons: same single dark blue, scoped to this module only (the shared
    .fims-btn-primary/-outline classes stay the lighter brand blue everywhere
    else in the app). .fims-btn-danger is left red on purpose — it marks a
    destructive action (Cancel Check), and that warning color is functional,
    not decorative. */
-#cpModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#cpModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#cpModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#cpModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
+#cpModule .fims-btn-primary { background:var(--afims-heading-fill); color:var(--afims-text-on-dark); }
+#cpModule .fims-btn-primary:hover { background:var(--afims-dark-blue-deep); color:var(--afims-text-on-dark); }
+#cpModule .fims-btn-outline { color:var(--afims-heading-fill); border-color:var(--afims-heading-fill); }
+#cpModule .fims-btn-outline:hover { background:var(--afims-heading-fill); color:var(--afims-text-on-dark); }
 
 /* Low-stock alert in the Prepare Check modal — a looping pulse on the
    border/shadow (not the layout, so neighboring fields never shift) to
@@ -532,7 +541,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 /* Hides the "FTLA Request" button only within the embedded FTLA tab here —
    the standalone FTLA page (ftla-page.php via views/FtlaPage.php) keeps it;
    this is a scoped override, not an edit to that shared file. */
-#cpFtla #btn-new-ftla-request { display: none; }
+/* #cpFtla #btn-new-ftla-request { display: none; } */
 </style>
 
 <script>
@@ -1218,7 +1227,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     // in the .nha-chk CSS from this page's own stylesheet so the agent's
     // file:/// load can still resolve it via the real web server.
     function buildCheckHtml(c, opts) {
-        const cssHref = new URL('/app/fims-css/fims.css', window.location.origin).href;
+        const cssHref = new URL('/_shared/css/nha-fims.css', window.location.origin).href;
         return '<!DOCTYPE html><html><head><meta charset="UTF-8">' +
             '<link rel="stylesheet" href="' + cssHref + '">' +
             '<style>@page{size:8.1in 3in;margin:0} body{margin:0;}</style></head><body>' +
@@ -1374,6 +1383,39 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
             })
             .catch(function () { toast('Could not reach the server.', true); });
     }
+
+    // Builds a buildCheckFragment()-shaped object straight from whatever's
+    // currently in the Prepare Check form, no save required (dv may be null
+    // before a DV is picked; every field below tolerates that).
+    function getPrepFormCheckData() {
+        const dv = prepDvsById[document.getElementById('prepDvSelect').value];
+        const ba = prepBankAccountsById[document.getElementById('prepBankAccount').value] || {};
+        return {
+            bank_name: ba.bank_name || '',
+            account_number: ba.account_number || '',
+            account_name: ba.account_name || '',
+            check_number: document.getElementById('prepCheckNumber').value || '',
+            check_date: document.getElementById('prepCheckDate').value || '',
+            payee: document.getElementById('prepPayee').value || (dv ? dv.claimant_name : '') || '',
+            amount: dv ? (parseFloat(dv.net_amount) || 0) : 0,
+            dv_number: dv ? dv.dv_no : '',
+            signatory1_name: document.getElementById('prepSig1Name').value || '',
+            signatory1_designation: document.getElementById('prepSig1Desig').value || '',
+            signatory2_name: document.getElementById('prepSig2Name').value || '',
+            signatory2_designation: document.getElementById('prepSig2Desig').value || '',
+        };
+    }
+
+    // Inline preview — re-rendered on every field change so it always
+    // reflects the current form state. Scaled down slightly (0.85x — see
+    // #prepLivePreview's inline transform) from the same .nha-chk the print
+    // agent uses; #prepLivePreviewBox still scrolls horizontally as a
+    // fallback if the modal is ever narrower than that scaled width.
+    function renderPrepLivePreview() {
+        const inner = document.getElementById('prepLivePreview');
+        if (inner) inner.innerHTML = buildCheckFragment(getPrepFormCheckData(), {});
+    }
+
     document.getElementById('chk-pchc-preview')?.addEventListener('change', function (e) {
         const chk = document.querySelector('#check-preview-content .nha-chk');
         if (chk) chk.classList.toggle('nha-chk--plain', e.target.checked);
@@ -1390,6 +1432,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     // ── Prepare Check modal: connects a check to a FOR_TREASURY disbursement
     // voucher (see CheckProcessingService::getDvsForPrep/saveCheck). ──
     let prepDvsById = {};
+    let prepBankAccountsById = {};
     function openPrepareCheckModal() {
         const err = document.getElementById('prepModalError');
         if (err) err.style.display = 'none';
@@ -1398,6 +1441,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
         document.getElementById('prepPayee').value = '';
         document.getElementById('prepProgram').value = '';
         document.getElementById('prepNetAmount').value = '';
+        document.getElementById('prepSaro').value = '';
         const checkNoSel = document.getElementById('prepCheckNumber');
         checkNoSel.value = '';
         checkNoSel.placeholder = 'Select bank account first...';
@@ -1423,10 +1467,16 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 
         fetch(API + '/preparation/bank-accounts', { headers: authHeaders() })
             .then(r => r.json())
-            .then(json => fillSelect('#prepBankAccount', json.data, 'Select bank account...'))
+            .then(function (json) {
+                const rows = (json && json.data) ? json.data : [];
+                prepBankAccountsById = {};
+                rows.forEach(function (ba) { prepBankAccountsById[ba.bank_account_id] = ba; });
+                fillSelect('#prepBankAccount', rows, 'Select bank account...');
+            })
             .catch(() => {});
 
         openModal('m-prepare-check');
+        renderPrepLivePreview();
     }
 
     document.getElementById('prepDvSelect')?.addEventListener('change', function () {
@@ -1435,7 +1485,45 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
         document.getElementById('prepProgram').value = dv ? (dv.program_names || '') : '';
         document.getElementById('prepNetAmount').value = dv ? peso(dv.net_amount) : '';
         verifyPrepCash();
+        prepAutoFillBankFromSaro(dv ? dv.dv_no : null);
+        renderPrepLivePreview();
     });
+
+    ['prepCheckDate', 'prepSig1Name', 'prepSig1Desig', 'prepSig2Name', 'prepSig2Desig'].forEach(function (id) {
+        document.getElementById(id)?.addEventListener('input', renderPrepLivePreview);
+    });
+
+    // Shows the DV's linked SARO (fims.fund_tracking.dv_id — see DisbursementVoucherService::
+    // linkSaro() / CheckProcessingService::getSaroForDv()) and auto-fills the Bank Account select
+    // from its bank_account_id, same "auto-fill, not lock" convention ftlm_autoFillRfaFromDv() uses
+    // in ftla-form.php: only sets the Bank Account when it's still empty (openPrepareCheckModal()
+    // always resets it, so this only ever wins on a fresh pick, never stomping an account the
+    // preparer already chose for this session) and only when the select actually carries that
+    // option. The SARO Reference field itself is always refreshed/cleared regardless.
+    function prepAutoFillBankFromSaro(dvNo) {
+        const sel = document.getElementById('prepBankAccount');
+        const saroField = document.getElementById('prepSaro');
+        if (saroField) saroField.value = '';
+        if (sel) sel.title = '';
+        if (!dvNo) return;
+        fetch(API + '/dv-saro?dv_no=' + encodeURIComponent(dvNo), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const saro = (json && json.success) ? json.data : null;
+                if (!saro) return;
+                const ref = saro.saro_id || ('#' + saro.id);
+                if (saroField) {
+                    saroField.value = ref + (saro.bank_name ? ' — ' + saro.bank_name : '') + (saro.account_number ? ' (' + saro.account_number + ')' : '');
+                }
+                if (!saro.bank_account_id || !sel) return;
+                sel.title = 'From linked SARO ' + ref;
+                if (!sel.value && [...sel.options].some(o => o.value === String(saro.bank_account_id))) {
+                    sel.value = String(saro.bank_account_id);
+                    sel.dispatchEvent(new Event('change'));
+                }
+            })
+            .catch(() => {});
+    }
 
     // Mirrors REGISTRY_LOW_STOCK_THRESHOLD in check-registry-page.php /
     // CheckProcessingService::RAF_LOW_STOCK_THRESHOLD — same "10 or fewer
@@ -1451,6 +1539,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
         verifyPrepCash();
         checkNoSel.value = '';
         lowStockAlert.style.display = 'none';
+        renderPrepLivePreview();
         if (!bankAccountId) {
             checkNoSel.placeholder = 'Select bank account first...';
             checkNoSel.disabled = true;
@@ -1479,6 +1568,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                     document.getElementById('prepLowStockCount').textContent = numbers.length;
                     lowStockAlert.style.display = '';
                 }
+                renderPrepLivePreview();
             })
             .catch(function () {
                 checkNoSel.placeholder = 'Could not load check numbers';

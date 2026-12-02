@@ -31,8 +31,6 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
     #ftlm-card {
         background: var(--afims-surface, #FFFFFF);
         border-radius: 16px;
-        width: 96vw;
-        max-width: 1060px;
         max-height: 94vh;
         display: flex;
         flex-direction: column;
@@ -42,7 +40,6 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
         animation: ftlmSlideIn .22s ease;
         transition: max-width .2s ease;
     }
-    #ftlm-card.ftlm-wide { max-width: 1200px; }
 
     @keyframes ftlmSlideIn {
         from { opacity: 0; transform: translateY(20px) scale(.98); }
@@ -393,13 +390,12 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
     @media (max-width: 800px) {
         #ftlm-preview-panel { display: none; }
         #ftlm-form-panel { flex: 1; border-right: none; }
-        #ftlm-card { max-width: 600px; }
         #ftlm-card .ftlm-grid-2 { grid-template-columns: 1fr; }
     }
 </style>
 
 <div id="ftlm-overlay" role="dialog" aria-modal="true" aria-labelledby="ftlm-title">
-    <div id="ftlm-card">
+    <div class="u-modal-xl" id="ftlm-card">
 
         <!-- Header -->
         <div id="ftlm-header">
@@ -484,14 +480,18 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
                         Transfer Details
                     </div>
 
+                    <!-- Transfer Type is no longer user-facing — every FTLA created here is a
+                         Regional Fund Transfer (see ftlm_resetForm()'s default below); the field
+                         stays as a hidden input (not removed outright) so FtlaService::create()'s
+                         "Transfer Type is required" validation and all of transfer_type's existing
+                         downstream uses (status/title branching on SETTLEMENT_TO_MAIN/INTER_ACCOUNT
+                         in ftla-page.php, the TYPE_LABEL list column, the print subject line) keep
+                         working unchanged — and so editing an OLDER FTLA that already has a
+                         different saved type still loads and round-trips that real value instead of
+                         silently overwriting it (see ftlm_fillForm()'s set('ftlm_transfer_type', ...)). -->
+                    <input type="hidden" id="ftlm_transfer_type" name="transfer_type">
+
                     <div class="ftlm-grid-2">
-                        <div class="ftlm-fg" id="ftlm-fg-type">
-                            <label class="ftlm-label req" for="ftlm_transfer_type">Transfer Type</label>
-                            <select class="form-control" id="ftlm_transfer_type" name="transfer_type" onchange="ftlm_schedulePreviewUpdate()">
-                                <option value="">Loading…</option>
-                            </select>
-                            <p class="ftlm-err-msg">Transfer Type is required.</p>
-                        </div>
                         <div class="ftlm-fg" id="ftlm-fg-date">
                             <label class="ftlm-label req" for="ftlm_transfer_date">Transfer Date</label>
                             <input type="date" class="form-control" id="ftlm_transfer_date" name="transfer_date"
@@ -525,7 +525,7 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
                         <div class="ftlm-fg">
                             <label class="ftlm-label" for="ftlm_from_bank_account_id">Destination Bank</label>
                             <select class="form-control" id="ftlm_from_bank_account_id" name="to_bank_account_id" disabled
-                                    onchange="ftlm_updateFundSourceDisplay(); ftlm_schedulePreviewUpdate();">
+                                    onchange="ftlm_updateFundSourceDisplay(); ftlm_refreshBankExclusion(); ftlm_schedulePreviewUpdate();">
                                 <option value="">Loading…</option>
                             </select>
                         </div>
@@ -546,7 +546,7 @@ $_ftlm_api = $apiBase ?? Config('API.FIMS_URL');
                     <div class="ftlm-grid-2" id="ftlm-single-debit-wrap">
                         <div class="ftlm-fg">
                             <label class="ftlm-label" for="ftlm_from_source_bank_account_id">Debit (Source) Bank Account</label>
-                            <select class="form-control" id="ftlm_from_source_bank_account_id" disabled onchange="ftlm_schedulePreviewUpdate()">
+                            <select class="form-control" id="ftlm_from_source_bank_account_id" disabled onchange="ftlm_refreshBankExclusion(); ftlm_schedulePreviewUpdate();">
                                 <option value="">Loading…</option>
                             </select>
                         </div>
@@ -875,7 +875,6 @@ let ftlm_currentStep = 0;
 let ftlm_currentId   = null;
 let ftlm_bankLoaded  = false;
 let ftlm_banks       = [];   // regional bank accounts (source)
-let ftlm_typesLoaded = false;
 let ftlm_debitRows   = [];   // "Multiple debit accounts" rows: [{bank_account_id, amount}]
 let ftlm_allocLoaded = false;
 let ftlm_laaOptions  = [];   // approved/terminal LAA records — Funding Reference picker
@@ -1164,7 +1163,6 @@ function ftlm_validateStep(n) {
             g.classList.toggle('has-err', bad);
             if (bad) missing.push(label);
         };
-        mark('ftlm-fg-type',    'ftlm_transfer_type',      'Transfer Type');
         mark('ftlm-fg-date',    'ftlm_transfer_date',      'Transfer Date');
         mark('ftlm-fg-amount',  'ftlm_transfer_amount',    'Transfer Amount', f => ftlm_parseAmount(f.value) > 0);
         mark('ftlm-fg-purpose', 'ftlm_purpose',            'Purpose / Particulars');
@@ -1181,7 +1179,6 @@ function ftlm_validateStep(n) {
 /* ── Real-time field error clearing ─────────────────────── */
 (function ftlm_bindLiveValidation() {
     const pairs = [
-        ['ftlm_transfer_type',      'ftlm-fg-type'],
         ['ftlm_transfer_date',      'ftlm-fg-date'],
         ['ftlm_transfer_amount',    'ftlm-fg-amount'],
         ['ftlm_purpose',            'ftlm-fg-purpose'],
@@ -1233,6 +1230,26 @@ function ftlm_bankOptsHtml(banks, { excludeId = '', matchBankName = '', currentV
         rows.map(b => `<option value="${b.bank_account_id}">${b.bank_name} — ${b.account_name} (${b.account_number})</option>`).join('');
 }
 
+// Single-debit mode's own Destination Bank (#ftlm_from_bank_account_id) and
+// Debit/Source Bank (#ftlm_from_source_bank_account_id) — same "can't be its
+// own From and To" rule ftlm_bankOptsHtml()'s excludeId already enforces for
+// each multi-debit row, just applied to this pair of top-level selects
+// instead. Rebuilds both option lists off each other's CURRENT value, then
+// restores each select's own value (replacing innerHTML drops the browser's
+// selection) — call after loading banks, after either select changes, and
+// after an existing record's values are filled in (ftlm_setDebitAccounts()).
+function ftlm_refreshBankExclusion() {
+    const fromSel   = ftlm$('ftlm_from_bank_account_id');
+    const sourceSel = ftlm$('ftlm_from_source_bank_account_id');
+    if (!fromSel || !sourceSel || !ftlm_banks.length) return;
+    const fromVal   = fromSel.value;
+    const sourceVal = sourceSel.value;
+    fromSel.innerHTML   = ftlm_bankOptsHtml(ftlm_banks, { excludeId: sourceVal, currentValue: fromVal });
+    sourceSel.innerHTML = ftlm_bankOptsHtml(ftlm_banks, { excludeId: fromVal, currentValue: sourceVal });
+    fromSel.value   = fromVal;
+    sourceSel.value = sourceVal;
+}
+
 // "1 DV per account" — same ftlm_dvOptions list (loaded in full by
 // ftlm_loadDvOptions(), status=FOR_TREASURY) used for both the single-debit DV
 // select (#ftlm_dv_number) and each multi-debit row's own DV select below.
@@ -1264,9 +1281,9 @@ async function ftlm_loadBankAccounts() {
     try {
         const resFrom = await ftlm_fetch('ftla/bank-accounts');
         ftlm_banks = resFrom.data || [];
-        const opts = ftlm_bankOptsHtml(ftlm_banks);
-        if (fromSel)   { fromSel.innerHTML   = opts; fromSel.disabled   = false; }
-        if (sourceSel) { sourceSel.innerHTML = opts; sourceSel.disabled = false; }
+        ftlm_refreshBankExclusion();
+        if (fromSel)   fromSel.disabled   = false;
+        if (sourceSel) sourceSel.disabled = false;
         ftlm_updateFundSourceDisplay();
         ftlm_renderDebitRows();   // re-render any rows added before banks finished loading
     } catch (e) {
@@ -1274,21 +1291,6 @@ async function ftlm_loadBankAccounts() {
         if (fromSel)   { fromSel.innerHTML   = failMsg; fromSel.disabled   = false; }
         if (sourceSel) { sourceSel.innerHTML = failMsg; sourceSel.disabled = false; }
         console.error('[FTLM] bank accounts:', e.message);
-    }
-}
-
-async function ftlm_loadTransferTypes() {
-    const sel = ftlm$('ftlm_transfer_type');
-    try {
-        const res = await ftlm_fetch('ftla/transfer-types');
-        const types = res.data || [];
-        if (sel) {
-            sel.innerHTML = '<option value="">— Select —</option>' +
-                types.map(t => `<option value="${t.value}">${ftlmEsc(t.label)}</option>`).join('');
-        }
-    } catch (e) {
-        if (sel) sel.innerHTML = '<option value="">Failed to load</option>';
-        console.error('[FTLM] transfer types:', e.message);
     }
 }
 
@@ -1353,6 +1355,28 @@ function ftlm_onDebitRowChange(idx, field, value) {
     ftlm_schedulePreviewUpdate();
 }
 
+// Purpose / Particulars auto-generation — same "derive from the DV, same as
+// Amount does" idea ftlm_recalcDvAmount()/ftlm_onDebitDvChange() already use
+// for Transfer Amount: regenerated every time the DV selection changes
+// (single-debit field or any multi-debit row), not just filled once when
+// empty. A manual edit made after picking a DV is NOT preserved across a
+// later DV change — same tradeoff Amount already makes, so the two fields
+// stay consistent with each other instead of Purpose behaving differently.
+function ftlm_purposeForDv(dv) {
+    if (!dv) return '';
+    let line = 'DV No. ' + dv.dv_no;
+    if (dv.claimant_name) line += ' — ' + dv.claimant_name;
+    if (dv.particulars) line += ': ' + dv.particulars;
+    return line;
+}
+function ftlm_generatePurposeFromDvNumbers(dvNumbers) {
+    const dvs = dvNumbers.map(no => ftlm_dvOptions.find(r => r.dv_no === no)).filter(Boolean);
+    if (!dvs.length) return '';
+    if (dvs.length === 1) return 'Fund transfer for the payment of ' + ftlm_purposeForDv(dvs[0]) + '.';
+    return 'Fund transfer for the payment of the following Disbursement Vouchers: ' +
+        dvs.map(ftlm_purposeForDv).join('; ') + '.';
+}
+
 // Picking a row's own DV auto-fills that row's own Amount from its
 // net_amount — same idea as the old shared-picker auto-fill, just scoped
 // to one row now ("1 DV per account"). Re-renders the whole table (instead
@@ -1366,6 +1390,12 @@ function ftlm_onDebitDvChange(idx, dvNo) {
         if (dv && dv.net_amount) {
             ftlm_debitRows[idx].amount = ftlm_parseAmount(String(dv.net_amount));
         }
+        ftlm_autoFillRfaFromDv(dvNo);
+    }
+    const dvNumbers = ftlm_debitRows.map(r => r.dv_no).filter(Boolean);
+    if (dvNumbers.length) {
+        const purposeEl = ftlm$('ftlm_purpose');
+        if (purposeEl) purposeEl.value = ftlm_generatePurposeFromDvNumbers(dvNumbers);
     }
     ftlm_renderDebitRows();
     ftlm_schedulePreviewUpdate();
@@ -1467,13 +1497,13 @@ function ftlm_setDebitAccounts(rows) {
         if (sel) sel.value = ftlm_debitRows[0].bank_account_id;
         ftlm_debitRows = [];
     }
+    ftlm_refreshBankExclusion();
     ftlm_renderDebitRows();
 }
 
 /* ── LAA / RFA pickers ─────────────────────────────────────
-   Reuses the same /budget_allocation/variance/list endpoint (and terminal
-   status filters) already used by ba-form.php's Parent LAA combobox and
-   dv-form.php's RFA reference picker — see those files for precedent. */
+   Loaded from /ftla/allocations?type=LAA|RFA (FtlaService::getAllocationOptions():
+   every Approved allocation, not office-scoped). */
 function ftlm_allocOptsHtml(placeholder, rows) {
     return `<option value="">${placeholder}</option>` + rows.map(r => {
         const num = r.allocation_number || '';
@@ -1487,8 +1517,8 @@ async function ftlm_loadAllocationOptions() {
     const rfaSel = ftlm$('ftlm_rfa_number');
     try {
         const [laaRes, rfaRes] = await Promise.all([
-            ftlm_fetch('budget_allocation/variance/list?type=LAA&status=PROCESSED&limit=500'),
-            ftlm_fetch('budget_allocation/variance/list?type=RFA&status=APPROVED,PROCESSED&limit=500'),
+            ftlm_fetch('ftla/allocations?type=LAA'),   // every Approved LAA / RFA — FtlaService::getAllocationOptions()
+            ftlm_fetch('ftla/allocations?type=RFA'),
         ]);
         ftlm_laaOptions = laaRes.data || [];
         ftlm_rfaOptions = rfaRes.data || [];
@@ -1600,7 +1630,38 @@ function ftlm_recalcDvAmount() {
     if (dv && dv.net_amount) {
         ftlm_setAmount(ftlm_parseAmount(String(dv.net_amount)));
     }
+    const purposeEl = ftlm$('ftlm_purpose');
+    if (purposeEl) purposeEl.value = ftlm_generatePurposeFromDvNumbers([dvNo]);
+    ftlm_autoFillRfaFromDv(dvNo);
     ftlm_schedulePreviewUpdate();
+}
+
+// Auto-fills the RFA Number field from whichever DV was just picked (single-
+// debit #ftlm_dv_number above, or a multi-debit row's own DV select — see
+// ftlm_onDebitDvChange()) — resolves via GET /ftla/dv-rfa
+// (FtlaService::getRfaForDv(), fims.budget_allocation.dv_id). Still a plain
+// editable select afterward ("auto-fill, not lock" — same convention as
+// every other auto-fill in this project): only sets the field when a match
+// is actually found, and only back-fills #ftlm_rfa_date while it's still
+// empty. LAA has no equivalent auto-fill — see getRfaForDv()'s own comment
+// for why (RFA and LAA are sibling allocation types with no link between
+// them; LAA stays a manual pick).
+async function ftlm_autoFillRfaFromDv(dvNo) {
+    dvNo = (dvNo || '').trim();
+    if (!dvNo) return;
+    try {
+        const json = await ftlm_fetch(`ftla/dv-rfa?dv_no=${encodeURIComponent(dvNo)}`);
+        const rfa = json.data;
+        if (!rfa) return;
+        ftlm_ensureSelectOption('ftlm_rfa_number', rfa.allocation_number);
+        const idEl = ftlm$('ftlm_rfa_id');
+        if (idEl) idEl.value = rfa.allocation_id || '';
+        const dateEl = ftlm$('ftlm_rfa_date');
+        if (dateEl && !dateEl.value && rfa.created_at) dateEl.value = String(rfa.created_at).slice(0, 10);
+        ftlm_schedulePreviewUpdate();
+    } catch (e) {
+        console.error('[FTLM] RFA auto-fill:', e.message);
+    }
 }
 
 // Restores an existing FTLA's DV(s) on edit-load — single-debit: the one
@@ -1886,10 +1947,6 @@ async function ftlm_open(id) {
     document.body.style.overflow = 'hidden';
     document.body.style.paddingRight = (window.innerWidth - document.documentElement.clientWidth) + 'px';
 
-    if (!ftlm_typesLoaded) {
-        ftlm_typesLoaded = true;
-        await ftlm_loadTransferTypes();
-    }
     if (!ftlm_bankLoaded) {
         ftlm_bankLoaded = true;
         await ftlm_loadBankAccounts();  // await so selects have options before fillForm runs

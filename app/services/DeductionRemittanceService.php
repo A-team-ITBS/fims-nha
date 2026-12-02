@@ -15,7 +15,8 @@ use PHPMaker2024\FIMS as App;
  *   PENDING (agency of an imported month, no remittance DV yet)
  *     ── Accounting "Create DV" on the agency (startDv()) ── the DV form (Disbursement Voucher page) for that agency:
  *        claimant = the agency, no RFA (the government share is budgeted with the payroll); entry Dr the agency's Due to …
- *        (employee share) and Dr its government-share expense / Cr Accounts Payable for the total
+ *        (employee share), Dr its Due to … for the government share (the payroll JEV took up the expense: Dr 5-01-03-… /
+ *        Cr Due to …, PayrollManagementService::GOV_SHARE_PAYABLE) / Cr Accounts Payable for the total
  *   IN DV: the DV runs FMD → Accounting → FOR_TREASURY → Treasury pays it (Disbursement Preparation)
  *   REMITTED (its DV released) ── "Confirm Receipt" (the agency's OR) ──► CONFIRMED
  *   The agency's DV cancelled / deleted → it has no DV again (its Create DV comes back).
@@ -242,6 +243,30 @@ class DeductionRemittanceService
      * Accounting: "Create DV" on one agency of a month. Its remittance row is created (or reused, with today's amount)
      * and returned, so the page opens Voucher?remittance={id}. No payroll DV needed.
      */
+    /**
+     * A month's deductions / government share are remitted only after its payroll DV is approved (posted: FOR_TREASURY or RELEASED) —
+     * before that the amounts were never recorded as owed (Due to …). Error text, or null when the remittance may start.
+     */
+    private function payrollDvNotApproved(int $periodId, string $label): ?string
+    {
+        $dv = App\ExecuteRow(
+            "SELECT dv.dv_no, st.name AS status
+               FROM {$this->tRecord} r JOIN {$this->tDv} dv ON dv.dv_id = r.disbursement_voucher_id
+               LEFT JOIN {$this->tSt} st ON st.id = dv.status_id
+              WHERE r.payroll_period_id = {$periodId} AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED')
+              LIMIT 1",
+            'DB'
+        );
+        if (!$dv) {
+            return "The {$label} payroll has no DV yet — remit its deductions after the payroll DV is approved.";
+        }
+        if (!in_array($dv['status'], ['FOR_TREASURY', 'RELEASED'], true)) {
+            return "The {$label} payroll DV {$dv['dv_no']} is {$dv['status']} — remit its deductions after it is approved (FOR TREASURY).";
+        }
+
+        return null;
+    }
+
     public function startDv(int $periodId, string $agency, int $userId): array
     {
         try {
@@ -255,6 +280,9 @@ class DeductionRemittanceService
             $g = array_values(array_filter($this->agencyTotals("p.payroll_period_id = {$periodId}"), fn ($x) => $x['agency'] === $agency))[0] ?? null;
             if (!$g || $g['total'] <= 0) {
                 return ['success' => false, 'message' => 'This month has nothing to remit to ' . self::AGENCIES[$agency] . '.'];
+            }
+            if ($err = $this->payrollDvNotApproved($periodId, $g['label'])) {
+                return ['success' => false, 'httpCode' => 409, 'message' => $err];
             }
             $row = App\ExecuteRow("SELECT * FROM {$this->table} WHERE payroll_period_id = {$periodId} AND remittance_agency = " . $this->str($agency)
                 . " AND remittance_status <> 'CANCELLED' ORDER BY payroll_remittance_id DESC LIMIT 1", 'DB');
@@ -367,7 +395,8 @@ class DeductionRemittanceService
     /**
      * What the DV form fills from a SCHEDULED remittance: claimant = the agency, particulars, account (the agency's
      * payable), amount = total to remit, no deductions, and the accounting entry — Dr each payable of the employee share
-     * (less refunds), Dr each government-share expense, Cr Accounts Payable for the total (Treasury's payment JEV then
+     * (less refunds), Dr the agency's Due to … for the government share (its expense is in the payroll JEV), Cr Accounts
+     * Payable for the total (Treasury's payment JEV then
      * debits Accounts Payable / credits Cash, as for every DV). No RFA: the employee share was budgeted with the payroll and
      * the government share is budgeted together with it.
      */
@@ -400,11 +429,25 @@ class DeductionRemittanceService
                 foreach ($lines as $l) {
                     $amt = $l['debit'] - $l['credit'];
                     $l['kind'] === 'EMPLOYER' ? $gov += $amt : $emp += $amt;
-                    $byAcct[$l['account_code']] ??= ['account_code' => $l['account_code'], 'amount' => 0.0, 'description' => $l['description'], 'kind' => $l['kind']];
-                    $byAcct[$l['account_code']]['amount'] += $amt;
+                    // the remittance DV's entry is summed to the agency's 4-part account (CPA): no itemized employee-share
+                    // sub-ledgers (2-02-01-020-10, -20 …) or government-share line — one Due to … per account, same total
+                    $gl = preg_match('/^(\d+-\d+-\d+-\d+)/', (string) $l['account_code'], $m) ? $m[1] : (string) $l['account_code'];
+                    $byAcct[$gl] ??= ['account_code' => $gl, 'amount' => 0.0, 'description' => '', 'kind' => 'EMPLOYEE'];
+                    $byAcct[$gl]['amount'] += $amt;
                 }
             }
-            // Dr every Due to … (employee share) and government-share expense, Cr Accounts Payable for the total
+            if ($byAcct) {   // each line is described by its account's title (Due to GSIS, Due to BIR …)
+                $titles = array_column(App\ExecuteRows(
+                    'SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('
+                    . implode(', ', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), array_keys($byAcct))) . ')',
+                    'DB'
+                ) ?: [], 'account_title', 'account_code');
+                foreach ($byAcct as $gl => &$a) {
+                    $a['description'] = ($titles[$gl] ?? $gl) . " — {$label}";
+                }
+                unset($a);
+            }
+            // Dr the agency's Due to … (employee + government share, summed to its 4-part account), Cr Accounts Payable for the total
             $lines = [];
             $mainAcct = null;
             $mainAmt  = -1.0;
@@ -672,23 +715,39 @@ class DeductionRemittanceService
             'DB'
         ) ?: [];
         $by = [];
+        $payableTitles = null;
         foreach ($rows as $r) {
             [$ag, $kind, $signed] = $this->classify($r['category'], (string) $r['account_code'], (float) $r['amount']);
             if ($ag !== $agency || $kind === null) {
                 continue;
             }
-            $acct = (string) $r['account_code'];
-            $by[$acct] ??= ['amount' => 0.0, 'title' => $r['account_title'] ?: $acct, 'kind' => $kind];
-            $by[$acct]['amount'] += $signed;
+            $acct  = (string) $r['account_code'];
+            $title = $r['account_title'] ?: $acct;
+            if ($kind === 'EMPLOYER') {
+                // the payroll JEV already took up the government share as expense (Dr 5-01-03-… / Cr Due to …): the remittance
+                // pays that Due to … (PayrollManagementService::GOV_SHARE_PAYABLE) — debiting the expense again would double it
+                $acct = PayrollManagementService::govSharePayable($acct);
+                if ($payableTitles === null) {
+                    $codes = array_values(array_unique(PayrollManagementService::GOV_SHARE_PAYABLE));
+                    $payableTitles = array_column(App\ExecuteRows(
+                        'SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('
+                        . implode(', ', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), $codes)) . ')',
+                        'DB'
+                    ) ?: [], 'account_title', 'account_code');
+                }
+                $title = $payableTitles[$acct] ?? $acct;
+            }
+            $by[$acct . '|' . $kind] ??= ['account' => $acct, 'amount' => 0.0, 'title' => $title, 'kind' => $kind];
+            $by[$acct . '|' . $kind]['amount'] += $signed;
         }
         $lines = [];
-        foreach ($by as $acct => $x) {
+        foreach ($by as $x) {
             $amt = round($x['amount'], 2);
             if (abs($amt) < 0.005) {
                 continue;
             }
             $desc = ($x['kind'] === 'EMPLOYER' ? "Government share — {$x['title']}" : $x['title']);
-            $lines[] = ['account_code' => $acct, 'debit' => $amt > 0 ? $amt : 0.0, 'credit' => $amt < 0 ? -$amt : 0.0, 'description' => $desc, 'kind' => $x['kind']];
+            $lines[] = ['account_code' => $x['account'], 'debit' => $amt > 0 ? $amt : 0.0, 'credit' => $amt < 0 ? -$amt : 0.0, 'description' => $desc, 'kind' => $x['kind']];
         }
 
         return $lines;

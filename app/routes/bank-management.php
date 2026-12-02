@@ -17,6 +17,11 @@ $app->get("/bank-management/list", function ($request, $response) {
     return $response->withHeader('Content-Type', 'application/json')->write($service->getList($request->getQueryParams()));
 });
 
+$app->get("/bank-management/all", function ($request, $response) {
+    $service = new Service\BankManagementService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getAll());
+});
+
 $app->get("/bank-management/dormancy-alerts", function ($request, $response) {
     $service = new Service\BankManagementService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->getDormancyAlerts());
@@ -42,7 +47,13 @@ $app->get("/bank-management/fund-sweep/preview", function ($request, $response) 
 $app->post("/bank-management/fund-sweep/process", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankManagementService();
-    return $response->withHeader('Content-Type', 'application/json')->write($service->processFundSweep($data['rc_id'] ?? '', (array) ($data['account_ids'] ?? [])));
+    return $response->withHeader('Content-Type', 'application/json')->write($service->processFundSweep($data['rc_id'] ?? '', (array) ($data['account_ids'] ?? []), $data['book_id'] ?? null));
+});
+
+$app->get("/bank-management/fund-sweep/deposits", function ($request, $response) {
+    $p = $request->getQueryParams();
+    $service = new Service\BankManagementService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getFundSweepDepositBreakdown($p['bank_account_id'] ?? 0));
 });
 
 $app->post("/bank-management/store", function ($request, $response) {

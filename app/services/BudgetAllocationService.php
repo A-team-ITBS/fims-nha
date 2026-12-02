@@ -32,6 +32,9 @@ class BudgetAllocationService
     private string $tableDepartment = 'uac.departments';
     private string $tableUser = 'uac.users';
     private string $tableRc = 'fims.responsibility_code';
+    private string $tableCaf = 'fims.caf';
+    private string $tableFundTracking = 'fims.fund_tracking';
+    private string $tableFundTrackingType = 'fims.fund_tracking_type';
 
     /** settings_status.status_for value that scopes this table's statuses. */
     private const STATUS_FOR = 'budget_allocation';
@@ -102,6 +105,7 @@ class BudgetAllocationService
         'pr_number' => 50,
         'po_number' => 50,
         'workflow_route' => 20,
+        'payee_name' => 255, // free-text Payee, mutually exclusive with vendor_id — see normalize() and validateReferences()
     ];
 
     /** VARCHAR columns of ONE project block (fims.budget_allocation_project) → max length. Same widths as the
@@ -112,9 +116,13 @@ class BudgetAllocationService
         'project_code' => 64,
     ];
 
+    /**
+     * fund_tracking_id is the SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, a live fims.fund_tracking SARO — see validateReferences(). Sending it
+     * empty (or null) on an update takes the SARO off the request.
+     */
     private const INT_FIELDS = [
         'fiscal_year', 'requesting_district_id',
-        'vendor_id', 'parent_id', 'category_id', 'status_id',
+        'vendor_id', 'parent_id', 'category_id', 'status_id', 'fund_tracking_id',
     ];
 
     /**
@@ -149,7 +157,7 @@ class BudgetAllocationService
      *  separately as `projects` — see fetchProjectBlocksFor()). */
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
-        a.vendor_id, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
+        a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
         a.workflow_route, a.category_id, a.is_bidding, a.multiple_node_id, a.status_id, a.user_id,
         a.created_at, a.updated_at';
 
@@ -287,6 +295,7 @@ class BudgetAllocationService
             }
             $rows = [$data];
             $this->attachProjects($rows);
+            $this->attachSaro($rows);
             $data = $rows[0];
             if ($withFiles) {
                 $data['file_attachments'] = (new FileUploadServices())->attachmentsFor($data['multiple_node_id'] ?? null);
@@ -637,6 +646,94 @@ class BudgetAllocationService
         }
     }
 
+    /**
+     * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
+     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount, date }.
+     */
+    public function fetchSaros(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                 FROM {$this->tableFundTracking} ft
+                 {$this->saroJoinSql()}
+                 WHERE ft.deleted_at IS NULL
+                 ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => array_map(static fn (array $r): array => [
+                'id' => (int) $r['id'],
+                'saro_id' => trim((string) ($r['saro_id'] ?? '')),
+                'description' => trim((string) ($r['description'] ?? '')),
+                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                'amount' => round((float) $r['amount'], 2),
+                'date' => $r['date'] ?? null,
+            ], $rows)];
+        } catch (\Throwable $e) {
+            App\LogError('BudgetAllocationService::fetchSaros '.$e->getMessage());
+
+            return $this->fail('Failed to load the SAROs.');
+        }
+    }
+
+    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    private function saroJoinSql(): string
+    {
+        return "JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+    }
+
+    /** Whether this is the id of a live SARO (a fund_tracking record of type SARO, not deleted). */
+    private function isLiveSaro(int $id): bool
+    {
+        return (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableFundTracking} ft {$this->saroJoinSql()} WHERE ft.id = {$id} AND ft.deleted_at IS NULL",
+            'DB'
+        ) > 0;
+    }
+
+    /**
+     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, saro_id, description, fiscal_year, amount, date } or null,
+     * with `saro_no` and `saro_date` (YYYY-MM-DD) mirrored onto the row for the RFA print, which reads exactly those two. A SARO that has since been deleted still shows —
+     * what the RFA was charged to does not disappear with the record. A row with no fund_tracking_id (every request made before "03 - alter_table/68") gets null / ''.
+     *
+     * @param array<int,array<string,mixed>> &$rows
+     */
+    private function attachSaro(array &$rows): void
+    {
+        $ids = [];
+        foreach ($rows as $r) {
+            if (!empty($r['fund_tracking_id'])) {
+                $ids[(int) $r['fund_tracking_id']] = true;
+            }
+        }
+        $byId = [];
+        if ($ids) {
+            foreach (App\ExecuteRows(
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                 FROM {$this->tableFundTracking} ft WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
+                'DB'
+            ) ?: [] as $s) {
+                $byId[(int) $s['id']] = [
+                    'id' => (int) $s['id'],
+                    'saro_id' => trim((string) ($s['saro_id'] ?? '')),
+                    'description' => trim((string) ($s['description'] ?? '')),
+                    'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
+                    'amount' => round((float) $s['amount'], 2),
+                    'date' => $s['date'] ?? null,
+                ];
+            }
+        }
+        foreach ($rows as &$r) {
+            $saro = !empty($r['fund_tracking_id']) ? ($byId[(int) $r['fund_tracking_id']] ?? null) : null;
+            $r['saro'] = $saro;
+            $r['saro_no'] = $saro['saro_id'] ?? '';
+            $r['saro_date'] = $saro !== null && $saro['date'] !== null ? substr((string) $saro['date'], 0, 10) : '';
+        }
+        unset($r);
+    }
+
     // -----------------------------------------------------------------------
     // Internals
     // -----------------------------------------------------------------------
@@ -793,14 +890,32 @@ class BudgetAllocationService
                     // (parent_allocation_id — an RFA/LAA can draw from several different CBAs at once, one
                     // per block; validateReferences() already required every block to have one, even at
                     // Draft save, but this is checked again here as the last line of defense before money
-                    // actually moves).
+                    // actually moves) — UNLESS the block is a direct COE draw (is_direct_draw, no parent at
+                    // all — see createDirectEarmarkForRfaApproval()'s own doc comment), validated the same
+                    // way at Draft save.
                     foreach ($blocks as $i => $block) {
+                        if (!empty($block['is_direct_draw'])) {
+                            $earmark = $lineItemService->createDirectEarmarkForRfaApproval(
+                                $id,
+                                (int) $block['budget_allocation_project_id'],
+                                $block['line_transaction'] ?? null
+                            );
+                            if (!$earmark['success']) {
+                                App\Execute('ROLLBACK', 'DB');
+                                $inTransaction = false;
+
+                                return $this->fail($earmark['message']);
+                            }
+
+                            continue;
+                        }
+
                         $blockParentId = (int) ($block['parent_allocation_id'] ?? 0);
                         if ($blockParentId <= 0) {
                             App\Execute('ROLLBACK', 'DB');
                             $inTransaction = false;
 
-                            return $this->fail('Project block '.($i + 1)." has no Parent CBA — a {$allocationType} can only be approved once every project block draws from one.");
+                            return $this->fail('Project block '.($i + 1)." has no Parent CBA — a {$allocationType} can only be approved once every project block draws from one (or is a direct COE draw).");
                         }
                         $earmark = $lineItemService->convertEarmarkForRfaApproval(
                             $id,
@@ -1116,7 +1231,12 @@ class BudgetAllocationService
                        -- migration 53); a caller that needs every parent CBA an RFA/LAA draws from reads the
                        -- `parents` array attachProjects() attaches instead.
                        pa.request_referrence_no AS parent_request_referrence_no,
-                       {$this->requestedTotalSql()} AS requested_total
+                       pa.allocation_number AS parent_allocation_number,
+                       {$this->requestedTotalSql()} AS requested_total,
+                       -- how many CAFs (not deleted) certify this request: an RFA that has one gets no more - the memo request
+                       -- list hides its Create CAF action and the CAF service refuses it (a superadmin is exempt)
+                       (SELECT COUNT(*) FROM {$this->tableCaf} cf
+                         WHERE cf.allocation_id = a.allocation_id AND cf.deleted_at IS NULL) AS caf_count
                 FROM {$this->table} a
                 LEFT JOIN {$this->tableStatus} st     ON st.id = a.status_id
                 LEFT JOIN {$this->tableVendor} v      ON v.vendor_id = a.vendor_id
@@ -1198,7 +1318,7 @@ class BudgetAllocationService
         $rows = App\ExecuteRows(
             "SELECT p.budget_allocation_project_id, p.allocation_id, p.sort_order,
                     p.program_code, p.sub_program_code, p.project_code, p.line_transaction,
-                    p.parent_allocation_id,
+                    p.parent_allocation_id, p.is_direct_draw,
                     pg.program_name, sp.sub_program_name, pj.project_name,
                     pa.request_referrence_no AS parent_request_referrence_no,
                     pa.allocation_number     AS parent_allocation_number
@@ -1219,6 +1339,7 @@ class BudgetAllocationService
             }
             $row['budget_allocation_project_id'] = (int) $row['budget_allocation_project_id'];
             $row['parent_allocation_id'] = isset($row['parent_allocation_id']) ? (int) $row['parent_allocation_id'] : null;
+            $row['is_direct_draw'] = filter_var($row['is_direct_draw'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $byAllocation[(int) $row['allocation_id']][] = $row;
         }
 
@@ -1286,8 +1407,8 @@ class BudgetAllocationService
 
             // The parent CBA THIS block draws its budget from (RFA/LAA only — see validateReferences(),
             // which rejects it on any other allocation_type and requires it on every RFA/LAA block, even
-            // on a Draft save). array_key_exists (not isset) so an explicit null can clear a previously
-            // picked parent on update().
+            // on a Draft save, UNLESS the block is a direct draw — see is_direct_draw below). array_key_exists
+            // (not isset) so an explicit null can clear a previously picked parent on update().
             if (array_key_exists('parent_allocation_id', $block)) {
                 $v = trim((string) ($block['parent_allocation_id'] ?? ''));
                 if ($v === '') {
@@ -1298,6 +1419,12 @@ class BudgetAllocationService
                     $clean['parent_allocation_id'] = (int) $v;
                 }
             }
+
+            // A direct COE draw (RFA/LAA only — see validateReferences()): no Parent CBA, no Project, just
+            // this block's own line_transaction against a COE account code. Defaults to false — absent/blank
+            // means a normal (CBA/CFA, or Parent-CBA-driven RFA/LAA) block, same as every block before this
+            // flag existed.
+            $clean['is_direct_draw'] = filter_var($block['is_direct_draw'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             foreach (self::BLOCK_STRING_FIELDS as $field => $max) {
                 if (!array_key_exists($field, $block)) {
@@ -1383,6 +1510,22 @@ class BudgetAllocationService
             $sub = $block['sub_program_code'] ?? null;
             $project = $block['project_code'] ?? null;
 
+            // A direct COE draw has no Program/Sub-Program/Project to resolve or create — it only ever
+            // carries codes the body picked directly (never typed names), so skip the find-or-create chain
+            // entirely. validateReferences() is what actually enforces this block stays empty of them.
+            if (!empty($block['is_direct_draw'])) {
+                $resolved[] = [
+                    'budget_allocation_project_id' => $block['budget_allocation_project_id'] ?? null,
+                    'program_code' => null,
+                    'sub_program_code' => null,
+                    'project_code' => null,
+                    'line_transaction' => $block['line_transaction'] ?? null,
+                    'parent_allocation_id' => null,
+                    'is_direct_draw' => true,
+                ];
+                continue;
+            }
+
             if ($program === null && isset($block['program_name'])) {
                 [$program, $isNew, $err] = $this->findOrCreateProgram($block['program_name'], $userId);
                 if ($err) {
@@ -1424,6 +1567,7 @@ class BudgetAllocationService
                 'project_code' => $project,
                 'line_transaction' => $block['line_transaction'] ?? null,
                 'parent_allocation_id' => $block['parent_allocation_id'] ?? null,
+                'is_direct_draw' => false,
             ];
         }
 
@@ -1472,13 +1616,14 @@ class BudgetAllocationService
     {
         foreach ($blocks as $i => $block) {
             App\Execute(
-                "INSERT INTO {$this->tableAllocationProject} (allocation_id, sort_order, program_code, sub_program_code, project_code, line_transaction, parent_allocation_id)
+                "INSERT INTO {$this->tableAllocationProject} (allocation_id, sort_order, program_code, sub_program_code, project_code, line_transaction, parent_allocation_id, is_direct_draw)
                  VALUES ({$allocationId}, {$i}, "
                     .$this->blockStringLiteral($block['program_code']).', '
                     .$this->blockStringLiteral($block['sub_program_code']).', '
                     .$this->blockStringLiteral($block['project_code']).', '
                     .$this->blockLineTransactionLiteral($block['line_transaction']).', '
-                    .$this->blockIntLiteral($block['parent_allocation_id'] ?? null).')',
+                    .$this->blockIntLiteral($block['parent_allocation_id'] ?? null).', '
+                    .(!empty($block['is_direct_draw']) ? 'TRUE' : 'FALSE').')',
                 'DB'
             );
         }
@@ -1509,6 +1654,7 @@ class BudgetAllocationService
             $projectLit = $this->blockStringLiteral($block['project_code']);
             $ltLit = $this->blockLineTransactionLiteral($block['line_transaction']);
             $parentLit = $this->blockIntLiteral($block['parent_allocation_id'] ?? null);
+            $directLit = !empty($block['is_direct_draw']) ? 'TRUE' : 'FALSE';
 
             $blockId = $block['budget_allocation_project_id'] ?? null;
             if ($blockId !== null && in_array((int) $blockId, $existingIds, true)) {
@@ -1517,14 +1663,15 @@ class BudgetAllocationService
                 App\Execute(
                     "UPDATE {$this->tableAllocationProject}
                      SET sort_order = {$i}, program_code = {$programLit}, sub_program_code = {$subLit},
-                         project_code = {$projectLit}, line_transaction = {$ltLit}, parent_allocation_id = {$parentLit}, updated_at = CURRENT_TIMESTAMP
+                         project_code = {$projectLit}, line_transaction = {$ltLit}, parent_allocation_id = {$parentLit},
+                         is_direct_draw = {$directLit}, updated_at = CURRENT_TIMESTAMP
                      WHERE budget_allocation_project_id = {$blockId} AND allocation_id = {$allocationId}",
                     'DB'
                 );
             } else {
                 App\Execute(
-                    "INSERT INTO {$this->tableAllocationProject} (allocation_id, sort_order, program_code, sub_program_code, project_code, line_transaction, parent_allocation_id)
-                     VALUES ({$allocationId}, {$i}, {$programLit}, {$subLit}, {$projectLit}, {$ltLit}, {$parentLit})",
+                    "INSERT INTO {$this->tableAllocationProject} (allocation_id, sort_order, program_code, sub_program_code, project_code, line_transaction, parent_allocation_id, is_direct_draw)
+                     VALUES ({$allocationId}, {$i}, {$programLit}, {$subLit}, {$projectLit}, {$ltLit}, {$parentLit}, {$directLit})",
                     'DB'
                 );
             }
@@ -1689,6 +1836,15 @@ class BudgetAllocationService
             $clean['is_bidding'] = ($b === null || $b === '') ? null : filter_var($b, FILTER_VALIDATE_BOOLEAN);
         }
 
+        // Vendor / Payee are mutually exclusive: picking a real Vendor clears any typed Payee and vice versa
+        // (see validateReferences() for the "one of the two" requirement). Only enforced when the body actually
+        // touches one of them — an update that sends neither leaves both columns alone.
+        if (array_key_exists('vendor_id', $clean) && $clean['vendor_id'] !== null) {
+            $clean['payee_name'] = null;
+        } elseif (array_key_exists('payee_name', $clean) && $clean['payee_name'] !== null) {
+            $clean['vendor_id'] = null;
+        }
+
         if (array_key_exists('multiple_node_id', $body)) {
             $v = trim((string) ($body['multiple_node_id'] ?? ''));
             if ($v === '') {
@@ -1777,11 +1933,46 @@ class BudgetAllocationService
             return 'At least one project is required.';
         }
 
+        // ── Vendor / Payee ────────────────────────────────────────────────────
+        // Required for every allocation type except CBA (the form hides Vendor Details for CBA entirely) —
+        // UNLESS this is an RFA/LAA whose every block is a Direct COE draw (is_direct_draw: no Parent CBA, no
+        // Project), which has no procurement behind it to name a vendor for. Either a real Vendor (vendor_id)
+        // or a typed Payee (payee_name, kept as-is when the typed name matched no fims.vendors row) satisfies
+        // this. Mirrors the client's cbaApplyVendorRequirement() (budget-allocation-form.php) so a request
+        // built by calling the API directly (bypassing the form's own `required` attribute) can't skip
+        // Vendor/Payee where the UI wouldn't have let it.
+        if ($effectiveType !== 'CBA') {
+            $allBlocksDirect = $isRfaOrLaa && !array_filter($blocks, static fn (array $b) => empty($b['is_direct_draw']));
+            if (!$allBlocksDirect && $effective('vendor_id') === null && $effective('payee_name') === null) {
+                return 'Vendor or Payee is required.';
+            }
+        }
+
+        // ── SARO ──────────────────────────────────────────────────────────────
+        // The SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, and it has to be a live SARO. Only a value being SET is
+        // checked — the request's own type may change in the same PATCH, so the type it ends up as is what counts. A SARO deleted since it was
+        // picked does not block an unrelated edit: only a change of SARO is checked (an update that leaves it alone sends none).
+        $saroId = $clean['fund_tracking_id'] ?? null;
+        if ($saroId !== null) {
+            if ($effectiveType !== 'RFA') {
+                return 'A SARO can only be charged to an RFA.';
+            }
+            if (!$this->isLiveSaro((int) $saroId)) {
+                return "SARO '{$saroId}' does not exist.";
+            }
+        } elseif (array_key_exists('fund_tracking_id', $clean) === false && $effectiveType !== 'RFA' && !empty($current['fund_tracking_id'])) {
+            // the type is being changed away from RFA while the SARO is left in place
+            return 'A SARO can only be charged to an RFA — take the SARO off before changing the type.';
+        }
+
         // One pass to collect/validate every distinct parent CBA referenced across this record's blocks,
         // batched into a couple of queries rather than one per block.
         //   - CBA / CFA never draw from a parent: a parent_allocation_id on one of their blocks is rejected.
-        //   - RFA / LAA requires a parent on EVERY block, even on a Draft save (not just at Approval) — a
-        //     block can never be saved half-configured.
+        //     A direct draw (is_direct_draw) is RFA/LAA-only for the same reason — CBA/CFA already draw
+        //     directly against a COB with no parent, so the flag would be meaningless for them.
+        //   - RFA / LAA requires EITHER a parent on every block, OR that block to be a direct draw (COE,
+        //     no Project — see the loop below), even on a Draft save (not just at Approval) — a block can
+        //     never be saved half-configured.
         //   - The same parent CBA may not be selected on two blocks of the same record (each parent funds
         //     exactly one block — ambiguous otherwise).
         //   - Each parent must exist, be a CBA, be Approved, and not be this row itself. Cycles are
@@ -1791,10 +1982,21 @@ class BudgetAllocationService
         foreach ($blocks as $i => $block) {
             $n = $i + 1;
             $blockParentId = $block['parent_allocation_id'] ?? null;
+            $isDirect = !empty($block['is_direct_draw']);
 
             if (!$isRfaOrLaa) {
                 if ($blockParentId !== null) {
                     return "Project block {$n}: a {$effectiveType} does not draw from a parent CBA.";
+                }
+                if ($isDirect) {
+                    return "Project block {$n}: a {$effectiveType} cannot be a direct COE draw — that's an RFA/LAA concept.";
+                }
+                continue;
+            }
+
+            if ($isDirect) {
+                if ($blockParentId !== null) {
+                    return "Project block {$n}: a direct COE draw cannot also have a Parent CBA.";
                 }
                 continue;
             }
@@ -1869,6 +2071,7 @@ class BudgetAllocationService
                 $old = $oldBlocksById[(int) $blockId];
                 $changed = (($block['parent_allocation_id'] ?? null) !== ($old['parent_allocation_id'] ?? null))
                     || (($block['project_code'] ?? null) !== ($old['project_code'] ?? null))
+                    || (!empty($block['is_direct_draw']) !== !empty($old['is_direct_draw']))
                     || (json_encode($block['line_transaction'] ?? null) !== json_encode($old['line_transaction'] ?? null));
                 if (!$changed) {
                     continue;
@@ -1886,8 +2089,40 @@ class BudgetAllocationService
             }
         }
 
+        $lineItemService = new BudgetLineItemService();
         foreach ($blocks as $i => $block) {
             $n = $i + 1;
+
+            // ── Every project block needs at least one real account code (COB) ───────────────
+            // A block with no line_transaction at all, or one whose entries are all blank (no
+            // budget_line_item_id, or a zero/blank requested_amount — parseLineTransaction()'s own
+            // filter), is not a usable allocation — it would save, then sail through to Approved with
+            // nothing actually earmarked. Checked here, before the type-specific checks below, so every
+            // allocation type (CBA/CFA and RFA/LAA alike) is held to the same minimum.
+            if (!$lineItemService->parseLineTransaction($block['line_transaction'] ?? null)) {
+                return "Project block {$n}: at least one account code (COB) with a Requested Amount is required.";
+            }
+
+            // ── Direct COE draw (RFA/LAA only, already confirmed above): no Program/Sub-Program/Project at
+            // all — just its own COB line(s), each required to be a COE account, within its own general
+            // available balance (not a parent's earmark — there is none). Skips the Program/Project
+            // belong-together checks below entirely; they don't apply to a block with no Project.
+            if (!empty($block['is_direct_draw'])) {
+                if (($block['program_code'] ?? null) !== null || ($block['sub_program_code'] ?? null) !== null || ($block['project_code'] ?? null) !== null) {
+                    return "Project block {$n}: a direct COE draw cannot also carry a Program, Sub-Program, or Project.";
+                }
+                $lt = $block['line_transaction'] ?? null;
+                $nonCoe = $lineItemService->nonCoeLineItemIds($lt);
+                if ($nonCoe) {
+                    return "Project block {$n}: budget line item #{$nonCoe[0]} is not a COE account — a direct draw is only for COE allocations.";
+                }
+                $check = $lineItemService->validateDirectDrawAmounts($lt);
+                if (!$check['success']) {
+                    return "Project block {$n}: ".$check['message'];
+                }
+                continue;
+            }
+
             $program = $block['program_code'] ?? null;
             $sub = $block['sub_program_code'] ?? null;
             $project = $block['project_code'] ?? null;
@@ -1941,11 +2176,10 @@ class BudgetAllocationService
                 // actively earmarked there — the same ceiling convertEarmarkForRfaApproval() enforces at
                 // Approval time, checked here too (create and update) so a request isn't accepted only to
                 // be rejected later purely over an amount that was already wrong when it was submitted.
-                if (($block['line_transaction'] ?? null) !== null) {
-                    $check = (new BudgetLineItemService())->validateRfaAmounts($blockParentId, (string) $project, $block['line_transaction']);
-                    if (!$check['success']) {
-                        return "Project block {$n}: ".$check['message'];
-                    }
+                // (line_transaction is already known non-empty — the universal account-code check above.)
+                $check = $lineItemService->validateRfaAmounts($blockParentId, (string) $project, $block['line_transaction']);
+                if (!$check['success']) {
+                    return "Project block {$n}: ".$check['message'];
                 }
             }
         }

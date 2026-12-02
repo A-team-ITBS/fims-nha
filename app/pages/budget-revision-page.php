@@ -3,7 +3,7 @@
 namespace PHPMaker2024\FIMS;
 
 /**
- * budget-revision-page.php — "Budget Revision Requests": the requests to change a BUDGET LINE's amount (a chart-of-accounts line
+ * budget-revision-page.php — "Budget Amendment Requests": the requests to change a BUDGET LINE's amount (a chart-of-accounts line
  * item of a budget request) and optionally move the difference to a second budget line. Originating offices file and edit
  * them; the Financial Management Department (FMD) reviews them — approves or declines. A request goes Saved -> Submitted -> Approved
  * (or Declined): filing it SAVES it, which leaves it editable; "Process" in its Actions menu submits it, after which it can no longer be
@@ -20,6 +20,14 @@ namespace PHPMaker2024\FIMS;
  * The Amount field means something different on each tab: a Revision's is the line's NEW amount, a Realignment's is the amount TRANSFERRED to
  * the To line. Either way the request is stored as the From line's amount before → after (from_amount → to_amount; a Realignment saves
  * to_amount = from_amount − the amount transferred), so the table's From / To / Change columns and the approval work the same for both.
+ *
+ * A third tab, SUPPLEMENTAL, files one or more NEW projects released by a DBM SARO that are not in the approved COB: a SARO for the whole request, then Program blocks
+ * ("+ Add Program") with a card per project — the same card the Budget Request form uses: Region, Project (search an existing one or enter a new one), Location, Type of
+ * Fund, Component, Sub-Component, Source of Fund, Program Source, ONE Proposed Amount and Supporting Documents (uploaded files or links; new files make the save a multipart FormData). A new project's code
+ * is generated on approval, not asked for. It has no budget line, so the table, the details modal and the form describe it by its own supp_* fields and its projects[]. It
+ * is filed, processed and reviewed like the others; APPROVING it is what adds the projects to the budget — one transaction (BudgetRevisionService::approveSupplemental()):
+ * each project, ONE budget line per project (suggested_amount left at 0) and a SUPPLEMENTAL ledger row per line, so the amount shows in the COB's Amendment column and not
+ * in its Approved Amount.
  */
 @session_start();
 $_brv_api = Config('API.FIMS_URL');
@@ -63,9 +71,6 @@ try {
 $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <?php /* GetUrl() without a leading slash adds the app's base path (the app may live in a sub-folder / virtual directory), and the
           cache-buster is read from the file next to this page, not from DOCUMENT_ROOT — so a changed stylesheet is never served
           from a browser's stale cache. */ ?>
@@ -107,31 +112,31 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
 </style>
 
 <div id="brv-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-title">Budget Revision Requests</div>
-                <p class="nha-hdr-sub" id="brv-hdr-sub"><?php echo $_brv_canReview
-                    ? 'Review the revision and realignment requests the offices have submitted — approve or decline them.'
-                    : 'File a revision or realignment request and save it, then Process it to submit it for review — and follow its status.'; ?></p>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Budget Amendment Requests</h1>
+            <p class="app-page-subtitle" id="brv-hdr-sub"><?php echo $_brv_canReview
+                ? 'Review the amendment, realignment and supplemental requests the offices have submitted — approve or decline them.'
+                : 'File an amendment, realignment or supplemental request and save it, then Process it to submit it for review — and follow its status.'; ?></p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="brv-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="brv-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="File a budget revision or realignment request">
+            <button id="brv-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="File a budget amendment or realignment request">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add Request
             </button>
@@ -143,7 +148,7 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-top">
                 <div>
-                    <div class="nha-sc-label">Total Revisions</div>
+                    <div class="nha-sc-label">Total Amendments</div>
                     <div class="nha-sc-val" id="brv-kpi-total">—</div>
                 </div>
             </div>
@@ -215,8 +220,8 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
 
 <script>
 /* ══════════════════════════════════════════════════════════════
-   BUDGET REVISION REQUESTS LIST   prefix: brv_
-   One row per revision request: Request No. (its id — the number the details modal is titled with, the fiscal year of
+   BUDGET AMENDMENT REQUESTS LIST   prefix: brv_
+   One row per amendment request: Request No. (its id — the number the details modal is titled with, the fiscal year of
    the budget line's request under it), the Budget Line being revised (its account, and where it sits; + the To line when
    funds move to another one), From / To / Change amounts, Reason, Status, and when it was requested and by whom.
    A request is filed as SAVED; Process (Saved -> Submitted) hands it to FMD and ends editing; FMD then approves or declines it.
@@ -258,8 +263,10 @@ const BRV_STATUS = {
 // sends it as request_type (a column of fims.budget_revision); the To line is the fallback for a database that has not had
 // "03 - alter_table/42" yet, whose rows have no request_type.
 const BRV_TYPE = {
-    REVISION   : { label: 'Revision',    cls: 'nha-bdg-blue' },
-    REALIGNMENT: { label: 'Realignment', cls: 'nha-bdg-teal' },
+    REVISION    : { label: 'Amendment',    cls: 'nha-bdg-blue'  },
+    REALIGNMENT : { label: 'Realignment',  cls: 'nha-bdg-teal'  },
+    // a NEW project released by a SARO — no budget line until it is approved (see form/budget-rev-form.php, BudgetRevisionService::approveSupplemental())
+    SUPPLEMENTAL: { label: 'Supplemental', cls: 'nha-bdg-amber' },
 };
 function brv_typeOf(r) {
     const t = String(r?.request_type || '').toUpperCase();
@@ -268,6 +275,20 @@ function brv_typeOf(r) {
 function brv_typeBadge(r) {
     const t = BRV_TYPE[brv_typeOf(r)];
     return `<span class="nha-bdg ${t.cls}">${t.label}</span>`;
+}
+
+// A Supplemental request has no budget line, so the list and the details describe it by its own fields: where the new project goes
+// ("101 — Socialized Housing Program › 101-003 — Resettlement Housing Units") and the SARO it was released under.
+// A Supplemental request's title: its first project's name, and how many more it carries (the list row has only the first — supp_project_name / supp_project_count)
+function brv_suppTitle(r) {
+    const n = Number(r.supp_project_count) || 0;
+    return (r.supp_project_name || '—') + (n > 1 ? ` (+${n - 1} more)` : '');
+}
+function brv_suppPlace(r) {
+    const withName = (code, name) => (code ? code + (name ? ' — ' + name : '') : '');
+    const where = [withName(r.supp_program_code, r.supp_program_name), withName(r.supp_sub_program_code, r.supp_sub_program_name)].filter(Boolean).join(' › ');
+    const more  = Number(r.supp_program_count) > 1 ? ` (+${Number(r.supp_program_count) - 1} more program${Number(r.supp_program_count) > 2 ? 's' : ''})` : '';
+    return [where + more, r.supp_saro_no ? 'SARO NO. ' + r.supp_saro_no : ''].filter(Boolean).join(' · ');
 }
 
 const $brv = id => document.getElementById(id);
@@ -382,10 +403,11 @@ async function brv_load() {
 function brv_renderTable(rows) {
     const tbody = $brv('brv-tbody');
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget revision requests found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget amendment requests found.</span></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map(r => {
+        const supp   = brv_typeOf(r) === 'SUPPLEMENTAL';   // a new project: its fiscal year / program / SARO are the request's own (supp_*), it has no budget line
         const diff   = Number(r.to_amount || 0) - Number(r.from_amount || 0);
         const trend  = diff > 0 ? 'brv-up' : (diff < 0 ? 'brv-down' : '');
         const reason = r.reason ? brv_esc(r.reason) : '<span class="nha-td-sub">—</span>';
@@ -393,12 +415,12 @@ function brv_renderTable(rows) {
         return `<tr>
         <td>
             <code class="nha-code">#${brv_esc(r.id)}</code>
-            <div class="nha-td-sub">FY ${brv_esc(r.fiscal_yr ?? '—')}</div>
+            <div class="nha-td-sub">FY ${brv_esc((supp ? r.supp_fiscal_yr : r.fiscal_yr) ?? '—')}</div>
         </td>
         <td>${brv_typeBadge(r)}</td>
         <td>
-            <div class="nha-td-bold">${brv_esc(brv_lineTitle(r, ''))}</div>
-            <div class="nha-td-sub">${brv_esc(brv_linePlace(r, ''))}</div>
+            <div class="nha-td-bold">${brv_esc(supp ? brv_suppTitle(r) : brv_lineTitle(r, ''))}</div>
+            <div class="nha-td-sub">${brv_esc(supp ? brv_suppPlace(r) : brv_linePlace(r, ''))}</div>
             ${r.to_budget_line_item_id ? `<div class="nha-td-sub" title="Funds move to this budget line">→ To: ${brv_esc(brv_lineTitle(r, 'to_'))}${r.to_budget_reference_number ? ' (' + brv_esc(r.to_budget_reference_number) + ')' : ''}</div>` : ''}
         </td>
         <td class="text-end">${brv_fmtMoney(r.from_amount)}</td>
@@ -521,10 +543,16 @@ function brv_goTo(page) { brv_page = page; brv_load(); }
 function brv_openModal(mode, row = null) {
     $brv('brv-mode').value = mode;
     $brv('brv-id').value = row?.id || '';
-    $brv('brv-modal-title').textContent = mode === 'edit' ? 'Edit Budget Revision Request' : 'Add Budget Revision Request';
+    $brv('brv-modal-title').textContent = mode === 'edit' ? 'Edit Budget Amendment Request' : 'Add Budget Amendment Request';
     // the Revision / Realignment tabs: a new request starts as a Revision; an existing one opens on the kind it was filed as
     // (the form hides the To budget line for a Revision — see form/budget-rev-form.php)
     window.brvForm?.setType(row ? brv_typeOf(row) : 'REVISION');
+    // a Supplemental request has no budget line: its own panel (window.brvSupp, form/budget-rev-form.php) shows the saved request
+    if (row && brv_typeOf(row) === 'SUPPLEMENTAL') {
+        window.brvSupp?.fill(row);
+        $brv('brv-overlay').classList.add('open');
+        return;
+    }
     // the From / To budget line fields are searchable dropdowns owned by form/budget-rev-form.php
     if (window.brvForm) window.brvForm.setBudgetLine(row?.from_budget_line_item_id ?? '', row?.to_budget_line_item_id ?? '');
     else {
@@ -553,7 +581,7 @@ async function brv_edit(id) {
     try {
         const res  = await fetch(`${BRV_API}/read/${id}`, { credentials: 'same-origin', headers: brv_apiHeaders() });
         const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to load budget revision request.');
+        if (!json.success) throw new Error(json.message || 'Failed to load budget amendment request.');
         if (json.data.status !== 'SAVED') {   // processed (or decided) after this page was loaded
             brv_toast(`This request is already ${(BRV_STATUS[json.data.status]?.label || json.data.status_name || 'processed').toLowerCase()}, so it can't be edited — only a saved request can be.`, 'warning');
             brv_load();
@@ -567,10 +595,55 @@ async function brv_edit(id) {
     }
 }
 
+// Save a Supplemental request — new projects, so it has its own body (window.brvSupp.payload(), form/budget-rev-form.php) and no From / To lines or amounts.
+async function brv_saveSupplemental(mode, id) {
+    const problem = window.brvSupp?.validate?.() || '';
+    if (problem) { brv_toast(problem, 'error'); return; }
+    const payload = window.brvSupp.payload();
+    const files   = window.brvSupp.files();   // the files added to the projects' Supporting Documents (empty = a plain JSON save is enough)
+
+    window.PagePreloader?.show();
+    try {
+        const url = mode === 'edit' ? `${BRV_API}/update/${id}` : `${BRV_API}/add`;
+        let init;
+        if (files.length) {
+            // new files: multipart FormData — the body as a JSON string in `data`, the files as doc_file_0, doc_file_1, … (the Budget Request's convention). PHP only fills the
+            // uploaded files on a POST, so an edit is sent as POST too (the route accepts PUT or POST). No Content-Type: the browser sets it, with the boundary.
+            const fd = new FormData();
+            fd.append('data', JSON.stringify(payload));
+            files.forEach((f, i) => fd.append('doc_file_' + i, f));
+            init = { method: 'POST', credentials: 'same-origin', headers: brv_apiHeaders(), body: fd };
+        } else {
+            init = {
+                method: mode === 'edit' ? 'PUT' : 'POST',
+                credentials: 'same-origin',
+                headers: brv_apiHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify(payload),
+            };
+        }
+        const res = await fetch(url, init);
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json || !json.success) throw new Error(json?.message || 'Failed to save the supplemental request.');
+
+        brv_toast(mode === 'edit'
+            ? 'Supplemental request updated. Choose Process to submit it for review.'
+            : 'Supplemental request saved. Choose Process in its Actions menu to submit it for review.', 'success');
+        brv_closeModal();
+        brv_load();
+    } catch (e) {
+        brv_toast(e.message, 'error');
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
 async function brv_save(ev) {
     ev.preventDefault();
     const mode = $brv('brv-mode').value;
     const id   = $brv('brv-id').value;
+
+    // the Supplemental tab files a new project, not a change to a budget line
+    if ($brv('brv-type').value === 'SUPPLEMENTAL') { await brv_saveSupplemental(mode, id); return; }
 
     const type = $brv('brv-type').value === 'REALIGNMENT' ? 'REALIGNMENT' : 'REVISION';   // the tab the form is on
     // What was typed in the Amount field: a Revision's new amount, or the amount a Realignment TRANSFERS. The form turns it into the
@@ -607,11 +680,11 @@ async function brv_save(ev) {
             body: JSON.stringify(payload),
         });
         const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to save budget revision request.');
+        if (!json.success) throw new Error(json.message || 'Failed to save budget amendment request.');
 
         brv_toast(mode === 'edit'
-            ? 'Budget revision request updated. Choose Process to submit it for review.'
-            : 'Budget revision request saved. Choose Process in its Actions menu to submit it for review.', 'success');
+            ? 'Budget amendment request updated. Choose Process to submit it for review.'
+            : 'Budget amendment request saved. Choose Process in its Actions menu to submit it for review.', 'success');
         brv_closeModal();
         brv_load();
     } catch (e) {
@@ -625,15 +698,15 @@ async function brv_save(ev) {
 // Saved -> Submitted. Nothing is applied to the budget lines yet — that happens when FMD approves it. A processed request can no longer
 // be edited, so ask first.
 async function brv_process(id) {
-    if (!id || !confirm(`Process budget revision request #${id}?\n\nIt will be submitted for review and can no longer be edited.`)) return;
+    if (!id || !confirm(`Process budget amendment request #${id}?\n\nIt will be submitted for review and can no longer be edited.`)) return;
 
     window.PagePreloader?.show();
     try {
         const res  = await fetch(`${BRV_API}/process/${id}`, { method: 'PUT', credentials: 'same-origin', headers: brv_apiHeaders() });
         const json = await res.json().catch(() => null);
-        if (!res.ok || !json || !json.success) throw new Error(json?.message || 'Failed to process budget revision request.');
+        if (!res.ok || !json || !json.success) throw new Error(json?.message || 'Failed to process budget amendment request.');
 
-        brv_toast(json.message || `Budget revision request #${id} processed.`, 'success');
+        brv_toast(json.message || `Budget amendment request #${id} processed.`, 'success');
         brv_load();
     } catch (e) {
         brv_toast(e.message, 'error');
@@ -650,7 +723,7 @@ async function brv_view(id) {
         // read fresh from the API so the status shown is the current one
         const res  = await fetch(`${BRV_API}/read/${id}`, { credentials: 'same-origin', headers: brv_apiHeaders() });
         const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to load budget revision request.');
+        if (!json.success) throw new Error(json.message || 'Failed to load budget amendment request.');
         brv_openView(json.data);
     } catch (e) {
         brv_toast(e.message, 'error');
@@ -665,6 +738,12 @@ function brv_openView(r) {
     brv_viewRow = r;
     $brv('brv-view-id').value = r.id;
     $brv('brv-view-title').textContent = `Budget ${BRV_TYPE[brv_typeOf(r)].label} Request #${r.id}`;
+
+    // a Supplemental request has no budget lines: its own block (the project, the SARO, the line items) replaces the From / To / Amendment one
+    const supp = brv_typeOf(r) === 'SUPPLEMENTAL';
+    $brv('brv-view-std').hidden  = supp;
+    $brv('brv-view-supp').hidden = !supp;
+    if (supp) { brv_fillSuppView(r); brv_viewTail(r); return; }
 
     // the budget line being revised: its request's status, its account, where it sits (request · office · fiscal year, program ›
     // project, particulars) and its CURRENT amount — its remaining balance, the "Current balance" the form shows. One that no longer exists says so.
@@ -694,6 +773,11 @@ function brv_openView(r) {
     change.className = 'brv-v-cell-v' + (diff > 0 ? ' is-up' : diff < 0 ? ' is-down' : '');
     brv_renderEffect(r);
 
+    brv_viewTail(r);
+}
+
+// What the details of every kind of request share: the reason, who filed it and when, the status, and the review buttons.
+function brv_viewTail(r) {
     const reason = $brv('brv-view-reason');
     reason.textContent = r.reason || 'No reason provided.';
     reason.classList.toggle('is-empty', !r.reason);
@@ -720,6 +804,59 @@ function brv_openView(r) {
 
 function brv_closeView() {
     $brv('brv-view-overlay').classList.remove('open');
+}
+
+// The details of a Supplemental request: its new projects (each with where it goes and its line items), the SARO, and what approving does.
+// Nothing of it exists in the budget until it is approved; each project's code is generated then (project_code is empty before).
+function brv_fillSuppView(r) {
+    const withName = (code, name) => (code ? code + (name ? ' — ' + name : '') : '');
+    const placeOf  = x => [withName(x.program_code, x.program_name), withName(x.sub_program_code, x.sub_program_name)].filter(Boolean).join(' › ');
+    const titled   = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());   // "NEW FUNDS" (as stored) → "New Funds" (as the form shows it)
+    const total    = brv_fmtMoney(r.to_amount);
+    const fy       = r.supp_fiscal_yr ?? '—';
+    const projects = r.projects || [];
+    const many     = projects.length > 1;
+
+    // one card per project: where it goes (its own Program), its Region / Location / Project Code, its fund, component and amount, and its supporting documents
+    $brv('brv-view-sp-projects-lbl').textContent = many ? `Projects (${projects.length})` : 'Project';
+    $brv('brv-view-sp-projects').innerHTML = projects.map((pr, i) => {
+        const sub  = [placeOf(pr), pr.rc_name ? 'Region: ' + pr.rc_name : '', pr.location ? 'Location: ' + pr.location : '', pr.project_code ? 'Project code: ' + pr.project_code : ''].filter(Boolean).join('\n');
+        const cell = (k, v) => `<div class="brv-v-cell"><div class="brv-v-cell-k">${k}</div><div class="brv-v-cell-v">${v}</div></div>`;
+        const docs = (pr.supporting_documents || []).map(d => `<li>${d.view_url
+            ? `<a href="${brv_esc(d.view_url)}" target="_blank" rel="noopener">${brv_esc(d.document_name || 'Document')} ↗</a>`
+            : brv_esc(d.document_name || 'Document')}</li>`).join('');
+        return `<div class="brv-v-proj">
+            <div class="brv-v-card is-to">
+                <div class="brv-v-card-top"><span class="nha-bdg nha-bdg-amber">${many ? 'Project ' + (i + 1) : 'New project'}</span> <strong>${brv_esc(pr.project_name || '—')}</strong></div>
+                ${sub ? `<div class="brv-v-card-sub">${brv_esc(sub)}</div>` : ''}
+            </div>
+            <div class="brv-v-kv">
+                ${cell('Type of Fund', brv_esc(pr.type_of_fund_name || '—'))}
+                ${cell('Component', brv_esc(pr.component_name || '—'))}
+                ${cell('Sub-Component', brv_esc(pr.sub_component_name || '—'))}
+                ${cell('Source of Fund', brv_esc(titled(pr.source_of_fund) || '—'))}
+                ${cell('Program Source', brv_esc(pr.program_source_name || '—'))}
+                ${cell('Proposed Amount', brv_fmtMoney(pr.proposed_amount))}
+            </div>
+            <div class="brv-v-docs"><div class="brv-v-cell-k">Supporting Documents</div>${docs ? `<ul>${docs}</ul>` : '<div class="brv-v-none">None attached.</div>'}</div>
+        </div>`;
+    }).join('') || '<div class="brv-v-reason is-empty">No projects.</div>';
+    $brv('brv-view-sp-grand').hidden = !many;
+
+    const dt = (/^(\d{4})-(\d{2})-(\d{2})/.exec(String(r.supp_saro_date || '')) || []);
+    $brv('brv-view-sp-saro').textContent = r.supp_saro_no
+        ? 'SARO NO. ' + r.supp_saro_no + (dt.length ? ` dtd. ${dt[2]}-${dt[3]}-${dt[1]}` : '')
+        : 'SARO no longer found';
+    $brv('brv-view-sp-saro-sub').textContent = [`FY ${fy}`, Number(r.supp_saro_amount) > 0 ? 'SARO amount ' + brv_fmtMoney(r.supp_saro_amount) : ''].filter(Boolean).join(' · ');
+
+    $brv('brv-view-sp-total').textContent = total;
+
+    const effect = $brv('brv-view-sp-effect');
+    const codes  = projects.map(pr => pr.project_code).filter(Boolean).join(', ');
+    effect.classList.remove('is-warn');
+    effect.textContent = r.status === 'APPROVED' ? `Approved — ${many ? 'the projects' : 'the project'}${codes ? ' ' + codes : ''} ${many ? 'were' : 'was'} added to the FY ${fy} budget with ${total} as an Amendment.`
+        : r.status === 'DECLINED' ? 'Declined — nothing was added to the budget.'
+        : `On approval ${many ? 'the projects are' : 'the project is'} added to the FY ${fy} budget under ${many ? 'their programs' : 'its program'} with ${total} as an Amendment (not as an Approved Amount), and ${many ? 'the codes of the new projects are' : 'the code of a new project is'} generated.`;
 }
 
 // What approving does to the two budget lines. Only shown when the revision has a To line: then it MOVES
@@ -760,8 +897,14 @@ async function brv_review(status) {
     const verb = status === 'APPROVED' ? 'approve' : 'decline';
 
     // Approving changes money, so say exactly what will happen before asking.
-    let question = `Are you sure you want to ${verb} budget revision request #${id}?`;
-    if (status === 'APPROVED' && brv_viewRow) {
+    let question = `Are you sure you want to ${verb} budget amendment request #${id}?`;
+    if (status === 'APPROVED' && brv_viewRow && brv_typeOf(brv_viewRow) === 'SUPPLEMENTAL') {
+        // a new project, not a change to a budget line: say what approving adds
+        const names = (brv_viewRow.projects || []).map(pr => `"${pr.project_name || ''}"`);
+        question += (names.length > 1 ? `\n\nThe ${names.length} projects ${names.join(', ')} will be added` : `\n\nThe project ${names[0] || '""'} will be added`)
+                  + ` to the FY ${brv_viewRow.supp_fiscal_yr ?? ''} budget of the office that filed it, `
+                  + `with ${names.length > 1 ? 'generated project codes' : 'a generated project code'}, and ${brv_fmtMoney(brv_viewRow.to_amount)} will be recorded as an Amendment (the Approved Amount stays 0).`;
+    } else if (status === 'APPROVED' && brv_viewRow) {
         const v       = brv_viewRow;
         const current = Number(v.line_amount || 0);
         const target  = Number(v.to_amount || 0);
@@ -792,9 +935,9 @@ async function brv_review(status) {
             body: JSON.stringify({ status }),
         });
         const json = await res.json();
-        if (!json.success) throw new Error(json.message || `Failed to ${verb} budget revision request.`);
+        if (!json.success) throw new Error(json.message || `Failed to ${verb} budget amendment request.`);
 
-        brv_toast(json.message || `Budget revision request ${verb}d.`, 'success');
+        brv_toast(json.message || `Budget amendment request ${verb}d.`, 'success');
         brv_closeView();
         brv_load();
         if (status === 'APPROVED') brv_refreshBudgetReqs();
@@ -870,7 +1013,7 @@ function brv_lineName(r, pre) {
 // "BP-001 · P-100 / PJ-1" — where the line sits, for the list
 function brv_linePlace(r, pre) {
     const id = r[(pre ? 'to' : 'from') + '_budget_line_item_id'];
-    if (!id) return 'Filed before budget lines could be revised';
+    if (!id) return 'Filed before budget lines could be amended';
     if (r[pre + 'fiscal_yr'] === null || r[pre + 'fiscal_yr'] === undefined) return 'This budget line no longer exists';
     return [r[pre + 'budget_reference_number'], [r[pre + 'program_code'], r[pre + 'project_code']].filter(Boolean).join(' / ')].filter(Boolean).join(' · ');
 }
@@ -878,7 +1021,7 @@ function brv_linePlace(r, pre) {
 // particulars, and — when approved revisions have changed it — "Approved amount ₱ … · Latest adjustment ±₱ …".
 function brv_lineSub(r, pre) {
     const id = r[(pre ? 'to' : 'from') + '_budget_line_item_id'];
-    if (!id) return 'Filed before budget lines could be revised — pick its budget line when editing it';
+    if (!id) return 'Filed before budget lines could be amended — pick its budget line when editing it';
     const fy = r[pre + 'fiscal_yr'];
     if (fy === null || fy === undefined) return 'This budget line no longer exists';
     const withName = (code, name) => (code ? code + (name ? ' — ' + name : '') : '');

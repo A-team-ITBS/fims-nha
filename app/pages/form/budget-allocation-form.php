@@ -36,6 +36,24 @@ try {
     // can't tell which RC this user belongs to: the print preview just has no requesting office, never an error page
 }
 
+// The CBA, RFA and LAA forms are printed by the Financial Management Department and by administrators: the logged-in user's RC
+// (uac.users.rc_id joined to fims.responsibility_code, $requestingRc above) must be FMD — recognised by its rc_code, NOT its
+// rc_id (the id's format differs between datasets: "013" vs "RC-013"), mirrors GlobalService::CENTRAL_REVIEW_RC_CODE — or
+// the user is a superadmin (level -1), the same people as memo-req-page.php's $_mrq_isAdmin: the built-in administrator
+// (user_id -1, no uac.users row) or a uac.users row whose user_level_id lists -1 ("-1,3"). No RC / a failed lookup is "not FMD".
+// Hiding the Print Preview button of a CBA / RFA / LAA is cosmetic: POST /print/{cba,rfa,laa} refuse everyone else (routes/print.php).
+$cbaIsAdmin = (int) $user_id === -1;
+try {
+    foreach (explode(',', (string) ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = ' . (int) $user_id, 'DB')) as $cbaLevel) {
+        if (trim($cbaLevel) === '-1') {
+            $cbaIsAdmin = true;
+        }
+    }
+} catch (\Throwable $e) {
+    // can't read the user's level: not an administrator, never an error page
+}
+$cbaCanPrintForm = $cbaIsAdmin || $requestingRc['rc_code'] === '35-074-0000000-032';
+
 // Generate CBA Number (placeholder — regenerated client-side unless editing)
 $cba_number = 'CBA#'.date('Y-m-d').'-'.str_pad(rand(1, 999), 3, '0', STR_PAD_LEFT);
 
@@ -56,9 +74,6 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 
 <?php if ($cbaAsModal): ?>
 <style>
@@ -87,8 +102,6 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 	.nha-modal {
 		display: flex;
 		flex-direction: column;
-		width: 100%;
-		max-width: 680px;
 		max-height: 90vh;
 		overflow: hidden;
 		background: var(--afims-surface, #FFFFFF);
@@ -96,9 +109,6 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 		box-shadow: 0 24px 64px rgba(0, 0, 0, .22);
 	}
 
-	.nha-modal-xl {
-		max-width: 1100px;
-	}
 
 	.nha-modal-hdr {
 		display: flex;
@@ -148,7 +158,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
      (they are scoped to .nha-root); padding/background are neutralised so it takes no space. -->
 <div class="nha-root" style="padding:0;background:none;">
 <div id="cba-overlay" class="nha-overlay">
-	<div class="nha-modal nha-modal-xl cba-modal">
+	<div class="nha-modal cba-modal u-modal-xl">
 		<div class="nha-modal-hdr">
 			<h3 class="nha-modal-title" id="cba-modal-title">New Memo Request</h3>
 			<button type="button" class="nha-modal-close" id="cba-modal-close" onclick="cbaCancel()" aria-label="Close">&times;</button>
@@ -303,9 +313,23 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			grid-template-columns: 2fr 1fr 1fr;
 		}
 
+		/* Account Code hidden (a CO line — cobApplyAccountCodeVisibility()/applyBudgetVersionVisibilityForDocType(),
+		   toggled in lockstep with .baa-bv-group's own display:none) — the remaining fields share the row evenly
+		   instead of leaving its 2fr track empty. Combined with .baa-no-cash (CBA's own always-hidden Cash
+		   Requirements) when both apply — the higher specificity of the two classes together wins over either
+		   alone, so a CO line on a CBA (Account Code AND Cash Requirements both hidden) gets the 2-column rule. */
+		.cba-form-container .form-row.cols-baa.baa-no-account {
+			grid-template-columns: 1fr 1fr 1fr;
+		}
+		.cba-form-container .form-row.cols-baa.baa-no-cash.baa-no-account {
+			grid-template-columns: 1fr 1fr;
+		}
+
 		@media (max-width: 760px) {
 			.cba-form-container .form-row.cols-baa,
-			.cba-form-container .form-row.cols-baa.baa-no-cash {
+			.cba-form-container .form-row.cols-baa.baa-no-cash,
+			.cba-form-container .form-row.cols-baa.baa-no-account,
+			.cba-form-container .form-row.cols-baa.baa-no-cash.baa-no-account {
 				grid-template-columns: minmax(0, 1fr);
 			}
 		}
@@ -931,6 +955,11 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				<div id="project_blocks_container"></div>
 				<button type="button" class="btn btn-secondary" id="add_project_block_btn" style="margin:4px 0 16px;display:none;"
 					onclick="addProjectBlock()">+ Add New CBA</button>
+				<!-- RFA/LAA only (cbaBlocksAreParentDriven(), same as the button above) — a COE allocation has no
+				     Project/CBA to anchor against, so this block skips the Parent CBA pick entirely and draws
+				     directly against a COE account code — see blockIsDirectDraw(). -->
+				<button type="button" class="btn btn-secondary" id="add_direct_cob_block_btn" style="margin:4px 0 16px;display:none;"
+					onclick="addProjectBlock(true)">+ Add Direct COE Account</button>
 			</div>
 
 			<!-- —— Budget Allocation Amount (same card as the Project details above) —————————— -->
@@ -1153,18 +1182,26 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 
 		<!-- ── Vendor ─────────────────────────────────────────────────── -->
 		<div class="form-section" id="vendor_section">
-			<h2 class="section-header">Vendor Details</h2>
+			<h2 class="section-header">Payee Details</h2>
 
 			<div class="form-row cols-vendor" id="vendor_row">
 				<!-- Vendor Name → GET /vendors/all?active=1 (dropdown pick only — see vendSetupSearch()); saved as
 				     vendor_id. Picking one shows its Code / Type / Address, read-only, below.
-				     required is toggled off in cbaApplyAllocationTypeVisibility() whenever #vendor_section itself
-				     is hidden (CBA) — a hidden field must never block submit, same reasoning as #proj_search. -->
-				<div class="form-group">
-					<label for="vendor_search" class="form-label">Vendor Name <span class="required">*</span></label>
+				     The group itself is hidden in cbaApplyAllocationTypeVisibility() for CBA (which has no
+				     vendor to pick — only its #pr_number_group sibling below applies there) — a hidden field
+				     must never block submit, same reasoning as #proj_search, so `required` is toggled off right
+				     alongside it. Also toggled off (group kept visible) whenever every Funding Allocation block
+				     is a Direct COE Account (no Parent CBA, no project-backed procurement to name a vendor for)
+				     — see cbaApplyVendorRequirement(). The "*"/"(Optional)" markers next to the label follow
+				     that same toggle. -->
+				<div class="form-group" id="vendor_name_group">
+					<label for="vendor_search" class="form-label">Payee
+						<span class="required" id="vendor_required_mark">*</span>
+						<span class="input-hint" id="vendor_optional_hint" style="display:none;">(Optional)</span>
+					</label>
 					<div class="select-loading-wrapper is-loading" id="vendor_wrapper" style="overflow:visible;">
 						<div style="position:relative;overflow:visible;">
-							<input type="text" id="vendor_search" class="form-input" placeholder="Search vendor&hellip;"
+							<input type="text" id="vendor_search" class="form-input" placeholder="Search payee&hellip;"
 								maxlength="500" autocomplete="off" disabled required>
 							<div id="vendor_dropdown" class="pc-dropdown"></div>
 						</div>
@@ -1176,16 +1213,19 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				<!-- Purchase Request / Purchase Order Number — CBA (and CFA / no type chosen yet) → Purchase
 				     Request; RFA / LAA → Purchase Order (see pcrApplyMode()). Only one of the two groups below
 				     shows at a time; their Amount counterparts (pr_amount / po_amount) stay in the DOM, hidden,
-				     so pcrPayloadFields() / pcrPopulate() keep working unchanged. -->
+				     so pcrPayloadFields() / pcrPopulate() keep working unchanged. Neither is ever required —
+				     #pr_number_group is #vendor_section's one field CBA still shows (#vendor_name_group hides
+				     for it instead, just above). -->
 				<div class="form-group" id="pr_number_group">
 					<label for="pr_number" class="form-label">Purchase Request Number <span class="input-hint" style="display:inline;">(Optional)</span></label>
 					<input type="text" id="pr_number" class="form-input" maxlength="50" autocomplete="off"
 						placeholder="Enter the purchase request number">
 				</div>
 				<div class="form-group" id="po_number_group" style="display:none;">
-					<label for="po_number" class="form-label">Purchase Order Number</label>
+					<label for="po_number" class="form-label">Purchase Order Number / Contract or Reference Number <span class="input-hint" style="display:inline;">(Optional)</span></label>
 					<input type="text" id="po_number" class="form-input" maxlength="50" autocomplete="off"
-						placeholder="Enter the purchase order number">
+						placeholder="Enter the purchase order number, or the contract / other reference number">
+					<span class="input-hint" style="display:block;">A number that is not a PO (a contract or other reference number) makes the RFA an Infrastructure record in the IAR module.</span>
 				</div>
 
 				<!-- Vendor Code / Type / Address: read-only details of whichever vendor is picked above. -->
@@ -1219,6 +1259,30 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					<span class="input-prefix">&#8369;</span>
 					<input type="text" id="po_amount" class="form-input amt-input" placeholder="0.00" autocomplete="off">
 					<input type="hidden" id="po_amount_raw" value="">
+				</div>
+			</div>
+		</div>
+
+		<!-- ── SARO (RFA only) ─────────────────────────────────────────── -->
+		<!-- The SARO this RFA is charged to — GET /budget_allocation/saros (dropdown pick only, see sarSetupSearch()); saved as
+		     fund_tracking_id ("03 - alter_table/68"). Optional. It prints in the RFA's "C. Funding Source" block (SARO No. / Date) and is
+		     what Status of Funds lists the RFA under. Shown for an RFA only — sarApplyMode() hides it (and clears it) for every other type. -->
+		<div class="form-section" id="saro_section" style="display:none;">
+			<h2 class="section-header">SARO</h2>
+
+			<div class="form-row">
+				<div class="form-group form-group-wide" id="saro_group">
+					<label for="saro_search" class="form-label">SARO <span class="input-hint" style="display:inline;">(Optional)</span></label>
+					<div class="select-loading-wrapper is-loading" id="saro_wrapper" style="overflow:visible;">
+						<div style="position:relative;overflow:visible;">
+							<input type="text" id="saro_search" class="form-input" placeholder="Search SARO number or description&hellip;"
+								maxlength="500" autocomplete="off" disabled>
+							<div id="saro_dropdown" class="pc-dropdown"></div>
+						</div>
+						<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
+					</div>
+					<div class="error-box" id="saro_error">Failed to load SAROs. Please refresh the page.</div>
+					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
 				</div>
 			</div>
 		</div>
@@ -1781,6 +1845,10 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	const CBA_AS_MODAL = <?php echo $cbaAsModal ? 'true' : 'false'; ?>;
 	// the Allocation Types the including page limits this form to ([] = no limit) — see the PHP header
 	const CBA_ALLOWED_TYPES = <?php echo json_encode($cbaAllowedTypes); ?>;
+	// true when the logged-in user is of the Financial Management Department or an administrator — the only ones who print the
+	// CBA / RFA / LAA forms (the allocation types in CBA_PRINT_RESTRICTED_TYPES; a CFA is not restricted)
+	const CBA_CAN_PRINT_FORM = <?php echo $cbaCanPrintForm ? 'true' : 'false'; ?>;
+	const CBA_PRINT_RESTRICTED_TYPES = ['CBA', 'RFA', 'LAA'];
 	// created_at of the allocation being edited (set by populateEditForm). Stays
 	// null in add mode — nothing is saved yet, so the RFA print date is today's.
 	var CBA_CREATED_AT = null;
@@ -1891,6 +1959,16 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		document.getElementById('allocation_type').addEventListener('change', toggleCbaIdRow);
 		document.getElementById('allocation_type').addEventListener('change', updateSubmitLabel);
 		document.getElementById('allocation_type').addEventListener('change', pcrApplyMode); // PR ↔ PO fields
+		document.getElementById('allocation_type').addEventListener('change', sarApplyMode); // the SARO section: RFA only
+		// RFA / LAA printing is paused (PRP_PAUSED in readone/print-preview-readone.php): the Print button is disabled
+		// while the type is RFA or LAA. Also re-checked when the button is pointed at / focused, since edit mode sets the
+		// type without a change event.
+		document.getElementById('allocation_type').addEventListener('change', cbaSyncPrintPaused);
+		(function() {
+			var pb = document.querySelector('.btn-print');
+			if (pb) { pb.addEventListener('pointerenter', cbaSyncPrintPaused); pb.addEventListener('focus', cbaSyncPrintPaused); }
+			cbaSyncPrintPaused();
+		})();
 		document.getElementById('allocation_type').addEventListener('change', cfaApplyMode); // the CFA section
 		wireAmtInput(document.getElementById('pr_amount'));
 		wireAmtInput(document.getElementById('po_amount'));
@@ -1964,6 +2042,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// document_type is final here (URL preset applied) — hide CFA if it is CO.
 		applyAllocationTypeOptionsForDocType();
 		pcrApplyMode(); // so is the allocation type (a preset RFA / LAA shows the Purchase Order fields)
+		sarApplyMode(); // … and a preset RFA shows the SARO section
 		cfaApplyMode(); // … and the CFA section for a CFA
 
 		applyProgramProjectVisibilityForDocType();
@@ -1982,6 +2061,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			refreshAllocationCount(),
 			loadCategories(),
 			loadVendors(),
+			loadSaros(),
 		]);
 
 		// Take the preloader down once all dropdowns have settled. In edit mode the saved record is still to be
@@ -1991,10 +2071,12 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		});
 
 		if ((_presetType === 'RFA' || _presetType === 'LAA') && _presetCbaId) {
-			// cbaApplyAllocationTypeVisibility() above already switched into block mode and auto-seeded the
-			// first (empty) block — load the CBA list and the other dropdowns in parallel, then pre-select
-			// this one parent on that first block (the user can still add more afterward via "+ Add New CBA"
-			// — this preset just seeds the first).
+			// cbaApplyAllocationTypeVisibility() above left block mode empty (RFA/LAA now waits for the user to
+			// pick "+ Add New CBA" or "+ Add Direct COE Account" — see cbaUpdateAddBlockButtonsVisibility()), but
+			// a preset Parent CBA means the choice is already made for them: seed one parent-driven block here,
+			// then load the CBA list and the other dropdowns in parallel, and pre-select this one parent on it
+			// (the user can still add more afterward via "+ Add New CBA" — this preset just seeds the first).
+			if (!PROJECT_BLOCKS.length) addProjectBlock();
 			Promise.all([
 				ensureCbaDataLoaded(),
 				_dropdownLoaders,
@@ -2057,10 +2139,12 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// 1. Allocation type — set first since it drives visibility of several
 		//    other fields (CBA parent row, category, doc type).
 		g('allocation_type').value = a.allocation_type || 'CBA';
+		cbaSyncPrintButton();
 		toggleCbaIdRow();
 		updateSubmitLabel();
 		pcrApplyMode();
 		cfaApplyMode();
+		sarApplyMode();
 
 		// 2. Allocation number — locked to the value loaded from the server
 		//    (generateCBANumber() is a no-op in edit mode). If the existing
@@ -2136,8 +2220,17 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// 14. Category (by id, from the loaded /budget_category/all list)
 		catSelectById(a.category_id);
 
-		// 14b. Vendor (by id; the address comes with it)
-		await vendSelectById(a.vendor_id);
+		// 14b. Vendor (by id; the address comes with it) — or, if none was picked, a typed Payee name
+		// (payee_name, vendor_id null) saved as-is (see vendEnsure()/postToApi()).
+		if (a.vendor_id) {
+			await vendSelectById(a.vendor_id);
+		} else if (a.payee_name) {
+			vendEl('vendor_search').value = a.payee_name;
+			vendSetMode('none');
+		}
+
+		// 14b2. SARO (RFA only — the section is shown by sarApplyMode(), above)
+		sarSelectFromRecord(a);
 
 		// 14c. Purchase Request / Purchase Order (number + amount)
 		pcrPopulate(a);
@@ -2726,14 +2819,73 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return type === 'RFA' || type === 'LAA';
 	}
 
+	// Whether every current Funding Allocation block is a Direct COE Account draw (directCob — no Parent CBA,
+	// no Project). False when there are no blocks at all (nothing to call "all direct" yet) or when at least
+	// one block still needs a Parent CBA — see cbaApplyVendorRequirement(), the one thing this gates.
+	function cbaAllProjectBlocksAreDirect() {
+		return PROJECT_BLOCKS.length > 0 && PROJECT_BLOCKS.every(function(b) { return !!b.directCob; });
+	}
+
+	// Vendor Name is required for every RFA/LAA/CFA EXCEPT when the whole request draws directly from COE
+	// account(s) with no Parent CBA / Project behind it — there is no procurement to name a vendor for. Hidden
+	// outright for CBA already (cbaApplyAllocationTypeVisibility()); here only the required-ness and the
+	// "*"/"(Optional)" marker change, so re-run this whenever the set of blocks changes (addProjectBlock() /
+	// removeProjectBlock()), not just on allocation-type change.
+	function cbaApplyVendorRequirement() {
+		var isCBA = document.getElementById('allocation_type').value === 'CBA';
+		var optional = isCBA || cbaAllProjectBlocksAreDirect();
+
+		var vendSearchEl = document.getElementById('vendor_search');
+		if (vendSearchEl) vendSearchEl.required = !optional;
+
+		var mark = document.getElementById('vendor_required_mark');
+		var hint = document.getElementById('vendor_optional_hint');
+		if (mark) mark.style.display = optional ? 'none' : '';
+		if (hint) hint.style.display = optional ? 'inline' : 'none';
+	}
+
+	// RFA/LAA only: with no blocks yet, the user must choose which kind to add first — both buttons show as a
+	// choice. Once a block of one kind exists, its own button stays (so more of the same kind can still be
+	// added) but the OTHER kind's button hides, so the form doesn't look like you can freely mix the two from
+	// the start. Both reappear once every block of a kind has been removed. A record edited back in that
+	// already mixes both kinds (restoreProjectBlocksFromSaved(), old data saved before this rule) shows both
+	// buttons too — nothing here forces it back to one kind.
+	function cbaUpdateAddBlockButtonsVisibility() {
+		var addBtn = document.getElementById('add_project_block_btn');
+		var addDirectBtn = document.getElementById('add_direct_cob_block_btn');
+		if (!addBtn || !addDirectBtn) return;
+		if (!cbaBlocksAreParentDriven()) {
+			addBtn.style.display = 'none';
+			addDirectBtn.style.display = 'none';
+			return;
+		}
+		var hasParentDriven = PROJECT_BLOCKS.some(function(b) { return !b.directCob; });
+		var hasDirect = PROJECT_BLOCKS.some(function(b) { return b.directCob; });
+		addBtn.style.display = (!PROJECT_BLOCKS.length || hasParentDriven) ? '' : 'none';
+		addDirectBtn.style.display = (!PROJECT_BLOCKS.length || hasDirect) ? '' : 'none';
+	}
+
+	// The CBA / RFA / LAA forms are printed by FMD users and administrators only (CBA_CAN_PRINT_FORM): on those types the Print
+	// Preview button is hidden for anyone else. CFA keeps it. Runs whenever the allocation type is set or changes.
+	function cbaSyncPrintButton() {
+		var printBtn = document.querySelector('.btn-print');
+		var typeEl = document.getElementById('allocation_type');
+		if (!printBtn || !typeEl) return;
+		printBtn.style.display = (CBA_PRINT_RESTRICTED_TYPES.indexOf(typeEl.value) >= 0 && !CBA_CAN_PRINT_FORM) ? 'none' : '';
+	}
+
 	function cbaApplyAllocationTypeVisibility() {
+		cbaSyncPrintButton();
 		var isCBA = document.getElementById('allocation_type').value === 'CBA';
 		var usesIndependentProject = cbaUsesIndependentProject();
 
-		var vendorSection = document.getElementById('vendor_section');
-		if (vendorSection) vendorSection.style.display = isCBA ? 'none' : '';
-		var vendSearchEl = document.getElementById('vendor_search');
-		if (vendSearchEl) vendSearchEl.required = !isCBA;
+		// #vendor_section itself stays visible for every type — CBA keeps it open for its #pr_number_group
+		// field (Purchase Request Number, optional); only #vendor_name_group (and the vendor_id it carries)
+		// is CBA-specific and hides. Vendor Code/Type/Address stay hidden regardless — they only ever show once
+		// a vendor is actually picked (vendSetMode()), which cbaClearVendor() below prevents for CBA.
+		var vendorNameGroup = document.getElementById('vendor_name_group');
+		if (vendorNameGroup) vendorNameGroup.style.display = isCBA ? 'none' : '';
+		cbaApplyVendorRequirement();
 		if (isCBA) cbaClearVendor();
 
 		var biddingRow = document.getElementById('is_bidding_row');
@@ -2808,9 +2960,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		BAA_ROWS.slice().forEach(function(idx) {
 			if (BAA_ROW_BLOCK[idx] == null) baaHardRemoveLine(idx);
 		});
-		if (!PROJECT_BLOCKS.length) addProjectBlock();
-		var addBtn = document.getElementById('add_project_block_btn');
-		if (addBtn) addBtn.style.display = cbaBlocksAreParentDriven() ? '' : 'none';
+		// CBA has no "+ Add" buttons to choose from (cbaBlocksAreParentDriven() is false for it) — it must
+		// always auto-seed its one block itself. RFA/LAA instead starts empty and waits for the user to pick
+		// "+ Add New CBA" or "+ Add Direct COE Account" — see cbaUpdateAddBlockButtonsVisibility().
+		if (!PROJECT_BLOCKS.length && !cbaBlocksAreParentDriven()) addProjectBlock();
+		cbaUpdateAddBlockButtonsVisibility();
 		updateBaaRemoveButtons();
 		recomputeBaaTotals();
 		baaApplyHeaderVisibility();
@@ -3041,7 +3195,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 			VEND_ALL_DATA = json.data;
 			searchEl.disabled = false;
-			searchEl.placeholder = 'Search vendor…';
+			searchEl.placeholder = 'Search payee…';
 			vendSetupSearch();
 		} catch (err) {
 			console.error('[loadVendors]', err);
@@ -3217,6 +3371,192 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		});
 	}
 
+	// ── SARO (RFA only; a searchable, pick-only combobox) ────────────────────────
+	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date }]: every live SARO. The picked
+	// fims.fund_tracking.id lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id. It is optional.
+	// What it is for: the RFA print writes the SARO's number and date in its "C. Funding Source" block, and Status of Funds lists the
+	// RFA under that SARO. Typing in the box withdraws the pick (nothing is kept from typed text until a SARO is chosen); typing a SARO
+	// number in full counts as picking it. The whole section shows for an RFA only — sarApplyMode().
+	var SARO_ALL_DATA = [];
+	var SARO_PICKED = null;    // the SARO row picked now — its number and date go into the print preview
+	var SARO_ORIGINAL = '';    // the SARO this record was opened with: taking it OFF an existing RFA has to be said (null) on save, not just left out
+	var SARO_DEBOUNCE = null;
+	var SARO_LIST_MAX = 50;    // rows rendered at once; typing narrows the rest
+	var SARO_HINT = 'The SARO this RFA is charged to. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
+
+	function sarEl(id) {
+		return document.getElementById(id);
+	}
+
+	function sarMoney(n) {
+		return '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	}
+
+	// "2026-08-05" → "August 05, 2026" — the form the RFA print writes its dates in. Noon, so no timezone shifts the day.
+	function sarDate(d) {
+		var s = String(d == null ? '' : d).slice(0, 10);
+		var dt = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T12:00:00') : null;
+		return dt && !isNaN(dt) ? dt.toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' }) : '';
+	}
+
+	// "FY 2026 · ₱120,000,000.00 · dated August 05, 2026"
+	function sarSub(s) {
+		var date = sarDate(s.date);
+		return [s.fiscal_year ? 'FY ' + s.fiscal_year : '', sarMoney(s.amount), date ? 'dated ' + date : ''].filter(Boolean).join(' · ');
+	}
+
+	async function loadSaros() {
+		var searchEl = sarEl('saro_search');
+		var wrapper = sarEl('saro_wrapper');
+		try {
+			var json = await cba_apiFetch(API_BASE + '/budget_allocation/saros');
+			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Unexpected response format');
+
+			SARO_ALL_DATA = json.data;
+			searchEl.disabled = false;
+			sarSetupSearch();
+		} catch (err) {
+			console.error('[loadSaros]', err);
+			showError('saro_error');
+		} finally {
+			if (wrapper) wrapper.classList.remove('is-loading');
+		}
+	}
+
+	function sarFilter(q) {
+		if (!q) return SARO_ALL_DATA;
+		return SARO_ALL_DATA.filter(function(s) {
+			return String(s.saro_id || '').toLowerCase().includes(q) ||
+				String(s.description || '').toLowerCase().includes(q) ||
+				String(s.fiscal_year || '').includes(q);
+		});
+	}
+
+	function sarRenderDropdown(rows) {
+		var dd = sarEl('saro_dropdown');
+		if (!rows.length) {
+			dd.innerHTML = '<div style="padding:10px 14px;color:var(--afims-text-muted, #62657E);font-size:13px;">No matching SARO</div>';
+			dd.style.display = 'block';
+			return;
+		}
+		var shown = rows.slice(0, SARO_LIST_MAX);
+		dd.innerHTML = shown.map(function(s) {
+			var desc = String(s.description || '');
+			return '<div class="bv-item" data-id="' + pcEsc(s.id) + '">' +
+				'<div class="bv-item-name">' + pcEsc(s.saro_id || ('#' + s.id)) + '</div>' +
+				'<div class="bv-item-sub">' + pcEsc(sarSub(s)) + '</div>' +
+				(desc ? '<div class="bv-item-sub">' + pcEsc(desc.length > 90 ? desc.slice(0, 89) + '…' : desc) + '</div>' : '') +
+				'</div>';
+		}).join('') + (rows.length > shown.length ?
+			'<div style="padding:8px 14px;color:var(--afims-text-muted, #62657E);font-size:11px;">Showing the first ' +
+			shown.length + ' of ' + rows.length + ' — type to narrow the list</div>' : '');
+		dd.style.display = 'block';
+
+		dd.querySelectorAll('.bv-item').forEach(function(item) {
+			item.addEventListener('mousedown', function(e) {
+				e.preventDefault();
+				var s = SARO_ALL_DATA.find(function(x) {
+					return String(x.id) === item.dataset.id;
+				});
+				if (s) sarSelect(s);
+			});
+		});
+	}
+
+	function sarSelect(s) {
+		SARO_PICKED = s;
+		var hidden = sarEl('fund_tracking_id');
+		hidden.value = s.id;
+		hidden.dataset.label = s.saro_id || '';
+
+		sarEl('saro_search').value = s.saro_id || ('#' + s.id);
+		sarEl('saro_dropdown').style.display = 'none';
+		sarEl('saro_hint').textContent = sarSub(s) + (s.description ? ' — ' + s.description : '');
+	}
+
+	// The text in the box was edited: whatever was picked is withdrawn.
+	function sarWithdraw() {
+		SARO_PICKED = null;
+		var hidden = sarEl('fund_tracking_id');
+		if (hidden) hidden.value = '';
+		var hint = sarEl('saro_hint');
+		if (hint) hint.textContent = SARO_HINT;
+	}
+
+	function sarClear() {
+		sarWithdraw();
+		var searchEl = sarEl('saro_search');
+		if (searchEl) searchEl.value = '';
+	}
+
+	// A SARO number typed in full (case-insensitive) counts as picking it. Anything else stays unpicked — the same as no SARO.
+	function sarResolveTyped() {
+		var text = sarEl('saro_search').value.trim().toLowerCase();
+		if (!text || SARO_PICKED) return;
+		var exact = SARO_ALL_DATA.filter(function(s) {
+			return String(s.saro_id || '').trim().toLowerCase() === text;
+		});
+		if (exact.length === 1) sarSelect(exact[0]);   // two SAROs of one number: ambiguous, so it has to be picked from the list
+	}
+
+	// Called by postToApi before the RFA is saved — so clicking straight to Save after typing a full SARO number still works.
+	function sarEnsure() {
+		sarResolveTyped();
+	}
+
+	// Edit mode: the saved RFA's SARO. The read answer carries it as `saro` (a SARO deleted since still shows), the list's own copy is preferred.
+	function sarSelectFromRecord(a) {
+		SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
+		if (!SARO_ORIGINAL) return;
+		var s = SARO_ALL_DATA.find(function(x) {
+			return String(x.id) === SARO_ORIGINAL;
+		}) || a.saro;
+		if (s) sarSelect(s);
+	}
+
+	// The section shows for an RFA only; for any other type it is hidden and whatever was picked is dropped.
+	function sarApplyMode() {
+		var isRfa = document.getElementById('allocation_type').value === 'RFA';
+		var section = sarEl('saro_section');
+		if (section) section.style.display = isRfa ? '' : 'none';
+		if (!isRfa) sarClear();
+	}
+
+	function sarSetupSearch() {
+		var searchEl = sarEl('saro_search');
+		var dd = sarEl('saro_dropdown');
+
+		searchEl.addEventListener('input', function() {
+			var q = this.value.trim().toLowerCase();
+			sarWithdraw();
+			clearTimeout(SARO_DEBOUNCE);
+
+			if (!q) {
+				sarRenderDropdown(sarFilter(''));
+				return;
+			}
+
+			SARO_DEBOUNCE = setTimeout(function() {
+				if (SARO_PICKED) return;
+				sarRenderDropdown(sarFilter(q));
+			}, 150);
+		});
+
+		searchEl.addEventListener('focus', function() {
+			if (!sarEl('fund_tracking_id').value && !this.value.trim()) {
+				sarRenderDropdown(sarFilter(''));
+			}
+		});
+
+		searchEl.addEventListener('blur', function() {
+			clearTimeout(SARO_DEBOUNCE); // a pending search must not reopen the list after the user has left
+			setTimeout(function() {
+				dd.style.display = 'none';
+			}, 150);
+			sarResolveTyped();
+		});
+	}
+
 	// ── Purchase Request / Purchase Order ────────────────────────────────────────
 	// Its Number field lives in the Vendor Details row (vendor_row) — RFA / LAA → Purchase Order Number
 	// (po_number); anything else (CBA, CFA, or no type chosen yet — the same default getTypeLabel() uses) →
@@ -3386,21 +3726,76 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return PROJ_MINE_LOAD_PROMISE;
 	}
 
+	// project_code's with at least one Approved budget line (GET /budget_line_item/approved, no
+	// filters — every Approved line, across every project). Drives ONLY the live "Search project…"
+	// dropdown (blockProjAvailableData() below) — a Draft/For Review/Returned project's own request
+	// has nothing yet to allocate against, so it shouldn't be offered there at all. Resolving an
+	// already-saved project_code (edit-mode restore, RFA/LAA autofill) is untouched — those go through
+	// PROJ_ALL_DATA, same as before.
+	var PROJ_APPROVED_CODES = null;
+	var PROJ_APPROVED_LOAD_PROMISE = null;
+	async function loadApprovedProjectCodes() {
+		if (PROJ_APPROVED_CODES) return;
+		if (PROJ_APPROVED_LOAD_PROMISE) return PROJ_APPROVED_LOAD_PROMISE;
+		PROJ_APPROVED_LOAD_PROMISE = (async function() {
+			try {
+				var json = await cba_apiFetch(API_BASE + '/budget_line_item/approved');
+				var rows = (json && json.success && Array.isArray(json.data)) ? json.data : [];
+				PROJ_APPROVED_CODES = new Set(rows.map(function(r) { return String(r.project_code || ''); }).filter(Boolean));
+			} catch (err) {
+				console.error('[loadApprovedProjectCodes]', err);
+				PROJ_APPROVED_CODES = new Set();
+			}
+		})();
+		return PROJ_APPROVED_LOAD_PROMISE;
+	}
+
 	function projectBlockById(id) {
 		return PROJECT_BLOCKS.find(function(b) { return b.id === id; }) || null;
 	}
 
 	// What a project block's own search field picks, by type — CBA searches a Project directly; RFA/LAA
-	// searches an approved CBA instead (which then resolves to ITS project) — see blockSetupSearch().
+	// searches an approved CBA instead (which then resolves to ITS project) — see blockSetupSearch(). A
+	// direct COE draw (RFA/LAA only — see blockIsDirectDraw()) has no search field of its own at all, so
+	// this is never consulted for one (projectBlockTemplate()/blockSetupSearch() branch on directCob first).
 	function blockFieldNoun() {
-		return isRfaOrLaa() ? 'Parent CBA' : 'Project';
+		return isRfaOrLaa() ? 'CBA' : 'Project';
 	}
 
 	function blockFieldPlaceholder() {
 		return isRfaOrLaa() ? 'Search approved CBA by ref no. or program…' : 'Search project…';
 	}
 
-	function projectBlockTemplate(blockId, label, placeholder) {
+	// Whether one project block is a direct COE draw (no Parent CBA, no Project — see
+	// BudgetLineItemService::createDirectEarmarkForRfaApproval()'s own doc comment).
+	function blockIsDirectDraw(blockId) {
+		var b = projectBlockById(blockId);
+		return !!(b && b.directCob);
+	}
+
+	// Whether one Budget Allocation Amount line belongs to a direct-draw block — used wherever a line
+	// would otherwise assume it has a Parent CBA (its ceiling, ancestor's lock, error text).
+	function lineIsDirectDraw(idx) {
+		var blockId = BAA_ROW_BLOCK[idx];
+		return blockId != null && blockIsDirectDraw(blockId);
+	}
+
+	function projectBlockTemplate(blockId, label, placeholder, directCob) {
+		if (directCob) {
+			return '' +
+				'<div class="project-block" data-block-id="' + blockId + '" data-direct="1">' +
+				'<button type="button" class="project-block-remove" title="Remove this project">&times;</button>' +
+				'<div class="form-group">' +
+				'<label class="form-label">' + pcEsc(label) + '</label>' +
+				'<p class="input-hint">A COE account code picked directly below — no CBA, no Project.</p>' +
+				'</div>' +
+				'<input type="hidden" id="project_code_' + blockId + '" value="">' +
+				'<div id="baa_lines_' + blockId + '"></div>' +
+				'<button type="button" class="btn btn-secondary baa-restore-line-btn" id="restore_line_btn_' + blockId +
+				'" style="margin:4px 0 16px;display:none;">&#8634; Restore Removed Account Code</button>' +
+				'</div>';
+		}
+
 		var parentCbaField = '' +
 			'<div class="form-group">' +
 			'<label for="proj_search_' + blockId + '" class="form-label">' + pcEsc(label) + ' <span class="required">*</span></label>' +
@@ -3419,7 +3814,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			'<div class="form-group">' +
 			'<label for="project_choice_' + blockId + '" class="form-label">Project <span class="required">*</span></label>' +
 			'<select id="project_choice_' + blockId + '" class="form-select" disabled required></select>' +
-			'<p class="input-hint" id="project_choice_hint_' + blockId + '">Pick a Parent CBA first.</p>' +
+			'<p class="input-hint" id="project_choice_hint_' + blockId + '">Pick a CBA first.</p>' +
 			'</div>' : '';
 
 		return '' +
@@ -3439,37 +3834,51 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// Re-labels every block "Project 1" / "Parent CBA 1", … by its current position (removing one in the
-	// middle renumbers the rest) and shows/hides each block's own remove button (hidden while only one
-	// remains — CBA always has exactly one, so its button never shows).
+	// middle renumbers the rest) and shows/hides each block's own remove button. CBA always keeps exactly
+	// one block (cbaBlocksAreParentDriven() is false for it) — its button never shows. RFA/LAA blocks
+	// (Parent-CBA-driven or direct — see blockIsDirectDraw()) may be freely removed, even down to the last
+	// one: there's no "always keep at least one" invariant for them the way there is for CBA — an empty
+	// result is simply caught by cbaOnSubmit()'s own "Parent CBA Required" check at submit time.
 	function renumberProjectBlocks() {
-		var onlyOne = PROJECT_BLOCKS.length <= 1;
+		var hideRemove = !cbaBlocksAreParentDriven() && PROJECT_BLOCKS.length <= 1;
 		var noun = blockFieldNoun();
 		PROJECT_BLOCKS.forEach(function(b, i) {
 			var blockEl = document.querySelector('.project-block[data-block-id="' + b.id + '"]');
 			if (!blockEl) return;
 			var label = blockEl.querySelector('.form-label');
-			if (label) label.innerHTML = noun + ' ' + (i + 1) + ' <span class="required">*</span>';
+			if (label) {
+				label.innerHTML = b.directCob ?
+					('Direct COE Account ' + (i + 1)) :
+					(noun + ' ' + (i + 1) + ' <span class="required">*</span>');
+			}
 			var removeBtn = blockEl.querySelector('.project-block-remove');
-			if (removeBtn) removeBtn.style.visibility = onlyOne ? 'hidden' : 'visible';
+			if (removeBtn) removeBtn.style.visibility = hideRemove ? 'hidden' : 'visible';
 		});
 	}
 
-	// Dispatches a block's search field wiring by type — see blockFieldNoun()'s own comment.
+	// Dispatches a block's search field wiring by type — see blockFieldNoun()'s own comment. A direct draw
+	// has no search field at all (projectBlockTemplate()) — nothing to wire.
 	function blockSetupSearch(blockId) {
+		if (blockIsDirectDraw(blockId)) return;
 		if (isRfaOrLaa()) blockCbaSetupSearch(blockId); else blockProjSetupSearch(blockId);
 	}
 
-	async function addProjectBlock() {
+	// $directCob (RFA/LAA only — see blockIsDirectDraw()): a direct COE draw block, with no Parent CBA /
+	// Project search at all — just straight to its own COB line(s) (addBudgetAllocationLine() below).
+	async function addProjectBlock(directCob) {
+		directCob = !!directCob;
 		var blockId = ++PROJECT_BLOCK_SEQ;
 		PROJECT_BLOCKS.push({
 			id: blockId, projectCode: null, projectName: null,
 			programCode: null, programName: null, subProgramCode: null, subProgramName: null,
-			budgetAllocationProjectId: null, parentAllocationId: null
+			budgetAllocationProjectId: null, parentAllocationId: null, directCob: directCob
 		});
 
 		var container = document.getElementById('project_blocks_container');
 		var holder = document.createElement('div');
-		holder.innerHTML = projectBlockTemplate(blockId, blockFieldNoun() + ' ' + PROJECT_BLOCKS.length, blockFieldPlaceholder());
+		holder.innerHTML = projectBlockTemplate(blockId,
+			directCob ? ('Direct COE Account ' + PROJECT_BLOCKS.length) : (blockFieldNoun() + ' ' + PROJECT_BLOCKS.length),
+			blockFieldPlaceholder(), directCob);
 		var blockEl = holder.firstElementChild;
 		container.appendChild(blockEl);
 
@@ -3480,23 +3889,28 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			baaRestoreRemovedLine(blockId);
 		});
 
-		if (isRfaOrLaa()) {
+		if (directCob) {
+			// Nothing to load — no Parent CBA / Project list for a direct draw.
+		} else if (isRfaOrLaa()) {
 			await ensureCbaDataLoaded();
 		} else {
-			await loadMyProjects();
+			await Promise.all([loadMyProjects(), loadApprovedProjectCodes()]);
 		}
 		blockSetupSearch(blockId);
 		addBudgetAllocationLine(blockId);
 		renumberProjectBlocks();
+		cbaUpdateAddBlockButtonsVisibility();
+		cbaApplyVendorRequirement();
 		return blockId;
 	}
 
-	// $force bypasses the "always keep at least one project" guard — used only when switching the whole form
-	// out of block mode (switchToSingleMode()), which removes every block deliberately. The visible "×"
-	// button itself never passes it (renumberProjectBlocks() hides that button while only one block remains,
-	// so the guard is its real backstop).
+	// $force bypasses the "CBA always keeps exactly one project" guard — used only when switching the whole
+	// form out of block mode (switchToSingleMode()), which removes every block deliberately. RFA/LAA has no
+	// such guard at all (see renumberProjectBlocks()) — its visible "×" button is never hidden just for
+	// being the last one, so this check never even applies to it in practice (cbaBlocksAreParentDriven()
+	// is false only for CBA, the one type that must always keep its one block).
 	function removeProjectBlock(blockId, force) {
-		if (!force && PROJECT_BLOCKS.length <= 1) return;
+		if (!force && !cbaBlocksAreParentDriven() && PROJECT_BLOCKS.length <= 1) return;
 		BAA_ROWS.filter(function(idx) { return BAA_ROW_BLOCK[idx] === blockId; }).slice().forEach(function(idx) {
 			baaHardRemoveLine(idx);
 		});
@@ -3506,6 +3920,8 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		delete BAA_REMOVED[blockId]; // nothing left to restore into a block that no longer exists
 		renumberProjectBlocks();
 		recomputeBaaTotals();
+		cbaUpdateAddBlockButtonsVisibility();
+		cbaApplyVendorRequirement();
 	}
 
 	function blockProjRenderDropdown(blockId, data) {
@@ -3576,19 +3992,25 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// PROJ_MINE_DATA (the logged-in user's own-RC projects — see loadMyProjects()) minus whatever project
-	// every OTHER block already picked — the same project can only be allocated to one block at a time.
-	// (This block's own current pick, if any, stays offered — so reopening the dropdown to change it still
-	// shows it.)
+	// every OTHER block already picked — the same project can only be allocated to one block at a time
+	// — and minus any project with no Approved budget line yet (PROJ_APPROVED_CODES, see
+	// loadApprovedProjectCodes()) — nothing to allocate against while its own request is still
+	// Draft/For Review/Returned. (This block's own current pick, if any, stays offered — so reopening
+	// the dropdown to change it still shows it.)
 	function blockProjAvailableData(blockId) {
 		var usedCodes = PROJECT_BLOCKS.filter(function(b) {
 			return b.id !== blockId && b.projectCode;
 		}).map(function(b) {
 			return b.projectCode;
 		});
-		if (!usedCodes.length) return PROJ_MINE_DATA;
+		var thisBlock = projectBlockById(blockId);
+		var ownCode = thisBlock ? thisBlock.projectCode : null;
 
 		return PROJ_MINE_DATA.filter(function(p) {
-			return usedCodes.indexOf(p.project_code) === -1;
+			if (usedCodes.indexOf(p.project_code) !== -1) return false;
+			if (PROJ_APPROVED_CODES && p.project_code !== ownCode && !PROJ_APPROVED_CODES.has(String(p.project_code))) return false;
+
+			return true;
 		});
 	}
 
@@ -3643,9 +4065,13 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// A freshly-added project block starts with exactly one (empty) COB line. The moment its Project is picked
 	// and that line's COB list comes back, this expands it to one line per approved COB available for that
 	// project — pre-selected — instead of leaving the office to search/add them one at a time: a project with 4
-	// approved COBs shows 4 rows right away. Never runs during edit-mode restore (COB_KEEP_SELECTION > 0 —
-	// restoreProjectBlocksFromSaved() builds the exact saved set of lines itself) or once the block already has
-	// more than its one starting line (the user has since added/removed lines by hand — leave their work alone).
+	// approved COBs shows 4 rows right away. A CO project (budget_line_items.account_id hardcoded to 214,
+	// "Work-in-Process Inventory" — see form/budget-req-form.php) always comes back with exactly ONE approved
+	// line, so this auto-selects that single line too, same as the many-line COE case — there's nothing left to
+	// search/pick manually, so the office shouldn't have to. Never runs during edit-mode restore
+	// (COB_KEEP_SELECTION > 0 — restoreProjectBlocksFromSaved() builds the exact saved set of lines itself), once
+	// the block already has more than its one starting line (the user has since added/removed lines by hand —
+	// leave their work alone), or when that project has NO approved line at all yet (nothing to select).
 	async function autoExpandBlockCobLines(blockId) {
 		if (COB_KEEP_SELECTION > 0) return;
 		var idxs = BAA_ROWS.filter(function(i) { return BAA_ROW_BLOCK[i] === blockId; });
@@ -3653,7 +4079,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		var idx = idxs[0];
 		if (COB_SEL[idx]) return;
 		var data = COB_DATA[idx] || [];
-		if (data.length <= 1) return;
+		if (!data.length) return;
 
 		cobSelect(idx, data[0]);
 		for (var i = 1; i < data.length; i++) {
@@ -3679,11 +4105,13 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// block, so the reloads it triggers must not clear them (same precedent as cbaSelectProgramChain()).
 		COB_KEEP_SELECTION++;
 		try {
-			while (PROJECT_BLOCKS.length < savedBlocks.length) {
-				await addProjectBlock();
-			}
-			while (PROJECT_BLOCKS.length > savedBlocks.length) {
-				removeProjectBlock(PROJECT_BLOCKS[PROJECT_BLOCKS.length - 1].id, true);
+			// A direct-draw block's template has no Parent CBA / Project search field at all (see
+			// projectBlockTemplate()) — rebuilding from scratch, rather than reusing whatever
+			// switchToBlockMode() auto-seeded (always a non-direct block) or a stale prior block, guarantees
+			// every index gets the template that matches its saved is_direct_draw, with no mismatch to patch up.
+			PROJECT_BLOCKS.slice().forEach(function(b) { removeProjectBlock(b.id, true); });
+			for (var bi = 0; bi < savedBlocks.length; bi++) {
+				await addProjectBlock(!!savedBlocks[bi].is_direct_draw);
 			}
 
 			for (var i = 0; i < savedBlocks.length; i++) {
@@ -3691,6 +4119,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				var blockId = PROJECT_BLOCKS[i].id;
 				PROJECT_BLOCKS[i].budgetAllocationProjectId = saved.budget_allocation_project_id != null ?
 					parseInt(saved.budget_allocation_project_id, 10) : null;
+				PROJECT_BLOCKS[i].directCob = !!saved.is_direct_draw;
 				// RFA / LAA only — which Parent CBA this block draws from (restoreBlockParentLabels(), called
 				// right after this function returns, uses it plus the record's own `parents` array to show
 				// each block's own Parent CBA label in its search field).
@@ -3789,6 +4218,30 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return (v == null || v === '') ? '—' : '₱' + baaFormatAmt(parseFloat(v) || 0);
 	}
 
+	// Hides the whole Account Code search box BY DEFAULT — before anything is even picked (a brand-new
+	// line, or one still waiting on its own Project/Parent CBA to resolve), and for a CO line once it
+	// does: a CO project only ever has the one line item (account 214, "Work-in-Process Inventory", now
+	// returned as NULL by GET /budget_line_item/approved — see BudgetLineItemService::fetchApproved()'s
+	// own doc comment), auto-selected the moment the project is picked (autoExpandBlockCobLines()), so
+	// there is nothing left to search/pick there; showing the box would just be a fixed, unchangeable
+	// value (or, before anything resolves, a value nobody can predict yet) taking up space. Only shown
+	// once a line resolves to an ACTUAL COE account — a real choice among several real accounts, worth
+	// surfacing. Hidden again if the selection is cleared (cobClearSelection()) — e.g. the office
+	// removes this line or picks a different project.
+	// CO-vs-COE: rec.project_code is present for a CO line (tied to a Project), absent for a headless
+	// COE line — the same rule used everywhere else in the app, and robust now that account_code can no
+	// longer tell the two apart (see cobDeriveDocumentType()/cobMatches()/baaLineObject(), same rule).
+	function cobApplyAccountCodeVisibility(idx, rec) {
+		var group = document.getElementById('bv_group_' + idx);
+		if (!group) return;
+		var isCo = !rec || !!rec.project_code; // no selection yet, or a CO line once resolved
+		group.style.display = isCo ? 'none' : '';
+		// .baa-no-account redistributes the row's own grid columns so the remaining fields fill the gap
+		// left by Account Code's own 2fr track instead of just leaving it empty — see its own CSS rule.
+		var row = group.closest('.baa-line');
+		if (row) row.classList.toggle('baa-no-account', isCo);
+	}
+
 	// A COB's Available Amount is the derived ceiling GET /budget_line_item/approved sends as `available_amount`
 	// (BudgetLineBalanceSql::availableExpr() — suggested_amount + adjustment, less what is still reserved and
 	// already drawn) — never proposed_amount (only what the office first asked for), and no longer suggested_amount
@@ -3804,8 +4257,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 	function baaRowTemplate(idx) {
 		return '' +
-			'<div class="baa-line form-row cols-baa" data-idx="' + idx + '">' +
-			'<div class="form-group baa-bv-group">' +
+			// baa-no-account/display:none by default — nothing is resolved yet, so Account Code is hidden
+			// until this line turns out to be an actual COE account (cobApplyAccountCodeVisibility()'s own
+			// doc comment: hidden by default, shown only once resolved AND COE).
+			'<div class="baa-line form-row cols-baa baa-no-account" data-idx="' + idx + '">' +
+			'<div class="form-group baa-bv-group" id="bv_group_' + idx + '" style="display:none;">' +
 			'<label for="bv_search_' + idx + '" class="form-label">' +
 			'<span id="bv_field_label_' + idx + '">Account Code</span>' +
 			' <span class="required baa-bv-required" id="bv_required_mark_' + idx + '" style="display:none;">*</span>' +
@@ -4076,6 +4532,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	function cobRequiresProjectFirst(idx) {
 		var blockId = BAA_ROW_BLOCK[idx];
 		if (blockId != null) {
+			if (blockIsDirectDraw(blockId)) return false; // no Project to wait on — picks straight from the full COE list
 			var firstOfBlock = BAA_ROWS.find(function(i) { return BAA_ROW_BLOCK[i] === blockId; });
 			return idx === firstOfBlock;
 		}
@@ -4179,7 +4636,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	function cobMatches(idx, q) {
+		var directOnly = lineIsDirectDraw(idx); // a direct draw is COE-only — see createDirectEarmarkForRfaApproval()
 		return (COB_DATA[idx] || []).filter(function(r) {
+			if (directOnly && r.project_code) return false; // CO (tied to a Project) — see cobApplyAccountCodeVisibility()'s own doc comment
 			return !q || String(r.account_code || '').toLowerCase().includes(q) ||
 				String(r.account_title || '').toLowerCase().includes(q) ||
 				String(r.particulars || '').toLowerCase().includes(q);
@@ -4246,21 +4705,21 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		baaValidateRequestedAmount(idx); // this COB's ceiling may make an already-typed Requested Amount invalid (or valid again)
 
 		baaApplyEarmarksVisibility(idx);
+		cobApplyAccountCodeVisibility(idx, rec);
 
 		cobDeriveDocumentType(rec);
 	}
 
 	// Document Type is no longer picked by hand (see document_type_row, permanently hidden) — it's derived from
-	// whichever COB is picked, by the first digit of its account code: 1xxx = CO (Capital Outlay), 5xxx = COE
-	// (Corporate Operating Expenditure). Skipped in edit mode (the loaded record's own document_type, set in
-	// populateEditForm(), is authoritative — a line's account code shouldn't second-guess it) and effectively
-	// moot in the "generate RFA/LAA from a parent CBA" autofill (it sets its own value right after restoring
-	// lines, overriding whatever this derives in the meantime).
+	// whichever COB is picked: tied to a Project (rec.project_code present) = CO (Capital Outlay), headless =
+	// COE (Corporate Operating Expenditure) — same rule as cobApplyAccountCodeVisibility()'s own doc comment,
+	// not the account code's first digit any more (account_code/account_title are NULL for a CO line now — see
+	// BudgetLineItemService::fetchApproved()). Skipped in edit mode (the loaded record's own document_type, set
+	// in populateEditForm(), is authoritative) and effectively moot in the "generate RFA/LAA from a parent CBA"
+	// autofill (it sets its own value right after restoring lines, overriding whatever this derives in the meantime).
 	function cobDeriveDocumentType(rec) {
 		if (CBA_EDIT_MODE) return;
-		var prefix = String(rec.account_code || '').trim().charAt(0);
-		var derived = prefix === '1' ? 'CO' : prefix === '5' ? 'COE' : '';
-		if (!derived) return;
+		var derived = rec.project_code ? 'CO' : 'COE';
 
 		var docTypeEl = document.getElementById('document_type');
 		if (!docTypeEl || docTypeEl.value === derived) return;
@@ -4283,6 +4742,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		if (cbaAmtEl) cbaAmtEl.value = '';
 		baaValidateRequestedAmount(idx); // no COB any more -> no ceiling -> clears a stale error
 		baaHideEarmarksToggle(idx);
+		cobApplyAccountCodeVisibility(idx, null); // no selection -> show the search box again
 		if (clearText) {
 			var searchEl = cobEl('bv_search', idx);
 			if (searchEl) searchEl.value = '';
@@ -4415,7 +4875,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// Shows CBA Available Balance / hides Available Amount for RFA / LAA (and back for CBA / CFA), on every current line —
 	// call whenever Allocation Type changes, and once for a freshly added line.
 	function baaApplyCbaAmountVisibility(idx) {
-		var showCba = isRfaOrLaa();
+		// A direct draw has no Parent CBA, so no CBA Available Balance to show — it uses the COB's own
+		// Available Amount instead, same as CBA/CFA (see baaRequestedExceedsProposed()).
+		var showCba = isRfaOrLaa() && !lineIsDirectDraw(idx);
 		var proposedGroup = document.getElementById('proposed_amount_group_' + idx);
 		var cbaGroup = document.getElementById('cba_amount_group_' + idx);
 		if (proposedGroup) proposedGroup.style.display = showCba ? 'none' : '';
@@ -4566,6 +5028,23 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return true;
 	}
 
+	// Every project block (CBA/CFA/RFA/LAA block-mode) must have at least one line with a real account code
+	// AND a positive Requested Amount — a block saved with nothing actually picked (e.g. every row removed
+	// down to one that was never filled in) would reach Approved with nothing earmarked against it. Mirrors
+	// BudgetAllocationService::validateReferences()'s own universal check (parseLineTransaction()'s same
+	// "blank entries don't count" rule), so client and server can never disagree on what counts as empty.
+	// A no-op outside block mode (CFA's single chain has its own line(s), never project blocks).
+	function validateProjectBlocksHaveAccountCodes() {
+		if (!cbaUsesBlockProjectUI()) return true;
+		return PROJECT_BLOCKS.every(function(b) {
+			return BAA_ROWS.some(function(idx) {
+				if (BAA_ROW_BLOCK[idx] !== b.id || !COB_SEL[idx]) return false;
+				var reqEl = document.getElementById('requested_amount_' + idx + '_raw');
+				return baaParseAmt(reqEl ? reqEl.value : '') > 0;
+			});
+		});
+	}
+
 	// Clears the red error state set by validateBudgetVersionsRequired() on a row.
 	function baaBvClearError(idx) {
 		var searchEl = document.getElementById('bv_search_' + idx);
@@ -4613,9 +5092,10 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// Amount, not be read as "unknown, let it through").
 	function baaRequestedExceedsProposed(idx) {
 		if (!COB_SEL[idx]) return false; // no COB picked for this line yet
-		if (isRfaOrLaa() && !cbaParentIdForLine(idx)) return false; // this line's own block has no Parent CBA picked yet
+		var direct = lineIsDirectDraw(idx);
+		if (isRfaOrLaa() && !direct && !cbaParentIdForLine(idx)) return false; // this line's own block has no Parent CBA picked yet
 
-		var ceilEl = document.getElementById((isRfaOrLaa() ? 'cba_amount_' : 'proposed_amount_') + idx);
+		var ceilEl = document.getElementById((isRfaOrLaa() && !direct ? 'cba_amount_' : 'proposed_amount_') + idx);
 		var ceiling = ceilEl ? baaParseAmt(ceilEl.value) : 0;
 		var requested = baaParseAmt((document.getElementById('requested_amount_' + idx) || {}).value);
 		return requested > ceiling;
@@ -4632,7 +5112,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		reqEl.classList.toggle('error', exceeds);
 		var errorEl = document.getElementById('requested_amount_' + idx + '_error');
 		if (errorEl) {
-			errorEl.textContent = isRfaOrLaa() ?
+			errorEl.textContent = (isRfaOrLaa() && !lineIsDirectDraw(idx)) ?
 				'Requested Amount must not exceed the CBA Available Balance.' :
 				'Requested Amount must not exceed the Available Amount.';
 			errorEl.classList.toggle('visible', exceeds);
@@ -4694,15 +5174,26 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		}
 	}
 
-	// ── COB field: always shown ─────────────────────────────────────────────────
+	// ── COB field: always shown, EXCEPT a CO line's own Account Code box ────────────────────────────
 	// The COB field is shown for every document type / allocation type (it used to be hidden for CBA + CO).
 	// It is only *required* (the "*" marker + submit check) for RFA / LAA — see isBudgetVersionRequired().
+	// This is called from several places well beyond cobSelect()'s own direct
+	// cobApplyAccountCodeVisibility() call (grep applyBudgetVersionVisibilityForDocType — document type
+	// changes, allocation type switches, etc.) — every one of them would otherwise force a CO row's
+	// hidden box back open, since this unconditionally reset `display` before. Now it re-derives the
+	// same CO-vs-COE check per row (COB_SEL[idx].project_code — see cobApplyAccountCodeVisibility()'s
+	// own doc comment) instead of blindly showing every row.
 	function applyBudgetVersionVisibilityForDocType() {
 		var bvRequired = isBudgetVersionRequired();
 
 		document.querySelectorAll('.baa-line').forEach(function(rowEl) {
 			var bvGroup = rowEl.querySelector('.baa-bv-group');
-			if (bvGroup) bvGroup.style.display = '';
+			if (bvGroup) {
+				var sel = COB_SEL[rowEl.dataset.idx];
+				var isCo = !sel || !!sel.project_code; // no selection yet, or a CO line once resolved
+				bvGroup.style.display = isCo ? 'none' : '';
+				rowEl.classList.toggle('baa-no-account', isCo); // see cobApplyAccountCodeVisibility()'s own CSS comment
+			}
 
 			var mark = rowEl.querySelector('.baa-bv-required');
 			if (mark) mark.style.display = bvRequired ? '' : 'none';
@@ -4824,12 +5315,22 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// Account Code of its COB next to the id, so the record still reads correctly if that line item changes later.
 	function baaLineObject(idx) {
 		var sel = COB_SEL[idx] || null;
+		// CO (sel.project_code present — same rule as cobApplyAccountCodeVisibility()'s own doc comment):
+		// account_code/account_title are already NULL off GET /budget_line_item/approved for a CO line
+		// (see BudgetLineItemService::fetchApproved()) and left out of the payload here too, not just
+		// blanked client-side for display. BudgetAllocationService never reads either field back off
+		// line_transaction (confirmed — it always re-derives the real account from budget_line_item_id
+		// itself, same as everywhere else in this app), and CO's own Account Code box is hidden now too
+		// — nothing meaningful to send. COE keeps sending both, unchanged: a real user pick among several
+		// accounts, worth keeping in the saved snapshot restoreProjectBlocksFromSaved()/
+		// cbaAutofillBlockFromParent() read back on edit.
+		var isCo = !!sel && !!sel.project_code;
 		return {
 			budget_line_item_id: sel ? String(sel.budget_line_item_id) : '',
 			type_of_fund_id: sel && sel.type_of_fund_id != null ? String(sel.type_of_fund_id) : '',
 			type_of_fund: sel ? (sel.type_of_fund || '') : '',
-			account_code: sel ? (sel.account_code || '') : '',
-			account_title: sel ? (sel.account_title || '') : '',
+			account_code: (sel && !isCo) ? (sel.account_code || '') : '',
+			account_title: (sel && !isCo) ? (sel.account_title || '') : '',
 			fiscal_yr: sel && sel.fiscal_yr != null ? String(sel.fiscal_yr) : '',
 			proposed_amount: sel && sel.proposed_amount != null ? String(sel.proposed_amount) : '',
 			suggested_amount: sel && sel.suggested_amount != null ? String(sel.suggested_amount) : '',
@@ -4859,6 +5360,12 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				.map(baaLineObject).filter(baaLineIsMeaningful);
 			var block = { line_transaction: JSON.stringify(lines) };
 			if (b.budgetAllocationProjectId != null) block.budget_allocation_project_id = b.budgetAllocationProjectId;
+			if (b.directCob) {
+				// No Parent CBA, no Project — see BudgetAllocationService::validateReferences()'s own
+				// direct-draw branch, which rejects this block carrying any of those fields.
+				block.is_direct_draw = true;
+				return block;
+			}
 			if (b.parentAllocationId != null) block.parent_allocation_id = b.parentAllocationId;
 			if (b.projectCode) block.project_code = b.projectCode; else if (b.projectName) block.project_name = b.projectName;
 			if (b.programCode) block.program_code = b.programCode; else if (b.programName) block.program_name = b.programName;
@@ -4962,7 +5469,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			sel.value = '0';
 			sel.disabled = true;
 			sel.required = false;
-			if (hint) hint.textContent = 'This Parent CBA has one project.';
+			if (hint) hint.textContent = 'This CBA has one project.';
 			return;
 		}
 
@@ -4973,7 +5480,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		sel.value = '';
 		sel.disabled = false;
 		sel.required = true;
-		if (hint) hint.textContent = 'This Parent CBA has more than one project — pick which one this draw is against.';
+		if (hint) hint.textContent = 'This CBA has more than one project — pick which one this draw is against.';
 	}
 
 	// Removes every BAA line currently in one project block — call before re-seeding it from a (possibly
@@ -5020,7 +5527,15 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				var idx = blockLineIdxs[li];
 				if (idx === undefined) continue;
 
-				baaSetAmount(idx, 'requested', line.requested_amount);
+				// Requested Amount: in edit mode this IS the correct, final figure (the record's own saved
+				// history) — restore it now. For a brand-new (non-edit) draw, pre-setting it here from the
+				// PARENT CBA's own original line_transaction is what caused the Requested-Amount-already-
+				// exceeds-the-ceiling flash the moment this resolves (CBA Available Balance still reads its
+				// stale starting 0.00 here — baaRefreshCbaAmount()'s own fetch, fired a moment later inside
+				// cobRestoreLine() below, hasn't landed yet): skip it and let that fetch's own
+				// `!CBA_EDIT_MODE` branch set (and validate) it once, against the REAL live ceiling, with
+				// nothing ever shown in between.
+				if (CBA_EDIT_MODE) baaSetAmount(idx, 'requested', line.requested_amount);
 				baaSetAmount(idx, 'allocated', line.allocated_amount);
 				await cobRestoreLine(idx, line);
 			}
@@ -5075,7 +5590,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 					})
 					.forEach(function(a) {
 						addExistingSupportingDocRow(a.file_meta.document_name, a.file_meta.link,
-							a.file_meta.view_url, 'Carried over from parent CBA');
+							a.file_meta.view_url, 'Carried over from CBA');
 					});
 			} catch (err) {
 				console.error('[cba autofill] Failed to load parent supporting documents:',
@@ -5174,7 +5689,16 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			sel.required = false;
 		}
 		var hint = document.getElementById('project_choice_hint_' + blockId);
-		if (hint) hint.textContent = 'Pick a Parent CBA first.';
+		if (hint) hint.textContent = 'Pick a CBA first.';
+
+		// No Parent CBA any more -> this block's own line(s) (CBA Available Balance/Requested Amount)
+		// have nothing left to resolve against either — reset back to the one blank starting line a
+		// brand-new block gets (addBudgetAllocationLine()), same as blockWireProjectChoice()'s own
+		// blockClearLines() call does before re-seeding from a DIFFERENT parent. Previously left the old
+		// CBA's own amounts sitting there even after its Parent CBA was cleared.
+		blockClearLines(blockId);
+		addBudgetAllocationLine(blockId);
+		recomputeBaaTotals();
 	}
 
 	function blockCbaSetupSearch(blockId) {
@@ -5291,12 +5815,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		if (!invalid && field.classList.contains('baa-requested-amount')) {
 			invalid = baaRequestedExceedsProposed(field.dataset.idx);
 		}
-		// Vendor Name is pick-only (vendSetupSearch / vendOnType): typed text that never resolved to a real
-		// vendor_id is just as invalid as an empty box, even though the box itself isn't empty. Resolve an
-		// exact-name match first (vendResolveTyped) so finishing typing the full name still counts as a pick.
+		// Payee: typed text that never resolved to a real vendor_id (vendResolveTyped) is saved as a
+		// free-text payee_name instead (see postToApi()) — only an empty box (caught by isEmpty above) is
+		// invalid here.
 		if (!invalid && field.id === 'vendor_search') {
 			vendResolveTyped();
-			invalid = !document.getElementById('vendor_id').value;
 		}
 		group.classList.toggle('has-error', invalid);
 		field.classList.toggle('error', invalid);
@@ -5409,7 +5932,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	//   viewUrl — the read endpoint's presigned URL for an uploaded file
 	//             (file_meta.view_url); falls back to the link itself when that is
 	//             already a URL (a typed Google Drive link, etc.)
-	//   note    — optional pill text, e.g. 'Carried over from parent CBA'
+	//   note    — optional pill text, e.g. 'Carried over from CBA'
 	function addExistingSupportingDocRow(name, link, viewUrl, note) {
 		// The label is generic: the file name is shown on the chip right below, so
 		// repeating it as the label too just doubled it up.
@@ -5621,6 +6144,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			is_bidding: g('is_bidding') ? (g('is_bidding').checked ? '1' : '0') : '0',
 			category_id: v('category_id'),
 			vendor_id: v('vendor_id'),
+			fund_tracking_id: v('fund_tracking_id'),   // the SARO an RFA is charged to — '' for no SARO / any other type (postToApi() settles what is sent)
 			...pcrPayloadFields(), // pr_number + pr_amount, or po_number + po_amount (RFA / LAA)
 			file_data: getSupportingDocs(),
 		};
@@ -5632,16 +6156,34 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	async function postToApi(payload) {
 		// Settles a typed-but-not-yet-picked exact vendor name match before reading vendor_id below.
 		await vendEnsure();
-		payload.vendor_id = vendEl('vendor_id').value;
+		var pickedVendorId = vendEl('vendor_id').value;
+		var typedPayeeName = vendEl('vendor_search').value.trim();
+		// Vendor / Payee are mutually exclusive (see BudgetAllocationService::normalize()): a real pick wins;
+		// otherwise whatever was typed (even unmatched to any vendor on file) is sent as payee_name instead.
+		// Both keys are always sent, explicitly null when unused, so switching from one to the other on an
+		// edit actually clears the one no longer chosen instead of leaving it stale in the database.
+		if (pickedVendorId) {
+			payload.vendor_id = pickedVendorId;
+			payload.payee_name = null;
+		} else {
+			payload.vendor_id = null;
+			payload.payee_name = typedPayeeName || null;
+		}
+		// … and the same for a SARO number typed in full
+		sarEnsure();
+		payload.fund_tracking_id = sarEl('fund_tracking_id').value;
 
 		var nullableFKFields = [
 			'category_id',
-			'vendor_id',
 			'multiple_node_id',
+			'fund_tracking_id',
 		];
 		nullableFKFields.forEach(function(key) {
 			if (payload[key] === '' || payload[key] == null) delete payload[key];
 		});
+		// An existing RFA that had a SARO and has none now: leaving the field out would keep the old one, so say it (null clears it).
+		// Not sent for a record that never had one — on a database that has not got the column yet that would be an error for nothing.
+		if (CBA_EDIT_MODE && SARO_ORIGINAL && payload.fund_tracking_id === undefined) payload.fund_tracking_id = null;
 
 		// payload no longer carries a top-level parent_id at all — buildPayload() stopped sending it; each
 		// RFA/LAA project block carries its own parent_allocation_id instead (collectProjectBlocks()).
@@ -5804,26 +6346,30 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			return;
 		}
 
-		// Vendor Name is pick-only — a real vendor from the dropdown, typed to search. The generic required-
-		// fields loop above only rejects an EMPTY box, so a name typed but never actually picked (no exact
-		// match either) would otherwise sail through: vendor_id stays blank and postToApi() silently drops it
-		// from the payload, saving the record with no vendor at all. Caught here instead.
+		// Payee: a real vendor picked from the dropdown, OR a name typed that matches none — saved as a
+		// free-text payee_name instead (see vendEnsure()/postToApi()). The generic required-fields loop
+		// above already rejects an EMPTY box; nothing further to check once it isn't.
 		var vendorSearchEl = document.getElementById('vendor_search');
 		if (vendorSearchEl && vendorSearchEl.required) vendResolveTyped(); // settle an exact-name match before checking
-		if (vendorSearchEl && vendorSearchEl.required && !document.getElementById('vendor_id').value) {
-			validateField(vendorSearchEl);
-			await cbaNotify('Invalid Vendor', 'Type to search, then pick a vendor from the list — "' +
-				vendorSearchEl.value.trim() + '" does not match any vendor on file.', 'warning');
-			vendorSearchEl.focus();
+
+		// Every project block must have EITHER a Parent CBA picked, OR be a direct COE draw (directCob — no
+		// Parent CBA, no Project) for RFA / LAA — the backend refuses to save otherwise
+		// (BudgetAllocationService::validateReferences()), but checked here too so the user sees a clear
+		// message instead of a generic save error.
+		if (isRfaOrLaa() && (PROJECT_BLOCKS.length === 0 ||
+				PROJECT_BLOCKS.some(function(b) { return !b.parentAllocationId && !b.directCob; }))) {
+			await cbaNotify('CBA Required',
+				'Select an approved CBA, or add a Direct COE Account, to fund every Funding Allocation in this ' +
+				getTypeLabel().short + '.', 'warning');
 			return;
 		}
 
-		// Every project block must have a Parent CBA picked for RFA / LAA — the backend refuses to save
-		// otherwise (BudgetAllocationService::validateReferences()), but checked here too so the user sees a
-		// clear message instead of a generic save error.
-		if (isRfaOrLaa() && (PROJECT_BLOCKS.length === 0 || PROJECT_BLOCKS.some(function(b) { return !b.parentAllocationId; }))) {
-			await cbaNotify('Parent CBA Required',
-				'Select at least one approved Parent CBA to fund this ' + getTypeLabel().short + '.', 'warning');
+		// Every project block (CBA/CFA/RFA/LAA block-mode) needs at least one account code with a positive
+		// Requested Amount — mirrors BudgetAllocationService::validateReferences()'s own universal check, so
+		// a block saved with nothing actually picked can never slip through on either side.
+		if (!validateProjectBlocksHaveAccountCodes()) {
+			await cbaNotify('Account Code Required',
+				'Every Funding Allocation must have at least one account code with a Requested Amount.', 'warning');
 			return;
 		}
 
@@ -5910,9 +6456,28 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	//   CFA → CFA (Certified Funds Available — the funding-request memo FMD certifies)
 	// A Regional / District requesting office prints the regional CBA.
 	// Field names: system_docs/modules/PRINT-FORMS.md.
+	// Print paused for this type (RFA / LAA — see PRP_PAUSED in readone/print-preview-readone.php): button disabled.
+	function cbaSyncPrintPaused() {
+		var pb = document.querySelector('.btn-print');
+		if (!pb || pb.dataset.generating) return;
+		var t = (document.getElementById('allocation_type') || {}).value || '';
+		var paused = typeof prp_isPaused === 'function' && prp_isPaused(t);
+		pb.disabled = paused;
+		pb.style.opacity = paused ? '.45' : '';
+		pb.style.cursor = paused ? 'not-allowed' : '';
+		pb.title = paused ? 'Printing the ' + t + ' is paused for now' : '';
+	}
+
 	async function printCBA() {
 		var btn = document.querySelector('.btn-print');
 		if (!btn) return;
+		// The CBA / RFA / LAA forms are for FMD users and administrators to print (the button is hidden for anyone else; this and
+		// the API are the real checks).
+		var printGateType = (document.getElementById('allocation_type') || {}).value || 'CBA';
+		if (CBA_PRINT_RESTRICTED_TYPES.indexOf(printGateType) >= 0 && !CBA_CAN_PRINT_FORM) {
+			cbaNotify('Not allowed', 'Only the Financial Management Department or an administrator can print the ' + printGateType + '.', 'error');
+			return;
+		}
 		btn.disabled = true;
 		btn.innerHTML = '<span>Generating&hellip;</span>';
 
@@ -5989,6 +6554,10 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				date: CBA_CREATED_AT ? new Date(CBA_CREATED_AT).toLocaleDateString('en-US', { month: 'long', day: allocType === 'LAA' ? 'numeric' : '2-digit', year: 'numeric' }) : null,
 			};
 			if (isRegionalOffice) payload.issuing_office = 'REGIONAL';
+			// A CBA prints ONE amount: the Total Requested Amount (requested_amount_raw mirrors it), else the allocated one.
+			// The regional CBA reads `amount ?? allocated_amount ?? requested_amount`, and an EMPTY allocated_amount ('') would
+			// win over the requested one and print P0.00 — so say the amount outright, as PrintPayloadService does for a saved CBA.
+			if (allocType === 'CBA') payload.amount = v('requested_amount_raw') || v('allocated_amount_raw');
 
 			// ── CFA → the CAF print form (Certificate as to Availability of Funds) ─
 			// ── CFA → the CFA funding-request memo (CfaPrintService) ──────────────
@@ -6008,10 +6577,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			// ── RFA-specific fields ───────────────────────────────────────────────
 			// gen_rfa_docx.js reads: rfa_no, payee_name, particulars, amount,
 			// rfa_type, cert_correct_name/title/office, signatory_name_2..4,
-			// project_name, total_estimated_cost, total_funds_available,
-			// total_funded_to_date, balance, payments_outstanding, this_request,
-			// total_payments, total_contract_cost, adjustment_additive/deductive,
-			// total_allotment, funding_source (object with saro_no, saro_date,
+			// project_name, cob_line_item_ids (Part II a, b, c, g, h, j are worked out
+			// from them by RfaPrintService), payments_outstanding, this_request,
+			// adjustment_additive/deductive, funding_source (object with saro_no, saro_date,
 			// or_no, or_date, corporate_receipts, ng_support, subsidy, equity,
 			// agency_name), certFundsName/Title, recommendingName/Title,
 			// approvedName/Title.
@@ -6048,22 +6616,19 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				payload.signatory_position_3 = v('signatory_position_3') || '';
 				payload.signatory_name_4 = v('signatory_name_4') || '';
 				payload.signatory_position_4 = v('signatory_position_4') || '';
-				// A COB is an approved budget line item: it has no fund balance or SARO reference of its own, so those
-				// print blank (total funds available falls back to the amounts below).
-				var rfaBvFundBalance = 0;
-				var rfaSaroRef = '';
-				var rfaSaroDate = '';
+				// A COB is an approved budget line item: it has no SARO reference of its own — the SARO is the one picked on this
+				// RFA (the SARO section), the same number and date a saved RFA prints (PrintPayloadService). Blank when none is picked.
+				sarEnsure();
+				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.saro_id || '') : '';
+				var rfaSaroDate = SARO_PICKED ? sarDate(SARO_PICKED.date) : '';
 
-				// Financial reference fields — use raw amounts where applicable
-				payload.total_estimated_cost = v('requested_amount_raw') || '0';
-				// "Total funds made available for the year" is the fund balance of
-				// the requested Budget Version, not the requested/allocated amount.
-				payload.total_funds_available = rfaBvFundBalance > 0 ?
-					rfaBvFundBalance :
-					(v('allocated_amount_raw') || v('requested_amount_raw') || '0');
+				// Part II's money (a, b, c, g — and h, j = the amount) is worked out by RfaPrintService from the COB lines this
+				// request draws on: every line of every project block is sent by id, and the print service reads each COB's
+				// current balance, Account Payable and Disbursement itself — the same figures as a saved request's print
+				// (PrintPayloadService). Nothing is computed in the browser.
+				payload.cob_line_item_ids = BAA_ROWS.map(function(idx) { return baaLineObject(idx).budget_line_item_id; })
+					.filter(function(id, i, all) { return id && all.indexOf(id) === i; });
 				payload.this_request = v('requested_amount_raw') || '0';
-				payload.total_allotment = v('requested_amount_raw') || '0';
-				payload.total_contract_cost = v('requested_amount_raw') || '0';
 				// Funding source sub-object (SARO/OR details)
 				payload.funding_source = {
 					saro_no: rfaSaroRef,
@@ -6153,6 +6718,8 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		clearTimeout(VEND_DEBOUNCE); VEND_DEBOUNCE = null; VEND_SEQ++;
 		VEND_ALL_DATA = [];
 		VEND_MODE = 'none';
+		clearTimeout(SARO_DEBOUNCE); SARO_DEBOUNCE = null;
+		SARO_ALL_DATA = []; SARO_PICKED = null; SARO_ORIGINAL = '';
 		BAA_ROWS = []; BAA_ROW_SEQ = -1; BAA_ROW_BLOCK = {};
 		BAA_REMOVED = {};
 		var cfaRestoreBtn = document.getElementById('baa_restore_btn');

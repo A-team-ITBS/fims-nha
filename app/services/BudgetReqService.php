@@ -35,12 +35,21 @@ class BudgetReqService
 
     /**
      * The statuses of the review chain, by NAME (their ids differ per install, so they are looked up — see
-     * getStatusIdByName()). The originating office submits a request ("For Review", submitForReview()); the Financial
-     * Management Department then moves it step by step to Approved, or back (REVIEW_STEPS). Seeded by
-     * sample_data/01 and seed_data/07.
+     * getStatusIdByName()). The originating office submits a COE request ("For Review", submitForReview()); the
+     * Financial Management Department then moves it step by step to Approved, or back (REVIEW_STEPS). Seeded by
+     * sample_data/01 and seed_data/07 (a database that still has the old "Endorsed" name instead gets it
+     * renamed by alter_table/60 — see REVIEW_STEPS' own doc comment below).
+     *
+     * There is no separate "Endorsed" status any more — 'For Endorsement' now plays that exact role (the Budget
+     * Head's step, 'next' => Approved) for BOTH request types, just reached differently:
+     *   COE (region-submitted): Draft -> [Submit for Review] -> For Review -> [Budget Officer endorses] -> For Endorsement -> [Budget Head approves] -> Approved
+     *   CO  (Budget-Officer-created): Draft -> [Submit for Review] -> For Endorsement -> [Budget Head approves] -> Approved
+     * A CO request skips "For Review" entirely — the Budget Officer created it themselves, so there's no one
+     * else's review to wait through before it's ready for the Budget Head; submitForReview() sends it straight
+     * to 'For Endorsement' instead (see its own doc comment for the Programs-vs-coe_line_items test it uses).
      */
     private const STATUS_FOR_REVIEW = 'For Review';
-    private const STATUS_ENDORSED = 'Endorsed';
+    private const STATUS_FOR_ENDORSEMENT = 'For Endorsement';
     private const STATUS_APPROVED = 'Approved';
     private const STATUS_RETURNED = 'Returned';
     private const STATUS_RETURNED_TO_BUDGET_OFFICER = 'Returned to Budget Officer';
@@ -51,22 +60,22 @@ class BudgetReqService
      * row — its id differs per install), the status an approval ('next') moves it to and the status a Return ('return')
      * moves it to.
      *
-     *   For Review -> Budget Officer -> Endorsed -> Budget Head -> Approved
+     *   For Review -> Budget Officer -> For Endorsement -> Budget Head -> Approved
      *
-     * A Return goes back ONE step, to the user who endorsed it, who then sees it in their own status and can endorse it
+     * A Return goes back ONE step, to the user who acted on it, who then sees it in their own status and can act
      * again or return it further; only the Budget Officer's Return reaches the originating office ('Returned'):
      *   Budget Head returns    -> 'Returned to Budget Officer' (acted on by the Budget Officer)
      *   Budget Officer returns -> 'Returned'                   (back to the originating office)
      */
     private const REVIEW_STEPS = [
         self::STATUS_FOR_REVIEW => [
-            'actor' => 'Budget Officer', 'next' => self::STATUS_ENDORSED, 'return' => self::STATUS_RETURNED,
+            'actor' => 'Budget Officer', 'next' => self::STATUS_FOR_ENDORSEMENT, 'return' => self::STATUS_RETURNED,
         ],
-        self::STATUS_ENDORSED => [
+        self::STATUS_FOR_ENDORSEMENT => [
             'actor' => 'Budget Head',    'next' => self::STATUS_APPROVED, 'return' => self::STATUS_RETURNED_TO_BUDGET_OFFICER,
         ],
         self::STATUS_RETURNED_TO_BUDGET_OFFICER => [
-            'actor' => 'Budget Officer', 'next' => self::STATUS_ENDORSED, 'return' => self::STATUS_RETURNED,
+            'actor' => 'Budget Officer', 'next' => self::STATUS_FOR_ENDORSEMENT, 'return' => self::STATUS_RETURNED,
         ],
     ];
 
@@ -82,6 +91,7 @@ class BudgetReqService
     private string $tableLineItems = 'fims.budget_line_items';
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableComponentType = 'fims.component_type';
+    private string $tableSubComponentType = 'fims.sub_component_type';
     private string $tableProgram = 'fims.program';
     private string $tableSubProgram = 'fims.sub_program';
     private string $tableProject = 'fims.project';
@@ -114,6 +124,59 @@ class BudgetReqService
     }
 
     /**
+     * A Project's own remaining balance from the PRECEDING fiscal year ($fiscalYr - 1) — the same
+     * available_amount/remaining_balance formula every other balance figure in the app uses
+     * (BudgetLineBalanceSql — the COB's Remaining Balance, the RFA/LAA page, the Budget Revision
+     * form's Current balance), applied to that one Project's own Approved budget_line_item (account
+     * 214, "Work-in-Process Inventory" — a CO Project only ever carries the one line item, see
+     * form/budget-req-form.php's bgr_addProjectBlock() doc comment). Scoped to Approved requests
+     * only — same as every other reader of this formula (CobService, BudgetLineItemService) — a
+     * still-Draft/For Review prior-year request has no stable suggested_amount/revised_amount yet.
+     *
+     * Informational only: the Budget Request form's regular (non-COE) flow shows this next to an
+     * EXISTING project picked for a new fiscal year's request, as a reference for the preparer
+     * manually choosing that project's own Beginning Balance — it is never auto-filled into any
+     * amount field. 'found' is false (available_amount 0) when the project had no Approved request
+     * in that prior year at all (a brand-new project, or one whose prior year never got approved) —
+     * the caller should treat that as "no reference figure available", not "zero balance".
+     */
+    public function priorYearProjectBalance(string $projectCode, int $fiscalYr): array
+    {
+        try {
+            $priorYr = $fiscalYr - 1;
+            $approvedId = $this->getStatusIdByName(self::STATUS_APPROVED);
+            if ($projectCode === '' || $approvedId === null) {
+                return ['success' => true, 'data' => ['fiscal_yr' => $priorYr, 'available_amount' => 0.0, 'found' => false]];
+            }
+
+            $availableExpr = BudgetLineBalanceSql::correlatedAvailableExpr('li');
+            $row = App\ExecuteRow(
+                "SELECT {$availableExpr} AS available_amount
+                 FROM {$this->tableLineItems} li
+                 JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
+                 JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
+                 JOIN {$this->table} br ON br.budget_reference_number = brp.budget_reference_number
+                 WHERE bprj.project_code = ".App\QuotedValue($projectCode, DataType::STRING, 'DB')."
+                   AND br.fiscal_yr = {$priorYr}
+                   AND br.status_id = {$approvedId}
+                 ORDER BY li.budget_line_item_id DESC
+                 LIMIT 1",
+                'DB'
+            );
+
+            return ['success' => true, 'data' => [
+                'fiscal_yr' => $priorYr,
+                'available_amount' => $row ? (float) $row['available_amount'] : 0.0,
+                'found' => $row !== null,
+            ]];
+        } catch (\Throwable $e) {
+            App\LogError('BudgetReqService::priorYearProjectBalance '.$e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to compute the prior fiscal year balance.'];
+        }
+    }
+
+    /**
      * Stamps budget_req.submitted_at with NOW() — the date of the request's latest save / submission.
      * Run it inside the caller's open transaction, so the stamp commits (or rolls back) with the change itself.
      */
@@ -130,6 +193,13 @@ class BudgetReqService
         $accountId = trim((string) ($lineItem['account_id'] ?? ''));
         $amount = $lineItem['proposed_amount'] ?? $lineItem['amount'] ?? '';
         $particulars = trim((string) ($lineItem['particulars'] ?? ''));
+        // Historically only ever set later, by Budget Processing — the Budget Request form's regular
+        // (non-COE) flow now collects the office's own initial pick up front too (see
+        // form/budget-req-form.php's Type of Fund select), so it's required here like every other field.
+        $typeOfFundId = trim((string) ($lineItem['type_of_fund_id'] ?? ''));
+        // Required here too, same form — a fixed short list (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS),
+        // not a lookup table (see migration "65 - budget_line_items_add_source_of_fund.sql").
+        $sourceOfFund = trim((string) ($lineItem['source_of_fund'] ?? ''));
         $label = 'Project '.($projectIndex + 1).', line item '.($index + 1).': ';
 
         if ($accountId === '') {
@@ -141,6 +211,15 @@ class BudgetReqService
         if ($particulars === '') {
             return $label.'particulars is required.';
         }
+        if ($typeOfFundId === '') {
+            return $label.'select a type of fund.';
+        }
+        if ($sourceOfFund === '') {
+            return $label.'select a source of fund.';
+        }
+        if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+            return $label."source of fund '{$sourceOfFund}' is not valid.";
+        }
 
         $account = App\ExecuteRow(
             "SELECT account_id FROM {$this->tableChartOfAccounts}
@@ -150,6 +229,14 @@ class BudgetReqService
         );
         if (!$account) {
             return $label."chart of accounts entry '{$accountId}' does not exist or is not postable.";
+        }
+
+        $typeOfFundExists = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableTypeOfFund} WHERE type_of_fund_id = ".App\QuotedValue($typeOfFundId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+            'DB'
+        );
+        if ($typeOfFundExists === 0) {
+            return $label."type of fund '{$typeOfFundId}' does not exist.";
         }
 
         return null;
@@ -218,6 +305,21 @@ class BudgetReqService
                 if ($projectRow['program_code'] !== $programCode) {
                     return "Project '{$projectCode}' does not belong to program '{$programCode}'.";
                 }
+            } else {
+                // A brand-new project (typed name, no existing project_code) needs its own region picked —
+                // an existing project already has one (or doesn't; either way this form never reassigns it,
+                // see resolveProjectCode()).
+                $rcId = trim((string) ($project['rc_id'] ?? ''));
+                if ($rcId === '') {
+                    return 'Project '.($pi + 1).': select a region for this new project.';
+                }
+                $rcExists = (int) App\ExecuteScalar(
+                    'SELECT COUNT(*) FROM fims.responsibility_code WHERE rc_id = '.App\QuotedValue($rcId, DataType::STRING, 'DB'),
+                    'DB'
+                );
+                if ($rcExists === 0) {
+                    return 'Project '.($pi + 1).": region '{$rcId}' does not exist.";
+                }
             }
 
             if (empty($lineItems)) {
@@ -259,7 +361,12 @@ class BudgetReqService
         }
 
         $projectName = trim((string) ($project['project_name'] ?? ''));
-        $result = (new ProjectService())->findOrCreateByName($projectName, $programCode, $subProgramCode, (int) $fiscalYr);
+        // The region manually picked for a brand-new project (see validateProgramBlock's own check,
+        // which already required this before insertProjectsAndLineItems() got here) — an EXISTING
+        // project (project_code branch above) keeps whatever region it already has; this form never
+        // reassigns one.
+        $rcId = trim((string) ($project['rc_id'] ?? ''));
+        $result = (new ProjectService())->findOrCreateByName($projectName, $programCode, $subProgramCode, (int) $fiscalYr, $rcId);
         if (!$result['success']) {
             throw new \Exception($result['message'] ?? "Failed to resolve project '{$projectName}'.");
         }
@@ -323,7 +430,7 @@ class BudgetReqService
      * rows), batching the three child queries with one IN (...) each
      * rather than querying per header.
      */
-    private function attachProgramsToHeaders(array $headerRows): array
+    private function attachProgramsToHeaders(array $headerRows, bool $excludeSupplemental = false): array
     {
         if (empty($headerRows)) {
             return [];
@@ -332,21 +439,29 @@ class BudgetReqService
         $ids = array_map(fn ($row) => (string) $row['budget_reference_number'], $headerRows);
         $idList = implode(', ', array_map(fn ($id) => App\QuotedValue($id, DataType::STRING, 'DB'), $ids));
 
+        // $excludeSupplemental (the Budget Requirements / proposal screens): leave out the lines of supplemental projects and the programs / projects that exist only
+        // for them — see suppOnlyProgramSql(). Off by default: fetchById() and the review guards must see everything.
+        $noSuppProgram = $excludeSupplemental ? ' AND NOT ' . $this->suppOnlyProgramSql('brp') : '';
+        $noSuppProject = $excludeSupplemental ? ' AND NOT ' . $this->suppOnlyProjectSql('brp2') : '';
+        $noSuppLine    = $excludeSupplemental ? ' AND li.supplemental_revision_id IS NULL' : '';
+
         $programRows = App\ExecuteRows(
             "SELECT brp.*, pg.program_name, sp.sub_program_name
              FROM {$this->tableBudgetReqProgram} brp
              LEFT JOIN {$this->tableProgram} pg ON pg.program_code = brp.program_code
              LEFT JOIN {$this->tableSubProgram} sp ON sp.sub_program_code = brp.sub_program_code
-             WHERE brp.budget_reference_number IN ({$idList})
+             WHERE brp.budget_reference_number IN ({$idList}){$noSuppProgram}
              ORDER BY brp.budget_req_program_id ASC",
             'DB'
         ) ?: [];
 
         $projectRows = App\ExecuteRows(
-            "SELECT brp2.budget_req_project_id, brp2.budget_req_program_id, brp2.budget_reference_number, brp2.project_code, brp2.location, pj.project_name
+            "SELECT brp2.budget_req_project_id, brp2.budget_req_program_id, brp2.budget_reference_number, brp2.project_code, brp2.location,
+                    pj.project_name, pj.rc_id, rc.rc_code, rc.rc_name
              FROM {$this->tableBudgetReqProject} brp2
              LEFT JOIN {$this->tableProject} pj ON pj.project_code = brp2.project_code
-             WHERE brp2.budget_reference_number IN ({$idList})
+             LEFT JOIN fims.responsibility_code rc ON rc.rc_id = pj.rc_id
+             WHERE brp2.budget_reference_number IN ({$idList}){$noSuppProject}
              ORDER BY brp2.budget_req_project_id ASC",
             'DB'
         ) ?: [];
@@ -355,6 +470,11 @@ class BudgetReqService
             // revision_amount: the line's net of approved Budget Revisions / Realignments, summed from the ledger fims.budget_line_item_revision_transaction;
             // latest_adjustment: the amount of its last ledger row (the card's "Latest adjustment"); held_amount: what approved CBAs / CFAs hold against the line and RFAs / LAAs have drawn (the earmark table). The Budget Revision form works out the
             // line's current balance from them: suggested_amount + revision_amount - held_amount (approving a revision no longer changes suggested_amount)
+            // account_code/account_title: meaningful for a COE line item (its account is the real PS/MOOE account
+            // the office picked — see budget-preview-readone.php's bpv_coeBlockHtml, which shows it), but NOT for a
+            // regular-flow line item, which is always coded to the fixed "Work-in-Process Inventory" placeholder
+            // account until Budget Processing re-codes it — bpv_tableHtml's `showAccountCode` flag hides the column
+            // there rather than this query needing to filter it out per row.
             "SELECT li.*, coa.account_code, coa.account_title,
                     tof.name AS type_of_fund_name, ct.name AS component_name,
                     " . BudgetLineBalanceSql::revisionExpr('li') . " AS revision_amount,
@@ -364,7 +484,7 @@ class BudgetReqService
              LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
              LEFT JOIN {$this->tableTypeOfFund} tof ON tof.type_of_fund_id = li.type_of_fund_id
              LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
-             WHERE li.budget_reference_number IN ({$idList})
+             WHERE li.budget_reference_number IN ({$idList}){$noSuppLine}
              ORDER BY li.budget_req_project_id ASC, li.budget_line_item_id ASC",
             'DB'
         ) ?: [];
@@ -404,26 +524,120 @@ class BudgetReqService
         return $headerRows;
     }
 
+    /* ── Supplemental projects on the proposal screens ────────────────────────────────────────────────────────────────────────────────────────
+       A supplemental project (BudgetRevisionService::approveSupplemental()) is a NEW project released by a DBM SARO and added straight to the APPROVED budget: it was never
+       part of a budget PROPOSAL. Its budget lines carry a tag, fims.budget_line_items.supplemental_revision_id (03 - alter_table/63). COB Monitoring and RFA / LAA Monitoring
+       show them (they read their own queries); the Budget Requirements (proposal) screens must not, so they ask for $excludeSupplemental.
+       "Exists only for them": the approval REUSES a program row / project row that is already in the office's request, so one of those can hold both ordinary and tagged
+       lines — it stays, with its ordinary lines. Only a request / program / project whose lines are ALL tagged is left out. A request with no line at all is never left out. */
+
+    private static ?bool $suppTagExists = null;
+
     /**
+     * Blanks out every header's 'programs' (never 'coe_line_items') when the caller is a plain Regional/District
+     * (originating office) user — Program-based origination now belongs to FMD (or a superadmin) only, so their
+     * own list / "View Proposal" COB should never surface a Program a header still carries from before that rule
+     * (fetchAlls() is the one place both GET /budget_req/all and /budget_req/list read headers from). $userId = 0
+     * (no caller resolved) leaves the data untouched — only a positively-identified originating office is narrowed.
+     */
+    private function stripProgramsForOriginatingOffice(array $headerRows, int $userId): array
+    {
+        if ($userId <= 0 || !$this->isOriginatingOfficeUser($userId)) {
+            return $headerRows;
+        }
+        foreach ($headerRows as &$header) {
+            $header['programs'] = [];
+        }
+        unset($header);
+
+        return $headerRows;
+    }
+
+    /**
+     * Whether the proposal filter can be applied: $requested AND the tag column exists. A database that has not had 03 - alter_table/63 yet has no tagged line (the approval that
+     * writes the tag needs the column too), so the filter is simply skipped there instead of failing every proposal screen on a missing column.
+     */
+    public static function excludeSupplemental(bool $requested): bool
+    {
+        if (!$requested) {
+            return false;
+        }
+        if (self::$suppTagExists === null) {
+            self::$suppTagExists = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'fims' AND table_name = 'budget_line_items' AND column_name = 'supplemental_revision_id'",
+                'DB'
+            ) > 0;
+        }
+
+        return self::$suppTagExists;
+    }
+
+    // A budget request (alias $a of fims.budget_req) whose lines are all tagged — i.e. one that supplemental approvals created, with nothing of a proposal in it.
+    private function suppOnlyHeaderSql(string $a): string
+    {
+        $li = $this->tableLineItems;
+
+        return "(EXISTS (SELECT 1 FROM {$li} xt WHERE xt.budget_reference_number = {$a}.budget_reference_number AND xt.supplemental_revision_id IS NOT NULL)
+                 AND NOT EXISTS (SELECT 1 FROM {$li} xo WHERE xo.budget_reference_number = {$a}.budget_reference_number AND xo.supplemental_revision_id IS NULL))";
+    }
+
+    // A program row (alias $a of budget_req_program) whose projects' lines are all tagged.
+    private function suppOnlyProgramSql(string $a): string
+    {
+        $li  = $this->tableLineItems;
+        $prj = $this->tableBudgetReqProject;
+
+        return "(EXISTS (SELECT 1 FROM {$prj} xj JOIN {$li} xt ON xt.budget_req_project_id = xj.budget_req_project_id
+                          WHERE xj.budget_req_program_id = {$a}.budget_req_program_id AND xt.supplemental_revision_id IS NOT NULL)
+                 AND NOT EXISTS (SELECT 1 FROM {$prj} xj JOIN {$li} xo ON xo.budget_req_project_id = xj.budget_req_project_id
+                                  WHERE xj.budget_req_program_id = {$a}.budget_req_program_id AND xo.supplemental_revision_id IS NULL))";
+    }
+
+    // A project row (alias $a of budget_req_project) whose lines are all tagged.
+    private function suppOnlyProjectSql(string $a): string
+    {
+        $li = $this->tableLineItems;
+
+        return "(EXISTS (SELECT 1 FROM {$li} xt WHERE xt.budget_req_project_id = {$a}.budget_req_project_id AND xt.supplemental_revision_id IS NOT NULL)
+                 AND NOT EXISTS (SELECT 1 FROM {$li} xo WHERE xo.budget_req_project_id = {$a}.budget_req_project_id AND xo.supplemental_revision_id IS NULL))";
+    }
+
+    /**
+     * @param bool   $excludeSupplemental true on the proposal screens: leave out the supplemental projects' lines and what exists only for them (requests, programs, projects), and
+     *                                    keep them out of the counts, the totals and the pagination. False (default) = everything, as the Budget Amendment form's line picker needs.
      * @param string $rcCodeFrom only requests of RCs whose rc_code sorts at or after this value (e.g.
      *                           "35-074-0000001-000" = the Regional and District offices, which come after
      *                           the central departments). Each row also carries its RC (rc_code, rc_name,
      *                           rc_office_type) and that RC's parent (rc_parent_id / _code / _name), which
      *                           the tree view of the budget request list groups by.
      */
-    public function fetchAlls(?int $page = null, int $limit = 10, string $fiscalYr = '', string $programCode = '', string $rcId = '', string $rcCodeFrom = ''): array
+    public function fetchAlls(?int $page = null, int $limit = 10, string $fiscalYr = '', string $programCode = '', string $rcId = '', string $rcCodeFrom = '', int $userId = 0, string $alsoIncludeRcId = '', bool $excludeSupplemental = false): array
     {
         try {
+            $excludeSupplemental = self::excludeSupplemental($excludeSupplemental);   // skipped on a database without the tag column (03 - alter_table/63)
             $where = ['1=1'];
 
             if ($fiscalYr !== '') {
                 $where[] = 'br.fiscal_yr = '.(int) $fiscalYr;
             }
+            if ($excludeSupplemental) {
+                // a request that only supplemental approvals created is not a proposal: no list row, no count, no KPI amount
+                $where[] = 'NOT ' . $this->suppOnlyHeaderSql('br');
+            }
             if ($programCode !== '') {
                 $where[] = "EXISTS (SELECT 1 FROM {$this->tableBudgetReqProgram} brp
                                      WHERE brp.budget_reference_number = br.budget_reference_number
-                                       AND brp.program_code = ".App\QuotedValue($programCode, DataType::STRING, 'DB').')';
+                                       AND brp.program_code = ".App\QuotedValue($programCode, DataType::STRING, 'DB')
+                    . ($excludeSupplemental ? ' AND NOT ' . $this->suppOnlyProgramSql('brp') : '') . ')';
             }
+            // $rcId / $rcCodeFrom / $alsoIncludeRcId are OR'd together, not AND'd — each names an
+            // independent way a row can be "in scope", and a row only needs to satisfy one. In
+            // practice no caller today sets more than one of these at once except the FMD "View
+            // Proposal" widen (rc_code_from, with $rcId already forced '' by resolveBudgetReqRcFilter)
+            // and GET /fmd/budget_req/list ($rcCodeFrom + $alsoIncludeRcId together — see its own doc
+            // comment: FMD's own Program-based requests, under FMD's own rc_id, don't sort at or after
+            // CENTRAL_REVIEW_RC_CODE_FROM, so they'd otherwise never appear in FMD's own list).
+            $rcWhereParts = [];
             if ($rcId !== '') {
                 // A parent RC also sees its descendants' rows (e.g. a Region 3 user
                 // sees Region 3's district offices too) — not a flat equality.
@@ -432,13 +646,24 @@ class BudgetReqService
                     fn ($id) => App\QuotedValue($id, DataType::STRING, 'DB'),
                     $rcIds
                 ));
-                $where[] = "br.rc_id IN ({$quotedRcIds})";
+                $rcWhereParts[] = "br.rc_id IN ({$quotedRcIds})";
             }
             if ($rcCodeFrom !== '') {
-                $where[] = 'br.rc_id IN (SELECT rc_id FROM fims.responsibility_code WHERE rc_code >= '
+                $rcWhereParts[] = 'br.rc_id IN (SELECT rc_id FROM fims.responsibility_code WHERE rc_code >= '
                     .App\QuotedValue($rcCodeFrom, DataType::STRING, 'DB').')';
             }
+            if ($alsoIncludeRcId !== '') {
+                $rcWhereParts[] = 'br.rc_id = '.App\QuotedValue($alsoIncludeRcId, DataType::STRING, 'DB');
+            }
+            if ($rcWhereParts) {
+                $where[] = '('.implode(' OR ', $rcWhereParts).')';
+            }
             $whereSql = implode(' AND ', $where);
+
+            // the counts / total of each request, kept in step with what attachProgramsToHeaders() will list
+            $progCountWhere = $excludeSupplemental ? 'WHERE NOT ' . $this->suppOnlyProgramSql('xp') : '';
+            $projCountWhere = $excludeSupplemental ? 'WHERE NOT ' . $this->suppOnlyProjectSql('xj2') : '';
+            $liCountWhere   = $excludeSupplemental ? 'WHERE supplemental_revision_id IS NULL' : '';
 
             $joinSql = "SELECT br.*, st.name AS status_name, st.color AS status_color,
                                rc.rc_code, rc.rc_name, rc.office_type AS rc_office_type,
@@ -453,18 +678,21 @@ class BudgetReqService
                         LEFT JOIN fims.responsibility_code rc ON rc.rc_id = br.rc_id
                         LEFT JOIN fims.responsibility_code prc ON prc.rc_id = rc.parent_rc_id
                         LEFT JOIN (
-                            SELECT budget_reference_number, COUNT(*) AS program_count
-                            FROM {$this->tableBudgetReqProgram}
-                            GROUP BY budget_reference_number
+                            SELECT xp.budget_reference_number, COUNT(*) AS program_count
+                            FROM {$this->tableBudgetReqProgram} xp
+                            {$progCountWhere}
+                            GROUP BY xp.budget_reference_number
                         ) prg ON prg.budget_reference_number = br.budget_reference_number
                         LEFT JOIN (
-                            SELECT budget_reference_number, COUNT(*) AS project_count
-                            FROM {$this->tableBudgetReqProject}
-                            GROUP BY budget_reference_number
+                            SELECT xj2.budget_reference_number, COUNT(*) AS project_count
+                            FROM {$this->tableBudgetReqProject} xj2
+                            {$projCountWhere}
+                            GROUP BY xj2.budget_reference_number
                         ) proj ON proj.budget_reference_number = br.budget_reference_number
                         LEFT JOIN (
                             SELECT budget_reference_number, COUNT(*) AS li_count, SUM(proposed_amount) AS li_total
                             FROM {$this->tableLineItems}
+                            {$liCountWhere}
                             GROUP BY budget_reference_number
                         ) li ON li.budget_reference_number = br.budget_reference_number
                         LEFT JOIN LATERAL (
@@ -480,19 +708,19 @@ class BudgetReqService
             if ($page === null) {
                 $data = App\ExecuteRows($joinSql.' ORDER BY br.fiscal_yr DESC, br.budget_reference_number DESC', 'DB') ?: [];
 
-                return ['success' => true, 'data' => $this->attachProgramsToHeaders($data)];
+                return ['success' => true, 'data' => $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $userId)];
             }
 
             $offset = ($page - 1) * $limit;
 
             $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} br WHERE {$whereSql}", 'DB');
             $data = App\ExecuteRows($joinSql." ORDER BY br.fiscal_yr DESC, br.budget_reference_number DESC LIMIT {$limit} OFFSET {$offset}", 'DB') ?: [];
-            $data = $this->attachProgramsToHeaders($data);
+            $data = $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $userId);
 
             $totalAmount = (float) App\ExecuteScalar(
                 "SELECT COALESCE(SUM(li.proposed_amount), 0) FROM {$this->tableLineItems} li
                  JOIN {$this->table} br ON br.budget_reference_number = li.budget_reference_number
-                 WHERE {$whereSql}",
+                 WHERE {$whereSql}" . ($excludeSupplemental ? ' AND li.supplemental_revision_id IS NULL' : ''),
                 'DB'
             );
 
@@ -510,6 +738,143 @@ class BudgetReqService
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * COE's own chart-of-accounts tree (5-01 Personal Services / 5-02 Maintenance and Other Operating
+     * Expenses), rolled up across every budget request this scope covers — backs the "View Proposal" COB's
+     * "CORPORATE OPERATING EXPENDITURE" table (bgrv_openCobModal, budget-req-readone.php), which used to fold
+     * COE line items into just two rows (PS / MOOE) with no account breakdown. Gives a Regional/District
+     * office the same account-level detail BurService otherwise only shows once a request is Approved — this
+     * is NOT restricted to Approved, since the COB reflects whatever status a request currently holds, same as
+     * fetchAlls(). Same $rcId / $rcCodeFrom / $fiscalYr scope fetchAlls() uses.
+     *
+     * Same account_id / account_code / account_title / parent_account_id shape BurService / chart-of-accounts-
+     * page.php use, with four amount keys (not BurService's seven, which need an Approved request's actual
+     * RFA/LAA draw and disbursement — meaningless before Approved): proposed (budget_line_items.proposed_amount),
+     * approved (suggested_amount), adjustment (the native adjustment column — a Budget Revision's net effect),
+     * revised (approved + adjustment) — the same four figures bgrv_cobCollect already computes client-side per
+     * line item, just rolled up by account instead of folded into a flat PS/MOOE pair.
+     *
+     * @return array{success: bool, data?: array, totals?: array, message?: string}
+     */
+    public function fetchCoeTree(string $fiscalYr, string $rcId = '', string $rcCodeFrom = ''): array
+    {
+        try {
+            $where = ['li.budget_req_project_id IS NULL', "(coa.account_code LIKE '5-01%' OR coa.account_code LIKE '5-02%')"];
+            if ($fiscalYr !== '') {
+                $where[] = 'br.fiscal_yr = '.(int) $fiscalYr;
+            }
+            if ($rcId !== '') {
+                $rcIds = GlobalService::getRcIdsInScope($rcId) ?: [$rcId];
+                $quotedRcIds = implode(', ', array_map(
+                    fn ($id) => App\QuotedValue($id, DataType::STRING, 'DB'),
+                    $rcIds
+                ));
+                $where[] = "br.rc_id IN ({$quotedRcIds})";
+            }
+            if ($rcCodeFrom !== '') {
+                $where[] = 'br.rc_id IN (SELECT rc_id FROM fims.responsibility_code WHERE rc_code >= '
+                    .App\QuotedValue($rcCodeFrom, DataType::STRING, 'DB').')';
+            }
+
+            $leafRows = App\ExecuteRows(
+                "SELECT coa.account_id, coa.account_code, coa.account_title, coa.parent_account_id,
+                        COALESCE(SUM(li.proposed_amount), 0) AS proposed,
+                        COALESCE(SUM(li.suggested_amount), 0) AS approved,
+                        COALESCE(SUM(li.adjustment), 0) AS adjustment,
+                        COALESCE(SUM(li.suggested_amount + li.adjustment), 0) AS revised
+                 FROM {$this->tableLineItems} li
+                 JOIN {$this->table} br ON br.budget_reference_number = li.budget_reference_number
+                 JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
+                 WHERE ".implode(' AND ', $where)."
+                 GROUP BY coa.account_id, coa.account_code, coa.account_title, coa.parent_account_id",
+                'DB'
+            ) ?: [];
+
+            $accounts = $this->coeTreeAncestorsOf(array_map(fn ($r) => (string) $r['account_id'], $leafRows));
+            $zeroAmounts = ['proposed' => 0.0, 'approved' => 0.0, 'adjustment' => 0.0, 'revised' => 0.0];
+            $sums = [];
+            foreach (array_keys($accounts) as $id) {
+                $sums[$id] = $zeroAmounts;
+            }
+
+            foreach ($leafRows as $leaf) {
+                $id = (string) $leaf['account_id'];
+                if (!isset($accounts[$id])) {
+                    continue; // a code outside 5-01% / 5-02% cannot happen (the WHERE already restricts it), kept defensive only
+                }
+                $cursor = $id;
+                while ($cursor !== null && isset($accounts[$cursor])) {
+                    foreach (array_keys($zeroAmounts) as $k) {
+                        $sums[$cursor][$k] = round($sums[$cursor][$k] + (float) $leaf[$k], 2);
+                    }
+                    $parent = $accounts[$cursor]['parent_account_id'];
+                    $cursor = $parent !== null ? (string) $parent : null;
+                }
+            }
+
+            $data = [];
+            foreach ($accounts as $id => $acc) {
+                $data[] = [
+                    'account_id' => $acc['account_id'],
+                    'account_code' => $acc['account_code'],
+                    'account_title' => $acc['account_title'],
+                    'parent_account_id' => isset($accounts[(string) $acc['parent_account_id']]) ? $acc['parent_account_id'] : null,
+                ] + $sums[$id];
+            }
+
+            $totals = $zeroAmounts;
+            foreach ($data as $row) {
+                if ($row['parent_account_id'] === null) { // the two roots, 5-01 and 5-02 — already the sum of everything under them
+                    foreach (array_keys($zeroAmounts) as $k) {
+                        $totals[$k] = round($totals[$k] + $row[$k], 2);
+                    }
+                }
+            }
+
+            return ['success' => true, 'data' => $data, 'totals' => $totals];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Every chart-of-accounts code that carries a COE line item (the query's leaves) PLUS every one of their
+     * ancestors up to (and including) '5-01' / '5-02' themselves — same recursive walk as BurService's own
+     * ancestorsOf(), kept as this class's own copy (different amount shape — see fetchCoeTree's doc).
+     *
+     * @param string[] $leafIds
+     * @return array<string, array{account_id:string, account_code:string, account_title:string, parent_account_id:?string}>
+     */
+    private function coeTreeAncestorsOf(array $leafIds): array
+    {
+        if (!$leafIds) {
+            return [];
+        }
+        $ids = implode(', ', array_map(fn ($id) => App\QuotedValue((string) $id, DataType::STRING, 'DB'), $leafIds));
+        $rows = App\ExecuteRows(
+            "WITH RECURSIVE anc AS (
+                 SELECT account_id, account_code, account_title, parent_account_id
+                 FROM {$this->tableChartOfAccounts}
+                 WHERE account_id IN ({$ids})
+                 UNION ALL
+                 SELECT p.account_id, p.account_code, p.account_title, p.parent_account_id
+                 FROM anc
+                 JOIN {$this->tableChartOfAccounts} p ON p.account_id = anc.parent_account_id
+             )
+             SELECT DISTINCT account_id, account_code, account_title, parent_account_id
+             FROM anc
+             WHERE account_code LIKE '5-01%' OR account_code LIKE '5-02%'",
+            'DB'
+        ) ?: [];
+
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(string) $r['account_id']] = $r;
+        }
+
+        return $out;
     }
 
     /**
@@ -591,9 +956,16 @@ class BudgetReqService
             return ['success' => false, 'message' => $err];
         }
         if ($rcId === '') {
-            // Defense in depth — the route is expected to have already resolved this
-            // from the caller's own uac.users.rc_id (GlobalService::getUserRcId()).
+            // Defense in depth — the route is expected to have already required this
+            // (the form's own #bgr-region picks which Region the request is FOR).
             return ['success' => false, 'message' => 'rc_id is required.'];
+        }
+        $rcExists = (int) App\ExecuteScalar(
+            'SELECT COUNT(*) FROM fims.responsibility_code WHERE rc_id = '.App\QuotedValue($rcId, DataType::STRING, 'DB'),
+            'DB'
+        );
+        if ($rcExists === 0) {
+            return ['success' => false, 'message' => "Region '{$rcId}' does not exist."];
         }
 
         try {
@@ -678,6 +1050,20 @@ class BudgetReqService
             $accountId = trim((string) ($lineItem['account_id'] ?? ''));
             $amount = $lineItem['proposed_amount'] ?? $lineItem['amount'] ?? '';
             $particulars = trim((string) ($lineItem['particulars'] ?? ''));
+            // Required here like the regular (non-COE) flow's own validateLineItem() — the form now
+            // collects a Type of Fund per COE line item too (form/budget-req-form.php's Type of Fund select).
+            $typeOfFundId = trim((string) ($lineItem['type_of_fund_id'] ?? ''));
+            // Required too, PER LINE ITEM (unlike Type of Fund/Component, which are shared across the
+            // whole COE request) — different account codes under the same Sub-Component can plausibly be
+            // funded differently. Fixed short list (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS), not a
+            // lookup table — same convention the regular CO flow's own Source of Fund uses.
+            $sourceOfFund = trim((string) ($lineItem['source_of_fund'] ?? ''));
+            // Required too — SHARED across every line item in its own Sub-Component block (unlike Source
+            // of Fund), same as Type of Fund/Component are shared across the whole request
+            // (form/budget-req-form.php's bgr_addCoeSubComponentBlock() copies its one block-level pick
+            // onto every line item nested under it). Without this, a block's line items couldn't be
+            // classified into Personnel Services/MOOE for the Per Component/Per Region/Per Program reports.
+            $subComponentId = trim((string) ($lineItem['sub_component_id'] ?? ''));
 
             if ($accountId === '') {
                 return $label.'select a chart of accounts entry.';
@@ -688,6 +1074,18 @@ class BudgetReqService
             if ($particulars === '') {
                 return $label.'particulars is required.';
             }
+            if ($typeOfFundId === '') {
+                return $label.'select a type of fund.';
+            }
+            if ($sourceOfFund === '') {
+                return $label.'select a source of fund.';
+            }
+            if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
+                return $label."source of fund '{$sourceOfFund}' is not valid.";
+            }
+            if ($subComponentId === '') {
+                return $label.'select a sub-component.';
+            }
 
             $account = App\ExecuteRow(
                 "SELECT account_id FROM {$this->tableChartOfAccounts}
@@ -697,6 +1095,22 @@ class BudgetReqService
             );
             if (!$account) {
                 return $label."chart of accounts entry '{$accountId}' does not exist or is not postable.";
+            }
+
+            $subComponentExists = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM {$this->tableSubComponentType} WHERE sub_component_type_id = ".App\QuotedValue($subComponentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                'DB'
+            );
+            if ($subComponentExists === 0) {
+                return $label."sub-component '{$subComponentId}' does not exist.";
+            }
+
+            $typeOfFundExists = (int) App\ExecuteScalar(
+                "SELECT COUNT(*) FROM {$this->tableTypeOfFund} WHERE type_of_fund_id = ".App\QuotedValue($typeOfFundId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                'DB'
+            );
+            if ($typeOfFundExists === 0) {
+                return $label."type of fund '{$typeOfFundId}' does not exist.";
             }
         }
 
@@ -710,7 +1124,8 @@ class BudgetReqService
      * fetchHeaderByFiscalYearAndRc()): creates it (status Draft) if it doesn't exist
      * yet, or appends to it if it does and is still Draft/Returned. A header can end up
      * with Programs, headless COE line items, or both.
-     * $lineItems shape: [['account_id'=>.., 'particulars'=>.., 'proposed_amount'=>..], ...].
+     * $lineItems shape: [['account_id'=>.., 'particulars'=>.., 'proposed_amount'=>.., 'type_of_fund_id'=>..,
+     * 'component_id'=>.. (optional), 'sub_component_id'=>.. (optional)], ...].
      * $supportingDocuments: one shared list for the whole request (see persistCoeAttachments()).
      */
     public function addCoeRequest(array $header, array $lineItems, array $supportingDocuments = []): array
@@ -1045,11 +1460,28 @@ class BudgetReqService
     }
 
     /**
-     * Transitions a Draft OR Returned budget request to "For Review". Locks it from further Program
-     * additions/edits. 'Returned' (the Budget Officer's Return — see REVIEW_STEPS) is the originating
+     * Transitions a Draft OR Returned budget request onward into the review chain. Locks it from further
+     * Program additions/edits. 'Returned' (the Budget Officer's Return — see REVIEW_STEPS) is the originating
      * office's own request sent back to them for correction; updateProgram() already treats it the same
      * as Draft for editing (see its own guard), so it must be resubmittable the same way too, or there
      * would be no way back into the review chain after a Return.
+     *
+     * Which status it lands on depends on what kind of request this is: a CO (Program-based) header —
+     * created by the Budget Officer themselves, Program-based filing having moved to FMD — goes to
+     * 'For Endorsement' (they're not waiting on anyone else's review, just getting their own creation
+     * ready to endorse); a COE header — filed by the originating region, genuinely awaiting the Budget
+     * Officer's review — goes to 'For Review' as before. A header carrying both goes to 'For Endorsement'
+     * (it has at least one Program, so by definition it is no longer purely region-filed).
+     *
+     * A CO header never goes through Budget Processing's "Endorse" — the step that, for a COE request,
+     * is what copies each line item's proposed_amount into suggested_amount (BudgetLineItemService::
+     * applyProcessing(), starting it as a copy of the Amount unless the Budget Officer edits it there —
+     * see budget-processing-form.php's bpr_initialSuggested()). Skipping that step entirely would leave
+     * every CO line item's suggested_amount at its column default (0), which Budget Preview would then
+     * show as 0 to the Budget Head and — since suggested_amount is also what downstream reporting
+     * treats as the real "Approved" figure once approved (BudgetReqCobReportService) — would carry
+     * through as 0 everywhere after that too. So this does that same copy itself, for a CO header only,
+     * at the moment it reaches 'For Endorsement'.
      */
     public function submitForReview(string $budgetReferenceNumber, ?int $userId = null): array
     {
@@ -1066,16 +1498,37 @@ class BudgetReqService
             return ['success' => false, 'message' => 'Add at least one program before submitting for review.'];
         }
 
-        $forReviewId = $this->getStatusIdByName('For Review');
-        if ($forReviewId === null) {
-            return ['success' => false, 'message' => "'For Review' status is not configured."];
+        $isCo = !empty($check['data']['programs']);
+        $targetStatus = $isCo ? self::STATUS_FOR_ENDORSEMENT : self::STATUS_FOR_REVIEW;
+        $targetId = $this->getStatusIdByName($targetStatus);
+        if ($targetId === null) {
+            return ['success' => false, 'message' => "'{$targetStatus}' status is not configured."];
         }
 
-        // submitted_at = the "Date Submitted" shown on the FMD's Budget Requirements list (alter_table/16).
-        App\Execute("UPDATE {$this->table} SET status_id = {$forReviewId}, submitted_at = NOW() WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB'), 'DB');
-        GlobalService::logStatusChange('budget_req', $id, 'For Review', $userId);
+        try {
+            App\Execute('BEGIN', 'DB');
 
-        return ['success' => true, 'message' => 'Budget request submitted for review.'];
+            // submitted_at = the "Date Submitted" shown on the FMD's Budget Requirements list (alter_table/16).
+            App\Execute("UPDATE {$this->table} SET status_id = {$targetId}, submitted_at = NOW() WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB'), 'DB');
+            if ($isCo) {
+                App\Execute("UPDATE {$this->tableLineItems} SET suggested_amount = proposed_amount WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB'), 'DB');
+            }
+
+            App\Execute('COMMIT', 'DB');
+        } catch (\Exception $e) {
+            App\Execute('ROLLBACK', 'DB');
+
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+
+        GlobalService::logStatusChange('budget_req', $id, $targetStatus, $userId);
+
+        $fy = $check['data']['fiscal_yr'] ?? '';
+        $this->notifyNextActors($id, $targetStatus, $userId,
+            'Budget request submitted for review',
+            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '')." was submitted and is now {$targetStatus}.");
+
+        return ['success' => true, 'message' => "Budget request submitted — it is now {$targetStatus}."];
     }
 
     /**
@@ -1083,10 +1536,13 @@ class BudgetReqService
      * item's Type of Fund (required for every item) plus its optional Suggested Amount (blank = 0), Component
      * (hidden in budget-processing-form.php's own UI), and Account (the Budget Officer may re-code a line to
      * another chart-of-accounts entry), and moves the request to
-     * "Endorsed" — for the Budget Head — all in one transaction: if any item is invalid, nothing is saved and the
-     * status is unchanged. Only a request that is "For Review" or "Returned to Budget Officer" can be endorsed, only by
-     * an FMD user holding the Budget Officer user level (see guardReviewStep()). The status lives on the request
-     * header, so it applies to the whole request, not just the Program the items came from.
+     * "For Endorsement" — for the Budget Head — all in one transaction: if any item is invalid, nothing is saved and
+     * the status is unchanged. Only a request that is "For Review" or "Returned to Budget Officer" can be endorsed,
+     * only by an FMD user holding the Budget Officer user level (see guardReviewStep()). The status lives on the
+     * request header, so it applies to the whole request, not just the Program the items came from. (A CO request
+     * never reaches this method at all — submitForReview() sends it straight to "For Endorsement", skipping this
+     * step entirely, since the Budget Officer who'd otherwise call it here is the same person who already created
+     * and submitted it.)
      *
      * @param array $items [['budget_line_item_id' => .., 'type_of_fund_id' => .., 'component_id' => .., 'suggested_amount' => .., 'account_id' => ..], ...]
      *                     (the last two are optional — see BudgetLineItemService::applyProcessing())
@@ -1100,14 +1556,14 @@ class BudgetReqService
             return $check;
         }
 
-        $guard = $this->guardReviewStep($check['data'], $userId, self::STATUS_ENDORSED);
+        $guard = $this->guardReviewStep($check['data'], $userId, self::STATUS_FOR_ENDORSEMENT);
         if (!$guard['success']) {
             return $guard;
         }
 
-        $endorsedId = $this->getStatusIdByName(self::STATUS_ENDORSED);
-        if ($endorsedId === null) {
-            return $this->statusMissing(self::STATUS_ENDORSED);
+        $forEndorsementId = $this->getStatusIdByName(self::STATUS_FOR_ENDORSEMENT);
+        if ($forEndorsementId === null) {
+            return $this->statusMissing(self::STATUS_FOR_ENDORSEMENT);
         }
         $currentId = (int) ($check['data']['status_id'] ?? 0);
 
@@ -1125,7 +1581,7 @@ class BudgetReqService
 
             // the UPDATE re-checks the status, so two reviewers acting at once cannot both succeed
             $done = App\ExecuteRow(
-                "UPDATE {$this->table} SET status_id = {$endorsedId} WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB')
+                "UPDATE {$this->table} SET status_id = {$forEndorsementId} WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB')
                 ." AND status_id = {$currentId} RETURNING budget_reference_number",
                 'DB'
             );
@@ -1138,12 +1594,17 @@ class BudgetReqService
             App\Execute('COMMIT', 'DB');
             $inTransaction = false;
 
-            GlobalService::logStatusChange('budget_req', $id, self::STATUS_ENDORSED, $userId);
+            GlobalService::logStatusChange('budget_req', $id, self::STATUS_FOR_ENDORSEMENT, $userId);
+
+            $fy = $check['data']['fiscal_yr'] ?? '';
+            $this->notifyNextActors($id, self::STATUS_FOR_ENDORSEMENT, $userId,
+                'Budget request endorsed',
+                "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '').' was endorsed and needs your approval.');
 
             return [
                 'success' => true,
-                'message' => 'Budget request endorsed: it is now '.self::STATUS_ENDORSED.' ('.self::REVIEW_STEPS[self::STATUS_ENDORSED]['actor'].').',
-                'status_name' => self::STATUS_ENDORSED,
+                'message' => 'Budget request endorsed: it is now '.self::STATUS_FOR_ENDORSEMENT.' ('.self::REVIEW_STEPS[self::STATUS_FOR_ENDORSEMENT]['actor'].').',
+                'status_name' => self::STATUS_FOR_ENDORSEMENT,
             ];
         } catch (\Exception $e) {
             if ($inTransaction) {
@@ -1209,6 +1670,14 @@ class BudgetReqService
 
         $backTo = self::REVIEW_STEPS[$targetName]['actor'] ?? null;
 
+        // next_actors only exists for 'Returned to Budget Officer' (the Budget Head's return) — 'Returned' (the
+        // Budget Officer's, back to the originating office) has none, since there is no single FMD role to
+        // resolve an arbitrary requesting office to; notifyNextActors() just no-ops for it.
+        $fy = $check['data']['fiscal_yr'] ?? '';
+        $this->notifyNextActors($id, $targetName, $userId,
+            'Budget request returned',
+            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '')." was returned: {$remarks}");
+
         return [
             'success' => true,
             'message' => $backTo !== null
@@ -1219,9 +1688,10 @@ class BudgetReqService
     }
 
     /**
-     * Budget Preview "Approve" — the last step of the review chain: the Budget Head moves an Endorsed request to
-     * "Approved". Only an Endorsed request can be approved — it has to have been through Budget Processing first — and
-     * only by an FMD user holding the Budget Head user level (see guardReviewStep()). Applies to the whole request.
+     * Budget Preview "Approve" — the last step of the review chain: the Budget Head moves a "For Endorsement" request
+     * to "Approved". Only a "For Endorsement" request can be approved — for COE it has to have been through Budget
+     * Processing first; a CO request reaches "For Endorsement" directly via submitForReview() instead — and only by
+     * an FMD user holding the Budget Head user level (see guardReviewStep()). Applies to the whole request.
      */
     public function approve(string $budgetReferenceNumber, ?int $userId = null): array
     {
@@ -1269,11 +1739,61 @@ class BudgetReqService
     }
 
     /**
+     * Tells whoever the review chain's next step belongs to (fims.settings_status.next_actors, for status_for =
+     * 'budget_req' and $statusName — seeded by "04 - seed_data/07 - budget_req_review_chain_statuses.sql") that a
+     * request now needs them, via NotificationService::toNextActors(). Called right after submitForReview() / endorse() / returnRequest() commit
+     * the new status. A status with no next_actors (Draft, Returned, Approved — there is no single FMD role to
+     * resolve a request's own originating office to) just notifies nobody; never throws. Not keyed by event_key: each
+     * call already corresponds to exactly one real transition — endorse() / approve() / returnRequest()'s own
+     * optimistic-concurrency UPDATE (status_id = the row's CURRENT id) means a second, stale attempt never reaches
+     * this far — so re-notifying every time the SAME status is reached again later (e.g. For Endorsement, Returned,
+     * For Endorsement again) is the correct behaviour, not a duplicate to suppress.
+     */
+    private function notifyNextActors(string $id, string $statusName, ?int $userId, string $subject, string $body): int
+    {
+        try {
+            $raw = App\ExecuteScalar(
+                "SELECT next_actors FROM fims.settings_status WHERE status_for = 'budget_req' AND name = "
+                .App\QuotedValue($statusName, DataType::STRING, 'DB'),
+                'DB'
+            );
+            if ($raw === null || $raw === false || trim((string) $raw) === '') {
+                return 0;
+            }
+            $nextActors = json_decode((string) $raw, true);
+            if (!is_array($nextActors)) {
+                return 0;
+            }
+
+            return NotificationService::toNextActors($nextActors, $subject, $body, $this->budgetReqPageLink(), [
+                'sender_id' => $userId,
+            ]);
+        } catch (\Throwable $e) {
+            App\LogError("BudgetReqService: could not notify next actors for {$id} -> {$statusName} - ".$e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /** Where the notification's link goes: the Budget Requirements / Budget Proposal list (route BudgetReqPage) —
+     *  the FMD's own list shows every office's requests, so there is nothing more specific to deep-link to. */
+    private function budgetReqPageLink(): string
+    {
+        try {
+            $link = (string) App\GetUrl('BudgetReqPage');
+        } catch (\Throwable $e) {
+            $link = 'BudgetReqPage';
+        }
+
+        return '/'.ltrim($link, '/');
+    }
+
+    /**
      * May this user act on the request in its current status? Used by endorse() / approve() / returnRequest(), and the
      * route answers 403 for a result carrying `forbidden`. The request must be one of the REVIEW_STEPS statuses (never
      * Draft, Returned or Approved), the user must be of the central review RC (FMD) AND hold the user level of THAT step,
      * and — when $expectedNext is given — the step must be the one that leads there: endorse() only works on a step whose
-     * approval gives "Endorsed" (the Budget Officer's), approve() only on the one that gives "Approved" (the Budget Head's).
+     * approval gives "For Endorsement" (the Budget Officer's), approve() only on the one that gives "Approved" (the Budget Head's).
      * A superadmin (isSuperAdmin) needs neither the FMD office nor the step's user level — only the status checks above apply.
      * Returns { success: true, step } (the REVIEW_STEPS entry + 'status') or the refusal.
      */
@@ -1445,6 +1965,20 @@ class BudgetReqService
 
             return false;   // (not cached: a failed lookup is retried)
         }
+    }
+
+    /**
+     * Is this user a plain Regional/District (originating office) user — not Budget Officer, not Budget Head,
+     * not FMD (isReviewer), not a superadmin? Program/Sub-Program/Project origination now belongs to FMD (or a
+     * superadmin) only (see POST /budget_req/add's own check); an originating office's own list/COB view never
+     * needs a header's Program data, even one left over from before that rule — fetchAlls() strips it for them.
+     */
+    private function isOriginatingOfficeUser(?int $userId): bool
+    {
+        return !$this->hasUserLevel($userId, 'Budget Officer')
+            && !$this->hasUserLevel($userId, 'Budget Head')
+            && !$this->isReviewer($userId)
+            && !$this->isSuperAdmin($userId);
     }
 
     /** Is this user of the central review RC (FMD)? A missing user, no RC, or a lookup failure is "no" — never "yes". */

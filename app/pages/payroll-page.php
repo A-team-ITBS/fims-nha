@@ -6,7 +6,8 @@ namespace PHPMaker2024\FIMS;
  * payroll-page.php — Payroll Management (PayrollPage). A separate module from Payroll Setup (payroll-setup-page.php,
  * the payroll items master): this page only IMPORTS the monthly employee payroll (the Regular FIMS MONTHLY PAYROLL
  * Excel template) and lists one summary row per imported month: Payroll Month, Year, Import Date, Status, Total
- * Payroll Amount (gross). No DV creation here — the payroll DV is prepared in the DV module from an imported month.
+ * Payroll Amount (gross). Per month: Create RFA (a Draft RFA with the import's account codes and amounts, opened in the memo
+ * request form to submit) → once Approved, Create DV (the DV module, charged to that RFA only) → View DV.
  * Each template column is matched to a Payroll Setup item by its item code.
  * API: app/routes/payroll_management.php → app/services/PayrollManagementService.php.
  */
@@ -14,14 +15,10 @@ namespace PHPMaker2024\FIMS;
 $_pr_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
 ?>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
 #pr-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
 #pr-root .pr-num { text-align: right; font-family: 'IBM Plex Mono', monospace; white-space: nowrap; }
-#pr-root .pr-modal { max-width: 640px; }
 #pr-root .pr-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #pr-root .pr-form .pr-full { grid-column: 1 / -1; }
 #pr-root .pr-form label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
@@ -39,8 +36,6 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
 @media (max-width: 900px) { #pr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 #pr-root .pr-pane { display: none; }
 #pr-root .pr-pane.active { display: block; }
-#pr-root .pr-modal-xl { max-width: 1200px; width: 96%; }
-#pr-root .pr-modal-md { max-width: 760px; width: 94%; }
 #pr-root .pr-modal-body-scroll { max-height: 70vh; overflow: auto; }
 #pr-root .pr-sub { font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
 #pr-root .pr-tfoot td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
@@ -85,22 +80,21 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
 #pr-root .pr-cat-REFUND { border-left: 3px solid var(--afims-primary, #0035A9); }
 #pr-root .pr-cat-DEDUCTION { border-left: 3px solid var(--afims-warning, #E0A100); }
 #pr-root .pr-cat-EMPLOYER_SHARE { border-left: 3px solid var(--afims-danger, #DC3545); }
+
 </style>
 
 <div id="pr-root" class="nha-root">
 
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 015.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 019.28 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            </div>
-            <div>
-                <div class="nha-hdr-tag">National Housing Authority · FIMS</div>
-                <div class="nha-hdr-title">Payroll Management</div>
-                <div class="nha-hdr-sub">Import the monthly employee payroll. The payroll DV is prepared in Disbursement Voucher from an imported month.</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.36-1.86M17 20H7m10 0v-2c0-.66-.13-1.28-.36-1.86M7 20H2v-2a3 3 0 015.36-1.86M7 20v-2c0-.66.13-1.28.36-1.86m0 0a5 5 0 019.28 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Payroll Management</h1>
+            <p class="app-page-subtitle">Import the monthly employee payroll. The payroll DV is prepared in Disbursement Voucher from an imported month.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="pr-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -115,6 +109,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
     <div class="nha-tabs no-print">
         <button type="button" class="nha-tab active" data-tab="imports" onclick="pr_switchTab('imports')">Payroll Imports</button>
         <button type="button" class="nha-tab" data-tab="ytd" onclick="pr_switchTab('ytd')">Year-to-Date Report</button>
+        <button type="button" class="nha-tab" data-tab="annual" onclick="pr_switchTab('annual')">Annualization</button>
         <button type="button" class="nha-tab" data-tab="template" onclick="pr_switchTab('template')">File Template</button>
     </div>
 
@@ -122,7 +117,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
     <div class="pr-pane active" id="pr-pane-imports">
     <div class="nha-summary">
         <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Imported Months</div><div class="nha-sc-val" id="pr-kpi-imports">—</div></div></div><p class="nha-kpi-sub">In the selected year</p></div>
-        <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Payroll (Gross)</div><div class="nha-sc-val" id="pr-kpi-gross">—</div></div></div><p class="nha-kpi-sub">Sum of the imports listed</p></div>
+        <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Payroll Amount</div><div class="nha-sc-val" id="pr-kpi-gross">—</div></div></div><p class="nha-kpi-sub">Gross pay + gov't share of the imports listed</p></div>
         <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Net Pay</div><div class="nha-sc-val" id="pr-kpi-net">—</div></div></div><p class="nha-kpi-sub">Gross less employee deductions</p></div>
         <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Awaiting DV</div><div class="nha-sc-val" id="pr-kpi-pending">—</div></div></div><p class="nha-kpi-sub">Imported months with no DV yet</p></div>
     </div>
@@ -148,6 +143,9 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
         </div>
     </div>
 
+    <!-- Create RFA results (what the budget doesn't cover, …) -->
+    <div class="pr-msg" id="pr-list-msg" style="margin:0 0 12px;"></div>
+
     <div class="nha-table-wrap">
         <div class="nha-tbl-scroll">
             <table class="nha-tbl">
@@ -157,15 +155,18 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                         <th>Year</th>
                         <th>Import Date</th>
                         <th>Status</th>
-                        <th class="text-end">Total Payroll Amount</th>
+                        <th class="text-end">Gross Pay</th>
+                        <th class="text-end" title="Government (employer) share — in the payroll JEV and the RFA">Gov't Share</th>
+                        <th class="text-end" title="Gross Pay + Gov't Share — exactly the month's RFA, used up by its DV">Total Payroll Amount</th>
                         <th class="text-end">Net Pay</th>
                         <th class="text-end">Employees</th>
+                        <th>RFA</th>
                         <th>Disbursement Voucher</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="pr-tbody">
-                    <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="12"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -186,6 +187,18 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 </div>
                 <div class="nha-filter-group nha-filter-group-actions">
                     <button type="button" id="pr-y-export" class="nha-btn nha-btn-outline" disabled>Export CSV</button>
+                </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label" for="pr-y-gcg-period">GCG Quarter</label>
+                    <select id="pr-y-gcg-period" class="nha-filter-select">
+                        <option value="Q1">1st Quarter (Jan – Mar)</option>
+                        <option value="Q2">2nd Quarter (Apr – Jun)</option>
+                        <option value="Q3">3rd Quarter (Jul – Sep)</option>
+                        <option value="Q4">4th Quarter (Oct – Dec)</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-actions">
+                    <button type="button" id="pr-y-gcg" class="nha-btn nha-btn-primary" title="GCG Quarterly Report for the fiscal year and quarter — PDF, with Export to Excel">GCG Report</button>
                 </div>
             </div>
             <p class="pr-hint" id="pr-y-note" style="margin:6px 0 0;display:none;"></p>
@@ -217,6 +230,57 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 </table>
             </div>
         </div>
+    </div>
+
+    <!-- ═══ TAB 3 — TAX ANNUALIZATION (year-end tax on compensation; PayrollManagementService::annualize()) ═══ -->
+    <div class="pr-pane" id="pr-pane-annual">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label" for="pr-a-year">Fiscal Year</label>
+                    <select id="pr-a-year" class="nha-filter-select"></select>
+                </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label" for="pr-a-search">Search</label>
+                    <input type="text" id="pr-a-search" class="nha-filter-input" placeholder="Employee no. or name">
+                </div>
+                <div class="nha-filter-group nha-filter-group-actions">
+                    <button type="button" id="pr-a-run" class="nha-btn nha-btn-primary">Annualize</button>
+                    <button type="button" id="pr-a-export" class="nha-btn nha-btn-outline" disabled>Export CSV</button>
+                </div>
+            </div>
+            <p class="pr-hint" id="pr-a-note" style="margin:6px 0 0;">Annualize computes each employee's tax on the year's compensation (TRAIN table) from the imported payroll and compares it with the tax withheld. Run it again after importing or correcting a month.</p>
+        </div>
+        <div class="nha-summary" id="pr-a-kpis" style="display:none;">
+            <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Employees</div><div class="nha-sc-val" id="pr-a-k-emp">—</div></div></div><p class="nha-kpi-sub" id="pr-a-k-when">—</p></div>
+            <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Taxable Income</div><div class="nha-sc-val" id="pr-a-k-taxable">—</div></div></div><p class="nha-kpi-sub" id="pr-a-k-gross">—</p></div>
+            <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Tax Due vs Withheld</div><div class="nha-sc-val" id="pr-a-k-due">—</div></div></div><p class="nha-kpi-sub" id="pr-a-k-withheld">—</p></div>
+            <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Net Adjustment</div><div class="nha-sc-val" id="pr-a-k-adj">—</div></div></div><p class="nha-kpi-sub" id="pr-a-k-status">—</p></div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th class="text-end">Months</th>
+                            <th class="text-end">Gross Compensation</th>
+                            <th class="text-end">Non-Taxable</th>
+                            <th class="text-end">Taxable Income</th>
+                            <th class="text-end">Tax Due</th>
+                            <th class="text-end">Tax Withheld</th>
+                            <th class="text-end">Adjustment</th>
+                            <th class="text-end">Print</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pr-a-tbody">
+                        <tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Open this tab to load the annualization.</span></div></td></tr>
+                    </tbody>
+                    <tfoot id="pr-a-tfoot" class="pr-tfoot"></tfoot>
+                </table>
+            </div>
+        </div>
+        <p class="pr-hint" style="margin:8px 0 0;">Non-taxable = PERA, de minimis (each up to its limit under Payroll Setup → De Minimis Limits), 13th month and other benefits up to ₱90,000, and the GSIS / PhilHealth / Pag-IBIG / union dues withheld — by each item's <b>Tax Treatment</b> in Payroll Setup. A positive adjustment is still to be withheld (December payroll); a negative one is to be refunded.</p>
     </div>
 
     <div class="pr-pane" id="pr-pane-template">
@@ -295,7 +359,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
 
     <!-- Import modal -->
     <div id="pr-overlay" class="nha-overlay">
-        <div class="nha-modal pr-modal" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
+        <div class="nha-modal pr-modal u-modal-md" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="pr-modal-title">Import Monthly Payroll</h3>
                 <button type="button" class="nha-modal-close" id="pr-close" aria-label="Close">&times;</button>
@@ -331,7 +395,6 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-outline" id="pr-cancel">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-outline" id="pr-preview-btn">Preview</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="pr-save" disabled>Import</button>
             </div>
         </div>
@@ -370,27 +433,35 @@ async function pr_load() {
     if ($pr('pr-f-year').value) params.set('year', $pr('pr-f-year').value);
     if ($pr('pr-f-status').value) params.set('status', $pr('pr-f-status').value);
     const body = $pr('pr-tbody');
-    body.innerHTML = '<tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    body.innerHTML = '<tr><td colspan="12"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     try {
         const json = await pr_json(await pr_authFetch('payroll-management/list?' + params));
         if (!json.success) throw new Error(json.message || 'Failed to load.');
-        pr_fillYears(json.years || []);
-        // YTD defaults to the latest year that has an import (until the user picks one)
+        pr_fillYears();
+        // YTD follows the latest imported year only when it is one of its two years (current / upcoming), until the user picks one
         if (!pr_ytdYearTouched && json.years?.length) {
             const yy = String(json.years[0]), ySel = $pr('pr-y-year');
-            if (![...ySel.options].some(o => o.value === yy)) ySel.insertAdjacentHTML('beforeend', `<option value="${yy}">${yy}</option>`);
-            const changed = ySel.value !== yy;
-            ySel.value = yy;
-            if (changed && $pr('pr-pane-ytd').classList.contains('active')) pr_loadYtd();   // the report tab is open: follow the new default year
+            if ([...ySel.options].some(o => o.value === yy) && ySel.value !== yy) {
+                ySel.value = yy;
+                if ($pr('pr-pane-ytd').classList.contains('active')) pr_loadYtd();   // the report tab is open: follow the new default year
+            }
+        }
+        // the Annualization tab follows the latest imported year only when it is one of its two years (current / upcoming)
+        if (!pr_annYearTouched && json.years?.length) {
+            const yy = String(json.years[0]), aSel = $pr('pr-a-year');
+            if ([...aSel.options].some(o => o.value === yy) && aSel.value !== yy) {
+                aSel.value = yy;
+                if ($pr('pr-pane-annual').classList.contains('active')) pr_loadAnnual();
+            }
         }
         const k = json.kpis || {};
         $pr('pr-kpi-imports').textContent = k.imports ?? 0;
-        $pr('pr-kpi-gross').textContent   = pr_peso(k.total_gross);
+        $pr('pr-kpi-gross').textContent   = pr_peso(k.total_payroll ?? k.total_gross);
         $pr('pr-kpi-net').textContent     = pr_peso(k.total_net);
         $pr('pr-kpi-pending').textContent = k.without_dv ?? 0;
         const rows = json.data || [];
         if (!rows.length) {
-            body.innerHTML = '<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No payroll imported yet.</span><div class="nha-empty-text">Use Import Payroll to bring in a month\'s payroll file.</div></div></td></tr>';
+            body.innerHTML = '<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No payroll imported yet.</span><div class="nha-empty-text">Use Import Payroll to bring in a month\'s payroll file.</div></div></td></tr>';
             return;
         }
         body.innerHTML = rows.map(r => {
@@ -399,33 +470,54 @@ async function pr_load() {
                 : r.import_status === 'PARTIAL_DV' ? '<span class="nha-bdg nha-bdg-blue">Partly in a DV</span>'
                 : '<span class="nha-bdg nha-bdg-amber">Imported</span>';
             pr_rowsById[r.payroll_period_id] = r;
-            // one action: the month's payroll DV — Create DV (none yet) or View DV, both on the Disbursement Voucher page
+            const rfa = r.rfa_id
+                ? `<span class="nha-mono">${pr_esc(r.rfa_no || '')}</span> <span class="nha-bdg ${r.rfa_status === 'Approved' ? 'nha-bdg-green' : 'nha-bdg-gray'}">${pr_esc(r.rfa_status || '')}</span>`
+                : '<span class="nha-text-muted">—</span>';
+            // one action, in order: Create RFA (the import's accounts and amounts) → Open RFA while it can still be edited and
+            // submitted → Create DV once it is Approved (the DV must use that RFA) → View DV
+            const green = 'style="background:var(--afims-success, #11A752);color:#fff;border-color:transparent;"';
             const action = r.dv_id
                 ? `<button type="button" class="nha-btn-act" title="Open DV ${pr_esc(r.dv_nos || '')}" onclick="pr_goDv('dv', ${Number(r.dv_id)})">View DV</button>`
-                : `<button type="button" class="nha-btn-act" style="background:var(--afims-success, #11A752);color:#fff;border-color:transparent;" title="Prepare the payroll Disbursement Voucher for this month" onclick="pr_goDv('payroll', ${Number(r.payroll_period_id)})">Create DV</button>`;
+                : !r.rfa_id
+                ? `<button type="button" class="nha-btn-act" ${green} title="Create this month's payroll RFA from the imported account codes and amounts" onclick="pr_createRfa(${Number(r.payroll_period_id)}, this)">Create RFA</button>`
+                : r.rfa_status === 'Approved'
+                ? `<button type="button" class="nha-btn-act" ${green} title="Prepare the payroll Disbursement Voucher, charged to RFA ${pr_esc(r.rfa_no || '')}" onclick="pr_goDv('payroll', ${Number(r.payroll_period_id)})">Create DV</button>`
+                : PR_RFA_EDITABLE.includes(r.rfa_status)
+                ? `<button type="button" class="nha-btn-act" title="Review the RFA and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Open RFA</button>`
+                : `<span class="nha-text-muted" title="The RFA is being reviewed (Memo Request → RFA/LAA). Create DV appears once it is Approved.">Awaiting approval</span>`;
             return `<tr>
                 <td><strong>${pr_esc(r.month_name)}</strong></td>
                 <td>${pr_esc(r.fiscal_yr)}</td>
                 <td>${pr_esc(pr_date(r.imported_at))}${r.imported_by_name ? `<div class="pr-hint">by ${pr_esc(r.imported_by_name)}</div>` : ''}</td>
                 <td>${status}</td>
                 <td class="pr-num">${pr_peso(r.total_gross)}</td>
+                <td class="pr-num">${pr_peso(r.total_employer_share)}</td>
+                <td class="pr-num"><strong>${pr_peso(r.total_payroll)}</strong></td>
                 <td class="pr-num">${pr_peso(r.total_net)}</td>
                 <td class="pr-num">${pr_esc(r.employee_count)}</td>
+                <td style="white-space:nowrap;">${rfa}</td>
                 <td>${dv}</td>
                 <td style="white-space:nowrap;">${action}</td>
             </tr>`;
         }).join('');
     } catch (e) {
-        body.innerHTML = `<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pr_esc(e.message)}</span></div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pr_esc(e.message)}</span></div></td></tr>`;
     }
 }
 
-function pr_fillYears(years) {
+/** The fiscal years every year picker in Payroll Management offers: the current year and the next one. */
+function pr_fiscalYears() {
+    const y = new Date().getFullYear();
+    return [y, y + 1];
+}
+function pr_yearOptions(sel, withAll) {
+    sel.innerHTML = (withAll ? '<option value="">All Years</option>' : '') + pr_fiscalYears().map(v => `<option value="${v}">${v}</option>`).join('');
+}
+
+function pr_fillYears() {
     const sel = $pr('pr-f-year'), cur = sel.value;
-    const now = new Date().getFullYear();
-    const all = [...new Set([...years.map(Number), now])].sort((a, b) => b - a);
-    sel.innerHTML = '<option value="">All Years</option>' + all.map(y => `<option value="${y}">${y}</option>`).join('');
-    sel.value = cur;
+    pr_yearOptions(sel, true);
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 }
 
 /** Disbursement Voucher page: ?payroll={month} opens a new DV for the month, ?dv={id} opens the DV's view. */
@@ -433,14 +525,59 @@ function pr_goDv(param, id) {
     window.location.href = PR_VOUCHER_URL + '?' + param + '=' + encodeURIComponent(id);
 }
 
+/* ── Payroll RFA ────────────────────────────────────────────── */
+// RFA statuses its requester can still edit and submit (the Memo Request page gives Edit on the same ones)
+const PR_RFA_EDITABLE = ['Draft', 'Returned'];
+
+function pr_listMsg(kind, html) {
+    const m = $pr('pr-list-msg');
+    m.className = 'pr-msg' + (kind ? ' ' + kind : '');
+    m.innerHTML = html;
+}
+
+/** Create RFA: the API builds the month's RFA (Draft, direct COE draw — one line per imported account, the imported amounts),
+    then the memo request form opens on it to review and submit for approval. */
+async function pr_createRfa(periodId, btn) {
+    pr_listMsg('', '');
+    if (btn) btn.disabled = true;
+    window.PagePreloader?.show();
+    try {
+        const json = await pr_json(await pr_authFetch('payroll-management/rfa/' + periodId, { method: 'POST' }));
+        if (!json.success) {
+            const list = (json.errors || []).length ? '<ul>' + json.errors.map(e => `<li>${pr_esc(e)}</li>`).join('') + '</ul>' : '';
+            pr_listMsg('err', pr_esc(json.message || 'Failed to create the RFA.') + list);
+            if (json.data?.allocation_id) pr_load(); // it already had one: show it
+            return;
+        }
+        pr_listMsg('', '');
+        await pr_load();
+        pr_openRfa(json.data.allocation_id);
+    } catch (e) {
+        pr_listMsg('err', pr_esc(e.message));
+    } finally {
+        window.PagePreloader?.hide();
+        if (btn) btn.disabled = false;
+    }
+}
+
+/** The memo request form (form/budget-allocation-form.php, included below as a modal) opened on the payroll RFA. */
+function pr_openRfa(allocationId) {
+    if (!window.cbaModal) {
+        pr_listMsg('err', 'The RFA form could not be loaded. Please refresh the page.');
+        return;
+    }
+    window.cbaModal.open(allocationId);
+}
+// the memo request form calls window.mrq_load() after a save (its host page's list): here, refresh the payroll list
+if (typeof window.mrq_load !== 'function') window.mrq_load = () => pr_load();
+
 /* ── Import modal ───────────────────────────────────────────── */
 function pr_open() {
     const now = new Date();
     $pr('pr-month').innerHTML = PR_MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
     $pr('pr-month').value = String(now.getMonth() + 1);
-    const y = now.getFullYear();
-    $pr('pr-year').innerHTML = [y + 1, y, y - 1, y - 2].map(v => `<option value="${v}">${v}</option>`).join('');
-    $pr('pr-year').value = String(y);
+    pr_yearOptions($pr('pr-year'), false);   // current / next fiscal year
+    $pr('pr-year').value = String(now.getFullYear());
     $pr('pr-file').value = '';
     pr_resetPreview();
     $pr('pr-overlay').classList.add('open');
@@ -468,6 +605,20 @@ function pr_formData(replace) {
     return fd;
 }
 
+/** Where to fix a blocked import: the items THIS file filled in that have no account (or are inactive) open in Payroll Setup
+    on their own (PayrollSetupPage?items=…); otherwise the general hint for columns not set up yet. Opens in a new tab so the
+    import modal keeps the file — preview again after saving the items. */
+function pr_setupFixHtml(items) {
+    const codes = (items || []).filter(Boolean);
+    if (!codes.length) {
+        return `<div style="margin-top:6px;">Add the missing items (item code = column name, with their account) in <a href="${PR_SETUP_URL}" target="_blank" rel="noopener">Payroll Setup</a>, then preview again.</div>`;
+    }
+    const url = PR_SETUP_URL + (PR_SETUP_URL.includes('?') ? '&' : '?') + 'items=' + encodeURIComponent(codes.join(','));
+    return `<div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <a href="${url}" target="_blank" rel="noopener" class="nha-btn nha-btn-primary" style="text-decoration:none;">Open Payroll Setup — ${codes.length} item${codes.length > 1 ? 's' : ''} to fix</a>
+        <span>Assign each item its account there, then preview again.</span></div>`;
+}
+
 async function pr_preview() {
     pr_resetPreview();
     if (!$pr('pr-file').files.length) { pr_msg('err', 'Choose the payroll file (.xlsx).'); return; }
@@ -493,8 +644,7 @@ async function pr_preview() {
             return;
         }
         if (d.blocking?.length) {
-            pr_msg('err', '<strong>Cannot import yet:</strong><ul>' + d.blocking.map(b => `<li>${pr_esc(b)}</li>`).join('') + '</ul>'
-                + `<div style="margin-top:6px;">Add the missing items (item code = column name, with their account) in <a href="${PR_SETUP_URL}" target="_blank" rel="noopener">Payroll Setup</a>, then preview again.</div>`);
+            pr_msg('err', '<strong>Cannot import yet:</strong><ul>' + d.blocking.map(b => `<li>${pr_esc(b)}</li>`).join('') + '</ul>' + pr_setupFixHtml(d.fix_items));
             return;
         }
         const replace = !!(d.existing && d.existing.record_count > 0);
@@ -525,7 +675,8 @@ async function pr_import() {
     try {
         const json = await pr_json(await pr_authFetch('payroll-management/import', { method: 'POST', body: pr_formData(pr_previewed.replace) }));
         if (!json.success) {
-            pr_msg('err', pr_esc(json.message || 'Import failed.') + (json.errors?.length ? '<ul>' + json.errors.map(e => `<li>${pr_esc(e)}</li>`).join('') + '</ul>' : ''));
+            pr_msg('err', pr_esc(json.message || 'Import failed.') + (json.errors?.length ? '<ul>' + json.errors.map(e => `<li>${pr_esc(e)}</li>`).join('') + '</ul>' : '')
+                + (json.fix_items?.length ? pr_setupFixHtml(json.fix_items) : ''));
             $pr('pr-save').disabled = false;
             return;
         }
@@ -548,6 +699,7 @@ function pr_switchTab(tab) {
     $pr('pr-refresh').style.display = onImports ? '' : 'none';
     if (tab === 'template') pr_loadTemplate();   // always fresh: items may have changed in Payroll Setup
     if (tab === 'ytd') pr_loadYtd();             // the report follows the filters — no Generate button
+    if (tab === 'annual') pr_loadAnnual();       // the stored result of the year; Annualize rebuilds it
 }
 function pr_closeOverlay(id) { $pr(id).classList.remove('open'); }
 const pr_name = r => [r.last_name, [r.first_name, r.middle_name].filter(Boolean).join(' ')].filter(Boolean).join(', ');
@@ -577,9 +729,8 @@ function pr_ytdNote(text) {
     n.style.display = text ? '' : 'none';
 }
 function pr_initYtdFilters() {
-    const y = new Date().getFullYear();
-    $pr('pr-y-year').innerHTML = [y + 1, y, y - 1, y - 2, y - 3, y - 4].map(v => `<option value="${v}">${v}</option>`).join('');
-    $pr('pr-y-year').value = String(y);
+    pr_yearOptions($pr('pr-y-year'), false);   // current / next fiscal year
+    $pr('pr-y-year').value = String(new Date().getFullYear());
     $pr('pr-y-month').innerHTML = '<option value="">Whole Year</option>' + PR_MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
 }
 async function pr_loadYtd() {
@@ -775,12 +926,129 @@ async function pr_downloadTemplate() {
     }
 }
 
+/* ── Tax annualization: one row per employee of the year (fims.payroll_annualization) ── */
+let pr_annRows = [], pr_annMeta = null, pr_annSeq = 0, pr_annYearTouched = false;
+function pr_annNote(text, bad = false) {
+    const n = $pr('pr-a-note');
+    n.textContent = text;
+    n.style.color = bad ? 'var(--afims-danger, #B42318)' : '';
+}
+async function pr_loadAnnual() {
+    const year = $pr('pr-a-year').value;
+    const seq = ++pr_annSeq;
+    $pr('pr-a-tbody').innerHTML = '<tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    try {
+        const json = await pr_json(await pr_authFetch('payroll-management/annualization?year=' + encodeURIComponent(year)));
+        if (seq !== pr_annSeq) return;
+        if (!json.success) throw new Error(json.message || 'Failed to load.');
+        pr_annRows = json.data || [];
+        pr_annMeta = { year, totals: json.totals || {}, computedAt: json.computed_at, untreated: json.untreated_items || 0 };
+        const t = pr_annMeta.totals;
+        $pr('pr-a-kpis').style.display = pr_annRows.length ? '' : 'none';
+        $pr('pr-a-k-emp').textContent = t.employees ?? 0;
+        $pr('pr-a-k-when').textContent = pr_annMeta.computedAt ? 'Annualized ' + pr_date(pr_annMeta.computedAt) : '—';
+        $pr('pr-a-k-taxable').textContent = pr_peso(t.taxable_income);
+        $pr('pr-a-k-gross').textContent = 'Gross ' + pr_peso(t.gross_compensation) + ' · non-taxable ' + pr_peso(t.total_non_taxable);
+        $pr('pr-a-k-due').textContent = pr_peso(t.tax_due);
+        $pr('pr-a-k-withheld').textContent = 'Withheld ' + pr_peso(t.tax_withheld);
+        $pr('pr-a-k-adj').textContent = pr_peso(t.tax_adjustment);
+        $pr('pr-a-k-status').textContent = `${t.underpaid ?? 0} underpaid · ${t.overpaid ?? 0} overpaid`;
+        $pr('pr-a-export').disabled = !pr_annRows.length;
+        pr_annNote(!pr_annRows.length
+            ? `Not annualized yet for ${year} — click Annualize (it uses the imported payroll of ${year}).`
+            : (pr_annMeta.untreated ? `${pr_annMeta.untreated} earning / refund item(s) paid in ${year} have no Tax Treatment in Payroll Setup, so they were left out — set them, then Annualize again.` : 'Annualize again after importing or correcting a month.'),
+            !!pr_annMeta.untreated);
+        pr_renderAnnual();
+    } catch (e) {
+        if (seq !== pr_annSeq) return;
+        pr_annRows = [];
+        $pr('pr-a-kpis').style.display = 'none';
+        $pr('pr-a-tbody').innerHTML = `<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pr_esc(e.message)}</span></div></td></tr>`;
+        $pr('pr-a-tfoot').innerHTML = '';
+    }
+}
+function pr_renderAnnual() {
+    const q = $pr('pr-a-search').value.trim().toLowerCase();
+    const rows = pr_annRows.filter(r => (!q ||[r.employee_no, r.last_name, r.first_name, r.middle_name].some(v => String(v || '').toLowerCase().includes(q))));
+    const body = $pr('pr-a-tbody');
+    if (!rows.length) {
+        body.innerHTML = `<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pr_annRows.length ? 'No employee matches the filters.' : 'Nothing annualized for ' + pr_esc(pr_annMeta?.year || '') + ' yet.'}</span></div></td></tr>`;
+        $pr('pr-a-tfoot').innerHTML = '';
+        return;
+    }
+    body.innerHTML = rows.map(r => `<tr>
+        <td><div style="font-weight:600;">${pr_esc(pr_name(r))}</div><div class="pr-sub">${pr_esc(r.employee_no)}${r.tin ? ' · TIN ' + pr_esc(r.tin) : ''}</div></td>
+        <td class="pr-num">${r.months_paid}</td>${pr_amt(r.gross_compensation)}${pr_amt(r.total_non_taxable)}${pr_amt(r.taxable_income)}
+        ${pr_amt(r.tax_due)}${pr_amt(r.tax_withheld)}${pr_amt(r.tax_adjustment)}
+        <td class="text-end" style="white-space:nowrap;"><button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="pr_printWorksheet(${Number(r.employee_id)})" title="Annualization of Income for the year — PDF, with Export to Excel">Annualization of Income</button>
+            <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" onclick="pr_print2316(${Number(r.employee_id)})" title="BIR Form 2316 — Certificate of Compensation Payment / Tax Withheld">2316</button></td></tr>`).join('');
+    const sum = k => rows.reduce((s, r) => s + Number(r[k] || 0), 0);
+    $pr('pr-a-tfoot').innerHTML = `<tr><td>Total (${rows.length})</td><td></td>${pr_amt(sum('gross_compensation'))}${pr_amt(sum('total_non_taxable'))}${pr_amt(sum('taxable_income'))}
+        ${pr_amt(sum('tax_due'))}${pr_amt(sum('tax_withheld'))}${pr_amt(sum('tax_adjustment'))}<td></td></tr>`;
+}
+/** An employee's annualization worksheet (the client's template) for the year shown — PDF preview with Export to Excel (AnnualizationPrintService). */
+/** GCG report of the Year-to-Date tab's fiscal year and the chosen period — the shared print preview (GcgReportPrintService). */
+function pr_printGcg() {
+    const year = $pr('pr-y-year').value;
+    if (!/^\d{4}$/.test(year)) { pr_ytdNote('Choose the fiscal year first.'); return; }
+    if (typeof prp_open === 'function') prp_open({ fiscal_yr: Number(year), period: $pr('pr-y-gcg-period').value }, { type: 'GCG' });
+}
+function pr_printWorksheet(employeeId) {
+    if (typeof prp_open === 'function' && pr_annMeta) prp_open({ fiscal_yr: Number(pr_annMeta.year), employee_id: employeeId }, { type: 'ANNUALWS' });
+}
+/** An employee's BIR 2316 for the year shown — the shared print preview opens on its Edit Form (Bir2316PrintService). */
+function pr_print2316(employeeId) {
+    if (typeof prp_open === 'function' && pr_annMeta) prp_open({ fiscal_yr: Number(pr_annMeta.year), employee_id: employeeId }, { type: 'BIR2316' });
+}
+async function pr_runAnnual() {
+    const year = $pr('pr-a-year').value, btn = $pr('pr-a-run');
+    if (!confirm(`Annualize ${year}? Every employee's ${year} annualization is rebuilt from the imported payroll.`)) return;
+    btn.disabled = true;
+    window.PagePreloader?.show();
+    try {
+        const json = await pr_json(await pr_authFetch('payroll-management/annualize', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year }) }));
+        if (!json.success) throw new Error(json.message || 'The annualization failed.');
+        await pr_loadAnnual();
+        pr_annNote(json.message);
+    } catch (e) {
+        pr_annNote(e.message, true);
+    } finally {
+        btn.disabled = false;
+        window.PagePreloader?.hide();
+    }
+}
+function pr_exportAnnual() {
+    if (!pr_annRows.length) return;
+    const cols = [['employee_no', 'Emp No.'], ['last_name', 'Last Name'], ['first_name', 'First Name'], ['middle_name', 'Middle Name'], ['tin', 'TIN'],
+        ['months_paid', 'Months'], ['taxable_pay', 'Taxable Pay'], ['non_taxable_pay', 'Non-Taxable Pay (PERA)'], ['de_minimis', 'De Minimis'],
+        ['de_minimis_exempt', 'De Minimis Exempt'], ['benefits', '13th Month & Other Benefits'], ['benefits_exempt', 'Benefits Exempt (≤90k)'],
+        ['contributions', 'Contributions'], ['gross_compensation', 'Gross Compensation'], ['total_non_taxable', 'Total Non-Taxable'],
+        ['taxable_income', 'Taxable Income'], ['tax_due', 'Tax Due'], ['tax_withheld', 'Tax Withheld'], ['tax_adjustment', 'Adjustment']];
+    const cell = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
+    const csv = [cols.map(c => c[1]).join(',')].concat(pr_annRows.map(r => cols.map(c => cell(r[c[0]])).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'Tax-Annualization-' + pr_annMeta.year + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 /* ── Boot ───────────────────────────────────────────────────── */
 function pr_boot() {
     pr_initYtdFilters();
+    // Annualization: only the current and the upcoming fiscal year (default: the current one)
+    pr_yearOptions($pr('pr-a-year'), false);   // current / next fiscal year
+    $pr('pr-a-year').value = String(new Date().getFullYear());
+    $pr('pr-a-year').addEventListener('change', () => { pr_annYearTouched = true; pr_loadAnnual(); });
+    $pr('pr-a-search').addEventListener('input', pr_renderAnnual);
+    $pr('pr-a-run').addEventListener('click', pr_runAnnual);
+    $pr('pr-a-export').addEventListener('click', pr_exportAnnual);
     $pr('pr-y-year').addEventListener('change', () => { pr_ytdYearTouched = true; pr_loadYtd(); });
     $pr('pr-y-month').addEventListener('change', pr_loadYtd);
     $pr('pr-y-export').addEventListener('click', pr_exportYtd);
+    $pr('pr-y-gcg').addEventListener('click', pr_printGcg);
+    $pr('pr-y-gcg-period').value = 'Q' + Math.ceil((new Date().getMonth() + 1) / 3);
     $pr('pr-t-download').addEventListener('click', pr_downloadTemplate);
     $pr('pr-t-search').addEventListener('input', pr_renderTemplateCols);
     $pr('pr-refresh').addEventListener('click', pr_load);
@@ -790,9 +1058,8 @@ function pr_boot() {
     $pr('pr-import-btn').addEventListener('click', pr_open);
     $pr('pr-close').addEventListener('click', pr_close);
     $pr('pr-cancel').addEventListener('click', pr_close);
-    $pr('pr-preview-btn').addEventListener('click', pr_preview);
     $pr('pr-save').addEventListener('click', pr_import);
-    // choosing the file / month / year previews right away (when a file is chosen)
+    // choosing the file / month / year previews right away (when a file is chosen) — no Preview button needed
     ['pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
         pr_resetPreview();
         if ($pr('pr-file').files.length) pr_preview();
@@ -807,3 +1074,13 @@ function pr_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pr_boot);
 else pr_boot();
 </script>
+<?php
+// Annualization → each employee's BIR 2316 through the shared print preview (prp_open({ fiscal_yr, employee_id }, { type: 'BIR2316' })).
+include_once __DIR__ . '/readone/print-preview-readone.php';
+
+// Create RFA / Open RFA → the memo request form as a modal (window.cbaModal.open(id)), RFA only — the same form the
+// RFA/LAA Memo Request page uses (pr_openRfa()).
+$cbaAsModal = true;
+$cbaAllowedTypes = ['RFA'];
+include __DIR__ . '/form/budget-allocation-form.php';
+?>

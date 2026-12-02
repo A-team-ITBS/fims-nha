@@ -4,9 +4,6 @@ namespace PHPMaker2024\FIMS;
 $_coa_api = Config('API.FIMS_URL');
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 <style>
     .coa-action-dropdown {
@@ -79,7 +76,7 @@ $_coa_api = Config('API.FIMS_URL');
         display:inline-flex;align-items:center;justify-content:center;
         color:var(--afims-heading-fill, #000E3E);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
     #coa-root .coa-chip { display:inline-flex;flex-shrink:0;overflow:hidden;border-radius:6px;border:1px solid var(--afims-border, #E4ECF2); }
-    #coa-root .coa-chip-seg { padding:3px 8px;font:700 12px 'IBM Plex Mono',monospace;color:#2F5FD6;background:#EAF1FE;
+    #coa-root .coa-chip-seg { padding:3px 8px;font:700 12px;color:#2F5FD6;background:#EAF1FE;
         border-left:1px solid rgba(15,32,69,.08); }
     #coa-root .coa-chip-seg.is-root { color:#1A1B21;background:#EEF1F7;border-left:0; }
     #coa-root .coa-title { font-weight:700;color:var(--afims-heading-fill, #000E3E); }
@@ -104,23 +101,24 @@ $_coa_api = Config('API.FIMS_URL');
     html.afims-dark[data-bs-theme="dark"] .coa-menu-item.danger:hover { background:rgba(220,53,69,.18); }
     html.afims-dark[data-bs-theme="dark"] .coa-action-btn { color:#FFFFFF;background:#3861BC; }
     html.afims-dark[data-bs-theme="dark"] .coa-action-btn:hover { background:#2E59B8; }
+
 </style>
 
 <div id="coa-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h4M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-title">Chart of Accounts</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h4M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Chart of Accounts</h1>
+            <p class="app-page-subtitle">The accounts and their sub-ledgers, as a tree by account code.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="coa-expand-all" type="button" class="nha-btn-hdr" title="Expand all accounts">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></svg>
                 Expand All

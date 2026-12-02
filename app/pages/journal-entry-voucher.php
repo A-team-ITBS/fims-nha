@@ -17,32 +17,30 @@ $_jel_api  = preg_match('~/api$~', $_jel_api) ? $_jel_api : $_jel_api . '/api';
 $_jel_voucherView = 'Voucher';
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
+    #jel-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
     #jel-root .jaf-line-total td { border-top: 2px solid var(--afims-border, #E2E4ED); font-weight: 700; }
-    #jel-root .jaf-line-total td.jaf-l-val { text-align: right; font-family: "IBM Plex Mono", monospace; }
-    #jel-root .jaf-remove-btn { background: none; border: none; cursor: pointer; color: var(--afims-danger, #C0392B); font-size: 16px; line-height: 1; padding: 4px 6px; border-radius: 5px; }
+    #jel-root .jaf-line-total td.jaf-l-val { text-align: right; font-family:var(--font-body);font-variant-numeric:tabular-nums; }
+    #jel-root .jaf-remove-btn { background: none; border: none; cursor: pointer; color: var(--afims-danger, #C0392B); font-size:var(--fs-lg); line-height: 1; padding: 4px 6px; border-radius: 5px; }
     #jel-root .jaf-remove-btn:hover { background: var(--afims-danger-soft, #FAE1E3); }
 
     /* Supporting Documents card — same convention as voucher/form.php's #vf-root .vf-card/.vf-dz/.vf-att-*. */
     #jel-root .jaf-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
-    #jel-root .jaf-card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
+    #jel-root .jaf-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
     #jel-root .jaf-dz { border: 2px dashed var(--afims-border, #E4ECF2); border-radius: 10px; padding: 18px; text-align: center; cursor: pointer; }
     #jel-root .jaf-dz.drag-over { border-color: var(--afims-primary, #0035A9); background: var(--afims-primary-soft, #E6EBF6); }
-    #jel-root .jaf-dz-hint { font-size: 11px; color: var(--afims-text-muted, #62657E); margin-top: 4px; }
+    #jel-root .jaf-dz-hint { font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); margin-top: 4px; }
     #jel-root .jaf-att-link-row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-    #jel-root .jaf-att-link-row input { flex: 1; font-size: 13px; padding: 8px 10px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; box-sizing: border-box; }
+    #jel-root .jaf-att-link-row input { flex: 1; font-size:var(--fs-base); padding: 8px 10px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; box-sizing: border-box; }
     #jel-root .jaf-att-link-row input#jaf-att-link-name { flex: 0 0 200px; }
     #jel-root .jaf-att-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
     #jel-root .jaf-att-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; }
-    #jel-root .jaf-att-name { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #jel-root .jaf-att-name { flex: 1; font-size:var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #jel-root .jaf-att-name a { color: var(--afims-primary-text, #0035A9); text-decoration: none; }
     #jel-root .jaf-att-name a:hover { text-decoration: underline; }
-    #jel-root .jaf-att-remove { background: none; border: none; cursor: pointer; color: var(--afims-danger, #DC3545); font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 5px; }
+    #jel-root .jaf-att-remove { background: none; border: none; cursor: pointer; color: var(--afims-danger, #DC3545); font-size:var(--fs-lg); line-height: 1; padding: 2px 6px; border-radius: 5px; }
     #jel-root .jaf-att-remove:hover { background: var(--afims-danger-soft, #FAE1E3); }
 
     /* Actions column (last column — review-chain buttons + Print) stays visible without having to
@@ -65,16 +63,16 @@ $_jel_voucherView = 'Voucher';
     /* Actions dropdown menu — same convention as app/pages/budget-req-page.php's nha-tools-menu. */
     .nha-tools-menu { position:relative;display:inline-block; }
     .nha-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;
-        font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
+        font-size:var(--fs-xs);font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
         background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;
-        font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
+        font-family:var(--font-body);transition:all .15s; }
     .nha-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
     .nha-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
     .nha-tools-dropdown { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);
         border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
         z-index:9999;padding:4px 0; }
     .nha-tools-dropdown.open { display:block; }
-    .nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;
+    .nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:var(--fs-sm);font-weight:500;
         color:var(--afims-text, #1A1B21);text-decoration:none;white-space:nowrap;cursor:pointer;
         border:none;background:none;width:100%;text-align:left;transition:background .1s; }
     .nha-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
@@ -93,24 +91,24 @@ $_jel_voucherView = 'Voucher';
     html.afims-dark[data-bs-theme="dark"] .nha-menu-item { color:var(--afims-text, #E4ECF2); }
     html.afims-dark[data-bs-theme="dark"] .nha-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
     html.afims-dark[data-bs-theme="dark"] .nha-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
+
 </style>
 
 <div id="jel-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h4M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-tag">National Housing Authority · FIMS</div>
-                <div class="nha-hdr-title">Journal Entry Vouchers</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h4M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Journal Entry Vouchers</h1>
+            <p class="app-page-subtitle">Review the journal entries from vouchers and other modules, and take them through approval to posting.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="jel-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -175,7 +173,7 @@ $_jel_voucherView = 'Voucher';
 
     <!-- ── ADD/EDIT JEV MODAL (standalone — no DV, prefix: jaf_) ──────── -->
     <div id="jaf-overlay" class="nha-overlay no-print">
-        <div class="nha-modal nha-modal-full" role="dialog" aria-modal="true" aria-labelledby="jaf-modal-title">
+        <div class="nha-modal u-modal-full u-modal-h-90" role="dialog" aria-modal="true" aria-labelledby="jaf-modal-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="jaf-modal-title">Add Journal Entry Voucher</h3>
                 <button type="button" class="nha-modal-close" onclick="jaf_close()" aria-label="Close">&times;</button>
@@ -233,8 +231,8 @@ $_jel_voucherView = 'Voucher';
                     <table class="nha-tbl" style="min-width:880px;">
                         <thead><tr>
                             <th style="width:36px;">#</th>
-                            <th>Account Code</th>
-                            <th>Description</th>
+                            <th>Account Code / Account Description</th>
+                            <th>Particulars</th>
                             <th class="text-end" style="width:120px;">Debit (₱)</th>
                             <th class="text-end" style="width:120px;">Credit (₱)</th>
                             <th style="width:30px;"></th>
@@ -250,7 +248,7 @@ $_jel_voucherView = 'Voucher';
                 </div>
                 <button type="button" id="jaf-btn-addline" class="nha-btn nha-btn-ghost" style="margin-top:8px;" onclick="jaf_addLine()">+ Add Line</button>
                 <div style="margin-top:12px;">
-                    <span id="jaf-balance-msg" style="font-weight:600;font-size:13px;"></span>
+                    <span id="jaf-balance-msg" style="font-weight:600;font-size:var(--fs-base);"></span>
                 </div>
 
                 <!-- Review history — each endorse/approve step with its remarks (read-only; filled by jaf_loadForEdit). -->
@@ -269,7 +267,7 @@ $_jel_voucherView = 'Voucher';
 
     <!-- ── REVIEW-CHAIN CONFIRM MODAL (remarks, then Proceed / Cancel — prefix: jrm_) ──────── -->
     <div id="jrm-overlay" class="nha-overlay no-print">
-        <div class="nha-modal nha-modal-sm" role="dialog" aria-modal="true" aria-labelledby="jrm-title">
+        <div class="nha-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="jrm-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="jrm-title">Confirm</h3>
                 <button type="button" class="nha-modal-close" onclick="jrm_close()" aria-label="Close">&times;</button>
@@ -279,7 +277,7 @@ $_jel_voucherView = 'Voucher';
                     <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     <span id="jrm-error-msg"></span>
                 </div>
-                <p id="jrm-msg" style="margin:0 0 12px;font-size:13px;"></p>
+                <p id="jrm-msg" style="margin:0 0 12px;font-size:var(--fs-base);"></p>
                 <div class="nha-fg">
                     <label for="jrm-remarks">Remarks</label>
                     <textarea id="jrm-remarks" rows="3" style="width:100%;" placeholder="Add remarks (optional)…"></textarea>
@@ -319,6 +317,17 @@ function jel_authFetch(url, opts = {}) {
 async function jel_boot() {
     jel_bindEvents();
     jel_load();
+    // Deep link from other modules (e.g. Collections): ?view_jev=<jev_id>&status=<status> opens that
+    // voucher straight away — a DRAFT in the editable form, anything else in the print view, same
+    // choice the list's own row action makes.
+    try {
+        const q = new URLSearchParams(window.location.search);
+        const viewId = parseInt(q.get('view_jev') || '', 10);
+        if (viewId > 0) {
+            if ((q.get('status') || '').toUpperCase() === 'DRAFT') await jaf_openEdit(viewId);
+            else await jaf_viewPrint(viewId);
+        }
+    } catch (e) { /* the list is still usable if the deep link fails */ }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jel_boot);
 else jel_boot();
@@ -377,7 +386,7 @@ function jel_renderTable(rows) {
         <td class="nha-mono">${jel_esc(r.jev_no) || '—'}</td>
         <td class="nha-td-date">${jel_fmtDate(r.jev_date)}</td>
         <td title="${jel_esc(r.source_module)}${r.doc_ref_no ? ' — ' + jel_esc(r.doc_ref_no) : ''}">
-            ${jel_esc(r.source_module) || '—'}${r.doc_ref_no ? '<br><span class="nha-mono" style="font-size:11px;color:var(--afims-text-muted,#62657E);">' + jel_esc(r.doc_ref_no) + '</span>' : ''}
+            ${jel_esc(r.source_module) || '—'}${r.doc_ref_no ? '<br><span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">' + jel_esc(r.doc_ref_no) + '</span>' : ''}
         </td>
         <td class="nha-mono">${r.dv_id ? `<a href="${JEL_VOUCHER_VIEW}?dv=${r.dv_id}" class="nha-tbl-link" onclick="event.stopPropagation()">${jel_esc(r.dv_no) || '—'}</a>` : '— (standalone)'}</td>
         <td style="max-width:220px;" title="${jel_esc(r.claimant_name)}">
@@ -581,6 +590,8 @@ async function jaf_ensureLookups() {
             $jel('jaf-coa-options').innerHTML = JAF_COA.map(a => `<option value="${jel_esc(a.account_code)}">${jel_esc(a.account_title)}</option>`).join('');
             $jel('jaf-rc').innerHTML = '<option value="">— None —</option>' +
                 JAF_RC.map(r => `<option value="${jel_esc(r.rc_id)}">${jel_esc(r.rc_id)} — ${jel_esc(r.rc_name)}</option>`).join('');
+            // Lines added before the COA arrived: fill in their account descriptions now.
+            document.querySelectorAll('#jaf-lines-tbody .jaf-acct').forEach(el => el.dispatchEvent(new Event('change')));
         } catch (e) {
             jaf_showError('Failed to load form data: ' + e.message);
         }
@@ -703,14 +714,28 @@ function jaf_addLine(line) {
     tr.id = `jaf-line-${id}`;
     tr.innerHTML = `
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
-        <td><input type="text" list="jaf-coa-options" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Search GL account code (UACS)…" value="${jel_esc(line?.account_code)}"></td>
-        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Description" value="${jel_esc(line?.description)}"></td>
+        <td><input type="text" list="jaf-coa-options" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Search GL account code (UACS)…" value="${jel_esc(line?.account_code)}">
+            <div class="jaf-acct-desc" style="font-size:12px;color:var(--afims-text-muted,#62657E);margin-top:3px;min-height:15px;"></div></td>
+        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars" value="${jel_esc(line?.description)}"></td>
         <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
         <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
     tr.querySelectorAll('input').forEach(el => el.addEventListener('input', jaf_recalc));
+    // Account description: shows the COA title under the account code (display only — not saved
+    // in Particulars). Refreshes on load and whenever the code changes.
+    const acctEl = tr.querySelector('.jaf-acct');
+    const acctDescEl = tr.querySelector('.jaf-acct-desc');
+    const showAcctDesc = () => {
+        const code = acctEl.value.trim();
+        const hit = (typeof JAF_COA !== 'undefined' && Array.isArray(JAF_COA))
+            ? JAF_COA.find(a => a.account_code === code) : null;
+        acctDescEl.textContent = hit ? hit.account_title : '';
+    };
+    showAcctDesc();
+    acctEl.addEventListener('input', showAcctDesc);
+    acctEl.addEventListener('change', showAcctDesc);
     jaf_renumberLines();
 }
 function jaf_removeLine(id) {
@@ -858,9 +883,9 @@ function jaf_renderHistory(rows) {
     $jel('jaf-history-list').innerHTML = rows.map(h => {
         const step = JAF_HISTORY_STEP[h.status] || { role: '', action: h.status || '—' };
         return `<div class="jaf-att-row" style="align-items:flex-start;">
-            <div style="flex:1;font-size:13px;">
-                <div><strong>${jel_esc(h.actor_name) || '—'}</strong>${step.role ? ` <span style="color:var(--afims-text-muted,#62657E);font-size:12px;">· ${jel_esc(step.role)}</span>` : ''}</div>
-                <div style="margin-top:2px;"><span style="color:var(--afims-text-muted,#62657E);font-size:12px;">${jel_esc(step.action)}</span></div>
+            <div style="flex:1;font-size:var(--fs-base);">
+                <div><strong>${jel_esc(h.actor_name) || '—'}</strong>${step.role ? ` <span style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-sm);">· ${jel_esc(step.role)}</span>` : ''}</div>
+                <div style="margin-top:2px;"><span style="color:var(--afims-text-muted,#62657E);font-size:var(--fs-sm);">${jel_esc(step.action)}</span></div>
                 <div style="margin-top:4px;white-space:pre-wrap;${h.remarks ? '' : 'color:var(--afims-text-muted,#62657E);font-style:italic;'}">${h.remarks ? jel_esc(h.remarks) : 'No remarks'}</div>
             </div>
         </div>`;

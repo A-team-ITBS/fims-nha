@@ -27,7 +27,9 @@ $app->get("/bank-reconciliation/history/{bank_account_id}", function ($request, 
 $app->get("/bank-reconciliation/ledger", function ($request, $response) {
     $params = $request->getQueryParams();
     $service = new Service\BankReconciliationService();
-    return $response->withHeader('Content-Type', 'application/json')->write($service->getLedger($params['bank_account_id'] ?? 0, $params['as_of_date'] ?? date('Y-m-d')));
+    return $response->withHeader('Content-Type', 'application/json')->write(
+        $service->getLedger($params['bank_account_id'] ?? 0, $params['period_start'] ?? date('Y-m-01'), $params['as_of_date'] ?? date('Y-m-d'))
+    );
 });
 
 $app->post("/bank-reconciliation/clear-item", function ($request, $response) {
@@ -42,6 +44,19 @@ $app->post("/bank-reconciliation/save", function ($request, $response) {
     $data = $request->getParsedBody();
     $service = new Service\BankReconciliationService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->save($data));
+});
+
+$app->get("/bank-reconciliation/{id}/jev-preview", function ($request, $response, $args) {
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getJevPreview($args['id']));
+});
+
+$app->post("/bank-reconciliation/{id}/post-jev", function ($request, $response, $args) {
+    $data = $request->getParsedBody();
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write(
+        $service->postAdjustingJev($args['id'], (int) ($data['book_id'] ?? 0), is_array($data['contra_accounts'] ?? null) ? $data['contra_accounts'] : [], (int) CurrentUserID())
+    );
 });
 
 $app->get("/bank-reconciliation/{id}", function ($request, $response, $args) {

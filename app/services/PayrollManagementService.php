@@ -9,7 +9,8 @@ use PHPMaker2024\FIMS as App;
  *
  * IMPORT ONLY: brings in the monthly employee payroll (the Regular FIMS MONTHLY PAYROLL Excel template) and lists one
  * summary row per imported month (Payroll Month, Year, Import Date, Status, Total Payroll Amount = gross).
- * No DV is created here — a payroll DV is prepared in the DV module from an imported month.
+ * Per month: Create RFA (createRfa() — a Draft RFA with the import's accounts and amounts) → once that RFA is Approved, the
+ * payroll DV is prepared in the DV module from the imported month and must use that RFA.
  *
  * Writes into the payroll tables of the Payroll module (no tables of its own):
  *   fims.payroll_periods       one per month (fiscal_yr + payroll_month); created when missing; prepared_at/by = import date/user
@@ -68,14 +69,29 @@ class PayrollManagementService
                         COUNT(dv.dv_id) FILTER (WHERE COALESCE(st.name, '') <> 'CANCELLED') AS linked_count,
                         STRING_AGG(DISTINCT dv.dv_no, ', ') FILTER (WHERE COALESCE(st.name, '') <> 'CANCELLED') AS dv_nos,
                         MIN(dv.dv_id) FILTER (WHERE COALESCE(st.name, '') <> 'CANCELLED') AS dv_id,
-                        STRING_AGG(DISTINCT st.name, ', ') FILTER (WHERE COALESCE(st.name, '') <> 'CANCELLED') AS dv_statuses
+                        STRING_AGG(DISTINCT st.name, ', ') FILTER (WHERE COALESCE(st.name, '') <> 'CANCELLED') AS dv_statuses,
+                        ba.allocation_id AS rfa_id, COALESCE(ba.allocation_number, ba.request_referrence_no) AS rfa_no, rst.name AS rfa_status,
+                        MAX(cost.pay_gross) AS pay_gross, MAX(cost.gov_share) AS gov_share
                    FROM {$this->tPeriod} p
+                   -- the payroll's cost, the same way the RFA and the DV count it (rfaRequirement()): the employees' gross on the
+                   -- expense accounts (earnings, less leave without pay, plus expense refunds) and the government share
+                   LEFT JOIN (SELECT r2.payroll_period_id,
+                                     SUM(CASE i2.category WHEN 'DEDUCTION' THEN -ri2.amount ELSE ri2.amount END)
+                                         FILTER (WHERE i2.category <> 'EMPLOYER_SHARE') AS pay_gross,
+                                     SUM(ri2.amount) FILTER (WHERE i2.category = 'EMPLOYER_SHARE') AS gov_share
+                                FROM {$this->tLine} ri2
+                                JOIN {$this->tRecord} r2 ON r2.payroll_record_id = ri2.payroll_record_id
+                                JOIN {$this->tItem} i2 ON i2.payroll_item_id = ri2.payroll_item_id
+                               WHERE ri2.account_code LIKE '5-%'
+                               GROUP BY r2.payroll_period_id) cost ON cost.payroll_period_id = p.payroll_period_id
                    JOIN {$this->tRecord} r ON r.payroll_period_id = p.payroll_period_id
                    LEFT JOIN {$this->tDv} dv ON dv.dv_id = r.disbursement_voucher_id
                    LEFT JOIN {$this->tSt} st ON st.id = dv.status_id
                    LEFT JOIN uac.users u ON u.user_id = p.prepared_by
+                   LEFT JOIN fims.budget_allocation ba ON ba.allocation_id = p.rfa_allocation_id AND ba.deleted_at IS NULL
+                   LEFT JOIN {$this->tSt} rst ON rst.id = ba.status_id
                   " . (ctype_digit((string) ($filters['year'] ?? '')) ? 'WHERE p.fiscal_yr = ' . (int) $filters['year'] : '') . '
-                  GROUP BY p.payroll_period_id, u.username
+                  GROUP BY p.payroll_period_id, u.username, ba.allocation_id, rst.name
                   ORDER BY p.fiscal_yr DESC, p.payroll_month DESC',
                 'DB'
             ) ?: [];
@@ -85,6 +101,10 @@ class PayrollManagementService
                 $count  = (int) $r['employee_count'];
                 $linked = (int) $r['linked_count'];
                 $r['import_status'] = $linked === 0 ? 'IMPORTED' : ($linked >= $count ? 'DV_CREATED' : 'PARTIAL_DV');
+                // Total Payroll Amount = gross + government share — exactly the month's RFA and what its DV uses up
+                $r['total_gross']          = round((float) ($r['pay_gross'] ?? 0), 2);
+                $r['total_employer_share'] = round((float) ($r['gov_share'] ?? 0), 2);
+                $r['total_payroll']        = round($r['total_gross'] + $r['total_employer_share'], 2);
                 $r['month_name'] = self::MONTHS[(int) $r['payroll_month']] ?? (string) $r['period_name'];
                 if (in_array($filters['status'] ?? '', ['IMPORTED', 'DV_CREATED', 'PARTIAL_DV'], true) && $r['import_status'] !== $filters['status']) {
                     continue;
@@ -99,6 +119,7 @@ class PayrollManagementService
             return ['success' => true, 'data' => $out, 'years' => $years, 'kpis' => [
                 'imports'     => count($out),
                 'total_gross' => round(array_sum(array_map('floatval', array_column($out, 'total_gross'))), 2),
+                'total_payroll' => round(array_sum(array_map('floatval', array_column($out, 'total_payroll'))), 2),
                 'total_net'   => round(array_sum(array_map('floatval', array_column($out, 'total_net'))), 2),
                 'without_dv'  => count(array_filter($out, fn ($r) => $r['import_status'] !== 'DV_CREATED')),
             ]];
@@ -268,6 +289,350 @@ class PayrollManagementService
                 'ytd_refunds' => $sum('ytd_refunds'), 'ytd_net' => $sum('ytd_net'), 'ytd_employer_share' => $sum('ytd_employer_share')]];
     }
 
+    // ═══ Tax annualization (year-end tax on compensation, BIR 2316) ═══════════════════════════
+
+    // 13th month and other benefits: exempt up to ₱90,000 / year. The de minimis limits are data, not constants —
+    // fims.payroll_de_minimis_benefits (01 - table/57), editable on Payroll Setup; see deMinimisLimits().
+    private const BENEFIT_CAP = 90000.00;
+    // TRAIN graduated income tax table (2023 onward): [over, base tax, rate on the excess over `over`]
+    private const TAX_TABLE = [[8000000, 2202500, 0.35], [2000000, 402500, 0.30], [800000, 102500, 0.25],
+                               [400000, 22500, 0.20], [250000, 0, 0.15]];
+    private const PAY_TREATMENTS = ['TAXABLE', 'NON_TAXABLE', 'DE_MINIMIS', 'BENEFIT_90K'];
+
+    /**
+     * The de minimis benefits and their yearly limits: [de_minimis_id => {code, name, limit_amount, limit_per, annual_limit}]
+     * (annual_limit = limit_amount × 12 for a MONTH limit). An INACTIVE benefit, or a de minimis item linked to none, has
+     * no exemption — all of it goes to the ₱90,000 benefits.
+     */
+    private function deMinimisLimits(): array
+    {
+        $out = [];
+        foreach (App\ExecuteRows("SELECT de_minimis_id, code, name, limit_amount, limit_per FROM fims.payroll_de_minimis_benefits
+                                   WHERE status = 'ACTIVE' ORDER BY sort_order, name", 'DB') ?: [] as $r) {
+            $amt = round((float) $r['limit_amount'], 2);
+            $out[(int) $r['de_minimis_id']] = ['code' => $r['code'], 'name' => $r['name'], 'limit_amount' => $amt, 'limit_per' => $r['limit_per'],
+                'annual_limit' => round($r['limit_per'] === 'MONTH' ? $amt * 12 : $amt, 2)];
+        }
+
+        return $out;
+    }
+
+    /** [total paid, total exempt] of an employee's de minimis amounts per benefit ([de_minimis_id|0 => amount]). */
+    private static function deMinimisExempt(array $byBenefit, array $limits): array
+    {
+        $paid = $exempt = 0.0;
+        foreach ($byBenefit as $id => $amt) {
+            $amt   = max(0.0, (float) $amt);
+            $paid += $amt;
+            $exempt += min($amt, $limits[$id]['annual_limit'] ?? 0.0);
+        }
+
+        return [round($paid, 2), round($exempt, 2)];
+    }
+
+    /** Annual tax due on a taxable compensation income (TAX_TABLE). */
+    public static function annualTax(float $taxable): float
+    {
+        foreach (self::TAX_TABLE as [$over, $base, $rate]) {
+            if ($taxable > $over) {
+                return round($base + ($taxable - $over) * $rate, 2);
+            }
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Annualize a fiscal year: from every imported payroll line of the year (its Payroll Setup item's tax_treatment, signed
+     * by its category — see 01 - table/48), each employee's gross, non-taxable, taxable income, tax due and the
+     * adjustment against the tax withheld, stored in fims.payroll_annualization (the year's rows are replaced; see
+     * 01 - table/56). The December adjustment is shown, not applied — the payroll is imported, not computed here.
+     */
+    public function annualize(int $year, int $userId): array
+    {
+        if ($year < 2000 || $year > 2100) {
+            return ['success' => false, 'message' => 'Choose the fiscal year.'];
+        }
+        try {
+            $lines = App\ExecuteRows(
+                "SELECT r.employee_id, i.category, i.tax_treatment, COALESCE(i.de_minimis_id, 0) AS de_minimis_id, SUM(li.amount) AS amount
+                   FROM {$this->tLine} li
+                   JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
+                   JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+                   JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
+                  WHERE p.fiscal_yr = {$year}
+                  GROUP BY r.employee_id, i.category, i.tax_treatment, 4",
+                'DB'
+            ) ?: [];
+            if (!$lines) {
+                return ['success' => false, 'message' => "No payroll imported for {$year} — nothing to annualize."];
+            }
+            $months = [];
+            foreach (App\ExecuteRows(
+                "SELECT r.employee_id, COUNT(DISTINCT p.payroll_period_id) AS months FROM {$this->tRecord} r
+                   JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id WHERE p.fiscal_yr = {$year} GROUP BY r.employee_id",
+                'DB'
+            ) ?: [] as $m) {
+                $months[(int) $m['employee_id']] = (int) $m['months'];
+            }
+
+            // per employee: the signed sum per tax treatment
+            $emp = [];
+            foreach ($lines as $l) {
+                $t   = (string) $l['tax_treatment'];
+                $amt = (float) $l['amount'];
+                $pay = in_array($t, self::PAY_TREATMENTS, true);
+                $sign = match ((string) $l['category']) {
+                    'EARNING'   => $pay ? 1 : 0,
+                    'DEDUCTION' => $pay ? -1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? 1 : 0),
+                    'REFUND'    => $pay ? 1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? -1 : 0),
+                    default     => 0,
+                };
+                if ($sign === 0 || $t === 'NONE') {
+                    continue;
+                }
+                $id = (int) $l['employee_id'];
+                if ($t === 'DE_MINIMIS') {   // per benefit — each has its own limit
+                    $dm = (int) $l['de_minimis_id'];
+                    $emp[$id]['DE_MINIMIS'][$dm] = ($emp[$id]['DE_MINIMIS'][$dm] ?? 0.0) + $sign * $amt;
+                    continue;
+                }
+                $emp[$id][$t] = ($emp[$id][$t] ?? 0.0) + $sign * $amt;
+            }
+
+            $limits = $this->deMinimisLimits();
+            $rows = [];
+            foreach ($emp as $id => $s) {
+                $get        = static fn (string $k) => round(max(0.0, (float) ($s[$k] ?? 0.0)), 2);
+                $taxablePay = $get('TAXABLE');
+                $nonTaxPay  = $get('NON_TAXABLE');
+                [$deMinPaid, $deMinExempt] = self::deMinimisExempt($s['DE_MINIMIS'] ?? [], $limits);
+                $benefits   = round($get('BENEFIT_90K') + ($deMinPaid - $deMinExempt), 2);
+                $benExempt  = round(min($benefits, self::BENEFIT_CAP), 2);
+                $contrib    = $get('CONTRIBUTION');
+                $gross      = round($taxablePay + $nonTaxPay + $deMinPaid + $get('BENEFIT_90K'), 2);
+                $nonTax     = round($nonTaxPay + $deMinExempt + $benExempt + $contrib, 2);
+                $taxable    = round(max(0.0, $gross - $nonTax), 2);
+                $taxDue     = self::annualTax($taxable);
+                $withheld   = round($s['WITHHOLDING_TAX'] ?? 0.0, 2);
+                $adj        = round($taxDue - $withheld, 2);
+                $rows[] = [
+                    'employee_id' => $id, 'months_paid' => $months[$id] ?? 0,
+                    'taxable_pay' => $taxablePay, 'non_taxable_pay' => $nonTaxPay, 'de_minimis' => $deMinPaid,
+                    'de_minimis_exempt' => $deMinExempt, 'benefits' => $benefits, 'benefits_exempt' => $benExempt,
+                    'contributions' => $contrib, 'gross_compensation' => $gross, 'total_non_taxable' => $nonTax,
+                    'taxable_income' => $taxable, 'tax_due' => $taxDue, 'tax_withheld' => $withheld, 'tax_adjustment' => $adj,
+                    'status' => abs($adj) < 1 ? 'CORRECT' : ($adj > 0 ? 'UNDERPAID' : 'OVERPAID'),
+                ];
+            }
+
+            App\Execute('BEGIN', 'DB');
+            try {
+                App\Execute("DELETE FROM fims.payroll_annualization WHERE fiscal_yr = {$year}", 'DB');
+                foreach ($rows as $r) {
+                    $cols = array_keys($r);
+                    $vals = array_map(static fn ($v) => is_string($v) ? "'" . $v . "'" : (string) $v, array_values($r));
+                    App\Execute('INSERT INTO fims.payroll_annualization (fiscal_yr, ' . implode(', ', $cols) . ', computed_by, computed_at)
+                                 VALUES (' . $year . ', ' . implode(', ', $vals) . ', ' . ($userId ?: 'NULL') . ', CURRENT_TIMESTAMP)', 'DB');
+                }
+                App\Execute('COMMIT', 'DB');
+            } catch (\Throwable $e) {
+                App\Execute('ROLLBACK', 'DB');
+                throw $e;
+            }
+
+            $count = fn (string $st) => count(array_filter($rows, static fn ($r) => $r['status'] === $st));
+
+            return ['success' => true, 'message' => count($rows) . " employee(s) annualized for {$year}: "
+                . $count('UNDERPAID') . ' underpaid, ' . $count('OVERPAID') . ' overpaid, ' . $count('CORRECT') . ' correct.'];
+        } catch (\Throwable $e) {
+            App\LogError('PayrollManagementService::annualize ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'The annualization failed.'];
+        }
+    }
+
+    /**
+     * The stored annualization of a year (fims.payroll_annualization + the employee), with totals and when it was last
+     * run — and how many lines of the year belong to items with no tax treatment yet (a hint to check Payroll Setup).
+     */
+    public function fetchAnnualization(int $year): array
+    {
+        if ($year < 2000 || $year > 2100) {
+            return ['success' => false, 'message' => 'Choose the fiscal year.'];
+        }
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT a.*, e.employee_no, e.last_name, e.first_name, e.middle_name, e.tin, e.position, e.department
+                   FROM fims.payroll_annualization a
+                   JOIN {$this->tEmp} e ON e.employee_id = a.employee_id
+                  WHERE a.fiscal_yr = {$year}
+                  ORDER BY e.last_name, e.first_name, e.employee_no",
+                'DB'
+            ) ?: [];
+            $money = ['taxable_pay', 'non_taxable_pay', 'de_minimis', 'de_minimis_exempt', 'benefits', 'benefits_exempt', 'contributions',
+                      'gross_compensation', 'total_non_taxable', 'taxable_income', 'tax_due', 'tax_withheld', 'tax_adjustment'];
+            foreach ($rows as &$r) {
+                foreach ($money as $k) {
+                    $r[$k] = round((float) $r[$k], 2);
+                }
+                $r['months_paid'] = (int) $r['months_paid'];
+            }
+            unset($r);
+            $sum = fn (string $k) => round(array_sum(array_column($rows, $k)), 2);
+            $untreated = (int) App\ExecuteScalar(
+                "SELECT COUNT(DISTINCT i.payroll_item_id) FROM {$this->tLine} li
+                   JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
+                   JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+                   JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
+                  WHERE p.fiscal_yr = {$year} AND i.category IN ('EARNING', 'REFUND') AND i.tax_treatment = 'NONE'",
+                'DB'
+            );
+
+            return ['success' => true, 'data' => $rows,
+                'computed_at' => $rows ? max(array_column($rows, 'computed_at')) : null,
+                'untreated_items' => $untreated,
+                'totals' => ['employees' => count($rows), 'gross_compensation' => $sum('gross_compensation'), 'total_non_taxable' => $sum('total_non_taxable'),
+                    'taxable_income' => $sum('taxable_income'), 'tax_due' => $sum('tax_due'), 'tax_withheld' => $sum('tax_withheld'),
+                    'tax_adjustment' => $sum('tax_adjustment'),
+                    'underpaid' => count(array_filter($rows, static fn ($r) => $r['status'] === 'UNDERPAID')),
+                    'overpaid' => count(array_filter($rows, static fn ($r) => $r['status'] === 'OVERPAID'))]];
+        } catch (\Throwable $e) {
+            App\LogError('PayrollManagementService::fetchAnnualization ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the annualization.'];
+        }
+    }
+
+    /**
+     * One employee's ANNUALIZATION WORKSHEET for a year — the client's "Annualization of Income" template (EMP ANZN sheet),
+     * built from the year's payroll lines (same tax treatments, signs and ceilings as annualize()):
+     *   months     — per payroll month: basic (TAXABLE pay), tax withheld, GSIS, HDMF, PHIC, union dues (the CONTRIBUTION
+     *                lines, told apart by account: 2-02-01-020 GSIS, -030 Pag-IBIG, -040 PhilHealth, anything else union
+     *                dues) and the net (basic − tax − contributions);
+     *   benefits   — each 13th month / other-benefit item's year total (BENEFIT_90K) + the de minimis excess;
+     *   de_minimis — rice / uniform: actual, ceiling, excess;
+     *   computation— basic less contributions, benefits over ₱90,000, gross taxable income, tax due (TRAIN), tax withheld,
+     *                tax due / (refund).
+     * PERA (NON_TAXABLE) is left out of it, as in the client's sheet (exempt in full, it doesn't change the result).
+     * Returns ['success' => false, 'message'] when the employee has no payroll in that year.
+     */
+    public function annualizationWorksheet(int $year, int $employeeId): array
+    {
+        if ($year < 2000 || $year > 2100 || $employeeId <= 0) {
+            return ['success' => false, 'message' => 'Choose the fiscal year and the employee.'];
+        }
+        $emp = App\ExecuteRow("SELECT employee_id, employee_no, last_name, first_name, middle_name, department, position, tin FROM {$this->tEmp} WHERE employee_id = {$employeeId}", 'DB');
+        if (!$emp) {
+            return ['success' => false, 'message' => 'Employee not found.'];
+        }
+        $lines = App\ExecuteRows(
+            "SELECT p.payroll_month, i.item_code, i.item_name, i.category, i.tax_treatment,
+                    COALESCE(NULLIF(li.account_code, ''), i.account_code, '') AS account_code, SUM(li.amount) AS amount,
+                    COALESCE(i.de_minimis_id, 0) AS de_minimis_id
+               FROM {$this->tLine} li
+               JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
+               JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+               JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
+              WHERE p.fiscal_yr = {$year} AND r.employee_id = {$employeeId}
+              GROUP BY p.payroll_month, i.item_code, i.item_name, i.category, i.tax_treatment, 6, 8",
+            'DB'
+        ) ?: [];
+        if (!$lines) {
+            return ['success' => false, 'message' => "No payroll for this employee in {$year}."];
+        }
+
+        $blank  = ['basic' => 0.0, 'tax' => 0.0, 'gsis' => 0.0, 'hdmf' => 0.0, 'phic' => 0.0, 'union_dues' => 0.0];
+        $months = [];
+        $benefits = [];
+        // every active de minimis benefit is listed (as the client's sheet), paid or not; a de minimis item linked to no
+        // benefit shows as its own row with no limit (all of it is excess)
+        $limits = $this->deMinimisLimits();
+        $deMin  = [];
+        foreach ($limits as $id => $b) {
+            $deMin[$id] = ['name' => $b['name'], 'actual' => 0.0, 'limit' => $b['annual_limit'], 'limit_entered' => $b['limit_amount'],
+                'limit_note' => $b['limit_per'] === 'MONTH' ? number_format($b['limit_amount'], 2) . ' / month' : null];
+        }
+        foreach ($lines as $l) {
+            $t   = (string) $l['tax_treatment'];
+            $pay = in_array($t, self::PAY_TREATMENTS, true);
+            $sign = match ((string) $l['category']) {
+                'EARNING'   => $pay ? 1 : 0,
+                'DEDUCTION' => $pay ? -1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? 1 : 0),
+                'REFUND'    => $pay ? 1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? -1 : 0),
+                default     => 0,
+            };
+            if ($sign === 0 || $t === 'NONE' || $t === 'NON_TAXABLE') {
+                continue;
+            }
+            $m   = (int) $l['payroll_month'];
+            $amt = $sign * (float) $l['amount'];
+            $months[$m] ??= $blank;
+            if ($t === 'TAXABLE') {
+                $months[$m]['basic'] += $amt;
+            } elseif ($t === 'WITHHOLDING_TAX') {
+                $months[$m]['tax'] += $amt;
+            } elseif ($t === 'CONTRIBUTION') {
+                $acct = (string) $l['account_code'];
+                $col  = str_starts_with($acct, '2-02-01-020') ? 'gsis' : (str_starts_with($acct, '2-02-01-030') ? 'hdmf'
+                      : (str_starts_with($acct, '2-02-01-040') ? 'phic' : 'union_dues'));
+                $months[$m][$col] += $amt;
+            } elseif ($t === 'BENEFIT_90K') {
+                $code = (string) $l['item_code'];
+                $benefits[$code] ??= ['name' => (string) $l['item_name'], 'amount' => 0.0];
+                $benefits[$code]['amount'] += $amt;
+            } elseif ($t === 'DE_MINIMIS') {
+                $dm = (int) $l['de_minimis_id'];
+                if (!isset($deMin[$dm])) {   // not linked to an (active) benefit: no limit
+                    $deMin[$dm] = ['name' => (string) $l['item_name'], 'actual' => 0.0, 'limit' => 0.0, 'limit_entered' => 0.0, 'limit_note' => 'no limit set'];
+                }
+                $deMin[$dm]['actual'] += $amt;
+            }
+        }
+        ksort($months);
+        $rows = [];
+        $tot  = $blank + ['net' => 0.0];
+        foreach ($months as $m => $v) {
+            $v = array_map(static fn ($x) => round($x, 2), $v);
+            $v['net'] = round($v['basic'] - $v['tax'] - $v['gsis'] - $v['hdmf'] - $v['phic'] - $v['union_dues'], 2);
+            $rows[] = ['month' => $m, 'month_name' => strtoupper(self::MONTHS[$m])] + $v;
+            foreach ($tot as $k => $_) {
+                $tot[$k] += $v[$k];
+            }
+        }
+        $tot = array_map(static fn ($x) => round($x, 2), $tot);
+
+        $deMinRows = [];
+        $excess    = 0.0;
+        foreach ($deMin as $d) {
+            $actual = round(max(0.0, $d['actual']), 2);
+            $x = round(max(0.0, $actual - $d['limit']), 2);
+            $excess += $x;
+            $deMinRows[] = ['name' => $d['name'], 'actual' => $actual, 'limit' => $d['limit'], 'limit_entered' => $d['limit_entered'],
+                'limit_note' => $d['limit_note'], 'excess' => $x];
+        }
+        $benefitRows = [];
+        foreach ($benefits as $code => $b) {
+            $benefitRows[] = ['code' => $code, 'name' => $b['name'], 'amount' => round($b['amount'], 2)];
+        }
+        $benefitTotal = round(array_sum(array_column($benefitRows, 'amount')) + $excess, 2);
+        $contrib      = round($tot['gsis'] + $tot['hdmf'] + $tot['phic'] + $tot['union_dues'], 2);
+        $regular      = round($tot['basic'] - $contrib, 2);
+        $benTaxable   = round(max(0.0, $benefitTotal - self::BENEFIT_CAP), 2);
+        $grossTaxable = round(max(0.0, $regular + $benTaxable), 2);
+        $taxDue       = self::annualTax($grossTaxable);
+
+        return ['success' => true, 'data' => [
+            'year' => $year, 'employee' => $emp, 'months' => $rows, 'totals' => $tot,
+            'benefits' => $benefitRows, 'de_minimis_excess' => round($excess, 2), 'benefits_total' => $benefitTotal,
+            'benefit_cap' => self::BENEFIT_CAP, 'de_minimis' => $deMinRows,
+            'exempt' => ['gsis' => $tot['gsis'], 'hdmf' => $tot['hdmf'], 'phic' => $tot['phic'], 'union_dues' => $tot['union_dues'], 'total' => $contrib],
+            'computation' => ['regular_taxable' => $regular, 'benefits_taxable' => $benTaxable, 'gross_taxable' => $grossTaxable,
+                'tax_due' => $taxDue, 'tax_withheld' => $tot['tax'], 'balance' => round($taxDue - $tot['tax'], 2)],
+            'tax_table' => array_reverse(self::TAX_TABLE),
+        ]];
+    }
+
     // ═══ File template ═══════════════════════════════════════════════════════════════════
 
     /**
@@ -432,6 +797,31 @@ class PayrollManagementService
     private const DV_DED_TYPE_OTHER = 'PAYROLL_OTHER';
     private const DV_AP_ACCOUNT     = '2-01-01-010'; // Accounts Payable — what Treasury's payment entry debits
 
+    /**
+     * Government (employer) share: the payroll JEV recognizes it — Dr the share's expense account, Cr the agency's Due to … —
+     * and the remittance DV later pays that Due to … (DeductionRemittanceService). Expense account prefix → payable account.
+     * ECC (Employees Compensation) is remitted to GSIS. A share on an account not listed here credits Accounts Payable.
+     */
+    public const GOV_SHARE_PAYABLE = [
+        '5-01-03-010' => '2-02-01-020', // Retirement and Life Insurance Premiums → Due to GSIS
+        '5-01-03-040' => '2-02-01-020', // Employees Compensation Insurance Premiums (ECC) → Due to GSIS
+        '5-01-03-020' => '2-02-01-030', // Pag-IBIG Contributions → Due to Pag-IBIG
+        '5-01-03-030' => '2-02-01-040', // PhilHealth Contributions → Due to PhilHealth
+        '5-01-03-050' => '2-02-01-150', // Provident/Welfare Fund Contributions → Due to PFAI
+    ];
+
+    /** The payable a government-share expense account is credited to in the payroll JEV (see GOV_SHARE_PAYABLE). */
+    public static function govSharePayable(string $expenseAccount): string
+    {
+        foreach (self::GOV_SHARE_PAYABLE as $prefix => $payable) {
+            if (str_starts_with($expenseAccount, $prefix)) {
+                return $payable;
+            }
+        }
+
+        return self::DV_AP_ACCOUNT;
+    }
+
     /** Imported months a DV can be prepared from: not used by another live DV (plus the one DV $dvId already uses). */
     public function available(int $dvId = 0): array
     {
@@ -470,7 +860,9 @@ class PayrollManagementService
      *   everything else (Due to GSIS / BIR / PhilHealth / Pag-IBIG, other payables, receivables): DEDUCTION credits it,
      *     REFUND debits it back — these are the DV's deductions;
      *   net = gross − deductions = the month's total net pay → Cr Accounts Payable.
-     * The employer share is not part of the payroll DV (it is not paid to the employees).
+     * The government (employer) share is in the payroll JEV too: Dr its expense account (5-01-03-…), Cr the agency's Due to …
+     * (GOV_SHARE_PAYABLE) — it is not paid to the employees, so the DV's Amount / deductions / net stay the employees'; the
+     * remittance DV later pays the Due to …. With it, the DV uses up its RFA exactly: gross + government share.
      */
     public function dvData(int $periodId): array
     {
@@ -492,18 +884,23 @@ class PayrollManagementService
                    FROM {$this->tLine} ri
                    JOIN {$this->tRecord} r ON r.payroll_record_id = ri.payroll_record_id
                    JOIN {$this->tItem} i ON i.payroll_item_id = ri.payroll_item_id
-                  WHERE r.payroll_period_id = {$periodId} AND i.category <> 'EMPLOYER_SHARE'
+                  WHERE r.payroll_period_id = {$periodId}
                   GROUP BY i.category, ri.account_code",
                 'DB'
             ) ?: [];
 
             $expense = $liability = [];
+            $govShare = [];   // government-share expense account => amount (JEV only — not the employees' gross / deductions)
             $missing = [];
             foreach ($sums as $s) {
                 $acct = (string) ($s['account_code'] ?? '');
                 $amt  = (float) $s['amount'];
                 if ($acct === '') {
                     $missing[] = $s['category'];
+                    continue;
+                }
+                if ($s['category'] === 'EMPLOYER_SHARE') {
+                    $govShare[$acct] = ($govShare[$acct] ?? 0) + $amt;
                     continue;
                 }
                 $isExpense = str_starts_with($acct, '5-');
@@ -528,8 +925,15 @@ class PayrollManagementService
                 return ['success' => false, 'message' => "{$label} has no earnings to pay."];
             }
 
+            $govPayable = [];   // agency payable => government share credited to it
+            foreach ($govShare as $acct => $amt) {
+                $payable = self::govSharePayable((string) $acct);
+                $govPayable[$payable] = ($govPayable[$payable] ?? 0) + $amt;
+            }
+            $employerShare = round(array_sum($govShare), 2);
+
             $titles = [];
-            $codes  = array_unique(array_merge(array_keys($expense), array_keys($liability), [self::DV_AP_ACCOUNT]));
+            $codes  = array_unique(array_merge(array_keys($expense), array_keys($liability), array_keys($govShare), array_keys($govPayable), [self::DV_AP_ACCOUNT]));
             foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(', ', array_map(fn ($c) => $this->str($c), $codes)) . ')', 'DB') ?: [] as $c) {
                 $titles[$c['account_code']] = $c['account_title'];
             }
@@ -586,7 +990,8 @@ class PayrollManagementService
                 ];
             }
 
-            // accounting entry: Dr expense, Cr payables / receivables, Cr Accounts Payable for the net pay
+            // accounting entry — debits first: Dr salaries & benefits, Dr government share; then the credits: Cr payables /
+            // receivables (employee deductions), Cr each agency's Due to … for the government share, Cr Accounts Payable for the net pay
             $lines = [];
             $desc  = "Payroll — {$label}";
             arsort($expense);
@@ -596,11 +1001,25 @@ class PayrollManagementService
                     $lines[] = ['account_code' => $acct, 'description' => $desc, 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
                 }
             }
+            ksort($govShare);
+            foreach ($govShare as $acct => $amt) {
+                $amt = round($amt, 2);
+                if (abs($amt) >= 0.005) {
+                    $lines[] = ['account_code' => $acct, 'description' => "Government share — {$label}", 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
+                }
+            }
             ksort($liability);
             foreach ($liability as $acct => $amt) {
                 $amt = round($amt, 2);
                 if (abs($amt) >= 0.005) {
                     $lines[] = ['account_code' => $acct, 'description' => $titles[$acct] ?? $desc, 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
+                }
+            }
+            ksort($govPayable);
+            foreach ($govPayable as $acct => $amt) {
+                $amt = round($amt, 2);
+                if (abs($amt) >= 0.005) {
+                    $lines[] = ['account_code' => $acct, 'description' => 'Government share — ' . ($titles[$acct] ?? $acct), 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
                 }
             }
             if ($net > 0) {
@@ -614,12 +1033,15 @@ class PayrollManagementService
                 'gross_amount'      => $gross,
                 'total_deductions'  => $dedTotal,
                 'net_amount'        => $net,
+                'employer_share'    => $employerShare,                     // in the JEV, not in Amount / deductions / net
+                'total_payroll'     => round($gross + $employerShare, 2),  // what the month's RFA is for and the DV uses up
                 'claimant_name'     => 'Officers and Employees of NHA',
                 'particulars'       => "Payment of salaries and other compensation of {$tot['n']} officers and employees for the month of {$label}.",
                 'account_code'      => array_key_first($expense),
                 'deductions'        => $deductions,
                 'lines'             => $lines,
                 'warnings'          => $warnings,
+                'rfa'               => $this->rfaFor($periodId), // the month's payroll RFA (Create RFA) — the DV form selects it
             ]];
         } catch (\Throwable $e) {
             App\LogError('PayrollManagementService::dvData ' . $e->getMessage());
@@ -678,8 +1100,192 @@ class PayrollManagementService
             return null;
         }
         $row['label'] = (self::MONTHS[(int) $row['payroll_month']] ?? '') . ' ' . $row['fiscal_yr'];
+        // the government share and the payroll total (gross + government share = what the DV uses up of its RFA)
+        $req = $this->rfaRequirement((int) $row['payroll_period_id']);
+        $row['employer_share'] = $req['employer_share'] ?? 0;
+        $row['total_payroll']  = $req['total'] ?? null;
 
         return $row;
+    }
+
+    // ═══ Payroll RFA (Create RFA) ══════════════════════════════════════════════════════════
+    //
+    // A payroll DV draws from the month's OWN RFA: Payroll Management → Create RFA builds it from the import, and the DV module
+    // only accepts that RFA for the month (DisbursementVoucherService::checkPayrollAgainstRfas()). The RFA is an ordinary memo
+    // request (BudgetAllocationService::create(), saved as Draft) made of one direct COE draw block — no Parent CBA, no Project,
+    // no vendor — with one line per imported expense account:
+    //   the 5-… accounts as dvData() sums them (earnings, less leave without pay, plus expense refunds) = the DV's gross, and
+    //   the employer (government) share accounts (5-01-03-…), which the payroll's remittance DVs pay later without an RFA.
+    // So the RFA's amount is exactly what the payroll costs: gross + employer share. Each account is charged to an approved
+    // budget line (Budget Proposal) of the same fiscal year with that account code — the line with the most available balance.
+
+    /** The month's imported charges per account: ['expense' => [acct => amount], 'employer' => [acct => amount], 'missing' => bool]. */
+    private function payrollCharges(int $periodId): array
+    {
+        $expense = $employer = [];
+        $missing = false;
+        foreach (App\ExecuteRows(
+            "SELECT i.category, ri.account_code, SUM(ri.amount) AS amount
+               FROM {$this->tLine} ri
+               JOIN {$this->tRecord} r ON r.payroll_record_id = ri.payroll_record_id
+               JOIN {$this->tItem} i ON i.payroll_item_id = ri.payroll_item_id
+              WHERE r.payroll_period_id = {$periodId}
+              GROUP BY i.category, ri.account_code",
+            'DB'
+        ) ?: [] as $s) {
+            $acct = (string) ($s['account_code'] ?? '');
+            $amt  = (float) $s['amount'];
+            if ($acct === '') {
+                $missing = true;
+                continue;
+            }
+            if (!str_starts_with($acct, '5-')) {
+                continue; // payables / receivables: deductions, not a cost of the payroll
+            }
+            if ($s['category'] === 'EMPLOYER_SHARE') {
+                $employer[$acct] = ($employer[$acct] ?? 0) + $amt;
+            } else {
+                // same signs as dvData(): an EARNING or REFUND adds to the expense account, a DEDUCTION (leave without pay) reduces it
+                $expense[$acct] = ($expense[$acct] ?? 0) + ($s['category'] === 'DEDUCTION' ? -$amt : $amt);
+            }
+        }
+
+        return ['expense' => $expense, 'employer' => $employer, 'missing' => $missing];
+    }
+
+    /** The month's live payroll RFA (not deleted), or null: allocation_id, allocation_number, request_referrence_no, status. */
+    public function rfaFor(int $periodId): ?array
+    {
+        $row = App\ExecuteRow(
+            "SELECT a.allocation_id, a.allocation_number, a.request_referrence_no, a.fiscal_year, st.name AS status
+               FROM {$this->tPeriod} p
+               JOIN fims.budget_allocation a ON a.allocation_id = p.rfa_allocation_id AND a.deleted_at IS NULL
+               LEFT JOIN {$this->tSt} st ON st.id = a.status_id
+              WHERE p.payroll_period_id = {$periodId}",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
+    /**
+     * What the month's payroll RFA must cover — gross (the DV's amount) + employer share — or ['error' => …].
+     * Used by Create RFA and by the DV module's payroll check, so the two always agree on the figure.
+     */
+    public function rfaRequirement(int $periodId): array
+    {
+        $c = $this->payrollCharges($periodId);
+        if ($c['missing']) {
+            return ['error' => 'Some payroll items of this month have no account. Set their account in Payroll Setup, then import the month again.'];
+        }
+        $gross    = round(array_sum($c['expense']), 2);
+        $employer = round(array_sum($c['employer']), 2);
+
+        return ['gross' => $gross, 'employer_share' => $employer, 'total' => round($gross + $employer, 2), 'expense' => $c['expense'], 'employer' => $c['employer']];
+    }
+
+    /** POST /payroll-management/rfa/{periodId}: create the month's payroll RFA (Draft) from the import. */
+    public function createRfa(int $periodId, int $userId): array
+    {
+        try {
+            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            if (!$p) {
+                return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
+            }
+            $fy    = (int) $p['fiscal_yr'];
+            $label = (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $fy;
+            $count = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}", 'DB');
+            if (!$count) {
+                return ['success' => false, 'message' => "{$label} has no imported payroll."];
+            }
+            if ($rfa = $this->rfaFor($periodId)) {
+                return ['success' => false, 'httpCode' => 409, 'message' => "The {$label} payroll already has its RFA (" . ($rfa['allocation_number'] ?: $rfa['request_referrence_no']) . ", {$rfa['status']}).",
+                    'data' => $rfa];
+            }
+
+            $req = $this->rfaRequirement($periodId);
+            if (isset($req['error'])) {
+                return ['success' => false, 'message' => $req['error']];
+            }
+            $charges = [];
+            foreach ([$req['expense'], $req['employer']] as $group) {
+                foreach ($group as $acct => $amt) {
+                    $charges[$acct] = round(($charges[$acct] ?? 0) + $amt, 2);
+                }
+            }
+            ksort($charges);
+            if ($neg = array_keys(array_filter($charges, fn ($a) => $a < -0.004))) {
+                return ['success' => false, 'message' => "The {$label} payroll has a negative total on account " . implode(', ', $neg) . ' (refunds or leave without pay larger than the earnings) — check the import.'];
+            }
+            $charges = array_filter($charges, fn ($a) => $a >= 0.005);
+            if (!$charges) {
+                return ['success' => false, 'message' => "{$label} has no amounts to request."];
+            }
+
+            // the fiscal year's approved budget lines (the same list the RFA form's COB picker shows), by account code
+            $approved = (new BudgetLineItemService())->fetchApproved('', '', '', (string) $fy);
+            if (!($approved['success'] ?? false)) {
+                return ['success' => false, 'message' => $approved['message'] ?? 'Failed to load the approved budget lines.'];
+            }
+            $byAccount = [];
+            foreach ($approved['data'] as $li) {
+                $byAccount[(string) $li['account_code']][] = $li;
+            }
+            $lines  = [];
+            $errors = [];
+            foreach ($charges as $acct => $amt) {
+                $cands = $byAccount[$acct] ?? [];
+                if (!$cands) {
+                    $errors[] = "{$acct}: " . number_format($amt, 2) . " needed — no approved FY {$fy} budget line has this account.";
+                    continue;
+                }
+                usort($cands, fn ($a, $b) => (float) $b['available_amount'] <=> (float) $a['available_amount']);
+                $li = $cands[0];
+                if ((float) $li['available_amount'] + 0.005 < $amt) {
+                    $errors[] = "{$acct}: " . number_format($amt, 2) . ' needed — the budget line with the most left has only ' . number_format((float) $li['available_amount'], 2) . ' available.';
+                    continue;
+                }
+                // the same fields the RFA form keeps per line (budget-allocation-form.php, baaLineObject()), so it shows them on Edit
+                $lines[] = [
+                    'budget_line_item_id' => (string) $li['budget_line_item_id'],
+                    'type_of_fund_id'     => $li['type_of_fund_id'] !== null ? (string) $li['type_of_fund_id'] : '',
+                    'type_of_fund'        => (string) ($li['type_of_fund'] ?? ''),
+                    'account_code'        => $acct,
+                    'account_title'       => (string) ($li['account_title'] ?? ''),
+                    'fiscal_yr'           => (string) $li['fiscal_yr'],
+                    'proposed_amount'     => (string) ($li['proposed_amount'] ?? ''),
+                    'suggested_amount'    => (string) ($li['suggested_amount'] ?? ''),
+                    'available_amount'    => (string) ($li['available_amount'] ?? ''),
+                    'requested_amount'    => number_format($amt, 2, '.', ''),
+                    'allocated_amount'    => '',
+                ];
+            }
+            if ($errors) {
+                return ['success' => false, 'message' => "The {$label} payroll RFA can't be created — the FY {$fy} budget doesn't cover every account:", 'errors' => $errors];
+            }
+
+            $result = (new BudgetAllocationService())->create([
+                'allocation_type' => 'RFA',
+                'fiscal_year'     => $fy,
+                'document_type'   => 'COE',
+                'description'     => "Payroll — {$label}: salaries and other compensation of {$count} officers and employees (gross "
+                    . number_format($req['gross'], 2) . ' + employer share ' . number_format($req['employer_share'], 2) . ').',
+                'projects'        => [['is_direct_draw' => true, 'line_transaction' => $lines]],
+            ], $userId);
+            if (!($result['success'] ?? false)) {
+                return ['success' => false, 'message' => $result['message'] ?? 'Failed to create the RFA.'];
+            }
+            $allocId = (int) $result['allocation_id'];
+            App\Execute("UPDATE {$this->tPeriod} SET rfa_allocation_id = {$allocId}, updated_at = CURRENT_TIMESTAMP WHERE payroll_period_id = {$periodId}", 'DB');
+
+            return ['success' => true, 'httpCode' => 201,
+                'message' => "RFA {$result['request_referrence_no']} created for the {$label} payroll (" . number_format($req['total'], 2) . '). Review it and submit it for approval.',
+                'data'    => ['allocation_id' => $allocId, 'request_referrence_no' => $result['request_referrence_no'] ?? null, 'total' => $req['total']]];
+        } catch (\Throwable $e) {
+            App\LogError('PayrollManagementService::createRfa ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to create the payroll RFA.'];
+        }
     }
 
     // ═══ Import ══════════════════════════════════════════════════════════════════════════
@@ -722,7 +1328,7 @@ class PayrollManagementService
                 return $parsed;
             }
             if ($parsed['blocking']) {
-                return ['success' => false, 'message' => 'The payroll file cannot be imported yet.', 'errors' => $parsed['blocking']];
+                return ['success' => false, 'message' => 'The payroll file cannot be imported yet.', 'errors' => $parsed['blocking'], 'fix_items' => $parsed['fix_items'] ?? []];
             }
             $label    = self::MONTHS[$period['month']] . ' ' . $period['year'];
             $existing = $this->periodState($period['month'], $period['year']);
@@ -896,7 +1502,7 @@ class PayrollManagementService
         $amountCols = [];   // col index => item row
         $unmapped   = [];   // col index => ['column', 'code']
         $inactive   = [];
-        $noAccount  = [];
+        $inactiveCols = []; // col index => item row (an INACTIVE item: its amounts would be left out)
         foreach ($headers as $c => $h) {
             $u = strtoupper($h);
             if ($h === '' || preg_match('/^EXPR\d*$/i', $h) || str_starts_with($u, '1INCOME.') || str_starts_with($u, '2INCOME.')) {
@@ -907,13 +1513,13 @@ class PayrollManagementService
                 $unmapped[$c] = ['column' => $this->itemKey($h), 'code' => $hasCodeRow ? ($codes[$c] ?? '') : ''];
             } elseif ($item['status'] !== 'ACTIVE') {
                 $inactive[] = $item['item_code'];
+                $inactiveCols[$c] = $item;
             } else {
                 $amountCols[$c] = $item;
-                if (empty($item['account_code'])) {
-                    $noAccount[$item['item_code']] = true;
-                }
             }
         }
+        $usedItems    = [];   // item_code => item row: active items with amounts in this file
+        $inactiveUsed = [];   // item_code => true: INACTIVE items with amounts in this file
 
         $employees = [];
         $errors = [];
@@ -948,6 +1554,12 @@ class PayrollManagementService
                     $unmappedUsed[$c] = $um;
                 }
             }
+            foreach ($inactiveCols as $c => $item) {
+                $num = $this->toNumber($cells[$c] ?? '');
+                if ($num !== null && abs($num) >= 0.005) {
+                    $inactiveUsed[$item['item_code']] = true;
+                }
+            }
             foreach ($amountCols as $c => $item) {
                 $v = $cells[$c] ?? '';
                 if ($v === '' || $v === null) {
@@ -964,6 +1576,7 @@ class PayrollManagementService
                     continue;
                 }
                 $id = (int) $item['payroll_item_id'];
+                $usedItems[$item['item_code']] = $item;
                 $emp['lines'][$id] ??= ['amount' => 0.0, 'account_code' => $item['account_code']];
                 $emp['lines'][$id]['amount'] = round($emp['lines'][$id]['amount'] + $num, 2);
                 $emp['totals'][$item['category']] += $num;
@@ -992,12 +1605,64 @@ class PayrollManagementService
             $blocking[] = 'These columns have amounts but are not in Payroll Setup (add each as a payroll item with this item code): '
                 . implode(', ', array_map(fn ($u) => $u['column'] . ($u['code'] !== '' ? " [{$u['code']}]" : ''), $unmappedUsed)) . '.';
         }
-        if ($noAccount) {
-            $warnings[] = 'Payroll items with no account yet (set it in Payroll Setup before preparing the DV): ' . implode(', ', array_keys($noAccount)) . '.';
+        // A column HR filled in must post to a usable account, or the month's RFA / DV can't be made from it: tell them which
+        // item to fix in Payroll Setup now, at import, instead of at Create RFA. Columns left empty are not checked.
+        if ($inactiveUsed) {
+            $blocking[] = 'These columns have amounts but their Payroll Setup item is INACTIVE (the amounts would be left out). In Payroll Setup, '
+                . 'set the item back to ACTIVE, then import again: ' . implode(', ', array_keys($inactiveUsed)) . '.';
         }
+        [$noAccountMsg, $noAccountCodes] = $this->unusableAccounts($usedItems);
+        if ($noAccountMsg) {
+            $blocking[] = $noAccountMsg;
+        }
+        // the Payroll Setup items this file needs fixed (the page links straight to them: PayrollSetupPage?items=…)
+        $fixItems = array_values(array_unique(array_merge(array_keys($inactiveUsed), $noAccountCodes)));
         // template columns that are not set up and carry no amounts in this file are simply ignored (not reported)
         return ['success' => true, 'file_name' => $name, 'employees' => $employees, 'totals' => $tot,
-            'blocking' => array_slice($blocking, 0, 40), 'warnings' => array_slice($warnings, 0, 50), 'skipped_columns' => array_values(array_unique($inactive))];
+            'blocking' => array_slice($blocking, 0, 40), 'warnings' => array_slice($warnings, 0, 50), 'skipped_columns' => array_values(array_unique($inactive)),
+            'fix_items' => $fixItems];
+    }
+
+    /**
+     * The items HR filled in ($used: item_code => item row) whose account can't be posted to — no account, an account that is
+     * not in the Chart of Accounts, one that is Inactive (e.g. switched off by "04 - seed_data/22", not in NHA's books) or one
+     * that does not allow posting. Returns [message naming the items and what to do in Payroll Setup, their item codes],
+     * or [null, []] when all are fine.
+     */
+    private function unusableAccounts(array $used): array
+    {
+        if (!$used) {
+            return [null, []];
+        }
+        $codes = array_values(array_unique(array_filter(array_map(fn ($i) => (string) ($i['account_code'] ?? ''), $used))));
+        $coa   = [];
+        if ($codes) {
+            foreach (App\ExecuteRows(
+                'SELECT account_code, account_title, status, posting_allowed FROM fims.chart_of_accounts WHERE account_code IN ('
+                . implode(', ', array_map(fn ($c) => $this->str($c), $codes)) . ')',
+                'DB'
+            ) ?: [] as $a) {
+                $coa[$a['account_code']] = $a;
+            }
+        }
+        // an account that is no longer usable (not in the Chart of Accounts, Inactive, no posting) counts as no account at all —
+        // the same rule as Payroll Setup's "No account" (PayrollSetupService::NO_ACCOUNT_SQL)
+        $none      = [];
+        $itemCodes = [];
+        foreach ($used as $code => $it) {
+            $acct = (string) ($it['account_code'] ?? '');
+            $a    = $coa[$acct] ?? null;
+            if ($acct === '') {
+                $none[]      = $code;
+                $itemCodes[] = $code;
+            } elseif (!$a || ($a['status'] ?? '') !== 'Active' || !in_array(strtolower((string) $a['posting_allowed']), ['t', 'true', '1'], true)) {
+                $none[]      = "{$code} (was {$acct}, no longer in the Chart of Accounts)";
+                $itemCodes[] = $code;
+            }
+        }
+
+        return $none ? ['These columns have amounts but no account is assigned to them in Payroll Setup: ' . implode(', ', $none)
+            . '. In Payroll Setup, edit each item and assign its account, then import again.', $itemCodes] : [null, []];
     }
 
     /** Minimal .xlsx reader: the "MONTHLY PAYROLL" sheet (else the first) as [rowNo => [colIndex => value]]; null if not a workbook. */
@@ -1122,6 +1787,9 @@ class PayrollManagementService
             $blocked = "The {$label} payroll is used by Disbursement Voucher {$dvs}. Cancel or delete that DV first.";
         } elseif ($rem = (new DeductionRemittanceService())->liveRemittanceAgencies($id)) {
             $blocked = "The {$label} deductions already have remittance DVs (" . implode(', ', $rem) . ') in Deductions & Remittances — cancel or delete them first.';
+        } elseif ($rfa = $this->rfaFor($id)) {
+            // the RFA's amounts are this import's: replacing / deleting the import would leave it requesting the wrong figures
+            $blocked = "The {$label} payroll has its RFA (" . ($rfa['allocation_number'] ?: $rfa['request_referrence_no']) . ", {$rfa['status']}) made from this import. Delete that RFA first.";
         }
 
         return ['payroll_period_id' => $id, 'record_count' => $count, 'blocked' => $blocked];
@@ -1138,6 +1806,7 @@ class PayrollManagementService
             'total_gross' => $t['EARNING'], 'total_deductions' => $t['DEDUCTION'], 'total_refunds' => $t['REFUND'],
             'total_net' => round($t['EARNING'] + $t['REFUND'] - $t['DEDUCTION'], 2), 'total_employer_share' => $t['EMPLOYER_SHARE'],
             'blocking' => $parsed['blocking'], 'warnings' => $parsed['warnings'], 'skipped_columns' => $parsed['skipped_columns'],
+            'fix_items' => $parsed['fix_items'] ?? [],
         ];
     }
 

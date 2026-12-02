@@ -16,10 +16,8 @@
  *
  * API (app/routes/fund_tracking.php and friends — the user is the logged-in session, never sent):
  *   GET   /fund_tracking/read/{id}      POST /fund_tracking/add      PATCH /fund_tracking/update/{id}
- *   GET   /fund-tracking-type/all  /fiscal_year/all  /agency/all  /nature-of-fund/all
+ *   GET   /fund-tracking-type/all  /agency/all
  *   POST  /agency/add                   (a new agency, typed into the Agency field — see below)
- *   POST  /upload/file (multipart)  POST /upload/multi-upload     (an OR's Supporting Documents)
- *   POST  /fund_tracking/add also takes `ors` — the OR records added under a NEW trust fund (see "OR Records" below)
  *
  * What changed from the FMD version (a Trust Fund is an ordinary fims.fund_tracking row now — there is no /trust_fund API):
  *   Program (program_id)       → gone: a Trust Fund (and its ORs) carries no program / sub-program — fims.fund_tracking has no
@@ -29,21 +27,19 @@
  *                                so there is no need to leave this form to create it. It is created at SAVE, not as you type, so
  *                                cancelling the form never leaves a stray agency behind. A name that matches an existing agency in
  *                                any letter case (an inactive one too) uses that agency instead — fims.agency.name is unique
- *   (new) Fiscal Year          → fiscal_year, a plain year picked from fims.fiscal_year. The list page filters by it
+ *   (new) Fiscal Year          → fiscal_year, a plain 4-digit year TYPED in (digits only; 1900–2200) — not picked from fims.fiscal_year,
+ *                                so a trust fund can be recorded for a year that list does not have (yet). The list page filters by it
  *   Reference No.              → typed in, and required (the API requires a reference number); with no program there is
  *                                nothing left to suggest it from
  *   Date of SARO               → gone: the API stamps the date — the day the record is created — so the form never sends one
  *   Remarks → remarks;  Amount → amount
  *   OR No. (hidden link)       → gone. A Trust Fund is the PARENT of its ORs (the OR form picks the Trust Fund), and an
  *                                edit never sends parent_id, so an existing record keeps whatever link it has
- *   (new) OR Records           → while CREATING a trust fund, any number of ORs can be added at the bottom with "Add OR" — the same
- *                                idea as the NCA Releases of the SARO form (saro-processing-form.php). Each is a full OR entry — the
- *                                same fields as the OR form (Nature of Fund, Fiscal Year, OR No., Name, Amount, Bank Account No. and
- *                                its own Supporting Documents), plus Remarks, which the list page shows for an OR. It becomes an OR
- *                                record with the new trust fund as its parent and takes its agency (its Fiscal Year starts as the
- *                                trust fund's and follows it until changed on the card);
- *                                the API saves the trust fund and all of them in one transaction, and the cards' documents are
- *                                attached afterwards. An existing trust fund's ORs are added with the OR form instead
+ *   OR Records                 → NOT part of this form. An OR is its own entry — the same idea as the SARO registry, where an NCA is not part
+ *                                of the SARO's form (saro-processing-form.php): the Trust Funds page adds one with the "+" on the trust
+ *                                fund's row, which opens the OR form (the SARO form held to the OR type) with this trust fund already
+ *                                picked as its Parent Fund. (This form used to carry an "Add OR" block, saved with a NEW trust fund in
+ *                                one request through the API's `ors`; the API still takes that, this form no longer sends it.)
  *   created_by                 → no longer sent; the API stamps user_id from the session
  */
 
@@ -78,85 +74,6 @@ $apiBase = Config('API.FIMS_URL');
     .nha-ss-dropdown .tf-opt-new .nha-ss-opt-code { color: var(--afims-success-hover, #0C7539); }
     .nha-root .tf-hint .tf-new-note { color: var(--afims-success-hover, #0C7539); font-weight: 600; }
 
-    /* ── OR records (new trust fund only) ───────────────────── */
-    /* the OR block comes after everything that belongs to the trust fund itself, so it is set apart: a green heading with a
-       count (an OR is green under its trust fund on the list page too), and every OR is its own card with an accent bar */
-    .nha-root .tf-or-sec { margin-top: 30px; }
-    .nha-root .tf-or-sec .tf-sec-hd { display: flex; align-items: center; gap: 8px; color: var(--afims-success-hover, #0C7539); border-bottom-color: var(--afims-success, #11A752); }
-    .nha-root .tf-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
-        background: var(--afims-success-soft, #DBF2E5); color: var(--afims-success-hover, #0C7539); font-size: 11px; font-weight: 700; letter-spacing: 0; }
-    /* every OR is a card: a header band — a collapse toggle (chevron + title) that says what the card is while it is open and
-       summarises it in one line once collapsed, and the remove button — then the body. The body is laid out by what each field is
-       FOR: the receipt itself (OR No., Fiscal Year, Amount) first, then its classification, then the optional details */
-    .nha-root .tf-or-row { border: 1px solid var(--afims-border, #E4ECF2); border-left: 3px solid var(--afims-success, #11A752); border-radius: 10px;
-        background: var(--afims-surface, #FFFFFF); margin-bottom: 12px; overflow: hidden; }
-    .nha-root .tf-or-hd { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px;
-        background: color-mix(in srgb, var(--afims-success-soft, #DBF2E5) 32%, var(--afims-surface, #FFFFFF)); }
-    .nha-root .tf-or-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: none; border-radius: 7px; background: none;
-        cursor: pointer; text-align: left; font: inherit; font-size: 13px; color: var(--afims-heading, #000E3E); transition: background .15s; }
-    .nha-root .tf-or-toggle:hover { background: color-mix(in srgb, var(--afims-success-soft, #DBF2E5) 60%, transparent); }
-    .nha-root .tf-or-toggle:focus-visible { outline: 2px solid var(--afims-primary, #0035A9); outline-offset: -2px; }
-    .nha-root .tf-or-chev { width: 14px; height: 14px; flex-shrink: 0; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
-    .nha-root .tf-or-row.collapsed .tf-or-chev { transform: rotate(-90deg); }
-    .nha-root .tf-or-title { flex-shrink: 0; font-weight: 700; }
-    .nha-root .tf-or-meta, .nha-root .tf-or-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 400; color: var(--afims-text-muted, #62657E); }
-    .nha-root .tf-or-meta strong { font-weight: 600; color: var(--afims-heading, #000E3E); }
-    .nha-root .tf-or-sum { display: none; font-size: 12px; }
-    .nha-root .tf-or-row.collapsed .tf-or-meta { display: none; }
-    .nha-root .tf-or-row.collapsed .tf-or-sum { display: block; }
-    .nha-root .tf-or-sum strong { font-weight: 600; color: var(--afims-heading, #000E3E); }
-    .nha-root .tf-or-sum .tf-or-sum-none { font-style: italic; color: var(--afims-text-disabled, #A9AAB8); }
-    .nha-root .tf-or-body { padding: 14px 14px 2px; border-top: 1px solid var(--afims-border, #E4ECF2); }
-    .nha-root .tf-or-row.collapsed .tf-or-body { display: none; }
-    /* one grid for the whole card; minmax(0,…) so a long value can never push a column wider than its share */
-    .nha-root .tf-or-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 12px; }
-    .nha-root .tf-or-grid .tf-span-2 { grid-column: span 2; }
-    @media (max-width: 760px) {
-        .nha-root .tf-or-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    .nha-root .tf-or-rm { flex-shrink: 0; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; cursor: pointer;
-        color: var(--afims-danger, #DC3545); display: flex; align-items: center; transition: background .15s, border-color .15s; }
-    .nha-root .tf-or-rm:hover { background: var(--afims-danger-soft, #FAE1E3); border-color: var(--afims-danger-soft, #FAE1E3); }
-    .nha-root .tf-or-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-    .nha-root .tf-or-total { font-size: 12px; font-weight: 600; color: var(--afims-text, #1A1B21); }
-    .nha-root .tf-or-total.over { color: var(--afims-warning-text, #7E6908); }
-    .nha-root .tf-or-grid .tf-span-all { grid-column: 1 / -1; }
-    /* the documents: a heading with its "Add Document" button on the same line, and a one-line drop zone — they used to cost about
-       130px of height for a card that mostly has none */
-    .nha-root .tf-or-docs-wrap { border-top: 1px dashed var(--afims-border, #E4ECF2); margin-top: 2px; padding: 10px 0 12px; }
-    .nha-root .tf-or-docs-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; min-height: 28px;
-        font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); }
-    /* the card's own heading already says "Supporting Documents" — the row doesn't repeat it, so its remove button needn't clear a label */
-    .nha-root .tf-or-docs .tf-doc-label { display: none; }
-    .nha-root .tf-or-docs .tf-doc-row { align-items: center; margin-bottom: 8px; }
-    .nha-root .tf-or-docs .tf-doc-row:last-child { margin-bottom: 0; }
-    .nha-root .tf-or-docs .tf-doc-rm { margin-top: 0; padding: 6px 9px; }
-    .nha-root .tf-or-docs .tf-dz { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; padding: 9px 12px; background: var(--afims-surface-subtle, #F4F7FA); }
-    .nha-root .tf-or-docs .tf-dz svg { margin: 0; flex-shrink: 0; }
-    .nha-root .tf-or-docs .tf-dz.drag-over { background: var(--afims-primary-soft, #E6EBF6); }
-
-    /* ── Supporting documents (each OR card's own — the same as the SARO form's) ── */
-    .nha-root .tf-doc-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
-    .nha-root .tf-doc-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--afims-text, #1A1B21); }
-    .nha-root .tf-doc-rm { margin-top: 22px; background: none; border: 1px solid var(--afims-danger-soft, #FAE1E3); border-radius: 6px; padding: 7px 10px;
-        cursor: pointer; color: var(--afims-danger, #DC3545); display: flex; align-items: center; justify-content: center; transition: background .15s; }
-    .nha-root .tf-doc-rm:hover { background: var(--afims-danger-soft, #FAE1E3); }
-    .nha-root .tf-dz { position: relative; border: 2px dashed var(--afims-border, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #FFFFFF);
-        padding: 12px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
-    .nha-root .tf-dz.drag-over { border-color: var(--afims-primary, #0035A9); background: var(--afims-primary-soft, #E6EBF6); }
-    .nha-root .tf-dz.uploading { pointer-events: none; opacity: .6; }
-    .nha-root .tf-dz input[type="file"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; padding: 0; border: 0; }
-    .nha-root .tf-dz svg { width: 18px; height: 18px; color: var(--afims-text-disabled, #A9AAB8); margin: 0 auto 4px; display: block; }
-    .nha-root .tf-dz p { margin: 0; font-size: 12.5px; color: var(--afims-text-muted, #62657E); }
-    .nha-root .tf-dz small { font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
-    .nha-root .tf-chip { display: none; align-items: center; gap: 8px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px;
-        padding: 8px 10px; background: var(--afims-surface, #FFFFFF); font-size: 12.5px; }
-    .nha-root .tf-chip-name { font-weight: 500; color: var(--afims-heading, #000E3E); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
-    .nha-root .tf-chip-size { color: var(--afims-text-muted, #62657E); font-size: 11px; white-space: nowrap; }
-    .nha-root .tf-chip-x { margin-left: auto; background: none; border: none; color: var(--afims-danger, #DC3545); cursor: pointer; font-size: 12px; }
-    .nha-root .tf-doc-note { display: none; margin: 6px 0 0; font-size: 11.5px; color: var(--afims-warning-text, #7E6908); }
-    .nha-root .tf-doc-note.error { color: var(--afims-danger, #DC3545); }
-
     /* ── Info card ──────────────────────────────────────────── */
     .nha-root .tf-info { display: flex; gap: 10px; margin-top: 18px; padding: 12px 14px; border-radius: 8px;
         background: var(--afims-primary-soft, #E6EBF6); font-size: 12px; color: var(--afims-text, #1A1B21); }
@@ -169,7 +86,7 @@ $apiBase = Config('API.FIMS_URL');
      form is included; padding/background are neutralised so it takes no space. -->
 <div class="nha-root" style="padding:0;background:none;">
 <div id="tf-overlay" class="nha-overlay no-print">
-    <form id="tf-form" class="nha-modal nha-modal-lg tf-modal" novalidate autocomplete="off">
+    <form id="tf-form" class="nha-modal tf-modal u-modal-lg" novalidate autocomplete="off">
         <div class="nha-modal-hdr">
             <h3 class="nha-modal-title" id="tf-title">Trust Fund — New Entry</h3>
             <button type="button" class="nha-modal-close" id="tf-close" aria-label="Close">&times;</button>
@@ -189,7 +106,7 @@ $apiBase = Config('API.FIMS_URL');
                     </div>
                     <div class="nha-fg">
                         <label for="tf-year">Fiscal Year <span class="nha-req">*</span></label>
-                        <select id="tf-year"><option value="">Loading…</option></select>
+                        <input type="text" id="tf-year" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="e.g. 2026">
                     </div>
                 </div>
 
@@ -223,23 +140,6 @@ $apiBase = Config('API.FIMS_URL');
                 </div>
             </div>
 
-            <!-- ── OR Records (only while creating a trust fund) ───────────────
-                 Last on purpose: everything above belongs to the trust fund itself; this block is the child OR records created
-                 with it, each a record of its own with this trust fund as its parent. -->
-            <div class="tf-sec tf-or-sec" id="tf-or-section" style="display:none;">
-                <h4 class="tf-sec-hd">OR Records <span class="tf-count" id="tf-or-count">0</span></h4>
-                <span class="tf-hint" style="margin:0 0 12px;">Optional. Each OR below is a separate record with this trust fund as its parent fund, listed under it on the Trust Funds page, and has the same fields as a normal OR. Its Fiscal Year starts as this trust fund's and follows it until you change it on that OR; its Agency is this trust fund's. They are saved together with the trust fund — all or none.</span>
-                <div id="tf-ors"></div>
-                <span class="tf-hint" id="tf-or-empty" style="margin:0 0 10px;">No OR added — you can add them now or later with the OR form.</span>
-                <div class="tf-or-foot">
-                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="tf-or-add">
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                        Add OR
-                    </button>
-                    <span class="tf-or-total" id="tf-or-total"></span>
-                </div>
-            </div>
-
             <div class="tf-info">
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 <div>
@@ -248,8 +148,7 @@ $apiBase = Config('API.FIMS_URL');
                         <li>Trust Fund entries record cash downloaded by NHA from an agency or LGU under a MOA</li>
                         <li>Reference No., Agency / LGU, Fiscal Year and Amount are required; Remarks are optional. The date recorded is the day the entry is created</li>
                         <li>The Amount is the actual cash received — not the SARO face value</li>
-                        <li>Official Receipts (ORs) against this fund can be added at the bottom while creating it — they are saved together with it, linked to it as their parent, and show under it on the Trust Funds page. To add an OR to a trust fund that already exists, use the OR form</li>
-                        <li>ORs added here are saved with the trust fund — if any of them is rejected, nothing is saved</li>
+                        <li>Official Receipts (ORs) against this fund are not entered here: once it is saved, use the <strong>+</strong> beside its OR Total on the Trust Funds page — it opens the OR form with this trust fund already picked, and the OR shows under it</li>
                         <li>A trust fund cannot be deleted while ORs are still linked to it</li>
                     </ul>
                 </div>
@@ -274,14 +173,9 @@ $apiBase = Config('API.FIMS_URL');
         add:      API + '/fund_tracking/add',
         update:   id => API + '/fund_tracking/update/' + encodeURIComponent(id),
         types:    API + '/fund-tracking-type/all',
-        years:    API + '/fiscal_year/all',
         agencies: API + '/agency/all',
         agencyAdd: API + '/agency/add',
-        natures:  API + '/nature-of-fund/all',
-        upload:   API + '/upload/file',
-        multi:    API + '/upload/multi-upload',
     };
-    const MAX_BYTES = 25 * 1024 * 1024;
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -300,7 +194,6 @@ $apiBase = Config('API.FIMS_URL');
         opening: false,
         loaded: {},          // which lookups have been read
         typeId: null,        // fims.fund_tracking_type id of the TRUST FUND type
-        natures: [],         // natures of fund [{nature_of_fund_id, name}] — for the OR cards
         agencies: [],        // the agencies offered in the list (active ones) [{name}]
         agencyNames: new Map(),  // EVERY agency name (inactive too), lower-cased → its exact spelling: decides "already exists?"
         origAgency: '',      // the agency text of the record being edited — kept as it is, never re-created
@@ -396,7 +289,7 @@ $apiBase = Config('API.FIMS_URL');
          key / label → the saved value / the text kept in the box once picked     render(item, q) → option html
          onChange() → (optional) called when the USER changes the value: picks one, or empties it. */
     function makeCombo(cfg) {
-        const el = x => (typeof x === 'string' ? $(x) : x);      // input / hidden are element ids or the elements themselves (an OR card's picker is made on its own)
+        const el = x => (typeof x === 'string' ? $(x) : x);      // input / hidden are element ids or the elements themselves
         const input = el(cfg.input), hidden = el(cfg.hidden);
         const box = document.createElement('div');
         box.className = 'nha-ss-dropdown';
@@ -478,48 +371,16 @@ $apiBase = Config('API.FIMS_URL');
             hide,
             commit,
             value: () => hidden.value,
-            destroy() {                                          // removes the dropdown and its listeners when an OR card goes away
-                box.remove();
-                window.removeEventListener('scroll', reposition, true);
-                window.removeEventListener('resize', reposition);
-            },
         };
     }
 
     /* ── Lookups (read once; a failed one is retried the next time the form opens) ── */
-    const opt = (value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        return o;
-    };
-
     const LOOKUPS = {
         types: {
             label: 'tracking types', url: U.types,
             apply(rows) {
                 const t = rows.find(r => !r.deleted_at && isTrustCode(r.fund_tracking_code));
                 S.typeId = t ? Number(t.fund_tracking_type_id) : null;
-            },
-        },
-        years: {
-            label: 'fiscal years', url: U.years,
-            apply(rows) {
-                const ys = [...new Set(rows.map(r => Number(r.fiscal_yr)).filter(Boolean))].sort((a, b) => a - b);
-                const el = $('tf-year');
-                el.innerHTML = '';
-                el.appendChild(opt('', 'Select fiscal year'));
-                ys.forEach(y => el.appendChild(opt(y, String(y))));
-                // an OR row added before the list arrived gets the same options (keeping what it had picked)
-                document.querySelectorAll('#tf-ors .tf-or-year').forEach(sel => { const cur = sel.value; sel.innerHTML = el.innerHTML; sel.value = cur; });
-            },
-        },
-        natures: {
-            label: 'natures of fund', url: U.natures,
-            apply(rows) {
-                S.natures = rows.filter(n => n.is_active !== false);
-                // an OR card added before the list arrived gets the same options (keeping what it had picked)
-                document.querySelectorAll('#tf-ors .tf-or-nature').forEach(sel => { const cur = sel.value; sel.innerHTML = natureOptions(); sel.value = cur; });
             },
         },
         agencies: {
@@ -612,309 +473,23 @@ $apiBase = Config('API.FIMS_URL');
         onChange: syncAgencyHint,
     });
 
-    /* ── OR Records (a NEW trust fund only) ─────────────────────────
-       While creating a trust fund, the Official Receipts recorded against it can be added right here. Each row becomes its own OR
-       record whose parent fund is this trust fund: the API (POST /fund_tracking/add, `ors`) saves the trust fund and all of its ORs
-       in one transaction, each OR taking the trust fund's agency. A row nothing has been entered in is ignored.
-       Nothing is offered for an existing trust fund — its ORs are records of their own: add one with the OR form, its Parent Fund
-       set to the trust fund. */
-    const orVisible = () => !S.editId;
-
-    const OR_RM_ICON = '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>';
-
-    function renumberOrs() {
-        const rows = document.querySelectorAll('#tf-ors .tf-or-row');
-        rows.forEach((row, i) => { row.querySelector('.tf-or-title').textContent = 'OR #' + (i + 1); });
-        $('tf-or-count').textContent = rows.length;
-        $('tf-or-empty').style.display = rows.length ? 'none' : '';
-    }
-
-    // the options of an OR card's Nature of Fund (the list the OR form offers)
-    const natureOptions = () => '<option value="">— None —</option>'
-        + S.natures.map(n => `<option value="${esc(n.nature_of_fund_id)}">${esc(n.name)}</option>`).join('');
-
-    // A full OR entry — the same fields as the OR form (the SARO form held to the OR type): Nature of Fund, Fiscal Year, OR No., Name,
-    // Amount, Bank Account No., and its own Supporting Documents (plus Remarks, which the Trust Funds page lists for an OR). Tracking
-    // Type (OR) and Parent Fund (this trust fund) are fixed, so they are only shown. The Fiscal Year starts as the trust fund's and
-    // follows it until changed on the card (syncOrDefaults); the agency is the trust fund's. The date is the API's: the day it is saved.
-    function addOrRow() {
-        const row = document.createElement('div');
-        row.className = 'tf-or-row';
-        row.innerHTML = `
-            <div class="tf-or-hd">
-                <button type="button" class="tf-or-toggle" aria-expanded="true" title="Collapse / expand this OR">
-                    <svg class="tf-or-chev" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-                    <strong class="tf-or-title"></strong>
-                    <span class="tf-or-meta">Tracking Type <strong>OR</strong> · Parent Fund <strong class="tf-or-parent">this trust fund</strong></span>
-                    <span class="tf-or-sum"></span>
-                </button>
-                <button type="button" class="tf-or-rm" title="Remove this OR" aria-label="Remove this OR">${OR_RM_ICON}</button>
-            </div>
-            <div class="tf-or-body">
-                <!-- laid out by what the field is for, on a 4-column grid: the receipt itself first (OR No. takes two columns, then
-                     Fiscal Year and Amount), then its classification and optional details (Nature of Fund, Name, Bank Account No.) -->
-                <div class="tf-or-grid">
-                    <div class="nha-fg tf-span-2"><label>OR No. <span class="nha-req">*</span></label><input type="text" class="tf-or-ref" maxlength="225" placeholder="Actual OR number"></div>
-                    <div class="nha-fg"><label>Fiscal Year <span class="nha-req">*</span></label><select class="tf-or-year"></select></div>
-                    <div class="nha-fg"><label>Amount <span class="nha-req">*</span></label><div class="tf-money"><span>&#8369;</span><input type="text" inputmode="decimal" class="tf-or-amount" placeholder="0.00"></div></div>
-                    <div class="nha-fg"><label>Nature of Fund</label><select class="tf-or-nature"></select></div>
-                    <div class="nha-fg tf-span-2"><label>Name</label><input type="text" class="tf-or-name" maxlength="225" placeholder="Optional"></div>
-                    <div class="nha-fg"><label>Bank Account No.</label><input type="text" class="tf-or-bank" maxlength="225" placeholder="e.g. 0702-1068-34"></div>
-                    <div class="nha-fg tf-span-all"><label>Remarks</label><input type="text" class="tf-or-remarks" placeholder="Optional"></div>
-                </div>
-                <div class="tf-or-docs-wrap">
-                    <div class="tf-or-docs-hd">
-                        <span>Supporting Documents</span>
-                        <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm tf-or-doc-add">
-                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                            Add Document
-                        </button>
-                    </div>
-                    <div class="tf-or-docs"></div>
-                </div>
-            </div>`;
-
-        // collapse / expand from the header; while collapsed, the header sums the card up so it can still be told apart
-        const toggle = row.querySelector('.tf-or-toggle');
-        toggle.addEventListener('click', () => setOrCollapsed(row, !row.classList.contains('collapsed')));
-        row.addEventListener('input', () => updateOrSummary(row));
-        row.addEventListener('change', () => updateOrSummary(row));
-
-        // the same pick-list as the trust fund's own Fiscal Year; a change made on the card stops it following the trust fund
-        const year = row.querySelector('.tf-or-year');
-        year.innerHTML = $('tf-year').innerHTML;
-        year.addEventListener('change', () => { year.dataset.touched = '1'; });
-        row.querySelector('.tf-or-nature').innerHTML = natureOptions();
-
-        row.querySelectorAll('.tf-money input').forEach(wireMoneyInput);      // Amount
-        const docs = row.querySelector('.tf-or-docs');
-        wireDocList(docs, row.querySelector('.tf-or-doc-add'));
-        addDocRow(undefined, docs);
-
-        $('tf-ors').appendChild(row);
-        renumberOrs();
-        syncOrDefaults();   // starts the card at the trust fund's fiscal year, and names its parent
-        updateOrSummary(row);
-        return row;
-    }
-
-    function setOrCollapsed(row, collapsed) {
-        row.classList.toggle('collapsed', collapsed);
-        row.querySelector('.tf-or-toggle').setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    }
-
-    // "OR No. · ₱ amount" — what the header of a collapsed card shows
-    function updateOrSummary(row) {
-        const f = c => row.querySelector('.tf-or-' + c);
-        const ref = f('ref').value.trim(), amount = parseMoney(f('amount').value);
-        const parts = [ref ? `<strong>${esc(ref)}</strong>` : '<span class="tf-or-sum-none">No OR No. yet</span>'];
-        if (!isNaN(amount) && amount > 0) parts.push('₱ ' + fmtMoney(amount));
-        f('sum').innerHTML = parts.join(' · ');
-    }
-
-    // An OR card follows the trust fund's Fiscal Year until it is changed on the card itself, and always shows which trust fund it
-    // will be a child of (its reference, once there is one).
-    function syncOrDefaults() {
-        const year = $('tf-year').value, ref = $('tf-ref').value.trim();
-        document.querySelectorAll('#tf-ors .tf-or-row').forEach(row => {
-            const y = row.querySelector('.tf-or-year');
-            if (!y.dataset.touched) y.value = year;
-            row.querySelector('.tf-or-parent').textContent = ref || 'this trust fund';
-        });
-    }
-
-    // the cards with anything entered in them (an untouched card is ignored — the pre-filled lookups don't count); n is the number
-    // its title shows
-    function orEntries() {
-        return [...document.querySelectorAll('#tf-ors .tf-or-row')].map((row, i) => {
-            const f = c => row.querySelector('.tf-or-' + c);
-            return { row, n: i + 1, ref: f('ref').value.trim(), name: f('name').value.trim(), amount: f('amount').value.trim(),
-                bank: f('bank').value.trim(), remarks: f('remarks').value.trim(),
-                year: f('year').value, nature: f('nature').value, docs: getDocs(f('docs')) };
-        }).filter(e => e.ref || e.name || e.amount || e.bank || e.remarks || e.docs.length);
-    }
-
-    // "Total OR: ₱ …", with a (non-blocking) note when it is more than the trust fund's own amount
-    function updateOrTotal() {
-        const el = $('tf-or-total');
-        const total = (orVisible() ? orEntries() : []).reduce((sum, e) => sum + (parseMoney(e.amount) || 0), 0);
-        if (!total) { el.textContent = ''; el.classList.remove('over'); return; }
-        const tf = parseMoney($('tf-amount').value);
-        const over = !isNaN(tf) && tf > 0 && total > tf;
-        el.textContent = 'Total OR: ₱ ' + fmtMoney(total) + (over ? ' — more than the trust fund amount (₱ ' + fmtMoney(tf) + ')' : '');
-        el.classList.toggle('over', over);
-    }
-
-    function syncOr() {
-        $('tf-or-section').style.display = orVisible() ? '' : 'none';
-        updateOrTotal();
-    }
-
-    function clearOrs() {
-        $('tf-ors').innerHTML = '';
-        renumberOrs();
-        updateOrTotal();
-    }
-
-    /* ── Supporting Documents (each OR card's own) ──────────────────
-       The same machinery as the SARO form's: files upload one at a time via POST /upload/file (the document name is taken from
-       the file); the records are saved FIRST and only then are each OR's documents grouped (POST /upload/multi-upload → a new
-       multiple_node_id, PATCHed onto that OR) — doing it the other way round would leave orphaned file rows behind whenever the
-       records themselves were rejected. A file over 25MB falls back to a link. */
-    const DZ_ICON = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6H16a5 5 0 011 9.9M12 12v9m0-9l-3 3m3-3l3 3"/></svg>';
-
-    function fmtSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
-
-    // `list` is the container to add the row to — an OR card's own list
-    function addDocRow(label, list) {
-        const row = document.createElement('div');
-        row.className = 'tf-doc-row';
-        row.innerHTML = `
-            <div>
-                <label class="tf-doc-label">${esc(label || 'Supporting Document')}</label>
-                <div class="tf-dz">
-                    <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png">
-                    ${DZ_ICON}
-                    <p>Drag &amp; drop a file, or click to browse</p>
-                    <small>Max 25MB · PDF, DOC, XLS, JPG, PNG</small>
-                </div>
-                <div class="tf-chip"><span class="tf-chip-name"></span><span class="tf-chip-size"></span><button type="button" class="tf-chip-x">&#10005; Remove</button></div>
-                <input type="text" class="tf-doc-link" placeholder="e.g. https://drive.google.com/…" style="display:none;margin-top:8px;">
-                <p class="tf-doc-note"></p>
-                <input type="hidden" class="tf-doc-name" value="">
-            </div>
-            <button type="button" class="tf-doc-rm" title="Remove this row" aria-label="Remove this row">
-                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>`;
-        list.appendChild(row);
-        return row;
-    }
-
-    function docNote(row, message, isError) {
-        const n = row.querySelector('.tf-doc-note');
-        n.textContent = message || '';
-        n.className = 'tf-doc-note' + (isError ? ' error' : '');
-        n.style.display = message ? 'block' : 'none';
-    }
-
-    async function processFile(row, file) {
-        docNote(row, '', false);
-        // the document name always comes from the file itself — set up front so it survives an oversize fallback
-        row.querySelector('.tf-doc-name').value = file.name.replace(/\.[^./]+$/, '');
-
-        if (file.size > MAX_BYTES) {
-            row.querySelector('.tf-dz').style.display = 'none';
-            row.querySelector('.tf-chip').style.display = 'none';
-            const link = row.querySelector('.tf-doc-link');
-            link.style.display = 'block';
-            link.focus();
-            docNote(row, 'That file is ' + fmtSize(file.size) + ', which is over the 25MB limit. Please provide a link instead.', true);
-            return;
-        }
-
-        const dz = row.querySelector('.tf-dz');
-        dz.classList.add('uploading');
-        docNote(row, 'Uploading…', false);
-        const fd = new FormData();
-        fd.append('file', file);
-        try {
-            const json = await api(U.upload, { method: 'POST', body: fd });
-            row.querySelector('.tf-doc-link').value = json.link;
-            row.querySelector('.tf-chip-name').textContent = file.name;
-            row.querySelector('.tf-chip-size').textContent = fmtSize(file.size);
-            dz.style.display = 'none';
-            row.querySelector('.tf-chip').style.display = 'flex';
-            docNote(row, '', false);
-        } catch (e) {
-            docNote(row, e.message || 'Upload failed. Please try again or use a link instead.', true);
-        } finally {
-            dz.classList.remove('uploading');
-        }
-    }
-
-    function clearDocFile(row) {
-        row.querySelector('.tf-doc-name').value = '';
-        row.querySelector('.tf-doc-link').value = '';
-        const file = row.querySelector('input[type="file"]');
-        if (file) file.value = '';
-        row.querySelector('.tf-chip').style.display = 'none';
-        row.querySelector('.tf-dz').style.display = '';      // back to the stylesheet's own layout
-        docNote(row, '', false);
-    }
-
-    // the documents in one list
-    function getDocs(list) {
-        return [...list.querySelectorAll('.tf-doc-row')].map(row => ({
-            document_name: row.querySelector('.tf-doc-name').value.trim(),
-            link: row.querySelector('.tf-doc-link').value.trim(),
-        })).filter(d => d.document_name || d.link);
-    }
-
-    // Wires one document list (drag & drop, remove, "Add Document"); every OR card's list uses it.
-    function wireDocList(list, addBtn) {
-        list.addEventListener('change', e => {
-            if (e.target.matches('input[type="file"]') && e.target.files && e.target.files[0]) processFile(e.target.closest('.tf-doc-row'), e.target.files[0]);
-        });
-        list.addEventListener('dragover', e => { const dz = e.target.closest('.tf-dz'); if (dz) { e.preventDefault(); dz.classList.add('drag-over'); } });
-        list.addEventListener('dragleave', e => { const dz = e.target.closest('.tf-dz'); if (dz) dz.classList.remove('drag-over'); });
-        list.addEventListener('drop', e => {
-            const dz = e.target.closest('.tf-dz');
-            if (!dz) return;
-            e.preventDefault();
-            dz.classList.remove('drag-over');
-            if (e.dataTransfer.files && e.dataTransfer.files[0]) processFile(dz.closest('.tf-doc-row'), e.dataTransfer.files[0]);
-        });
-        list.addEventListener('click', e => {
-            if (e.target.closest('.tf-chip-x')) clearDocFile(e.target.closest('.tf-doc-row'));
-            else if (e.target.closest('.tf-doc-rm')) e.target.closest('.tf-doc-row').remove();
-        });
-        addBtn.addEventListener('click', () => addDocRow(undefined, list));
-    }
-
-    // Each OR's own Supporting Documents, attached after the save (the API returns or_ids in the order they were sent).
-    // Non-fatal: the records already exist, so a failure here is a warning.
-    async function attachOrDocs(orIds, entries) {
-        const failed = [];
-        for (let i = 0; i < entries.length; i++) {
-            if (!entries[i].docs.length || !orIds[i]) continue;
-            try {
-                const up = await api(U.multi, { method: 'POST', body: JSON.stringify({ file_data: entries[i].docs }) });
-                if (up.multiple_node_id) await api(U.update(orIds[i]), { method: 'PATCH', body: JSON.stringify({ multiple_node_id: up.multiple_node_id }) });
-            } catch (e) {
-                console.warn('[tf attachOrDocs]', e);
-                failed.push(`OR #${entries[i].n} (${e.message})`);
-            }
-        }
-        if (failed.length) toast('The records were saved, but the supporting documents of ' + failed.join(', ') + ' could not be attached.', 'warning');
-    }
-
     /* ── Open / populate / close ────────────────────────────────── */
     function setMode() {
         $('tf-title').textContent = S.editId ? 'Trust Fund — Edit Entry' : 'Trust Fund — New Entry';
         $('tf-save').textContent = S.editId ? 'Update Trust Fund' : 'Save Trust Fund';
-        syncOr();   // ORs can only be added while creating
     }
 
     function resetForm() {
         $('tf-form').reset();
         showErr('');
-        clearOrs();
         agencyCombo.reset();
         $('tf-form').querySelectorAll('.tf-invalid').forEach(el => el.classList.remove('tf-invalid'));
         S.origAgency = '';
         syncAgencyHint();
     }
 
-    // select `value`, adding an option for it first when the list doesn't have it (a year retired since the record was saved)
-    function selectValue(id, value) {
-        const el = $(id);
-        if (value === null || value === undefined || value === '') { el.value = ''; return; }
-        if (![...el.options].some(o => String(o.value) === String(value))) el.appendChild(opt(value, String(value)));
-        el.value = String(value);
-    }
-
     function populate(r) {
-        selectValue('tf-year', r.fiscal_year);
+        $('tf-year').value = r.fiscal_year != null ? String(r.fiscal_year) : '';
         $('tf-ref').value = r.saro_id || '';
 
         const agency = r.agency_name || (r.agency && r.agency.name) || '';
@@ -934,6 +509,8 @@ $apiBase = Config('API.FIMS_URL');
             resetForm();
             S.editId = id ? Number(id) : null;
             setMode();
+            // a new entry starts in the current year — type over it for another one (set at once, not after the lookups, so the field is never seen empty)
+            if (!S.editId) $('tf-year').value = String(new Date().getFullYear());
             $('tf-overlay').classList.add('open');
             $('tf-body').scrollTop = 0;
 
@@ -953,10 +530,6 @@ $apiBase = Config('API.FIMS_URL');
                     close();
                     return;
                 }
-            } else {
-                // a new entry starts in the current fiscal year, if it is on the list
-                const thisYear = String(new Date().getFullYear());
-                if ([...$('tf-year').options].some(o => o.value === thisYear)) $('tf-year').value = thisYear;
             }
         } finally {
             S.opening = false;
@@ -983,28 +556,11 @@ $apiBase = Config('API.FIMS_URL');
         const need = (id, label, bad) => { if (bad) { $(id).classList.add('tf-invalid'); missing.push(label); } };
         need('tf-ref', 'Reference No.', v('tf-ref') === '');
         need('tf-agency', 'Agency / LGU Name', $('tf-agency-name').value === '');
-        need('tf-year', 'Fiscal Year', !$('tf-year').value);
+        const yr = Number($('tf-year').value);
+        need('tf-year', 'Fiscal Year (a 4-digit year)', !/^\d{4}$/.test($('tf-year').value) || yr < 1900 || yr > 2200);
         need('tf-amount', 'Trust Fund Amount', !(parseMoney(v('tf-amount')) > 0));
         if (missing.length) return showErr('Please fill in the required fields: ' + missing.join(', ') + '.');
         if (!S.typeId) return showErr('There is no "Trust Fund" tracking type, so a trust fund cannot be saved yet. Add it under Fund Tracking Types first.');
-
-        // OR rows that were started: each needs its fiscal year, OR No. and amount (as an OR entered on its own does), and no two
-        // may share an OR No.
-        const orProblems = [];
-        const seenRefs = new Map();
-        const andList = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
-        (orVisible() ? orEntries() : []).forEach(e => {
-            const f = c => e.row.querySelector('.tf-or-' + c);
-            const bad = [];
-            if (!e.year) { f('year').classList.add('tf-invalid'); bad.push('Fiscal Year'); }
-            if (!e.ref) { f('ref').classList.add('tf-invalid'); bad.push('OR No.'); }
-            if (!(parseMoney(e.amount) > 0)) { f('amount').classList.add('tf-invalid'); bad.push('Amount'); }
-            if (bad.length) { setOrCollapsed(e.row, false); orProblems.push(`OR #${e.n}: ${andList(bad)} ${bad.length > 1 ? 'are' : 'is'} required.`); return; }
-            const key = e.ref.toUpperCase();
-            if (seenRefs.has(key)) { setOrCollapsed(e.row, false); f('ref').classList.add('tf-invalid'); orProblems.push(`OR #${e.n}: the OR No. is already used by OR #${seenRefs.get(key)}.`); }
-            else seenRefs.set(key, e.n);
-        });
-        if (orProblems.length) return showErr(orProblems.join(' '));
 
         const btn = $('tf-save');
         const label = btn.textContent;
@@ -1024,39 +580,21 @@ $apiBase = Config('API.FIMS_URL');
             // There is no date: the API stamps the day the record is created.
             const payload = {
                 tracking_type_id: S.typeId,
-                fiscal_year: parseInt($('tf-year').value, 10) || null,
+                fiscal_year: yr,
                 agency_name: agency.name,
                 saro_id: v('tf-ref'),
                 amount: parseMoney(v('tf-amount')),
                 remarks: v('tf-remarks'),
             };
 
-            // The ORs go with a NEW trust fund, in the same request: the API saves them all or none, each with the new trust fund
-            // as its parent and with its agency. Fiscal Year and Nature of Fund are always sent as the card shows them (null = none),
-            // so a card that was changed on its own keeps its own value and one that was cleared stays empty.
-            const ors = orVisible() ? orEntries() : [];
-            if (ors.length) {
-                payload.ors = ors.map(e => ({
-                    fiscal_year: parseInt(e.year, 10) || null,
-                    nature_of_fund_id: parseInt(e.nature, 10) || null,
-                    saro_id: e.ref,
-                    description: e.name,
-                    amount: parseMoney(e.amount),
-                    bank_account_no: e.bank,
-                    remarks: e.remarks,
-                }));
-            }
-
+            // An OR is not saved here: it is its own entry, added with the "+" on this trust fund's row (the OR form, with this trust
+            // fund already picked as its parent) — the same way an NCA is added under a SARO.
             const wasEdit = !!S.editId;
-            let json = {};
-            if (wasEdit) json = await api(U.update(S.editId), { method: 'PATCH', body: JSON.stringify(payload) });
-            else json = await api(U.add, { method: 'POST', body: JSON.stringify(payload) });
+            if (wasEdit) await api(U.update(S.editId), { method: 'PATCH', body: JSON.stringify(payload) });
+            else await api(U.add, { method: 'POST', body: JSON.stringify(payload) });
 
-            await attachOrDocs(json.or_ids || [], ors);          // the ORs exist now: attach each one's documents
             close();
-            const orCount = (json.or_ids || []).length;
-            toast((wasEdit ? 'Trust fund updated successfully.'
-                    : orCount ? `Trust fund saved successfully, with ${orCount} OR record${orCount > 1 ? 's' : ''} under it.` : 'Trust fund saved successfully.')
+            toast((wasEdit ? 'Trust fund updated successfully.' : 'Trust fund saved successfully.')
                 + (agency.created ? ` The new agency “${agency.name}” was added to the agency list.` : ''), 'success');
             if (typeof window.tfl_reload === 'function') window.tfl_reload();
         } catch (e) {
@@ -1072,27 +610,16 @@ $apiBase = Config('API.FIMS_URL');
 
     /* ── Wire-up (the markup exists once, here; every open starts it over via resetForm) ── */
     wireMoneyInput($('tf-amount'));
+    // the Fiscal Year is typed: digits only, at most 4
+    $('tf-year').addEventListener('input', () => {
+        const y = $('tf-year');
+        y.value = y.value.replace(/\D/g, '').slice(0, 4);
+    });
     $('tf-form').addEventListener('submit', save);
     $('tf-form').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.type !== 'submit') e.preventDefault(); });
     $('tf-close').addEventListener('click', close);
     $('tf-cancel').addEventListener('click', close);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('tf-overlay').classList.contains('open') && !S.saving) close(); });
-
-    // the ORs follow the trust fund's Reference No. (as their parent) and Fiscal Year
-    $('tf-ref').addEventListener('input', syncOrDefaults);
-    $('tf-year').addEventListener('change', syncOrDefaults);
-
-    // OR Records
-    $('tf-or-add').addEventListener('click', () => { addOrRow().querySelector('.tf-or-ref').focus(); });
-    $('tf-ors').addEventListener('click', e => {
-        const rm = e.target.closest('.tf-or-rm');
-        if (!rm) return;
-        rm.closest('.tf-or-row').remove();
-        renumberOrs();
-        updateOrTotal();
-    });
-    $('tf-ors').addEventListener('input', updateOrTotal);        // runs after a money input has formatted itself
-    $('tf-amount').addEventListener('input', updateOrTotal);     // the trust fund's own amount is what the total is compared with
 
     window.trustFundModal = { open, close };
 }());

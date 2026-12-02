@@ -2,7 +2,7 @@
 namespace PHPMaker2024\FIMS;
 ?>
 <style>
-/* ── Budget revision details / review modal ────────────────────────────────
+/* ── Budget amendment details / review modal ────────────────────────────────
    Scoped to .nha-root so it picks up the nha-fims.css variables. Filled by the
    brv_openView() / brv_review() functions in budget-revision-page.php. */
 .nha-root .brv-v-label {
@@ -79,6 +79,29 @@ namespace PHPMaker2024\FIMS;
 }
 .nha-root .brv-v-actions .brv-v-decline:hover:not([disabled]) { background: var(--red-bg, #FAE1E3); opacity: 1; }
 
+/* a Supplemental request's line items */
+.nha-root #brv-view-supp[hidden], .nha-root #brv-view-std[hidden] { display: none; }
+.nha-root .brv-v-lit { overflow-x: auto; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); }
+.nha-root .brv-v-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.nha-root .brv-v-tbl th { padding: 7px 10px; text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sec, #62657E); background: var(--surf, #F4F7FA); border-bottom: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .brv-v-tbl td { padding: 7px 10px; vertical-align: top; border-bottom: 1px solid var(--bdr, #E4ECF2); overflow-wrap: anywhere; }
+.nha-root .brv-v-tbl tfoot td { font-weight: 700; border-bottom: 0; background: var(--surf, #F4F7FA); }
+.nha-root .brv-v-tbl .brv-v-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a Supplemental request's projects: a card and its line items each, a little apart; then the total of all of them */
+.nha-root .brv-v-proj + .brv-v-proj { margin-top: 14px; }
+/* a project's fund / component / amount, and its supporting documents */
+.nha-root .brv-v-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.nha-root .brv-v-docs { margin-top: 8px; padding: 8px 12px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); font-size: 12.5px; }
+.nha-root .brv-v-docs ul { margin: 4px 0 0; padding-left: 18px; }
+.nha-root .brv-v-docs a { color: var(--afims-heading-fill, #000E3E); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.nha-root .brv-v-docs .brv-v-none { margin-top: 2px; color: var(--subtle, #62657E); }
+.nha-root .brv-v-grand {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 9px 12px; font-size: 13px;
+    background: var(--surf, #F4F7FA); border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px);
+}
+.nha-root .brv-v-grand[hidden] { display: none; }
+.nha-root .brv-v-grand strong { font-variant-numeric: tabular-nums; }
+
 @media (max-width: 520px) {
     .nha-root .brv-v-grid { grid-template-columns: 1fr; }
     .nha-root .brv-v-foot #brv-view-cancel { margin-right: 0; order: 2; flex: 1 1 100%; justify-content: center; }
@@ -92,13 +115,17 @@ namespace PHPMaker2024\FIMS;
 
 <!-- ── DETAILS / REVIEW MODAL ───────────────────────────── -->
 <div id="brv-view-overlay" class="nha-overlay">
-    <div class="nha-modal nha-modal-md" role="dialog" aria-modal="true" aria-labelledby="brv-view-title">
+    <div class="nha-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="brv-view-title">
         <div class="nha-modal-hdr">
-            <h3 class="nha-modal-title" id="brv-view-title">Budget Revision Request</h3>
+            <h3 class="nha-modal-title" id="brv-view-title">Budget Amendment Request</h3>
             <button type="button" class="nha-modal-close" id="brv-view-close" aria-label="Close">&times;</button>
         </div>
         <div class="nha-modal-body">
             <input type="hidden" id="brv-view-id" value="">
+
+            <!-- Amendment / Realignment: the From and To budget lines and the amounts. A Supplemental request has no budget line, so brv_openView() hides this block for it
+                 and shows #brv-view-supp below instead. -->
+            <div id="brv-view-std">
 
             <!-- the From budget line (from_budget_line_item_id): the line being revised -->
             <div class="brv-v-label">From Budget Line</div>
@@ -124,7 +151,7 @@ namespace PHPMaker2024\FIMS;
             <div class="brv-v-reason is-empty" id="brv-view-to-none" hidden>No To budget line — only the From budget line's amount changes.</div>
 
             <!-- the revision -->
-            <div class="brv-v-label">Revision</div>
+            <div class="brv-v-label">Amendment</div>
             <div class="brv-v-grid">
                 <div class="brv-v-cell"><div class="brv-v-cell-k">From Amount</div><div class="brv-v-cell-v" id="brv-view-from"></div></div>
                 <div class="brv-v-cell"><div class="brv-v-cell-k">To Amount</div><div class="brv-v-cell-v" id="brv-view-to"></div></div>
@@ -132,6 +159,28 @@ namespace PHPMaker2024\FIMS;
             </div>
             <!-- what approving does to the two budget lines (only while a To line is set) -->
             <div class="brv-v-effect" id="brv-view-effect" hidden></div>
+
+            </div><!-- /#brv-view-std -->
+
+            <!-- SUPPLEMENTAL: one or more NEW projects released by a SARO. Nothing exists yet but this request — the projects, their budget lines and the Amendment amount are created when it is approved. -->
+            <div id="brv-view-supp" hidden>
+                <div class="brv-v-label" id="brv-view-sp-projects-lbl">Project</div>
+                <!-- one block per project (brv_fillSuppView): its card (name, its Program, region, location, code), its fund / component / amount and its documents -->
+                <div id="brv-view-sp-projects"></div>
+
+                <div class="brv-v-label">SARO</div>
+                <div class="brv-v-card">
+                    <div class="brv-v-card-top">
+                        <span class="nha-bdg nha-bdg-blue">SARO</span>
+                        <strong id="brv-view-sp-saro"></strong>
+                    </div>
+                    <div class="brv-v-card-sub" id="brv-view-sp-saro-sub"></div>
+                </div>
+
+                <!-- the total of every project's line items (shown when there is more than one project; with one, its own table's total is the total) -->
+                <div class="brv-v-grand" id="brv-view-sp-grand" hidden><span>Total of all projects</span><strong id="brv-view-sp-total"></strong></div>
+                <div class="brv-v-effect" id="brv-view-sp-effect"></div>
+            </div>
 
             <div class="brv-v-label">Reason</div>
             <div class="brv-v-reason" id="brv-view-reason"></div>

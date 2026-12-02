@@ -1,4 +1,4 @@
-<ew-language date="2026/11/23" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/1" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -11,14 +11,11 @@
     <menu id="541">
       <phrase id="menutext" value="COB Preparation" />
     </menu>
-    <menu id="261">
-      <phrase id="menutext" value="Budget Proposal" />
-    </menu>
     <menu id="81">
-      <phrase id="menutext" value="Budget Request" />
+      <phrase id="menutext" value="Budget Proposal" />
     </menu>
     <menu id="85">
-      <phrase id="menutext" value="Budget Proposal" />
+      <phrase id="menutext" value="Budget Amendment" />
     </menu>
     <menu id="657">
       <phrase id="menutext" value="Ledger" />
@@ -68,6 +65,21 @@
     <menu id="766">
       <phrase id="menutext" value="Work-In-Process" />
     </menu>
+    <menu id="870">
+      <phrase id="menutext" value="Merchandise Inventory" />
+    </menu>
+    <menu id="868">
+      <phrase id="menutext" value="Property and equipment for Distribution" />
+    </menu>
+    <menu id="867">
+      <phrase id="menutext" value="Construction In Progress" />
+    </menu>
+    <menu id="869">
+      <phrase id="menutext" value="Fixed Assets" />
+    </menu>
+    <menu id="976">
+      <phrase id="menutext" value="Investment Property" />
+    </menu>
     <menu id="755">
       <phrase id="menutext" value="Monitoring" />
     </menu>
@@ -80,6 +92,15 @@
     <menu id="331">
       <phrase id="menutext" value="Cash Position" />
     </menu>
+    <menu id="971">
+      <phrase id="menutext" value="Transactions" />
+    </menu>
+    <menu id="866">
+      <phrase id="menutext" value="Fund Sweeping" />
+    </menu>
+    <menu id="757">
+      <phrase id="menutext" value="Collections and Deposits" />
+    </menu>
     <menu id="551">
       <phrase id="menutext" value="Registry" />
     </menu>
@@ -90,16 +111,16 @@
       <phrase id="menutext" value="Check Registry" />
     </menu>
     <menu id="398">
-      <phrase id="menutext" value="Fund Transfer Letter of Advice" />
+      <phrase id="menutext" value="FTLA Memo Request" />
     </menu>
     <menu id="561">
       <phrase id="menutext" value="Accountable Forms Registry" />
     </menu>
-    <menu id="757">
-      <phrase id="menutext" value="Collections and Deposits" />
+    <menu id="972">
+      <phrase id="menutext" value="Status of Fund" />
     </menu>
-    <menu id="866">
-      <phrase id="menutext" value="Fund Sweeping" />
+    <menu id="265">
+      <phrase id="menutext" value="Trust Funds" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -134,11 +155,17 @@
     <menu id="770">
       <phrase id="menutext" value="Bank Reconciliation" />
     </menu>
+    <menu id="871">
+      <phrase id="menutext" value="Budget Utilization Report" />
+    </menu>
+    <menu id="973">
+      <phrase id="menutext" value="SOA Generator (For Testing)" />
+    </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
     </menu>
     <menu id="393">
-      <phrase id="menutext" value="General Ledger" />
+      <phrase id="menutext" value="General / Subsidiary Ledger" />
     </menu>
     <menu id="395">
       <phrase id="menutext" value="Subsidiary Ledger" />
@@ -188,6 +215,12 @@
     <menu id="769">
       <phrase id="menutext" value="Closing Balance" />
     </menu>
+    <menu id="974">
+      <phrase id="menutext" value="Administration Fees" />
+    </menu>
+    <menu id="975">
+      <phrase id="menutext" value="Administration Fee Rate" />
+    </menu>
     <menu id="330">
       <phrase id="menutext" value="Fund Sourcing" />
     </menu>
@@ -196,9 +229,6 @@
     </menu>
     <menu id="264">
       <phrase id="menutext" value="Supplemental Funds" />
-    </menu>
-    <menu id="265">
-      <phrase id="menutext" value="Trust Funds" />
     </menu>
     <menu id="266">
       <phrase id="menutext" value="Pricing" />
@@ -1715,9 +1745,6 @@
     <table id="trial_balance_page">
       <phrase id="tblcaption" value="Trial Balance" />
     </table>
-    <table id="budget_prop_page">
-      <phrase id="tblcaption" value="Budget Propose" />
-    </table>
     <table id="notification_reads">
       <phrase id="tblcaption" value="notification reads" />
       <field id="notification_id">
@@ -1846,6 +1873,36 @@
     </table>
     <table id="fund_sweeping_page">
       <phrase id="tblcaption" value="Fund Sweeping" />
+    </table>
+    <table id="construction_in_progress_page">
+      <phrase id="tblcaption" value="Construction In Progress" />
+    </table>
+    <table id="property_and_equipment_for_distribution_page">
+      <phrase id="tblcaption" value="Property and equipment for Distribution" />
+    </table>
+    <table id="fixed_assets_page">
+      <phrase id="tblcaption" value="Fixed Assets" />
+    </table>
+    <table id="merchandise_inventory_page">
+      <phrase id="tblcaption" value="Merchandise Inventory" />
+    </table>
+    <table id="bur_page">
+      <phrase id="tblcaption" value="Budget Utilization Report" />
+    </table>
+    <table id="status_of_fund_page">
+      <phrase id="tblcaption" value="Status of Fund" />
+    </table>
+    <table id="soa_generator_page">
+      <phrase id="tblcaption" value="SOA Generator" />
+    </table>
+    <table id="admin_fee_page">
+      <phrase id="tblcaption" value="Administration Fees" />
+    </table>
+    <table id="admin_fee_rates_page">
+      <phrase id="tblcaption" value="Administration Fee Rate" />
+    </table>
+    <table id="investment_property_page">
+      <phrase id="tblcaption" value="Investment Property" />
     </table>
   </project>
 </ew-language>

@@ -9,10 +9,13 @@ use PHPMaker2024\FIMS\Service\PayrollManagementService;
  *   GET    /payroll-management/list?year=&status=   summary rows per imported month + KPIs
  *   POST   /payroll-management/preview              multipart payroll_file + payroll_month + payroll_year → totals (nothing saved)
  *   POST   /payroll-management/import               same + replace=1 to replace that month's import
- *   DELETE /payroll-management/delete/{periodId}    remove a month's imported records (no active DV only)
+ *   DELETE /payroll-management/delete/{periodId}    remove a month's imported records (no active DV / RFA only)
+ *   POST   /payroll-management/rfa/{periodId}       Create RFA: the month's payroll RFA (Draft) from the import's accounts and amounts
  *   GET    /payroll-management/records/{periodId}   employees of an imported month (search, page, limit)
  *   GET    /payroll-management/record-items/{id}    one employee's amounts per payroll item
  *   GET    /payroll-management/ytd?year=&month=&department=&status=&search=   Year-to-Date report per employee
+ *   GET    /payroll-management/annualization?year=  the year's stored tax annualization per employee + totals
+ *   POST   /payroll-management/annualize            { year } — (re)build it from the year's imported payroll
  *   GET    /payroll-management/template-columns     the columns the import recognises (from Payroll Setup)
  *   GET    /payroll-management/template             the actual import form (_shared/template/MONTHLY-PAYROLL-TEMPLATE.xlsx) without employee rows
  */
@@ -66,7 +69,18 @@ $app->delete('/payroll-management/delete/{id:[0-9]+}', function ($request, $resp
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-$app->get('/payroll-management/records/{id:[0-9]+}', function ($request, $response, $args) use ($PayrollManagementService, $payrollMgmtJson) {
+// Create RFA: the month's payroll RFA (Draft memo request, direct COE draw) with the import's accounts and amounts
+$app->post('/payroll-management/rfa/{id:[0-9]+}', function ($request, $response, $args) use ($PayrollManagementService, $payrollMgmtJson) {
+    try {
+        return $payrollMgmtJson($response, $PayrollManagementService->createRfa((int) $args['id'], (int) $request->getAttribute('user_id')));
+    } catch (\Exception $e) {
+        LogError('POST /payroll-management/rfa ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get('/payroll-management/records/{id:[0-9]+}',function ($request, $response, $args) use ($PayrollManagementService, $payrollMgmtJson) {
     try {
         return $payrollMgmtJson($response, $PayrollManagementService->fetchRecords((int) $args['id'], $request->getQueryParams()));
     } catch (\Exception $e) {
@@ -91,6 +105,29 @@ $app->get('/payroll-management/ytd', function ($request, $response, $args) use (
         return $payrollMgmtJson($response, $PayrollManagementService->fetchYtd($request->getQueryParams()));
     } catch (\Exception $e) {
         LogError('GET /payroll-management/ytd ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Tax annualization (year-end tax on compensation): the stored result of a year, and Annualize (rebuilds it from the payroll).
+$app->get('/payroll-management/annualization', function ($request, $response, $args) use ($PayrollManagementService, $payrollMgmtJson) {
+    try {
+        return $payrollMgmtJson($response, $PayrollManagementService->fetchAnnualization((int) ($request->getQueryParams()['year'] ?? 0)));
+    } catch (\Exception $e) {
+        LogError('GET /payroll-management/annualization ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/payroll-management/annualize', function ($request, $response, $args) use ($PayrollManagementService, $payrollMgmtJson) {
+    try {
+        $body = $request->getParsedBody() ?: [];
+
+        return $payrollMgmtJson($response, $PayrollManagementService->annualize((int) ($body['year'] ?? 0), (int) $request->getAttribute('user_id')));
+    } catch (\Exception $e) {
+        LogError('POST /payroll-management/annualize ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

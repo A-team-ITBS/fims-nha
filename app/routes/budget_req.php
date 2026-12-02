@@ -57,9 +57,30 @@ $app->get('/budget_req/all', function ($request, $response, $args) use ($BudgetR
         $params = $request->getQueryParams();
         $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
         $rcId   = GlobalService::resolveBudgetReqRcFilter($scope, $params);
-        $result = $BudgetReqService->fetchAlls(null, 10, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '');
+        // exclude_supplemental=1: leave out the projects added by approved SUPPLEMENTAL budget revisions (they were never part of a proposal) — the Budget Requirements
+        // "View Proposal" asks for it. Off by default: the Budget Amendment form's line picker reads this same list and must still see those lines.
+        // (A named argument: fetchAlls() has gained parameters before $excludeSupplemental, and a positional `true` silently landed on the wrong one.)
+        $noSupp = in_array(strtolower(trim((string) ($params['exclude_supplemental'] ?? ''))), ['1', 'true', 'yes'], true);
+        $result = $BudgetReqService->fetchAlls(null, 10, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '', (int) $request->getAttribute('user_id'), excludeSupplemental: $noSupp);
 
         return $response->withJson($result);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// COE's own chart-of-accounts tree (5-01/5-02), across whatever headers this RC scope + fiscal year covers —
+// not restricted to Approved (see BudgetReqService::fetchCoeTree). Backs the "View Proposal" COB's
+// "CORPORATE OPERATING EXPENDITURE" table (bgrv_openCobModal, budget-req-readone.php), replacing its old flat
+// PS/MOOE two-row summary with real account-level detail. Same RC-scoping as /budget_req/all.
+$app->get('/budget_req/coe-tree', function ($request, $response, $args) use ($BudgetReqService) {
+    try {
+        $params = $request->getQueryParams();
+        $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
+        $rcId   = GlobalService::resolveBudgetReqRcFilter($scope, $params);
+        $result = $BudgetReqService->fetchCoeTree((string) ($params['fiscal_yr'] ?? ''), $rcId, (string) ($params['rc_code_from'] ?? ''));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     }
@@ -91,7 +112,8 @@ $app->get('/budget_req/list', function ($request, $response, $args) use ($Budget
         $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
         $rcId   = GlobalService::resolveBudgetReqRcFilter($scope, $params);
 
-        $result = $BudgetReqService->fetchAlls($page, $limit, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '');
+        // the Budget Requirements list is the PROPOSAL list: the projects added by approved SUPPLEMENTAL revisions are not in it (named — see /budget_req/all)
+        $result = $BudgetReqService->fetchAlls($page, $limit, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '', (int) $request->getAttribute('user_id'), excludeSupplemental: true);
         if ($result['success']) {
             // where each row stands in FMD's review chain, and whether the caller may decide it now (the row actions)
             $result['data'] = $BudgetReqService->withReview($result['data'], (int) $request->getAttribute('user_id'));
@@ -117,11 +139,30 @@ $app->get('/budget_req/read/{id}', function ($request, $response, $args) use ($B
     }
 })->add($jwtMiddleware);
 
+// A Project's own remaining balance from the PRECEDING fiscal year — informational reference only
+// (form/budget-req-form.php shows it next to an existing project picked for a new fiscal year's
+// request; never auto-filled). See BudgetReqService::priorYearProjectBalance()'s own doc comment.
+$app->get('/budget_req/project-prior-balance', function ($request, $response, $args) use ($BudgetReqService) {
+    try {
+        $params = $request->getQueryParams();
+        $projectCode = trim((string) ($params['project_code'] ?? ''));
+        $fiscalYr = (int) ($params['fiscal_yr'] ?? 0);
+        if ($projectCode === '' || $fiscalYr <= 0) {
+            return $response->withJson(['success' => false, 'message' => 'project_code and fiscal_yr are required.'], 400);
+        }
+        $result = $BudgetReqService->priorYearProjectBalance($projectCode, $fiscalYr);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
 // Add one Program (+ its project blocks + line items) to the budget
-// request for the given fiscal year — creates that request (status Draft)
+// request for the given (fiscal year, Region) — creates that request (status Draft)
 // if it doesn't exist yet, or appends to it if it does and is still Draft.
 // Rejected if that fiscal year's request has moved past Draft.
-// body: { fiscal_yr, program_code, sub_program_code, projects: [ { project_code, line_items: [{ account_id, particulars, proposed_amount }, ...] }, ... ] }
+// body: { fiscal_yr, rc_id, program_code, sub_program_code, projects: [ { project_code, line_items: [{ account_id, particulars, proposed_amount }, ...] }, ... ] }
 $app->post('/budget_req/add', function ($request, $response, $args) use ($BudgetReqService, $budgetReqParseBody) {
     try {
         $body     = $budgetReqParseBody($request);
@@ -131,14 +172,24 @@ $app->post('/budget_req/add', function ($request, $response, $args) use ($Budget
             return $response->withJson(['success' => false, 'message' => 'projects is required and must be a non-empty array.'], 400);
         }
 
-        // rc_id is auto-detected from the caller's own account — no manual RC
-        // picker. Every creating user, admin included, must have one set.
-        // getUserRcId() resolves the session-backed current user itself and
-        // throws if none is logged in (caught below, surfaced as a 400).
-        $rcId = GlobalService::getUserRcId();
-        if ($rcId === null) {
+        // Program/Sub-Program/Project origination is reserved for FMD (or a superadmin) — a Regional / District
+        // office now files a COE request only (POST /budget_req/add-coe, no such restriction there). Mirrors the
+        // client-side hide in budget-req-page.php ($_bgr_canAddProgram), enforced here too so the rule holds even
+        // if this endpoint is called directly.
+        $userId = (int) $request->getAttribute('user_id');
+        if (!GlobalService::isFmdUser($userId) && !GlobalService::isSuperAdminUser($userId)) {
             return $response->withJson(['success' => false, 'message' =>
-                'Your account has no RC assigned (uac.users.rc_id). Ask an administrator to set it.'], 400);
+                'Program-based budget requests are reserved for FMD. Your office may only submit a COE budget request.'], 403);
+        }
+
+        // rc_id: which Region this budget request is FOR, not the (FMD) caller's own account — picked
+        // on the form's own #bgr-region (form/budget-req-form.php) and required there before this is
+        // ever called. ONE header per (fiscal_yr, rc_id) (see
+        // BudgetReqService::fetchHeaderByFiscalYearAndRc()), so this is what decides whether a Program
+        // joins an existing request for that Region or starts a new one.
+        $rcId = trim((string) ($body['rc_id'] ?? ''));
+        if ($rcId === '') {
+            return $response->withJson(['success' => false, 'message' => 'Select a region for this budget request.'], 400);
         }
         $body['rc_id'] = $rcId;
 
@@ -164,6 +215,13 @@ $app->map(['PUT', 'POST'], '/budget_req/program/update/{budget_req_program_id}',
 
         if (!is_array($projects) || empty($projects)) {
             return $response->withJson(['success' => false, 'message' => 'projects is required and must be a non-empty array.'], 400);
+        }
+
+        // Same restriction as POST /budget_req/add — see its comment.
+        $userId = (int) $request->getAttribute('user_id');
+        if (!GlobalService::isFmdUser($userId) && !GlobalService::isSuperAdminUser($userId)) {
+            return $response->withJson(['success' => false, 'message' =>
+                'Program-based budget requests are reserved for FMD. Your office may only submit a COE budget request.'], 403);
         }
 
         $result = $BudgetReqService->updateProgram($args['budget_req_program_id'], $body, $projects);
@@ -237,14 +295,14 @@ $app->put('/budget_req/submit-for-review/{id}', function ($request, $response, $
     }
 })->add($jwtMiddleware);
 
-// The review chain (BudgetReqService::REVIEW_STEPS): For Review -> [Budget Officer: endorse] -> Endorsed ->
+// The review chain (BudgetReqService::REVIEW_STEPS): For Review -> [Budget Officer: endorse] -> For Endorsement ->
 // [Budget Head: approve] -> Approved, and a Return goes ONE step back. The three calls below act as the logged-in
 // user (the verified JWT's user_id): only an FMD user holding the user level of the request's CURRENT step may act —
 // anyone else gets 403 (the service sets `forbidden` for that).
 
 // Budget Processing "Endorse" (Budget Officer) — saves each line item's type_of_fund_id (required)
 // and component_id (optional — hidden in budget-processing-form.php's own UI) and moves a
-// "For Review" / "Returned to Budget Officer" request to "Endorsed".
+// "For Review" / "Returned to Budget Officer" request to "For Endorsement".
 $app->put('/budget_req/endorse/{id}', function ($request, $response, $args) use ($BudgetReqService) {
     try {
         $body   = $request->getParsedBody();
@@ -257,7 +315,7 @@ $app->put('/budget_req/endorse/{id}', function ($request, $response, $args) use 
     }
 })->add($jwtMiddleware);
 
-// Budget Preview "Approve" (Budget Head) — moves an Endorsed request to "Approved".
+// Budget Preview "Approve" (Budget Head) — moves a "For Endorsement" request to "Approved".
 $app->put('/budget_req/approve/{id}', function ($request, $response, $args) use ($BudgetReqService) {
     try {
         $result = $BudgetReqService->approve($args['id'], (int) $request->getAttribute('user_id'));
@@ -371,14 +429,20 @@ $app->delete('/budget_req_project_attachment/delete/{id}', function ($request, $
 // COB" modal reads (any status, not just Approved) — see BudgetReqCobReportService::report(). Same RC-scoping
 // convention as /budget_req/all (GlobalService::resolveBudgetReqRcFilter()): a Regional/District user only ever
 // sees their own office's, a central reviewer with central=1 sees every office's.
-// query: mode ('region' | 'program', required), fiscal_yr (optional, '' = every year)
+// query: mode ('region' | 'program', required), fiscal_yr (optional, '' = every year),
+//        format ('xlsx' default — "Export to Excel", or 'pdf' — "Preview and Print")
 // response: { success: true, filename, mime, data: base64 } | { success: false, message }
 $app->get('/budget_req/cob-print', function ($request, $response, $args) use ($BudgetReqCobReportService) {
     try {
         $params = $request->getQueryParams();
         $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
         $rcId   = GlobalService::resolveBudgetReqRcFilter($scope, $params);
-        $result = $BudgetReqCobReportService->report((string) ($params['mode'] ?? ''), (string) ($params['fiscal_yr'] ?? ''), $rcId);
+        $result = $BudgetReqCobReportService->report(
+            (string) ($params['mode'] ?? ''),
+            (string) ($params['fiscal_yr'] ?? ''),
+            $rcId,
+            (string) ($params['format'] ?? 'xlsx')
+        );
         $code   = $result['success'] ? 200 : ($result['httpCode'] ?? 400);
         unset($result['httpCode']);
 

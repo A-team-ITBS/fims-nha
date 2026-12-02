@@ -13,6 +13,13 @@ use PHPMaker2024\FIMS\DataType;
  */
 class BudgetLineItemService
 {
+    // Source of Fund — a fixed short list, plain text (no lookup table; see migration
+    // "65 - budget_line_items_add_source_of_fund.sql"), same convention this codebase already uses
+    // for fund-source-like fields with no admin-managed list (fims.disbursement_vouchers.fund_source,
+    // fims.bank_accounts.fund_source). Required on the Budget Request form's regular (non-COE) flow
+    // (see BudgetReqService::validateLineItem()).
+    public const SOURCE_OF_FUND_OPTIONS = ['BEGINNING BALANCE', 'NEW FUNDS', 'ACCOUNTS PAYABLE'];
+
     private string $table = 'fims.budget_line_items';
     private string $tableBudgetReq = 'fims.budget_req';
     private string $tableBudgetReqProject = 'fims.budget_req_project';
@@ -20,6 +27,8 @@ class BudgetLineItemService
     private string $tableProject = 'fims.project';
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableComponentType = 'fims.component_type';
+    private string $tableSubComponentType = 'fims.sub_component_type';
+    private string $tableProgramSource = 'fims.program_source';
     private string $tableBudgetReqProgram = 'fims.budget_req_program';
     private string $tableStatus = 'fims.settings_status';
     private string $tableEarmark = 'fims.budget_line_item_earmark';
@@ -106,10 +115,20 @@ class BudgetLineItemService
         try {
             $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr, $typeOfFundId);
 
+            // account_code/account_title: NULL for a CO line (brp.project_code IS NOT NULL — the same
+            // "tied to a Project" rule BudgetReqCobReportService/BudgetReqService use to tell CO from
+            // COE) — a CO line is always account 214, "Work-in-Process Inventory", an internal posting
+            // detail the office never picks or sees; the Memo Request form's own Account Code box
+            // (budget-allocation-form.php's cobApplyAccountCodeVisibility()) is hidden for exactly this
+            // reason, and CO/COE detection there now reads project_code (always present for CO, never
+            // for COE), not these two fields, precisely so they're free to come back empty. A COE line
+            // keeps its real account_code/account_title — a genuine pick among several accounts.
             $sql = 'SELECT li.budget_line_item_id, li.budget_reference_number, br.fiscal_yr,
                            brpr.program_code, brpr.sub_program_code, brp.project_code, pj.project_name,
                            li.type_of_fund_id, tf.name AS type_of_fund,
-                           li.account_id, coa.account_code, coa.account_title,
+                           li.account_id,
+                           CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_code END AS account_code,
+                           CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_title END AS account_title,
                            li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
                            '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
                            li.particulars, st.name AS status_name
@@ -289,6 +308,16 @@ class BudgetLineItemService
             return null;
         }
 
+        return $this->getAvailable($budgetLineItemId);
+    }
+
+    /**
+     * The same figure as lockAndGetAvailable(), with no row lock — for a read-only pre-check outside a
+     * transaction (validateDirectDrawAmounts()). Not a safe mutex on its own; only lockAndGetAvailable()
+     * (called from inside the caller's open transaction, after locking the row) is.
+     */
+    private function getAvailable(int $budgetLineItemId): ?float
+    {
         $row = App\ExecuteRow(
             'SELECT '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount
              FROM {$this->table} li
@@ -478,6 +507,148 @@ class BudgetLineItemService
                  WHERE budget_line_item_id = {$lineItemId}",
                 'DB'
             );
+        }
+
+        return ['success' => true];
+    }
+
+    /**
+     * A COE (Corporate Operating Expenditure) account code, by the same convention the rest of the app
+     * uses (CobService::expenseClassSql(): account_code prefix '1' = CO/Capital Outlay, everything else =
+     * COE). Used to keep a direct draw (no Parent CBA, no Project — see createDirectEarmarkForRfaApproval())
+     * from being used to sneak a CO line around the normal CBA flow.
+     */
+    private function isCoeAccountCode(?string $accountCode): bool
+    {
+        return trim((string) $accountCode) !== '' && !str_starts_with(trim((string) $accountCode), '1');
+    }
+
+    /**
+     * Every distinct budget_line_item_id in a line_transaction that is NOT a COE account — [] when every
+     * line is COE (including when there is nothing to check). Used by both the create/update-time
+     * validation (BudgetAllocationService::validateReferences()) and the approval-time re-check below, so
+     * the two can never silently disagree on what counts as COE.
+     */
+    public function nonCoeLineItemIds(mixed $lineTransaction): array
+    {
+        $lines = $this->parseLineTransaction($lineTransaction);
+        if (!$lines) {
+            return [];
+        }
+        $ids = array_values(array_unique(array_column($lines, 'budget_line_item_id')));
+        $rows = App\ExecuteRows(
+            "SELECT li.budget_line_item_id, coa.account_code FROM {$this->table} li
+             LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
+             WHERE li.budget_line_item_id IN (".implode(', ', array_map('intval', $ids)).')',
+            'DB'
+        ) ?: [];
+
+        $bad = [];
+        foreach ($rows as $row) {
+            if (!$this->isCoeAccountCode($row['account_code'] ?? null)) {
+                $bad[] = (int) $row['budget_line_item_id'];
+            }
+        }
+
+        return $bad;
+    }
+
+    /**
+     * A direct COE draw's final approval — called once per RFA/LAA project block that has NO Parent CBA
+     * (budget_allocation_project.is_direct_draw — see that column's own migration comment), in place of
+     * convertEarmarkForRfaApproval() above. There is no parent earmark to find and shrink: this block IS
+     * the first-order reservation, same shape as a CBA's own createForApproval() but inserted straight as
+     * 'converted' (source_earmark_id NULL — nothing to trace back to) and immediately counted toward
+     * budget_line_items.obligation, since an RFA/LAA's approval is what that column means (see
+     * convertEarmarkForRfaApproval()'s own doc comment — "THE MODEL"). Refuses (nothing written) if any
+     * COB isn't COE, or if the requested amount for any COB exceeds its own general available balance.
+     *
+     * $budgetAllocationProjectId is THIS block's own id (stamped on the earmark row it inserts, exactly as
+     * createForApproval() stamps it for a CBA/CFA block).
+     */
+    public function createDirectEarmarkForRfaApproval(int $allocationId, int $budgetAllocationProjectId, mixed $lineTransaction): array
+    {
+        $lines = $this->parseLineTransaction($lineTransaction);
+        if (!$lines) {
+            return ['success' => true];
+        }
+
+        $totals = [];
+        foreach ($lines as $line) {
+            $id = $line['budget_line_item_id'];
+            $totals[$id] = ($totals[$id] ?? 0) + $line['requested_amount'];
+        }
+        // Lock every line item this call touches in a consistent order (BudgetLineBalanceSql's locking
+        // contract) so two concurrent approvals can never deadlock against each other.
+        ksort($totals, SORT_NUMERIC);
+
+        $nonCoe = $this->nonCoeLineItemIds($lineTransaction);
+        if ($nonCoe) {
+            return ['success' => false, 'message' => 'Budget line item #'.$nonCoe[0].' is not a COE account — a direct draw (no Parent CBA) is only for COE allocations.'];
+        }
+
+        foreach ($totals as $lineItemId => $requested) {
+            $available = $this->lockAndGetAvailable($lineItemId);
+            if ($available === null) {
+                return ['success' => false, 'message' => "Budget line item #{$lineItemId} no longer exists."];
+            }
+            if ($requested > $available) {
+                return ['success' => false, 'message' => 'Requested amount ('.number_format($requested, 2).
+                    ') exceeds the remaining available balance ('.number_format($available, 2).
+                    ") for budget line item #{$lineItemId}."];
+            }
+        }
+
+        foreach ($totals as $lineItemId => $requested) {
+            $amount = App\QuotedValue(round($requested, 2), DataType::NUMBER, 'DB');
+            App\Execute(
+                "INSERT INTO {$this->tableEarmark} (budget_line_item_id, allocation_id, budget_allocation_project_id, amount, original_amount, status, released_at, source_earmark_id)
+                 VALUES ({$lineItemId}, {$allocationId}, {$budgetAllocationProjectId}, {$amount}, {$amount}, 'converted', CURRENT_TIMESTAMP, NULL)",
+                'DB'
+            );
+
+            // Same real financial commitment as convertEarmarkForRfaApproval() — see its own doc comment.
+            App\Execute(
+                "UPDATE {$this->table} SET obligation = obligation + {$amount}
+                 WHERE budget_line_item_id = {$lineItemId}",
+                'DB'
+            );
+        }
+
+        return ['success' => true];
+    }
+
+    /**
+     * Read-only sanity check for a direct-draw RFA/LAA block (no Parent CBA — see
+     * createDirectEarmarkForRfaApproval()'s own doc comment): is each COB's Requested Amount within its
+     * OWN general available balance (BudgetLineBalanceSql::availableExpr(), via getAvailable()) — the
+     * same ceiling a CBA's own createForApproval() checks? No locking here (not yet Approved), same as
+     * validateRfaAmounts() below. Returns ['success' => true] (including when there is nothing to check)
+     * or ['success' => false, 'message' => ...].
+     */
+    public function validateDirectDrawAmounts(mixed $lineTransaction): array
+    {
+        $lines = $this->parseLineTransaction($lineTransaction);
+        if (!$lines) {
+            return ['success' => true];
+        }
+
+        $totals = [];
+        foreach ($lines as $line) {
+            $id = $line['budget_line_item_id'];
+            $totals[$id] = ($totals[$id] ?? 0) + $line['requested_amount'];
+        }
+
+        foreach ($totals as $lineItemId => $requested) {
+            $available = $this->getAvailable($lineItemId);
+            if ($available === null) {
+                return ['success' => false, 'message' => "Budget line item #{$lineItemId} no longer exists."];
+            }
+            if ($requested > $available) {
+                return ['success' => false, 'message' => 'Requested amount ('.number_format($requested, 2).
+                    ') exceeds the remaining available balance ('.number_format($available, 2).
+                    ") for budget line item #{$lineItemId}."];
+            }
         }
 
         return ['success' => true];
@@ -809,9 +980,70 @@ class BudgetLineItemService
             $accountId = trim((string) ($body['account_id'] ?? ''));
             $amount = $body['proposed_amount'] ?? $body['amount'] ?? '';
             $particulars = trim((string) ($body['particulars'] ?? ''));
+            // Optional — historically only ever set later, by Budget Processing (see createForApproval()).
+            // The Budget Request form's regular (non-COE) flow now collects it up front too, so a caller
+            // may pass it here as the office's own initial pick; still NULL for any caller that doesn't.
+            $typeOfFundId = trim((string) ($body['type_of_fund_id'] ?? ''));
+            // Optional, same as everywhere else this column is used (budget-processing-form.php/
+            // budget-preview-readone.php keep it hidden, not required) — no DB-level FK either (see
+            // migration "06 - budget_line_items_add_adjustment_obligation_disbursement_payable_component.sql"),
+            // so this is a courtesy existence check, not an integrity constraint the database already enforces.
+            $componentId = trim((string) ($body['component_id'] ?? ''));
+            // Optional, flat classification independent of component_id (fims.sub_component_type —
+            // see its own doc comment); the Budget Request form's regular flow collects it alongside
+            // Component. Has a real DB-level FK (migration "59 - budget_line_items_add_sub_component_id.sql").
+            $subComponentId = trim((string) ($body['sub_component_id'] ?? ''));
+            // Optional here (same "shared by callers that don't collect it" reasoning as Type of
+            // Fund/Component above) — required by the Budget Request form's regular flow instead (see
+            // BudgetReqService::validateLineItem()). Fixed list, not FK'd (see SOURCE_OF_FUND_OPTIONS).
+            $sourceOfFund = trim((string) ($body['source_of_fund'] ?? ''));
+            // Optional, flat classification (fims.program_source — "Program (Source)", a list of
+            // specific named source programs/projects, independent of type_of_fund_id/component_id/
+            // sub_component_id/source_of_fund). Has a real DB-level FK (migration
+            // "66 - budget_line_items_add_program_source_id.sql").
+            $programSourceId = trim((string) ($body['program_source_id'] ?? ''));
 
             if ($budgetReferenceNumber === '' || $accountId === '' || $amount === '' || !is_numeric($amount) || $particulars === '') {
                 return ['success' => false, 'message' => 'budget_reference_number, account_id, a numeric proposed_amount, and particulars are required.'];
+            }
+            if ($sourceOfFund !== '' && !in_array($sourceOfFund, self::SOURCE_OF_FUND_OPTIONS, true)) {
+                return ['success' => false, 'message' => "Source of fund '{$sourceOfFund}' is not valid."];
+            }
+            if ($typeOfFundId !== '') {
+                $typeOfFundExists = (int) App\ExecuteScalar(
+                    "SELECT COUNT(*) FROM {$this->tableTypeOfFund} WHERE type_of_fund_id = ".App\QuotedValue($typeOfFundId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                    'DB'
+                );
+                if ($typeOfFundExists === 0) {
+                    return ['success' => false, 'message' => "Type of fund '{$typeOfFundId}' does not exist."];
+                }
+            }
+            if ($componentId !== '') {
+                $componentExists = (int) App\ExecuteScalar(
+                    "SELECT COUNT(*) FROM {$this->tableComponentType} WHERE component_type_id = ".App\QuotedValue($componentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                    'DB'
+                );
+                if ($componentExists === 0) {
+                    return ['success' => false, 'message' => "Component '{$componentId}' does not exist."];
+                }
+            }
+            if ($subComponentId !== '') {
+                $subComponentExists = (int) App\ExecuteScalar(
+                    "SELECT COUNT(*) FROM {$this->tableSubComponentType} WHERE sub_component_type_id = ".App\QuotedValue($subComponentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                    'DB'
+                );
+                if ($subComponentExists === 0) {
+                    return ['success' => false, 'message' => "Sub-component '{$subComponentId}' does not exist."];
+                }
+            }
+            if ($programSourceId !== '') {
+                $programSourceExists = (int) App\ExecuteScalar(
+                    "SELECT COUNT(*) FROM {$this->tableProgramSource} WHERE program_source_id = ".App\QuotedValue($programSourceId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+                    'DB'
+                );
+                if ($programSourceExists === 0) {
+                    return ['success' => false, 'message' => "Program source '{$programSourceId}' does not exist."];
+                }
             }
 
             $header = App\ExecuteRow(
@@ -842,12 +1074,17 @@ class BudgetLineItemService
                 return ['success' => false, 'message' => "Chart of accounts entry '{$accountId}' does not exist or is not postable."];
             }
 
-            $sql = "INSERT INTO {$this->table} (budget_reference_number, budget_req_project_id, account_id, proposed_amount, particulars)
+            $sql = "INSERT INTO {$this->table} (budget_reference_number, budget_req_project_id, account_id, proposed_amount, particulars, type_of_fund_id, component_id, sub_component_id, source_of_fund, program_source_id)
                     VALUES (".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB').', '
                         .($budgetReqProjectId !== '' ? (int) $budgetReqProjectId : 'NULL').', '
                         .App\QuotedValue($accountId, DataType::STRING, 'DB').', '
                         .App\QuotedValue($amount, DataType::NUMBER, 'DB').', '
-                        .App\QuotedValue($particulars, DataType::STRING, 'DB').')
+                        .App\QuotedValue($particulars, DataType::STRING, 'DB').', '
+                        .($typeOfFundId !== '' ? (int) $typeOfFundId : 'NULL').', '
+                        .($componentId !== '' ? (int) $componentId : 'NULL').', '
+                        .($subComponentId !== '' ? (int) $subComponentId : 'NULL').', '
+                        .($sourceOfFund !== '' ? App\QuotedValue($sourceOfFund, DataType::STRING, 'DB') : 'NULL').', '
+                        .($programSourceId !== '' ? (int) $programSourceId : 'NULL').')
                     RETURNING budget_line_item_id';
 
             $row = App\ExecuteRow($sql, 'DB');

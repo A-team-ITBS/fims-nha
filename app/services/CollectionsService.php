@@ -30,6 +30,7 @@ class CollectionsService
     private string $tableCoa       = 'fims.chart_of_accounts';
     private string $tableBankAccounts = 'fims.bank_accounts';
     private string $tableJev       = 'fims.journal_entry_vouchers';
+    private string $tableCollectingOfficers = 'fims.collecting_officers';
 
     // The clearing/"undeposited collections" account a Collecting Officer's cash sits in between
     // being collected and being deposited — debited by the Collection leg JEV, credited by the
@@ -115,6 +116,124 @@ class CollectionsService
         return $this->dataTable($params['draw'] ?? 1, $rows);
     }
 
+    // ── Collections tab: every Collection line across every report,
+    // flattened with its parent report's own date/region/office context —
+    // the Collections list used to only ever show up bundled into a
+    // report's own total_collections figure; this is the line-level
+    // breakdown by GL account that total hides. Read-only here — editing a
+    // line still happens through its parent report's Register/Edit modal
+    // (see collections-page.php's row click), since a line isn't an
+    // independently addressable record of its own.
+    public function getCollectionsList($params)
+    {
+        $where = ['1=1'];
+        // Lets the Register Deposit form (collections-page.php's
+        // colLoadCollectedForRegion()) show just this region's own already-
+        // collected lines as reference while entering a Deposit.
+        $rcId = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId !== '') {
+            $where[] = 'cr.rc_id = ' . $this->str($rcId);
+        }
+        $search = trim((string) ($params['search'] ?? ''));
+        if ($search !== '') {
+            $needle = $this->str('%' . $search . '%');
+            $where[] = "(cr.collecting_office ILIKE {$needle} OR rc.rc_code ILIKE {$needle} OR rc.rc_name ILIKE {$needle}
+                         OR coa.account_code ILIKE {$needle} OR coa.account_title ILIKE {$needle})";
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT crl.line_id, crl.collection_report_id, crl.amount,
+                    coa.account_code, coa.account_title,
+                    cr.report_date, cr.collecting_office, rc.rc_code, rc.rc_name
+             FROM {$this->tableLines} crl
+             JOIN {$this->tableReports} cr ON cr.collection_report_id = crl.collection_report_id
+             LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cr.rc_id
+             LEFT JOIN {$this->tableCoa} coa ON coa.account_id = crl.coa_account_id
+             WHERE {$whereSql}
+             ORDER BY cr.report_date DESC, cr.collection_report_id DESC, crl.line_number",
+            'DB'
+        );
+
+        return $this->dataTable($params['draw'] ?? 1, $rows);
+    }
+
+    // Net "undeposited" balance for a Region/Office — total collected (every Collection(s) line
+    // ever recorded for it) minus total deposited (every Deposit line ever recorded for it,
+    // regardless of is_swept — a deposit stops being "available to deposit again" the moment it's
+    // banked, not when Fund Sweeping later moves it on to the Main Depository). Backs the "Collected
+    // Collections in this Region" panel's summary line in the Register Deposit modal — shown
+    // alongside the full collected-lines list (not instead of it), since there's no real per-line
+    // link between a Collection and the Deposit that covers it (see colLoadCollectedForRegion()'s
+    // own comment for why this app deliberately doesn't try to infer and hide specific "covered"
+    // lines — that was tried once and reverted for hiding genuinely undeposited money).
+    public function getUndepositedSummary($rcId)
+    {
+        $rcId = trim((string) $rcId);
+        if ($rcId === '') {
+            return $this->ok(['total_collected' => 0.0, 'total_deposited' => 0.0, 'undeposited_balance' => 0.0]);
+        }
+
+        $collected = (float) (App\ExecuteScalar(
+            "SELECT COALESCE(SUM(crl.amount), 0) FROM {$this->tableLines} crl
+             JOIN {$this->tableReports} cr ON cr.collection_report_id = crl.collection_report_id
+             WHERE cr.rc_id = " . $this->str($rcId),
+            'DB'
+        ) ?? 0);
+        $deposited = (float) (App\ExecuteScalar(
+            "SELECT COALESCE(SUM(crd.amount), 0) FROM {$this->tableDeposits} crd
+             JOIN {$this->tableReports} cr ON cr.collection_report_id = crd.collection_report_id
+             WHERE cr.rc_id = " . $this->str($rcId),
+            'DB'
+        ) ?? 0);
+
+        return $this->ok([
+            'total_collected' => round($collected, 2),
+            'total_deposited' => round($deposited, 2),
+            'undeposited_balance' => round($collected - $deposited, 2),
+        ]);
+    }
+
+    // ── Deposits tab: every Deposit line across every report, same
+    // flattening as getCollectionsList() above, plus is_swept (Fund
+    // Sweeping's own tracking — see app/pages/fund-sweeping-page.php) since
+    // that status only ever made sense at this per-deposit granularity.
+    public function getDepositsList($params)
+    {
+        $where = ['1=1'];
+        // Same purpose as getCollectionsList()'s own rc_id filter — lets
+        // colLoadCollectedForRegion() in collections-page.php fetch just
+        // this region's own Deposit totals (to net against its Collected
+        // totals) instead of every deposit on file.
+        $rcId = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId !== '') {
+            $where[] = 'cr.rc_id = ' . $this->str($rcId);
+        }
+        $search = trim((string) ($params['search'] ?? ''));
+        if ($search !== '') {
+            $needle = $this->str('%' . $search . '%');
+            $where[] = "(cr.collecting_office ILIKE {$needle} OR rc.rc_code ILIKE {$needle} OR rc.rc_name ILIKE {$needle}
+                         OR ba.account_name ILIKE {$needle} OR ba.bank_name ILIKE {$needle})";
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT crd.deposit_id, crd.collection_report_id, crd.amount,
+                    crd.period_from, crd.period_to, crd.is_swept, crd.deposit_slip_url,
+                    ba.account_name, ba.bank_name,
+                    cr.report_date, cr.collecting_office, rc.rc_code, rc.rc_name
+             FROM {$this->tableDeposits} crd
+             JOIN {$this->tableReports} cr ON cr.collection_report_id = crd.collection_report_id
+             LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cr.rc_id
+             LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = crd.bank_account_id
+             WHERE {$whereSql}
+             ORDER BY cr.report_date DESC, cr.collection_report_id DESC, crd.line_number",
+            'DB'
+        );
+
+        return $this->dataTable($params['draw'] ?? 1, $this->withDepositSlipViewUrls($rows ?: []));
+    }
+
     // ── Single report (header + both line sections) ──
     public function getReport($id)
     {
@@ -130,14 +249,14 @@ class CollectionsService
              ORDER BY crl.line_number",
             'DB'
         ) ?: [];
-        $report['deposits'] = App\ExecuteRowsAssociative(
+        $report['deposits'] = $this->withDepositSlipViewUrls(App\ExecuteRowsAssociative(
             "SELECT crd.*, ba.account_name, ba.bank_name
              FROM {$this->tableDeposits} crd
              LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = crd.bank_account_id
              WHERE crd.collection_report_id = {$report['collection_report_id']}
              ORDER BY crd.line_number",
             'DB'
-        ) ?: [];
+        ) ?: []);
 
         return $this->ok($report);
     }
@@ -145,12 +264,50 @@ class CollectionsService
     private function fetchReport(int $id): ?array
     {
         return App\ExecuteRow(
-            "SELECT cr.*, rc.rc_code, rc.rc_name
+            "SELECT cr.*, rc.rc_code, rc.rc_name,
+                    trim(both ', ' from concat_ws(', ', nullif(trim(co.last_name), ''),
+                        trim(concat_ws(' ', nullif(trim(co.first_name), ''), nullif(trim(co.middle_name), ''), nullif(trim(co.suffix), ''))))
+                    ) AS collecting_officer_name,
+                    co.sl_code AS collecting_officer_sl_code
              FROM {$this->tableReports} cr
              LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cr.rc_id
+             LEFT JOIN {$this->tableCollectingOfficers} co ON co.collecting_officer_id = cr.collecting_officer_id
              WHERE cr.collection_report_id = {$id}",
             'DB'
         ) ?: null;
+    }
+
+    // deposit_slip_url stores a stable reference — either an object-storage
+    // key (POST /upload/file — see FileUploadServices::uploadFileToStorage())
+    // or a plain http(s) link typed in by hand — never a browsable URL by
+    // itself (an object key isn't public, and a presigned view URL expires
+    // after an hour, so one can't just be stored once and reused). Each
+    // read resolves a fresh deposit_slip_view_url via
+    // FileUploadServices::viewUrlFor(), same "resolve on read" precedent as
+    // FTLA's _resolveAttachmentUrls().
+    private function withDepositSlipViewUrls(array $rows): array
+    {
+        if (!$rows) {
+            return $rows;
+        }
+        $fileUploads = new FileUploadServices();
+
+        return array_map(static function (array $row) use ($fileUploads) {
+            $row['deposit_slip_view_url'] = $fileUploads->viewUrlFor($row['deposit_slip_url'] ?? null);
+
+            return $row;
+        }, $rows);
+    }
+
+    // Validates a submitted Collecting Officer id against
+    // fims.collecting_officers — same "clean message instead of an opaque
+    // DB constraint error" reasoning as rcIdExists() below.
+    private function collectingOfficerIdExists(string $id): bool
+    {
+        return (bool) App\ExecuteRow(
+            "SELECT collecting_officer_id FROM {$this->tableCollectingOfficers} WHERE collecting_officer_id = " . (int) $id,
+            'DB'
+        );
     }
 
     // Validates a submitted Region/Office against fims.responsibility_code
@@ -181,9 +338,35 @@ class CollectionsService
         );
     }
 
+    /**
+     * A Deposit line's Bank Account must be a sweepable operating account: one with a Main
+     * Depository already assigned (see "55 - bank_accounts_add_main_depository_account_id.sql"),
+     * and not itself flagged as a Main Depository — depositing straight into the account Fund
+     * Sweeping would otherwise sweep TO defeats the point of the sweep step entirely. Returns the
+     * account row (so the caller can name it in an error message) or null if it's not eligible /
+     * doesn't exist.
+     */
+    private function depositableBankAccount(string $bankAccountId): ?array
+    {
+        $row = App\ExecuteRow(
+            "SELECT bank_account_id, account_name, is_main_depository, main_depository_account_id
+             FROM {$this->tableBankAccounts} WHERE bank_account_id = " . $this->str($bankAccountId),
+            'DB'
+        );
+        if (!$row || $row['is_main_depository'] === 't' || $row['is_main_depository'] === true || !$row['main_depository_account_id']) {
+            return null;
+        }
+
+        return $row;
+    }
+
     // Validates and totals the "Collection(s)" lines submitted in $data —
     // shared by store()/update() so both reject the same bad input the
-    // same way before anything is written.
+    // same way before anything is written. Does NOT itself require at
+    // least one line — a dedicated "Register Deposit" form (see
+    // collections-page.php's colSetFormMode()) submits this section empty
+    // on purpose; store()/update() enforce "at least one of Collection OR
+    // Deposit" instead, not "both".
     private function validateLines(array $lines): array
     {
         $clean = [];
@@ -199,9 +382,6 @@ class CollectionsService
             }
             $clean[] = ['coa_account_id' => $coaAccountId, 'amount' => $amount];
             $total += $amount;
-        }
-        if (!$clean) {
-            return ['error' => 'At least one Collection line is required.'];
         }
 
         return ['lines' => $clean, 'total' => $total];
@@ -229,11 +409,16 @@ class CollectionsService
             if (!$this->bankAccountIdExists($bankAccountId)) {
                 return ['error' => 'One of the Deposit lines has an invalid Bank Account.'];
             }
+            $account = $this->depositableBankAccount($bankAccountId);
+            if (!$account) {
+                return ['error' => 'One of the Deposit lines uses a Bank Account that cannot receive deposits — it has no Main Depository account assigned, or it is itself a Main Depository. Assign a Main Depository in Bank Management first, or pick a different account.'];
+            }
             $clean[] = [
                 'bank_account_id' => $bankAccountId,
                 'period_from' => trim((string) ($dep['period_from'] ?? '')),
                 'period_to' => trim((string) ($dep['period_to'] ?? '')),
                 'amount' => $amount,
+                'deposit_slip_url' => trim((string) ($dep['deposit_slip_url'] ?? '')),
             ];
             $total += $amount;
         }
@@ -260,9 +445,10 @@ class CollectionsService
     {
         foreach ($deposits as $i => $dep) {
             App\Execute(
-                "INSERT INTO {$this->tableDeposits} (collection_report_id, line_number, bank_account_id, period_from, period_to, amount)
+                "INSERT INTO {$this->tableDeposits} (collection_report_id, line_number, bank_account_id, period_from, period_to, amount, deposit_slip_url)
                  VALUES ({$reportId}, " . ($startingLineNumber + $i) . ', ' . $this->str($dep['bank_account_id']) . ', '
-                    . $this->dateOrNull($dep['period_from']) . ', ' . $this->dateOrNull($dep['period_to']) . ', ' . $this->num($dep['amount']) . ')',
+                    . $this->dateOrNull($dep['period_from']) . ', ' . $this->dateOrNull($dep['period_to']) . ', ' . $this->num($dep['amount']) . ', '
+                    . $this->strOrNull($dep['deposit_slip_url'] ?? null) . ')',
                 'DB'
             );
         }
@@ -288,8 +474,18 @@ class CollectionsService
         if (isset($depositResult['error'])) {
             return json_encode(["success" => false, "message" => $depositResult['error']]);
         }
-        if (!$depositResult['deposits']) {
-            return json_encode(["success" => false, "message" => "At least one Deposit line is required."]);
+        // A dedicated "Register Collection" or "Register Deposit" form only
+        // ever submits its own section — see collections-page.php's
+        // colSetFormMode() — so only ONE of the two is required here, not
+        // both (the old combined "Register Collection Report" flow still
+        // works fine either way, since it always submits both).
+        if (!$lineResult['lines'] && !$depositResult['deposits']) {
+            return json_encode(["success" => false, "message" => "At least one Collection line or Deposit line is required."]);
+        }
+
+        $collectingOfficerId = trim((string) ($data['collecting_officer_id'] ?? ''));
+        if ($collectingOfficerId !== '' && !$this->collectingOfficerIdExists($collectingOfficerId)) {
+            return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
         }
 
         $userId = (int) App\CurrentUserID();
@@ -297,8 +493,9 @@ class CollectionsService
 
         $row = App\ExecuteRow(
             "INSERT INTO {$this->tableReports}
-                (report_date, rc_id, collecting_office, total_collections, total_deposits, created_by)
+                (report_date, rc_id, collecting_office, collecting_officer_id, total_collections, total_deposits, created_by)
              VALUES (" . $this->str($reportDate) . ', ' . $this->str($rcId) . ', ' . $this->strOrNull($collectingOffice) . ', '
+                . ($collectingOfficerId !== '' ? (int) $collectingOfficerId : 'NULL') . ', '
                 . $this->num($lineResult['total']) . ', ' . $this->num($depositResult['total']) . ", {$userId})
              RETURNING collection_report_id",
             'DB'
@@ -353,8 +550,16 @@ class CollectionsService
         );
         $sweptTotal = (float) ($sweptRow['total'] ?? 0);
         $sweptMaxLine = (int) ($sweptRow['max_line'] ?? 0);
-        if (!$depositResult['deposits'] && $sweptTotal <= 0) {
-            return json_encode(["success" => false, "message" => "At least one Deposit line is required."]);
+        // Same relaxation as store() — at least one of Collection OR
+        // Deposit (existing swept deposits count as "having" a deposit,
+        // same as before this change).
+        if (!$lineResult['lines'] && !$depositResult['deposits'] && $sweptTotal <= 0) {
+            return json_encode(["success" => false, "message" => "At least one Collection line or Deposit line is required."]);
+        }
+
+        $collectingOfficerId = trim((string) ($data['collecting_officer_id'] ?? ''));
+        if ($collectingOfficerId !== '' && !$this->collectingOfficerIdExists($collectingOfficerId)) {
+            return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
         }
 
         $collectingOffice = trim((string) ($data['collecting_office'] ?? ''));
@@ -365,6 +570,7 @@ class CollectionsService
                 report_date = " . $this->str($reportDate) . ",
                 rc_id = " . $this->str($rcId) . ",
                 collecting_office = " . $this->strOrNull($collectingOffice) . ",
+                collecting_officer_id = " . ($collectingOfficerId !== '' ? (int) $collectingOfficerId : 'NULL') . ",
                 total_collections = " . $this->num($lineResult['total']) . ",
                 total_deposits = " . $this->num($totalDeposits) . ",
                 updated_at = CURRENT_TIMESTAMP
@@ -415,14 +621,41 @@ class CollectionsService
     // picker uses — so parent_code/parent_title are surfaced alongside each
     // row's own account_code (the SL code) for display, even though only
     // the SL-level account_id is what actually gets submitted.
-    public function getGlAccounts()
+    // Account codes a Collecting Officer is actually allowed to post a
+    // Collection line against — a fixed, curated subset of the full postable
+    // chart (receivables a collection can settle, plus the handful of
+    // revenue/income accounts collections actually hit), not every
+    // posting-allowed account in the COA.
+    private const COLLECTION_ACCOUNT_CODES = [
+        '1-03-01-050', // Interests Receivable
+        '1-03-01-270', // Installment Sales Receivable
+        '1-03-02-010', // Operating Lease Receivable
+        '2-05-01-990', // Other Deferred Credits
+        '4-02-01-010', // Permit Fees
+        '4-02-01-040', // Clearance and Certification Fees
+        '4-02-01-130', // Processing Fees
+        '4-02-02-050', // Rent/Lease Income
+        '4-02-02-160', // Sales Revenue
+        '4-02-02-210', // Interest Income
+        '4-02-02-230', // Fines and Penalties-Business Income
+        '4-02-02-990', // Other Business Income
+        '4-06-99-990', // Miscellaneous Income
+    ];
+
+    // $showAll bypasses the curated whitelist above — "Show other accounts"
+    // in the Collection(s) picker, for the rare line that genuinely needs an
+    // account outside the common set. Default (false) is what everyday
+    // Collection registration should see.
+    public function getGlAccounts(bool $showAll = false)
     {
+        $whitelistSql = $showAll ? '' : (' AND ac.account_code IN (' .
+            implode(',', array_map(fn ($c) => $this->str($c), self::COLLECTION_ACCOUNT_CODES)) . ')');
         $rows = App\ExecuteRowsAssociative(
             "SELECT ac.account_id, ac.account_code, ac.account_title,
                     parent.account_code AS parent_code, parent.account_title AS parent_title
              FROM {$this->tableCoa} ac
              LEFT JOIN {$this->tableCoa} parent ON parent.account_id = ac.parent_account_id
-             WHERE ac.status = 'Active' AND ac.posting_allowed = TRUE
+             WHERE ac.status = 'Active' AND ac.posting_allowed = TRUE{$whitelistSql}
              ORDER BY ac.account_code",
             'DB'
         );
@@ -430,11 +663,16 @@ class CollectionsService
         return $this->ok($rows ?: []);
     }
 
+    // Only sweepable operating accounts are offered for a Deposit line — see
+    // depositableBankAccount()'s own comment for why an account with no Main Depository
+    // assigned, or one that IS a Main Depository, is excluded here rather than merely
+    // rejected on save.
     public function getBankAccounts()
     {
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, bank_name FROM {$this->tableBankAccounts}
-             WHERE status = 'ACTIVE' ORDER BY account_name",
+            "SELECT bank_account_id, account_name, bank_name, account_code FROM {$this->tableBankAccounts}
+             WHERE status = 'ACTIVE' AND is_main_depository = FALSE AND main_depository_account_id IS NOT NULL
+             ORDER BY account_name",
             'DB'
         );
 
@@ -490,6 +728,29 @@ class CollectionsService
         $particulars = 'Collection Report ' . ($leg === 'collection' ? '— Collections' : '— Deposits')
             . ' (' . $report['report_date'] . ($report['collecting_office'] ? ', ' . $report['collecting_office'] : '') . ')';
 
+        // Tags the Cash-Collecting Officers line (both legs book it, under the same
+        // control account) with the specific officer's SL code — same pairing as
+        // Collecting Officer Master Data's own GL/SL tagging — so the JEV line is
+        // traceable to the officer, not just the control account. sl_name is the SL
+        // account's OWN title (chart_of_accounts.account_title for that code), not the
+        // officer's name — same "code alone isn't readable" reasoning account_title
+        // already gets for every other line here.
+        // collecting_officers.sl_code actually holds the SL's chart_of_accounts.account_id
+        // (CollectingOfficerService joins it on s.account_id), so resolve it to the real
+        // account_code + title. Fall back to a code match for any legacy row storing a code.
+        $rawSl = trim((string) ($report['collecting_officer_sl_code'] ?? ''));
+        $collectingOfficerSlCode = null;
+        $collectingOfficerSlName = null;
+        if ($rawSl !== '') {
+            $slRow = null;
+            $slRow = App\ExecuteRow("SELECT account_code, account_title FROM {$this->tableCoa} WHERE account_id = " . $this->str($rawSl), 'DB');
+            if (!$slRow) {
+                $slRow = App\ExecuteRow("SELECT account_code, account_title FROM {$this->tableCoa} WHERE account_code = " . $this->str($rawSl), 'DB');
+            }
+            $collectingOfficerSlCode = $slRow['account_code'] ?? $rawSl;
+            $collectingOfficerSlName = $slRow['account_title'] ?? null;
+        }
+
         if ($leg === 'collection') {
             $lines = App\ExecuteRowsAssociative(
                 "SELECT coa.account_code, coa.account_title, crl.amount
@@ -502,7 +763,7 @@ class CollectionsService
                 return ['success' => false, 'message' => 'This report has no Collection lines to journalize.'];
             }
             $total = array_sum(array_map(fn($l) => (float) $l['amount'], $lines));
-            $out = [['account_code' => self::CASH_COLLECTING_OFFICER_CODE, 'account_title' => 'Cash-Collecting Officers', 'debit' => $total, 'credit' => 0]];
+            $out = [['account_code' => self::CASH_COLLECTING_OFFICER_CODE, 'account_title' => 'Cash-Collecting Officers', 'debit' => $total, 'credit' => 0, 'sl_code' => $collectingOfficerSlCode, 'sl_name' => $collectingOfficerSlName]];
             foreach ($lines as $l) {
                 $out[] = ['account_code' => $l['account_code'], 'account_title' => $l['account_title'], 'debit' => 0, 'credit' => (float) $l['amount']];
             }
@@ -525,13 +786,16 @@ class CollectionsService
                     $warnings[] = "Bank account '{$d['account_name']}' has no GL account assigned (Bank Account Management) — left out.";
                     continue;
                 }
+                // ba.account_code is the bank's own SL leaf code (BankManagementService keeps it in
+                // step with sl_code) — the ledgers key on the line's account_code, so the SL leaf must
+                // be what's posted; the GL rolls up from it automatically (glRollupCte()).
                 $out[] = ['account_code' => $d['account_code'], 'account_title' => $d['account_name'], 'debit' => (float) $d['amount'], 'credit' => 0];
                 $total += (float) $d['amount'];
             }
             if (!$out) {
                 return ['success' => false, 'message' => 'None of this report\'s Deposit bank accounts have a GL account assigned.'];
             }
-            $out[] = ['account_code' => self::CASH_COLLECTING_OFFICER_CODE, 'account_title' => 'Cash-Collecting Officers', 'debit' => 0, 'credit' => $total];
+            $out[] = ['account_code' => self::CASH_COLLECTING_OFFICER_CODE, 'account_title' => 'Cash-Collecting Officers', 'debit' => 0, 'credit' => $total, 'sl_code' => $collectingOfficerSlCode, 'sl_name' => $collectingOfficerSlName];
         }
 
         return ['success' => true, 'data' => [
@@ -571,11 +835,29 @@ class CollectionsService
             'jev_date'      => $data['jev_date'],
             'book_id'       => $bookId,
             'particulars'   => trim((string) ($body['particulars'] ?? '')) ?: $data['particulars'],
-            'lines'         => array_map(fn($l) => ['account_code' => $l['account_code'], 'rc_id' => $data['rc_id'] ?? '', 'debit' => $l['debit'], 'credit' => $l['credit']], $data['lines']),
+            'lines'         => array_map(fn($l) => [
+                'account_code' => $l['account_code'],
+                'rc_id'        => $data['rc_id'] ?? '',
+                'debit'        => $l['debit'],
+                'credit'       => $l['credit'],
+                'sl_code'      => $l['sl_code'] ?? null,
+                'description'  => $l['sl_name'] ?? null,
+            ], $data['lines']),
         ], $userId);
 
         if ($result['success'] ?? false) {
             $jevId = (int) $result['data']['jev_id'];
+            // createStandaloneJev() defaults source_module to 'ACCOUNTING' (fims.journal_entry_
+            // vouchers' own column default) since that's right for the period-end ACCRUAL/
+            // DEPRECIATION/etc. JEVs it's otherwise used for — but this one actually comes from the
+            // Collections module, not Accounting, so it's corrected here to say so, same register
+            // columns (source_module/doc_ref_no) FtlaService's own Payment JEVs already use.
+            $sourceModule = $leg === 'collection' ? 'COLLECTION' : 'DEPOSIT';
+            App\Execute(
+                "UPDATE {$this->tableJev} SET source_module = " . $this->str($sourceModule) . ', doc_ref_no = ' . $this->str('#' . $id) . "
+                 WHERE jev_id = {$jevId}",
+                'DB'
+            );
             App\Execute("UPDATE {$this->tableReports} SET {$column} = {$jevId} WHERE collection_report_id = {$id}", 'DB');
         }
 

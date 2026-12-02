@@ -26,10 +26,23 @@ class PrintPayloadService
     /** allocation_type -> the PrintService::DOCS key of its form. The list's tabs: CBA / RFA / LAA. */
     private const ALLOCATION_DOCS = ['CBA' => 'CBA', 'RFA' => 'RFA', 'LAA' => 'LAA'];
 
+    /**
+     * The memo request forms (the PrintService::DOCS keys of ALLOCATION_DOCS) and the CAF are for FMD and administrators to
+     * print. routes/print.php refuses POST /print/{doc} for these to anyone else (403, PRINT_DENIED); so do forAllocation() and
+     * forCaf() below — the preview, the PDF and the DOCX all come through those, so none of them can be reached.
+     */
+    public const FMD_ONLY_DOCS = ['CBA', 'RFA', 'LAA', 'CAF'];
+
+    /** The answer (403) for anyone who may not print a memo request form or a CAF. */
+    public const PRINT_DENIED = 'Only the Financial Management Department or an administrator can print the CBA, RFA, LAA or CAF.';
+
     // -----------------------------------------------------------------------
     // A memo request — GET /print/payload/allocation/{id}
+    // $userId = the logged-in user (the route's JWT): a memo request's form is only handed to an FMD user or a superadmin
+    // (GlobalService::canPrintAllocationForm), so a missing user id is refused too. Every allocation type that has a form is
+    // gated, so a form added to ALLOCATION_DOCS later is restricted by default.
     // -----------------------------------------------------------------------
-    public function forAllocation(int|string $id): array
+    public function forAllocation(int|string $id, ?int $userId = null): array
     {
         try {
             $res = (new BudgetAllocationService())->fetchById($id);
@@ -40,6 +53,9 @@ class PrintPayloadService
             $type = strtoupper(trim((string) ($a['allocation_type'] ?? '')));
             if (!isset(self::ALLOCATION_DOCS[$type])) {
                 return ['success' => false, 'httpCode' => 400, 'message' => ($type !== '' ? "A {$type} request" : 'This request') . ' has no printed form.'];
+            }
+            if (!GlobalService::canPrintAllocationForm($userId)) {
+                return ['success' => false, 'httpCode' => 403, 'message' => self::PRINT_DENIED];
             }
 
             return [
@@ -56,10 +72,16 @@ class PrintPayloadService
 
     // -----------------------------------------------------------------------
     // A CAF — GET /print/payload/caf/{id}
+    // $userId = the logged-in user (the route's JWT): a CAF is only handed to an FMD user or a superadmin
+    // (GlobalService::canPrintAllocationForm), so a missing user id is refused too — before anything is read.
     // -----------------------------------------------------------------------
-    public function forCaf(int|string $id): array
+    public function forCaf(int|string $id, ?int $userId = null): array
     {
         try {
+            if (!GlobalService::canPrintAllocationForm($userId)) {
+                return ['success' => false, 'httpCode' => 403, 'message' => self::PRINT_DENIED];
+            }
+
             $res = (new CafService())->fetchById($id);
             if (!$res['success']) {
                 return $res + ['httpCode' => 404];
@@ -182,15 +204,18 @@ class PrintPayloadService
                 'signatory_name_4', 'signatory_position_4'] as $blank) {
                 $payload[$blank] = '';
             }
-            $zeroIfNone = $requestedStr !== '' ? $requestedStr : '0';
-            $payload['total_estimated_cost'] = $zeroIfNone;
-            $payload['total_funds_available'] = $allocatedStr !== '' ? $allocatedStr : $zeroIfNone;
-            $payload['this_request'] = $zeroIfNone;
-            $payload['total_allotment'] = $zeroIfNone;
-            $payload['total_contract_cost'] = $zeroIfNone;
-            // a COB has no SARO / OR reference of its own: the funding source prints blank
+            $payload['this_request'] = $requestedStr !== '' ? $requestedStr : '0';
+            // Part II's money (a, b, c, g — and h, j = the amount) is worked out by RfaPrintService from the COB lines this request
+            // draws on, across ALL its project blocks: their ids go in, the print service reads each COB's current balance, Account
+            // Payable and Disbursement itself (this builder touches no database).
+            $payload['cob_line_item_ids'] = self::lineItemIds($lines);
+            // C. Funding Source: a COB has no SARO / OR reference of its own, but the RFA itself is charged to a SARO when one was picked on its form
+            // (budget_allocation.fund_tracking_id — BudgetAllocationService::attachSaro() puts its number and date on the row). Without one the SARO lines print blank,
+            // and the OR lines always do: the form has no OR field.
             $payload['funding_source'] = [
-                'saro_no' => '', 'saro_date' => '', 'or_no' => '', 'or_date' => '',
+                'saro_no' => (string) ($a['saro_no'] ?? ''),
+                'saro_date' => self::longDate($a['saro_date'] ?? null, 'F d, Y') ?? '',
+                'or_no' => '', 'or_date' => '',
                 'corporate_receipts' => false, 'ng_support' => false, 'subsidy' => false, 'equity' => false,
                 'agency_name' => '',
             ];
@@ -215,9 +240,10 @@ class PrintPayloadService
      * print payload. The CAF carries its RFA's number, which prints "per RFA# …". Purpose = the RFA's description; the amount
      * = the sum of the CAF Amount of its lines; the fund = the Type of Fund of its first line.
      *
-     * An FMD (main office) CAF names the RFA's vendor as the payee, when there is one. A Regional / District requesting
-     * office prints the regional CAF: "… entered into with <VENDOR> with principal office at <address> …", or, when the RFA
-     * has no vendor, "… in favor of <the requesting office> …".
+     * Every CAF is laid out like the CAF template (CafPrintService::templateStyle()). An FMD (main office) CAF names the RFA's
+     * vendor as the payee, when there is one. A Regional / District requesting office words the payee the regional way:
+     * "… entered into with <VENDOR> with principal office at <address> …", or, when the RFA has no vendor, "… in favor of
+     * <the requesting office> …".
      */
     public static function cafPayload(array $caf, array $rfa = [], string $vendorAddress = ''): array
     {
@@ -225,7 +251,8 @@ class PrintPayloadService
         $amount = array_sum(array_map(fn ($l) => self::num($l['caf_amount'] ?? 0), $lines));
         $fund = self::fundSource($lines) ?: self::fundSource(self::lines($rfa['line_transaction'] ?? null));
         $dept = self::deptType($rfa['requesting_rc_office_type'] ?? '');
-        $vendor = trim((string) ($rfa['vendor_name'] ?? ''));
+        // A typed Payee (payee_name, no real vendor on file) stands in for vendor_name here when there is no vendor.
+        $vendor = trim((string) ($rfa['vendor_name'] ?? '')) ?: trim((string) ($rfa['payee_name'] ?? ''));
         $office = trim((string) ($rfa['requesting_rc_name'] ?? ''));
         $address = trim($vendorAddress);
 
@@ -288,6 +315,20 @@ class PrintPayloadService
         }
 
         return array_values(array_filter(array_is_list($lt) ? $lt : [$lt], 'is_array'));
+    }
+
+    /** The budget line item (COB) ids of line_transaction lines — each once, blanks and non-numbers dropped, in the order they first appear. */
+    private static function lineItemIds(array $lines): array
+    {
+        $ids = [];
+        foreach ($lines as $l) {
+            $id = $l['budget_line_item_id'] ?? null;
+            if (is_numeric($id) && (int) $id > 0) {
+                $ids[(int) $id] = (int) $id;
+            }
+        }
+
+        return array_values($ids);
     }
 
     /** The Type of Fund of the first line that has one ("Sources of Fund" on the certificates). */

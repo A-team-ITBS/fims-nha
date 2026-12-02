@@ -64,6 +64,20 @@ $app->get('/budget_allocation/statuses', function ($request, $response, $args) u
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// The SAROs an RFA can be charged to (the RFA form's SARO field): every live SARO, newest fiscal year first —
+// [{ id, saro_id (the SARO number), description, fiscal_year, amount, date }]
+$app->get('/budget_allocation/saros', function ($request, $response, $args) use ($BudgetAllocationService) {
+    try {
+        $result = $BudgetAllocationService->fetchSaros();
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /budget_allocation/saros '.$e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Fetch all — no pagination (for dropdowns, e.g. the Parent picker)
 $app->get('/budget_allocation/all', function ($request, $response, $args) use ($BudgetAllocationService, $budgetAllocationScopedFilters) {
     try {

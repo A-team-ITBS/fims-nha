@@ -67,6 +67,8 @@ class GeneralLedgerService
     private string $tableCoa        = 'fims.chart_of_accounts';
     private string $tableDv               = 'fims.disbursement_vouchers';
     private string $tableChecks           = 'fims.checks';
+    private string $tableRc               = 'fims.responsibility_code';
+    private string $tableUsers            = 'uac.users';
     private string $tableBankAccounts     = 'fims.bank_accounts';
     private string $tableAdaReleases      = 'fims.ada_releases';
     private string $tableOfficialReceipts      = 'fims.official_receipts';
@@ -97,6 +99,43 @@ class GeneralLedgerService
     }
 
     /**
+     * Closed-period guard: once a CLOSING JEV is POSTED for a fiscal year/book, nothing else may
+     * be posted to (or reversed out of) that year/book — otherwise Revenue/Expense balances
+     * reappear after the year was zeroed, and the carried-forward Opening Balance goes stale.
+     * The CLOSING JEV itself is exempt (its own post and its own reversal), so Closing and its
+     * Reverse button keep working. To post into a closed year, reverse the Closing Entry first.
+     *
+     * @param array $jev needs fiscal_yr, book_id, jev_classification
+     * @return array|null a failure result to return as-is, or null when posting is allowed
+     */
+    private function closedPeriodError(array $jev): ?array
+    {
+        if (($jev['jev_classification'] ?? '') === 'CLOSING' || empty($jev['fiscal_yr']) || empty($jev['book_id'])) {
+            return null;
+        }
+
+        $closing = App\ExecuteRow(
+            "SELECT cj.jev_no FROM {$this->tableJev} cj
+             JOIN {$this->tableSettingsStatus} cst ON cst.id = cj.status_id
+             WHERE cj.fiscal_yr = " . (int) $jev['fiscal_yr'] . '
+               AND cj.book_id = ' . (int) $jev['book_id'] . "
+               AND cj.jev_classification = 'CLOSING'
+               AND cst.name = 'POSTED'
+             LIMIT 1",
+            'DB'
+        );
+        if (!$closing) {
+            return null;
+        }
+
+        return [
+            'success' => false,
+            'message' => "Fiscal year {$jev['fiscal_yr']} is closed for this book (Closing Entry {$closing['jev_no']}). "
+                . 'No entries can be posted or reversed in it. An administrator must reverse the Closing Entry first.',
+        ];
+    }
+
+    /**
      * Posts a balanced, prepared JEV to the General Ledger and flips it DRAFT -> APPROVED -> POSTED.
      * No status/balance check here — the caller (DisbursementVoucherService::changeStatus(), the
      * FOR_ACCOUNTING -> FOR_TREASURY transition) already requires a balanced JEV before calling
@@ -106,11 +145,12 @@ class GeneralLedgerService
      *
      * Idempotent: if the JEV is already POSTED, this is a no-op success (not an error) — a retried
      * call, or changeStatus() being called twice for any reason, can't double-post.
+     * Refused (see closedPeriodError()) when the JEV's fiscal year/book already has a POSTED Closing Entry.
      */
     public function postJev(int $jevId, int $userId): array
     {
         $jev = App\ExecuteRow(
-            "SELECT jev.jev_id, jev.jev_no, jev.fiscal_yr, jev.book_id, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
+            "SELECT jev.jev_id, jev.jev_no, jev.jev_date, jev.fiscal_yr, jev.book_id, jev.jev_classification, jev.source_module, jev.doc_ref_no, jev.status_id, st.name AS status
              FROM {$this->tableJev} jev
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
              WHERE jev.jev_id = {$jevId}",
@@ -122,9 +162,17 @@ class GeneralLedgerService
         if ($jev['status'] === 'POSTED') {
             return ['success' => true, 'message' => 'Journal Entry Voucher already posted.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
         }
+        if ($closed = $this->closedPeriodError($jev)) {
+            return $closed;
+        }
 
+        try {   // an Infrastructure JEV's WIP / CIP / permanent-account lines carry the project code into the ledger
+            (new InfraIarService())->stampProjectCodeForJev($jevId);
+        } catch (\Throwable $e) {
+            App\LogError('postJev project_code ' . $e->getMessage());
+        }
         $lines = App\ExecuteRows(
-            "SELECT jevl_id, account_code, sl_code, sl_detail_id, rc_id, debit, credit, description
+            "SELECT jevl_id, account_code, sl_code, sl_detail_id, rc_id, project_code, debit, credit, description
              FROM {$this->tableJevLines} WHERE jev_id = {$jevId} ORDER BY line_number",
             'DB'
         ) ?: [];
@@ -140,20 +188,26 @@ class GeneralLedgerService
             // against the same race the UNIQUE constraint itself already blocks.
             App\Execute(
                 "INSERT INTO {$this->table}
-                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no,
-                     debit, credit, reference_no, description, posted_by)
+                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
+                     debit, credit, reference_no, description, posted_by, posting_date)
                  SELECT {$jevId}, " . (int) $line['jevl_id'] . ', '
                     . $this->str($line['account_code']) . ', '
                     . $this->strOrNull($line['sl_code']) . ', '
                     . $this->intOrNull($line['sl_detail_id']) . ', '
                     . $this->strOrNull($line['rc_id']) . ', '
+                    . $this->strOrNull($line['project_code'] ?? null) . ', '   // the project of an Infrastructure WIP / CIP / permanent-account line
                     . $this->intOrNull($jev['fiscal_yr']) . ', '
                     . $this->intOrNull($jev['book_id']) . ', '
                     . $this->strOrNull($jev['source_module']) . ', '
                     . $this->strOrNull($jev['doc_ref_no']) . ', '
                     . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', '
                     . $this->str($jev['jev_no']) . ', '
-                    . $this->strOrNull($line['description']) . ', ' . $uid . "
+                    . $this->strOrNull($line['description']) . ', ' . $uid . ', '
+                    // The ledger entry belongs on the JEV's own date (e.g. a collection dated 11/18 posted on
+                    // 11/28 still reads 11/18), not the day it happened to be posted — the column's
+                    // CURRENT_DATE default was dating every posting "today". Falls back to it only if the
+                    // JEV has no date.
+                    . ($jev['jev_date'] ? $this->str($jev['jev_date']) . '::date' : 'CURRENT_DATE') . "
                  WHERE NOT EXISTS (SELECT 1 FROM {$this->table} WHERE jev_line_id = " . (int) $line['jevl_id'] . ' AND reversed_gl_id IS NULL)',
                 'DB'
             );
@@ -183,7 +237,7 @@ class GeneralLedgerService
     public function reverseJev(int $jevId, int $userId): array
     {
         $jev = App\ExecuteRow(
-            "SELECT jev.jev_id, jev.jev_no, st.name AS status
+            "SELECT jev.jev_id, jev.jev_no, jev.fiscal_yr, jev.book_id, jev.jev_classification, st.name AS status
              FROM {$this->tableJev} jev
              LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
              WHERE jev.jev_id = {$jevId}",
@@ -195,9 +249,12 @@ class GeneralLedgerService
         if ($jev['status'] !== 'POSTED') {
             return ['success' => true, 'message' => 'Journal Entry Voucher is not posted — nothing to reverse.', 'data' => ['jev_id' => $jevId, 'status' => $jev['status']]];
         }
+        if ($closed = $this->closedPeriodError($jev)) {
+            return $closed;
+        }
 
         $postedRows = App\ExecuteRows(
-            "SELECT gl_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no, debit, credit
+            "SELECT gl_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no, debit, credit
              FROM {$this->table} WHERE jev_id = {$jevId} AND reversed_gl_id IS NULL",
             'DB'
         ) ?: [];
@@ -207,12 +264,13 @@ class GeneralLedgerService
         foreach ($postedRows as $row) {
             App\Execute(
                 "INSERT INTO {$this->table}
-                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, fiscal_yr, book_id, source_module, doc_ref_no,
+                    (jev_id, jev_line_id, account_code, sl_code, sl_detail_id, rc_id, project_code, fiscal_yr, book_id, source_module, doc_ref_no,
                      debit, credit, reference_no, description, reversed_gl_id, posted_by)
                  VALUES ({$jevId}, " . (int) $row['jev_line_id'] . ', ' . $this->str($row['account_code']) . ', '
                     . $this->strOrNull($row['sl_code']) . ', '
                     . $this->intOrNull($row['sl_detail_id']) . ', '
                     . $this->strOrNull($row['rc_id']) . ', '
+                    . $this->strOrNull($row['project_code'] ?? null) . ', '
                     . $this->intOrNull($row['fiscal_yr']) . ', '
                     . $this->intOrNull($row['book_id']) . ', '
                     . $this->strOrNull($row['source_module']) . ', '
@@ -321,9 +379,10 @@ class GeneralLedgerService
         $uid   = $userId > 0 ? (string) $userId : 'NULL';
         $row   = App\ExecuteRow(
             "INSERT INTO {$this->tableJev}
-                (jev_no, dv_id, fiscal_yr, book_id, jev_type, source_module, doc_ref_no, total_debit, total_credit, status_id, created_by)
+                (jev_no, dv_id, fiscal_yr, book_id, jev_type, source_module, doc_ref_no, particulars, total_debit, total_credit, status_id, created_by)
              VALUES (" . $this->str($jevNo) . ", {$dvId}, " . $this->intOrNull($setupJev['fiscal_yr']) . ', '
                 . $this->intOrNull($setupJev['book_id']) . ", 'PAYMENT', 'TREASURY', " . $this->str($docRefNo) . ', '
+                . $this->str("Payment via {$docRefNo}") . ', '
                 . (float) $amount . ', ' . (float) $amount . ", {$startId}, {$uid})
              RETURNING jev_id",
             'DB'
@@ -591,6 +650,22 @@ class GeneralLedgerService
             }
             $whereSql = implode(' AND ', $where);
 
+            // Source of the per-account totals. One fiscal year → the view as is (that year's GL activity + that
+            // year's opening balance). "All Years" → the view would add EVERY year's opening balance on top of the
+            // whole GL, double-counting a carried-forward balance (FY2027's opening = FY2026's closing). So build
+            // the cumulative figure directly: all GL activity + only the EARLIEST opening balance per book/account.
+            $source = $fiscalYr !== null
+                ? $this->tableViewTrialBalance
+                : "(SELECT c.account_id, x.book_id, SUM(x.debit) AS total_debit, SUM(x.credit) AS total_credit
+                    FROM (SELECT account_code, book_id, debit, credit FROM fims.general_ledger
+                          UNION ALL
+                          SELECT ob.account_code, ob.book_id, ob.debit, ob.credit
+                          FROM fims.opening_balances ob
+                          WHERE ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2
+                                                WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)) x
+                    JOIN {$this->tableCoa} c ON c.account_code = x.account_code
+                    GROUP BY c.account_id, x.book_id)";
+
             // Roll SL/child postings up into their GL account. An SL account (e.g. the Chart of
             // Accounts page's "Add Sub-Ledger" action) is only ever created under a parent that is
             // ITSELF already posting_allowed — chart-of-accounts-page.php's coa_addSL() only offers
@@ -616,7 +691,7 @@ class GeneralLedgerService
                      SELECT gl_of.gl_account_id,
                             SUM(v.total_debit)  AS total_debit,
                             SUM(v.total_credit) AS total_credit
-                     FROM {$this->tableViewTrialBalance} v
+                     FROM {$source} v
                      JOIN gl_of ON gl_of.leaf_id = v.account_id
                      WHERE {$whereSql}
                      GROUP BY gl_of.gl_account_id
@@ -634,12 +709,21 @@ class GeneralLedgerService
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];
+            // Balance method: one net figure per account — on the debit side if debits exceed credits,
+            // otherwise on the credit side (the other side stays 0). Gross activity is not shown.
+            foreach ($data as &$row) {
+                $net                = round((float) $row['total_debit'] - (float) $row['total_credit'], 2);
+                $row['total_debit']  = $net > 0 ? $net : 0.0;
+                $row['total_credit'] = $net < 0 ? -$net : 0.0;
+            }
+            unset($row);
+            // Every account is listed, including those that net to zero (fully paid) or have no postings yet.
             $totalDebit  = round(array_sum(array_column($data, 'total_debit')), 2);
             $totalCredit = round(array_sum(array_column($data, 'total_credit')), 2);
 
             $this->attachAccountGroups($data);
 
-            return ['success' => true, 'data' => $data, 'total_debit' => $totalDebit, 'total_credit' => $totalCredit, 'balanced' => $totalDebit === $totalCredit];
+            return ['success' => true, 'data' => $data, 'total_debit' => $totalDebit, 'total_credit' => $totalCredit, 'balanced' => abs($totalDebit - $totalCredit) < 0.005];
         } catch (\Exception $e) {
             App\LogError('GeneralLedgerService::fetchTrialBalance ' . $e->getMessage());
 
@@ -701,7 +785,7 @@ class GeneralLedgerService
      * $accountCode omitted/blank: every posted account's ledger card at once (see
      * fetchAllGeneralLedgers()) — the page's default view before one account is picked.
      */
-    public function fetchGeneralLedger(?string $accountCode, ?int $fiscalYr = null, ?int $bookId = null): array
+    public function fetchGeneralLedger(?string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
     {
         try {
             if ($accountCode === null || trim($accountCode) === '') {
@@ -729,6 +813,7 @@ class GeneralLedgerService
                 $where[] = 'v.book_id = ' . (int) $bookId;
             }
             $signV = $debitNormal ? '(v.debit - v.credit)' : '(v.credit - v.debit)';
+            $where[] = '1 = 1' . $this->periodFundSql($month, $fund, 'v.');
             $data = App\ExecuteRows(
                 $this->glRollupCte() . "
                  SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, v.sl_code, v.sl_name, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
@@ -743,6 +828,7 @@ class GeneralLedgerService
                 'DB'
             ) ?: [];
 
+            $this->attachJournalInfo($data);
             $totalDebit  = round(array_sum(array_column($data, 'debit')), 2);
             $totalCredit = round(array_sum(array_column($data, 'credit')), 2);
 
@@ -773,12 +859,21 @@ class GeneralLedgerService
      */
     private function glRollupCte(): string
     {
-        return "WITH gl_of AS (
-                    SELECT c.account_id AS leaf_id,
-                           CASE WHEN c.parent_account_id IS NULL
-                                  OR EXISTS (SELECT 1 FROM {$this->tableCoa} k WHERE k.parent_account_id = c.account_id)
-                                THEN c.account_id ELSE c.parent_account_id END AS gl_account_id
-                    FROM {$this->tableCoa} c
+        // Same GL definition as fetchTrialBalance() / fetchLedgerTree(): climb from every account through postable
+        // parents; the highest one reached is its GL account — so an SL's sub-SL postings roll up to the GL as well.
+        return "WITH RECURSIVE climb AS (
+                    SELECT account_id AS leaf_id, account_id, parent_account_id, 0 AS depth
+                    FROM {$this->tableCoa}
+                    UNION ALL
+                    SELECT climb.leaf_id, p.account_id, p.parent_account_id, climb.depth + 1
+                    FROM climb
+                    JOIN {$this->tableCoa} p ON p.account_id = climb.parent_account_id
+                    WHERE p.posting_allowed = TRUE
+                ),
+                gl_of AS (
+                    SELECT DISTINCT ON (leaf_id) leaf_id, account_id AS gl_account_id
+                    FROM climb
+                    ORDER BY leaf_id, depth DESC
                 )";
     }
 
@@ -895,6 +990,423 @@ class GeneralLedgerService
             App\LogError('GeneralLedgerService::fetchGlSubLedgers ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to fetch the sub-ledgers of this account.'];
+        }
+    }
+
+    /**
+     * Schedule of one GL account (e.g. SCHEDULE OF CONSTRUCTION IN PROGRESS) as of a date — its balance broken down by
+     * Sector / Region → office → project / location → contract, the layout of the NHA accounting schedules.
+     *   group    : the posting's responsibility center (general_ledger.rc_id, else the office of the user who created its DV);
+     *              a District Office rolls up to its parent (the Regional / Sector office), any other office is its own
+     *              group. No responsibility center at all → UNASSIGNED.
+     *   location : the SL account posted to (else the DV's dept/project), under the office.
+     *   contract : the DV's claimant (contractor) + the particulars of its earliest DV on that line.
+     * Every posting up to $asOf (all fiscal years — a balance, not a period) of the GL and its SLs, optionally one book.
+     * Lines that net to zero are kept (`amount` 0), so a fully paid contract still shows.
+     */
+    public function fetchSchedule(string $accountCode, string $asOf, ?int $bookId = null): array
+    {
+        try {
+            $account = App\ExecuteRow(
+                "SELECT account_code, account_title, account_type FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
+                'DB'
+            );
+            if (!$account) {
+                return ['success' => false, 'message' => "Account code '{$accountCode}' does not exist in the chart of accounts."];
+            }
+            $debitNormal = in_array($account['account_type'], self::DEBIT_NORMAL_TYPES, true);
+            $signV       = $debitNormal ? '(v.debit - v.credit)' : '(v.credit - v.debit)';
+            $code        = $this->str($accountCode);
+            $where       = ["(g.account_code = {$code} OR v.account_code = {$code})", 'v.posting_date <= ' . $this->str($asOf) . '::date'];
+            if ($bookId !== null) {
+                $where[] = 'v.book_id = ' . (int) $bookId;
+            }
+            $rows = App\ExecuteRows(
+                $this->glRollupCte() . ",
+                 lines AS (
+                    SELECT CASE WHEN r.rc_id IS NULL THEN NULL WHEN r.office_type = 'District' AND rp.rc_id IS NOT NULL THEN rp.rc_id ELSE r.rc_id END AS group_rc_id,
+                           CASE WHEN r.rc_id IS NULL THEN NULL WHEN r.office_type = 'District' AND rp.rc_id IS NOT NULL THEN rp.rc_name ELSE r.rc_name END AS group_name,
+                           r.rc_id, r.rc_name,
+                           CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                           CASE WHEN v.account_code <> g.account_code THEN lc.account_title ELSE NULLIF(TRIM(d.dept_project), '') END AS location,
+                           COALESCE(NULLIF(TRIM(d.claimant_name), ''), '') AS contractor,
+                           NULLIF(TRIM(d.particulars), '') AS particulars,
+                           {$signV} AS amt, v.posting_date, v.gl_id
+                    FROM {$this->tableViewJournals} v
+                    JOIN {$this->tableCoa} lc ON lc.account_code = v.account_code
+                    JOIN gl_of ON gl_of.leaf_id = lc.account_id
+                    JOIN {$this->tableCoa} g ON g.account_id = gl_of.gl_account_id
+                    LEFT JOIN {$this->tableDv} d ON d.dv_no = v.dv_no
+                    LEFT JOIN {$this->tableUsers} u ON u.user_id = d.created_by
+                    LEFT JOIN {$this->tableRc} r ON r.rc_id = COALESCE(v.rc_id, u.rc_id)
+                    LEFT JOIN {$this->tableRc} rp ON rp.rc_id = r.parent_rc_id
+                    WHERE " . implode(' AND ', $where) . "
+                 )
+                 SELECT group_rc_id, group_name, rc_id, rc_name, sl_account_code, location, contractor,
+                        (ARRAY_AGG(particulars ORDER BY posting_date, gl_id) FILTER (WHERE particulars IS NOT NULL))[1] AS particulars,
+                        ROUND(SUM(amt), 2) AS amount
+                 FROM lines
+                 GROUP BY group_rc_id, group_name, rc_id, rc_name, sl_account_code, location, contractor
+                 ORDER BY group_rc_id NULLS LAST, rc_id NULLS LAST, sl_account_code NULLS FIRST, location, contractor",
+                'DB'
+            ) ?: [];
+            foreach ($rows as &$r) {
+                $r['amount'] = (float) $r['amount'];
+            }
+            unset($r);
+
+            return [
+                'success'        => true,
+                'account'        => $account,
+                'debit_normal'   => $debitNormal,
+                'normal_balance' => $debitNormal ? 'DEBIT' : 'CREDIT',
+                'as_of'          => $asOf,
+                'data'           => $rows,
+                'total'          => round(array_sum(array_column($rows, 'amount')), 2),
+            ];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchSchedule ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the schedule of this account.'];
+        }
+    }
+
+    /**
+     * Postings of one GL account (and its SLs) tagged with the PROJECT and PROGRAM they belong to — feeds the
+     * "Per Project" / "Per Program" prints (the NHA "Subsidiary Ledger" sheet per project: yearly blocks of
+     * Beginning Balance → postings → Ending Balance). Postings carry no project key, so:
+     *   project : the DV's free-text dept_project, else the SL account posted to, else "Unassigned project".
+     *   program : fims.project.project_name matched (case/space-insensitive) to that project → fims.program;
+     *             no match → NULL (the print shows it under "Unassigned program").
+     *   region  : the posting's responsibility center (else the DV creator's office), for the sheet's sub-heading.
+     * All fiscal years up to $asOf (a ledger card spans years), optionally one book. Oldest first.
+     */
+    public function fetchProjectLedger(string $accountCode, ?string $asOf = null, ?int $bookId = null): array
+    {
+        try {
+            $account = App\ExecuteRow(
+                "SELECT account_code, account_title, account_type FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
+                'DB'
+            );
+            if (!$account) {
+                return ['success' => false, 'message' => "Account code '{$accountCode}' does not exist in the chart of accounts."];
+            }
+            $debitNormal = in_array($account['account_type'], self::DEBIT_NORMAL_TYPES, true);
+            $code        = $this->str($accountCode);
+            $where       = ["(g.account_code = {$code} OR v.account_code = {$code})"];
+            if ($asOf !== null) {
+                $where[] = 'v.posting_date <= ' . $this->str($asOf) . '::date';
+            }
+            if ($bookId !== null) {
+                $where[] = 'v.book_id = ' . (int) $bookId;
+            }
+            $rows = App\ExecuteRows(
+                $this->glRollupCte() . ",
+                 pm AS (
+                    SELECT DISTINCT ON (LOWER(TRIM(p.project_name))) LOWER(TRIM(p.project_name)) AS k, p.project_code, pr.program_code, pr.program_name
+                    FROM fims.project p JOIN fims.program pr ON pr.program_code = p.program_code
+                    ORDER BY LOWER(TRIM(p.project_name)), p.project_code
+                 ),
+                 lines AS (
+                    SELECT COALESCE(NULLIF(TRIM(d.dept_project), ''), CASE WHEN v.account_code <> g.account_code THEN lc.account_title END, 'Unassigned project') AS project,
+                           CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                           r.rc_name, v.posting_date, v.gl_id, v.jev_no, v.dv_no, v.debit, v.credit,
+                           COALESCE(NULLIF(TRIM(v.description), ''), NULLIF(TRIM(d.particulars), ''), '') AS particulars
+                    FROM {$this->tableViewJournals} v
+                    JOIN {$this->tableCoa} lc ON lc.account_code = v.account_code
+                    JOIN gl_of ON gl_of.leaf_id = lc.account_id
+                    JOIN {$this->tableCoa} g ON g.account_id = gl_of.gl_account_id
+                    LEFT JOIN {$this->tableDv} d ON d.dv_no = v.dv_no
+                    LEFT JOIN {$this->tableUsers} u ON u.user_id = d.created_by
+                    LEFT JOIN {$this->tableRc} r ON r.rc_id = COALESCE(v.rc_id, u.rc_id)
+                    WHERE " . implode(' AND ', $where) . "
+                 )
+                 SELECT l.project, pm.project_code, pm.program_code, pm.program_name, l.sl_account_code, l.rc_name,
+                        TO_CHAR(l.posting_date, 'YYYY-MM-DD') AS posting_date, l.jev_no, l.dv_no, l.debit, l.credit, l.particulars
+                 FROM lines l
+                 LEFT JOIN pm ON pm.k = LOWER(TRIM(l.project))
+                 ORDER BY pm.program_name NULLS LAST, l.project, l.posting_date, l.gl_id",
+                'DB'
+            ) ?: [];
+            foreach ($rows as &$r) {
+                $r['debit']  = (float) $r['debit'];
+                $r['credit'] = (float) $r['credit'];
+            }
+            unset($r);
+
+            return [
+                'success'      => true,
+                'account'      => $account,
+                'debit_normal' => $debitNormal,
+                'as_of'        => $asOf,
+                'data'         => $rows,
+            ];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchProjectLedger ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the project ledger of this account.'];
+        }
+    }
+
+    /**
+     * Tags each posting line (rows with jev_no / dv_no) with `journal` — the journal it belongs to: GJ, CKDJ, ADADJ or CRDJ
+     * (same rule as the General Ledger print, GeneralLedgerPrintService::journals()) — and, for a check disbursement, the
+     * DV's `check_no` / `check_date`. Used by the ledger preview's REF and Check No. / Check Date columns.
+     */
+    private function attachJournalInfo(array &$rows): void
+    {
+        if (!$rows) {
+            return;
+        }
+        $jevNos  = array_values(array_unique(array_filter(array_column($rows, 'jev_no'))));
+        $journal = GeneralLedgerPrintService::journals($jevNos);
+        $dvNos   = array_values(array_unique(array_filter(array_column($rows, 'dv_no'))));
+        $checks  = [];
+        if ($dvNos) {
+            $list = implode(',', array_map(fn ($n) => $this->str($n), $dvNos));
+            foreach (App\ExecuteRows("SELECT dv_number, check_number, check_date FROM {$this->tableChecks} WHERE dv_number IN ({$list}) ORDER BY check_id", 'DB') ?: [] as $c) {
+                $checks[$c['dv_number']] = $c;   // latest check of the DV wins
+            }
+        }
+        foreach ($rows as &$r) {
+            $j = $journal[$r['jev_no'] ?? '']['journal'] ?? 'GJ';
+            $r['journal'] = in_array($j, ['GJ', 'CKDJ', 'ADADJ', 'CRDJ'], true) ? $j : 'GJ';
+            $r['jev_particulars'] = $journal[$r['jev_no'] ?? '']['particulars'] ?? '';   // the JEV's particulars, else its DV's
+            $c = ($r['journal'] === 'CKDJ') ? ($checks[$r['dv_no'] ?? ''] ?? null) : null;
+            $r['check_no']   = $c['check_number'] ?? null;
+            $r['check_date'] = $c['check_date'] ?? null;
+        }
+        unset($r);
+    }
+
+    /**
+     * Period (month 1-12) and Fund (the DV's fund_source) filters of the General Ledger page, as an ` AND …` fragment on
+     * fims.v_journals ($a = column prefix, e.g. 'v.'). Fund applies to JEVs raised from a DV with that fund_source.
+     */
+    private function periodFundSql(?int $month, ?string $fund, string $a = ''): string
+    {
+        $sql = '';
+        if ($month !== null) {
+            $sql .= " AND EXTRACT(MONTH FROM {$a}posting_date) = " . (int) $month;
+        }
+        if ($fund !== null && trim($fund) !== '') {
+            $sql .= " AND {$a}jev_no IN (SELECT j.jev_no FROM {$this->tableJev} j JOIN {$this->tableDv} d ON d.dv_id = j.dv_id WHERE d.fund_source = " . $this->str($fund) . ')';
+        }
+        return $sql;
+    }
+
+    /** Distinct DV fund sources — the General Ledger page's Fund filter. */
+    public function fetchFunds(): array
+    {
+        try {
+            $rows = App\ExecuteRows("SELECT DISTINCT fund_source FROM {$this->tableDv} WHERE fund_source IS NOT NULL AND fund_source <> '' ORDER BY fund_source", 'DB') ?: [];
+
+            return ['success' => true, 'data' => array_column($rows, 'fund_source')];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchFunds ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the funds.'];
+        }
+    }
+
+    /**
+     * General Ledger page tree — the chart-of-accounts hierarchy in display order (depth-first, siblings by code):
+     *   kind 'group' : a classification header above a GL account (1-01 Cash and Cash Equivalents …), totals = its GL accounts'.
+     *   kind 'gl'    : a GL account with postings anywhere under it (same GL definition as fetchTrialBalance(): the highest
+     *                  ancestor still reached through an unbroken chain of postable parents).
+     *   kind 'sl'    : every account under a GL account, to any depth (SL, sub-SL …) — listed even with no postings.
+     * Every node carries rolled-up debit/credit of its whole subtree and `own_count` (postings made straight to it).
+     * Transactions are fetched lazily per account — see fetchAccountPostings().
+     */
+    public function fetchLedgerTree(?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
+    {
+        try {
+            $where = '';
+            if ($fiscalYr !== null) {
+                $where .= ' AND fiscal_yr = ' . (int) $fiscalYr;
+            }
+            if ($bookId !== null) {
+                $where .= ' AND book_id = ' . (int) $bookId;
+            }
+            $where .= $this->periodFundSql($month, $fund);
+            $coa = App\ExecuteRows(
+                "SELECT account_id, account_code, account_title, account_type, parent_account_id, posting_allowed
+                 FROM {$this->tableCoa} ORDER BY account_code",
+                'DB'
+            ) ?: [];
+            $posted = App\ExecuteRows(
+                "SELECT account_code, COUNT(*) AS n, SUM(debit) AS d, SUM(credit) AS c
+                 FROM {$this->tableViewJournals} WHERE 1 = 1 {$where} GROUP BY account_code",
+                'DB'
+            ) ?: [];
+
+            // Ending-balance summary: fold in the beginning balance (fims.opening_balances) so Debit/Credit are the
+            // true ending balance. One fiscal year → that year's opening; "All Years" → only the earliest per account
+            // (later years' openings are carry-forwards and would double count). Skipped under a fund filter, since
+            // opening balances carry no fund.
+            if ($fund === null || $fund === '') {
+                $obWhere = ($fiscalYr !== null)
+                    ? 'ob.fiscal_yr = ' . (int) $fiscalYr
+                    : 'ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2 WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)';
+                if ($bookId !== null) {
+                    $obWhere .= ' AND ob.book_id = ' . (int) $bookId;
+                }
+                $openings = App\ExecuteRows(
+                    "SELECT ob.account_code, SUM(ob.debit) AS d, SUM(ob.credit) AS c
+                     FROM fims.opening_balances ob WHERE {$obWhere} GROUP BY ob.account_code",
+                    'DB'
+                ) ?: [];
+                $postedByCode = [];
+                foreach ($posted as $i => $p) {
+                    $postedByCode[$p['account_code']] = $i;
+                }
+                foreach ($openings as $o) {
+                    if (isset($postedByCode[$o['account_code']])) {
+                        $i = $postedByCode[$o['account_code']];
+                        $posted[$i]['d'] = (float) $posted[$i]['d'] + (float) $o['d'];
+                        $posted[$i]['c'] = (float) $posted[$i]['c'] + (float) $o['c'];
+                    } else {
+                        $posted[] = ['account_code' => $o['account_code'], 'n' => 0, 'd' => $o['d'], 'c' => $o['c']];
+                    }
+                }
+            }
+
+            $byId = [];
+            $children = [];
+            foreach ($coa as $a) {
+                $byId[$a['account_id']] = $a;
+                $children[(string) ($a['parent_account_id'] ?? '')][] = $a['account_id'];
+            }
+            $isTrue = fn ($v) => $v === true || $v === 't' || $v === 1 || $v === '1';
+            $glOf = function ($id) use ($byId, $isTrue) {
+                while (($p = $byId[$id]['parent_account_id'] ?? null) !== null && isset($byId[$p]) && $isTrue($byId[$p]['posting_allowed'])) {
+                    $id = $p;
+                }
+                return $id;
+            };
+            $idByCode = [];
+            foreach ($coa as $a) {
+                $idByCode[$a['account_code']] = $a['account_id'];
+            }
+
+            // own postings per account, then rolled up to every ancestor (ancestors above the GL become 'group' rows)
+            $own = [];
+            $sum = [];
+            $glIds = [];
+            foreach ($posted as $p) {
+                $id = $idByCode[$p['account_code']] ?? null;
+                if ($id === null) {
+                    continue;
+                }
+                $own[$id] = (int) $p['n'];
+                $glIds[$glOf($id)] = true;
+                for ($cur = $id; $cur !== null && isset($byId[$cur]); $cur = $byId[$cur]['parent_account_id'] ?? null) {
+                    $sum[$cur]['d'] = ($sum[$cur]['d'] ?? 0) + (float) $p['d'];
+                    $sum[$cur]['c'] = ($sum[$cur]['c'] ?? 0) + (float) $p['c'];
+                }
+            }
+
+            // GL membership: which accounts are SL/sub-SL of a GL with activity
+            $slOf = [];
+            foreach ($coa as $a) {
+                $g = $glOf($a['account_id']);
+                if ($g !== $a['account_id'] && isset($glIds[$g])) {
+                    $slOf[$a['account_id']] = $g;
+                }
+            }
+            // group headers = ancestors of a shown GL
+            $groupIds = [];
+            foreach (array_keys($glIds) as $g) {
+                for ($cur = $byId[$g]['parent_account_id'] ?? null; $cur !== null && isset($byId[$cur]); $cur = $byId[$cur]['parent_account_id'] ?? null) {
+                    $groupIds[$cur] = true;
+                }
+            }
+
+            $out = [];
+            $walk = function ($id, int $depth) use (&$walk, &$out, $byId, $children, $glIds, $groupIds, $slOf, $own, $sum) {
+                $kind = isset($glIds[$id]) ? 'gl' : (isset($groupIds[$id]) ? 'group' : (isset($slOf[$id]) ? 'sl' : null));
+                if ($kind === null) {
+                    return;
+                }
+                $a = $byId[$id];
+                $d = round($sum[$id]['d'] ?? 0, 2);
+                $c = round($sum[$id]['c'] ?? 0, 2);
+                // Ending balance: net the two sides so only one carries a figure (the other is 0)
+                $net = round($d - $c, 2);
+                $d = $net > 0 ? $net : 0.0;
+                $c = $net < 0 ? -$net : 0.0;
+                $kids = array_values(array_filter($children[(string) $id] ?? [], fn ($k) => isset($glIds[$k]) || isset($groupIds[$k]) || isset($slOf[$k])));
+                $out[] = [
+                    'account_id'   => $id,
+                    'parent_id'    => $a['parent_account_id'],
+                    'account_code' => $a['account_code'],
+                    'account_title' => $a['account_title'],
+                    'account_type' => $a['account_type'],
+                    'kind'         => $kind,
+                    'depth'        => $depth,
+                    'has_children' => (bool) $kids,
+                    'own_count'    => $own[$id] ?? 0,
+                    'debit_normal' => in_array($a['account_type'], self::DEBIT_NORMAL_TYPES, true),
+                    'total_debit'  => $d,
+                    'total_credit' => $c,
+                    'balance'      => $net,
+                ];
+                foreach ($kids as $k) {
+                    $walk($k, $depth + 1);
+                }
+            };
+            foreach ($children[''] ?? [] as $rootId) {
+                $walk($rootId, 0);
+            }
+
+            return ['success' => true, 'data' => $out];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchLedgerTree ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the ledger tree.'];
+        }
+    }
+
+    /**
+     * Postings made straight to ONE account (not its sub-accounts), oldest first, with a running balance signed by the
+     * account's normal side. Same line shape as fetchGeneralLedger()'s `data`. Used by the tree's lazy transaction rows.
+     */
+    public function fetchAccountPostings(string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
+    {
+        try {
+            $account = App\ExecuteRow(
+                "SELECT account_code, account_title, account_type FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
+                'DB'
+            );
+            if (!$account) {
+                return ['success' => false, 'message' => "Account code '{$accountCode}' does not exist in the chart of accounts."];
+            }
+            $debitNormal = in_array($account['account_type'], self::DEBIT_NORMAL_TYPES, true);
+            $sign  = $debitNormal ? '(debit - credit)' : '(credit - debit)';
+            $where = '';
+            if ($fiscalYr !== null) {
+                $where .= ' AND fiscal_yr = ' . (int) $fiscalYr;
+            }
+            if ($bookId !== null) {
+                $where .= ' AND book_id = ' . (int) $bookId;
+            }
+            $where .= $this->periodFundSql($month, $fund);
+            $rows = App\ExecuteRows(
+                "SELECT gl_id, posting_date, jev_no, dv_no, doc_ref_no, debit, credit, reference_no, description, reversed_gl_id,
+                        SUM({$sign}) OVER (ORDER BY posting_date, gl_id) AS running_balance
+                 FROM {$this->tableViewJournals}
+                 WHERE account_code = " . $this->str($accountCode) . " {$where}
+                 ORDER BY posting_date, gl_id",
+                'DB'
+            ) ?: [];
+
+            $this->attachJournalInfo($rows);
+
+            return ['success' => true, 'debit_normal' => $debitNormal, 'data' => $rows];
+        } catch (\Exception $e) {
+            App\LogError('GeneralLedgerService::fetchAccountPostings ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the postings.'];
         }
     }
 

@@ -4,7 +4,8 @@
  *
  * Add-a-Program / Edit-a-Program modal — AND the Add/Edit modal for a COE Budget
  * Request ('add-coe'/'edit-coe' modes, toggled via the #bgr-card.bgr-mode-coe CSS
- * class and the `coeMode` branches in bgr_addProjectBlock()/bgr_save()). Opened from:
+ * class — see #bgr-coe-root/bgr_addCoeSubComponentBlock() for the COE-only markup
+ * and bgr_saveCoe() for its own save path). Opened from:
  *   - app/pages/budget-req-page.php's "+ Add Budget Request" button ('add' mode) and
  *     "+ Add COE Budget Request" button ('add-coe' mode)
  *   - a Program row's "Edit" action, or the Edit button inside the Program
@@ -63,7 +64,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     #bgr-overlay { display:none;position:fixed;inset:0;z-index:9100;
         background:rgba(15,32,69,.6);align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px); }
     #bgr-overlay.open { display:flex; }
-    #bgr-card { background:var(--afims-surface, #FFFFFF);border-radius:16px;width:100%;max-width:1440px;
+    #bgr-card { background:var(--afims-surface, #FFFFFF);border-radius:16px;
         max-height:92vh;display:flex;flex-direction:column;overflow:hidden;
         box-shadow:0 32px 80px rgba(0,0,0,.28);font-family:'IBM Plex Sans',sans-serif;
         animation:bgrIn .2s ease; }
@@ -95,6 +96,16 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 
     #bgr-body { flex:1;min-height:0;overflow-y:auto;padding:22px; }
     .bgr-row { display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px; }
+    /* Fiscal Year / Region / Grand Total — the request-level row (#bgr-top-row). COE mode has no
+       Region (see bgr_openModal), so it switches down to the plain two-column .bgr-row layout via
+       the .bgr-coe-row modifier below instead. */
+    .bgr-row-3 { display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:16px; }
+    #bgr-top-row.bgr-coe-row { grid-template-columns:1fr 1fr; }
+    #bgr-top-row.bgr-coe-row #bgr-region-group { display:none; }
+    /* A Project's own Type of Fund/Component/Sub-Component/Proposed Amount row — four fields. */
+    .bgr-row-4 { display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px;margin-bottom:16px; }
+    /* Same row, plus Source of Fund and Program Source (both before Proposed Amount) — six fields. */
+    .bgr-row-6 { display:grid;grid-template-columns:repeat(6, 1fr);gap:14px;margin-bottom:16px; }
     .bgr-group { display:flex;flex-direction:column;gap:5px; }
     .bgr-group.full { margin-bottom:16px; }
     .bgr-label { font-size:11px;font-weight:700;color:var(--afims-text, #1A1B21);
@@ -107,6 +118,9 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-input:focus, .bgr-select:focus, .bgr-textarea:focus { outline:none;border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
     .bgr-select:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-disabled, #A9AAB8);cursor:not-allowed; }
     .bgr-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 16px; }
+    /* An existing project's own remaining balance from the PRECEDING fiscal year — informational only,
+       see bgr_updatePriorBalanceHint(). */
+    .bgr-block-prior-balance-hint { font-size:11px;color:var(--afims-text-muted, #62657E);margin:4px 0 0; }
 
     .bgr-amt-wrap { display:flex;align-items:stretch;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden; }
     .bgr-amt-wrap:focus-within { border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
@@ -119,8 +133,23 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         text-transform:uppercase;letter-spacing:.05em;margin:4px 0 10px;padding-bottom:7px;
         border-bottom:2px solid var(--afims-border, #E4ECF2); }
 
+    /* ── Program blocks (regular 'add'/'edit-program' flow only — one per fims.budget_req_program,
+       repeatable via "+ Add Program"; COE mode has no Program at all, see #bgr-coe-root below) ──── */
+    #bgr-pblocks-wrap { display:flex;flex-direction:column;gap:18px;margin-bottom:12px; }
+    .bgr-pblock { border:1px solid color-mix(in srgb, var(--afims-heading-fill, #000E3E) 20%, var(--afims-border, #E4ECF2));
+        border-radius:12px;padding:16px;background:var(--afims-surface, #FFFFFF); }
+    .bgr-pblock-hd { display:flex;align-items:flex-start;gap:10px;margin-bottom:4px; }
+    .bgr-pblock-fields { flex:1;min-width:0; }
+    .bgr-pblock-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
+        background:var(--afims-danger-soft, #FAE1E3);color:var(--afims-danger, #DC3545);
+        font-size:24px;line-height:1;cursor:pointer;width:42px;height:42px;border-radius:8px;margin-top:20px;
+        transition:background .15s,color .15s; }
+    .bgr-pblock-remove:hover { background:var(--afims-danger, #DC3545);color:var(--afims-pure-white, #FFFFFF); }
+
     /* ── Project blocks ───────────────────────────────────────────────── */
-    #bgr-blocks-wrap { display:flex;flex-direction:column;gap:16px;margin-bottom:12px; }
+    /* Shared by #bgr-coe-blocks-wrap (COE mode's repeatable Sub-Component blocks) and every Program
+       block's own .bgr-pblock-projects-wrap (regular mode) — not a single global element anymore. */
+    .bgr-blocks-wrap { display:flex;flex-direction:column;gap:16px;margin-bottom:12px; }
     .bgr-block { border:1px solid color-mix(in srgb, var(--afims-border, #E4ECF2) 55%, var(--afims-text-disabled, #A9AAB8));
         border-radius:10px;padding:14px;background:var(--afims-surface-subtle, #F4F7FA);
         box-shadow:0 1px 3px rgba(15,32,69,.08);transition:box-shadow .15s,border-color .15s; }
@@ -256,10 +285,18 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     /* ── Project typeahead (twitter typeahead.js) ──────────────────────── */
     /* The library wraps the input in a plain inline-block span by default —
        force it to behave like every other full-width field in this form. */
-    .bgr-block-project-wrap .twitter-typeahead { display:block !important;width:100%; }
+    .bgr-block-project-wrap .twitter-typeahead,
+    .bgr-block-program-source-wrap .twitter-typeahead { display:block !important;width:100%; }
     .tt-menu { width:100%;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);
         border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);margin-top:4px;z-index:10000;
         max-height:260px;overflow-y:auto;overflow-x:hidden; }
+    /* Program Source's own column is one of six in its row (.bgr-row-6) — far too narrow for its
+       entries (full sentences), which wrapped onto 3-4 lines each at 100% width. Widened past the
+       input's own width (anchored to its left edge, extending right over whatever sits next to it) —
+       #bgr-body has no horizontal clipping, and the modal itself (.u-modal-2xl) is comfortably wider
+       than this, so there's room for it to float over neighboring fields while open, same as the
+       Project field's own suggestion menu already does when it overlaps sibling blocks. */
+    .bgr-block-program-source-wrap .tt-menu { width:420px;max-width:min(420px, 90vw); }
     .tt-suggestion { padding:8px 12px;font-size:13px;color:var(--afims-text, #1A1B21);cursor:pointer;transition:background .1s,color .1s; }
     .tt-suggestion:hover, .tt-suggestion.tt-cursor { background:var(--afims-heading-fill, #000E3E);color:var(--afims-pure-white, #FFFFFF); }
     .tt-not-found { padding:8px 12px;font-size:12px;color:var(--afims-text-disabled, #A9AAB8);font-style:italic; }
@@ -282,17 +319,22 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-acct-option:hover, .bgr-acct-option.active { background:var(--afims-heading-fill, #000E3E);color:var(--afims-pure-white, #FFFFFF); }
     .bgr-acct-empty { padding:8px 12px;font-size:12px;color:var(--afims-text-disabled, #A9AAB8);font-style:italic; }
 
-    @media (max-width: 520px) { .bgr-row { grid-template-columns:1fr; } }
+    /* ── COE mode's own Sub-Component blocks (#bgr-coe-blocks-wrap) — each is a .bgr-block (same
+       chrome/line-items styling a regular Project block uses) with its own small header row (Sub-
+       Component select + remove button) instead of the Project-specific header .bgr-block-hd hides
+       in COE mode. ──────────────────────────────────────────────────────────────────────────────── */
+    /* align-items:flex-start (not flex-end) to match .bgr-block-remove's own baked-in margin-top:20px
+       — the same trick .bgr-block-hd/.bgr-pblock-hd use to align a label-less remove button with an
+       input sitting below a label. */
+    .bgr-coe-subcomp-hd { display:flex;align-items:flex-start;gap:10px;margin-bottom:14px; }
+    .bgr-coe-subcomp-hd .bgr-group { flex:1;min-width:0;margin-bottom:0; }
 
-    /* ── COE mode ('add-coe'/'edit-coe') — a COE request has no Program/Sub-Program/Project at
-       all, just one flat line-items table + one Supporting Documents section. Reuses the exact
-       same single "block" (#bgr-blocks-wrap's one .bgr-block) the regular flow already builds per
-       Project — only its Project-specific header (name/code/location/collapse/remove) is hidden,
-       along with Program/Sub-Program and "+ Add Project" (COE never has more than one block). */
-    #bgr-card.bgr-mode-coe #bgr-program-group,
-    #bgr-card.bgr-mode-coe #bgr-sub-program-group,
-    #bgr-card.bgr-mode-coe #bgr-add-project-block,
-    #bgr-card.bgr-mode-coe .bgr-block-hd { display:none; }
+    @media (max-width: 520px) { .bgr-row { grid-template-columns:1fr; } }
+    @media (max-width: 760px) { .bgr-row-4 { grid-template-columns:1fr; } }
+    @media (max-width: 640px) { .bgr-row-3 { grid-template-columns:1fr; } }
+    @media (max-width: 1100px) { .bgr-row-6 { grid-template-columns:1fr 1fr 1fr; } }
+    @media (max-width: 760px) { .bgr-row-6 { grid-template-columns:1fr 1fr; } }
+    @media (max-width: 480px) { .bgr-row-6 { grid-template-columns:1fr; } }
 
     /* ── Dark mode ──────────────────────────────────────────────────────
        --afims-heading-fill stays NAVY in dark mode (it is a fill colour for white text), so every place above that
@@ -322,7 +364,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 </style>
 
 <div id="bgr-overlay">
-    <div id="bgr-card">
+    <div class="u-modal-2xl" id="bgr-card">
 
         <div id="bgr-header">
             <div id="bgr-header-info">
@@ -344,25 +386,21 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 <input type="hidden" id="bgr-mode" value="add">
                 <input type="hidden" id="bgr-id" value="">
 
-                <div class="bgr-row">
+                <div class="bgr-row-3" id="bgr-top-row">
                     <div class="bgr-group">
                         <label class="bgr-label">Fiscal Year <span class="req">*</span></label>
                         <select class="bgr-select" id="bgr-fiscal-yr" required>
                             <option value="">— Select fiscal year —</option>
                         </select>
                     </div>
-                    <div class="bgr-group" id="bgr-program-group">
-                        <label class="bgr-label">Program <span class="req">*</span></label>
-                        <select class="bgr-select" id="bgr-program-code" required>
-                            <option value="">— Select program —</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="bgr-row">
-                    <div class="bgr-group" id="bgr-sub-program-group">
-                        <label class="bgr-label">Sub-Program</label>
-                        <select class="bgr-select" id="bgr-sub-program-code">
-                            <option value="">— None —</option>
+                    <!-- Request-level now — one Region for the WHOLE budget request (every Program/Project in
+                         it), not picked per-project anymore; see bgr_openModal/bgr_buildProgramPayload. Hidden
+                         in COE mode (#bgr-top-row.bgr-coe-row above) — a COE request has no Program/Project at
+                         all, so there's nothing for a Region to scope. -->
+                    <div class="bgr-group" id="bgr-region-group">
+                        <label class="bgr-label">Region <span class="req">*</span></label>
+                        <select class="bgr-select" id="bgr-region">
+                            <option value="">— Select region —</option>
                         </select>
                     </div>
                     <div class="bgr-group">
@@ -372,9 +410,66 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 </div>
                 <p class="bgr-hint" id="bgr-program-context" style="display:none;"></p>
 
-                <p class="bgr-sec-hd" id="bgr-blocks-sec-hd">Projects</p>
-                <div id="bgr-blocks-wrap"></div>
-                <button type="button" id="bgr-add-project-block" class="bgr-btn-ghost">+ Add Project</button>
+                <!-- 'add-coe'/'edit-coe' — a COE request has no Program/Sub-Program/Project at all,
+                     just repeatable Sub-Component blocks, each with its own line-items table (see
+                     bgr_openModal). Sibling of #bgr-pblocks-root below; the two are never shown at once. -->
+                <div id="bgr-coe-root" style="display:none;">
+                    <!-- Type of Fund/Component are shared across the WHOLE COE request (applied to every
+                         line item at save time, see bgr_saveCoe()) — both default to this request's usual
+                         values ("CORPORATE RECEIPT"/"COE") on a brand-new 'add-coe' request (see
+                         bgr_openModal), though either can still be changed. Sub-Component is NOT shared —
+                         each "+ Add Sub-Component" block below (#bgr-coe-blocks-wrap) picks its own
+                         Sub-Component AND owns its own nested Line Items table, same nesting pattern
+                         "+ Add Program"/"+ Add Project" use further down — a request needing both MOOE and
+                         Personnel Services line items just adds one block for each. Supporting Documents
+                         stays request-level, in its own section below every block (not per Sub-Component). -->
+                    <div class="bgr-row">
+                        <div class="bgr-group">
+                            <label class="bgr-label">Type of Fund <span class="req">*</span></label>
+                            <select class="bgr-select" id="bgr-coe-type-of-fund" disabled><option value="">— Select type of fund —</option></select>
+                        </div>
+                        <!-- Component is always "COE" for a COE request (bgr_openModal sets it, see there) — nothing
+                             else to pick, so the field is kept out of the form entirely rather than shown disabled. -->
+                        <div class="bgr-group" id="bgr-coe-component-group" style="display:none;">
+                            <label class="bgr-label">Component</label>
+                            <select class="bgr-select" id="bgr-coe-component"><option value="">— None —</option></select>
+                        </div>
+                    </div>
+                    <!-- Labelled "Components" (was "Sub-Components") per request: a COE user never sees the real
+                         Component field above (hidden, always "COE" — #bgr-coe-component-group), so "Sub-Component"
+                         read as a confusing orphan term with nothing above it to be "sub" OF. Cosmetic only — every
+                         id/class below, the payload field, and the DB column are still sub_component_type /
+                         sub_component_id; nothing on the backend changed, only this client-facing label. -->
+                    <p class="bgr-sec-hd">Components</p>
+                    <div id="bgr-coe-blocks-wrap" class="bgr-blocks-wrap"></div>
+                    <button type="button" id="bgr-coe-add-sub-component" class="bgr-btn-ghost">+ Add Component</button>
+
+                    <div class="bgr-block-docs" id="bgr-coe-docs">
+                        <p class="bgr-block-docs-title">Supporting Documents</p>
+                        <p class="bgr-block-docs-hint">Upload a file (≤20 MB — PDF, Word, Excel, or image) or paste a link per document.</p>
+                        <table class="bgr-block-doc-tbl" style="display:none;">
+                            <thead><tr>
+                                <th style="width:35%;">Document Name</th>
+                                <th>Attachment</th>
+                                <th style="width:26px;"></th>
+                            </tr></thead>
+                            <tbody class="bgr-block-doc-tbody"></tbody>
+                        </table>
+                        <div class="bgr-block-doc-actions">
+                            <button type="button" class="bgr-block-doc-add-upload bgr-btn-ghost">+ Upload File</button>
+                            <button type="button" class="bgr-block-doc-add-link bgr-btn-ghost">+ Paste Link</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 'add'/'edit-program' — one repeatable "Program block" per fims.budget_req_program
+                     (Program + Sub-Program + its own Projects), "+ Add Program" appends another.
+                     'edit-program' only ever has the one, with no add/remove affordance (see
+                     bgr_openModal) — it edits a single existing Program, nothing more. -->
+                <div id="bgr-pblocks-root">
+                    <div id="bgr-pblocks-wrap"></div>
+                    <button type="button" id="bgr-add-program-block" class="bgr-btn-ghost">+ Add Program</button>
+                </div>
             </div>
             <div id="bgr-footer">
                 <button type="button" class="bgr-btn bgr-btn-ghost" id="bgr-cancel">Cancel</button>
@@ -398,6 +493,11 @@ const BGR_FISCAL_YEAR_API       = '<?php echo $_bgr_api; ?>' + '/fiscal_year';
 const BGR_SUB_PROGRAM_API       = '<?php echo $_bgr_api; ?>' + '/sub_program/all';
 const BGR_CHART_OF_ACCOUNTS_API = '<?php echo $_bgr_api; ?>' + '/chart_of_accounts/all';
 const BGR_ATTACHMENT_API        = '<?php echo $_bgr_api; ?>' + '/budget_req_project_attachment';
+const BGR_RC_API                = '<?php echo $_bgr_api; ?>' + '/responsibility-center';
+const BGR_TYPE_OF_FUND_API      = '<?php echo $_bgr_api; ?>' + '/type_of_fund';
+const BGR_COMPONENT_TYPE_API    = '<?php echo $_bgr_api; ?>' + '/component_type';
+const BGR_SUB_COMPONENT_TYPE_API = '<?php echo $_bgr_api; ?>' + '/sub_component_type';
+const BGR_PROGRAM_SOURCE_API    = '<?php echo $_bgr_api; ?>' + '/program_source';
 
 // Cached option lists — Program/Sub-Program are prefetched in full and
 // filtered client-side (same cascade style as pof_fillProjects() in
@@ -407,8 +507,28 @@ const BGR_ATTACHMENT_API        = '<?php echo $_bgr_api; ?>' + '/budget_req_proj
 let BGR_PROGRAMS = [];
 let BGR_SUB_PROGRAMS = [];
 let BGR_COA_OPTIONS = [];
+// Regional offices only (office_type 'Regional' — excludes District offices, same office_type
+// convention readone/budget-req-readone.php's bgrv_rcDeptType() uses) — the WHOLE request's own Region
+// (#bgr-region, request-level), manually picked now that Program-based origination belongs to FMD,
+// not the region itself. One Region governs every Program/Project in the request (and becomes the
+// budget_req header's own rc_id — see BudgetReqService::fetchHeaderByFiscalYearAndRc()), not picked
+// per-project anymore. Prefetched once at bootstrap, same as Programs/Sub-Programs.
+let BGR_REGIONS = [];
+// A Project's single line item now picks its own Type of Fund up front too (historically only ever
+// set later, by Budget Processing — see BudgetLineItemService::create()'s own doc comment).
+let BGR_TYPES_OF_FUND = [];
+// Same idea as Type of Fund, but optional — Component stays hidden/not required everywhere else this
+// column is used (budget-processing-form.php, budget-preview-readone.php), so it is here too.
+let BGR_COMPONENTS = [];
+// A flat classification list, independent of Component (fims.sub_component_type) — also optional.
+let BGR_SUB_COMPONENTS = [];
+// "Program (Source)" — a flat list of specific named source programs/projects (fims.program_source),
+// independent of the Program/Sub-Program fields above (which only hold the two broad categories) —
+// also optional.
+let BGR_PROGRAM_SOURCES = [];
 let bgr_liSeq = 0;
 let bgr_blockSeq = 0;
+let bgr_coeSubCompSeq = 0;
 
 const $bgr = id => document.getElementById(id);
 
@@ -422,8 +542,9 @@ let bgr_formReadyResolve;
 window.bgrFormReady = new Promise(resolve => { bgr_formReadyResolve = resolve; });
 async function bgr_formBootstrap() {
     try {
-        await Promise.all([bgr_loadPrograms(), bgr_loadSubPrograms(), bgr_loadFiscalYears()]);
+        await Promise.all([bgr_loadPrograms(), bgr_loadSubPrograms(), bgr_loadFiscalYears(), bgr_loadRegions(), bgr_loadTypesOfFund(), bgr_loadComponents(), bgr_loadSubComponents(), bgr_loadProgramSources()]);
         bgr_bindFormEvents();
+        bgr_bindCoeDocSection();
     } finally {
         bgr_formReadyResolve();
     }
@@ -439,17 +560,39 @@ function bgr_bindFormEvents() {
     $bgr('bgr-cancel')?.addEventListener('click', bgr_closeModal);
     $bgr('bgr-form')?.addEventListener('submit', bgr_save);
 
-    $bgr('bgr-program-code')?.addEventListener('change', bgr_onProgramChange);
-    $bgr('bgr-sub-program-code')?.addEventListener('change', bgr_refreshAllProjectCodeFields);
-    $bgr('bgr-fiscal-yr')?.addEventListener('change', bgr_refreshAllProjectCodeFields);
-    $bgr('bgr-add-project-block')?.addEventListener('click', () => bgr_addProjectBlock());
+    // Fiscal Year affects every Program block's project-code preview (its prefix includes the
+    // fiscal year) — refresh all of them, not just one.
+    $bgr('bgr-fiscal-yr')?.addEventListener('change', () => {
+        document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(bgr_refreshAllProjectCodeFields);
+        // Every block's own "preceding fiscal year" shifts together — see bgr_updatePriorBalanceHint().
+        document.querySelectorAll('#bgr-pblocks-wrap .bgr-block').forEach(bgr_updatePriorBalanceHint);
+    });
+    $bgr('bgr-region')?.addEventListener('change', bgr_onRequestRegionChange);
+    $bgr('bgr-add-program-block')?.addEventListener('click', () => bgr_addProgramBlock());
+    $bgr('bgr-coe-add-sub-component')?.addEventListener('click', () => bgr_addCoeSubComponentBlock());
+
+    // Program/Sub-Program blocks (and their own "+ Add Project") are added/removed dynamically — event
+    // delegation on the one static wrapper covers every block that will ever exist, present or future.
+    $bgr('bgr-pblocks-wrap')?.addEventListener('change', (ev) => {
+        if (ev.target.matches('.bgr-pblock-program')) bgr_onProgramChange(ev.target.closest('.bgr-pblock'));
+        else if (ev.target.matches('.bgr-pblock-sub-program')) bgr_refreshAllProjectCodeFields(ev.target.closest('.bgr-pblock'));
+        else if (ev.target.matches('.bgr-block-component')) bgr_onBlockComponentChange(ev.target);
+    });
+    $bgr('bgr-pblocks-wrap')?.addEventListener('click', (ev) => {
+        if (ev.target.closest('.bgr-pblock-add-project')) {
+            const pblock = ev.target.closest('.bgr-pblock');
+            bgr_addProjectBlock(pblock.querySelector('.bgr-pblock-projects-wrap'), null, false);
+        } else if (ev.target.closest('.bgr-pblock-remove')) {
+            bgr_removeProgramBlock(ev.target.closest('.bgr-pblock'));
+        }
+    });
 
     // A window resize can change whether a block's line-items table needs a
     // horizontal scrollbar at all, which changes how much gap its remove
     // column needs.
     window.addEventListener('resize', () => {
         if ($bgr('bgr-overlay')?.classList.contains('open')) {
-            document.querySelectorAll('#bgr-blocks-wrap .bgr-block').forEach(bgr_syncRemoveColGap);
+            document.querySelectorAll('.bgr-block').forEach(bgr_syncRemoveColGap);
         }
     });
 }
@@ -461,14 +604,25 @@ async function bgr_loadPrograms() {
         if (!json.success) throw new Error(json.message || 'Failed to load programs.');
         BGR_PROGRAMS = json.data ?? [];
 
+        // The host page's own Program filter (budget-req-page.php's #bgr-filter-program) — this
+        // modal's own Program select is now per-Program-block (bgr_fillPblockPrograms), built fresh
+        // whenever a block is added, not a static element here.
         const optsHtml = BGR_PROGRAMS.map(p =>
             `<option value="${bgr_escHtmlAttr(p.program_code)}">${bgr_esc(p.program_code)} — ${bgr_esc(p.program_name)}</option>`
         ).join('');
-        $bgr('bgr-program-code').insertAdjacentHTML('beforeend', optsHtml);
         $bgr('bgr-filter-program')?.insertAdjacentHTML('beforeend', optsHtml);
     } catch (e) {
         bgr_toast(e.message, 'error');
     }
+}
+
+// Fills one Program block's Program select — `keep` is the program_code to preselect
+// ('edit-program' mode; '' for a brand-new block).
+function bgr_fillPblockPrograms(selectEl, keep = '') {
+    selectEl.innerHTML = '<option value="">— Select program —</option>' + BGR_PROGRAMS.map(p =>
+        `<option value="${bgr_escHtmlAttr(p.program_code)}">${bgr_esc(p.program_code)} — ${bgr_esc(p.program_name)}</option>`
+    ).join('');
+    selectEl.value = BGR_PROGRAMS.some(p => p.program_code === keep) ? keep : '';
 }
 
 async function bgr_loadSubPrograms() {
@@ -482,22 +636,368 @@ async function bgr_loadSubPrograms() {
     }
 }
 
+// Builds #bgr-region's own <option> list ONCE (not rebuilt per block/open — there's only ever the
+// one select now) — same static-population style bgr_loadFiscalYears() uses for #bgr-fiscal-yr.
+// bgr_openModal sets its value/disabled per mode on each open instead.
+async function bgr_loadRegions() {
+    try {
+        const res  = await fetch(`${BGR_RC_API}/all`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load regions.');
+        BGR_REGIONS = (json.data ?? []).filter(rc => rc.office_type === 'Regional');
+
+        const optsHtml = BGR_REGIONS.map(rc =>
+            `<option value="${bgr_escHtmlAttr(rc.rc_id)}">${bgr_esc(rc.rc_name)}</option>`
+        ).join('');
+        $bgr('bgr-region')?.insertAdjacentHTML('beforeend', optsHtml);
+    } catch (e) {
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Enables/disables every project block's own Project field based on whether a request-level Region
+// has been picked yet — a brand-new project can't be resolved/created without one (its code's own RC
+// segment needs it; see bgr_updateProjectCodeField), and the typeahead itself is filtered to that
+// Region (see bgr_initProjectTypeahead), so there's nothing valid to search/type until then.
+function bgr_syncProjectInputsRegionState() {
+    const hasRegion = !!$bgr('bgr-region')?.value;
+    document.querySelectorAll('#bgr-pblocks-wrap .bgr-block-project-name').forEach(inp => {
+        inp.disabled = !hasRegion;
+        inp.placeholder = hasRegion ? 'Type to search or add a new project…' : 'Select a region first';
+    });
+}
+
+// The request-level Region changed — every project block's code preview depends on it (its RC
+// segment), and the Project typeahead itself is filtered by it, so refresh both across every Program
+// block (not just one — this field isn't scoped to a single block anymore).
+function bgr_onRequestRegionChange() {
+    document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(bgr_refreshAllProjectCodeFields);
+    bgr_syncProjectInputsRegionState();
+}
+
+async function bgr_loadTypesOfFund() {
+    try {
+        const res  = await fetch(`${BGR_TYPE_OF_FUND_API}/all`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load types of fund.');
+        BGR_TYPES_OF_FUND = json.data ?? [];
+    } catch (e) {
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Looks up an option's id by its exact (case-insensitive) name — used to default the COE form's
+// own Type of Fund/Component to this office's usual pick on a brand-new 'add-coe' request (see
+// bgr_openModal). Returns '' if the name isn't found (e.g. it was renamed/removed server-side),
+// which just leaves the field on its placeholder rather than failing outright.
+function bgr_lookupIdByName(list, idField, name) {
+    const match = list.find(x => (x.name ?? '').trim().toUpperCase() === name);
+    return match ? String(match[idField]) : '';
+}
+
+// Fills one block's Type of Fund select — `keep` is the type_of_fund_id to preselect (editing an
+// existing project's own line item; '' for a brand-new block).
+function bgr_fillBlockTypeOfFund(selectEl, keep = '') {
+    if (!selectEl) return;
+    selectEl.innerHTML = '<option value="">— Select type of fund —</option>' + BGR_TYPES_OF_FUND.map(tf =>
+        `<option value="${bgr_escHtmlAttr(tf.type_of_fund_id)}">${bgr_esc(tf.name)}</option>`
+    ).join('');
+    selectEl.value = BGR_TYPES_OF_FUND.some(tf => String(tf.type_of_fund_id) === String(keep)) ? String(keep) : '';
+}
+
+async function bgr_loadComponents() {
+    try {
+        const res  = await fetch(`${BGR_COMPONENT_TYPE_API}/all`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load components.');
+        BGR_COMPONENTS = json.data ?? [];
+    } catch (e) {
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Fills one block's Component select — optional, unlike Region/Type of Fund, so the placeholder
+// doubles as a valid "none" choice. `keep` is the component_type_id to preselect (editing an existing
+// project's own line item; '' for a brand-new block or one with none set). `excludeNames` drops
+// entries that don't belong in THIS mode's own list (case-insensitive, compared against BGR_COMPONENTS'
+// own name) — a regular CO Project's own Component excludes "COE" (that's a separate request type
+// entirely — see #bgr-coe-root), and a COE request's own Component (#bgr-coe-component) excludes
+// "CAPITAL OUTLAY"/"OTHER-CAPITAL OUTLAY" (those belong to a CO Project instead) — see both call sites.
+function bgr_fillBlockComponents(selectEl, keep = '', excludeNames = []) {
+    if (!selectEl) return;
+    const options = BGR_COMPONENTS.filter(c => !excludeNames.includes((c.name ?? '').trim().toUpperCase()));
+    selectEl.innerHTML = '<option value="">— None —</option>' + options.map(c =>
+        `<option value="${bgr_escHtmlAttr(c.component_type_id)}">${bgr_esc(c.name)}</option>`
+    ).join('');
+    selectEl.value = options.some(c => String(c.component_type_id) === String(keep)) ? String(keep) : '';
+}
+
+async function bgr_loadSubComponents() {
+    try {
+        const res  = await fetch(`${BGR_SUB_COMPONENT_TYPE_API}/all`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load sub-components.');
+        BGR_SUB_COMPONENTS = json.data ?? [];
+    } catch (e) {
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Fills one block's Sub-Component select — optional, flat classification list. `keep` is the
+// sub_component_type_id to preselect (editing an existing project's own line item; '' for a brand-new
+// block or one with none set). `options` narrows WHICH entries are offered — defaults to the full
+// list (COE's own Sub-Component block, #bgr-coe-subcomp-select, always gets this: it has no sibling
+// Component field of its own to narrow by). A regular CO Project's own Sub-Component (paired with
+// .bgr-block-component in the same block) instead passes a list fetched SERVER-SIDE, already narrowed
+// to that Component's own bucket — see bgr_fetchSubComponentsForComponent()/bgr_onBlockComponentChange().
+function bgr_fillBlockSubComponents(selectEl, keep = '', options = null) {
+    if (!selectEl) return;
+    const list = options ?? BGR_SUB_COMPONENTS;
+    selectEl.innerHTML = '<option value="">— None —</option>' + list.map(c =>
+        `<option value="${bgr_escHtmlAttr(c.sub_component_type_id)}">${bgr_esc(c.name)}</option>`
+    ).join('');
+    selectEl.value = list.some(c => String(c.sub_component_type_id) === String(keep)) ? String(keep) : '';
+}
+
+function bgr_componentNameById(componentId) {
+    return BGR_COMPONENTS.find(c => String(c.component_type_id) === String(componentId))?.name ?? '';
+}
+
+// Component -> Sub-Component narrowing for a regular CO Project block's own pair, filtered SERVER-SIDE
+// (?component= on /sub_component_type/all — see SubComponentTypeService::fetchAlls()'s own doc
+// comment for the actual Other-Capital-Outlay/Capital-Outlay split) rather than against the cached
+// BGR_SUB_COMPONENTS array — that cache stays reserved for COE's own Sub-Component block, which has
+// no sibling Component field of its own to filter by (bgr_loadSubComponents, #bgr-coe-subcomp-select).
+// '' (nothing picked yet) returns the full list too — same as every other unrecognized value.
+async function bgr_fetchSubComponentsForComponent(componentName) {
+    const params = new URLSearchParams();
+    if (componentName) params.set('component', componentName);
+    const res  = await fetch(`${BGR_SUB_COMPONENT_TYPE_API}/all?${params}`, { credentials: 'same-origin' });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || 'Failed to load sub-components.');
+
+    return json.data ?? [];
+}
+
+// Disables (and empties) a regular CO Project block's own Sub-Component until its paired Component is
+// actually picked — with no Component there's nothing to narrow the Sub-Component list BY (every
+// entry belongs to exactly one Component's own bucket, see SubComponentTypeService::fetchAlls()'s own
+// three-way split doc comment), so showing the full unfiltered 9-entry list instead would just invite
+// picking one that doesn't belong under whatever Component ends up chosen. Fetches and fills normally
+// once a Component IS picked. `keep` is the sub_component_type_id to try to preserve (cleared back to
+// "— None —" automatically if the new Component's own bucket doesn't offer it — see
+// bgr_fillBlockSubComponents' own `keep` guard). Shared by the initial render (bgr_addProjectBlock) and
+// bgr_onBlockComponentChange() below.
+function bgr_syncSubComponentForComponent(subSel, componentId, keep = '') {
+    if (!subSel) return;
+    if (!componentId) {
+        subSel.innerHTML = '<option value="">— Select component first —</option>';
+        subSel.value = '';
+        subSel.disabled = true;
+        return;
+    }
+    subSel.disabled = false;
+    bgr_fetchSubComponentsForComponent(bgr_componentNameById(componentId))
+        .then(list => bgr_fillBlockSubComponents(subSel, keep, list))
+        .catch(e => bgr_toast(e.message, 'error'));
+}
+
+// A Project block's own Component changed — its paired Sub-Component (same block) narrows to match.
+function bgr_onBlockComponentChange(selectEl) {
+    const subSel = selectEl.closest('.bgr-block')?.querySelector('.bgr-block-sub-component');
+    bgr_syncSubComponentForComponent(subSel, selectEl.value, subSel?.value);
+}
+
+async function bgr_loadProgramSources() {
+    try {
+        const res  = await fetch(`${BGR_PROGRAM_SOURCE_API}/all`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load program sources.');
+        BGR_PROGRAM_SOURCES = json.data ?? [];
+    } catch (e) {
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Type-to-search picker for Program (Source) — same typeahead.js widget bgr_initProjectTypeahead
+// uses for Project, but filtered locally against the already-fully-loaded BGR_PROGRAM_SOURCES (a
+// flat ~26-entry list, each a full sentence) rather than fetched per keystroke; there's no server
+// endpoint call here at all. The visible input IS the search box; minLength:0 means focusing it
+// lists every entry immediately, still filterable by typing. Picking a suggestion fills the paired
+// hidden .bgr-block-program-source with its real program_source_id — optional, so clearing the text
+// (or never picking one) just leaves that hidden field empty.
+function bgr_initProgramSourceTypeahead($input) {
+    $input.typeahead(
+        { hint: false, highlight: true, minLength: 0 },
+        {
+            name: 'bgr-program-sources',
+            display: 'name',
+            limit: 50,
+            source: (query, syncResults) => {
+                const q = query.trim().toLowerCase();
+                syncResults(q ? BGR_PROGRAM_SOURCES.filter(p => p.name.toLowerCase().includes(q)) : BGR_PROGRAM_SOURCES);
+            },
+            templates: {
+                suggestion: item => `<div>${bgr_esc(item.name)}</div>`,
+                notFound: '<div class="tt-not-found">No matching program source.</div>',
+            },
+        }
+    );
+
+    const $hidden = () => $input.closest('.bgr-block-program-source-wrap').find('.bgr-block-program-source');
+    $input.on('typeahead:select', (ev, item) => {
+        $input.data('bgr-syncing', true);
+        $input.data('bgr-matched-text', item.name);
+        $hidden().val(item.program_source_id);
+        setTimeout(() => $input.removeData('bgr-syncing'), 0);
+    });
+    $input.on('input', () => {
+        if ($input.data('bgr-syncing')) return;
+        if ($input.val() !== $input.data('bgr-matched-text')) {
+            $hidden().val('');
+            $input.removeData('bgr-matched-text');
+        }
+    });
+}
+
+/* ── COE mode's own Sub-Component blocks (#bgr-coe-blocks-wrap) ────────────────────────────────
+   "+ Add Sub-Component" appends another block — same nesting pattern "+ Add Program"/"+ Add
+   Project" use below — each with its OWN Sub-Component pick and its OWN nested Line Items table
+   (reusing bgr_addLineItemRow exactly as a regular Project block's COE-mode table does). A request
+   needing both MOOE and Personnel Services line items just adds one block for each; a line item's
+   sub_component_id is simply whatever its own block has picked — no per-row field, no deriving it
+   from the account afterward. Source of Fund, unlike Sub-Component, IS per-row here (the line items
+   table's own 4th column, see bgr_addLineItemRow()) — different account codes under the same
+   Sub-Component can plausibly be funded differently, unlike the regular CO flow where Source of
+   Fund is one pick for the whole (single-line-item) Project. ──────────────────────────────────── */
+function bgr_addCoeSubComponentBlock(prefill = null) {
+    bgr_coeSubCompSeq++;
+    const block = document.createElement('div');
+    block.className = 'bgr-block';
+    block.dataset.coeSubcompSeq = bgr_coeSubCompSeq;
+    block.innerHTML = `
+        <div class="bgr-coe-subcomp-hd">
+            <div class="bgr-group">
+                <label class="bgr-label">Component <span class="req">*</span></label>
+                <select class="bgr-select bgr-coe-subcomp-select"></select>
+            </div>
+            <button type="button" class="bgr-block-remove" title="Remove component">&times;</button>
+        </div>
+        <div class="bgr-block-li-outer">
+            <div class="bgr-block-li-wrap">
+                <table class="bgr-block-li-tbl">
+                    <thead><tr>
+                        <th style="width:30%;">Account Code - Account Name</th>
+                        <th style="width:33%;">Particulars</th>
+                        <th style="width:19%;">Source of Fund</th>
+                        <th style="width:18%;">Proposed Amount</th>
+                    </tr></thead>
+                    <tbody class="bgr-block-li-tbody"></tbody>
+                    <tfoot><tr class="bgr-block-li-total-row">
+                        <td colspan="3">Total</td>
+                        <td class="bgr-block-li-total-amt">0.00</td>
+                    </tr></tfoot>
+                </table>
+            </div>
+            <div class="bgr-block-li-remove-col">
+                <div class="bgr-li-remove-head"></div>
+                <div class="bgr-li-remove-foot"></div>
+            </div>
+        </div>
+        <button type="button" class="bgr-block-add-li bgr-btn-ghost">+ Add Line Item</button>
+    `;
+    $bgr('bgr-coe-blocks-wrap').appendChild(block);
+
+    // COE's own Component is fixed ("COE" — see #bgr-coe-component, which excludes the other two —
+    // so this always asks the backend for that bucket specifically: Personnel Services/MOOE, not the
+    // full list (same SERVER-SIDE filter the regular CO flow's bgr_onBlockComponentChange() uses, see
+    // SubComponentTypeService::fetchAlls()'s own doc comment for the actual three-way split). Not
+    // awaited — this block (and its Line Items) render immediately; the select starts on its plain
+    // "— None —" placeholder until this resolves.
+    const subCompSel = block.querySelector('.bgr-coe-subcomp-select');
+    const keepSubComp = prefill?.sub_component_id ?? '';
+    bgr_fetchSubComponentsForComponent('COE')
+        .then(list => bgr_fillBlockSubComponents(subCompSel, keepSubComp, list))
+        .catch(e => bgr_toast(e.message, 'error'));
+    block.querySelector('.bgr-block-remove').addEventListener('click', () => bgr_removeCoeSubComponentBlock(block));
+    block.querySelector('.bgr-block-add-li').addEventListener('click', () => bgr_addLineItemRow(block, {}, true));
+
+    const items = (prefill?.line_items?.length) ? prefill.line_items : [{}];
+    items.forEach(li => bgr_addLineItemRow(block, li, true));
+
+    bgr_updateCoeSubcompRemoveVisibility();
+    bgr_updateGrandTotal();
+    return block;
+}
+
+function bgr_removeCoeSubComponentBlock(block) {
+    if ($bgr('bgr-coe-blocks-wrap').children.length <= 1) { bgr_toast('At least one Component block is required.', 'error'); return; }
+    bgr_cleanupAccountMenus(block);
+    block.remove();
+    bgr_updateCoeSubcompRemoveVisibility();
+    bgr_updateGrandTotal();
+}
+
+// Hides a lone Sub-Component block's own Remove button (nothing to remove down to zero) — shown
+// once a second block exists, same precedent as bgr_updatePblockRemoveVisibility().
+function bgr_updateCoeSubcompRemoveVisibility() {
+    const blocks = $bgr('bgr-coe-blocks-wrap').children;
+    Array.from(blocks).forEach(b => {
+        const btn = b.querySelector('.bgr-block-remove');
+        if (btn) btn.style.display = blocks.length > 1 ? '' : 'none';
+    });
+}
+
+// 'edit-coe' groups the request's existing flat line items back into one block per DISTINCT
+// sub_component_id they already carry (insertion order) — a blank-Sub-Component group included,
+// if any items have none. [{}] (one blank block) when there are no existing items at all.
+function bgr_groupCoeLineItemsBySubComponent(lineItems) {
+    if (!lineItems.length) return [{}];
+    const groups = [];
+    const indexByKey = new Map();
+    lineItems.forEach((li) => {
+        const key = li.sub_component_id ?? '';
+        if (!indexByKey.has(key)) {
+            indexByKey.set(key, groups.length);
+            groups.push({ sub_component_id: key, line_items: [] });
+        }
+        groups[indexByKey.get(key)].line_items.push(li);
+    });
+    return groups;
+}
+
+// The account-code prefix to offer within ONE Sub-Component block's own line items — the block's
+// own pick, not a request-wide union (each block only ever carries one Sub-Component). 'PERSONNEL
+// SERVICES' -> 5-01, 'MOOE' -> 5-02 (same prefixes as bgr_isCoeEligibleAccount()); any other
+// Sub-Component (or none picked yet) returns null — no further narrowing, every PS/MOOE account
+// stays offered.
+function bgr_coeBlockAccountPrefix(block) {
+    const subComponentId = block?.querySelector('.bgr-coe-subcomp-select')?.value;
+    if (!subComponentId) return null;
+    const sub = BGR_SUB_COMPONENTS.find(c => String(c.sub_component_type_id) === String(subComponentId));
+    const name = (sub?.name ?? '').trim().toUpperCase();
+    if (name === 'MOOE') return '5-02';
+    if (name === 'PERSONNEL SERVICES') return '5-01';
+    return null;
+}
+
 // Program -> Sub-Program cascade, same pattern as pof_fillProjects()/
 // pof_onProgramChange() in app/pages/po/form.php: the full list is already
 // cached, so this just filters it client-side into the dependent select.
-function bgr_fillSubPrograms(programCode, keep = '') {
+// Scoped to ONE Program block's own pair of selects — each block has its own Program/Sub-Program now.
+function bgr_fillSubPrograms(subSelectEl, programCode, keep = '') {
     const list = programCode ? BGR_SUB_PROGRAMS.filter(sp => sp.program_code === programCode) : [];
-    $bgr('bgr-sub-program-code').innerHTML = '<option value="">— None —</option>' + list.map(sp =>
+    subSelectEl.innerHTML = '<option value="">— None —</option>' + list.map(sp =>
         `<option value="${bgr_escHtmlAttr(sp.sub_program_code)}">${bgr_esc(sp.sub_program_code)} — ${bgr_esc(sp.sub_program_name)}</option>`
     ).join('');
-    $bgr('bgr-sub-program-code').value = list.some(sp => sp.sub_program_code === keep) ? keep : '';
+    subSelectEl.value = list.some(sp => sp.sub_program_code === keep) ? keep : '';
 }
-function bgr_onProgramChange() {
-    bgr_fillSubPrograms($bgr('bgr-program-code').value);
-    // bgr_fillSubPrograms sets #bgr-sub-program-code's value programmatically
-    // (rebuilt <option> list), which doesn't fire that select's own 'change'
-    // listener — so this has to be called explicitly here too.
-    bgr_refreshAllProjectCodeFields();
+function bgr_onProgramChange(pblock) {
+    bgr_fillSubPrograms(pblock.querySelector('.bgr-pblock-sub-program'), pblock.querySelector('.bgr-pblock-program').value);
+    // bgr_fillSubPrograms sets the Sub-Program select's value programmatically (rebuilt <option>
+    // list), which doesn't fire that select's own 'change' listener — so this has to be called
+    // explicitly here too.
+    bgr_refreshAllProjectCodeFields(pblock);
 }
 
 async function bgr_loadFiscalYears() {
@@ -556,13 +1056,88 @@ function bgr_isCoeEligibleAccount(accountCode) {
     return code.startsWith('5-01') || code.startsWith('5-02');
 }
 
-/* ── Project blocks — one per "Project line item" (fims.budget_req_project),
-   each holding its own repeatable Chart-of-Accounts line items table ──── */
-function bgr_addProjectBlock(prefillBlock = null, coeMode = false) {
+
+/* ── Program blocks — one per "Program block" (fims.budget_req_program), repeatable via
+   "+ Add Program" ('add' mode only — 'edit-program' always has exactly one, with no add/remove
+   affordance, since it edits a single existing Program and nothing more; see bgr_openModal). Each
+   holds its own Program/Sub-Program pair and its own repeatable Project blocks. COE mode never
+   creates one of these at all (it has no Program) — see #bgr-coe-root instead. ──────────────── */
+let bgr_pblockSeq = 0;
+
+function bgr_addProgramBlock(prefillProgram = null) {
+    bgr_pblockSeq++;
+    const pblock = document.createElement('div');
+    pblock.className = 'bgr-pblock';
+    pblock.dataset.pblockSeq = bgr_pblockSeq;
+    pblock.innerHTML = `
+        <div class="bgr-pblock-hd">
+            <div class="bgr-pblock-fields">
+                <div class="bgr-row">
+                    <div class="bgr-group">
+                        <label class="bgr-label">Program <span class="req">*</span></label>
+                        <select class="bgr-select bgr-pblock-program" required></select>
+                    </div>
+                    <div class="bgr-group">
+                        <label class="bgr-label">Sub-Program</label>
+                        <select class="bgr-select bgr-pblock-sub-program"><option value="">— None —</option></select>
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="bgr-pblock-remove" title="Remove program">&times;</button>
+        </div>
+        <p class="bgr-sec-hd">Projects</p>
+        <div class="bgr-pblock-projects-wrap bgr-blocks-wrap"></div>
+        <button type="button" class="bgr-pblock-add-project bgr-btn-ghost">+ Add Project</button>
+    `;
+    $bgr('bgr-pblocks-wrap').appendChild(pblock);
+
+    const programSel = pblock.querySelector('.bgr-pblock-program');
+    bgr_fillPblockPrograms(programSel, prefillProgram?.program_code ?? '');
+    bgr_fillSubPrograms(pblock.querySelector('.bgr-pblock-sub-program'), programSel.value, prefillProgram?.sub_program_code ?? '');
+
+    bgr_updatePblockRemoveVisibility();
+
+    const projectsWrap = pblock.querySelector('.bgr-pblock-projects-wrap');
+    const projects = (prefillProgram && prefillProgram.projects && prefillProgram.projects.length) ? prefillProgram.projects : [{}];
+    projects.forEach(p => bgr_addProjectBlock(projectsWrap, p, false));
+
+    return pblock;
+}
+
+function bgr_removeProgramBlock(pblock) {
+    if ($bgr('bgr-pblocks-wrap').children.length <= 1) { bgr_toast('At least one program is required.', 'error'); return; }
+    bgr_cleanupAccountMenus(pblock);
+    pblock.remove();
+    bgr_updatePblockRemoveVisibility();
+    bgr_updateGrandTotal();
+}
+
+// Hides a lone Program block's own Remove button (nothing to remove down to zero) — shown once a
+// second block exists. 'edit-program' mode's single block stays hidden forever (it never gets a
+// sibling — see bgr_openModal), exactly like before this feature existed.
+function bgr_updatePblockRemoveVisibility() {
+    const pblocks = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
+    pblocks.forEach(pb => {
+        const btn = pb.querySelector('.bgr-pblock-remove');
+        if (btn) btn.style.display = pblocks.length > 1 ? '' : 'none';
+    });
+}
+
+/* ── Project blocks — one per "Project line item" (fims.budget_req_project) ────────────────────
+   The regular Program/Project flow simplifies a Project down to ONE Proposed Amount, posted at save
+   time as a single budget_line_items row against a fixed account (chart-of-accounts id 214, "Work-
+   in-Process Inventory" — see bgr_save()). Its own Region (fims.project.rc_id) is no longer picked
+   per block — the whole request now shares the ONE Region picked at #bgr-region (see
+   bgr_buildProgramPayload) — so a brand-new project here simply inherits it. `wrapEl` is the
+   container this block is appended to — a Program block's own .bgr-pblock-projects-wrap. COE mode
+   has no Project at all — see #bgr-coe-blocks-wrap/bgr_addCoeSubComponentBlock() instead, which
+   keeps the flexible chart-of-accounts line-items table this used to also build in coeMode. */
+function bgr_addProjectBlock(wrapEl, prefillBlock = null) {
     bgr_blockSeq++;
     const block = document.createElement('div');
     block.className = 'bgr-block';
     block.dataset.blockSeq = bgr_blockSeq;
+
     block.innerHTML = `
         <div class="bgr-block-hd">
             <button type="button" class="bgr-block-toggle" title="Collapse">
@@ -572,6 +1147,7 @@ function bgr_addProjectBlock(prefillBlock = null, coeMode = false) {
                 <label class="bgr-label">Project <span class="req">*</span></label>
                 <input type="text" class="bgr-input bgr-block-project-name" placeholder="Type to search or add a new project…" autocomplete="off">
                 <input type="hidden" class="bgr-block-project-code" value="">
+                <p class="bgr-block-prior-balance-hint" style="display:none;"></p>
             </div>
             <div class="bgr-block-project-code-wrap">
                 <label class="bgr-label">Project Code</label>
@@ -584,27 +1160,50 @@ function bgr_addProjectBlock(prefillBlock = null, coeMode = false) {
             <button type="button" class="bgr-block-remove" title="Remove project">&times;</button>
         </div>
         <div class="bgr-block-body">
-            <div class="bgr-block-li-outer">
-                <div class="bgr-block-li-wrap">
-                    <table class="bgr-block-li-tbl">
-                        <thead><tr>
-                            <th style="width:36%;">Account Code - Account Name</th>
-                            <th style="width:44%;">Particulars</th>
-                            <th style="width:19%;">Proposed Amount</th>
-                        </tr></thead>
-                        <tbody class="bgr-block-li-tbody"></tbody>
-                        <tfoot><tr class="bgr-block-li-total-row">
-                            <td colspan="2">Total</td>
-                            <td class="bgr-block-li-total-amt">0.00</td>
-                        </tr></tfoot>
-                    </table>
+            <div class="bgr-row-6">
+                <div class="bgr-group">
+                    <label class="bgr-label">Type of Fund <span class="req">*</span></label>
+                    <select class="bgr-select bgr-block-type-of-fund"><option value="">— Select type of fund —</option></select>
                 </div>
-                <div class="bgr-block-li-remove-col">
-                    <div class="bgr-li-remove-head"></div>
-                    <div class="bgr-li-remove-foot"></div>
+                <div class="bgr-group">
+                    <label class="bgr-label">Component</label>
+                    <select class="bgr-select bgr-block-component"><option value="">— None —</option></select>
+                </div>
+                <div class="bgr-group">
+                    <label class="bgr-label">Sub-Component</label>
+                    <select class="bgr-select bgr-block-sub-component"><option value="">— None —</option></select>
+                </div>
+                <!-- Fixed 3-option list, plain text (fims.budget_line_items.source_of_fund) — no lookup
+                     table/loader, unlike Type of Fund/Component/Sub-Component above (see
+                     BudgetLineItemService::SOURCE_OF_FUND_OPTIONS). -->
+                <div class="bgr-group">
+                    <label class="bgr-label">Source of Fund <span class="req">*</span></label>
+                    <select class="bgr-select bgr-block-source-of-fund">
+                        <option value="">— Select source of fund —</option>
+                        <option value="BEGINNING BALANCE">Beginning Balance</option>
+                        <option value="NEW FUNDS">New Funds</option>
+                        <option value="ACCOUNTS PAYABLE">Accounts Payable</option>
+                    </select>
+                </div>
+                <!-- Flat list (fims.program_source — specific named source programs/projects), optional,
+                     independent of the header's own Program/Sub-Program. A plain <select> here listed
+                     all 26+ entries (full sentences) with no search — a type-to-search typeahead
+                     instead, same widget Project uses (bgr_initProjectTypeahead), but filtered locally
+                     against BGR_PROGRAM_SOURCES (already fully loaded at bootstrap — see
+                     bgr_loadProgramSources) rather than fetched per keystroke. -->
+                <div class="bgr-group bgr-block-program-source-wrap">
+                    <label class="bgr-label">Program Source</label>
+                    <input type="text" class="bgr-input bgr-block-program-source-name" placeholder="Type to search…" autocomplete="off">
+                    <input type="hidden" class="bgr-block-program-source" value="">
+                </div>
+                <div class="bgr-group">
+                    <label class="bgr-label">Proposed Amount <span class="req">*</span></label>
+                    <div class="bgr-amt-wrap">
+                        <span class="bgr-amt-prefix">₱</span>
+                        <input type="text" inputmode="decimal" class="bgr-input bgr-block-amount" placeholder="0.00" oninput="bgr_fmtAmount(this);bgr_updateGrandTotal();">
+                    </div>
                 </div>
             </div>
-            <button type="button" class="bgr-block-add-li bgr-btn-ghost">+ Add Line Item</button>
 
             <div class="bgr-block-docs">
                 <p class="bgr-block-docs-title">Supporting Documents</p>
@@ -624,45 +1223,69 @@ function bgr_addProjectBlock(prefillBlock = null, coeMode = false) {
             </div>
         </div>
     `;
-    $bgr('bgr-blocks-wrap').appendChild(block);
+    wrapEl.appendChild(block);
 
-    // COE mode skips everything Project-specific (its header row is hidden via CSS anyway —
-    // #bgr-card.bgr-mode-coe .bgr-block-hd) — no typeahead, no project-code preview, no
-    // "remove this block" (COE only ever has the one).
-    if (!coeMode) {
-        const $nameInput = $(block.querySelector('.bgr-block-project-name'));
-        bgr_initProjectTypeahead($nameInput);
-        if (prefillBlock && prefillBlock.project_code) {
-            const label = `${prefillBlock.project_code} — ${prefillBlock.project_name || ''}`;
-            $nameInput.val(label).data('bgr-matched-text', label);
-            bgr_setProjectCode($nameInput, prefillBlock.project_code);
-        } else {
-            // A brand-new block with nothing picked yet already WOULD create a
-            // new project if saved as-is — preview its code immediately, rather
-            // than waiting for the user to type something first (the code never
-            // depends on the typed name anyway, only on the header's Program/
-            // Sub-Program).
-            bgr_updateProjectCodeField($nameInput);
-        }
-        if (prefillBlock && prefillBlock.location) {
-            block.querySelector('.bgr-block-location').value = prefillBlock.location;
-        }
-        block.querySelector('.bgr-block-remove').addEventListener('click', () => bgr_removeProjectBlock(block));
+    const $nameInput = $(block.querySelector('.bgr-block-project-name'));
+    bgr_initProjectTypeahead($nameInput);
+
+    // Editing an existing project under the old multi-account model: there is no longer a single
+    // "the" Type of Fund/Component once it had more than one line item — the first one's own is
+    // as good a starting point as any (saving replaces them all with the one simplified line item
+    // anyway).
+    const existingTypeOfFund = (prefillBlock?.line_items ?? []).find(li => li.type_of_fund_id)?.type_of_fund_id ?? '';
+    bgr_fillBlockTypeOfFund(block.querySelector('.bgr-block-type-of-fund'), existingTypeOfFund);
+    const componentSel = block.querySelector('.bgr-block-component');
+    const existingComponent = (prefillBlock?.line_items ?? []).find(li => li.component_id)?.component_id ?? '';
+    bgr_fillBlockComponents(componentSel, existingComponent, ['COE']);
+    const existingSubComponent = (prefillBlock?.line_items ?? []).find(li => li.sub_component_id)?.sub_component_id ?? '';
+    // componentSel.value (not existingComponent) — bgr_fillBlockComponents may have reset it to '' if
+    // existingComponent wasn't actually offered (e.g. stale "COE" data on an old CO row). Disabled
+    // until a Component is picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the
+    // backend (not awaited — bgr_addProjectBlock stays synchronous, same "briefly empty until it
+    // resolves" tradeoff the Project Code preview already makes elsewhere in this form).
+    bgr_syncSubComponentForComponent(block.querySelector('.bgr-block-sub-component'), componentSel.value, existingSubComponent);
+    // Source of Fund is a fixed, static <option> list (no loader to call) — just preselect it directly.
+    const existingSourceOfFund = (prefillBlock?.line_items ?? []).find(li => li.source_of_fund)?.source_of_fund ?? '';
+    const sourceOfFundSel = block.querySelector('.bgr-block-source-of-fund');
+    if (existingSourceOfFund) sourceOfFundSel.value = existingSourceOfFund;
+    const $programSourceInput = $(block.querySelector('.bgr-block-program-source-name'));
+    bgr_initProgramSourceTypeahead($programSourceInput);
+    const existingProgramSourceId = (prefillBlock?.line_items ?? []).find(li => li.program_source_id)?.program_source_id ?? '';
+    const existingProgramSource = BGR_PROGRAM_SOURCES.find(p => String(p.program_source_id) === String(existingProgramSourceId));
+    if (existingProgramSource) {
+        $programSourceInput.val(existingProgramSource.name).data('bgr-matched-text', existingProgramSource.name);
+        block.querySelector('.bgr-block-program-source').value = existingProgramSource.program_source_id;
     }
-    block.querySelector('.bgr-block-add-li').addEventListener('click', () => bgr_addLineItemRow(block, {}, coeMode));
+
+    if (prefillBlock && prefillBlock.project_code) {
+        const label = `${prefillBlock.project_code} — ${prefillBlock.project_name || ''}`;
+        $nameInput.val(label).data('bgr-matched-text', label);
+        bgr_setProjectCode($nameInput, prefillBlock.project_code);
+    } else {
+        // A brand-new block with nothing picked yet already WOULD create a
+        // new project if saved as-is — preview its code immediately, rather
+        // than waiting for the user to type something first (the code never
+        // depends on the typed name anyway, only on the header's Program/
+        // Sub-Program).
+        bgr_updateProjectCodeField($nameInput);
+    }
+    if (prefillBlock && prefillBlock.location) {
+        block.querySelector('.bgr-block-location').value = prefillBlock.location;
+    }
+    // A brand-new project block starts at zero — editing an existing one sums whatever line
+    // items it already has under the old multi-account model (collapsing them into the one
+    // figure this simplified field shows; saving replaces them with a single line item against
+    // account 214, see bgr_save()).
+    const amount = (prefillBlock?.line_items ?? []).reduce((sum, li) => sum + (Number(li.proposed_amount) || 0), 0);
+    if (amount) block.querySelector('.bgr-block-amount').value = bgr_fmtAmountInitial(amount);
+
+    block.querySelector('.bgr-block-remove').addEventListener('click', () => bgr_removeProjectBlock(block));
     block.querySelector('.bgr-block-toggle').addEventListener('click', () => bgr_toggleProjectBlock(block));
 
-    const items = (prefillBlock && prefillBlock.line_items && prefillBlock.line_items.length) ? prefillBlock.line_items : [{}];
-    items.forEach(li => bgr_addLineItemRow(block, li, coeMode));
+    bgr_wireDocSection(block, prefillBlock);
 
-    // COE's Supporting Documents are request-level (keyed by budget_reference_number, held in
-    // #bgr-id for 'edit-coe' — see bgr_openModal) rather than per (Program, Project).
-    if (coeMode) {
-        bgr_wireCoeDocSection(block);
-    } else {
-        bgr_wireDocSection(block, prefillBlock);
-    }
-
+    bgr_syncProjectInputsRegionState(); // this new block's own Project field needs its disabled state set too
+    bgr_updateGrandTotal();
     return block;
 }
 
@@ -701,14 +1324,27 @@ function bgr_wireDocSection(block, prefillBlock) {
         .catch(() => {});
 }
 
-// COE's own bgr_wireDocSection — Supporting Documents for a COE request are request-level
-// (keyed by budget_reference_number alone, held in #bgr-id for 'edit-coe' — there is no
-// Program/Project to key off). A brand-new ('add-coe') request has none yet.
-function bgr_wireCoeDocSection(block) {
+// COE's own Supporting Documents (#bgr-coe-docs) are request-level (keyed by budget_reference_number
+// alone — there is no Program/Project/Sub-Component to key off) and, unlike a regular Project
+// block's own per-project docs section, are NOT rebuilt from scratch on every bgr_openModal (the
+// Sub-Component blocks around it are, but this section is static markup, shared by every one of
+// them). So its upload/link buttons are bound exactly ONCE, at bootstrap — binding them again on
+// every modal open would stack duplicate click listeners on the same persistent elements. Only the
+// document ROWS themselves need to reset per open, via bgr_resetCoeDocSection() below.
+function bgr_bindCoeDocSection() {
+    const block = $bgr('bgr-coe-docs');
+    if (!block) return;
     block.querySelector('.bgr-block-doc-add-upload').addEventListener('click', () => bgr_addDocRow(block, { mode: 'upload' }));
     block.querySelector('.bgr-block-doc-add-link').addEventListener('click', () => bgr_addDocRow(block, { mode: 'link' }));
+}
 
-    const budgetReferenceNumber = $bgr('bgr-id').value;
+// Clears whatever rows a previous modal session left behind and, given an existing request's own
+// budget_reference_number ('edit-coe'), reloads its already-saved attachments. 'add-coe' passes ''
+// — a brand-new request has none yet.
+function bgr_resetCoeDocSection(budgetReferenceNumber) {
+    const block = $bgr('bgr-coe-docs');
+    block.querySelector('.bgr-block-doc-tbody').innerHTML = '';
+    bgr_syncDocTableVisibility(block);
     if (!budgetReferenceNumber) return;
 
     const params = new URLSearchParams({ budget_reference_number: budgetReferenceNumber });
@@ -869,12 +1505,15 @@ function bgr_getProjectDocPayload(block, fileList) {
 }
 
 function bgr_removeProjectBlock(block) {
-    if ($bgr('bgr-blocks-wrap').children.length <= 1) { bgr_toast('At least one project is required.', 'error'); return; }
+    const wrapEl = block.parentElement;
+    if (wrapEl.children.length <= 1) { bgr_toast('At least one project is required.', 'error'); return; }
+    const pblock = block.closest('.bgr-pblock');
     bgr_cleanupAccountMenus(block);
     block.remove();
     // Frees up the series slot this block may have reserved (see
-    // bgr_setProjectCode) for whichever other "new project" blocks remain.
-    bgr_refreshAllProjectCodeFields();
+    // bgr_setProjectCode) for whichever other "new project" blocks remain
+    // under the SAME Program block.
+    bgr_refreshAllProjectCodeFields(pblock);
     bgr_updateGrandTotal();
 }
 
@@ -896,33 +1535,85 @@ function bgr_toggleProjectBlock(block) {
 // with no match leaves that hidden field empty — bgr_save() then sends the
 // typed text as project_name so the backend resolves/creates it atomically
 // when the whole request is saved (never the moment the user types).
+// That project's own remaining balance from the PRECEDING fiscal year — GET /budget_req/project-
+// prior-balance (BudgetReqService::priorYearProjectBalance()). Informational only, never written into
+// any amount field — see bgr_updatePriorBalanceHint() below, the only caller.
+async function bgr_fetchPriorYearBalance(projectCode, fiscalYr) {
+    const params = new URLSearchParams({ project_code: projectCode, fiscal_yr: fiscalYr });
+    const res  = await fetch(`${BGR_API}/project-prior-balance?${params}`, { credentials: 'same-origin' });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || 'Failed to load the prior fiscal year balance.');
+
+    return json.data;
+}
+
+// Shows, next to an EXISTING project's own Project field, that project's own remaining balance from
+// the fiscal year before this request's own Fiscal Year — purely a reference figure for whoever is
+// picking that project's Beginning Balance by hand; nothing here ever writes to the Proposed Amount or
+// any Source of Fund field. Hidden for a brand-new project (code not resolved yet — nothing to look
+// up) or until a Fiscal Year is picked. Called whenever either input changes: bgr_setProjectCode()
+// (a project is matched/unmatched) and the Fiscal Year select's own change handler (every block's
+// preceding year shifts together).
+function bgr_updatePriorBalanceHint(block) {
+    const hint = block?.querySelector('.bgr-block-prior-balance-hint');
+    if (!hint) return;
+    const projectCode = block.querySelector('.bgr-block-project-code').value;
+    const fiscalYr = $bgr('bgr-fiscal-yr').value;
+    if (!projectCode || !fiscalYr) {
+        hint.style.display = 'none';
+        hint.textContent = '';
+        return;
+    }
+    bgr_fetchPriorYearBalance(projectCode, fiscalYr).then(data => {
+        if (!data.found) {
+            hint.style.display = 'none';
+            hint.textContent = '';
+            return;
+        }
+        hint.textContent = `FY ${data.fiscal_yr} remaining balance: ₱${bgr_fmtAmountInitial(data.available_amount)}`;
+        hint.style.display = '';
+    }).catch(() => {
+        hint.style.display = 'none';
+        hint.textContent = '';
+    });
+}
+
 function bgr_setProjectCode($input, code) {
     const hidden      = $input.closest('.bgr-block-project-wrap').find('.bgr-block-project-code');
     const wasResolved = !!hidden.val();
     hidden.val(code);
+    bgr_updatePriorBalanceHint($input.closest('.bgr-block')[0]);
+    const pblock = $input.closest('.bgr-pblock')[0];
 
     // Only an "existing project" <-> "new project" transition changes which
-    // series slot this block reserves from the shared BGR_PROJECT_CODE_CACHE
+    // series slot this block reserves from its Program block's own code cache
     // (see bgr_updateProjectCodeField) -- that's when every other "new
-    // project" block's preview needs refreshing too, so none of them keep
-    // holding a now-stale series number. Plain typing within an
+    // project" block UNDER THE SAME PROGRAM needs its preview refreshed too, so
+    // none of them keep holding a now-stale series number. Plain typing within an
     // already-unresolved block (code staying '' keystroke to keystroke)
     // only needs this one field re-checked.
     if (wasResolved !== !!code) {
-        bgr_refreshAllProjectCodeFields();
+        bgr_refreshAllProjectCodeFields(pblock);
     } else {
         bgr_updateProjectCodeField($input);
     }
 }
 
-// Seeded from the first real /project/next-code lookup under the current
-// Program/Sub-Program, then handed out locally (prefix + nextSeries++) to
-// every subsequent "new project" block — the database would otherwise keep
-// reporting the exact same "next available" series to each of them, since
-// none of them are actually saved yet. Reset (see bgr_refreshAllProjectCodeFields
-// and bgr_openModal) whenever Program/Sub-Program changes, or the modal
-// reopens, since that invalidates the whole prefix.
-let BGR_PROJECT_CODE_CACHE = null; // { prefix: string, nextSeries: number } | null
+// Seeded from the first real /project/next-code lookup under one (Program, Sub-Program, Region,
+// Fiscal Year) combination, then handed out locally (prefix + nextSeries++) to every subsequent "new
+// project" block that shares that SAME combination — the database would otherwise keep reporting the
+// exact same "next available" series to each of them, since none of them are actually saved yet. The
+// code's own RC segment is the request-level Region (#bgr-region) — the SAME one for every Program/
+// Project in this request now (see GlobalService::generateProjectCode()'s own doc comment), so in
+// practice every block under one Program/Sub-Program shares one cache entry; it's still keyed by the
+// full combination (not just Program/Sub-Program) because Region/Fiscal Year can still change the
+// code's own prefix. Stale entries (a changed Program/Sub-Program/Region/Fiscal Year) are simply
+// never looked up again — a fresh Map each time the modal opens (see bgr_openModal, which rebuilds
+// every block) means they never accumulate across sessions.
+const BGR_PROJECT_CODE_CACHE = new Map(); // "program|subprogram|rc_id|fiscal_yr" -> { prefix: string, nextSeries: number }
+function bgr_projectCodeCacheKey(programCode, subProgramCode, rcId, fiscalYr) {
+    return `${programCode}|${subProgramCode}|${rcId}|${fiscalYr}`;
+}
 
 // Fills the read-only "Project Code" field alongside Project: either the
 // matched existing project's real code, or a preview of what
@@ -930,12 +1621,13 @@ let BGR_PROJECT_CODE_CACHE = null; // { prefix: string, nextSeries: number } | n
 // creating a new one (no existing project resolved) — pure UI; the real
 // code (possibly different, if another project was created in the
 // meantime) is resolved by the backend only when the whole request is
-// actually saved. Shown as soon as the block has no resolved project,
-// whether or not anything's been typed yet — the preview depends only on
-// the header's Program/Sub-Program, never on the typed name. Fetched once
-// per "new project" state per Program/Sub-Program, not on every keystroke —
-// see bgr_refreshAllProjectCodeFields() for what clears that so a header
-// change re-fetches.
+// actually saved. Shown as soon as the block has no resolved project AND the
+// request-level Region has been picked (the code's own RC segment needs it) —
+// the preview depends on the enclosing Program block's own Program/
+// Sub-Program plus #bgr-region, never on the typed name.
+// Fetched once per "new project" state per that combination, not on every
+// keystroke — see bgr_refreshAllProjectCodeFields()/bgr_onRequestRegionChange()
+// for what clears that so a change re-fetches.
 function bgr_updateProjectCodeField($input) {
     // .bgr-block-project-code-display is a sibling of .bgr-block-project-wrap
     // (its own column), not a descendant of it — scope the lookup to the
@@ -951,29 +1643,36 @@ function bgr_updateProjectCodeField($input) {
         return;
     }
 
-    const programCode = $bgr('bgr-program-code').value;
+    const pblock = $input.closest('.bgr-pblock')[0];
+    const programCode = pblock?.querySelector('.bgr-pblock-program')?.value || '';
     if (!programCode) {
         display.val('').attr('placeholder', 'Select a program first').removeData('bgr-fetched');
         return; // not marked "fetched" — tries again once a Program is picked
     }
+    const rcId = $bgr('bgr-region').value || '';
+    if (!rcId) {
+        display.val('').attr('placeholder', 'Select a region first').removeData('bgr-fetched');
+        return; // not marked "fetched" — tries again once a Region is picked
+    }
     if (display.data('bgr-fetched')) return;
     display.data('bgr-fetched', true);
 
-    // Already seeded by an earlier "new project" block this session — hand
-    // out the next series locally instead of re-querying, which would just
-    // return the same number the DB still shows (nothing's saved yet).
-    if (BGR_PROJECT_CODE_CACHE) {
-        BGR_PROJECT_CODE_CACHE.nextSeries += 1;
-        display.val(BGR_PROJECT_CODE_CACHE.prefix + String(BGR_PROJECT_CODE_CACHE.nextSeries).padStart(4, '0'));
+    const subProgramCode = pblock.querySelector('.bgr-pblock-sub-program').value;
+    const fiscalYr = $bgr('bgr-fiscal-yr').value;
+    const cacheKey = bgr_projectCodeCacheKey(programCode, subProgramCode, rcId, fiscalYr);
+
+    // Already seeded by an earlier "new project" block sharing this same Program/Sub-Program/Region/
+    // Fiscal Year this session — hand out the next series locally instead of re-querying, which would
+    // just return the same number the DB still shows (nothing's saved yet).
+    const cached = BGR_PROJECT_CODE_CACHE.get(cacheKey);
+    if (cached) {
+        cached.nextSeries += 1;
+        display.val(cached.prefix + String(cached.nextSeries).padStart(4, '0'));
         return;
     }
 
     display.val('').attr('placeholder', 'Generating…');
-    const params = new URLSearchParams({
-        program_code: programCode,
-        sub_program_code: $bgr('bgr-sub-program-code').value,
-        fiscal_yr: $bgr('bgr-fiscal-yr').value,
-    });
+    const params = new URLSearchParams({ program_code: programCode, sub_program_code: subProgramCode, fiscal_yr: fiscalYr, rc_id: rcId });
     fetch(`${BGR_PROJECT_BASE_API}/next-code?${params}`, { credentials: 'same-origin' })
         .then(res => res.json())
         .then(json => {
@@ -981,39 +1680,38 @@ function bgr_updateProjectCodeField($input) {
             const fullCode = json.data.project_code;
             const m = fullCode.match(/^(.*-)(\d{4})$/);
             if (m) {
-                BGR_PROJECT_CODE_CACHE = { prefix: m[1], nextSeries: parseInt(m[2], 10) };
+                BGR_PROJECT_CODE_CACHE.set(cacheKey, { prefix: m[1], nextSeries: parseInt(m[2], 10) });
             }
             display.val(fullCode);
         })
         .catch(() => display.attr('placeholder', 'Code unavailable'));
 }
 
-// Re-previews every project block's code — needed because the preview
-// depends on the header's Program/Sub-Program, which can change AFTER a
-// block was created (including the very first block: 'add' mode resets
-// Program to blank before creating it) without that block's own Project
-// field ever being touched again. Clears the "already fetched" guard and
-// the shared series cache first — a new Program/Sub-Program means a new
-// prefix, so the old cached one (and its running count) no longer applies.
-function bgr_refreshAllProjectCodeFields() {
-    BGR_PROJECT_CODE_CACHE = null;
-    document.querySelectorAll('#bgr-blocks-wrap .bgr-block-project-code-display').forEach(el => {
+// Re-previews every project block's code UNDER ONE Program block — needed because the preview
+// depends on that Program block's own Program/Sub-Program, which can change AFTER a project block
+// was created (including the very first one: 'add' mode resets Program to blank before creating it)
+// without that project block's own Project field ever being touched again. Clears the "already
+// fetched" guard on each — a new Program/Sub-Program means a new cache key (see
+// bgr_projectCodeCacheKey), so the old cached prefix/series simply stops being looked up, nothing to
+// explicitly invalidate.
+function bgr_refreshAllProjectCodeFields(pblock) {
+    if (!pblock) return;
+    pblock.querySelectorAll('.bgr-block-project-code-display').forEach(el => {
         $(el).removeData('bgr-fetched');
     });
-    document.querySelectorAll('#bgr-blocks-wrap .bgr-block-project-name').forEach(el => {
+    pblock.querySelectorAll('.bgr-block-project-name').forEach(el => {
         bgr_updateProjectCodeField($(el));
     });
 }
 
-// Every project_code already picked by another block in this same request —
-// a project can only appear once per budget request, so these are excluded
-// from $input's own suggestions and re-checked on select as a safety net
-// against a stale/in-flight async result that was built before the latest
-// pick.
+// Every project_code already picked by another block ANYWHERE in this request (any Program block,
+// not just this project's own) — a project can only appear once per budget request, so these are
+// excluded from $input's own suggestions and re-checked on select as a safety net against a
+// stale/in-flight async result that was built before the latest pick.
 function bgr_usedProjectCodes($input) {
     const ownBlock = $input.closest('.bgr-block')[0];
 
-    return Array.from(document.querySelectorAll('#bgr-blocks-wrap .bgr-block-project-code'))
+    return Array.from(document.querySelectorAll('#bgr-pblocks-wrap .bgr-block-project-code'))
         .filter(el => el.closest('.bgr-block') !== ownBlock && el.value)
         .map(el => el.value);
 }
@@ -1031,8 +1729,11 @@ function bgr_initProjectTypeahead($input) {
                     try {
                         const params = new URLSearchParams({
                             search: query,
-                            program_code: $bgr('bgr-program-code').value,
-                            sub_program_code: $bgr('bgr-sub-program-code').value,
+                            program_code: $input.closest('.bgr-pblock').find('.bgr-pblock-program').val(),
+                            sub_program_code: $input.closest('.bgr-pblock').find('.bgr-pblock-sub-program').val(),
+                            // The request-level Region (#bgr-region) — a project from any other region is
+                            // filtered out server-side (ProjectService::fetchAlls), not just hidden here.
+                            rc_id: $bgr('bgr-region').value || '',
                         });
                         const res  = await fetch(`${BGR_PROJECT_BASE_API}/all?${params}`, { credentials: 'same-origin' });
                         const json = await res.json();
@@ -1093,20 +1794,23 @@ function bgr_initProjectTypeahead($input) {
 // backdrop) doesn't move focus anywhere, so 'focusin' never fires there.
 // The 'mousedown' listener below (which fires on literally any click)
 // handles that case.
-document.addEventListener('focusin', (ev) => {
-    document.querySelectorAll('#bgr-blocks-wrap .bgr-block-project-name').forEach((el) => {
-        if (!el.closest('.bgr-block-project-wrap').contains(ev.target)) {
-            $(el).typeahead('close');
-        }
+// Project (.bgr-block-project-wrap) and Program Source (.bgr-block-program-source-wrap) both use
+// this same typeahead.js widget and the same "close on focus/click elsewhere" behavior.
+const BGR_TYPEAHEAD_FIELDS = [
+    ['.bgr-block-project-name', '.bgr-block-project-wrap'],
+    ['.bgr-block-program-source-name', '.bgr-block-program-source-wrap'],
+];
+function bgr_closeOtherTypeaheads(ev) {
+    BGR_TYPEAHEAD_FIELDS.forEach(([fieldSel, wrapSel]) => {
+        document.querySelectorAll(`#bgr-pblocks-wrap ${fieldSel}`).forEach((el) => {
+            if (!el.closest(wrapSel).contains(ev.target)) {
+                $(el).typeahead('close');
+            }
+        });
     });
-});
-document.addEventListener('mousedown', (ev) => {
-    document.querySelectorAll('#bgr-blocks-wrap .bgr-block-project-name').forEach((el) => {
-        if (!el.closest('.bgr-block-project-wrap').contains(ev.target)) {
-            $(el).typeahead('close');
-        }
-    });
-});
+}
+document.addEventListener('focusin', bgr_closeOtherTypeaheads);
+document.addEventListener('mousedown', bgr_closeOtherTypeaheads);
 
 /* ── Line items — repeatable rows nested inside a project block ─────── */
 function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
@@ -1122,6 +1826,14 @@ function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
             </div>
         </td>
         <td><textarea class="bgr-li-input bgr-li-particulars" placeholder="Particulars" maxlength="2000" rows="1">${bgr_esc(prefill.particulars)}</textarea></td>
+        <td>
+            <select class="bgr-li-input bgr-li-source-of-fund">
+                <option value="">— Select —</option>
+                <option value="BEGINNING BALANCE"${prefill.source_of_fund === 'BEGINNING BALANCE' ? ' selected' : ''}>Beginning Balance</option>
+                <option value="NEW FUNDS"${prefill.source_of_fund === 'NEW FUNDS' ? ' selected' : ''}>New Funds</option>
+                <option value="ACCOUNTS PAYABLE"${prefill.source_of_fund === 'ACCOUNTS PAYABLE' ? ' selected' : ''}>Accounts Payable</option>
+            </select>
+        </td>
         <td><input type="text" inputmode="decimal" class="bgr-li-input bgr-li-amt" value="${bgr_fmtAmountInitial(prefill.proposed_amount ?? prefill.amount)}" placeholder="0.00" oninput="bgr_fmtAmount(this)"></td>
     `;
     blockEl.querySelector('.bgr-block-li-tbody').appendChild(tr);
@@ -1215,13 +1927,15 @@ function bgr_initAccountPicker($input, coeMode = false) {
 
     function renderOptions(query) {
         const q = query.trim().toLowerCase();
-        const base = BGR_COA_OPTIONS.filter(a => bgr_isCoeEligibleAccount(a.account_code) === coeMode);
+        const prefix = coeMode ? bgr_coeBlockAccountPrefix(input.closest('.bgr-block')) : null;
+        const base = BGR_COA_OPTIONS.filter(a => bgr_isCoeEligibleAccount(a.account_code) === coeMode
+            && (!prefix || a.account_code.startsWith(prefix)));
         const matches = base
             .filter(a => !q || a.account_code.toLowerCase().includes(q) || a.account_title.toLowerCase().includes(q))
             .slice(0, 50);
         menu.innerHTML = matches.length
             ? matches.map(a => `<div class="bgr-acct-option" data-account-id="${bgr_escHtmlAttr(a.account_id)}">${bgr_esc(bgr_accountLabel(a))}</div>`).join('')
-            : `<div class="bgr-acct-empty">${coeMode ? 'No matching PS/MOOE account.' : 'No matching account.'}</div>`;
+            : `<div class="bgr-acct-empty">${prefix ? `No matching ${prefix} account.` : (coeMode ? 'No matching PS/MOOE account.' : 'No matching account.')}</div>`;
     }
 
     function openMenu() {
@@ -1302,7 +2016,7 @@ document.addEventListener('scroll', (ev) => {
 // Each account picker's dropdown lives on <body>, detached from its row —
 // removing the row alone would otherwise leak that element. Call this with
 // whatever's about to be removed/cleared (a single row, a whole project
-// block, or the entire #bgr-blocks-wrap) before it's actually removed.
+// block, or an entire container of them) before it's actually removed.
 function bgr_cleanupAccountMenus(containerEl) {
     containerEl.querySelectorAll('.bgr-li-account-code').forEach((el) => {
         const menu = $(el).data('bgr-acct-menu');
@@ -1316,19 +2030,17 @@ function bgr_cleanupAccountMenus(containerEl) {
 /* ── Modal ─────────────────────────────────────────────────── */
 async function bgr_openModal(mode, data = null) {
     bgr_hideErr();
-    BGR_PROJECT_CODE_CACHE = null; // fresh session — don't carry over a prior open's series cache
-    $bgr('bgr-grand-total-display').value = '0.00'; // recomputed as project blocks are (re)built below
+    $bgr('bgr-grand-total-display').value = '0.00'; // recomputed as blocks are (re)built below
 
-    // 'add-coe'/'edit-coe': a COE request has no Program/Sub-Program/Project at all — see the
-    // #bgr-card.bgr-mode-coe CSS above and the coeMode branches in bgr_addProjectBlock/bgr_save.
+    // 'add-coe'/'edit-coe': a COE request has no Program/Sub-Program/Project at all — #bgr-coe-root
+    // and #bgr-pblocks-root are mutually exclusive, never both shown (see bgr_addCoeSubComponentBlock()/
+    // bgr_saveCoe() for the COE-only path vs. bgr_addProgramBlock()/bgr_save() for the regular one).
     const isCoe = mode === 'add-coe' || mode === 'edit-coe';
     $bgr('bgr-card').classList.toggle('bgr-mode-coe', isCoe);
-    $bgr('bgr-blocks-sec-hd').textContent = isCoe ? 'Line Items' : 'Projects';
-    // #bgr-program-code is `required` — hidden (display:none) by the CSS above in COE mode, and a
-    // hidden required field makes the browser's native form validation silently block the submit
-    // event entirely ("An invalid form control with name='' is not focusable", no error shown,
-    // nothing happens on Save). Must be un-required whenever it's hidden.
-    $bgr('bgr-program-code').required = !isCoe;
+    $bgr('bgr-coe-root').style.display = isCoe ? '' : 'none';
+    $bgr('bgr-pblocks-root').style.display = isCoe ? 'none' : '';
+    // COE has no Region at all (no Program/Project for it to scope — see #bgr-top-row.bgr-coe-row).
+    $bgr('bgr-top-row').classList.toggle('bgr-coe-row', isCoe);
 
     // Lazy-loaded here rather than at page load — the Account Code picker
     // (built inside bgr_addProjectBlock below) needs BGR_COA_OPTIONS already
@@ -1339,6 +2051,24 @@ async function bgr_openModal(mode, data = null) {
 
     $bgr('bgr-mode').value = mode;
     $bgr('bgr-fiscal-yr').disabled = false;
+    $bgr('bgr-region').disabled = false;
+
+    bgr_cleanupAccountMenus($bgr('bgr-coe-root'));
+    $bgr('bgr-coe-blocks-wrap').innerHTML = '';
+    bgr_cleanupAccountMenus($bgr('bgr-pblocks-wrap'));
+    $bgr('bgr-pblocks-wrap').innerHTML = '';
+
+    if (isCoe) {
+        // Type of Fund and Component are fixed for every COE request — always "Corporate Receipt" / "COE" —
+        // and no longer user-editable (the Type of Fund select is disabled, the Component one hidden
+        // entirely; see the markup above). 'edit-coe' re-applies the fixed value here too rather than
+        // keeping whatever a request saved before this was locked down might still carry — this form
+        // never offers anything else to pick any more.
+        const defaultTypeOfFundId = bgr_lookupIdByName(BGR_TYPES_OF_FUND, 'type_of_fund_id', 'CORPORATE RECEIPT');
+        const defaultComponentId = bgr_lookupIdByName(BGR_COMPONENTS, 'component_type_id', 'COE');
+        bgr_fillBlockTypeOfFund($bgr('bgr-coe-type-of-fund'), defaultTypeOfFundId);
+        bgr_fillBlockComponents($bgr('bgr-coe-component'), defaultComponentId, ['CAPITAL OUTLAY', 'OTHER-CAPITAL OUTLAY']);
+    }
 
     if (mode === 'edit-program') {
         $bgr('bgr-id').value = data.budget_req_program_id;
@@ -1347,35 +2077,41 @@ async function bgr_openModal(mode, data = null) {
 
         $bgr('bgr-fiscal-yr').value = data.fiscal_yr || '';
         $bgr('bgr-fiscal-yr').disabled = true;
-        $bgr('bgr-program-code').value = data.program_code || '';
-        bgr_fillSubPrograms(data.program_code, data.sub_program_code);
+
+        // The request's own Region isn't reassigned from here (it's the header's own rc_id — changing
+        // it would move this Program to a different budget_req header entirely) — prefilled from the
+        // existing header and locked, same as Fiscal Year just above. bgr_editProgram (budget-req-page.php)
+        // passes it along as data.rc_id. Must happen BEFORE bgr_addProgramBlock below builds this
+        // Program's own Project blocks — their code preview/typeahead both read #bgr-region.
+        $bgr('bgr-region').value = data.rc_id || '';
+        $bgr('bgr-region').disabled = true;
+        bgr_syncProjectInputsRegionState();
 
         const ctx = $bgr('bgr-program-context');
         ctx.textContent = `Editing a program under Budget Request ${data.budget_reference_number} (FY ${data.fiscal_yr}).`;
         ctx.style.display = '';
 
-        bgr_cleanupAccountMenus($bgr('bgr-blocks-wrap'));
-        $bgr('bgr-blocks-wrap').innerHTML = '';
-        (data.projects && data.projects.length ? data.projects : [{}]).forEach(p => bgr_addProjectBlock(p));
+        // Exactly one Program block — no "+ Add Program" (this mode edits a single existing
+        // Program, nothing more) and bgr_updatePblockRemoveVisibility (called inside
+        // bgr_addProgramBlock) already hides its lone Remove button.
+        $bgr('bgr-add-program-block').style.display = 'none';
+        bgr_addProgramBlock(data);
     } else if (mode === 'edit-coe') {
         // #bgr-id holds the budget_reference_number directly here (not a budget_req_program_id —
-        // a COE request has no Program) — see bgr_wireCoeDocSection() and bgr_save().
+        // a COE request has no Program) — see bgr_resetCoeDocSection() and bgr_save().
         $bgr('bgr-id').value = data.budget_reference_number;
         $bgr('bgr-modal-title').textContent = 'Edit COE Budget Request';
         $bgr('bgr-save').textContent = 'Save Request';
 
         $bgr('bgr-fiscal-yr').value = data.fiscal_yr || '';
         $bgr('bgr-fiscal-yr').disabled = true;
-        $bgr('bgr-program-code').value = '';
-        bgr_fillSubPrograms('');
 
         const ctx = $bgr('bgr-program-context');
         ctx.textContent = `Editing COE Budget Request ${data.budget_reference_number} (FY ${data.fiscal_yr}).`;
         ctx.style.display = '';
 
-        bgr_cleanupAccountMenus($bgr('bgr-blocks-wrap'));
-        $bgr('bgr-blocks-wrap').innerHTML = '';
-        bgr_addProjectBlock({ line_items: (data.coe_line_items && data.coe_line_items.length) ? data.coe_line_items : [{}] }, true);
+        bgr_groupCoeLineItemsBySubComponent(data.coe_line_items ?? []).forEach(g => bgr_addCoeSubComponentBlock(g));
+        bgr_resetCoeDocSection(data.budget_reference_number);
     } else {
         // 'add' or 'add-coe'
         $bgr('bgr-id').value = '';
@@ -1386,14 +2122,20 @@ async function bgr_openModal(mode, data = null) {
         // placeholder — the most common case, and the user can still change it.
         const currentYearOption = $bgr('bgr-fiscal-yr').querySelector(`option[value="${new Date().getFullYear()}"]`);
         $bgr('bgr-fiscal-yr').value = currentYearOption ? currentYearOption.value : '';
-        $bgr('bgr-program-code').value = '';
-        bgr_fillSubPrograms('');
 
         $bgr('bgr-program-context').style.display = 'none';
 
-        bgr_cleanupAccountMenus($bgr('bgr-blocks-wrap'));
-        $bgr('bgr-blocks-wrap').innerHTML = '';
-        bgr_addProjectBlock(null, isCoe);
+        if (isCoe) {
+            bgr_addCoeSubComponentBlock();
+            bgr_resetCoeDocSection('');
+        } else {
+            // No good default for a brand-new request — force a fresh pick every time (the previous
+            // modal session's Region, if any, must not leak in).
+            $bgr('bgr-region').value = '';
+            bgr_syncProjectInputsRegionState();
+            $bgr('bgr-add-program-block').style.display = '';
+            bgr_addProgramBlock();
+        }
     }
 
     $bgr('bgr-overlay').classList.add('open');
@@ -1401,10 +2143,13 @@ async function bgr_openModal(mode, data = null) {
 
 function bgr_closeModal() {
     $bgr('bgr-overlay').classList.remove('open');
-    bgr_cleanupAccountMenus($bgr('bgr-blocks-wrap'));
-    $bgr('bgr-blocks-wrap').innerHTML = '';
+    bgr_cleanupAccountMenus($bgr('bgr-coe-root'));
+    $bgr('bgr-coe-blocks-wrap').innerHTML = '';
+    bgr_cleanupAccountMenus($bgr('bgr-pblocks-wrap'));
+    $bgr('bgr-pblocks-wrap').innerHTML = '';
     $bgr('bgr-form').reset();
     $bgr('bgr-fiscal-yr').disabled = false;
+    $bgr('bgr-region').disabled = false;
     bgr_hideErr();
 }
 
@@ -1415,6 +2160,76 @@ function bgr_showErr(msg) {
 }
 function bgr_hideErr() {
     $bgr('bgr-err').style.display = 'none';
+}
+
+// Shared POST/PUT helper for the non-COE save paths below — plain JSON when there are no new files
+// to upload, multipart FormData (one flat doc_file_N index) otherwise, same convention bgr_saveCoe
+// uses on its own.
+async function bgr_postBody(url, method, body, docFiles) {
+    const fetchOpts = docFiles.length
+        ? (() => {
+            const fd = new FormData();
+            fd.append('data', JSON.stringify(body));
+            docFiles.forEach((f, i) => fd.append('doc_file_' + i, f));
+            return { method, credentials: 'same-origin', body: fd };
+        })()
+        : { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    const res = await fetch(url, fetchOpts);
+    return res.json();
+}
+
+// Builds ONE Program block's save payload — { programCode, subProgramCode, projects, docFiles } — or
+// a plain string error message naming this block if something required is missing. `label` is how
+// this block is named in that message: "Program" in 'edit-program' mode (only ever one, no ordinal
+// needed) or "Program N" in 'add' mode (there may be several — see bgr_save).
+function bgr_buildProgramPayload(pblock, label) {
+    const programCode    = pblock.querySelector('.bgr-pblock-program').value;
+    const subProgramCode = pblock.querySelector('.bgr-pblock-sub-program').value;
+    if (!programCode) return `${label}: select a program.`;
+
+    // The whole request's own Region — every project in it (new or existing) shares this one value
+    // now (see #bgr-region/bgr_save, which already requires it before this is ever called).
+    const rcId = $bgr('bgr-region').value;
+
+    const projects = [];
+    const docFiles = []; // one flat list across every project block under THIS Program — see bgr_getProjectDocPayload()
+    const blocks = pblock.querySelectorAll('.bgr-pblock-projects-wrap .bgr-block');
+    for (let pi = 0; pi < blocks.length; pi++) {
+        const block = blocks[pi];
+        // A matched suggestion resolves the hidden code; otherwise the typed
+        // text has no confirmed match — send it as project_name so the
+        // backend resolves/creates it atomically when the request is saved.
+        const projectCode = block.querySelector('.bgr-block-project-code').value;
+        const projectName = block.querySelector('.bgr-block-project-name').value.trim();
+        const location    = block.querySelector('.bgr-block-location').value.trim();
+        if (!projectCode && !projectName) return `${label}, project ${pi + 1}: select or enter a project.`;
+
+        const typeOfFundId = block.querySelector('.bgr-block-type-of-fund').value;
+        if (!typeOfFundId) return `${label}, project ${pi + 1}: select a type of fund.`;
+
+        const componentId = block.querySelector('.bgr-block-component').value; // optional — '' = none
+        const subComponentId = block.querySelector('.bgr-block-sub-component').value; // optional — '' = none
+
+        const sourceOfFund = block.querySelector('.bgr-block-source-of-fund').value;
+        if (!sourceOfFund) return `${label}, project ${pi + 1}: select a source of fund.`;
+
+        const programSourceId = block.querySelector('.bgr-block-program-source').value; // optional — '' = none
+
+        const amount = bgr_unformatAmount(block.querySelector('.bgr-block-amount').value);
+        if (!amount || Number(amount) <= 0) return `${label}, project ${pi + 1}: proposed amount is required.`;
+
+        // One line item, always against the same chart-of-accounts entry (id 214, "Work-in-Process
+        // Inventory") — see bgr_addProjectBlock's own doc comment for why the per-line Account Code
+        // picker was dropped from this flow.
+        const lineItems = [{ account_id: '214', type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, source_of_fund: sourceOfFund, program_source_id: programSourceId, particulars: projectName || projectCode, proposed_amount: amount }];
+
+        const supportingDocuments = bgr_getProjectDocPayload(block, docFiles);
+
+        projects.push({ project_code: projectCode, project_name: projectName, rc_id: rcId, location, line_items: lineItems, supporting_documents: supportingDocuments });
+    }
+    if (!projects.length) return `${label}: add at least one project.`;
+
+    return { programCode, subProgramCode, projects, docFiles };
 }
 
 async function bgr_save(ev) {
@@ -1428,71 +2243,74 @@ async function bgr_save(ev) {
 
     if (mode === 'add-coe' || mode === 'edit-coe') { await bgr_saveCoe(mode, id, fiscalYr); return; }
 
-    const programCode    = $bgr('bgr-program-code').value;
-    const subProgramCode = $bgr('bgr-sub-program-code').value;
-    if (!programCode) { bgr_showErr('Select a program.'); return; }
+    // 'add'/'edit-program' only — COE has no Region at all (see #bgr-top-row.bgr-coe-row). This is
+    // the one Region the whole request (every Program/Project in it) shares — for 'add' it also
+    // becomes the budget_req header's own rc_id (see the POST /budget_req/add body below).
+    const regionId = $bgr('bgr-region').value;
+    if (!regionId) { bgr_showErr('Select a region.'); return; }
 
-    const projects = [];
-    const docFiles = []; // one flat list across every project block — see bgr_getProjectDocPayload()
-    const blocks = document.querySelectorAll('#bgr-blocks-wrap .bgr-block');
-    for (let pi = 0; pi < blocks.length; pi++) {
-        const block = blocks[pi];
-        // A matched suggestion resolves the hidden code; otherwise the typed
-        // text has no confirmed match — send it as project_name so the
-        // backend resolves/creates it atomically when the request is saved.
-        const projectCode = block.querySelector('.bgr-block-project-code').value;
-        const projectName = block.querySelector('.bgr-block-project-name').value.trim();
-        const location    = block.querySelector('.bgr-block-location').value.trim();
-        if (!projectCode && !projectName) { bgr_showErr(`Project ${pi + 1}: select or enter a project.`); return; }
+    if (mode === 'edit-program') {
+        const pblock  = document.querySelector('#bgr-pblocks-wrap .bgr-pblock');
+        const payload = bgr_buildProgramPayload(pblock, 'Program');
+        if (typeof payload === 'string') { bgr_showErr(payload); return; }
 
-        const rows = Array.from(block.querySelectorAll('.bgr-block-li-tbody tr'));
-        if (!rows.length) { bgr_showErr(`Project ${pi + 1}: add at least one line item.`); return; }
+        const body   = { fiscal_yr: fiscalYr, program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects };
+        const url    = `${BGR_API}/program/update/${id}`;
+        const method = payload.docFiles.length ? 'POST' : 'PUT'; // PHP only populates $_FILES/multipart bodies on POST
 
-        const lineItems = [];
-        for (let li = 0; li < rows.length; li++) {
-            const tr          = rows[li];
-            const accountId   = tr.querySelector('.bgr-li-account-id').value;
-            const particulars = tr.querySelector('.bgr-li-particulars').value.trim();
-            const amount      = bgr_unformatAmount(tr.querySelector('.bgr-li-amt').value);
-            if (!accountId) { bgr_showErr(`Project ${pi + 1}, line item ${li + 1}: select a chart of accounts entry.`); return; }
-            if (!particulars) { bgr_showErr(`Project ${pi + 1}, line item ${li + 1}: particulars is required.`); return; }
-            if (!amount) { bgr_showErr(`Project ${pi + 1}, line item ${li + 1}: proposed amount is required.`); return; }
-            lineItems.push({ account_id: accountId, particulars, proposed_amount: amount });
+        window.PagePreloader?.show();
+        try {
+            const json = await bgr_postBody(url, method, body, payload.docFiles);
+            if (!json.success) throw new Error(json.message || 'Failed to save.');
+            bgr_toast('Program updated successfully.', 'success');
+            bgr_closeModal();
+            window.bgr_afterSave?.(mode, json);
+        } catch (e) {
+            bgr_showErr(e.message);
+        } finally {
+            window.PagePreloader?.hide();
         }
-
-        const supportingDocuments = bgr_getProjectDocPayload(block, docFiles);
-
-        projects.push({ project_code: projectCode, project_name: projectName, location, line_items: lineItems, supporting_documents: supportingDocuments });
+        return;
     }
-    if (!projects.length) { bgr_showErr('Add at least one project.'); return; }
 
-    const body = { fiscal_yr: fiscalYr, program_code: programCode, sub_program_code: subProgramCode, projects };
-    // PHP only populates $_FILES/multipart bodies on POST — editing a program
-    // normally PUTs, but switches to POST when there's a new file to carry.
-    const url    = mode === 'edit-program' ? `${BGR_API}/program/update/${id}` : `${BGR_API}/add`;
-    const method = (mode === 'edit-program' && !docFiles.length) ? 'PUT' : 'POST';
+    // 'add' — one or more Program blocks (see "+ Add Program"), each its own POST /budget_req/add
+    // call, run SEQUENTIALLY (not Promise.all): every call targets the same (fiscal year, Region) —
+    // the first one may need to CREATE that header (BudgetReqService::addProgram, now keyed by the
+    // chosen Region's own rc_id, not FMD's own account) before the next can append another Program to
+    // it. Validate every block BEFORE saving any of them, so a mistake in block 3 doesn't leave
+    // blocks 1-2 already saved while block 3 is rejected.
+    const pblocks  = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
+    const payloads = [];
+    for (let i = 0; i < pblocks.length; i++) {
+        const label   = pblocks.length > 1 ? `Program ${i + 1}` : 'Program';
+        const payload = bgr_buildProgramPayload(pblocks[i], label);
+        if (typeof payload === 'string') { bgr_showErr(payload); return; }
+        payloads.push(payload);
+    }
 
     window.PagePreloader?.show();
+    let savedCount = 0;
     try {
-        let fetchOpts;
-        if (docFiles.length) {
-            const fd = new FormData();
-            fd.append('data', JSON.stringify(body));
-            docFiles.forEach((f, i) => fd.append('doc_file_' + i, f));
-            fetchOpts = { method, credentials: 'same-origin', body: fd };
-        } else {
-            fetchOpts = { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+        let lastJson = null;
+        for (const payload of payloads) {
+            const body = { fiscal_yr: fiscalYr, rc_id: regionId, program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects };
+            lastJson = await bgr_postBody(`${BGR_API}/add`, 'POST', body, payload.docFiles);
+            if (!lastJson.success) {
+                // Every Program before this one already committed server-side (each call is its own
+                // transaction) — say so, rather than implying nothing was saved.
+                throw new Error(
+                    (savedCount > 0 ? `${savedCount} program(s) were already saved. ` : '')
+                    + (lastJson.message || `Failed to save program ${savedCount + 1}.`)
+                );
+            }
+            savedCount++;
         }
-        const res  = await fetch(url, fetchOpts);
-        const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to save.');
-
-        const message = mode === 'edit-program'
-            ? 'Program updated successfully.'
-            : (json.created_new_header ? 'Budget request created successfully.' : 'Program added to the existing budget request.');
+        const message = payloads.length > 1
+            ? `${savedCount} programs added to the budget request.`
+            : (lastJson.created_new_header ? 'Budget request created successfully.' : 'Program added to the existing budget request.');
         bgr_toast(message, 'success');
         bgr_closeModal();
-        window.bgr_afterSave?.(mode, json);
+        window.bgr_afterSave?.(mode, lastJson);
     } catch (e) {
         bgr_showErr(e.message);
     } finally {
@@ -1500,29 +2318,45 @@ async function bgr_save(ev) {
     }
 }
 
-// 'add-coe'/'edit-coe' save — a COE request is exactly ONE block (the single flat
-// line-items table + its Supporting Documents, see bgr_addProjectBlock's coeMode branch):
+// 'add-coe'/'edit-coe' save — one or more Sub-Component blocks (see bgr_addCoeSubComponentBlock()),
+// each with its own line-items table, plus the request-level Supporting Documents section:
 // no Program/Sub-Program, no project_code/project_name/location, and it posts to the
 // dedicated COE endpoints instead of /add or /program/update.
 async function bgr_saveCoe(mode, id, fiscalYr) {
-    const block = document.querySelector('#bgr-blocks-wrap .bgr-block');
-    const rows  = block ? Array.from(block.querySelectorAll('.bgr-block-li-tbody tr')) : [];
-    if (!rows.length) { bgr_showErr('Add at least one line item.'); return; }
+    const blocks = Array.from(document.querySelectorAll('#bgr-coe-blocks-wrap .bgr-block'));
+    if (!blocks.length) { bgr_showErr('Add at least one Component block.'); return; }
+
+    // Type of Fund/Component are shared across every line item in this COE request (see
+    // #bgr-coe-root's own row). Sub-Component is NOT — each block below carries its own pick,
+    // applied to every line item nested under THAT block only.
+    const typeOfFundId = $bgr('bgr-coe-type-of-fund').value;
+    const componentId  = $bgr('bgr-coe-component').value;
+    if (!typeOfFundId) { bgr_showErr('Select a type of fund.'); return; }
 
     const lineItems = [];
-    for (let li = 0; li < rows.length; li++) {
-        const tr          = rows[li];
-        const accountId   = tr.querySelector('.bgr-li-account-id').value;
-        const particulars = tr.querySelector('.bgr-li-particulars').value.trim();
-        const amount      = bgr_unformatAmount(tr.querySelector('.bgr-li-amt').value);
-        if (!accountId) { bgr_showErr(`Line item ${li + 1}: select a chart of accounts entry.`); return; }
-        if (!particulars) { bgr_showErr(`Line item ${li + 1}: particulars is required.`); return; }
-        if (!amount) { bgr_showErr(`Line item ${li + 1}: proposed amount is required.`); return; }
-        lineItems.push({ account_id: accountId, particulars, proposed_amount: amount });
+    let liIndex = 0;
+    let blockIndex = 0;
+    for (const block of blocks) {
+        blockIndex++;
+        const subComponentId = block.querySelector('.bgr-coe-subcomp-select').value;
+        if (!subComponentId) { bgr_showErr(`Component block ${blockIndex}: select a component.`); return; }
+        for (const tr of block.querySelectorAll('.bgr-block-li-tbody tr')) {
+            liIndex++;
+            const accountId   = tr.querySelector('.bgr-li-account-id').value;
+            const particulars = tr.querySelector('.bgr-li-particulars').value.trim();
+            const sourceOfFund = tr.querySelector('.bgr-li-source-of-fund').value;
+            const amount      = bgr_unformatAmount(tr.querySelector('.bgr-li-amt').value);
+            if (!accountId) { bgr_showErr(`Line item ${liIndex}: select a chart of accounts entry.`); return; }
+            if (!particulars) { bgr_showErr(`Line item ${liIndex}: particulars is required.`); return; }
+            if (!sourceOfFund) { bgr_showErr(`Line item ${liIndex}: select a source of fund.`); return; }
+            if (!amount) { bgr_showErr(`Line item ${liIndex}: proposed amount is required.`); return; }
+            lineItems.push({ account_id: accountId, type_of_fund_id: typeOfFundId, component_id: componentId, sub_component_id: subComponentId, source_of_fund: sourceOfFund, particulars, proposed_amount: amount });
+        }
     }
+    if (!lineItems.length) { bgr_showErr('Add at least one line item.'); return; }
 
     const docFiles = [];
-    const supportingDocuments = bgr_getProjectDocPayload(block, docFiles);
+    const supportingDocuments = bgr_getProjectDocPayload($bgr('bgr-coe-docs'), docFiles);
 
     const body   = { fiscal_yr: fiscalYr, line_items: lineItems, supporting_documents: supportingDocuments };
     const url    = mode === 'edit-coe' ? `${BGR_API}/coe/update/${id}` : `${BGR_API}/add-coe`;
@@ -1608,9 +2442,15 @@ function bgr_updateLineItemTotal(blockEl) {
 function bgr_updateGrandTotal() {
     const display = $bgr('bgr-grand-total-display');
     if (!display) return;
-    const total = Array.from(document.querySelectorAll('#bgr-blocks-wrap .bgr-block-li-total-amt'))
+    // COE mode's per-project line-item totals (.bgr-block-li-total-amt, #bgr-coe-blocks-wrap's one
+    // block) and the regular flow's single Proposed Amount fields (.bgr-block-amount, summed across
+    // EVERY Program block's own Projects) never coexist in the same modal session — summing both,
+    // unscoped, is just a convenient way to cover either mode with one function.
+    const liTotal = Array.from(document.querySelectorAll('.bgr-block-li-total-amt'))
         .reduce((sum, cell) => sum + (parseFloat(bgr_unformatAmount(cell.textContent)) || 0), 0);
-    display.value = bgr_fmtAmountInitial(total) || '0.00';
+    const amtTotal = Array.from(document.querySelectorAll('.bgr-block-amount'))
+        .reduce((sum, input) => sum + (parseFloat(bgr_unformatAmount(input.value)) || 0), 0);
+    display.value = bgr_fmtAmountInitial(liTotal + amtTotal) || '0.00';
 }
 function bgr_fmtAmountInitial(v) {
     return (v || v === 0) && v !== '' ? Number(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '';

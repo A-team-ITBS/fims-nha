@@ -4,9 +4,6 @@ namespace PHPMaker2024\FIMS;
 $_prp_api = Config('API.FIMS_URL');
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 <script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
@@ -53,7 +50,7 @@ $_prp_api = Config('API.FIMS_URL');
     /* ── Details modal (same design as the Memo Request details) ── */
     .prp-md-ov { display:none;position:fixed;inset:0;z-index:9060;padding:16px;box-sizing:border-box;align-items:center;justify-content:center;background:rgba(15,32,69,.55);font-family:'IBM Plex Sans',sans-serif; }
     .prp-md-ov.open { display:flex; }
-    .prp-md { display:flex;flex-direction:column;width:100%;max-width:1400px;max-height:100%;overflow:hidden;border-radius:14px;background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text, #1A1B21);box-shadow:0 24px 64px rgba(0,0,0,.35); }
+    .prp-md { display:flex;flex-direction:column;max-height:100%;overflow:hidden;border-radius:14px;background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text, #1A1B21);box-shadow:0 24px 64px rgba(0,0,0,.35); }
     .prp-md-hdr { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:var(--afims-heading-fill, #000E3E);color:#fff; }
     .prp-md-title { margin:0;font-size:15px;font-weight:600;color:inherit; }
     .prp-md-ref { margin-left:8px;font-family:'IBM Plex Mono',monospace;font-weight:600;letter-spacing:.02em;color:#C7D4F5; }
@@ -167,23 +164,24 @@ $_prp_api = Config('API.FIMS_URL');
     .prp-mh { margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--afims-border, #E4ECF2);font-size:13px;font-weight:700;color:var(--afims-heading, #000E3E);display:flex;align-items:center;gap:8px; }
     .prp-mh::before { content:'';width:4px;height:14px;border-radius:2px;background:var(--afims-primary, #0035A9); }
     @media (max-width:760px) { .prp-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } }
+
 </style>
 
 <div id="prp-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-title">Property Records</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Property Records</h1>
+            <p class="app-page-subtitle">Property, plant and equipment by category, with their depreciation and the quarter's pro-forma JEV.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="prp-refresh" type="button" class="nha-btn-hdr" title="Reload the property records">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -331,7 +329,7 @@ $_prp_api = Config('API.FIMS_URL');
 
     <!-- ═════════ PRO-FORMA JEV: the depreciation of a quarter, by category (Book, Quarter, Particulars, account rows) ═════════ -->
     <div id="prp-pf-overlay" class="nha-overlay">
-        <div class="nha-modal" style="max-width:1500px;width:96vw;">
+        <div class="nha-modal u-modal-2xl">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title">Pro-forma JEV — Depreciation of PPE</h3>
                 <button type="button" class="nha-modal-close" id="prp-pf-close" aria-label="Close">&times;</button>
@@ -372,7 +370,7 @@ $_prp_api = Config('API.FIMS_URL');
 
     <!-- ── print preview of the pro-forma JEV (the JEV form from POST /print/jev) ── -->
     <div id="prp-pv-overlay" class="nha-overlay" style="z-index:100001;">
-        <div class="nha-modal" style="max-width:1300px;width:96vw;height:92vh;display:flex;flex-direction:column;">
+        <div class="nha-modal u-modal-2xl" style="height:92vh;display:flex;flex-direction:column;">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title">Journal Entry Voucher — Print Preview</h3>
                 <button type="button" class="nha-modal-close" id="prp-pv-close" aria-label="Close">&times;</button>
@@ -390,7 +388,7 @@ $_prp_api = Config('API.FIMS_URL');
 
     <!-- ═════════ ADD FROM PIS (window): PIS is only a source to search; the selected items are INSERTED into fims.property_records ═════════ -->
     <div id="prp-add-overlay" class="nha-overlay">
-        <div class="nha-modal nha-modal-xl">
+        <div class="nha-modal u-modal-xl">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title">Add Property Records from the Property Inventory System</h3>
                 <button type="button" class="nha-modal-close" id="prp-add-close" aria-label="Close">&times;</button>
@@ -473,7 +471,7 @@ $_prp_api = Config('API.FIMS_URL');
 
     <!-- ── DETAILS (read-only; same design as the Memo Request details) ── -->
     <div id="prp-overlay" class="prp-md-ov">
-        <div class="prp-md" role="dialog" aria-modal="true" aria-labelledby="prp-md-title">
+        <div class="prp-md u-modal-2xl" role="dialog" aria-modal="true" aria-labelledby="prp-md-title">
             <div class="prp-md-hdr">
                 <h3 class="prp-md-title" id="prp-md-title"><span>Property Record Details</span><span class="prp-md-ref" id="prp-md-ref"></span><span class="prp-md-status" id="prp-md-status"></span></h3>
                 <button type="button" class="prp-md-close" id="prp-modal-close" aria-label="Close">&times;</button>

@@ -4,9 +4,6 @@ namespace PHPMaker2024\FIMS;
 $_rc_api = Config('API.FIMS_URL');
 ?>
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 <style>
 /* ── Actions dropdown — same menu as the Memo Requests / Budget Proposal lists ── */
@@ -36,23 +33,24 @@ html.afims-dark[data-bs-theme="dark"] #rc-root .nha-menu-item:hover { color:#FFF
 html.afims-dark[data-bs-theme="dark"] #rc-root .nha-menu-item.danger { color:#F87171; }
 html.afims-dark[data-bs-theme="dark"] #rc-root .nha-menu-item.danger:hover { color:#FCA5A5;background:rgba(220,53,69,.18); }
 html.afims-dark[data-bs-theme="dark"] #rc-root .nha-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
+
 </style>
 
 <div id="rc-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <div class="nha-hdr no-print">
-        <div class="nha-hdr-l">
-            <div class="nha-hdr-ico">
-                <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4m-4 6h.01M9 14h.01M9 17h.01"/>
-                </svg>
-            </div>
-            <div>
-                <div class="nha-hdr-title">Responsibility Center</div>
-            </div>
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <div class="app-page-header no-print">
+        <div class="app-page-header-icon">
+            <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4m-4 6h.01M9 14h.01M9 17h.01"/>
+            </svg>
         </div>
-        <div class="nha-hdr-r">
+        <div>
+            <h1 class="app-page-title">Responsibility Center</h1>
+            <p class="app-page-subtitle">The offices of the agency — groups, departments, regions and districts — and which of them hold a budget.</p>
+        </div>
+        <div class="app-page-header-actions">
             <button id="rc-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh

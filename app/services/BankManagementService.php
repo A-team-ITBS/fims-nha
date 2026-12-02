@@ -227,6 +227,24 @@ class BankManagementService
         return $this->ok($rows ?: []);
     }
 
+    // Every bank account on file, whatever its status — the option list for a
+    // "Bank Account No." dropdown outside this page (the SARO / NCA form,
+    // form/saro-processing-form.php, stores account_number as text in
+    // fims.fund_tracking.bank_account_no). Deliberately NOT filtered on
+    // status/is_active the way CheckProcessingService::getBankAccounts() is:
+    // a SARO may sit on an account that has since gone dormant or closed.
+    public function getAll()
+    {
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT bank_account_id, account_name, account_number, bank_name, status, is_active
+             FROM {$this->tableBankAccounts}
+             ORDER BY account_name",
+            'DB'
+        );
+
+        return $this->ok($rows ?: []);
+    }
+
     // ── Fund Sweeping ──
     // Bulk-prepares DRAFT FTLAs (fims.fund_transfers, via FtlaService —
     // same create() the manual FTLA form posts to) that move each of a
@@ -249,24 +267,100 @@ class BankManagementService
     // an account, every un-swept deposit it just summed gets marked
     // is_swept = TRUE (see migration "56 - collection_report_deposits_
     // add_swept_tracking.sql") so the same money is never swept twice.
-    private function unsweptDepositBalanceSql(): string
+    // $asOf, when given, restricts the sum to deposits whose own date (own
+    // period_from, falling back to the parent Collection Report's
+    // report_date when blank — see below) is on or before $asOf AND isn't a
+    // Saturday/Sunday (EXTRACT(DOW) 0/6, the office doesn't collect on
+    // weekends so a weekend date is almost certainly a data-entry slip).
+    // Deliberately NO lower bound: an earlier version also required the
+    // date to be within a trailing N-day window, which meant any un-swept
+    // deposit older than that window silently vanished from every sweep
+    // forever — real, still-un-deposited money just disappearing is worse
+    // than showing a stale-looking balance. previewFundSweep()/
+    // processFundSweep() both pass $asOf = yesterday (see
+    // sweepCutoffDate()) so today's own deposit isn't swept same-day; the
+    // params stay optional in case something else needs the plain
+    // per-account balance later.
+    private function unsweptDepositBalanceSql(?string $asOf = null): string
     {
-        return "(SELECT COALESCE(SUM(amount), 0) FROM fims.collection_report_deposits crd
-                 WHERE crd.bank_account_id = ba.bank_account_id AND crd.is_swept = FALSE)";
+        $periodFilter = '';
+        if ($asOf !== null) {
+            // Period From/To is left blank by default on a Deposit row (see
+            // collections-page.php's renderColDepositRow()) — a deposit with
+            // no period set would otherwise vanish from every sweep (NULL
+            // comparisons are never true in SQL), so fall back to the
+            // deposit's own parent Collection Report's report_date here.
+            $periodFilter = ' AND COALESCE(crd.period_from, cr.report_date) <= ' . $this->str($asOf) . '
+                              AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)';
+        }
+
+        return "(SELECT COALESCE(SUM(crd.amount), 0) FROM fims.collection_report_deposits crd
+                 JOIN fims.collection_reports cr ON cr.collection_report_id = crd.collection_report_id
+                 WHERE crd.bank_account_id = ba.bank_account_id AND crd.is_swept = FALSE{$periodFilter})";
+    }
+
+    // Just "yesterday" — today's own deposit isn't included yet (same-day
+    // money shouldn't be swept out from under whoever just entered it), but
+    // everything un-swept before that is fair game, no matter how old.
+    // An earlier version bounded this to a fixed trailing window (6 days
+    // back), meant to approximate "Friday through Wednesday, excluding
+    // weekends" — but a FIXED-length window that only resets when swept
+    // means any un-swept deposit older than the window silently stops being
+    // counted, forever, the moment a sweep gets missed for a stretch — real
+    // money disappearing from view is worse than an occasional backlog.
+    // Weekends are still excluded, just at the SQL level instead
+    // (unsweptDepositBalanceSql()'s own DOW filter on each deposit's own
+    // date), so there's no need for this to bound the start of the range.
+    private function sweepCutoffDate(): string
+    {
+        return date('Y-m-d', strtotime('-1 day'));
     }
 
     public function previewFundSweep($rcId)
     {
         $rcId = trim((string) $rcId);
-        $balanceSql = $this->unsweptDepositBalanceSql();
+        $asOf = $this->sweepCutoffDate();
+        $balanceSql = $this->unsweptDepositBalanceSql($asOf);
         $rows = App\ExecuteRowsAssociative(
             "SELECT ba.bank_account_id, ba.account_name, ba.bank_name,
                     {$balanceSql} AS current_balance,
-                    ba.main_depository_account_id, md.account_name AS main_depository_account_name
+                    ba.main_depository_account_id, md.account_name AS main_depository_account_name,
+                    gl.account_code AS gl_account_code, gl.account_title AS gl_account_title,
+                    sl.account_code AS sl_account_code, sl.account_title AS sl_account_title,
+                    ba.account_code AS bank_account_code,
+                    md.account_code AS main_depository_account_code, mdsl.account_code AS main_depository_sl_code
              FROM {$this->tableBankAccounts} ba
              LEFT JOIN {$this->tableBankAccounts} md ON md.bank_account_id = ba.main_depository_account_id
+             LEFT JOIN {$this->tableChartOfAccounts} mdsl ON mdsl.account_id = md.sl_code
+             LEFT JOIN {$this->tableChartOfAccounts} gl ON gl.account_id = ba.coa_account_id
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              WHERE " . ($rcId === '' ? 'ba.rc_id IS NULL' : 'ba.rc_id = ' . $this->str($rcId)) . "
              ORDER BY ba.account_name",
+            'DB'
+        );
+
+        return $this->ok($rows ?: []);
+    }
+
+    // The individual Deposit rows that make up one account's "Balance" in
+    // previewFundSweep() above — same WHERE clause as
+    // unsweptDepositBalanceSql()'s own filtered form, just returning rows
+    // instead of a SUM, so the Fund Sweeping tab can show what it's about to
+    // sweep instead of just the one total.
+    public function getFundSweepDepositBreakdown($bankAccountId)
+    {
+        $bankAccountId = (int) $bankAccountId;
+        $asOf = $this->sweepCutoffDate();
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT crd.deposit_id, crd.amount, COALESCE(crd.period_from, cr.report_date) AS deposit_date,
+                    cr.collection_report_id, cr.collecting_office, rc.rc_code, rc.rc_name
+             FROM fims.collection_report_deposits crd
+             JOIN fims.collection_reports cr ON cr.collection_report_id = crd.collection_report_id
+             LEFT JOIN {$this->tableResponsibilityCode} rc ON rc.rc_id = cr.rc_id
+             WHERE crd.bank_account_id = {$bankAccountId} AND crd.is_swept = FALSE
+               AND COALESCE(crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
+               AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)
+             ORDER BY deposit_date, crd.deposit_id",
             'DB'
         );
 
@@ -278,17 +372,37 @@ class BankManagementService
     // can't sweep an account outside the region it claims) — lets the
     // Fund Sweeping tab's per-row checkboxes pick which eligible accounts
     // actually get swept, instead of always sweeping every eligible
-    // account in the region.
-    public function processFundSweep($rcId, array $accountIds = [])
+    // account in the region. No automatic/scheduled trigger exists and no
+    // day gate either — this is only ever called by a logged-in user
+    // clicking "Process Fund Sweep" (app/pages/fund-sweeping-page.php),
+    // runs on demand, any day, as soon as they notice pending money via
+    // that page's "pending (un-swept) deposits" alert. Deposits dated up
+    // through yesterday are swept (see sweepCutoffDate()), weekends
+    // excluded, with NO lower bound — same cutoff previewFundSweep() above
+    // sums, so what's shown is what actually gets processed.
+    // $bookId, when given, also creates the settlement JEV (DRAFT, via
+    // DisbursementVoucherService::createStandaloneJev() — same as the
+    // Collections page) per swept account — Dr Main Depository's SL/GL code,
+    // Cr the swept account's — and links it onto the FTLA's jev_id.
+    // FtlaService::update() skips its own settlement JEV when jev_id is
+    // already set, so this never double-posts. A JEV failure keeps the FTLA
+    // and is reported in 'jev_error' for that row.
+    public function processFundSweep($rcId, array $accountIds = [], $bookId = null)
     {
         $userId = (int) App\CurrentUserID();
         $rcId = trim((string) $rcId);
-        $balanceSql = $this->unsweptDepositBalanceSql();
+        $asOf = $this->sweepCutoffDate();
+        $balanceSql = $this->unsweptDepositBalanceSql($asOf);
         $accountIds = array_values(array_filter(array_map('intval', $accountIds)));
         $accountFilter = $accountIds ? ' AND ba.bank_account_id IN (' . implode(',', $accountIds) . ')' : '';
         $rows = App\ExecuteRowsAssociative(
-            "SELECT ba.bank_account_id, ba.account_name, {$balanceSql} AS current_balance, ba.main_depository_account_id
+            "SELECT ba.bank_account_id, ba.account_name, {$balanceSql} AS current_balance, ba.main_depository_account_id,
+                    COALESCE(sl.account_code, ba.account_code) AS jev_code,
+                    COALESCE(mdsl.account_code, md.account_code) AS main_jev_code
              FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
+             LEFT JOIN {$this->tableBankAccounts} md ON md.bank_account_id = ba.main_depository_account_id
+             LEFT JOIN {$this->tableChartOfAccounts} mdsl ON mdsl.account_id = md.sl_code
              WHERE " . ($rcId === '' ? 'ba.rc_id IS NULL' : 'ba.rc_id = ' . $this->str($rcId)) . $accountFilter,
             'DB'
         ) ?: [];
@@ -317,18 +431,49 @@ class BankManagementService
                 'from_accounts' => [['bank_account_id' => $row['bank_account_id'], 'amount' => $amount]],
                 'to_bank_account_id' => $toId,
                 'transfer_amount' => $amount,
-                'purpose' => 'Fund Sweep — ' . $row['account_name'] . ' to Main Depository',
+                'purpose' => 'Fund Sweep — ' . $row['account_name'] . ' to Main Depository (as of ' . $asOf . ')',
                 'status' => 'DRAFT',
             ], $userId);
             if ($result['success'] ?? false) {
                 $fundTransferId = (int) ($result['data']['fund_transfer_id'] ?? 0);
                 App\Execute(
-                    "UPDATE fims.collection_report_deposits
+                    "UPDATE fims.collection_report_deposits crd
                      SET is_swept = TRUE, swept_fund_transfer_id = {$fundTransferId}
-                     WHERE bank_account_id = {$row['bank_account_id']} AND is_swept = FALSE",
+                     FROM fims.collection_reports cr
+                     WHERE crd.collection_report_id = cr.collection_report_id
+                       AND crd.bank_account_id = {$row['bank_account_id']} AND crd.is_swept = FALSE
+                       AND COALESCE(crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
+                       AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)",
                     'DB'
                 );
-                $created[] = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'ftla_number' => $result['data']['ftla_number'] ?? null];
+                $entry = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'ftla_number' => $result['data']['ftla_number'] ?? null];
+                if ($bookId !== null && $bookId !== '') {
+                    if (!$row['jev_code'] || !$row['main_jev_code']) {
+                        $entry['jev_error'] = 'A bank account has no Chart-of-Accounts code mapped.';
+                    } else {
+                        $jev = (new DisbursementVoucherService())->createStandaloneJev([
+                            'jev_date'    => date('Y-m-d'),
+                            'book_id'     => $bookId,
+                            'particulars' => 'Fund Sweep — ' . $row['account_name'] . ' to Main Depository via ' . ($entry['ftla_number'] ?? ''),
+                            'lines'       => [
+                                ['account_code' => $row['main_jev_code'], 'debit' => $amount, 'credit' => 0, 'description' => 'Settlement — to Main Depository'],
+                                ['account_code' => $row['jev_code'], 'debit' => 0, 'credit' => $amount, 'description' => 'Settlement — from swept account'],
+                            ],
+                        ], $userId);
+                        if ($jev['success'] ?? false) {
+                            $jevId = (int) $jev['data']['jev_id'];
+                            App\Execute("UPDATE fims.journal_entry_vouchers SET source_module = 'TREASURY', doc_ref_no = " . $this->str((string) ($entry['ftla_number'] ?? '')) . " WHERE jev_id = {$jevId}", 'DB');
+                            App\Execute("UPDATE fims.fund_transfers SET jev_id = {$jevId} WHERE fund_transfer_id = {$fundTransferId}", 'DB');
+                            $entry['jev_no'] = $jev['data']['jev_no'];
+                        } else {
+                            $entry['jev_error'] = $jev['message'] ?? 'Could not create the JEV.';
+                            if (!empty($jev['errors'])) {
+                                $entry['jev_error'] .= ' ' . implode(' ', (array) $jev['errors']);
+                            }
+                        }
+                    }
+                }
+                $created[] = $entry;
             } else {
                 $skipped[] = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'reason' => $result['message'] ?? 'Could not create FTLA.'];
             }
