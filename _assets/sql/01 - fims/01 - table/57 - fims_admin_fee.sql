@@ -15,14 +15,11 @@
 -- user_id: the Accounting user who added the row (Select Billing DVs).
 -- ============================================================================
 
--- The row statuses — same convention as the FTLA (02 - sample_data/12): a stable status_code, an editable display name and color.
-INSERT INTO fims.settings_status (status_for, status_code, name, color)
-SELECT 'admin_fee_billings', v.code, v.name, v.color
-FROM (VALUES ('DRAFT', 'Draft', '#6B7280'),
-             ('FOR_FMD', 'For FMD Approval', '#D97706'),
-             ('APPROVED', 'Approved', '#16A34A'),
-             ('DISAPPROVED', 'Disapproved', '#DC2626')) AS v (code, name, color)
-WHERE NOT EXISTS (SELECT 1 FROM fims.settings_status s WHERE s.status_for = 'admin_fee_billings' AND s.status_code = v.code);
+-- The row statuses (status_for = 'admin_fee_billings', status_code) are seeded in
+-- "04 - seed_data/27 - admin_fee_billings_statuses.sql" — not here: this is the "01 - table" phase
+-- (CREATE TABLE only), which always runs BEFORE every alter_table phase, and status_code is a
+-- column that only exists once "03 - alter_table"'s settings_status alter has run. (Seeding it here
+-- failed outright on a fresh install: "column status_code does not exist".)
 
 CREATE TABLE IF NOT EXISTS fims.admin_fee_rates (
     rate_id     SERIAL PRIMARY KEY,
