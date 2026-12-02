@@ -124,6 +124,11 @@ class BudgetLineItemService
             // reason, and CO/COE detection there now reads project_code (always present for CO, never
             // for COE), not these two fields, precisely so they're free to come back empty. A COE line
             // keeps its real account_code/account_title — a genuine pick among several accounts.
+            //
+            // component_name/sub_component_name/program_source_name: shown read-only on a CO line's own row
+            // in the Memo Request form (budget-allocation-form.php's cobSelect()) next to Available Amount —
+            // all three are optional on budget-req-form.php's Project block, so any can legitimately come
+            // back NULL.
             $sql = 'SELECT li.budget_line_item_id, li.budget_reference_number, br.fiscal_yr,
                            brpr.program_code, brpr.sub_program_code, brp.project_code, pj.project_name,
                            li.type_of_fund_id, tf.name AS type_of_fund, li.source_of_fund,
@@ -132,7 +137,8 @@ class BudgetLineItemService
                            CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_title END AS account_title,
                            li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
                            '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
-                           li.particulars, st.name AS status_name
+                           li.particulars, st.name AS status_name,
+                           ct.name AS component_name, sct.name AS sub_component_name, ps.name AS program_source_name
                     FROM {$this->table} li
                     JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = li.budget_reference_number
                     JOIN {$this->tableStatus} st ON st.id = br.status_id
@@ -141,6 +147,9 @@ class BudgetLineItemService
                     LEFT JOIN {$this->tableProject} pj ON pj.project_code = brp.project_code
                     LEFT JOIN {$this->tableTypeOfFund} tf ON tf.type_of_fund_id = li.type_of_fund_id
                     LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
+                    LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
+                    LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
+                    LEFT JOIN {$this->tableProgramSource} ps ON ps.program_source_id = li.program_source_id
                     LEFT JOIN (".BudgetLineBalanceSql::earmarkAggregateSql($this->tableEarmark, $this->tableBudgetAllocation).') ear
                            ON ear.budget_line_item_id = li.budget_line_item_id
                     WHERE '.implode(' AND ', $where).'

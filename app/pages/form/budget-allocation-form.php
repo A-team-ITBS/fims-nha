@@ -317,12 +317,28 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 		   toggled in lockstep with .baa-bv-group's own display:none) — the remaining fields share the row evenly
 		   instead of leaving its 2fr track empty. Combined with .baa-no-cash (CBA's own always-hidden Cash
 		   Requirements) when both apply — the higher specificity of the two classes together wins over either
-		   alone, so a CO line on a CBA (Account Code AND Cash Requirements both hidden) gets the 2-column rule. */
+		   alone, so a CO line on a CBA (Account Code AND Cash Requirements both hidden) gets the 2-column rule.
+		   The SAME .baa-no-account class also reveals the 4 extra read-only CO-only fields (Component / Sub-Component /
+		   Source of Fund / Program Source — see .baa-co-detail-group below and baaRowTemplate()'s own doc
+		   comment), so their tracks (narrower — short text, not currency) are included here too — in DOM
+		   order: Component, Sub-Component, Source of Fund, Program Source, Available Amount, Requested Amount,
+		   (Cash Requirements) — Available Amount sits right next to Requested Amount, not up by Account
+		   Code any more. */
 		.cba-form-container .form-row.cols-baa.baa-no-account {
-			grid-template-columns: 1fr 1fr 1fr;
+			grid-template-columns: 0.8fr 1.1fr 0.7fr 1.5fr 0.7fr 0.7fr 1fr;
 		}
 		.cba-form-container .form-row.cols-baa.baa-no-cash.baa-no-account {
-			grid-template-columns: 1fr 1fr;
+			grid-template-columns: 0.8fr 1.1fr 0.7fr 1.5fr 0.7fr 0.7fr;
+		}
+
+		/* The 3 CO-only fields above — hidden by default (not a CO line, or nothing resolved yet), shown
+		   purely by CSS once the row's own .baa-no-account class says so (the same class/condition that
+		   hides Account Code and resizes the grid above) — no separate JS toggle needed. */
+		.cba-form-container .baa-co-detail-group {
+			display: none;
+		}
+		.cba-form-container .baa-line.baa-no-account .baa-co-detail-group {
+			display: flex;
 		}
 
 		@media (max-width: 760px) {
@@ -492,6 +508,26 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			color: var(--afims-text-disabled, #A9AAB8);
 			background-color: var(--afims-surface-subtle, #F4F7FA);
 			cursor: not-allowed;
+		}
+
+		/* Available Amount and the 3 CO-only reference fields (Sub-Component / Source of Fund /
+		   Program Source) are disabled so they can't be edited, but they're meant to be READ, not
+		   ignored like a genuinely inert control — the washed-out color above is too low-contrast for
+		   that. Wins over the generic rule above by coming after it in source order (same specificity). */
+		.cba-form-container .baa-proposed-amount:disabled,
+		.cba-form-container .baa-co-detail-group .form-input:disabled {
+			color: var(--afims-text, #1A1B21);
+			font-weight: 500;
+		}
+
+		/* Every field on a Funding Allocation line (Available Amount, Sub-Component, Source of Fund,
+		   Program Source, Requested Amount, Cash Requirements) — the base border color above
+		   (--afims-border) barely shows against this line's own slightly-tinted background
+		   (.baa-line, --afims-surface-subtle), same color-mix the hover state already uses, just
+		   applied as the resting border here instead of only on hover. */
+		.cba-form-container .baa-line .form-input,
+		.cba-form-container .baa-line .form-select {
+			border-color: color-mix(in srgb, var(--afims-heading-fill, #000E3E) 25%, var(--afims-border, #E4ECF2));
 		}
 
 		/* read-only fields (the vendor's address): shown, filled in by script, not typed */
@@ -983,7 +1019,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			<!-- CFA's single chain has no project-block id of its own, so this one static button (instead of
 			     a per-block one) covers it — see baaRestoreRemovedLine(null) / updateRestoreButtonVisibility(). -->
 			<button type="button" class="btn btn-secondary" id="baa_restore_btn" style="margin:4px 0 16px;display:none;"
-				onclick="baaRestoreRemovedLine(null)">&#8634; Restore Removed Account Code</button>
+				onclick="baaRestoreRemovedLine(null)">&#8634; Restore Removed Line</button>
 
 			<div id="baa_totals" class="baa-totals">
 				<div class="baa-totals-row">
@@ -1014,11 +1050,12 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					right: 0;
 					width: 24px;
 					height: 24px;
-					border: 1px solid var(--afims-border, #E4ECF2);
+					border: 1px solid var(--afims-danger, #DC3545);
 					background: var(--afims-surface, #FFFFFF);
-					color: var(--afims-text-disabled, #A9AAB8);
+					color: var(--afims-danger, #DC3545);
 					border-radius: 6px;
-					font-size: 16px;
+					font-size: 18px;
+					font-weight: 600;
 					line-height: 1;
 					cursor: pointer;
 					transition: background .15s, color .15s, border-color .15s;
@@ -3672,7 +3709,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	var COB_TOKEN_SEQ = 0;
 	var COB_LIST_MAX = 50; // rows rendered at once; typing narrows the rest
 	// A stack of account-code rows removed by mistake, per scope — a project block's own id, or BAA_CFA_KEY
-	// for CFA's single chain (which has no block id) — so "Restore Removed Account Code" (baaRestoreRemovedLine)
+	// for CFA's single chain (which has no block id) — so "Restore Removed Line" (baaRestoreRemovedLine)
 	// can bring the most recent one back with its own COB and amounts. See baaStashRemovedLine().
 	var BAA_REMOVED = {};
 	var BAA_CFA_KEY = '__cfa__';
@@ -3800,7 +3837,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				'<input type="hidden" id="project_code_' + blockId + '" value="">' +
 				'<div id="baa_lines_' + blockId + '"></div>' +
 				'<button type="button" class="btn btn-secondary baa-restore-line-btn" id="restore_line_btn_' + blockId +
-				'" style="margin:4px 0 16px;display:none;">&#8634; Restore Removed Account Code</button>' +
+				'" style="margin:4px 0 16px;display:none;">&#8634; Restore Removed Line</button>' +
 				'</div>';
 		}
 
@@ -3837,7 +3874,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			// COB, same amounts. Hidden whenever there's nothing removed to restore — see
 			// updateRestoreButtonVisibility() / baaStashRemovedLine().
 			'<button type="button" class="btn btn-secondary baa-restore-line-btn" id="restore_line_btn_' + blockId +
-			'" style="margin:4px 0 16px;display:none;">&#8634; Restore Removed Account Code</button>' +
+			'" style="margin:4px 0 16px;display:none;">&#8634; Restore Removed Line</button>' +
 			'</div>';
 	}
 
@@ -4226,6 +4263,14 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		return (v == null || v === '') ? '—' : '₱' + baaFormatAmt(parseFloat(v) || 0);
 	}
 
+	// "BEGINNING BALANCE" -> "Beginning Balance", same 3 fixed values form/budget-req-form.php's own
+	// Source of Fund <select> offers (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS) and
+	// readone/budget-preview-readone.php's bpv_sourceOfFundLabel() already formats the same way.
+	function baaSourceOfFundLabel(code) {
+		var labels = { 'BEGINNING BALANCE': 'Beginning Balance', 'NEW FUNDS': 'New Funds', 'ACCOUNTS PAYABLE': 'Accounts Payable' };
+		return labels[code] || code || '';
+	}
+
 	// Hides the whole Account Code search box BY DEFAULT — before anything is even picked (a brand-new
 	// line, or one still waiting on its own Project/Parent CBA to resolve), and for a CO line once it
 	// does: a CO project only ever has the one line item (account 214, "Work-in-Process Inventory", now
@@ -4290,6 +4335,38 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			'<input type="hidden" id="budget_line_item_id_' + idx + '" value="">' +
 			'<p class="input-hint" id="cob_hint_' + idx + '"></p>' +
 			'</div>' +
+			// CO line only (budget-req-form.php's own Project block fields, both optional there — see
+			// BudgetLineItemService::fetchApproved()'s own doc comment) — hidden/shown purely by CSS,
+			// piggy-backing on the SAME .baa-no-account class cobApplyAccountCodeVisibility()/
+			// applyBudgetVersionVisibilityForDocType() already toggle for Account Code (see the CSS rule
+			// right above .cols-baa.baa-no-account), so no separate JS visibility toggle is needed here.
+			// Values are filled (and cleared) by cobSelect()/cobClearSelection() alongside Available Amount.
+			'<div class="form-group baa-co-detail-group" id="component_group_' + idx + '">' +
+			'<label for="component_' + idx + '" class="form-label">Component</label>' +
+			'<input type="text" id="component_' + idx +
+			'" class="form-input" data-idx="' + idx + '" disabled readonly autocomplete="off">' +
+			'</div>' +
+			'<div class="form-group baa-co-detail-group" id="sub_component_group_' + idx + '">' +
+			'<label for="sub_component_' + idx + '" class="form-label">Sub-Component</label>' +
+			'<input type="text" id="sub_component_' + idx +
+			'" class="form-input" data-idx="' + idx + '" disabled readonly autocomplete="off">' +
+			'</div>' +
+			'<div class="form-group baa-co-detail-group" id="source_of_fund_display_group_' + idx + '">' +
+			'<label for="source_of_fund_display_' + idx + '" class="form-label">Source of Fund</label>' +
+			'<input type="text" id="source_of_fund_display_' + idx +
+			'" class="form-input" data-idx="' + idx + '" disabled readonly autocomplete="off">' +
+			'</div>' +
+			'<div class="form-group baa-co-detail-group" id="program_source_group_' + idx + '">' +
+			'<label for="program_source_' + idx + '" class="form-label">Program Source</label>' +
+			'<input type="text" id="program_source_' + idx +
+			'" class="form-input" data-idx="' + idx + '" disabled readonly autocomplete="off">' +
+			'</div>' +
+			// Available Amount / CBA Available Balance sit right next to Requested Amount (not up near
+			// Account Code any more) — mutually exclusive (baaApplyCbaAmountVisibility() shows one, hides
+			// the other: RFA/LAA draws against the parent CBA's own remaining earmark for this COB, not
+			// the COB's wider leftover balance; CBA/CFA use the COB's own Available Amount instead), so
+			// whichever one is hidden leaves no empty track behind for the other / Requested Amount to
+			// jump across.
 			'<div class="form-group has-prefix baa-proposed-group" id="proposed_amount_group_' + idx + '">' +
 			'<label for="proposed_amount_' + idx + '" class="form-label">Available Amount</label>' +
 			'<span class="input-prefix">&#8369;</span>' +
@@ -4297,9 +4374,6 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			'" class="form-input amt-input baa-proposed-amount" data-idx="' + idx +
 			'" placeholder="0.00" disabled readonly autocomplete="off">' +
 			'</div>' +
-			// RFA / LAA only (see baaApplyCbaAmountVisibility()) — the parent CBA's own requested amount for
-			// whichever COB is picked on this line, not the COB's general available_amount: an RFA/LAA draws
-			// against what its specific parent CBA set aside, not the COB's wider leftover balance.
 			'<div class="form-group has-prefix baa-cba-amount-group" id="cba_amount_group_' + idx + '" style="display:none;">' +
 			'<label for="cba_amount_' + idx + '" class="form-label">CBA Available Balance</label>' +
 			'<span class="input-prefix">&#8369;</span>' +
@@ -4425,7 +4499,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// Snapshots a line's COB pick and amounts right before removeBudgetAllocationLine() tears it down, so
-	// "Restore Removed Account Code" (baaRestoreRemovedLine) can bring it back later. A blank row — nothing
+	// "Restore Removed Line" (baaRestoreRemovedLine) can bring it back later. A blank row — nothing
 	// picked yet — isn't tracked: there'd be nothing worth restoring.
 	function baaStashRemovedLine(idx, blockId) {
 		var rec = COB_SEL[idx];
@@ -4468,7 +4542,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		updateRestoreButtonVisibility(key);
 	}
 
-	// Shows "Restore Removed Account Code" only while there is something removed left to bring back for this
+	// Shows "Restore Removed Line" only while there is something removed left to bring back for this
 	// scope — hidden the rest of the time, including once the stack is drained.
 	function updateRestoreButtonVisibility(key) {
 		var btn = key === BAA_CFA_KEY ? document.getElementById('baa_restore_btn') :
@@ -4718,6 +4792,17 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		baaRefreshCbaAmount(idx); // RFA / LAA: the parent CBA's own requested amount for this COB
 		baaValidateRequestedAmount(idx); // this COB's ceiling may make an already-typed Requested Amount invalid (or valid again)
 
+		// CO line only (see baaRowTemplate()'s own doc comment) — hidden for a COE line by the CSS rule
+		// keyed off .baa-no-account, so filling these in even when not a CO line is harmless.
+		var componentEl = cobEl('component', idx);
+		if (componentEl) componentEl.value = rec.component_name || '—';
+		var subComponentEl = cobEl('sub_component', idx);
+		if (subComponentEl) subComponentEl.value = rec.sub_component_name || '—';
+		var sourceOfFundEl = cobEl('source_of_fund_display', idx);
+		if (sourceOfFundEl) sourceOfFundEl.value = rec.source_of_fund ? baaSourceOfFundLabel(rec.source_of_fund) : '—';
+		var programSourceEl = cobEl('program_source', idx);
+		if (programSourceEl) programSourceEl.value = rec.program_source_name || '—';
+
 		baaApplyEarmarksVisibility(idx);
 		cobApplyAccountCodeVisibility(idx, rec);
 
@@ -4754,6 +4839,14 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		if (proposedEl) proposedEl.value = '';
 		var cbaAmtEl = cobEl('cba_amount', idx);
 		if (cbaAmtEl) cbaAmtEl.value = '';
+		var componentEl = cobEl('component', idx);
+		if (componentEl) componentEl.value = '';
+		var subComponentEl = cobEl('sub_component', idx);
+		if (subComponentEl) subComponentEl.value = '';
+		var sourceOfFundEl = cobEl('source_of_fund_display', idx);
+		if (sourceOfFundEl) sourceOfFundEl.value = '';
+		var programSourceEl = cobEl('program_source', idx);
+		if (programSourceEl) programSourceEl.value = '';
 		baaValidateRequestedAmount(idx); // no COB any more -> no ceiling -> clears a stale error
 		baaHideEarmarksToggle(idx);
 		cobApplyAccountCodeVisibility(idx, null); // no selection -> show the search box again

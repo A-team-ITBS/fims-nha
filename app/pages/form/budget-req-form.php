@@ -809,9 +809,25 @@ async function bgr_fetchSubComponentsForComponent(componentName) {
 // "— None —" automatically if the new Component's own bucket doesn't offer it — see
 // bgr_fillBlockSubComponents' own `keep` guard). Shared by the initial render (bgr_addProjectBlock) and
 // bgr_onBlockComponentChange() below.
+//
+// EXCEPT when there's already a `keep` value and no Component: the two columns have no real FK between
+// them (sub_component_type has no component_type_id column at all — the "narrowing" is a name-bucket
+// match done entirely server-side), so a saved line item can perfectly well have a Sub-Component with no
+// Component (e.g. budget_req.rc_id R03's BP-001 does). bgr_addProjectLineItemRow's own prefill passes
+// componentSel.value here, which bgr_fillBlockComponents may have already reset to '' — editing such a
+// row used to then blank Sub-Component too, on the very next save silently discarding a value that had
+// nothing to do with Component being unresolved. Now: no Component AND nothing to keep (a genuinely new
+// row) still gets the guided "pick Component first" prompt; no Component but something already picked
+// shows the full unfiltered list (same one COE's own Sub-Component block always uses) with that value
+// still selected and the field left enabled, instead of discarding it.
 function bgr_syncSubComponentForComponent(subSel, componentId, keep = '') {
     if (!subSel) return;
     if (!componentId) {
+        if (keep) {
+            subSel.disabled = false;
+            bgr_fillBlockSubComponents(subSel, keep);
+            return;
+        }
         subSel.innerHTML = '<option value="">— Select component first —</option>';
         subSel.value = '';
         subSel.disabled = true;

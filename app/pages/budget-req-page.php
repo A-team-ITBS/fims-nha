@@ -256,13 +256,14 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
                         <th>Submission Ref No.</th>
                         <th>Region / Originating Unit</th>
                         <th>Date Submitted</th>
+                        <th>Type</th>
                         <th class="text-end">Amount</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="bgr-tbody">
-                    <tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
             <?php } else { ?>
@@ -523,6 +524,35 @@ function bgr_fmtDate(value) {
     return isNaN(d) ? String(value) : d.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+// One small pill per side a header actually has (CO/Program, COE) — a header can carry either,
+// or both at once (they share the one budget_req row per fiscal year/office; see
+// BudgetReqService::addCoeRequest()). The checkmark + title show whether that SIDE has already
+// been submitted into review (program_submitted_at/coe_submitted_at — tracked independently of
+// the header's own overall status_name, see "83 - budget_req_add_coe_program_submitted_at.sql"),
+// so e.g. a COE already "For Review" and a CO Program still Draft on the SAME header are told apart.
+function bgr_typeBadge(label, color, submittedAt) {
+    const locked = !!submittedAt;
+    const title = locked ? `${label}: submitted for review ${bgr_fmtDate(submittedAt)}` : `${label}: not yet submitted for review`;
+    const check = locked
+        ? '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+        : '';
+    return `<span title="${bgr_escHtmlAttr(title)}" style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;
+        font-size:10px;font-weight:700;color:${color};background:${color}1A;border:1px solid ${color}40;white-space:nowrap;">
+        ${check}${bgr_esc(label)}
+    </span>`;
+}
+
+function bgr_typeBadges(header) {
+    const hasProgram = !!(header.programs ?? []).length;
+    const hasCoe = !!(header.coe_line_items ?? []).length;
+    if (!hasProgram && !hasCoe) return '<span class="nha-td-sub">—</span>';
+
+    return `<div style="display:flex;gap:4px;flex-wrap:wrap;">
+        ${hasProgram ? bgr_typeBadge('CO', '#2563EB', header.program_submitted_at) : ''}
+        ${hasCoe ? bgr_typeBadge('COE', '#7C3AED', header.coe_submitted_at) : ''}
+    </div>`;
+}
+
 /* ── FMD table — one row per request ──────────────────────────────── */
 function bgr_renderFmdTable(headers) {
     const tbody = $bgr('bgr-tbody');
@@ -531,7 +561,7 @@ function bgr_renderFmdTable(headers) {
     bgr_flatRows = headers.map(header => ({ header, program: (header.programs ?? [])[0] ?? null }));
 
     if (!bgr_flatRows.length) {
-        tbody.innerHTML = '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
         return;
     }
 
@@ -548,6 +578,7 @@ function bgr_renderFmdTable(headers) {
                 ${h.rc_parent_name ? `<div class="nha-td-sub">${bgr_esc(h.rc_parent_name)}</div>` : ''}
             </td>
             <td>${submitted ? `<span class="nha-td-date">${bgr_esc(submitted)}</span>` : '<span class="nha-td-sub">—</span>'}</td>
+            <td>${bgr_typeBadges(h)}</td>
             <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(h.li_total)}</div></td>
             <td>${bgr_statusBadge(h.status_name, h.status_color)}</td>
             <td>${bgr_actionButtons(flatRow, idx)}</td>
@@ -699,19 +730,21 @@ function bgr_fmdActionButtons(flatRow, idx) {
             View
         </a>`;
 
-    // Moves Draft/Returned -> For Endorsement (BudgetReqService::submitForReview()), which is what
-    // actually unlocks Budget Processing below for a COE row (review.can_decide only turns true once
-    // the status is one of REVIEW_STEPS — Draft isn't). CO ONLY: a COE row belongs to the originating
-    // region, which submits it themselves from their OWN (non-FMD) page via bgr_updateSubmitButton's
-    // toolbar button — FMD submitting on a region's behalf here would bypass that region entirely. A CO
-    // row has no such owner but the Budget Officer who created it, so this is the only place it can be
-    // submitted from; isCo below is the same Programs-vs-coe_line_items test submitForReview() itself
-    // uses server-side. Gated the same way "+ Add Budget Request" is ($_bgr_canAddProgram = isFmd ||
-    // isAdmin, same FMD-or-superadmin population already used at bgr_programTotals'/bgr_coeTotals' own
-    // call sites below) — NOT BGR_CAN_MODIFY, which is specifically false for the Budget Officer (see
-    // its own comment) and would hide this from exactly the user who created the Draft in the first place.
+    // Moves the CO/Program side into review (BudgetReqService::submitForReview()), which is what
+    // actually unlocks Budget Processing below (review.can_decide only turns true once the status is
+    // one of REVIEW_STEPS — Draft isn't). CO ONLY: a COE row belongs to the originating region, which
+    // submits it themselves from their OWN (non-FMD) page via bgr_updateSubmitButton's toolbar button —
+    // FMD submitting on a region's behalf here would bypass that region entirely. A CO row has no such
+    // owner but the Budget Officer who created it, so this is the only place it can be submitted from.
+    // Gated on program_submitted_at (NOT the header's overall status_name) so a CO Program still shows
+    // "Submit for Review" even when the header's status already moved on because of the COE side — see
+    // "83 - budget_req_add_coe_program_submitted_at.sql" and submitForReview()'s own doc comment. Shown
+    // the same way "+ Add Budget Request" is gated ($_bgr_canAddProgram = isFmd || isAdmin, same
+    // FMD-or-superadmin population already used at bgr_programTotals'/bgr_coeTotals' own call sites
+    // below) — NOT BGR_CAN_MODIFY, which is specifically false for the Budget Officer (see its own
+    // comment) and would hide this from exactly the user who created the Draft in the first place.
     const isCo = !!(header.programs ?? []).length;
-    const submitForReviewItem = ((BGR_FMD || BGR_IS_ADMIN) && isCo && (isDraft || header.status_name === 'Returned'))
+    const submitForReviewItem = ((BGR_FMD || BGR_IS_ADMIN) && isCo && !header.program_submitted_at)
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_submitForReview('${header.budget_reference_number}');bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
             Submit for Review
