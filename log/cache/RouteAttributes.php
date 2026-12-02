@@ -138,6 +138,7 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -239,6 +240,11 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1497,6 +1503,7 @@
                 '/FarReportPage[/{params:.*}]',
                 '/FidelityBondPage[/{params:.*}]',
                 '/FileManager[/{params:.*}]',
+                '/FinancialSchedulesPage[/{params:.*}]',
                 '/FixedAssetsPage[/{params:.*}]',
                 '/FmrPage[/{params:.*}]',
                 '/FtlaPage[/{params:.*}]',
@@ -1733,6 +1740,7 @@
                 'PHPMaker2024\\FIMS\\FarReportPageController:custom',
                 'PHPMaker2024\\FIMS\\FidelityBondPageController:custom',
                 'PHPMaker2024\\FIMS\\FileManagerController:custom',
+                'PHPMaker2024\\FIMS\\FinancialSchedulesPageController:custom',
                 'PHPMaker2024\\FIMS\\FixedAssetsPageController:custom',
                 'PHPMaker2024\\FIMS\\FmrPageController:custom',
                 'PHPMaker2024\\FIMS\\FtlaPageController:custom',
@@ -1879,6 +1887,9 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2671,6 +2682,7 @@
                 'custom.far_report_page',
                 'custom.fidelity_bond_page',
                 'custom.FileManager',
+                'custom.financial_schedules_page',
                 'custom.fixed_assets_page',
                 'custom.fmr_page',
                 'custom.ftla_page',
@@ -2817,6 +2829,7 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
                 [],
                 [],
                 [],
@@ -3289,6 +3302,7 @@
         $o[231],
         $o[232],
         $o[233],
+        $o[234],
     ],
     []
 );
