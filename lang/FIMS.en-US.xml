@@ -92,6 +92,9 @@
     <menu id="331">
       <phrase id="menutext" value="Cash Position" />
     </menu>
+    <menu id="978">
+      <phrase id="menutext" value="Project Costing" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -1909,6 +1912,9 @@
     </table>
     <table id="financial_schedules_page">
       <phrase id="tblcaption" value="Financial Schedules" />
+    </table>
+    <table id="project_costing_page">
+      <phrase id="tblcaption" value="Project Costing" />
     </table>
   </project>
 </ew-language>

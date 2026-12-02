@@ -156,33 +156,67 @@ Behaviour worth knowing:
 
 ## Generate Report (PDF / Excel)
 
-The **Generate Report** button above the table (`app/pages/readone/cob-report-readone.php`, `window.cobReport.open()`) opens one dialog with **three tabs**, a report each — the names, the TOTAL row labels and the
+The **Generate Report** button above the table (`app/pages/readone/cob-report-readone.php`, `window.cobReport.open()`) opens one dialog with **four tabs**, a report each — the names, the TOTAL row labels and the
 file names are those of the old COB preparation page's reports:
 
 | Tab (`layout_by`) | Title on the report | Rows | TOTAL row |
 |---|---|---|---|
-| **Sources and Uses of Funds** (`fund_source`) | SOURCES AND USES OF FUNDS | Type of Fund → Component → Program → Sub-Program → Project | TOTAL SOURCES OF FUNDS |
-| **Uses of Funds Per Component** (`component`) | USES OF FUNDS PER COMPONENT | Component → Type of Fund → Program → Sub-Program → Project | TOTAL USES OF FUNDS |
-| **Uses of Funds Per Region** (`region`) | USES OF FUNDS PER REGION | Region → Program → Sub-Program → Project | TOTAL USES OF FUNDS |
+| **Sources and Uses of Funds** (`fund_source`) | SOURCES AND USES OF FUNDS | **The board presentation's summary** (not a tree): TOTAL SOURCES OF FUNDS by fund source (NG Support · Trust Funds · Corporate & Other Receipts), then TOTAL USES OF FUNDS by Component (Capital Outlay: Project Related, Other Capital Outlay · COE) and Sub-Component | TOTAL SOURCES OF FUNDS · TOTAL USES OF FUNDS |
+| **Uses of Funds Per Component** (`component`) | USES OF FUNDS PER COMPONENT | **The Uses of Funds table on its own** (not a tree): TOTAL, then CAPITAL OUTLAY (PROJECT RELATED, OTHER CAPITAL OUTLAY) and COE, optionally down to the Sub-Components and the projects under them (not under COE) — the Uses block of the summary above; the Sub-Components under PROJECT RELATED are in capitals and bold | TOTAL |
+| **Uses of Funds Per Region** (`region`) | USES OF FUNDS PER REGION | **Summary 5**: a row *TOTAL*, then one row per **Regional Office** (the system's order, by RC code); optionally each office split by Program → Sub-Program → Project | TOTAL |
+| **DBM Submission** (`dbm`) | DBM SUBMISSION | The COB as sent to the DBM — three sheets, chosen by the tab's **Filter** (see below) | TOTAL |
 
 On a tab:
 
-1. **What to include** — how deep the report goes, shallowest first (Sources and Uses: Type of Fund → + Component → + Program → + Sub-Program → + Projects; Per Region starts with Region). The level
+1. **What to include** — how deep the report goes, shallowest first. Sources and Uses and Uses of Funds Per Component have four: *Component*, *Component and Sub-Component* (the board slide — the one they open on), *Component, Sub-Component, Program and Sub-Program* and *Component, Sub-Component, Program, Sub-Program and Project*. The tree
+   (Per Region) opens on the regional offices alone and can go down to the projects: Regional Office → + Program → + Sub-Program → + Projects. The level
    chosen on a tab is remembered while the dialog is open. *Down to a level* means the same for every program: a program with no Sub-Program simply has no row of that level.
-2. **Preview**, switchable between the **PDF look** and the **Excel look** — plain, like the page: a navy header, a grey TOTAL row, no row or column tints (bold group rows, indented names, light-grey cell lines).
-3. **Export to PDF** (A4 landscape, header repeated on every page, "Page X of Y") or **Export to Excel** (`.xlsx`, one header row, indented names, a thin gap between first-level groups).
+2. **Preview**, switchable between the **PDF look** and the **Excel look**. Plain, like the page, and **the same on all three tabs**: a navy header and no row or column tints — a bold TOTAL row, bold group rows, indented names, light-grey cell lines, a negative in brackets and a zero left **empty** (as the board slide does; not a dash).
+3. **Export to PDF** (A4 landscape, header repeated on every page, "Page X of Y") or **Export to Excel** (`.xlsx`, a two-row header with merged cells, indented names, a thin gap between first-level groups).
+
+**DBM Submission** has no *What to include* — each sheet is as deep as it is. Its block is titled **Filter** and one of three sheets is always picked (`extra` = `dbm_component` — the one it opens on — `dbm_region`, `dbm_program`; with none or a wrong
+value the server answers the first). All three have the look of the old COB sheet: a one-row header **PROPOSED BUDGET · BEGINNING BALANCE · NEW FUNDS · ACCOUNTS PAYABLE** over the name column *REGION/PROGRAM/PROJECT LOCATION (City/Municipality)*,
+a dash for a zero, no colour; the file is `DBM_Submission_COB_per_Component_…` / `…_per_Region_…` / `…_per_Program_…`. The rows are the Uses of Funds table (TOTAL · CAPITAL OUTLAY · PROJECT RELATED · OTHER CAPITAL OUTLAY · COE, down to the Sub-Components,
+named as the database names them, in title case — *Land Acquisition/Assembly*, *Equipment Outlay*, *Other Project Related Capital Outlay*), with a thin gap before OTHER CAPITAL OUTLAY and COE (`CobReportService::buildDbm()`):
+
+| Filter | What it breaks down |
+|---|---|
+| **COB per Component** | **Project Development** into its two Sub-Components, *New Works* and *Carry-over Works* |
+| **COB per Region** | **Project Development** by **regional office** — the region of the line as the COB trees work it out (a district office counts under its regional office, any other RC under *Central Office*), in RC-code order |
+| **COB per Program** | **Project Development**, **Housing Support** and **Land Acquisition/Assembly** by **program**, and under each program its **sub-programs** (the programs bold) |
+
+Every other Sub-Component is one row, and COE has no program or region. The figures are the same as everywhere else in the report (Approved Amount by Source of Fund, Accounts Payable = Carry-over Obligations); `CobService::sourcesAndUses($detail, $withRegion)`
+cuts the rows by program or region only for the sheet that needs it. A line with no Component is a *NO COMPONENT* row, one with no Sub-Component a *No Sub-Component* row, one with no program *No Program*, one with no Source of Fund is in no column (the usual note).
+
+**Amount Unit** — a dropdown of its own in the dialog, between the filters and the preview (Full Amount / Thousands (K) / Millions (M) / Billions (B)). It **starts at the page's Amount Unit** each time the dialog opens, and
+changing it reloads the preview in that unit and goes with the export (`unit=` on `GET /cob/report`; the note under the preview says which). It is the report's own: the page's Amount Unit is not touched, it is kept when you move
+between tabs or filters, and it is locked while an export runs. A scaled unit prints three decimals (34.716), the full amount two.
 
 The tab bar is keyboard-operable (←/→, Home, End); a tab cannot be changed while an export is running.
 
+**The amount in every tab is the Approved (suggested) Amount** — `budget_line_items.suggested_amount`, what FMD suggested in the Budget Proposal module, the page's *Approved Amount* column — **not the Revised Amount**. A
+Budget Revision / Realignment therefore does not move any figure in the report (the page's table still shows both). This holds for all four tabs, because they all take their figures from the same two places
+(`CobService::sourcesAndUses()` for Sources and Uses, Per Component and the DBM sheets; the roll-up's Source of Fund figures for Per Region), and a program / project that holds only COE is told apart on the same amount.
+
 How it works:
-- Built on the **server** (`GET /cob/report` → `CobReportService`), from the same roll-up the page uses (`CobService::rollup()`, one tree per tab): only Approved requests, the page's
-  filters, the caller's RC scope, and the page's **Amount Unit**. The columns are the table's, in its order and under its headings, **without the Code column** — the report has no codes: Name, Approved Amount, Amendment / Realignment, Revised Amount,
-  RFA Approved, LAA Issued, Budget Balance, Outstanding CBA, Budget Balance Available for Earmarking. As on the page, **Amendment / Realignment is a project's own figure**: the rows above a project and the TOTAL leave it empty.
+- Built on the **server** (`GET /cob/report` → `CobReportService`): the Per Region tree from the roll-up the page uses (`CobService::rollup()`), Sources and Uses and Per Component from their own query (`CobService::sourcesAndUses()`) — only Approved requests, the page's
+  filters, the caller's RC scope, and the **Amount Unit** picked in the dialog (pick **Billions** for the board slide: 34.716). The columns are the **Source of Fund** columns **only** — the page's eight amount columns (Approved Amount … Budget Balance Available for Earmarking) are not in the report, and there is no Code column:
+  **SOURCES/USES** (the name column; **COMPONENT** / **REGION** on the other two tabs) · **Total** · **Beginning Balance** (**Fund Balance** · **Carry-over Obligations**) · **New Funds**.
+  The header is two rows (Beginning Balance spans the two columns under it; every other heading spans both rows).
+- **The Source of Fund columns** split each row's **Approved (suggested) Amount** by the *Source of Fund* its budget lines were filed with (`budget_line_items.source_of_fund`, the Budget Request form's field): **Beginning Balance → Fund Balance**,
+  **Accounts Payable → Carry-over Obligations** (the prior year's payables carried into this budget), **New Funds → New Funds**; **Total** is the three added up. A budget line with **no Source of Fund** (a request filed before the field existed) is in
+  none of them, so Total can be less than the whole budget — the report then says by how much in a line under the table (`unsourced` in the model), in the PDF, the previews and the workbook. They are `CobService` figures
+  (`CobService::SOURCE_KEYS`: `source_fund_balance`, `source_carry_over`, `source_new_funds`, summed from each line like every other column) — **for the report only**: `rollup()` works them out only when asked (`$withSources`, which
+  `CobReportService` alone passes), so the COB page, RFA / LAA Monitoring, the FMR and the RFA print get the same responses and queries as before.
+- **The Sources and Uses summary** (`CobReportService::buildSummary()`): *Sources* are the budget lines grouped by **Type of Fund** — NG SUPPORT (`NG SUPPORT …` / `NG SUBSIDY …`), TRUST FUNDS (`TRUST FUND …`), CORPORATE & OTHER RECEIPTS (everything else, including no Type of Fund);
+  *Uses* are the same lines grouped by **Component** — CAPITAL OUTLAY = PROJECT RELATED (component `CAPITAL OUTLAY`) + OTHER CAPITAL OUTLAY (component `OTHER-CAPITAL OUTLAY`), then COE — and, in the full level, by **Sub-Component** under each: Project Development (the *Carry-Over Works* and
+  *New Works* sub-components are one row), Housing Support, Land Acquisition, Other Project-Related Capital Outlay · NHA Building Construction and Repair, Equipment · Personnel Services, MOOE. COE is by Component, so it has no program or project rows. Both blocks are the same lines cut two ways,
+  so **TOTAL SOURCES = TOTAL USES**. The third level adds, under each sub-component of Capital Outlay (Project Related and Other Capital Outlay), its **programs** (in code order) and their **sub-programs** — a program with no sub-program simply has none, a line with no program is *No Program*; the fourth adds the **projects** under them (or directly under a program that has no sub-program), with the year (`· FY 2026`) when every fiscal year is in the report and a line with no project as *No Project*. **COE has no programs or projects** (a COE request has neither), so it stops at its sub-components, and the Sources block never lists them (`CobService::sourcesAndUses($detail)` cuts the rows by program / project only for these levels). A program or sub-program with rows under it is bold. Only sub-components and projects with an amount are listed; a line with no Sub-Component is a *No Sub-Component* row under its Component, and a line with no Component is a *NO COMPONENT* row at the end. **Uses of Funds Per Component** is the Uses block of this summary alone (`$layout['uses_only']`): it starts at a row *TOTAL*, with the same rows and figures. **Uses of Funds Per Region** is the regional-office list of the board slide (header *Regional Office*, a *TOTAL* row, plain office rows — an office is bold only when programs are printed under it) with the same look and columns; in it **COE goes by Component too**: a program / sub-program / project row that holds only COE amounts ("No program", "No project" — a COE request has neither) is not printed, so COE ends at its Component row (at the region's row, whose total includes it). COE is still split by Source of Fund like every other line.
 - The preview is the **HTML the PDF is laid out from** (Dompdf), so a PDF always matches what was previewed; the Excel preview is an imitation of the sheet from the
   same rows and palette. Export buttons are off while the preview loads or is empty, and the export asks for exactly the parameters the preview was drawn from.
 - `format=json` returns the model plus both previews; `pdf` / `xlsx` return `{ success, filename, mime, data: base64 }` — the same shape the print forms use
   (`POST /print/{doc}`). File names: `Uses_of_Funds_Per_Region_Region_Program_SubProgram_20261116.pdf` (report, level, date); the Excel sheet is named after the report.
-- Excel cells hold the **full peso value**; the number format only scales what is shown (a trailing comma divides by 1,000) and prints a zero as a dash and a negative in brackets, so a Millions report still sums correctly.
+- Excel cells hold the **full peso value**; the number format only scales what is shown (a trailing comma divides by 1,000) and leaves a zero empty and prints a negative in brackets, so a Millions report still sums correctly.
   The `.xlsx` is written by `XlsxWriter` (ZipArchive; no PhpSpreadsheet in this project).
 - Limits: the on-screen preview shows the first 400 rows (and says how many more the file has); a **PDF over 600 rows is refused** with advice to choose a shallower
   level or narrow the filters (Excel has no such limit). Dompdf keeps the whole table in memory (about 45 KB per cell; 600 rows × 10 columns peaks near 310 MB, ~11 s), so

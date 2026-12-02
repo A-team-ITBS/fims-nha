@@ -21,10 +21,11 @@ namespace PHPMaker2024\FIMS;
  * the To line. Either way the request is stored as the From line's amount before → after (from_amount → to_amount; a Realignment saves
  * to_amount = from_amount − the amount transferred), so the table's From / To / Change columns and the approval work the same for both.
  *
- * A third tab, SUPPLEMENTAL, files one or more NEW projects released by a DBM SARO that are not in the approved COB: a SARO for the whole request, then Program blocks
- * ("+ Add Program") with a card per project — the same card the Budget Request form uses: Region, Project (search an existing one or enter a new one), Location, Type of
+ * A third tab, SUPPLEMENTAL, files one or more NEW projects released by a DBM SARO that are not in the approved COB: a SARO for the whole request, the request-level row the Budget
+ * Request form has (Fiscal Year — the SARO's, Region — one for every project, Grand Total), then Program blocks ("+ Add Program") with a card per project — the same card the Budget
+ * Request form uses: Project (search an existing one of the Region or enter a new one), Project Code (read-only: the project's own, or a preview of the one a new project is given), Location, Type of
  * Fund, Component, Sub-Component, Source of Fund, Program Source, ONE Proposed Amount and Supporting Documents (uploaded files or links; new files make the save a multipart FormData). A new project's code
- * is generated on approval, not asked for. It has no budget line, so the table, the details modal and the form describe it by its own supp_* fields and its projects[]. It
+ * is generated on approval (with the Region in it), not asked for. It has no budget line, so the table, the details modal and the form describe it by its own supp_* fields and its projects[]. It
  * is filed, processed and reviewed like the others; APPROVING it is what adds the projects to the budget — one transaction (BudgetRevisionService::approveSupplemental()):
  * each project, ONE budget line per project (suggested_amount left at 0) and a SUPPLEMENTAL ledger row per line, so the amount shows in the COB's Amendment column and not
  * in its Approved Amount.
@@ -743,6 +744,10 @@ function brv_openView(r) {
     const supp = brv_typeOf(r) === 'SUPPLEMENTAL';
     $brv('brv-view-std').hidden  = supp;
     $brv('brv-view-supp').hidden = !supp;
+    // …and it lists whole project cards (a fund / component grid, a long Program Source), so it opens wider than a plain amendment's compact 480px box:
+    // 60% of the screen on a laptop / desktop (the shared u-modal-w-60 — a tablet gets 90%, a phone the full width, as every modal does)
+    $brv('brv-view-box').classList.toggle('u-modal-sm', !supp);
+    $brv('brv-view-box').classList.toggle('u-modal-w-60', supp);
     if (supp) { brv_fillSuppView(r); brv_viewTail(r); return; }
 
     // the budget line being revised: its request's status, its account, where it sits (request · office · fiscal year, program ›

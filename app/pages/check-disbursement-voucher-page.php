@@ -479,6 +479,51 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
         </div>
     </div>
 
+    <!-- ══════════════════════════════════════════════
+         MODAL: Subsidy Report — checks (PREPARED/RELEASED) disbursed within a
+         date range, with each check's DV/fund source/program and originating
+         SARO or NCA number, for the Treasury subsidy-fund-release report.
+         GET /check-processing/preparation/subsidy-report —
+         CheckProcessingService::getSubsidyReport()
+    ══════════════════════════════════════════════ -->
+    <div class="fims-modal-overlay" id="m-subsidy-report" style="display:none;">
+        <div class="fims-modal-dialog u-modal-xl">
+            <div class="fims-modal-content">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Subsidy Report</div></div>
+                    <button class="fims-modal-close" data-close="m-subsidy-report">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <div id="subsidyReportError" class="fims-alert fims-alert-danger" style="display:none;"><div class="fims-alert-body"></div></div>
+                    <div class="row g-2" style="margin-bottom:10px;">
+                        <div class="col-md-3"><label class="fims-label">Date From <span class="text-danger">*</span></label><input type="date" class="fims-input" id="subsidyDateFrom"></div>
+                        <div class="col-md-3"><label class="fims-label">Date To <span class="text-danger">*</span></label><input type="date" class="fims-input" id="subsidyDateTo"></div>
+                        <div class="col-md-4"><label class="fims-label">Fund Source</label><input type="text" class="fims-input" id="subsidyFundSource" placeholder="e.g. GAA, Corporate Funds..."></div>
+                        <div class="col-md-2" style="display:flex;align-items:flex-end;">
+                            <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="subsidyRunBtn" style="width:100%;"><i class="fas fa-play mr-1"></i>Run</button>
+                        </div>
+                    </div>
+                    <div class="fims-table-wrap" style="max-height:420px;overflow-y:auto;">
+                        <table class="fims-table">
+                            <thead>
+                                <tr>
+                                    <th>Check No.</th><th>Date</th><th>DV No.</th><th>Payee</th>
+                                    <th>Fund Source</th><th>Program</th><th>SARO/NCA No.</th><th>Bank</th>
+                                    <th class="text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody id="subsidyReportBody"><tr class="fims-empty"><td colspan="9">Set a date range and click Run.</td></tr></tbody>
+                        </table>
+                    </div>
+                    <div class="fims-alert fims-alert-info" style="margin-top:10px;"><div class="fims-alert-body">Total: <strong id="subsidyReportTotal">₱0.00</strong> — <span id="subsidyReportCount">0</span> check(s)</div></div>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-close="m-subsidy-report">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="cpToast" style="display:none;position:fixed;bottom:20px;right:20px;z-index:2000;padding:10px 16px;border-radius:8px;color:#fff;font-size:var(--fs-base);"></div>
 </div>
 
@@ -680,6 +725,73 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     document.getElementById('prepPrepareBtn')?.addEventListener('click', function () {
         openPrepareCheckModal();
     });
+
+    // ── Subsidy Report — checks (PREPARED/RELEASED) disbursed in a date
+    // range, with DV/fund source/program/SARO-NCA context. Defaults the
+    // range to the current month on open, same convention as other
+    // date-range report filters in this app. ──
+    document.getElementById('prepSubsidyReportBtn')?.addEventListener('click', function () {
+        const fromEl = document.getElementById('subsidyDateFrom');
+        const toEl = document.getElementById('subsidyDateTo');
+        if (fromEl && !fromEl.value) {
+            const now = new Date();
+            fromEl.value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+        }
+        if (toEl && !toEl.value) toEl.value = new Date().toISOString().slice(0, 10);
+        openModal('m-subsidy-report');
+    });
+
+    function loadSubsidyReport() {
+        const errEl = document.getElementById('subsidyReportError');
+        const tbody = document.getElementById('subsidyReportBody');
+        const dateFrom = document.getElementById('subsidyDateFrom')?.value || '';
+        const dateTo = document.getElementById('subsidyDateTo')?.value || '';
+        const fundSource = document.getElementById('subsidyFundSource')?.value.trim() || '';
+        if (errEl) errEl.style.display = 'none';
+        if (!dateFrom || !dateTo) {
+            if (errEl) { errEl.querySelector('.fims-alert-body').textContent = 'Date From and Date To are both required.'; errEl.style.display = ''; }
+            return;
+        }
+        const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
+        if (fundSource) params.set('fund_source', fundSource);
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
+        fetch(API + '/preparation/subsidy-report?' + params.toString(), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(json => {
+                if (!json.success) {
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No records.</td></tr>';
+                    if (errEl) { errEl.querySelector('.fims-alert-body').textContent = json.message || 'Failed to load the report.'; errEl.style.display = ''; }
+                    return;
+                }
+                const rows = json.data || [];
+                let total = 0;
+                document.getElementById('subsidyReportCount').textContent = rows.length;
+                if (!rows.length) {
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No checks found for this range.</td></tr>';
+                } else {
+                    tbody.innerHTML = rows.map(function (r) {
+                        total += Number(r.amount) || 0;
+                        return '<tr>'
+                            + '<td>' + escapeHtml(r.check_number || '—') + '</td>'
+                            + '<td>' + escapeHtml((r.check_date || '').slice(0, 10)) + '</td>'
+                            + '<td>' + escapeHtml(r.dv_no || '—') + '</td>'
+                            + '<td>' + escapeHtml(r.payee || '—') + '</td>'
+                            + '<td>' + escapeHtml(r.fund_source || '—') + '</td>'
+                            + '<td>' + escapeHtml(r.program_names || '—') + '</td>'
+                            + '<td>' + escapeHtml(r.saro_number || '—') + '</td>'
+                            + '<td>' + escapeHtml(r.bank_name || '—') + '</td>'
+                            + '<td class="text-right">' + peso(r.amount) + '</td>'
+                            + '</tr>';
+                    }).join('');
+                }
+                document.getElementById('subsidyReportTotal').textContent = peso(total);
+            })
+            .catch(function (e) {
+                tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No records.</td></tr>';
+                if (errEl) { errEl.querySelector('.fims-alert-body').textContent = 'Failed to load the report: ' + e.message; errEl.style.display = ''; }
+            });
+    }
+    document.getElementById('subsidyRunBtn')?.addEventListener('click', loadSubsidyReport);
 
     function renderEmptyNotice(tbody, json, colspan) {
         const rows = (json && json.data) ? json.data : [];

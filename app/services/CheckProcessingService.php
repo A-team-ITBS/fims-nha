@@ -1066,9 +1066,66 @@ BAT;
         }
     }
 
+    // Checks (PREPARED/RELEASED) disbursed within a date range, for the Treasury subsidy-fund-release
+    // report — one row per check, with its DV's fund source/program and originating SARO/NCA number.
+    // Ported from TREASURY's CheckPreparationService::getSubsidyReport(), adapted to this project's schema:
+    // fund_source is a free-text column on fims.disbursement_vouchers (no separate fund_sources table here),
+    // program linkage reuses getDvsForPrep()'s budget_allocation -> budget_allocation_project -> program
+    // lateral join, and the SARO/NCA reference comes from fims.fund_tracking.saro_id (see getSaroForDv()).
     public function getSubsidyReport($params)
     {
-        return $this->ok([]);
+        $dateFrom = trim((string) ($params['date_from'] ?? ''));
+        $dateTo   = trim((string) ($params['date_to'] ?? ''));
+        if ($dateFrom === '' || $dateTo === '') {
+            return json_encode(['success' => false, 'message' => 'Date From and Date To are both required.']);
+        }
+        $fundSource = trim((string) ($params['fund_source'] ?? ''));
+
+        $where = [
+            'c.check_date >= ' . $this->str($dateFrom) . '::date',
+            'c.check_date <= ' . $this->str($dateTo) . '::date',
+            "c.status IN ('PREPARED', 'RELEASED')",
+        ];
+        if ($fundSource !== '') {
+            $where[] = 'dv.fund_source ILIKE ' . $this->str('%' . $fundSource . '%');
+        }
+        $whereSql = implode(' AND ', $where);
+
+        try {
+            $rows = App\ExecuteRowsAssociative(
+                "SELECT c.check_id, c.check_number, c.check_date, c.amount, c.payee, c.status,
+                        COALESCE(dv.dv_no, c.dv_number) AS dv_no, dv.particulars, dv.fund_source,
+                        ba.account_number, ba.bank_name,
+                        prog.program_names, saro.saro_id AS saro_number
+                 FROM {$this->tableChecks} c
+                 JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = c.bank_account_id
+                 LEFT JOIN {$this->tableDv} dv ON dv.dv_id = c.dv_id
+                 LEFT JOIN LATERAL (
+                     -- same program resolution as getDvsForPrep(): a DV's RFA(s) can each cover more
+                     -- than one Project block, each with its own program_code, so this is every
+                     -- DISTINCT program name across all of them, not a single value.
+                     SELECT STRING_AGG(DISTINCT p.program_name, ', ' ORDER BY p.program_name) AS program_names
+                     FROM fims.budget_allocation a
+                     JOIN fims.budget_allocation_project bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
+                     JOIN fims.program p ON p.program_code = bap.program_code
+                     WHERE a.dv_id = dv.dv_id AND a.allocation_type = 'RFA'
+                 ) prog ON TRUE
+                 LEFT JOIN LATERAL (
+                     SELECT saro_id FROM {$this->tableFundTracking} ft
+                     WHERE ft.dv_id = dv.dv_id AND ft.deleted_at IS NULL
+                     ORDER BY ft.id DESC LIMIT 1
+                 ) saro ON TRUE
+                 WHERE {$whereSql}
+                 ORDER BY c.check_date DESC, c.check_number",
+                'DB'
+            );
+
+            return $this->ok($rows ?: []);
+        } catch (\Exception $e) {
+            App\LogError('CheckProcessingService::getSubsidyReport ' . $e->getMessage());
+
+            return json_encode(['success' => false, 'message' => 'Failed to load the Subsidy Report.']);
+        }
     }
 
     // ── Check Registry (blank check stock) ──
