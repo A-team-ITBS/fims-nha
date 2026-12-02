@@ -9,7 +9,8 @@ $_fsc_api = Config('API.FIMS_URL');
  *   "SCHEDULE OF CONSTRUCTION IN PROGRESS-BUILDINGS & OTHER STRUCTURES / 1-06-98-030 / AS OF JUNE 30, 2026", columns PROJECT/LOCATION | CONTRACT | AMOUNT,
  *   a "Total {sector}" after each sector and a grand total. CONTRACT shows the contractor's name and, under it, the contract inputted on the project's SWA when there is one. Filters like the General Ledger: Account, Fiscal year (the schedule is as of its last
  *   day, or today for the current year; the As of date can still be moved inside it) and Book (Consolidated = all books together, the default). The amount is the net balance (debit − credit) of the account and its sub-ledgers on the General Ledger up to the
- *   as-of date (per responsibility center and project code). "Print Preview" opens the same schedule as a print window.
+ *   as-of date (per responsibility center and project). A project that was transferred out of the account (its transfer JEV approved) is not listed in the account it left — only in the account
+ *   it was transferred to. "Print Preview" opens the same schedule as a print window.
  * API: GET /financial-schedules/accounts (account search), /options (books), /schedule (routes/financial_schedules.php → FinancialScheduleService).
  */
 ?>

@@ -18,6 +18,9 @@ use PHPMaker2024\FIMS\DataType;
  * name / location / contractor, else by the JEV itself. This also covers the transfer JEVs to Completed Development for Sale / Property and Equipment for Distribution, whose
  * ledger lines carry no project code.
  *
+ * A project that was TRANSFERRED out of the account (its transfer JEV approved, from this account — e.g. WIP → Completed Development for Sale, CIP → Fixed Assets) is not listed in the schedule
+ * of the account it was transferred from: it already left it. It is listed in the schedule of the account it was transferred TO.
+ *
  *   schedule($account, $asOf, $bookId, $rcId) → { account{code,title}, as_of, book (null = consolidated), groups[ { name, total, offices[ { levels[], name, total, projects[ { location, contractor, contract, project_code, amount } ] } ] } ], total }
  *   searchAccounts($search), options()
  */
@@ -212,16 +215,27 @@ class FinancialScheduleService
             $projects = $this->projectInfo(array_values(array_unique(array_filter(array_column(array_filter($rows, fn ($r) => !$r['swa_id']), 'project_code')))));
 
             $infra  = null;
-            $swaRow = function (int $id) use (&$infra): array {   // the record's own, live details (the Infrastructure pages' data)
-                $infra ??= new InfraIarService();
-                $f = $infra->fetchById($id);
+            $cache  = [];
+            $swaRow = function (int $id) use (&$infra, &$cache): array {   // the record's own, live details (the Infrastructure pages' data)
+                if (!isset($cache[$id])) {
+                    $infra ??= new InfraIarService();
+                    $f = $infra->fetchById($id);
+                    $cache[$id] = !empty($f['success']) ? $f['data'] : [];
+                }
 
-                return !empty($f['success']) ? $f['data'] : [];
+                return $cache[$id];
             };
 
             $groups = [];   // top level name → [ 'name', 'total', 'offices' => [ key → office ] ]
             $total  = 0.0;
             foreach ($rows as $r) {
+                if ($r['swa_id']) {   // transferred out of THIS account (transfer JEV approved): it already left it
+                    $x    = $swaRow($r['swa_id']);
+                    $from = (string) ($x['transfer_from'] ?? '');
+                    if (!empty($x['transfer_approved']) && $from !== '' && ($from === $account || str_starts_with($from, $account . '-'))) {
+                        continue;
+                    }
+                }
                 $chain  = $chains[$r['rc_id'] ?? ''] ?? ['(No responsibility center)'];
                 $top    = array_shift($chain);
                 $path   = $chain;   // the levels under the top (the last one is the office)
