@@ -1150,7 +1150,14 @@ let vf_renderedGross = 0;    // gross the table was last rendered/summed to; vf_
 
 function vf_rfaBreakdownRows() {
     const rows = [];
-    if (vf_adminFeeId) return rows;   // an Admin Fee DV's amount is the fee, not a draw on its RFA's lines: only the Gross amount row shows
+    // An Admin Fee DV: ONE account line = the fee (editable — saving updates the billing's fee), on the billing's RFA (locked; the fee does not
+    // use the RFA's balance). Its account is the entry's debit (Account Code, from AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    if (vf_adminFeeId) {
+        const r = vf_rfas[vf_selectedRfaIds[0]];
+        const code = $vf('vf-account-code').value.trim();
+        if (r) rows.push({ key: 'afee', rfa: r, first: true, span: 1, code, text: (vf_coaOptions.find(a => a.account_code === code) || {}).account_title || '', cap: Infinity });
+        return rows;
+    }
     vf_selectedRfaIds.map(id => vf_rfas[id]).filter(Boolean).forEach(r => {
         const lines = (r.lines || []).length
             ? r.lines.map(l => ({ code: l.account_code, text: l.account_title || l.description, cap: Number(l.amount) || 0 }))
@@ -1412,18 +1419,13 @@ function vf_renderAcctPreview() {
     const money = n => vf_fmtMoneyVal(n);
     const drs = [], crs = [];
 
-    // An Admin Fee DV brings its own entry (Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others, Cr 4-02-02-340 Management Fees — the lines filled in from
-    // admin-fee/dv-data), not one generated from the RFA: show those lines.
-    if (vf_adminFeeId) {
-        vf_collectJevLines().forEach(l => {
-            const desc = title(l.account_code) || l.description || '';
-            if (l.debit > 0) drs.push({ code: l.account_code, desc, amt: l.debit });
-            if (l.credit > 0) crs.push({ code: l.account_code, desc, amt: l.credit });
-        });
-    }
+    // An Admin Fee DV: the same as AdminFeeService::entryFor() builds on save — Dr the billing's account (its section B line, the typed amount),
+    // Cr each deduction, Cr AP = the rest to the payee's SL (2-01-01-010-05 NHA Corporate Fund: the last credit of the entry from
+    // admin-fee/dv-data or the saved SETUP JEV), not the vendor's GL.
+    const afeeApCode = vf_adminFeeId ? (vf_collectJevLines().filter(l => l.credit > 0).pop()?.account_code || '') : '';
 
     const byKey = {};
-    vf_rfaBreakdownRows().forEach(r => { byKey[r.key] = r; });   // (none for an Admin Fee DV, so only its own lines above count)
+    vf_rfaBreakdownRows().forEach(r => { byKey[r.key] = r; });
     $vf('vf-rfa-breakdown-body').querySelectorAll('.vf-rfa-line-amt').forEach(inp => {
         const amt = vf_numVal(inp.value), r = byKey[inp.dataset.key];
         if (r && amt > 0) drs.push({ code: r.code || '', desc: r.text || title(r.code), amt });
@@ -1448,9 +1450,9 @@ function vf_renderAcctPreview() {
 
     const gross = drs.reduce((a, d) => a + d.amt, 0);
     const ap = r2(gross - credited);
-    if (ap > 0.004 && !vf_adminFeeId) {   // an Admin Fee DV's own lines are the whole entry (no Accounts Payable line)
+    if (ap > 0.004) {
         const v = vf_vendors[$vf('vf-vendor').value];
-        const apCode = v?.coa_account_code || '2-01-01-010';
+        const apCode = afeeApCode || v?.coa_account_code || '2-01-01-010';
         crs.push({ code: apCode, desc: title(apCode) || 'Accounts Payable', amt: ap });
     }
 
@@ -2459,6 +2461,9 @@ async function vf_applyAdminFee(d) {
     vf_adminFeeId = Number(d.admin_fee_id);
     vf_fillRemittance(d);   // claimant / particulars / amount / entry lines / card; hides vendor, deductions (and the RFA column — shown again below)
     await vf_lockAdminFeeRfa(d.rfa_allocation_ids || [], d);
+    // the Book: the billing DV's fund book (AdminFeeService::entryFor()); still changeable
+    if (d.book_id) $vf('vf-book').value = String(d.book_id);
+    vf_recalc();
 }
 
 /**
@@ -2470,11 +2475,18 @@ async function vf_lockAdminFeeRfa(ids, d) {
     const rows = await Promise.all(ids.map(id => vf_getJson(`voucher/rfa/read/${id}${qs}`).then(j => j.data).catch(() => null)));
     rows.filter(Boolean).forEach(r => { vf_rfas[r.allocation_id] = r; });
     vf_selectedRfaIds = rows.filter(Boolean).map(r => String(r.allocation_id));
-    // Unlike a remittance DV, every field stays on screen: what an Admin Fee DV does not use (Vendor, PO Number, Address, TIN, Deductions) is left blank
+    // Unlike a remittance DV, every field stays on screen. The Vendor is the NHA Corporate Fund (V-SB-005 — AdminFeeService::payee()),
+    // with its address / TIN, so the AP line goes to its SL; locked (picking another vendor would replace the payee). PO Number stays blank.
     const sel = $vf('vf-vendor');
     sel.querySelector('option[data-remittance]')?.remove();
-    sel.value = '';
-    sel.disabled = true;   // the payee is the NHA Corporate Fund, filled in; picking a vendor would replace it
+    const payeeId = d?.vendor_id ? String(d.vendor_id) : '';
+    if (payeeId && !vf_vendors[payeeId]) {   // not in the active vendor list: add it so it can be shown
+        vf_vendors[payeeId] = { vendor_id: payeeId, vendor_name: d.claimant_name, address: d.claimant_address, tin: d.employee_no_tin };
+        sel.insertAdjacentHTML('beforeend', `<option value="${vf_esc(payeeId)}">${vf_esc(d.claimant_name || 'NHA Corporate Fund')}</option>`);
+    }
+    sel.value = payeeId;
+    if (payeeId) await vf_onVendorChange();   // fills claimant, address, TIN from the vendor (keeps the billing's RFA — vf_adminFeeId is set)
+    sel.disabled = true;
     [sel, $vf('vf-po-number'), $vf('vf-claimant-tin'), $vf('vf-claimant-address')].forEach(el => { const g = el.closest('.nha-fg'); if (g) g.style.display = ''; });
     $vf('vf-ded-section').style.display = '';
     $vf('vf-rfa-col').style.display = '';
@@ -2651,7 +2663,8 @@ async function vf_loadExisting() {
         vf_adminFeeId = Number(dv.admin_fee.admin_fee_id);
         vf_showRemittanceCard({ ...dv.admin_fee, claimant_name: dv.claimant_name });
         vf_markRemittanceFields(dv.admin_fee);
-        await vf_lockAdminFeeRfa((dv.rfas ?? []).map(r => Number(r.allocation_id)), dv.admin_fee);
+        await vf_lockAdminFeeRfa((dv.rfas ?? []).map(r => Number(r.allocation_id)),
+            { ...dv.admin_fee, vendor_id: dv.vendor_id, claimant_name: dv.claimant_name, claimant_address: dv.claimant_address, employee_no_tin: dv.employee_no_tin });
     }
     // A Remittance DV for a month's withheld EWT / VAT / Penalty Tax (Remittance List): keeps its month and tax, no RFA
     if (dv.dv_remit) {

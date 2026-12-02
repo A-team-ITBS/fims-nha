@@ -392,6 +392,13 @@ class DisbursementVoucherService
         // the claimant record always matches the vendor on file), or free text otherwise.
         $vendor   = null;
         $vendorId = $body['vendor_id'] ?? '';
+        // An Admin Fee DV's payee is always the NHA Corporate Fund vendor (AdminFeeService::payee(), setting admin_fee_payee_vendor_code),
+        // never the billing's contractor — so its AP line lands in the Corporate Fund's SL.
+        if ($fields['_adminFeeId']) {
+            $afee      = new AdminFeeService();
+            $payeeId   = $afee->payee()['vendor_id'] ?? null;
+            $vendorId  = $payeeId ? (string) $payeeId : $vendorId;
+        }
         if ($vendorId !== '' && $vendorId !== null) {
             if (!ctype_digit((string) $vendorId)) {
                 $errors[] = 'vendor_id must be numeric.';
@@ -455,6 +462,18 @@ class DisbursementVoucherService
         // point of use" split as `deductions` above).
         $fields['atc_lines'] = is_array($body['atc_lines'] ?? null) ? $body['atc_lines'] : [];
         $fields['lines']     = is_array($body['lines'] ?? null) ? $body['lines'] : [];
+        // An Admin Fee DV's entry is not taken from the client: it is THE entry AdminFeeService::entryFor() builds from the DV's amount and
+        // deductions (Dr the billing's account = gross / Cr each deduction's account / Cr AP – the payee's SL = net), in the billing's fund
+        // book unless one was picked — saved as the SETUP JEV that the DV view, Accounting, the print and the GL posting all read.
+        // Accounting can still change it at FOR_ACCOUNTING (saveJournalEntry()).
+        $afeeEntry = $fields['_adminFeeId'] ? (new AdminFeeService())->entryFor($fields['_adminFeeId'], $gross, $deductionLines) : null;
+        if ($afeeEntry && $afeeEntry['lines']) {
+            $fields['lines']        = $afeeEntry['lines'];
+            $fields['account_code'] = $afeeEntry['account_code'];
+            if (empty($fields['book_id']) && $afeeEntry['book_id']) {
+                $fields['book_id'] = $afeeEntry['book_id'];
+            }
+        }
 
         // Supporting Documents (optional) — a batch already uploaded client-side via
         // POST /upload/multi-upload (same fims.file_attachments convention as
@@ -554,6 +573,11 @@ class DisbursementVoucherService
             );
             if (!$type) {
                 $errors[] = "Deduction line {$n}: deduction type #{$typeId} does not exist or is inactive.";
+                continue;
+            }
+            // An empty "Other" row (no rate, amount 0 / blank) deducts nothing: drop it instead of saving a 0.00 line
+            // (a saved DV's existing ones go on its next save, since the deduction set is replaced; migration 71 cleans the Admin Fee DVs).
+            if ($type['code'] === 'OTHER' && !is_numeric($row['rate'] ?? null) && round((float) ($row['deduction_amount'] ?? 0), 2) <= 0) {
                 continue;
             }
             // Retention, recoupment, penalty and VAT are a single figure per voucher; a second line of the same type is
@@ -2708,7 +2732,7 @@ class DisbursementVoucherService
                     (new DeductionRemittanceService())->syncDvLink((int) $row['dv_id'], $f['_remittanceId']);
                 }
                 if ($f['_adminFeeId']) {
-                    (new AdminFeeService())->syncDvLink((int) $row['dv_id'], $f['_adminFeeId']);
+                    (new AdminFeeService())->syncDvLink((int) $row['dv_id'], $f['_adminFeeId'], (float) $f['gross_amount']);
                 }
                 if ($f['_dvRemit']) {
                     (new RemittanceListService())->syncLink((int) $row['dv_id'], $f['_dvRemit']['period'], $userId);
@@ -2855,7 +2879,7 @@ class DisbursementVoucherService
                 (new PayrollManagementService())->syncDvLink($dvId, $f['_payrollPeriodId']); // also releases a month no longer picked
                 (new DeductionRemittanceService())->syncDvLink($dvId, $f['_remittanceId']);
                 if ($f['_adminFeeId'] || (new AdminFeeService())->forDv($dvId)) {
-                    (new AdminFeeService())->syncDvLink($dvId, $f['_adminFeeId']); // also frees a billing no longer linked
+                    (new AdminFeeService())->syncDvLink($dvId, $f['_adminFeeId'], (float) $f['gross_amount']); // also frees a billing no longer linked
                 }
                 (new RemittanceListService())->syncLink($dvId, $f['_dvRemit']['period'] ?? null, $userId);
 

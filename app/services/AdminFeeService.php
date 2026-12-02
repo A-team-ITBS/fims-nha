@@ -29,14 +29,19 @@ class AdminFeeService
     private string $tRc      = 'fims.responsibility_code';
     private string $tFt      = 'fims.fund_transfers';
 
-    // the Admin Fee DV's entry (filled in when the DV is created; Accounting can still edit it at FOR_ACCOUNTING):
-    //   Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others   the fee
-    //      Cr 4-02-02-340 Management Fees                          the fee
-    // No Accounts Payable line, so releasing the DV (check / FTLA) makes no payment JEV (GeneralLedgerService / FtlaService skip a DV
-    // with nothing on Accounts Payable). The trust / subsidy split is still kept on the billing (trust_fee / subsidy_fee) and shown on the DV card.
-    public const ACCT_EXPENSE = '5-02-14-990';     // Assistance/Subsidies/Contribution-Others
-    public const ACCT_INCOME  = '4-02-02-340';     // Management Fees
-    public const PAYEE_NAME   = 'NHA Corporate Fund';
+    // The Admin Fee DV's entry (CPA-approved 2026-12-02), built ONCE here (entryFor()) and saved as the DV's SETUP JEV in the billing's
+    // fund book — the create preview, the DV view, Accounting's step, the print and the GL posting all read that saved entry:
+    //   Dr the billing DV's project cost account (e.g. 1-04-03-020 Work-in-Process)        the fee
+    //      Cr 2-01-01-010 Accounts Payable — the payee's SL (2-01-01-010-05 NHA Corporate Fund)  the fee
+    // Releasing the DV (check / FTLA) then makes the normal payment JEV (Dr AP / Cr Cash). The Management Fees income (4-02-02-340)
+    // is not on this DV — it belongs in the Corporate Fund's books on receipt (not built yet). The accounts and the payee are settings
+    // (fims.app_settings, migration "03 - alter_table/71"), not hard-coded: SETTING_DEFAULTS are only the fallbacks.
+    private const SETTING_DEFAULTS = [
+        'admin_fee_debit_account'     => 'BILLING',        // 'BILLING' = the billing DV's own account, else a chart-of-accounts code
+        'admin_fee_credit_account'    => '2-01-01-010',    // a GL code; the payee's SL under it is used when it has one
+        'admin_fee_payee_vendor_code' => 'V-SB-005',       // fims.vendors.vendor_code of the NHA Corporate Fund
+    ];
+    public const PAYEE_NAME = 'NHA Corporate Fund';         // used only when the payee vendor is not on file
 
     private const STATUS_FOR    = 'admin_fee_billings';   // fims.settings_status.status_for of the row statuses (looked up by status_code)
 
@@ -123,12 +128,77 @@ class AdminFeeService
         return App\ExecuteRow("SELECT rate_id, rate FROM {$this->tRates} WHERE is_active ORDER BY rate_id DESC LIMIT 1", 'DB') ?: null;
     }
 
-    /** The Admin Fee DV's payee: the vendor named "NHA Corporate Fund" (or just that name). */
+    /** One admin fee setting (fims.app_settings), or its default. */
+    public function setting(string $key): string
+    {
+        $v = App\ExecuteScalar("SELECT setting_value FROM fims.app_settings WHERE setting_key = {$this->str($key)}", 'DB');
+
+        return trim((string) ($v ?: (self::SETTING_DEFAULTS[$key] ?? '')));
+    }
+
+    /**
+     * The Admin Fee DV's payee: the vendor with code admin_fee_payee_vendor_code (V-SB-005 NHA Corporate Fund), else the one named
+     * "NHA Corporate Fund", else just that name. sl_account_code = its AP sub-ledger (vendors.sl_code → chart of accounts).
+     */
     public function payee(): array
     {
-        $row = App\ExecuteRow("SELECT vendor_id, vendor_name, address, tin FROM {$this->tVendors} WHERE vendor_name ILIKE {$this->str(self::PAYEE_NAME)} ORDER BY vendor_id LIMIT 1", 'DB');
+        $sel = "SELECT v.vendor_id, v.vendor_code, v.vendor_name, v.address, v.tin, gl.account_code AS gl_account_code, sl.account_code AS sl_account_code
+                  FROM {$this->tVendors} v
+                  LEFT JOIN fims.chart_of_accounts gl ON gl.account_id::text = v.coa_account_id::text
+                  LEFT JOIN fims.chart_of_accounts sl ON sl.account_id::text = v.sl_code::text";
+        $row = App\ExecuteRow("{$sel} WHERE v.vendor_code = {$this->str($this->setting('admin_fee_payee_vendor_code'))} LIMIT 1", 'DB')
+            ?: App\ExecuteRow("{$sel} WHERE v.vendor_name ILIKE {$this->str(self::PAYEE_NAME)} ORDER BY v.vendor_id LIMIT 1", 'DB');
 
-        return $row ?: ['vendor_id' => null, 'vendor_name' => self::PAYEE_NAME, 'address' => null, 'tin' => null];
+        return $row ?: ['vendor_id' => null, 'vendor_code' => null, 'vendor_name' => self::PAYEE_NAME, 'address' => null, 'tin' => null,
+            'gl_account_code' => null, 'sl_account_code' => null];
+    }
+
+    /**
+     * THE Admin Fee DV entry for billing $id (one source of truth): [account_code (the debit, also the DV's account), lines, book_id].
+     * Dr admin_fee_debit_account ('BILLING' = the billing DV's account) / Cr admin_fee_credit_account, as the payee's SL under it when
+     * the payee has one there. Book = the billing DV's own SETUP JEV book (its fund's book).
+     * $amount = the DV's gross (null → the billing's fee); $deductions = the DV's deduction lines (prepareDeductions() shape): each is a
+     * credit to its account (the row's, else its type's), and the payee's AP takes the rest (gross − deductions = net).
+     */
+    public function entryFor(int $id, ?float $amount = null, array $deductions = []): array
+    {
+        $r = App\ExecuteRow("SELECT b.fee_amount, dv.dv_no, dv.account_code AS billing_account,
+                                    (SELECT j.book_id FROM fims.journal_entry_vouchers j WHERE j.dv_id = b.dv_id AND j.jev_type = 'SETUP'
+                                      ORDER BY j.jev_id DESC LIMIT 1) AS book_id
+                               FROM {$this->tBill} b JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id WHERE b.admin_fee_id = {$id}", 'DB');
+        if (!$r) {
+            return ['account_code' => null, 'lines' => [], 'book_id' => null];
+        }
+        $fee    = round($amount !== null && $amount > 0 ? $amount : (float) $r['fee_amount'], 2);
+        $debit  = $this->setting('admin_fee_debit_account');
+        $debit  = strtoupper($debit) === 'BILLING' ? (string) $r['billing_account'] : $debit;
+        $credit = $this->setting('admin_fee_credit_account');
+        $payee  = $this->payee();
+        if (!empty($payee['sl_account_code']) && $credit !== '' && str_starts_with((string) $payee['sl_account_code'], $credit)) {
+            $credit = (string) $payee['sl_account_code'];   // e.g. 2-01-01-010-05 Accounts Payable - NHA Corporate Fund
+        }
+
+        $lines = [['account_code' => $debit, 'debit' => $fee, 'credit' => 0.0, 'description' => "Administration fee on billing DV {$r['dv_no']}"]];
+        $deducted = 0.0;
+        foreach ($deductions as $d) {
+            $amt = round((float) ($d['deduction_amount'] ?? 0), 2);
+            if ($amt <= 0) {
+                continue;
+            }
+            $code = trim((string) ($d['account_code'] ?? ''));
+            $type = App\ExecuteRow('SELECT name, account_code FROM fims.deduction_types WHERE deduction_type_id = ' . (int) ($d['deduction_type_id'] ?? 0), 'DB');
+            $code = $code !== '' ? $code : (string) ($type['account_code'] ?? '');
+            $lines[]   = ['account_code' => $code, 'debit' => 0.0, 'credit' => $amt, 'description' => (string) ($type['name'] ?? 'Deduction')];
+            $deducted += $amt;
+        }
+        $lines[] = ['account_code' => $credit, 'debit' => 0.0, 'credit' => round($fee - $deducted, 2),
+                    'description' => ($payee['vendor_name'] ?: self::PAYEE_NAME) . ' — administration fee payable'];
+
+        return [
+            'account_code' => $debit,
+            'book_id'      => $r['book_id'] ? (int) $r['book_id'] : null,
+            'lines'        => $lines,
+        ];
     }
 
     // ═══ Billings ═════════════════════════════════════════════════════════════════════════
@@ -353,20 +423,23 @@ class AdminFeeService
         $trust = round((float) $r['trust_fee'], 2);
         $sub   = round($fee - $trust, 2);
         $rate  = rtrim(rtrim(number_format((float) $r['rate'], 4), '0'), '.') . '%';
-        $lines = [
-            ['account_code' => self::ACCT_EXPENSE, 'debit' => $fee, 'credit' => 0.0, 'description' => "Administration fee on billing DV {$r['dv_no']}"],
-            ['account_code' => self::ACCT_INCOME, 'debit' => 0.0, 'credit' => $fee, 'description' => 'Management fees — NHA Corporate Fund'],
-        ];
+        $entry = $this->entryFor($id);   // THE entry (Dr the billing's account / Cr AP – the payee's SL) + the billing's book
+        $payee = $this->payee();
 
         return ['success' => true, 'data' => [
             'admin_fee_id'       => (int) $r['admin_fee_id'],
             'rfa_allocation_ids' => $this->billingRfaIds($id),
-            'claimant_name'      => $this->payee()['vendor_name'],
+            'vendor_id'          => $payee['vendor_id'] ? (int) $payee['vendor_id'] : null,   // NHA Corporate Fund (V-SB-005), with its address / TIN
+            'claimant_name'      => $payee['vendor_name'],
+            'claimant_address'   => $payee['address'],
+            'employee_no_tin'    => $payee['tin'],
             'particulars'        => "Administration fee ({$rate}) on project billing DV {$r['dv_no']}"
                 . ($r['rfa_number'] ? ", RFA No. {$r['rfa_number']}" : '') . ', billing amount ₱' . number_format((float) $r['gross_amount'], 2) . '.',
-            'account_code'       => self::ACCT_EXPENSE,
+            'account_code'       => $entry['account_code'],   // section B's one account line (the fee, on the billing's RFA, locked)
             'gross_amount'       => $fee,
-            'lines'              => $lines,
+            'lines'              => $entry['lines'],
+            'book_id'            => $entry['book_id'],
+            'deductions'         => [],                       // none: the fee is paid in full
         ] + $this->dvCard($r, $fee, $trust, $sub)];
     }
 
@@ -388,7 +461,7 @@ class AdminFeeService
 
     /**
      * DisbursementVoucherService::create()/update(): error text, or null when DV $dvId may collect the fee of billing $id (APPROVED, not in
-     * another live DV) for $gross (= its fee) on the RFAs $rfaIds (= the billing DV's RFAs).
+     * another live DV) on the RFAs $rfaIds (= the billing DV's RFAs). $gross may differ from the fee: saving updates the fee (syncDvLink()).
      */
     public function validateDvLink(int $id, int $dvId = 0, ?float $gross = null, ?array $rfaIds = null): ?string
     {
@@ -412,10 +485,6 @@ class AdminFeeService
         if ($r['memo_ftla_no']) {
             return "This billing's fee is already requested from Treasury by FTLA Request Memo {$r['memo_ftla_no']} — cancel that FTLA first.";
         }
-        $fee = round((float) $r['fee_amount'], 2);
-        if ($gross !== null && abs($gross - $fee) >= 0.005) {
-            return 'The Admin Fee DV must be for the fee of its billing, ₱' . number_format($fee, 2) . '.';
-        }
         if ($rfaIds !== null) {
             $want = $this->billingRfaIds($id);
             $got  = array_values(array_unique(array_map('intval', $rfaIds)));
@@ -431,8 +500,11 @@ class AdminFeeService
         return null;
     }
 
-    /** Inside the DV's create()/update() transaction: DV $dvId collects the fee of billing $id (or of none). */
-    public function syncDvLink(int $dvId, ?int $id): void
+    /**
+     * Inside the DV's create()/update() transaction: DV $dvId collects the fee of billing $id (or of none).
+     * $amount = the DV's gross: when it differs from the billing's fee, the fee becomes it (trust / subsidy split kept in proportion).
+     */
+    public function syncDvLink(int $dvId, ?int $id, ?float $amount = null): void
     {
         $keep = $id ? " AND admin_fee_id <> {$id}" : '';
         App\Execute("UPDATE {$this->tBill} SET disbursement_voucher_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE disbursement_voucher_id = {$dvId}{$keep}", 'DB');
@@ -440,6 +512,14 @@ class AdminFeeService
         if ($id) {
             App\Execute("UPDATE {$this->tBill} SET disbursement_voucher_id = {$dvId}, updated_at = CURRENT_TIMESTAMP
                           WHERE admin_fee_id = {$id} AND status_id = {$this->sid('APPROVED')}", 'DB');
+            if ($amount !== null && $amount > 0) {
+                $amt = round($amount, 2);
+                App\Execute("UPDATE {$this->tBill}
+                                SET trust_fee   = CASE WHEN fee_amount > 0 THEN ROUND(COALESCE(trust_fee, 0) * {$amt} / fee_amount, 2) ELSE 0 END,
+                                    subsidy_fee = {$amt} - CASE WHEN fee_amount > 0 THEN ROUND(COALESCE(trust_fee, 0) * {$amt} / fee_amount, 2) ELSE 0 END,
+                                    fee_amount  = {$amt}, updated_at = CURRENT_TIMESTAMP
+                              WHERE admin_fee_id = {$id} AND ROUND(fee_amount, 2) <> {$amt}", 'DB');
+            }
         }
     }
 

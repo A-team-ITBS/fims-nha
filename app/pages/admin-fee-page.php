@@ -180,7 +180,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
                 <button type="button" class="nha-modal-close" id="af-d-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee from the <b>NHA Corporate Fund</b>:<br>
+                <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee for the <b>NHA Corporate Fund</b> (paid from the project's fund):<br>
                     <b>Create Admin Fee DV</b> — tick <b>one</b> billing (one DV per billing, so it matches its RFA): opens the Disbursement Voucher page with the new DV filled in, on the billing's RFA (the fee does not use its balance), for you to check and save.<br>
                     <b>Create FTLA Request Memo</b> — tick one or more: opens the FTLA page with the memo asking Treasury for the fund transfer, filled in for you to submit to Treasury and print.</p>
                 <div class="nha-tbl-scroll">
