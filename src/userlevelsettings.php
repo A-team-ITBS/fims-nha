@@ -253,7 +253,13 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}financial-schedules-page.php","-2","0"],
     ["{FIMS}financial-schedules-page.php","0","0"],
     ["{FIMS}project-costing-page.php","-2","0"],
-    ["{FIMS}project-costing-page.php","0","0"]];
+    ["{FIMS}project-costing-page.php","0","0"],
+    ["{FIMS}cibr-page.php","-2","0"],
+    ["{FIMS}cibr-page.php","0","0"],
+    ["{FIMS}treasury-reports-page.php","-2","0"],
+    ["{FIMS}treasury-reports-page.php","0","0"],
+    ["{FIMS}cross-access-and-reversion-page.php","-2","0"],
+    ["{FIMS}cross-access-and-reversion-page.php","0","0"]];
 
 /**
  * Tables
@@ -381,4 +387,7 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["admin-fee-rates-page.php","admin_fee_rates_page","Administration Fee Rate",true,"{FIMS}","AdminFeeRatesPage"],
     ["investment-property-page.php","investment_property_page","Investment Property",true,"{FIMS}","InvestmentPropertyPage"],
     ["financial-schedules-page.php","financial_schedules_page","Financial Schedules",true,"{FIMS}","FinancialSchedulesPage"],
-    ["project-costing-page.php","project_costing_page","Project Costing",true,"{FIMS}","ProjectCostingPage"]];
+    ["project-costing-page.php","project_costing_page","Project Costing",true,"{FIMS}","ProjectCostingPage"],
+    ["cibr-page.php","cibr_page","Cash in Bank Register",true,"{FIMS}","CibrPage"],
+    ["treasury-reports-page.php","treasury_reports_page","Treasury Reports",true,"{FIMS}","TreasuryReportsPage"],
+    ["cross-access-and-reversion-page.php","cross_access_and_reversion_page","Cross Access and Reversion",true,"{FIMS}","CrossAccessAndReversionPage"]];

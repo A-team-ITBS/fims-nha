@@ -139,8 +139,11 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -938,9 +941,24 @@
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
@@ -1472,10 +1490,12 @@
                 '/CheckDisbursements[/{params:.*}]',
                 '/CheckDisbursementVoucherPage[/{params:.*}]',
                 '/CheckRegistryPage[/{params:.*}]',
+                '/CibrPage[/{params:.*}]',
                 '/ClosingBalancePage[/{params:.*}]',
                 '/CobPage[/{params:.*}]',
                 '/CollectionsPage[/{params:.*}]',
                 '/ConstructionInProgressPage[/{params:.*}]',
+                '/CrossAccessAndReversionPage[/{params:.*}]',
                 '/DepartmentManagement[/{params:.*}]',
                 '/DepartmentsList[/{department_id}]',
                 '/DepartmentsAdd[/{department_id}]',
@@ -1620,6 +1640,7 @@
                 '/SystemsView[/{system_id}]',
                 '/SystemsEdit[/{system_id}]',
                 '/SystemsDelete[/{system_id}]',
+                '/TreasuryReportsPage[/{params:.*}]',
                 '/TrialBalancePage[/{params:.*}]',
                 '/TrustFundsPage[/{params:.*}]',
                 '/UserAccess[/{params:.*}]',
@@ -1710,10 +1731,12 @@
                 'PHPMaker2024\\FIMS\\CheckDisbursementsController:custom',
                 'PHPMaker2024\\FIMS\\CheckDisbursementVoucherPageController:custom',
                 'PHPMaker2024\\FIMS\\CheckRegistryPageController:custom',
+                'PHPMaker2024\\FIMS\\CibrPageController:custom',
                 'PHPMaker2024\\FIMS\\ClosingBalancePageController:custom',
                 'PHPMaker2024\\FIMS\\CobPageController:custom',
                 'PHPMaker2024\\FIMS\\CollectionsPageController:custom',
                 'PHPMaker2024\\FIMS\\ConstructionInProgressPageController:custom',
+                'PHPMaker2024\\FIMS\\CrossAccessAndReversionPageController:custom',
                 'PHPMaker2024\\FIMS\\DepartmentManagementController:custom',
                 'PHPMaker2024\\FIMS\\DepartmentsController:list',
                 'PHPMaker2024\\FIMS\\DepartmentsController:add',
@@ -1858,6 +1881,7 @@
                 'PHPMaker2024\\FIMS\\SystemsController:view',
                 'PHPMaker2024\\FIMS\\SystemsController:edit',
                 'PHPMaker2024\\FIMS\\SystemsController:delete',
+                'PHPMaker2024\\FIMS\\TreasuryReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\TrialBalancePageController:custom',
                 'PHPMaker2024\\FIMS\\TrustFundsPageController:custom',
                 'PHPMaker2024\\FIMS\\UserAccessController:custom',
@@ -1895,6 +1919,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2601,6 +2631,9 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
             ],
             'name' => [
                 'custom.accountable_forms_registry_page',
@@ -2656,10 +2689,12 @@
                 'custom.CheckDisbursements',
                 'custom.check_disbursement_voucher_page',
                 'custom.check_registry_page',
+                'custom.cibr_page',
                 'custom.closing_balance_page',
                 'custom.cob_page',
                 'custom.collections_page',
                 'custom.construction_in_progress_page',
+                'custom.cross_access_and_reversion_page',
                 'custom.DepartmentManagement',
                 'list.departments',
                 'add.departments',
@@ -2804,6 +2839,7 @@
                 'view.systems',
                 'edit.systems',
                 'delete.systems',
+                'custom.treasury_reports_page',
                 'custom.trial_balance_page',
                 'custom.trust_funds_page',
                 'custom.UserAccess',
@@ -2841,6 +2877,9 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3317,6 +3356,9 @@
         $o[233],
         $o[234],
         $o[235],
+        $o[236],
+        $o[237],
+        $o[238],
     ],
     []
 );

@@ -1,4 +1,4 @@
-<ew-language date="2026/12/2" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/3" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -104,6 +104,9 @@
     <menu id="757">
       <phrase id="menutext" value="Collections and Deposits" />
     </menu>
+    <menu id="981">
+      <phrase id="menutext" value="Cross Access and Reversion" />
+    </menu>
     <menu id="551">
       <phrase id="menutext" value="Registry" />
     </menu>
@@ -124,6 +127,9 @@
     </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
+    </menu>
+    <menu id="979">
+      <phrase id="menutext" value="Cash in Bank Register" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -166,6 +172,9 @@
     </menu>
     <menu id="977">
       <phrase id="menutext" value="Financial Schedules" />
+    </menu>
+    <menu id="980">
+      <phrase id="menutext" value="Treasury Reports" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
@@ -1915,6 +1924,15 @@
     </table>
     <table id="project_costing_page">
       <phrase id="tblcaption" value="Project Costing" />
+    </table>
+    <table id="cibr_page">
+      <phrase id="tblcaption" value="Cash in Bank Register" />
+    </table>
+    <table id="treasury_reports_page">
+      <phrase id="tblcaption" value="Treasury Reports" />
+    </table>
+    <table id="cross_access_and_reversion_page">
+      <phrase id="tblcaption" value="Cross Access and Reversion" />
     </table>
   </project>
 </ew-language>

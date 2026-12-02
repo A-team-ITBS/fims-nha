@@ -39,11 +39,13 @@ $sideMenu->addMenuItem(978, "mi_project_costing_page", $Language->menuPhrase("97
 $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "MenuText"), "", -1, "", true, false, true, "fas fa-exchange-alt", "", false, true);
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(981, "mi_cross_access_and_reversion_page", $Language->menuPhrase("981", "MenuText"), "CrossAccessAndReversionPage", 971, "", AllowListMenu('{FIMS}cross-access-and-reversion-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(551, "mci_Registry", $Language->menuPhrase("551", "MenuText"), "", -1, "", true, false, true, "fas fa-book", "", false, true);
 $sideMenu->addMenuItem(263, "mi_saro_registry_page", $Language->menuPhrase("263", "MenuText"), "SaroRegistryPage", 551, "", AllowListMenu('{FIMS}saro-registry-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(560, "mi_check_registry_page", $Language->menuPhrase("560", "MenuText"), "CheckRegistryPage", 551, "", AllowListMenu('{FIMS}check-registry-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(972, "mi_status_of_fund_page", $Language->menuPhrase("972", "MenuText"), "StatusOfFundPage", 551, "", AllowListMenu('{FIMS}status-of-fund-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(265, "mi_trust_funds_page", $Language->menuPhrase("265", "MenuText"), "TrustFundsPage", 551, "", AllowListMenu('{FIMS}trust-funds-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(979, "mi_cibr_page", $Language->menuPhrase("979", "MenuText"), "CibrPage", 551, "", AllowListMenu('{FIMS}cibr-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(865, "mci_Payroll", $Language->menuPhrase("865", "MenuText"), "", -1, "", true, false, true, "fas fa-money-check-dollar", "", false, true);
 $sideMenu->addMenuItem(761, "mi_payroll_page", $Language->menuPhrase("761", "MenuText"), "PayrollPage", 865, "", AllowListMenu('{FIMS}payroll-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(762, "mi_remittance_page", $Language->menuPhrase("762", "MenuText"), "RemittancePage", 865, "", AllowListMenu('{FIMS}remittance-page.php'), false, false, "", "", false, true);
@@ -58,6 +60,7 @@ $sideMenu->addMenuItem(770, "mi_bank_reconciliation_page", $Language->menuPhrase
 $sideMenu->addMenuItem(871, "mi_bur_page", $Language->menuPhrase("871", "MenuText"), "BurPage", 552, "", AllowListMenu('{FIMS}bur-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(973, "mi_soa_generator_page", $Language->menuPhrase("973", "MenuText"), "SoaGeneratorPage", 552, "", AllowListMenu('{FIMS}soa-generator-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(977, "mi_financial_schedules_page", $Language->menuPhrase("977", "MenuText"), "FinancialSchedulesPage", 552, "", AllowListMenu('{FIMS}financial-schedules-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(980, "mi_treasury_reports_page", $Language->menuPhrase("980", "MenuText"), "TreasuryReportsPage", 552, "", AllowListMenu('{FIMS}treasury-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(394, "mci_Ledgers", $Language->menuPhrase("394", "MenuText"), "", -1, "", true, false, true, "fas fa-scale-balanced", "", false, true);
 $sideMenu->addMenuItem(393, "mi_general_ledger_page", $Language->menuPhrase("393", "MenuText"), "GeneralLedgerPage", 394, "", AllowListMenu('{FIMS}general-ledger-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(396, "mi_journals_page", $Language->menuPhrase("396", "MenuText"), "JournalsPage", 394, "", AllowListMenu('{FIMS}journals-page.php'), false, false, "", "", false, true);
