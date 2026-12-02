@@ -781,6 +781,15 @@ class FtlaService
                     'DB'
                 );
             }
+            // the Administration Fee billings this memo requests (admin_fee_ids from the Admin Fee page): linked in the same transaction,
+            // so they leave its Collect Admin Fee list; refused (nothing saved) when one is no longer free — AdminFeeService::linkMemo()
+            $feeIds = $b['admin_fee_ids'] ?? [];
+            $feeIds = is_array($feeIds) ? $feeIds : explode(',', (string) $feeIds);
+            if ($err = (new AdminFeeService())->linkMemo($feeIds, $id)) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return ['success' => false, 'message' => $err];
+            }
             App\Execute('COMMIT', 'DB');
 
             $memo = $this->getMemo($id)['data'] ?? ['fund_transfer_id' => $id];

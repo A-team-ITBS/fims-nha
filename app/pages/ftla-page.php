@@ -350,6 +350,11 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
     }
     /* RFA Number picker — same look as the Disbursement Voucher form's RFA search (voucher/form.php .vf-rfa-*) */
     #modal-ftla-request .ftlm-label.req::after { content: ' *'; color: var(--afims-danger, #DC3545); }   /* required field */
+    /* space between the memo's fields: each field group gets a bottom margin, the label a small gap above its input */
+    #modal-ftla-request .ftlm-fg { margin-bottom: 14px; }
+    #modal-ftla-request .ftlm-grid-2 { column-gap: 14px; }
+    #modal-ftla-request .ftlm-grid-2 > .ftlm-fg { margin-bottom: 14px; }
+    #modal-ftla-request .ftlm-label { display: block; margin-bottom: 5px; }
     #modal-ftla-request .ftlreq-saved { margin-right: auto; font-size: var(--fs-sm, 13px); color: var(--afims-text-muted, #62657E); }
     #modal-ftla-request .ftlreq-rfa-dropdown { display: none; margin-top: 4px; max-height: 260px; overflow-y: auto;
         border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
@@ -368,7 +373,7 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
 </style>
 
 <div id="modal-ftla-request" class="nha-overlay" role="dialog" aria-modal="true" style="display:none">
-    <div class="nha-modal u-modal-xl">
+    <div class="nha-modal u-modal-2xl">
         <div class="nha-modal-hdr">
             <div>
                 <div class="nha-modal-title">FTLA Request Memo</div>
@@ -520,6 +525,8 @@ let ftlreq_banksReady   = Promise.resolve(); // settles once the Credit Account 
 // The saved memo being edited (null = a new, unsaved memo) and whether it is locked (submitted to Treasury).
 let ftlreq_memoId       = null;
 let ftlreq_memoLocked   = false;
+// The Administration Fee billings this memo requests (?admin_fee_ids= from the Admin Fee page) — linked on Submit (AdminFeeService::linkMemo()).
+let ftlreq_adminFeeIds  = [];
 // The user's default memo Type (by RC: Accounting → ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) — loaded once.
 let ftlreq_typeReady    = null;
 function ftlreq_defaultType() {
@@ -676,6 +683,7 @@ async function ftlreq_open(prefill = null) {
     ].forEach(id => { const el = ftlreq$(id); if (el) el.value = ''; });
     ftlreq$('ftlreq_date').value = new Date().toISOString().slice(0, 10);
     ftlreq_setMemoState(null, false);   // a new, unsaved memo
+    ftlreq_adminFeeIds = String(prefill?.admin_fee_ids || '').split(',').map(Number).filter(n => n > 0);
     // Type: the one the caller asks for (the Admin Fee page → Admin Fee Fund Transfer), else the user's default by RC
     const typeSel = ftlreq$('ftlreq_transfer_type');
     const askedType = prefill?.type && [...typeSel.options].some(o => o.value === prefill.type) ? prefill.type : '';
@@ -749,6 +757,7 @@ async function ftlreq_save(submit) {
         laa_number: v('ftlreq_laa_number'), laa_fiscal_year: v('ftlreq_laa_fiscal_year'),
         rfa_number: v('ftlreq_rfa_number'), rfa_date: v('ftlreq_rfa_date'),
         sig_name: v('ftlreq_sig_name'), sig_title: v('ftlreq_sig_title'),
+        admin_fee_ids: ftlreq_adminFeeIds,
     };
     window.PagePreloader?.show();
     try {
@@ -784,7 +793,7 @@ function ftlreq_openFromUrl(tries = 0) {
     // Embedded in the Check Disbursement Voucher page: show its "FTLA Preparation" tab first (the memo lives in that pane).
     document.querySelector('#cpTabNav [data-cp-tab="ftla"]')?.click();
     ftlreq_open({ amount: Number(q.get('amount')) || 0, particulars: q.get('particulars') || '', subject: q.get('subject') || '', rfa: q.get('rfa') || '', type: q.get('type') || '',
-        for_title: q.get('for_title') || '', thru_title: q.get('thru_title') || '', sig_title: q.get('sig_title') || '' });
+        for_title: q.get('for_title') || '', thru_title: q.get('thru_title') || '', sig_title: q.get('sig_title') || '', admin_fee_ids: q.get('admin_fee_ids') || '' });
 }
 
 /** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording. */

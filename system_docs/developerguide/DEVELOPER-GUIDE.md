@@ -1056,7 +1056,11 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
      (`rfa` only when every ticked billing has the same RFA). That page embeds `ftla-page.php` as its **FTLA Preparation** tab;
      `ftlreq_openFromUrl()` clicks that tab (`#cpTabNav [data-cp-tab="ftla"]`, a no-op on the standalone `FtlaPage`), then
      `ftlreq_open(prefill)` → `ftlreq_selectRfa()` opens the memo filled in. The memo can be saved — see **FTLA Request Memo** below.
-     The billing rows are not linked to the memo and stay APPROVED.
+     The link also carries `admin_fee_ids`; **Submit to Treasury** links those billings in the same transaction
+     (`AdminFeeService::linkMemo()` → `admin_fee_billings.fund_transfer_id`, migration `03 - alter_table/70`; APPROVED, no live Admin Fee DV,
+     no other live memo, Accounting / superadmin only — any failure rolls the memo back). A linked billing leaves Collect Admin Fee
+     (`af_freeApproved()`), shows **In FTLA** (FTLA no. · status) and **Collected** once the FTLA is COMPLETED; `validateDvLink()` refuses
+     an Admin Fee DV for it. A CANCELLED FTLA frees them: every query joins the FTLA with `status <> 'CANCELLED'`, the link is kept.
 
 **FTLA Request Memo** (`ftla-page.php`, prefix `ftlreq_`; `FtlaService::saveMemo()` / `getMemo()` / `memoDefaults()`; migration
 `_assets/sql/01 - fims/03 - alter_table/69 - fund_transfers_add_memo_request.sql`)

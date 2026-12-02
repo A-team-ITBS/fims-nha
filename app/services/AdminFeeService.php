@@ -27,6 +27,7 @@ class AdminFeeService
     private string $tProgram = 'fims.program';
     private string $tProject = 'fims.project';
     private string $tRc      = 'fims.responsibility_code';
+    private string $tFt      = 'fims.fund_transfers';
 
     // the Admin Fee DV's entry (filled in when the DV is created; Accounting can still edit it at FOR_ACCOUNTING):
     //   Dr 5-02-14-990 Assistance/Subsidies/Contribution-Others   the fee
@@ -138,12 +139,14 @@ class AdminFeeService
         try {
             $rows = App\ExecuteRows(
                 "SELECT b.*, bs.status_code AS status, bs.name AS status_name, dv.dv_no, dv.fiscal_yr, dv.claimant_name, dv.particulars, p.program_name, pj.project_name, rc.rc_name,
-                        fdv.dv_no AS fee_dv_no, fst.name AS fee_dv_status, {$this->rfaSql()} AS rfa_number
+                        fdv.dv_no AS fee_dv_no, fst.name AS fee_dv_status, {$this->rfaSql()} AS rfa_number,
+                        ft.fund_transfer_id AS memo_fund_transfer_id, ft.ftla_number AS memo_ftla_no, ft.status AS memo_ftla_status
                    FROM {$this->tBill} b
                    JOIN {$this->tSt} bs ON bs.id = b.status_id
                    JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
                    LEFT JOIN {$this->tDv} fdv ON fdv.dv_id = b.disbursement_voucher_id
                    LEFT JOIN {$this->tSt} fst ON fst.id = fdv.status_id
+                   LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'   -- its live FTLA Request Memo
                    LEFT JOIN {$this->tProgram} p ON p.program_code = b.program_code
                    LEFT JOIN {$this->tProject} pj ON pj.project_code = b.project_code
                    LEFT JOIN {$this->tRc} rc ON rc.rc_id = b.rc_id
@@ -392,8 +395,10 @@ class AdminFeeService
         if ($id <= 0) {
             return 'Pick one approved billing for the Admin Fee DV.';
         }
-        $r = App\ExecuteRow("SELECT b.admin_fee_id, {$this->codeOf()} AS status, b.fee_amount, b.disbursement_voucher_id, d.dv_no, {$this->rfaSql()} AS rfa_number
+        $r = App\ExecuteRow("SELECT b.admin_fee_id, {$this->codeOf()} AS status, b.fee_amount, b.disbursement_voucher_id, d.dv_no, {$this->rfaSql()} AS rfa_number,
+                                    ft.ftla_number AS memo_ftla_no
                                FROM {$this->tBill} b LEFT JOIN {$this->tDv} d ON d.dv_id = b.disbursement_voucher_id
+                               LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'
                               WHERE b.admin_fee_id = {$id}", 'DB');
         if (!$r) {
             return 'The billing no longer exists — reload the Administration Fee page.';
@@ -403,6 +408,9 @@ class AdminFeeService
         }
         if ($r['disbursement_voucher_id'] && (int) $r['disbursement_voucher_id'] !== $dvId) {
             return "This billing is already in Admin Fee DV {$r['dv_no']}.";
+        }
+        if ($r['memo_ftla_no']) {
+            return "This billing's fee is already requested from Treasury by FTLA Request Memo {$r['memo_ftla_no']} — cancel that FTLA first.";
         }
         $fee = round((float) $r['fee_amount'], 2);
         if ($gross !== null && abs($gross - $fee) >= 0.005) {
@@ -462,6 +470,50 @@ class AdminFeeService
         $trust = round((float) $r['trust_fee'], 2);
 
         return ['admin_fee_id' => (int) $r['admin_fee_id']] + $this->dvCard($r, $fee, $trust, round($fee - $trust, 2));
+    }
+
+    // ═══ The FTLA Request Memo ════════════════════════════════════════════════════════════
+    // admin_fee_billings.fund_transfer_id = the memo's FTLA (FtlaService::saveMemo(), "Submit to Treasury"). While that FTLA is not CANCELLED the
+    // billing is "In FTLA" (out of the Collect Admin Fee list, no Admin Fee DV — validateDvLink()); "Collected" once the FTLA is COMPLETED.
+
+    /**
+     * Inside FtlaService::saveMemo()'s transaction: the billings $ids are requested by the memo FTLA $ftId. Error text, or null.
+     * Each must be APPROVED, with no live Admin Fee DV and no other live memo. Only Accounting (or a superadmin) may link them.
+     */
+    public function linkMemo(array $ids, int $ftId): ?string
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (!$ids || $ftId <= 0) {
+            return null;
+        }
+        if ($this->authorize([self::RC_ACCOUNTING], '')) {
+            return 'Only Accounting Department staff can request the administration fee of billings.';
+        }
+        $rows = App\ExecuteRows(
+            "SELECT b.admin_fee_id, {$this->codeOf()} AS status, b.disbursement_voucher_id, dv.dv_no, fdv.dv_no AS fee_dv_no,
+                    ft.fund_transfer_id AS memo_id, ft.ftla_number AS memo_ftla_no
+               FROM {$this->tBill} b
+               JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
+               LEFT JOIN {$this->tDv} fdv ON fdv.dv_id = b.disbursement_voucher_id
+               LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'
+              WHERE b.admin_fee_id IN (" . implode(',', $ids) . ') FOR UPDATE OF b', 'DB') ?: [];
+        if (count($rows) !== count($ids)) {
+            return 'A billing of this memo no longer exists — reopen it from the Administration Fee page.';
+        }
+        foreach ($rows as $r) {
+            if ($r['status'] !== 'APPROVED') {
+                return "Billing DV {$r['dv_no']} is not approved by FMD.";
+            }
+            if ($r['disbursement_voucher_id']) {
+                return "Billing DV {$r['dv_no']} is already in Admin Fee DV {$r['fee_dv_no']}.";
+            }
+            if ($r['memo_id'] && (int) $r['memo_id'] !== $ftId) {
+                return "Billing DV {$r['dv_no']} is already requested by FTLA Request Memo {$r['memo_ftla_no']}.";
+            }
+        }
+        App\Execute("UPDATE {$this->tBill} SET fund_transfer_id = {$ftId}, updated_at = CURRENT_TIMESTAMP WHERE admin_fee_id IN (" . implode(',', $ids) . ')', 'DB');
+
+        return null;
     }
 
     /** Remove a DRAFT or DISAPPROVED row (the DV becomes available again). */

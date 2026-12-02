@@ -15,7 +15,9 @@ namespace PHPMaker2024\FIMS;
  *        the row shows "In DV" while the DV runs its chain and "Collected" once it is released. A cancelled / deleted DV frees it.
  *      - "Create FTLA Request Memo" (one or more rows) redirects to CheckDisbursementVoucherPage?ftla_request=1&amount=&particulars=&subject=&type=ADMIN_FEE_FUND_TRANSFER[&rfa=]
  *        — its "FTLA Preparation" tab opens with the FTLA Request Memo filled in, to Submit to Treasury (saved as a
- *        Draft FTLA, FtlaService::saveMemo()) and print. The billings are not linked to the memo.
+ *        Draft FTLA, FtlaService::saveMemo()) and print. On Submit the billings are linked (admin_fee_billings.fund_transfer_id,
+ *        AdminFeeService::linkMemo()): they leave Collect Admin Fee and show "In FTLA", "Collected" when the FTLA is COMPLETED;
+ *        a cancelled FTLA frees them.
  * The rate: app/pages/admin-fee-rates-page.php.
  */
 $_af_api = rtrim((string) Config('API.FIMS_URL'), '/');
@@ -82,8 +84,8 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
                     <option value="DRAFT">Draft</option>
                     <option value="FOR_FMD">For FMD Approval</option>
                     <option value="APPROVED">Approved (all)</option>
-                    <option value="APPROVED_FREE">Approved — no Admin Fee DV yet</option>
-                    <option value="IN_DV">In DV</option>
+                    <option value="APPROVED_FREE">Approved — not collected yet</option>
+                    <option value="IN_DV">In DV / In FTLA</option>
                     <option value="COLLECTED">Collected</option>
                     <option value="DISAPPROVED">Disapproved</option>
                 </select>
@@ -220,12 +222,28 @@ const AF_STATUS = {
     DRAFT: ['Draft', 'gray'], FOR_FMD: ['For FMD Approval', 'amber'], APPROVED: ['Approved', 'green'], DISAPPROVED: ['Disapproved', 'red'],
 };
 const af_status = s => `<span class="nha-bdg nha-bdg-${(AF_STATUS[s] || [s, 'gray'])[1]}">${af_esc((AF_STATUS[s] || [s])[0])}</span>`;
-// an APPROVED row paid by an Admin Fee DV: "In DV" while the DV runs its chain, "Collected" once it is released
-const af_feeDv = r => !r.disbursement_voucher_id ? ''
-    : r.fee_dv_status === 'RELEASED'
-        ? `<div style="margin-top:4px;"><span class="nha-bdg nha-bdg-teal">Collected</span> <span class="u-text-xs u-text-muted">DV <span class="nha-mono">${af_esc(r.fee_dv_no)}</span></span></div>`
-        : `<div style="margin-top:4px;"><span class="nha-bdg nha-bdg-blue">In DV</span> <span class="u-text-xs u-text-muted"><span class="nha-mono">${af_esc(r.fee_dv_no)}</span> · ${af_esc(r.fee_dv_status || '')}</span></div>`;
-const af_freeApproved = () => af.rows.filter(x => x.status === 'APPROVED' && !x.disbursement_voucher_id);
+// How an APPROVED row's fee is being collected:
+//   by an Admin Fee DV — "In DV" while the DV runs its chain, "Collected" once it is RELEASED;
+//   by an FTLA Request Memo (memo_fund_transfer_id = its live, not cancelled, FTLA) — "In FTLA", "Collected" once the FTLA is COMPLETED.
+const af_inMemo = r => !!r.memo_fund_transfer_id;
+const af_collected = r => (r.disbursement_voucher_id && r.fee_dv_status === 'RELEASED') || (af_inMemo(r) && r.memo_ftla_status === 'COMPLETED');
+const af_ftlaStatus = s => String(s || '').replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+const af_feeDv = r => {
+    const tag = (cls, label, ref) => `<div style="margin-top:4px;"><span class="nha-bdg nha-bdg-${cls}">${label}</span> <span class="u-text-xs u-text-muted">${ref}</span></div>`;
+    if (r.disbursement_voucher_id) {
+        return r.fee_dv_status === 'RELEASED'
+            ? tag('teal', 'Collected', `DV <span class="nha-mono">${af_esc(r.fee_dv_no)}</span>`)
+            : tag('blue', 'In DV', `<span class="nha-mono">${af_esc(r.fee_dv_no)}</span> · ${af_esc(r.fee_dv_status || '')}`);
+    }
+    if (af_inMemo(r)) {
+        return r.memo_ftla_status === 'COMPLETED'
+            ? tag('teal', 'Collected', `FTLA <span class="nha-mono">${af_esc(r.memo_ftla_no)}</span>`)
+            : tag('blue', 'In FTLA', `<span class="nha-mono">${af_esc(r.memo_ftla_no)}</span> · ${af_esc(af_ftlaStatus(r.memo_ftla_status))}`);
+    }
+    return '';
+};
+// APPROVED rows still to collect: no live Admin Fee DV and no live FTLA Request Memo
+const af_freeApproved = () => af.rows.filter(x => x.status === 'APPROVED' && !x.disbursement_voucher_id && !af_inMemo(x));
 const af_project = r => `<b>${af_esc(r.program_code || '')}</b> ${af_esc(r.program_name || '')}
     <div class="u-text-xs u-text-muted">${af_esc(r.project_name || r.project_code || '—')}${r.more_projects ? ` · +${r.more_projects} more` : ''}</div>`;
 
@@ -325,9 +343,9 @@ function af_fillFilters() {
 // a row's place in the Status filter: its status, plus In DV / Collected / no DV yet for an APPROVED row
 function af_matchStatus(r, f) {
     if (!f) return true;
-    if (f === 'APPROVED_FREE') return r.status === 'APPROVED' && !r.disbursement_voucher_id;
-    if (f === 'IN_DV') return !!r.disbursement_voucher_id && r.fee_dv_status !== 'RELEASED';
-    if (f === 'COLLECTED') return !!r.disbursement_voucher_id && r.fee_dv_status === 'RELEASED';
+    if (f === 'APPROVED_FREE') return r.status === 'APPROVED' && !r.disbursement_voucher_id && !af_inMemo(r);
+    if (f === 'IN_DV') return (!!r.disbursement_voucher_id || af_inMemo(r)) && !af_collected(r);   // in a DV or an FTLA Request Memo
+    if (f === 'COLLECTED') return af_collected(r);
     return r.status === f;
 }
 // a row's fiscal year: its billing DV's fiscal year (else the year it was released)
@@ -524,7 +542,7 @@ function af_continueDv() {
 }
 
 // The FTLA page opens its FTLA Request Memo (the memo to Treasury asking for the fund transfer) filled in: the total fee and what it covers.
-// The memo is saved there (Submit to Treasury, as a Draft FTLA); the billings themselves are not changed.
+// The memo is saved there (Submit to Treasury, as a Draft FTLA) and links the ticked billings, which then leave this Collect list.
 function af_requestMemo() {
     const rows = af_freeApproved().filter(r => af.dvPick.has(r.admin_fee_id));
     if (!rows.length) return;
@@ -534,7 +552,9 @@ function af_requestMemo() {
     const q = new URLSearchParams({ ftla_request: '1', amount: fee.toFixed(2), particulars, subject: 'Request for Fund Transfer — Administration Fee',
         type: 'ADMIN_FEE_FUND_TRANSFER',      // the memo's Type (FtlaService::MEMO_TRANSFER_TYPES)
         // the Admin Fee memo's titles: FOR Treasury, THRU the Accounting Division Manager, signed by the Accounting Section Chief
-        for_title: 'Treasury Department Manager', thru_title: 'Accounting Division Manager', sig_title: 'Accounting Section Chief' });
+        for_title: 'Treasury Department Manager', thru_title: 'Accounting Division Manager', sig_title: 'Accounting Section Chief',
+        // the billings it requests: linked when the memo is submitted, so they leave this Collect Admin Fee list (AdminFeeService::linkMemo())
+        admin_fee_ids: rows.map(r => r.admin_fee_id).join(',') });
     // the memo has one RFA No. field: filled only when every ticked billing has the same RFA (otherwise the user picks it)
     const rfas = [...new Set(rows.map(r => r.rfa_number || ''))];
     if (rfas.length === 1 && rfas[0]) q.set('rfa', rfas[0]);
