@@ -355,7 +355,17 @@ async function wip_loadTabs() {
         wip_$('wip-tabs').innerHTML = tabs.map(t => `<button type="button" class="nha-tab" data-code="${wip_esc(t.account_code)}" data-title="${wip_esc(t.account_title)}">${wip_esc(t.account_title)}</button>`).join('');
         wip_$('wip-tabs').querySelectorAll('.nha-tab').forEach(b => b.addEventListener('click', () => wip_selectTab(b.dataset.code)));
         if (tabs.length) wip_selectTab(tabs[0].account_code, true);
-    } catch (e) { /* no tabs: the page then lists nothing */ }
+        else wip_noData(json.success ? '' : (json.message || ''));
+    } catch (e) { wip_noData(e.message); }
+}
+/* no category tab (none set up, or the categories could not be loaded): an empty list that says so, instead of staying on "Loading…" */
+function wip_noData(reason) {
+    wip_rows = [];
+    ['wip-card-ongoing', 'wip-card-transfer', 'wip-card-completed'].forEach(id => { wip_$(id).textContent = '0'; });
+    wip_$('wip-tbody').innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span>'
+        + '<div class="nha-empty-text">' + wip_esc(reason ? 'The Work-in-Process categories could not be loaded: ' + reason + ' Press Refresh to try again.'
+                                                         : 'No Work-in-Process category (sub-ledger of 1-04-03-020) is set up yet.') + '</div></div></td></tr>';
+    wip_pagination({});
 }
 /* the three cards are buttons: clicking one filters the list to those projects (On Going Projects is the default; transferred projects show only under Completed Project) */
 function wip_markCard() {
@@ -409,7 +419,11 @@ function wip_render(rows, error) {
     const tbody = wip_$('wip-tbody');
     wip_rows = rows;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + wip_esc(error || (wip_status === 'completed' ? 'No completed ' + wip_tabTitle + ' projects yet. A project shows here once it is transferred or paid 100%.' : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (90% or more of completion).' : 'No ' + wip_tabTitle + ' work in process found. A project shows here once its pro-forma JEV was submitted.')) + '</span></div></td></tr>';
+        const why = error ? 'The list could not be loaded: ' + error + ' Press Refresh to try again.'
+            : wip_status === 'completed' ? 'No completed ' + wip_tabTitle + ' projects yet. A project shows here once it is transferred or paid 100%.'
+            : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (90% or more of completion).'
+            : 'No ' + wip_tabTitle + ' work in process found. A project shows here once its pro-forma JEV was submitted.';
+        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span><div class="nha-empty-text">' + wip_esc(why) + '</div></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map((r, i) => `<tr>
@@ -702,7 +716,7 @@ function wip_trPrint() {
 /* ── wiring ── */
 (function () {
     const run = () => {
-        wip_$('wip-refresh').addEventListener('click', () => { wip_load(); wip_loadCards(); });
+        wip_$('wip-refresh').addEventListener('click', () => { if (wip_tab) { wip_load(); wip_loadCards(); } else wip_loadTabs(); });   // no tab yet: try the categories again
         const search = wip_$('wip-filter-search'), clear = wip_$('wip-search-clear');
         search.addEventListener('input', () => {
             clear.hidden = !search.value;
