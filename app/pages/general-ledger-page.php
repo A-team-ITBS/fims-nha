@@ -378,6 +378,7 @@ function gl_bindEvents() {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') gl_togglePrintMenu(false); });
     // Format (Detailed / Ledger card) re-lays-out the table; the print then follows the same format
     document.querySelectorAll('input[name="gl-print-fmt"]').forEach(r => r.addEventListener('change', () => { if (gl_ledger) gl_renderLedger(gl_ledger); gl_paintPopup(); }));
+    document.querySelectorAll('input[name="gl-pa-fmt"], input[name="gl-pa-kind"]').forEach(r => r.addEventListener('change', () => gl_renderAllFormat()));
     $gl('gl-sched-asof')?.addEventListener('change', () => gl_load());   // As of date filters the table too
     $gl('gl-asof-clear')?.addEventListener('click', e => { e.stopPropagation(); const i = $gl('gl-sched-asof'); if (i && i.value) { i.value = ''; gl_load(); } });
     $gl('gl-filter-fy')?.addEventListener('change', () => gl_load());
@@ -669,6 +670,49 @@ async function gl_ledgerHtml(rows, dn, fmt, code) {
         });
     }
     return html;
+}
+
+/* GL list view (no account picked): choosing a Format in the Print menu lays every account's transactions out in that format
+   in the table (General Ledger → one section per GL; Subsidiary Ledger → one section per SL). Refresh returns to the account list. */
+let gl_allSeq = 0;
+async function gl_renderAllFormat() {
+    if (gl_selectedAccount || gl_ledger || !gl_list.length) return;
+    const pa = n => document.querySelector(`input[name="gl-pa-${n}"]:checked`)?.value;
+    const seq = ++gl_allSeq, fmt = pa('fmt') || 'detail', kind = pa('kind') || 'gl', tbody = $gl('gl-tbody');
+    gl_setHead(false);
+    tbody.innerHTML = '<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    try {
+        const gls = gl_list.filter(n => n.kind === 'gl' && (Number(n.total_debit) || Number(n.total_credit)));
+        const opts = gl_printOpts();
+        const jsons = await Promise.all(gls.map(n => gl_fetchLedger(n.account_code, opts)));
+        let html = '';
+        for (const [i, json] of jsons.entries()) {
+            const dn = json.debit_normal !== false, rows = json.data ?? [];
+            if (!rows.length) continue;
+            const sections = kind === 'sl'
+                ? Object.entries(rows.reduce((m, r) => { if (r.sl_account_code) (m[r.sl_account_code] ||= { title: r.sl_name || '', rows: [] }).rows.push(r); return m; }, {}))
+                    .sort((a, b) => a[0] < b[0] ? -1 : 1).map(([c, o]) => ({ code: c, title: o.title, rows: o.rows }))
+                : [{ code: gls[i].account_code, title: gls[i].account_title, rows }];
+            for (const sec of sections) {
+                let run = 0;
+                const rs = sec.rows.map(r => { run += dn ? (Number(r.debit) || 0) - (Number(r.credit) || 0) : (Number(r.credit) || 0) - (Number(r.debit) || 0); return { ...r, running_balance: kind === 'sl' ? run : r.running_balance }; });
+                const td = rs.reduce((a, r) => a + (Number(r.debit) || 0), 0), tc = rs.reduce((a, r) => a + (Number(r.credit) || 0), 0), net = Math.round((td - tc) * 100) / 100;
+                html += `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(sec.code)}</span> — ${gl_esc(sec.title)}</td></tr>`;
+                if (fmt === 'detail') {
+                    html += rs.map(r => gl_rowHtml(r, dn)).join('') + `<tr class="gl-k-group"><td colspan="5" style="font-weight:700;">Ending Balance</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(net > 0 ? net : 0)}</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm" style="font-weight:700;">${gl_peso(net < 0 ? -net : 0)}</td>
+                        <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col" style="font-weight:700;">${gl_balHtml(run, dn)}</td></tr>`;
+                } else {
+                    html += await gl_ledgerHtml(rs, dn, 'card', kind === 'sl' ? sec.code : sec.code);
+                }
+            }
+        }
+        if (seq !== gl_allSeq) return;
+        tbody.innerHTML = html || '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No posted transactions.</span></div></td></tr>';
+    } catch (e) {
+        if (seq === gl_allSeq) tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Could not load transactions: ${gl_esc(e.message)}</span></div></td></tr>`;
+    }
 }
 // The transactions popup follows the Print menu's Format too (Detailed = plain rows + Ending Balance)
 let gl_popView = null;   // { tbody, rows, dn, code, endHtml }
