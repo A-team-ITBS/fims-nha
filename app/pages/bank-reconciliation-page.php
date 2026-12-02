@@ -66,10 +66,11 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <th class="text-right">Balance</th>
                         <th class="text-center">Status</th>
                         <th class="text-center">Approval</th>
+                        <th class="text-center">Adjusting JEV</th>
                         <th class="text-center" style="width:130px">Actions</th>
                     </tr>
                 </thead>
-                <tbody id="brTableBody"><tr class="fims-empty"><td colspan="8">Loading…</td></tr></tbody>
+                <tbody id="brTableBody"><tr class="fims-empty"><td colspan="9">Loading…</td></tr></tbody>
             </table>
         </div>
     </div>
@@ -226,24 +227,8 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                         <div id="brJevAlreadyPosted" style="display:none;" class="br-jev-posted"></div>
                         <p id="brJevLockedNote" class="br-hint" style="display:none;margin:6px 0 0;"><i class="fas fa-lock mr-1"></i>The Per Books Add/Less amounts are locked — they're already in the General Ledger through this JEV, so the Reconciled Balance counts the ledger balance only.</p>
 
-                        <div id="brJevForm" style="display:none;">
-                            <p class="br-hint" style="margin:0 0 8px;">These Per Books amounts aren't in the General Ledger yet. Pick a contra account for each, choose a Book, and post the adjusting entry — once reconciled, it posts straight to the General Ledger (no separate Accounting review step).</p>
-                            <div class="fims-form-group" style="max-width:260px;">
-                                <label class="fims-label">Book</label>
-                                <select class="fims-select" id="field-jev-book"></select>
-                            </div>
-                            <table class="fims-table" style="margin-top:6px;">
-                                <thead><tr><th>Item</th><th class="text-right" style="width:140px">Amount</th><th style="width:280px">Contra Account</th></tr></thead>
-                                <tbody id="brJevItemsBody"></tbody>
-                            </table>
-                            <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="brPostJevBtn" style="margin-top:10px;">
-                                <i class="fas fa-file-invoice mr-1"></i>Post Adjusting JEV to GL
-                            </button>
-                        </div>
-
-                        <p id="brJevNothingToPost" class="br-hint" style="display:none;">No Per Books Add/Less amounts to post yet.</p>
-                        <p id="brJevNeedsSave" class="br-hint" style="display:none;">Save this reconciliation first to post an adjusting JEV.</p>
-                        <p id="brJevNeedsReconciled" class="br-hint" style="display:none;">Unreconciled — adjust the Per Bank side until the Adjusted Book and Adjusted Bank balances match before an adjusting entry can post.</p>
+                        <!-- The adjusting JEV itself is created from the listing: row Actions > Create JEV (see m-br-jev),
+                             once the reconciliation is Submitted. This panel only reports a JEV that already exists. -->
                     </div>
 
                     <div class="fims-form-group" style="margin-top:12px;">
@@ -259,6 +244,35 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <button type="button" class="fims-btn fims-btn-primary" id="brSubmitBtn" title="Save, then mark as Prepared so it goes for review">Submit</button>
                     <button type="button" class="fims-btn fims-btn-primary" id="brBtnReview" style="display:none;"><i class="fas fa-user-check mr-1"></i>Mark as Reviewed</button>
                     <button type="button" class="fims-btn fims-btn-primary" id="brBtnCertify" style="display:none;"><i class="fas fa-stamp mr-1"></i>Certify Correct</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Create the adjusting JEV for a submitted reconciliation (opened from the row's Actions menu) -->
+    <div class="fims-modal-overlay" id="m-br-jev" style="display:none;">
+        <div class="fims-modal-dialog fims-modal-lg">
+            <div class="fims-modal-content">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title">Create Adjusting JEV</div>
+                        <div class="br-hint" id="brJevModalSub"></div></div>
+                    <button class="fims-modal-close" data-close="m-br-jev">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <p class="br-hint" style="margin:0 0 8px;">These Per Books amounts aren't in the General Ledger yet. Choose a Book, pick a contra account for each line, review the entry below, then click Submit — the JEV is created and sent for review (Section Chief → Division Manager → Department Manager). It posts to the General Ledger only when the Department Manager approves it.</p>
+                    <div class="fims-form-group" style="max-width:260px;">
+                        <label class="fims-label">Book</label>
+                        <select class="fims-select" id="field-jev-book"></select>
+                    </div>
+                    <table class="fims-table br-jev-entries" style="margin-top:6px;">
+                        <thead><tr><th>Account Code / Account Description</th><th>Particulars</th><th class="text-right" style="width:140px">Debit (₱)</th><th class="text-right" style="width:140px">Credit (₱)</th></tr></thead>
+                        <tbody id="brJevItemsBody"></tbody>
+                        <tfoot id="brJevItemsFoot"></tfoot>
+                    </table>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-jev">Cancel</button>
+                    <button type="button" class="fims-btn fims-btn-primary" id="brPostJevBtn"><i class="fas fa-paper-plane mr-1"></i>Submit JEV for Review</button>
                 </div>
             </div>
         </div>
@@ -364,8 +378,12 @@ html.afims-dark[data-bs-theme="dark"] .brx-item:hover { color:#FFFFFF; backgroun
 @media (max-width:900px) { #brModule .br-sign-grid { grid-template-columns:1fr; } }
 #brModule .br-jev-panel { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
 #brModule .br-jev-posted { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
+#brModule .br-jev-entries thead th { background:#0B1E4B; color:#fff; font-size:var(--fs-sm); letter-spacing:.04em; text-transform:uppercase; }
+#brModule .br-jev-entries td { vertical-align:middle; }
+#brModule .br-jev-entries tfoot td { font-weight:700; border-top:2px solid var(--afims-border, #E4ECF2); }
 #brModule .br-jev-account-cell { position:relative; }
 #brModule .br-jev-account-search { width:100%; }
+#brModule .br-jev-account-dropdown.up { top:auto; bottom:100%; margin-top:0; margin-bottom:2px; }
 #brModule .br-jev-account-dropdown { display:none; position:absolute; top:100%; left:0; right:0; margin-top:2px; background:var(--afims-surface); border:1px solid var(--afims-border); border-radius:6px; max-height:160px; overflow-y:auto; z-index:1002; box-shadow:0 4px 12px rgba(0,0,0,.1); }
 #brModule .br-jev-account-item { padding:7px 10px; cursor:pointer; font-size:var(--fs-sm); border-bottom:1px solid var(--afims-border); }
 #brModule .br-jev-account-item:hover { background:var(--afims-surface-subtle); }
@@ -475,17 +493,42 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         edit:  '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>',
         scale: '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 1m0 0l-3 9a5 5 0 006 0M6 7l6-2m0 0l6 2m-6-2v14m6-12l3 9a5 5 0 01-6 0m3-9l-3 1M9 21h6"/></svg>',
         view:  '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>',
+        jev:   '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
         print: '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>',
     };
+    // Adjusting-JEV review chain: DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED.
+    // Label = the action that moves the JEV OUT of that status (same wording as the Journal Entry Voucher screen).
+    const JEV_NEXT_LABEL = { DRAFT: 'Submit JEV for Review', FOR_SECTION_CHIEF: 'JEV — Section Chief: Review', FOR_DIVISION_MANAGER: 'JEV — Division Mgr: Review', FOR_DEPARTMENT_MANAGER: 'JEV — Dept Mgr: Approve & Post' };
+    const JEV_STATUS_LABEL = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief', FOR_DIVISION_MANAGER: 'For Division Manager', FOR_DEPARTMENT_MANAGER: 'For Dept Manager', POSTED: 'Posted', REVERSED: 'Reversed' };
+    function jevCell(r) {
+        if (!r.jev_id) return '—';
+        return '<span class="fims-col-mono">' + escapeHtml(r.jev_no || '') + '</span><br><span class="br-hint" style="margin:0;">' + escapeHtml(JEV_STATUS_LABEL[r.jev_status] || r.jev_status || '') + '</span>';
+    }
     function actionsMenu(r) {
         const items = (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-view="' + r.reconciliation_id + '" data-bank="' + r.bank_account_id + '">' + BRX_ICON.view + 'View</a>' : '') +
-            '<a class="brx-item" href="javascript:void(0);" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '">' +
-                (r.reconciliation_id ? BRX_ICON.edit + 'Edit' : BRX_ICON.scale + 'Reconcile') + '</a>' +
-            (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '');
+            // Edit only while the reconciliation is still a Draft (once Submitted it is read-only: View/Print only;
+            // a Prepared/Reviewed/Certified one is changed by returning it to Draft from View). "Reconcile" for a bank
+            // with nothing saved yet always shows. A NULL approval status counts as Draft.
+            ((!r.reconciliation_id || !r.approval_status || r.approval_status === 'DRAFT')
+                ? '<a class="brx-item" href="javascript:void(0);" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '">' +
+                    (r.reconciliation_id ? BRX_ICON.edit + 'Edit' : BRX_ICON.scale + 'Reconcile') + '</a>' : '') +
+            (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '') +
+            // Create JEV: only once the reconciliation has been Submitted (approval beyond Draft), is Reconciled,
+            // and has no adjusting JEV yet. The server enforces the same rules (postAdjustingJev()).
+            (r.reconciliation_id && !r.jev_id && r.status === 'RECONCILED' && r.approval_status && r.approval_status !== 'DRAFT'
+                ? '<a class="brx-item" href="javascript:void(0);" data-create-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + 'Create JEV</a>' : '') +
+            // The adjusting JEV's review chain, driven from here (same chain as the Journal Entry Voucher screen).
+            (r.jev_id && JEV_NEXT_LABEL[r.jev_status]
+                ? '<a class="brx-item" href="javascript:void(0);" data-advance-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + escapeHtml(JEV_NEXT_LABEL[r.jev_status]) + '</a>' : '') +
+            (r.jev_id
+                ? '<a class="brx-item" href="JournalEntryVoucher?view_jev=' + encodeURIComponent(r.jev_id) + '&status=' + encodeURIComponent(r.jev_status || '') + '">' + BRX_ICON.view + 'View JEV</a>' : '');
+        // One row per reconciliation now, so a bank can appear several times — key the menu by the
+        // reconciliation (or the bank, for its "not yet reconciled" row), never by the bank alone.
+        const menuKey = r.reconciliation_id ? 'r' + r.reconciliation_id : 'b' + r.bank_account_id;
         return '<div class="brx-menu">' +
-            '<button type="button" class="brx-trigger" data-menu="' + r.bank_account_id + '">' +
+            '<button type="button" class="brx-trigger" data-menu="' + menuKey + '">' +
             '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>Actions</button>' +
-            '<div class="brx-dropdown" data-menu="' + r.bank_account_id + '">' + items + '</div></div>';
+            '<div class="brx-dropdown" data-menu="' + menuKey + '">' + items + '</div></div>';
     }
     function closeMenus() { document.querySelectorAll('.brx-dropdown.open').forEach(d => d.classList.remove('open')); }
     function toggleMenu(btn, id) {
@@ -506,14 +549,14 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     function loadList() {
         document.querySelectorAll('body > .brx-dropdown').forEach(d => d.remove());
         const tbody = document.getElementById('brTableBody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Loading…</td></tr>';
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
         fetch(API + '/list?' + buildListParams().toString(), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
                 document.getElementById('brTableSubtitle').textContent = 'Bank Reconciliation Listing (' + rows.length + ')';
                 if (!rows.length) {
-                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">No bank accounts found.</td></tr>';
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No bank accounts found.</td></tr>';
                     return;
                 }
                 tbody.innerHTML = rows.map(function (r) {
@@ -529,6 +572,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                         '<td class="text-right br-mono">' + (balance != null ? peso(balance) : '—') + '</td>' +
                         '<td class="text-center">' + statusBadge(r.status) + '</td>' +
                         '<td class="text-center">' + (r.reconciliation_id ? approvalBadge(r.approval_status || 'DRAFT', r.approval_color) : '—') + '</td>' +
+                        '<td class="text-center">' + jevCell(r) + '</td>' +
                         '<td class="text-center">' + actionsMenu(r) + '</td>' +
                         '</tr>';
                 }).join('');
@@ -541,11 +585,18 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 tbody.querySelectorAll('[data-print]').forEach(function (btn) {
                     btn.addEventListener('click', function () { closeMenus(); printSaved(this.dataset.print); });
                 });
+                // The Actions dropdown is moved to <body> while open, so look the item up there, not in tbody.
+                document.querySelectorAll('[data-create-jev]').forEach(function (btn) {
+                    btn.addEventListener('click', function () { closeMenus(); openJevModal(this.dataset.createJev); });
+                });
+                document.querySelectorAll('[data-advance-jev]').forEach(function (btn) {
+                    btn.addEventListener('click', function () { closeMenus(); advanceJev(this.dataset.advanceJev); });
+                });
                 tbody.querySelectorAll('.brx-trigger').forEach(function (btn) {
                     btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(this, this.dataset.menu); });
                 });
             })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Could not reach the server.</td></tr>'; });
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Could not reach the server.</td></tr>'; });
     }
 
     document.getElementById('brFilterBtn').addEventListener('click', loadList);
@@ -1015,7 +1066,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('field-remarks').value = d.remarks || '';
         currentReconciliationId = d.reconciliation_id;
         loadLedger(d.bank_account_id, document.getElementById('field-period').value);
-        if (!viewMode) loadJevPanel(currentReconciliationId); // never in view mode: it can auto-post the adjusting JEV
+        // Also in view mode: it's what sets jevLocked when the adjusting JEV is already POSTED, so the
+        // Reconciled Balance doesn't count the Per Books Add/Less items twice (they're in the ledger
+        // balance already). View mode just never shows the Post form (see loadJevPanel).
+        loadJevPanel(currentReconciliationId);
     }
 
     // bankAccountId: pre-select the Bank dropdown (new or edit alike).
@@ -1063,13 +1117,26 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             .catch(() => {});
     }
 
-    function jevAccountCellHtml(itemKey, defaultAccount) {
+    function jevAccountCellHtml(itemKey, defaultAccount, defaultTitle) {
         const val = defaultAccount || '';
+        const shown = val ? (defaultTitle ? val + ' — ' + defaultTitle : val) : '';
         return '<div class="br-jev-account-cell">' +
             '<input type="hidden" class="jev-account-code" data-item="' + itemKey + '" value="' + escapeHtml(val) + '">' +
-            '<input type="text" class="fims-input fims-input-sm br-jev-account-search" data-item="' + itemKey + '" placeholder="Search GL account…" value="' + escapeHtml(val) + '">' +
+            '<input type="text" class="fims-input fims-input-sm br-jev-account-search" data-item="' + itemKey + '" placeholder="Search GL account…" value="' + escapeHtml(shown) + '">' +
             '<div class="br-jev-account-dropdown"></div>' +
             '</div>';
+    }
+
+    // Open the suggestion list below the field, or ABOVE it when the modal body doesn't have room underneath
+    // (the contra rows sit at the bottom of the modal, so a downward list ran off the edge and needed scrolling).
+    function placeJevDropdown(input, dropdown) {
+        const body = input.closest('.fims-modal-body');
+        if (!body) return;
+        const bodyRect = body.getBoundingClientRect(), inRect = input.getBoundingClientRect();
+        const below = bodyRect.bottom - inRect.bottom - 8, above = inRect.top - bodyRect.top - 8;
+        const up = below < 180 && above > below;
+        dropdown.classList.toggle('up', up);
+        dropdown.style.maxHeight = Math.max(110, Math.min(260, up ? above : below)) + 'px';
     }
 
     function bindJevAccountSearch(input) {
@@ -1090,12 +1157,14 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                         if (!rows.length) {
                             dropdown.innerHTML = '<div class="br-jev-account-item">No matches.</div>';
                             dropdown.style.display = 'block';
+                            placeJevDropdown(input, dropdown);
                             return;
                         }
                         dropdown.innerHTML = rows.map(a =>
                             '<div class="br-jev-account-item" data-code="' + escapeHtml(a.account_code) + '" data-title="' + escapeHtml(a.account_title) + '"><strong>' + escapeHtml(a.account_code) + '</strong> — ' + escapeHtml(a.account_title) + '</div>'
                         ).join('');
                         dropdown.style.display = 'block';
+                        placeJevDropdown(input, dropdown);
                         dropdown.querySelectorAll('.br-jev-account-item[data-code]').forEach(function (item) {
                             item.addEventListener('click', function () {
                                 hidden.value = this.dataset.code;
@@ -1110,89 +1179,116 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) dropdown.style.display = 'none'; });
     }
 
-    function postAdjustingJevRequest(bookId, contraAccounts) {
-        return fetch(API + '/' + currentReconciliationId + '/post-jev', {
+    // ── Create-JEV modal (row Actions > Create JEV) ─────────────────────
+    // Opens once a reconciliation has been Submitted. jevModalReconId is the reconciliation it posts for —
+    // deliberately separate from currentReconciliationId (that one belongs to the Edit/View modal).
+    let jevModalReconId = null;
+
+    function postAdjustingJevRequest(reconId, bookId, contraAccounts) {
+        return fetch(API + '/' + reconId + '/post-jev', {
             method: 'POST', headers: jsonHeaders(),
             body: JSON.stringify({ book_id: bookId, contra_accounts: contraAccounts }),
         })
             .then(r => r.json())
             .then(function (json) {
                 if (!json || !json.success) { toast((json && json.message) || 'Could not post the adjusting JEV.', true); return; }
-                toast(json.data.message || ('Adjusting JEV ' + json.data.jev_no + ' posted.'), !json.data.posted);
-                loadJevPanel(currentReconciliationId);
-                // the entry now sits in the General Ledger — refresh the book side so it includes it
-                loadLedger(currentBankAccountId, document.getElementById('field-period').value);
+                // Created and SUBMITTED for review — not posted. (submitted:false = created as a Draft but the submit step failed.)
+                toast(json.data.message || ('Adjusting JEV ' + json.data.jev_no + ' submitted for review.'), !json.data.submitted);
+                closeModal('m-br-jev');
+                loadList(); // the row now has its JEV, so "Create JEV" drops out of its Actions menu
             })
             .catch(() => toast('Could not reach the server.', true));
     }
 
-    function loadJevPanel(reconciliationId) {
-        const panel = document.getElementById('brJevPanel');
-        const alreadyEl = document.getElementById('brJevAlreadyPosted');
-        const formEl = document.getElementById('brJevForm');
-        const nothingEl = document.getElementById('brJevNothingToPost');
-        const needsSaveEl = document.getElementById('brJevNeedsSave');
-        const needsReconciledEl = document.getElementById('brJevNeedsReconciled');
-        panel.style.display = 'block';
-        [alreadyEl, formEl, nothingEl, needsSaveEl, needsReconciledEl].forEach(el => el.style.display = 'none');
-        setJevLocked(false); // re-evaluated below once we know whether the JEV is POSTED
-
-        if (!reconciliationId) {
-            needsSaveEl.style.display = 'block';
-            return;
+    // Render the entry the way the Journal Entry Voucher shows it: the bank's Cash line first (one net line),
+    // then one line per Per Books item against its contra account. Add items credit the contra / Less items
+    // debit it; Cash takes the net — same as postAdjustingJev().
+    function renderJevEntry(d) {
+        const tbody = document.getElementById('brJevItemsBody');
+        let netCash = 0, totalDr = 0, totalCr = 0;
+        d.items.forEach(it => { netCash += (it.side === 'add' ? 1 : -1) * Number(it.amount); });
+        netCash = Math.round(netCash * 100) / 100;
+        const amtCell = v => '<td class="text-right br-mono">' + (v > 0 ? peso(v) : '') + '</td>';
+        let html = '';
+        if (netCash !== 0) {
+            const cash = d.cash_account || {};
+            const cashDr = netCash > 0 ? netCash : 0, cashCr = netCash < 0 ? -netCash : 0;
+            totalDr += cashDr; totalCr += cashCr;
+            html += '<tr><td>' + (cash.code ? '<strong>' + escapeHtml(cash.code) + '</strong> — ' + escapeHtml(cash.title || '') : '<span class="text-danger">No GL account tagged to this bank account</span>') + '</td>' +
+                '<td>' + escapeHtml(d.cash_particulars || 'Cash in Bank') + '</td>' + amtCell(cashDr) + amtCell(cashCr) + '</tr>';
         }
+        d.items.forEach(function (it) {
+            const dr = it.side === 'less' ? Number(it.amount) : 0, cr = it.side === 'add' ? Number(it.amount) : 0;
+            totalDr += dr; totalCr += cr;
+            html += '<tr><td>' + jevAccountCellHtml(it.key, it.default_account, it.default_account_title) + '</td>' +
+                '<td>' + escapeHtml(it.label) + '</td>' + amtCell(dr) + amtCell(cr) + '</tr>';
+        });
+        tbody.innerHTML = html;
+        document.getElementById('brJevItemsFoot').innerHTML =
+            '<tr><td colspan="2" class="text-right">Total</td><td class="text-right br-mono">' + peso(totalDr) + '</td><td class="text-right br-mono">' + peso(totalCr) + '</td></tr>';
+        tbody.querySelectorAll('.br-jev-account-search').forEach(bindJevAccountSearch);
+    }
 
-        fetch(API + '/' + reconciliationId + '/jev-preview', { headers: authHeaders() })
+    // One step along the adjusting JEV's review chain; the server decides the next status and who may take it.
+    function advanceJev(reconId) {
+        fetch(API + '/' + reconId + '/jev-advance', { method: 'POST', headers: jsonHeaders(), body: '{}' })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success) { toast((json && json.message) || 'Could not move the adjusting JEV to the next step.', true); return; }
+                toast(json.data.message || 'Adjusting JEV updated.');
+                loadList();
+            })
+            .catch(() => toast('Could not reach the server.', true));
+    }
+
+    function openJevModal(reconId) {
+        fetch(API + '/' + reconId + '/jev-preview', { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 if (!json || !json.success) { toast((json && json.message) || 'Could not load the adjusting JEV preview.', true); return; }
                 const d = json.data;
-                if (d.already_posted) {
-                    alreadyEl.style.display = 'block';
-                    const posted = d.jev_status === 'POSTED';
-                    setJevLocked(posted);
-                    // Same deep link Collections uses: opens this voucher on the Journal Entry Vouchers page
-                    // (DRAFT in the editable form, anything else in the print view).
-                    const viewUrl = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.jev_id) + '&status=' + encodeURIComponent(d.jev_status || '');
-                    alreadyEl.innerHTML = '<span><i class="fas fa-check-circle mr-1"></i>Adjusting JEV <strong>' + escapeHtml(d.jev_no) + '</strong> '
-                        + (posted ? 'posted to the General Ledger' : ('created (status: ' + escapeHtml(d.jev_status || 'unknown') + ')')) + ' for this reconciliation.</span>'
-                        + '<a href="' + viewUrl + '" class="fims-btn fims-btn-outline fims-btn-sm" id="brViewJevBtn"><i class="fas fa-eye mr-1"></i>View</a>';
-                    return;
-                }
-                if (!d.items.length) {
-                    nothingEl.style.display = 'block';
-                    return;
-                }
-                if (d.status !== 'RECONCILED') {
-                    needsReconciledEl.style.display = 'block';
-                    return;
-                }
-                if (d.auto_postable) {
-                    // Every item already resolves to a default contra account and the reconciliation
-                    // is Reconciled — post straight to the GL, no click needed.
-                    loadJevBooks().then(function () {
-                        const bookSel = document.getElementById('field-jev-book');
-                        const contraAccounts = {};
-                        d.items.forEach(it => { contraAccounts[it.key] = it.default_account; });
-                        postAdjustingJevRequest(bookSel.value, contraAccounts);
-                    });
-                    return;
-                }
-                formEl.style.display = 'block';
-                loadJevBooks();
-                const tbody = document.getElementById('brJevItemsBody');
-                tbody.innerHTML = d.items.map(it =>
-                    '<tr><td>' + escapeHtml(it.label) + ' <span class="fims-badge ' + (it.side === 'add' ? 'fims-badge-green' : 'fims-badge-red') + '">' + (it.side === 'add' ? 'Add' : 'Less') + '</span></td>' +
-                    '<td class="text-right br-mono">' + peso(it.amount) + '</td>' +
-                    '<td>' + jevAccountCellHtml(it.key, it.default_account) + '</td></tr>'
-                ).join('');
-                tbody.querySelectorAll('.br-jev-account-search').forEach(bindJevAccountSearch);
+                if (d.already_posted) { toast('This reconciliation already has adjusting JEV ' + d.jev_no + '.', true); loadList(); return; }
+                if (!d.items.length) { toast('Nothing to create — every Per Books Add/Less amount is zero.', true); return; }
+                if (d.status !== 'RECONCILED') { toast('Unreconciled — the Adjusted Book and Adjusted Bank balances must match first.', true); return; }
+                jevModalReconId = reconId;
+                document.getElementById('brJevModalSub').textContent = d.period_label ? ('Bank Reconciliation — ' + d.period_label) : '';
+                renderJevEntry(d);
+                loadJevBooks().then(function () { openModal('m-br-jev'); });
+            })
+            .catch(() => toast('Could not reach the server.', true));
+    }
+
+    // Edit/View: only reports an adjusting JEV that already exists, and — when it is POSTED — locks the Per
+    // Books Add/Less fields so the Reconciled Balance doesn't count them twice (they're in the ledger already).
+    function loadJevPanel(reconciliationId) {
+        const panel = document.getElementById('brJevPanel');
+        const alreadyEl = document.getElementById('brJevAlreadyPosted');
+        panel.style.display = 'none';
+        alreadyEl.style.display = 'none';
+        setJevLocked(false); // re-evaluated below once we know whether the JEV is POSTED
+        if (!reconciliationId) return;
+
+        fetch(API + '/' + reconciliationId + '/jev-preview', { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                if (!json || !json.success || !json.data.already_posted) return;
+                const d = json.data;
+                panel.style.display = 'block';
+                alreadyEl.style.display = 'flex';
+                const posted = d.jev_status === 'POSTED';
+                setJevLocked(posted);
+                // Same deep link Collections uses: opens this voucher on the Journal Entry Vouchers page
+                // (DRAFT in the editable form, anything else in the print view).
+                const viewUrl = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.jev_id) + '&status=' + encodeURIComponent(d.jev_status || '');
+                alreadyEl.innerHTML = '<span><i class="fas fa-check-circle mr-1"></i>Adjusting JEV <strong>' + escapeHtml(d.jev_no) + '</strong> '
+                    + (posted ? 'posted to the General Ledger' : ('created (status: ' + escapeHtml(d.jev_status || 'unknown') + ')')) + ' for this reconciliation.</span>'
+                    + '<a href="' + viewUrl + '" class="fims-btn fims-btn-outline fims-btn-sm" id="brViewJevBtn"><i class="fas fa-eye mr-1"></i>View</a>';
             })
             .catch(() => toast('Could not reach the server.', true));
     }
 
     document.getElementById('brPostJevBtn').addEventListener('click', function () {
-        if (!currentReconciliationId) { toast('Save the reconciliation first.', true); return; }
+        if (!jevModalReconId) return;
         const bookId = document.getElementById('field-jev-book').value;
         if (!bookId) { toast('Select a Book.', true); return; }
         const contraAccounts = {};
@@ -1201,7 +1297,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         });
 
         this.disabled = true;
-        postAdjustingJevRequest(bookId, contraAccounts)
+        postAdjustingJevRequest(jevModalReconId, bookId, contraAccounts)
             .finally(() => { document.getElementById('brPostJevBtn').disabled = false; });
     });
 

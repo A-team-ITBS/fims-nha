@@ -24,9 +24,6 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     #tb-root .tb-report-title div { font-weight: 700; line-height: 1.6; font-size: var(--fs-lg); }
     #tb-root .tb-report-title .tb-report-date { font-weight: 400; }
 
-    /* The filter group is a flex column, which stretched the badge across the whole column — keep it pill-sized,
-       lined up with the dropdowns beside it. */
-    #tb-root #tb-badge { align-self: flex-start; display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; margin-top: auto; }
     #tb-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
 
 
@@ -134,12 +131,8 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label">Book</label>
                 <select id="tb-filter-book" class="nha-filter-select">
-                    <option value="">All Books</option>
+                    <option value="">Consolidated</option>
                 </select>
-            </div>
-            <div class="nha-filter-group">
-                <label class="nha-filter-label">Status</label>
-                <span id="tb-badge" class="nha-bdg nha-bdg-gray">—</span>
             </div>
         </div>
     </div>
@@ -269,6 +262,9 @@ async function tb_loadFiscalYears() {
         if (!json.success) throw new Error(json.message || 'Failed to load fiscal years.');
         sel.innerHTML = '<option value="">All Years</option>' +
             (json.data ?? []).map(r => `<option value="${tb_esc(r.fiscal_yr)}">${tb_esc(r.fiscal_yr)}</option>`).join('');
+        // Default to the current year (if it exists in the list)
+        const cur = String(new Date().getFullYear());
+        if ((json.data ?? []).some(r => String(r.fiscal_yr) === cur)) sel.value = cur;
     } catch (e) {
         tb_showError('Fiscal years: ' + e.message);
     }
@@ -283,7 +279,7 @@ async function tb_loadBooks() {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load books.');
         tb_books = json.data ?? [];
-        sel.innerHTML = '<option value="">All Books</option>' +
+        sel.innerHTML = '<option value="">Consolidated</option>' +
             tb_books.map(r => `<option value="${tb_esc(r.book_id)}">${tb_esc(r.name)}</option>`).join('');
     } catch (e) {
         tb_showError('Books: ' + e.message);
@@ -375,15 +371,6 @@ function tb_render(json) {
     }
     $tb('tb-total-debit').textContent  = tb_peso(json.total_debit);
     $tb('tb-total-credit').textContent = tb_peso(json.total_credit);
-
-    const badge = $tb('tb-badge');
-    if (json.balanced) {
-        badge.className = 'nha-bdg nha-bdg-green';
-        badge.textContent = 'Balanced';
-    } else {
-        badge.className = 'nha-bdg nha-bdg-red';
-        badge.textContent = 'Out of balance';
-    }
 }
 
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────

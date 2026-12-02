@@ -65,6 +65,12 @@ $app->post("/bank-reconciliation/{id}/post-jev", function ($request, $response, 
     );
 });
 
+// Review chain for the adjusting JEV, driven from the reconciliation listing (one step per call).
+$app->post("/bank-reconciliation/{id}/jev-advance", function ($request, $response, $args) {
+    $service = new Service\BankReconciliationService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->advanceJev($args['id'], (int) CurrentUserID()));
+});
+
 $app->get("/bank-reconciliation/{id}", function ($request, $response, $args) {
     $service = new Service\BankReconciliationService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->getOne($args['id']));

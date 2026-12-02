@@ -223,6 +223,13 @@ class GeneralLedgerService
             'DB'
         );
 
+        // A bank reconciliation's adjusting JEV: mark its Cash in Bank line cleared. Never lets this fail the post.
+        try {
+            (new BankReconciliationService())->onJevPosted($jevId, (int) $userId);
+        } catch (\Throwable $e) {
+            App\LogError('GeneralLedgerService::postJev -> BankReconciliationService::onJevPosted ' . $e->getMessage());
+        }
+
         return ['success' => true, 'message' => "Journal Entry Voucher {$jev['jev_no']} posted to the General Ledger.", 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
     }
 

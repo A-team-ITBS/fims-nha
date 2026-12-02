@@ -59,7 +59,8 @@ class BankReconciliationService
         return json_encode(['success' => false, 'message' => $message]);
     }
 
-    // ── Listing (one row per bank account, latest reconciliation if any) ──
+    // ── Listing: one row per saved reconciliation (every month, newest first), plus one "not yet
+    //    reconciled" row for a bank account that has none ──
     public function getList(array $params)
     {
         $search = trim((string) ($params['search'] ?? ''));
@@ -76,17 +77,15 @@ class BankReconciliationService
             "SELECT ba.bank_account_id, ba.account_name, ba.account_number, ba.bank_name,
                     r.reconciliation_id, r.period_year, r.period_month, r.period_start, r.as_of_date,
                     r.adjusted_book_balance, r.adjusted_bank_balance, r.bank_balance, r.status,
-                    r.approval_status_id, ast.name AS approval_status, ast.color AS approval_color
+                    r.approval_status_id, ast.name AS approval_status, ast.color AS approval_color,
+                    r.jev_id, r.jev_no, jst.name AS jev_status
              FROM {$this->tableBankAccounts} ba
-             LEFT JOIN LATERAL (
-                 SELECT * FROM {$this->tableRecon} x
-                 WHERE x.bank_account_id = ba.bank_account_id
-                 ORDER BY x.period_year DESC, x.period_month DESC
-                 LIMIT 1
-             ) r ON TRUE
+             LEFT JOIN {$this->tableRecon} r ON r.bank_account_id = ba.bank_account_id
              LEFT JOIN {$this->tableSettingsStatus} ast ON ast.id = r.approval_status_id
+             LEFT JOIN {$this->tableJev} jv ON jv.jev_id = r.jev_id
+             LEFT JOIN {$this->tableSettingsStatus} jst ON jst.id = jv.status_id
              WHERE {$whereSql}
-             ORDER BY ba.account_name",
+             ORDER BY ba.account_name, r.period_year DESC NULLS LAST, r.period_month DESC NULLS LAST",
             'DB'
         ) ?: [];
 
@@ -874,6 +873,51 @@ class BankReconciliationService
             'DB'
         );
 
+        // ── Month validations (new reconciliations only — re-saving an existing month stays free) ──
+        if (!$existing) {
+            // 1) Not a month that hasn't started yet. The current month is allowed (its as-of date is month-end).
+            if ($toMonthStart > date('Y-m-01')) {
+                return $this->fail('You cannot reconcile a future month — ' . date('F Y', strtotime($toMonthStart)) . ' has not started yet.');
+            }
+
+            // 2) No overlap with another saved reconciliation of the same bank (a range like Jan–Dec would
+            //    otherwise silently double-cover the months saved separately).
+            $overlap = App\ExecuteRow(
+                "SELECT period_year, period_month FROM {$this->tableRecon}
+                 WHERE bank_account_id = {$bankAccountId}
+                   AND COALESCE(period_start, date_trunc('month', as_of_date)::date) <= '{$asOfDate}'
+                   AND as_of_date >= '{$periodStart}'
+                 ORDER BY period_year, period_month LIMIT 1",
+                'DB'
+            );
+            if ($overlap) {
+                return $this->fail('This period overlaps the reconciliation already saved for ' . date('F Y', mktime(0, 0, 0, (int) $overlap['period_month'], 1, (int) $overlap['period_year'])) . ' on this bank account.');
+            }
+
+            // 3) Months in order: when the bank already has an earlier reconciliation, the one just before this
+            //    period must end the month right before it (no skipped month) and must have been Submitted.
+            //    A bank's first reconciliation (nothing earlier) is free. Superadmin may skip this, like other workflow steps.
+            if (!$this->isSuperAdmin($userId)) {
+                $prev = App\ExecuteRow(
+                    "SELECT period_year, period_month, as_of_date, approval_status_id FROM {$this->tableRecon}
+                     WHERE bank_account_id = {$bankAccountId} AND as_of_date < '{$periodStart}'
+                     ORDER BY as_of_date DESC LIMIT 1",
+                    'DB'
+                );
+                if ($prev) {
+                    $expectedPrevEnd = date('Y-m-t', strtotime($periodStart . ' -1 month'));
+                    $prevLabel = date('F Y', strtotime($expectedPrevEnd));
+                    if ($prev['as_of_date'] !== $expectedPrevEnd) {
+                        return $this->fail("Reconcile {$prevLabel} first — months must be reconciled in order, none skipped.");
+                    }
+                    $prevState = $this->approvalStatusName(isset($prev['approval_status_id']) ? (int) $prev['approval_status_id'] : null);
+                    if ($prevState === null || $prevState === 'DRAFT') {
+                        return $this->fail("The {$prevLabel} reconciliation is still a Draft — submit it before starting the next month.");
+                    }
+                }
+            }
+        }
+
         // Approval workflow: Reviewed/Certified are locked; editing a Prepared one voids the sign-off (back to Draft).
         $draftId = $this->approvalStatuses()['DRAFT']['id'] ?? null;
         $resetApprovalSql = '';
@@ -937,6 +981,9 @@ class BankReconciliationService
         return $this->ok(['reconciliation_id' => $id, 'status' => $status, 'adjusted_book_balance' => $adjustedBookBalance, 'adjusted_bank_balance' => $adjustedBankBalance, 'approval_reset' => $approvalReset]);
     }
 
+    // fims.journal_entry_vouchers.source_module is VARCHAR(20) — keep this within it.
+    private const JEV_SOURCE_MODULE = 'BANK_RECONCILIATION';
+
     // Per Books item key => [label, side ('add'|'less'), default contra account_code or null].
     // 'add' items increase Cash (Dr Cash / Cr contra); 'less' items decrease Cash (Dr contra / Cr Cash).
     // Bank Error (under/over) is NOT here — it's the bank's own error to correct on ITS books, not
@@ -982,14 +1029,32 @@ class BankReconciliationService
         foreach (self::JEV_ITEMS as $key => $meta) {
             $amount = $this->num($row[$key] ?? 0);
             if ($amount > 0) {
-                $items[] = ['key' => $key, 'label' => $meta['label'], 'side' => $meta['side'], 'amount' => round($amount, 2), 'default_account' => $meta['default_account']];
+                $defaultTitle = $meta['default_account'] === null ? null : App\ExecuteScalar(
+                    "SELECT account_title FROM {$this->tableCoa} WHERE account_code = " . $this->str($meta['default_account']),
+                    'DB'
+                );
+                $items[] = ['key' => $key, 'label' => $meta['label'], 'side' => $meta['side'], 'amount' => round($amount, 2),
+                            'default_account' => $meta['default_account'], 'default_account_title' => $defaultTitle ?: null];
                 if ($meta['default_account'] === null) {
                     $autoPostable = false;
                 }
             }
         }
 
-        return $this->ok(['already_posted' => false, 'status' => $row['status'], 'items' => $items, 'auto_postable' => $autoPostable && !empty($items)]);
+        // The bank's own GL account is the Cash line of the entry (postAdjustingJev() posts one net Cash line).
+        $cashCode = App\ExecuteScalar("SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = " . (int) $row['bank_account_id'], 'DB');
+        $cashTitle = $cashCode ? App\ExecuteScalar("SELECT account_title FROM {$this->tableCoa} WHERE account_code = " . $this->str($cashCode), 'DB') : null;
+        $toLabel = str_pad((string) $row['period_month'], 2, '0', STR_PAD_LEFT) . '/' . $row['period_year'];
+
+        return $this->ok([
+            'already_posted' => false,
+            'status' => $row['status'],
+            'items' => $items,
+            'auto_postable' => $autoPostable && !empty($items),
+            'cash_account' => ['code' => $cashCode ?: null, 'title' => $cashTitle ?: null],
+            'cash_particulars' => 'Cash in Bank — Bank Reconciliation adjusting entry',
+            'period_label' => $toLabel,
+        ]);
     }
 
     /**
@@ -1018,6 +1083,16 @@ class BankReconciliationService
         }
         if ($row['status'] !== 'RECONCILED') {
             return $this->fail('This reconciliation is Unreconciled — the Adjusted Book Balance and Adjusted Bank Balance must match before an adjusting entry can post.');
+        }
+
+        // The JEV is created from the listing's Actions menu only after the reconciliation was Submitted
+        // (approval status moved past Draft) — enforce it here too, not just by hiding the menu item.
+        $approvalName = !empty($row['approval_status_id']) ? App\ExecuteScalar(
+            "SELECT name FROM {$this->tableSettingsStatus} WHERE id = " . (int) $row['approval_status_id'],
+            'DB'
+        ) : null;
+        if (!$approvalName || $approvalName === 'DRAFT') {
+            return $this->fail('Submit this reconciliation first — an adjusting JEV can only be created once it has been submitted.');
         }
 
         $bank = App\ExecuteRow(
@@ -1092,24 +1167,92 @@ class BankReconciliationService
 
         $jevId = (int) $result['data']['jev_id'];
         $jevNo = $result['data']['jev_no'];
-        // Link it to the reconciliation regardless of whether the GL post below succeeds — the JEV
-        // already exists either way, and "already has adjusting JEV X" must keep this from re-posting.
+        // Source document: createStandaloneJev() defaults source_module to 'ACCOUNTING', but this entry comes
+        // from a bank reconciliation — say so, with the reconciliation id as the document reference (same
+        // source_module/doc_ref_no columns Collections and Treasury JEVs use; postJev() copies both onto every
+        // GL row, so the General Ledger and the JEV registers show where the entry came from).
+        App\Execute(
+            "UPDATE {$this->tableJev} SET source_module = " . $this->str(self::JEV_SOURCE_MODULE) . ', doc_ref_no = ' . $this->str('BANKREC #' . (int) $id) . "
+             WHERE jev_id = {$jevId}",
+            'DB'
+        );
+        // Link it to the reconciliation right away — "already has adjusting JEV X" must keep this from creating a second one.
         App\Execute(
             "UPDATE {$this->tableRecon} SET jev_id = {$jevId}, jev_no = " . $this->str($jevNo) . ', updated_at = CURRENT_TIMESTAMP
              WHERE reconciliation_id = ' . (int) $id,
             'DB'
         );
 
-        $gl = new GeneralLedgerService();
-        $postResult = $gl->postJev($jevId, $userId);
-        if (!($postResult['success'] ?? false)) {
-            return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => false, 'message' => "Adjusting JEV {$jevNo} was created but could not be posted to the General Ledger automatically: " . ($postResult['message'] ?? 'unknown error') . ' Post it manually from the Journal Entry Voucher screen.']);
+        // NOT posted here. The JEV is only SUBMITTED into the normal Journal Entry review chain
+        // (DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED); the last
+        // approver's approval posts it to the General Ledger (DisbursementVoucherService::changeJevStatus()).
+        // The Cash-line "cleared" marking happens at that moment — see onJevPosted().
+        $submit = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $userId);
+        if (!($submit['success'] ?? false)) {
+            return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => false, 'message' => "Adjusting JEV {$jevNo} was created as a Draft but could not be submitted for review: " . ($submit['message'] ?? 'unknown error') . ' Submit it from the Journal Entry Voucher screen.']);
         }
 
-        // The entry records items the bank already processed (interest, charges, ...), so its Cash in Bank
-        // line is cleared by definition — mark it, or it would show up as an uncleared Deposit in
-        // Transit / Outstanding Check and throw the Per Bank side off by that amount.
-        $cashCodes = implode(',', array_map(fn ($c) => $this->str($c), $this->resolveAccountCodes($cashAccountCode)));
+        return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'submitted' => true, 'message' => "Adjusting JEV {$jevNo} created and submitted for review — it posts to the General Ledger once the Department Manager approves it."]);
+    }
+
+    /**
+     * Advances this reconciliation's adjusting JEV ONE step along the Journal Entry review chain — the same
+     * chain, rules and permissions as the Journal Entry Voucher screen (DisbursementVoucherService::
+     * changeJevStatus(): Accounting Department or superadmin, a different person at each step, and the last
+     * step posts to the General Ledger):
+     *   DRAFT -> FOR_SECTION_CHIEF -> FOR_DIVISION_MANAGER -> FOR_DEPARTMENT_MANAGER -> POSTED
+     * The next step is always derived from the JEV's CURRENT status here, never taken from the client.
+     */
+    public function advanceJev($id, int $userId, ?string $remarks = null)
+    {
+        $row = $this->fetch((int) $id);
+        if (!$row) {
+            return $this->fail('Reconciliation not found.');
+        }
+        if (empty($row['jev_id'])) {
+            return $this->fail('This reconciliation has no adjusting JEV yet.');
+        }
+        $status = (string) App\ExecuteScalar(
+            "SELECT st.name FROM {$this->tableJev} jev LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+             WHERE jev.jev_id = " . (int) $row['jev_id'],
+            'DB'
+        );
+        $next = [
+            'DRAFT'                  => 'FOR_SECTION_CHIEF',
+            'FOR_SECTION_CHIEF'      => 'FOR_DIVISION_MANAGER',
+            'FOR_DIVISION_MANAGER'   => 'FOR_DEPARTMENT_MANAGER',
+            'FOR_DEPARTMENT_MANAGER' => 'POSTED',
+        ][$status] ?? null;
+        if ($next === null) {
+            return $this->fail("Adjusting JEV {$row['jev_no']} is {$status} — there is no next step.");
+        }
+
+        $result = (new DisbursementVoucherService())->changeJevStatus((int) $row['jev_id'], $next, $userId, $remarks);
+        if (!($result['success'] ?? false)) {
+            return $this->fail($result['message'] ?? 'Could not move the adjusting JEV to the next step.');
+        }
+
+        return $this->ok(['jev_id' => (int) $row['jev_id'], 'jev_no' => $row['jev_no'], 'jev_status' => $next, 'message' => "Adjusting JEV {$row['jev_no']}: " . ($result['message'] ?? "now {$next}.")]);
+    }
+
+    /**
+     * Called by GeneralLedgerService::postJev() after ANY JEV is posted. When that JEV is a bank
+     * reconciliation's adjusting entry, its Cash in Bank line records items the bank already processed
+     * (interest, charges, ...), so it is cleared by definition — mark it, or it would show up as an uncleared
+     * Deposit in Transit / Outstanding Check and throw the Per Bank side off by that amount.
+     */
+    public function onJevPosted(int $jevId, int $userId): void
+    {
+        $row = App\ExecuteRow(
+            "SELECT r.bank_account_id, ba.account_code
+             FROM {$this->tableRecon} r JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = r.bank_account_id
+             WHERE r.jev_id = {$jevId}",
+            'DB'
+        );
+        if (!$row || empty($row['account_code'])) {
+            return;
+        }
+        $cashCodes = implode(',', array_map(fn ($c) => $this->str($c), $this->resolveAccountCodes($row['account_code'])));
         App\Execute(
             "INSERT INTO {$this->tableCleared} (bank_account_id, gl_id, forced_cleared, cleared_by)
              SELECT " . (int) $row['bank_account_id'] . ", gl_id, TRUE, " . ($userId > 0 ? $userId : 'NULL') . "
@@ -1118,7 +1261,5 @@ class BankReconciliationService
              ON CONFLICT (bank_account_id, gl_id) DO UPDATE SET forced_cleared = TRUE, cleared_at = CURRENT_TIMESTAMP",
             'DB'
         );
-
-        return $this->ok(['jev_id' => $jevId, 'jev_no' => $jevNo, 'posted' => true, 'message' => "Adjusting JEV {$jevNo} posted to the General Ledger."]);
     }
 }
