@@ -143,6 +143,7 @@ ON CONFLICT (atc_code) DO UPDATE SET
     tax_rate    = EXCLUDED.tax_rate,
     tax_type    = EXCLUDED.tax_type;
 
--- Same default this project's atc_codes have used since "18 - deduction_types_atc_codes_add_account_code.sql"
--- (all withholding here posts to Due to BIR until Accounting reclassifies it).
-UPDATE fims.atc_codes SET account_code = '2-02-01-010' WHERE account_code IS NULL;
+-- The account_code default for these rows (all withholding posts to Due to BIR until Accounting
+-- reclassifies it) is backfilled in "04 - seed_data/41 - deduction_types_atc_codes_backfill_account_code.sql"
+-- instead — account_code FKs to fims.chart_of_accounts, which isn't seeded yet when this alter-phase
+-- file runs.

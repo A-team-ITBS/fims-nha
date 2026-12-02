@@ -17,7 +17,7 @@ namespace PHPMaker2024\FIMS\Service;
  *
  * Data: StatusOfFundService::fetchStatement() (GET /status_of_fund/statement/{id}) — the page sends what it loaded as the payload, the same way the Trial Balance
  * page does; the totals, the payable and the balances are worked out HERE again from the rows, so a payload can never print figures that do not add up.
- * With an RC picked on the page, only that RC's RFAs / LAAs are in `obligations` and a "Responsibility Center" line is added to the title block.
+ * With an RC picked on the page, only that RC's RFAs / LAAs are in `obligations` and a "Region" line (the RC's name) is added to the title block.
  *
  * No letterhead (the sheet has its own title block). PDF / HTML only — there is no DOCX layout. Printed through PrintService::print('SOF', …), POST /print/sof.
  */
@@ -137,7 +137,7 @@ class StatusOfFundPrintService
             . '<div class="b">STATUS OF FUNDS' . ($m['title'] !== '' ? ' FOR ' . $e($m['title']) : '') . '</div>'
             . '<div class="b">(In Million Pesos)</div>'
             . '<div class="b">As of ' . $e($m['as_of']) . '</div>'
-            . ($m['rc_name'] !== '' ? '<div class="b">Responsibility Center: ' . $e($m['rc_name']) . '</div>' : '');
+            . ($m['rc_name'] !== '' ? '<div class="b">Region: ' . $e($m['rc_name']) . '</div>' : '');
 
         $pageCss = $media === 'print'
             ? '@page{size:A4 portrait;margin:34pt 30pt;}body{margin:0;}'

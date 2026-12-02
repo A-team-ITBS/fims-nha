@@ -541,7 +541,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 /* Hides the "FTLA Request" button only within the embedded FTLA tab here —
    the standalone FTLA page (ftla-page.php via views/FtlaPage.php) keeps it;
    this is a scoped override, not an edit to that shared file. */
-#cpFtla #btn-new-ftla-request { display: none; }
+/* #cpFtla #btn-new-ftla-request { display: none; } */
 </style>
 
 <script>
