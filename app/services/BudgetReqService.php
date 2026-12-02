@@ -92,6 +92,7 @@ class BudgetReqService
     private string $tableTypeOfFund = 'fims.type_of_fund';
     private string $tableComponentType = 'fims.component_type';
     private string $tableSubComponentType = 'fims.sub_component_type';
+    private string $tableProgramSource = 'fims.program_source';
     private string $tableProgram = 'fims.program';
     private string $tableSubProgram = 'fims.sub_program';
     private string $tableProject = 'fims.project';
@@ -477,6 +478,7 @@ class BudgetReqService
             // there rather than this query needing to filter it out per row.
             "SELECT li.*, coa.account_code, coa.account_title,
                     tof.name AS type_of_fund_name, ct.name AS component_name,
+                    sct.name AS sub_component_name, ps.name AS program_source_name,
                     " . BudgetLineBalanceSql::revisionExpr('li') . " AS revision_amount,
                     " . BudgetLineBalanceSql::latestExpr('li') . " AS latest_adjustment,
                     " . BudgetLineBalanceSql::heldExpr('li') . " AS held_amount
@@ -484,6 +486,8 @@ class BudgetReqService
              LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
              LEFT JOIN {$this->tableTypeOfFund} tof ON tof.type_of_fund_id = li.type_of_fund_id
              LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
+             LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
+             LEFT JOIN {$this->tableProgramSource} ps ON ps.program_source_id = li.program_source_id
              WHERE li.budget_reference_number IN ({$idList}){$noSuppLine}
              ORDER BY li.budget_req_project_id ASC, li.budget_line_item_id ASC",
             'DB'

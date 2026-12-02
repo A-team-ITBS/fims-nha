@@ -9,14 +9,16 @@
  *   - an info card: Originating Unit / Region (the requesting office), Program, Sub-Program, Project
  *     (each with its code as a chip), and
  *   - that Project's line items as a table, as plain text (nothing to fill in):
- *       Type of Fund · Particulars · Amount (proposed) · Suggested Amount, with a Total row under both
- *       amount columns. No Account Code/Description here (unlike Budget Processing) — before Budget
- *       Processing re-codes it, a regular-flow line item is still posted to the same fixed "Work-in-Process
- *       Inventory" placeholder account, which is meaningless to show in a read-only view (see bpv_tableHtml's
- *       `showAccountCode` flag, false for a regular Project). A COE request's own flat line items
- *       (bpv_coeBlockHtml, see further below) pass `showAccountCode: true` instead — a COE line item's account
- *       IS the real PS/MOOE account the office picked, so Account Code · Description (the account name, the
- *       line's particulars under it) replace the Particulars column there.
+ *       Type of Fund · Component · Sub-Component · Source of Fund · Program Source · Amount (proposed) ·
+ *       Suggested Amount, with a Total row under both amount columns. Particulars is NOT shown here —
+ *       see bpv_rowHtml's own comment. No Account Code/Description here either (unlike Budget Processing)
+ *       — before Budget Processing re-codes it, a regular-flow line item is still posted to the same
+ *       fixed "Work-in-Process Inventory" placeholder account, which is meaningless to show in a
+ *       read-only view (see bpv_tableHtml's `showAccountCode` flag, false for a regular Project). A COE
+ *       request's own flat line items (bpv_coeBlockHtml, see further below) pass `showAccountCode: true`
+ *       instead — a COE line item's account IS the real PS/MOOE account the office picked, so Account
+ *       Code · Description (the account name, the line's particulars under it) are added alongside the
+ *       same five columns there.
  *   - a Grand Total bar (Amount / Suggested Amount, every Project of every Program, under the last block)
  *   - under that table, the Project's Supporting Documents — the same read-only section as the Budget Processing modal:
  *     the documents the originating office attached to THAT Project (fims.budget_req_project_attachment: an uploaded file or a
@@ -382,34 +384,57 @@ function bpv_value(text) {
     return text ? bgr_esc(text) : '<span class="nha-td-sub">—</span>';
 }
 
-// Column order matches Budget Processing (Component is hidden too — not deleted, see bpr_rowHtml in
-// budget-processing-form.php for the same choice). Suggested Amount is ALSO hidden here (commented
-// out, not deleted, for the same reason — easy to bring back) — the figure itself is still computed
-// and stored correctly (submitForReview() now backfills it for a CO request, see its own doc comment),
-// this is purely hiding the column in THIS view. Account Code/Description show only when
-// `showAccountCode` is true — bpv_coeBlockHtml passes true for a COE line item, since its account is
-// the real PS/MOOE account the office picked. A regular-flow Project's line items (bpv_blockHtml)
-// leave it false instead: before Budget Processing re-codes it, every one of them is still coded to
-// the same fixed "Work-in-Process Inventory" placeholder account, which is meaningless to show in
-// this read-only view.
+// Type of Fund / Component / Sub-Component / Source of Fund / Program Source, same 5 columns a Project
+// block's own Line Item row carries in form/budget-req-form.php — this view no longer diverges from
+// Budget Processing (budget-processing-form.php) the way its own doc comment used to claim; that form
+// still hides Component. Particulars is hidden (commented out, not deleted — easy to bring back) now
+// that those 5 columns identify a line well enough on their own without it. Suggested Amount is ALSO
+// hidden here (commented out, same reason) — the figure itself is still computed and stored correctly
+// (submitForReview() now backfills it for a CO request, see its own doc comment), this is purely hiding
+// the column in THIS view. Account Code/Description show only when `showAccountCode` is true —
+// bpv_coeBlockHtml passes true for a COE line item, since its account is the real PS/MOOE account the
+// office picked. A regular-flow Project's line items (bpv_blockHtml) leave it false instead: before
+// Budget Processing re-codes it, every one of them is still coded to the same fixed "Work-in-Process
+// Inventory" placeholder account, which is meaningless to show in this read-only view.
 function bpv_theadHtml(showAccountCode) {
     return `<thead><tr>
         <th>Type of Fund</th>
-        <!-- <th>Component</th> -->
-        ${showAccountCode ? '<th>Account Code</th><th>Description</th>' : '<th>Particulars</th>'}
+        <th>Component</th>
+        <th>Sub-Component</th>
+        <th>Source of Fund</th>
+        <th>Program Source</th>
+        <!-- <th>Particulars</th> -->
+        ${showAccountCode ? '<th>Account Code</th><th>Description</th>' : ''}
         <th class="text-right">Amount</th>
         <!-- <th class="text-right">Suggested Amount</th> -->
     </tr></thead>`;
 }
 
+// "BEGINNING BALANCE" -> "Beginning Balance", same 3 fixed values form/budget-req-form.php's own
+// Source of Fund <select> offers (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS) — plain text, not a
+// lookup table, so there is no li.source_of_fund_name to read a display label from instead.
+function bpv_sourceOfFundLabel(code) {
+    const labels = { 'BEGINNING BALANCE': 'Beginning Balance', 'NEW FUNDS': 'New Funds', 'ACCOUNTS PAYABLE': 'Accounts Payable' };
+    return labels[String(code || '').toUpperCase()] || code || '';
+}
+
 function bpv_rowHtml(li, showAccountCode) {
+    // The particulars sub-line only adds anything when it actually SAYS something beyond the account
+    // name above it — a COE line item left with its particulars equal to the account title (typed that
+    // way, or never changed from a default that matched it) would otherwise show as "Salaries and
+    // Wages-Regular" twice, once bold and once muted right under it.
+    const sameAsTitle = String(li.particulars || '').trim().toLowerCase() === String(li.account_title || '').trim().toLowerCase();
     const descHtml = showAccountCode
         ? `<td class="bpv-nowrap bpv-mono">${bgr_esc(li.account_code)}</td>
-           <td><div>${bgr_esc(li.account_title)}</div>${li.particulars ? `<div class="bpv-desc-sub">${bgr_esc(li.particulars)}</div>` : ''}</td>`
-        : `<td>${bpv_value(li.particulars)}</td>`;
+           <td><div>${bgr_esc(li.account_title)}</div>${li.particulars && !sameAsTitle ? `<div class="bpv-desc-sub">${bgr_esc(li.particulars)}</div>` : ''}</td>`
+        : '';
     return `<tr>
         <td>${bpv_value(li.type_of_fund_name)}</td>
-        <!-- <td>${bpv_value(li.component_name)}</td> -->
+        <td>${bpv_value(li.component_name)}</td>
+        <td>${bpv_value(li.sub_component_name)}</td>
+        <td>${bpv_value(bpv_sourceOfFundLabel(li.source_of_fund))}</td>
+        <td>${bpv_value(li.program_source_name)}</td>
+        <!-- <td>${bpv_value(li.particulars)}</td> -->
         ${descHtml}
         <td class="text-right bpv-amt">${bgr_fmtMoney(li.proposed_amount)}</td>
         <!-- <td class="text-right bpv-amt">${bgr_fmtMoney(li.suggested_amount)}</td> -->
@@ -419,8 +444,10 @@ function bpv_rowHtml(li, showAccountCode) {
 function bpv_tableHtml(project, showAccountCode = false) {
     const lineItems = project.line_items ?? [];
     const sum = key => lineItems.reduce((s, li) => s + (Number(li[key]) || 0), 0);
-    const colCount = showAccountCode ? 4 : 3;
-    const totalColspan = showAccountCode ? 3 : 2;
+    // 5 fixed columns (Type of Fund, Component, Sub-Component, Source of Fund, Program Source) + Amount,
+    // plus Account Code/Description for a COE line item (see bpv_theadHtml's own comment).
+    const colCount = showAccountCode ? 8 : 6;
+    const totalColspan = showAccountCode ? 7 : 5;
     const rowsHtml = lineItems.length
         ? lineItems.map(li => bpv_rowHtml(li, showAccountCode)).join('')
         : `<tr><td colspan="${colCount}"><div class="bpv-empty">No line items have been added under this project.</div></td></tr>`;

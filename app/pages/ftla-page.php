@@ -348,6 +348,24 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
         transform-origin: top left; background: var(--afims-surface, #FFFFFF);
         box-shadow: 0 2px 12px rgba(0,0,0,.13); width: 612px;
     }
+    /* RFA Number picker — same look as the Disbursement Voucher form's RFA search (voucher/form.php .vf-rfa-*) */
+    #modal-ftla-request .ftlm-label.req::after { content: ' *'; color: var(--afims-danger, #DC3545); }   /* required field */
+    /* space between the memo's fields: each field group gets a bottom margin, the label a small gap above its input */
+    #modal-ftla-request .ftlm-fg { margin-bottom: 14px; }
+    #modal-ftla-request .ftlm-grid-2 { column-gap: 14px; }
+    #modal-ftla-request .ftlm-grid-2 > .ftlm-fg { margin-bottom: 14px; }
+    #modal-ftla-request .ftlm-label { display: block; margin-bottom: 5px; }
+    #modal-ftla-request .ftlreq-saved { margin-right: auto; font-size: var(--fs-sm, 13px); color: var(--afims-text-muted, #62657E); }
+    #modal-ftla-request .ftlreq-rfa-dropdown { display: none; margin-top: 4px; max-height: 260px; overflow-y: auto;
+        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+    #modal-ftla-request .ftlreq-rfa-dropdown.open { display: block; }
+    #modal-ftla-request .ftlreq-rfa-opt { padding: 8px 12px; cursor: pointer; font-size: var(--fs-sm, 13px); border-bottom: 1px solid var(--afims-surface-subtle, #F4F7FA); }
+    #modal-ftla-request .ftlreq-rfa-opt:hover, #modal-ftla-request .ftlreq-rfa-opt.active { background: var(--afims-surface-subtle, #F4F7FA); }
+    #modal-ftla-request .ftlreq-rfa-opt small { display: block; color: var(--afims-text-muted, #62657E); margin-top: 2px; }
+    #modal-ftla-request .ftlreq-rfa-opt.empty { cursor: default; color: var(--afims-text-muted, #62657E); }
+    #modal-ftla-request .ftlreq-rfa-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    #modal-ftla-request .ftlreq-rfa-bal { font-size: var(--fs-xs, 11px); font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+        background: var(--afims-success-soft, #E3F6EC); color: var(--afims-success, #198754); }
     @media (max-width: 860px) {
         #ftlreq-preview-panel { display: none; }
         #ftlreq-fields { flex: 1; }
@@ -355,7 +373,7 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
 </style>
 
 <div id="modal-ftla-request" class="nha-overlay" role="dialog" aria-modal="true" style="display:none">
-    <div class="nha-modal u-modal-xl">
+    <div class="nha-modal u-modal-2xl">
         <div class="nha-modal-hdr">
             <div>
                 <div class="nha-modal-title">FTLA Request Memo</div>
@@ -383,14 +401,22 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
                            oninput="ftlm_formatAmount(this)">
                 </div>
             </div>
+            <!-- the FTLA type the memo is saved as; defaults from the user's RC (Accounting → Admin Fee, else Regional) — GET /ftla/memo/defaults -->
+            <div class="ftlm-fg">
+                <label class="ftlm-label req" for="ftlreq_transfer_type">Type</label>
+                <select class="form-control" id="ftlreq_transfer_type">
+                    <option value="REGIONAL_FUND_TRANSFER">Regional Fund Transfer</option>
+                    <option value="ADMIN_FEE_FUND_TRANSFER">Admin Fee Fund Transfer</option>
+                </select>
+            </div>
 
             <div class="ftlm-grid-2">
                 <div class="ftlm-fg">
-                    <label class="ftlm-label" for="ftlreq_for_name">FOR — Name</label>
+                    <label class="ftlm-label req" for="ftlreq_for_name">FOR — Name</label>
                     <input type="text" class="form-control" id="ftlreq_for_name" placeholder="e.g. JOEBEN A. TAI">
                 </div>
                 <div class="ftlm-fg">
-                    <label class="ftlm-label" for="ftlreq_for_title">FOR — Title</label>
+                    <label class="ftlm-label req" for="ftlreq_for_title">FOR — Title</label>
                     <input type="text" class="form-control" id="ftlreq_for_title" placeholder="e.g. General Manager">
                 </div>
             </div>
@@ -420,19 +446,18 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
                 </select>
             </div>
 
-            <div class="ftlm-grid-2">
-                <div class="ftlm-fg">
-                    <label class="ftlm-label" for="ftlreq_laa_number">LAA Number</label>
-                    <select class="form-control" id="ftlreq_laa_number">
-                        <option value="">— Select LAA —</option>
-                    </select>
-                </div>
-                <div class="ftlm-fg">
-                    <label class="ftlm-label" for="ftlreq_rfa_number">RFA Number</label>
-                    <select class="form-control" id="ftlreq_rfa_number">
-                        <option value="">— Select RFA —</option>
-                    </select>
-                </div>
+            <div class="ftlm-fg">
+                <label class="ftlm-label" for="ftlreq_laa_number">LAA Number</label>
+                <select class="form-control" id="ftlreq_laa_number">
+                    <option value="">— Select LAA —</option>
+                </select>
+            </div>
+            <!-- RFA Number: searchable picker (like the Disbursement Voucher form's RFA search); the chosen number is #ftlreq_rfa_number -->
+            <div class="ftlm-fg">
+                <label class="ftlm-label" for="ftlreq_rfa_search">RFA Number</label>
+                <input type="text" class="form-control" id="ftlreq_rfa_search" placeholder="Search RFA number or reference no…" autocomplete="off">
+                <div id="ftlreq_rfa_dropdown" class="ftlreq-rfa-dropdown"></div>
+                <input type="hidden" id="ftlreq_rfa_number">
             </div>
             <input type="hidden" id="ftlreq_laa_fiscal_year">
             <input type="hidden" id="ftlreq_rfa_date">
@@ -460,6 +485,8 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
         </div><!-- /ftlreq-body-split -->
 
         <div class="nha-modal-foot">
+            <span class="ftlreq-saved" id="ftlreq-saved-info"></span>
+            <button type="button" class="nha-btn nha-btn-outline" id="btn-ftlreq-submit" title="Save and send the memo to Treasury — it is then locked">Submit to Treasury</button>
             <button type="button" class="nha-btn nha-btn-primary" id="btn-ftlreq-preview">
                 <svg fill="none" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
@@ -475,9 +502,15 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
 
 <script>
 /* ══════════════════════════════════════════════════════════════
-   FTLA REQUEST MEMO — standalone, print-only (prefix: ftlreq_)
+   FTLA REQUEST MEMO (prefix: ftlreq_)
    A separate document from the FTLA bank letter — the regional office's
-   memo TO Treasury asking for the transfer. Nothing here is ever saved;
+   memo TO Treasury asking for the transfer. "Submit to Treasury" saves it
+   as a Draft FTLA marked memo_status SUBMITTED in one step (POST
+   /ftla/memo?submit=1 → FtlaService::saveMemo()); the memo is then locked
+   (print only) and Treasury completes the Draft FTLA with the FTLA form
+   (the memo shows in the FTLA list as that Draft FTLA). There is no
+   "Save Draft" (removed on request); the API still accepts a save without
+   ?submit=1 (memo_status DRAFT), but the page never sends one.
    "Preview & Print" hands the payload straight to the shared print-preview
    modal (prp_open), which already knows how to render/PDF/DOCX 'FTLAREQ'
    (see print-preview-readone.php's PRP_TYPES.FTLAREQ).
@@ -487,8 +520,35 @@ let ftlreq_banks        = [];
 let ftlreq_allocLoaded  = false;
 let ftlreq_laaOptions   = [];
 let ftlreq_rfaOptions   = [];
+let ftlreq_allocReady   = Promise.resolve(); // settles once the LAA / RFA options are loaded
+let ftlreq_banksReady   = Promise.resolve(); // settles once the Credit Account options are loaded
+// The saved memo being edited (null = a new, unsaved memo) and whether it is locked (submitted to Treasury).
+let ftlreq_memoId       = null;
+let ftlreq_memoLocked   = false;
+// The Administration Fee billings this memo requests (?admin_fee_ids= from the Admin Fee page) — linked on Submit (AdminFeeService::linkMemo()).
+let ftlreq_adminFeeIds  = [];
+// The user's default memo Type (by RC: Accounting → ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) — loaded once.
+let ftlreq_typeReady    = null;
+function ftlreq_defaultType() {
+    ftlreq_typeReady ??= ftlreq_fetch('ftla/memo/defaults').then(r => r.data?.transfer_type || 'REGIONAL_FUND_TRANSFER').catch(() => 'REGIONAL_FUND_TRANSFER');
+    return ftlreq_typeReady;
+}
 
 function ftlreq$(id) { return document.getElementById(id); }
+
+async function ftlreq_post(endpoint, body) {
+    const token = window.ew?.API_JWT_TOKEN || '';
+    const res = await fetch(`${FTLM_API_BASE}/${endpoint}`, {
+        method: 'POST',
+        headers: { 'X-Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    let json = {};
+    if (text) { try { json = JSON.parse(text); } catch { throw new Error(`Non-JSON response (HTTP ${res.status})`); } }
+    if (!res.ok || json.success === false) throw new Error(json.message || `HTTP ${res.status}`);
+    return json;
+}
 
 async function ftlreq_fetch(endpoint) {
     const token = window.ew?.API_JWT_TOKEN || '';
@@ -526,16 +586,69 @@ async function ftlreq_loadAllocationOptions() {
     const rfaSel = ftlreq$('ftlreq_rfa_number');
     try {
         const [laaRes, rfaRes] = await Promise.all([
-            ftlreq_fetch('budget_allocation/variance/list?type=LAA&status=PROCESSED&limit=500'),
-            ftlreq_fetch('budget_allocation/variance/list?type=RFA&status=APPROVED,PROCESSED&limit=500'),
+            ftlreq_fetch('ftla/allocations?type=LAA'),   // every Approved LAA / RFA — FtlaService::getAllocationOptions()
+            ftlreq_fetch('ftla/allocations?type=RFA'),
         ]);
         ftlreq_laaOptions = laaRes.data || [];
         ftlreq_rfaOptions = rfaRes.data || [];
         if (laaSel) laaSel.innerHTML = ftlreq_allocOptsHtml('— Select LAA —', ftlreq_laaOptions);
-        if (rfaSel) rfaSel.innerHTML = ftlreq_allocOptsHtml('— Select RFA —', ftlreq_rfaOptions);
+        if (rfaSel) ftlreq_renderRfaDropdown(false);
     } catch (e) {
         console.error('[FTLREQ] allocation options:', e.message);
     }
+}
+
+/* ── RFA Number search picker ── options = ftlreq_rfaOptions (/ftla/allocations?type=RFA: every Approved RFA with its
+   budget / remaining balance). Only RFAs with a balance are listed. */
+const ftlreq_peso = n => '₱ ' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function ftlreq_renderRfaDropdown(open = true) {
+    const dd = ftlreq$('ftlreq_rfa_dropdown');
+    if (!dd) return;
+    const kw = (ftlreq$('ftlreq_rfa_search')?.value || '').trim().toLowerCase();
+    // Only the RFAs that still have a balance are listed (a fully used one can still arrive by the Admin Fee prefill).
+    const rows = ftlreq_rfaOptions.filter(o => Number(o.remaining_balance) > 0.005 && (!kw
+        || String(o.allocation_number || '').toLowerCase().includes(kw)
+        || String(o.request_referrence_no || '').toLowerCase().includes(kw)
+        || String(o.department_name || '').toLowerCase().includes(kw)));
+    const cur = ftlreq$('ftlreq_rfa_number')?.value || '';
+    dd.innerHTML = rows.length ? rows.map(o => {
+        const left = Number(o.remaining_balance || 0), budget = Number(o.budget_amount || 0);
+        const meta = [o.department_name, o.fiscal_year ? `FY ${o.fiscal_year}` : '', `${ftlreq_peso(left)} left of ${ftlreq_peso(budget)}`]
+            .filter(Boolean).map(ftlmEsc).join(' · ');
+        return `<div class="ftlreq-rfa-opt${o.allocation_number === cur ? ' active' : ''}" data-rfa="${ftlmEsc(o.allocation_number)}">
+                    <div class="ftlreq-rfa-top"><strong>${ftlmEsc(o.allocation_number)}</strong><span class="ftlreq-rfa-bal">Balance: ${ftlreq_peso(left)}</span></div><small>${meta}</small></div>`;
+    }).join('') : `<div class="ftlreq-rfa-opt empty">${kw ? 'No RFA with a balance matches your search.' : 'No approved RFA has a balance left.'}</div>`;
+    dd.classList.toggle('open', open);
+}
+
+function ftlreq_pickRfa(rfaNumber) {
+    ftlreq$('ftlreq_rfa_number').value = rfaNumber || '';
+    ftlreq$('ftlreq_rfa_search').value = rfaNumber || '';
+    ftlreq$('ftlreq_rfa_dropdown')?.classList.remove('open');
+    ftlreq_onRfaSelect();
+    ftlreq_updatePreview();
+}
+
+function ftlreq_wireRfaPicker() {
+    const input = ftlreq$('ftlreq_rfa_search'), dd = ftlreq$('ftlreq_rfa_dropdown');
+    if (!input || !dd) return;
+    input.addEventListener('focus', () => ftlreq_renderRfaDropdown(true));
+    input.addEventListener('input', () => {
+        // typing replaces the pick; an exact number re-selects it
+        const exact = ftlreq_rfaOptions.find(o => o.allocation_number === input.value.trim());
+        ftlreq$('ftlreq_rfa_number').value = exact ? exact.allocation_number : '';
+        ftlreq_onRfaSelect();
+        ftlreq_renderRfaDropdown(true);
+    });
+    input.addEventListener('keydown', e => { if (e.key === 'Escape') dd.classList.remove('open'); });
+    dd.addEventListener('mousedown', e => {   // mousedown: fires before the input's blur
+        const opt = e.target.closest('.ftlreq-rfa-opt[data-rfa]');
+        if (!opt) return;
+        e.preventDefault();
+        ftlreq_pickRfa(opt.dataset.rfa);
+    });
+    input.addEventListener('blur', () => setTimeout(() => dd.classList.remove('open'), 150));
 }
 
 function ftlreq_onLaaSelect() {
@@ -556,25 +669,131 @@ function ftlreq_hideError() {
     if (el) el.style.display = 'none';
 }
 
-async function ftlreq_open() {
+/**
+ * Opens the FTLA Request Memo form. `prefill` (optional): {amount, particulars, subject, rfa, type, for_title, thru_title, sig_title} — e.g. the Administration Fee page's
+ * "Create FTLA Request Memo" (FtlaPage?ftla_request=1&amount=…&particulars=…&subject=…[&rfa=…&type=…&for_title=…&thru_title=…&sig_title=…], read by ftlreq_openFromUrl()).
+ */
+async function ftlreq_open(prefill = null) {
     ftlreq_hideError();
     [
         'ftlreq_for_name', 'ftlreq_for_title', 'ftlreq_thru_name', 'ftlreq_thru_title',
         'ftlreq_subject', 'ftlreq_particulars', 'ftlreq_amount', 'ftlreq_bank_account_id',
-        'ftlreq_laa_number', 'ftlreq_laa_fiscal_year', 'ftlreq_rfa_number', 'ftlreq_rfa_date',
+        'ftlreq_laa_number', 'ftlreq_laa_fiscal_year', 'ftlreq_rfa_number', 'ftlreq_rfa_search', 'ftlreq_rfa_date',
         'ftlreq_sig_name', 'ftlreq_sig_title',
     ].forEach(id => { const el = ftlreq$(id); if (el) el.value = ''; });
     ftlreq$('ftlreq_date').value = new Date().toISOString().slice(0, 10);
-
+    ftlreq_setMemoState(null, false);   // a new, unsaved memo
+    ftlreq_adminFeeIds = String(prefill?.admin_fee_ids || '').split(',').map(Number).filter(n => n > 0);
+    // Type: the one the caller asks for (the Admin Fee page → Admin Fee Fund Transfer), else the user's default by RC
+    const typeSel = ftlreq$('ftlreq_transfer_type');
+    const askedType = prefill?.type && [...typeSel.options].some(o => o.value === prefill.type) ? prefill.type : '';
+    typeSel.value = askedType || 'REGIONAL_FUND_TRANSFER';
+    if (!askedType) ftlreq_defaultType().then(t => { if (!ftlreq_memoId) typeSel.value = t; });
+    if (prefill) {
+        if (prefill.subject) ftlreq$('ftlreq_subject').value = prefill.subject;
+        // titles (e.g. the Admin Fee memo: FOR Treasury Department Manager, THRU Accounting Division Manager, signed by the Accounting Section Chief)
+        if (prefill.for_title) ftlreq$('ftlreq_for_title').value = prefill.for_title;
+        if (prefill.thru_title) ftlreq$('ftlreq_thru_title').value = prefill.thru_title;
+        if (prefill.sig_title) ftlreq$('ftlreq_sig_title').value = prefill.sig_title;
+        if (prefill.particulars) ftlreq$('ftlreq_particulars').value = prefill.particulars;
+        if (prefill.amount) { const el = ftlreq$('ftlreq_amount'); el.value = String(prefill.amount); ftlm_formatAmount(el); }
+    }
     window._ftlaApp?._openModal('modal-ftla-request');
     ftlreq_updatePreview();
 
-    if (!ftlreq_banksLoaded) { ftlreq_banksLoaded = true; ftlreq_loadBankAccounts(); }
-    if (!ftlreq_allocLoaded) { ftlreq_allocLoaded = true; ftlreq_loadAllocationOptions(); }
+    if (!ftlreq_banksLoaded) { ftlreq_banksLoaded = true; ftlreq_banksReady = ftlreq_loadBankAccounts(); }
+    if (!ftlreq_allocLoaded) { ftlreq_allocLoaded = true; ftlreq_allocReady = ftlreq_loadAllocationOptions(); }
+    if (prefill?.rfa) ftlreq_selectRfa(prefill.rfa);
+}
+
+/* ── Submit to Treasury — the memo is saved as a Draft FTLA and locked in one step, see FtlaService::saveMemo() ── */
+
+// Which memo the form holds: id null = new; locked = submitted to Treasury (read-only, print only).
+function ftlreq_setMemoState(memo, locked) {
+    ftlreq_memoId = memo ? Number(memo.fund_transfer_id) : null;
+    ftlreq_memoLocked = !!locked;
+    const info = ftlreq$('ftlreq-saved-info');
+    if (info) {
+        info.innerHTML = !memo ? 'Not submitted yet.'
+            : `FTLA No. <b>${ftlmEsc(memo.ftla_number)}</b> · ${memo.memo_status === 'SUBMITTED'
+                ? `<span class="nha-bdg nha-bdg-blue">Submitted to Treasury</span>${memo.memo_submitted_at ? ` <span class="u-text-xs">${ftlmEsc(String(memo.memo_submitted_at).slice(0, 16))}</span>` : ''}`
+                : '<span class="nha-bdg nha-bdg-gray">Draft</span>'}`;
+    }
+    ftlreq$('btn-ftlreq-submit').hidden = ftlreq_memoLocked;
+    ftlreq$('ftlreq-fields')?.querySelectorAll('input, select, textarea').forEach(el => {
+        if (el.type !== 'hidden') el.disabled = ftlreq_memoLocked;
+    });
+}
+
+// Required fields of the memo (the first one missing is named and focused). Saving also needs an amount.
+function ftlreq_validate(forSave) {
+    const checks = [['ftlreq_for_name', 'FOR — Name'], ['ftlreq_for_title', 'FOR — Title'], ['ftlreq_particulars', 'Particulars']];
+    for (const [id, label] of checks) {
+        if (!ftlreq$(id)?.value.trim()) { ftlreq_showError(`${label} is required.`); ftlreq$(id)?.focus(); return false; }
+    }
+    if (forSave && !(ftlm_parseAmount(ftlreq$('ftlreq_amount')?.value) > 0)) {
+        ftlreq_showError('Amount must be greater than zero.'); ftlreq$('ftlreq_amount')?.focus(); return false;
+    }
+    ftlreq_hideError();
+    return true;
+}
+
+async function ftlreq_save(submit) {
+    if (ftlreq_memoLocked || !ftlreq_validate(true)) return;
+    if (submit) {
+        const ok = window.Swal
+            ? (await Swal.fire({ icon: 'question', title: 'Submit to Treasury?', text: 'The memo is saved and sent to Treasury. It can no longer be edited after this (you can still print it).',
+                showCancelButton: true, confirmButtonText: 'Submit' })).isConfirmed
+            : window.confirm('Submit the memo to Treasury? It can no longer be edited after this.');
+        if (!ok) return;
+    }
+    const v = id => (ftlreq$(id)?.value || '').trim();
+    const body = {
+        date: v('ftlreq_date'), amount: ftlm_parseAmount(v('ftlreq_amount')), transfer_type: v('ftlreq_transfer_type'),
+        for_name: v('ftlreq_for_name'), for_title: v('ftlreq_for_title'),
+        thru_name: v('ftlreq_thru_name'), thru_title: v('ftlreq_thru_title'),
+        subject: v('ftlreq_subject') || 'Request for Fund Transfer', particulars: v('ftlreq_particulars'),
+        to_bank_account_id: v('ftlreq_bank_account_id'),
+        laa_number: v('ftlreq_laa_number'), laa_fiscal_year: v('ftlreq_laa_fiscal_year'),
+        rfa_number: v('ftlreq_rfa_number'), rfa_date: v('ftlreq_rfa_date'),
+        sig_name: v('ftlreq_sig_name'), sig_title: v('ftlreq_sig_title'),
+        admin_fee_ids: ftlreq_adminFeeIds,
+    };
+    window.PagePreloader?.show();
+    try {
+        const res = await ftlreq_post(`ftla/memo${ftlreq_memoId ? '/' + ftlreq_memoId : ''}${submit ? '?submit=1' : ''}`, body);
+        ftlreq_setMemoState(res.data, !res.data.is_editable);
+        nha_toast(res.message, 'success');
+        window._ftlaApp?._loadTable?.();   // the memo is a Draft FTLA in the FTLA list
+        window._ftlaApp?._loadKPIs?.();
+    } catch (e) {
+        ftlreq_showError(e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+/** Picks the RFA No. (and its date) once the RFA list is loaded; left blank when the RFA is not in the list (not APPROVED / PROCESSED). */
+async function ftlreq_selectRfa(rfaNumber) {
+    await ftlreq_allocReady;
+    if (!ftlreq_rfaOptions.some(o => o.allocation_number === rfaNumber)) return;
+    ftlreq_pickRfa(rfaNumber);
 }
 
 function ftlreq_close() {
     window._ftlaApp?._closeModal('modal-ftla-request');
+}
+
+/** FtlaPage?ftla_request=1&amount=…&particulars=…&subject=… opens the memo form filled in (once the page's app is ready), then clears the URL. */
+function ftlreq_openFromUrl(tries = 0) {
+    const q = new URLSearchParams(location.search);
+    if (q.get('ftla_request') !== '1') return;
+    if (!window._ftlaApp) { if (tries < 50) setTimeout(() => ftlreq_openFromUrl(tries + 1), 100); return; }
+    history.replaceState(null, '', location.pathname); // a refresh must not open the memo again
+    // Embedded in the Check Disbursement Voucher page: show its "FTLA Preparation" tab first (the memo lives in that pane).
+    document.querySelector('#cpTabNav [data-cp-tab="ftla"]')?.click();
+    ftlreq_open({ amount: Number(q.get('amount')) || 0, particulars: q.get('particulars') || '', subject: q.get('subject') || '', rfa: q.get('rfa') || '', type: q.get('type') || '',
+        for_title: q.get('for_title') || '', thru_title: q.get('thru_title') || '', sig_title: q.get('sig_title') || '', admin_fee_ids: q.get('admin_fee_ids') || '' });
 }
 
 /** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording. */
@@ -670,22 +889,21 @@ document.addEventListener('DOMContentLoaded', () => {
     ftlreq$('modal-ftla-request-close') ?.addEventListener('click', ftlreq_close);
     ftlreq$('modal-ftla-request-cancel')?.addEventListener('click', ftlreq_close);
     ftlreq$('ftlreq_laa_number')?.addEventListener('change', ftlreq_onLaaSelect);
-    ftlreq$('ftlreq_rfa_number')?.addEventListener('change', ftlreq_onRfaSelect);
+    ftlreq_wireRfaPicker();
     // Delegated — catches every field (typed or selected) without wiring each one individually.
     ftlreq$('ftlreq-fields')?.addEventListener('input',  ftlreq_schedulePreviewUpdate);
     ftlreq$('ftlreq-fields')?.addEventListener('change', ftlreq_schedulePreviewUpdate);
+    ftlreq$('btn-ftlreq-submit')?.addEventListener('click', () => ftlreq_save(true));
     ftlreq$('btn-ftlreq-preview')?.addEventListener('click', () => {
-        if (!ftlreq$('ftlreq_particulars')?.value.trim()) {
-            ftlreq_showError('Particulars is required.');
-            return;
-        }
-        ftlreq_hideError();
+        // required: FOR — Name, FOR — Title, Particulars (the first one missing is named and focused)
+        if (!ftlreq_validate(false)) return;
         if (typeof prp_open === 'function') {
             prp_open(ftlreq_buildPayload(), { type: 'FTLAREQ' });
         } else {
             ftlreq_showError('Print preview is unavailable right now.');
         }
     });
+    ftlreq_openFromUrl();
 });
 </script>
 
@@ -740,6 +958,7 @@ document.addEventListener('DOMContentLoaded', () => {
             SUBSIDY_TRANSFER: 'Transfer of Subsidy',
             REVERSAL: 'Reversal of Funds',
             GENERAL_FUND: 'Transfer to General Fund',
+            ADMIN_FEE_FUND_TRANSFER: 'Admin Fee Fund Transfer',
         };
 
         // Mirrors FtlaPrintService::SUBJECT_BY_TYPE / FIXED_SUBJECT_BY_TYPE_AND_LAYOUT (app/services/FtlaPrintService.php)
