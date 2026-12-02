@@ -25,6 +25,12 @@ namespace PHPMaker2024\FIMS;
  * that (type=SARO&type=NCA, exclude_nature_of_fund=SUPPLEMENTAL), so totals and paging stay exact; a record with no
  * nature of fund still shows. The entry form is held to the same rule (see the include below).
  *
+ * RFAs charged to a SARO: an RFA that has this SARO picked on its form takes its amount out of it — but the SARO's own Amount is never rewritten. It is recorded in the SARO's
+ * ledger, fims.saro_transaction ("01 - table/59", SaroTransactionService: a CHARGE when the SARO is attached, an ADJUSTMENT when the RFA's amount changes, a REVERSAL when it is taken
+ * off or the RFA is deleted), and the API works two figures out of it on every SARO row — `rfa_charged` and `saro_balance` (= amount − rfa_charged). They are the last two columns,
+ * RFA Charged and Balance, and View Details lists the SARO's transactions, each with the balance after it. Unreleased is a different figure (the SARO's amount less its NCAs, the cash
+ * released); the two are independent.
+ *
  * The register does not list a record's sub_program, so it has no Program filter and no Program / Sub-Program column. Its Unreleased figure is worked
  * out here from a SARO's NCAs — fims.fund_tracking also has an `unreleased` column again ("03 - alter_table/47"), the same balance saved by the API on each SARO, which this page does not read.
  * Its Date is typed in on the entry form (Fiscal Year too — both are manual).
@@ -65,7 +71,7 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .sr-unit-group .nha-filter-select { min-width: 0; text-overflow: ellipsis; }
 
     /* ── Tree table: a SARO is the strong parent row, the NCAs released under it the recessed rows below it ── */
-    #sr-root .sr-tbl { min-width: 1180px; }
+    #sr-root .sr-tbl { min-width: 1440px; }
     #sr-root .sr-tbl .sr-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
     #sr-root .sr-amt { font-size: calc(1em * var(--sr-amt-scale, 1)); white-space: nowrap; }
     /* Description is long text: the table shows its first lines (the whole text is the tooltip and is in View Details) */
@@ -327,11 +333,13 @@ $_sr_api = Config('API.FIMS_URL');
                         <th style="text-align:right;">Amount (₱)</th>
                         <th style="text-align:right;">NCA Received (₱)</th>
                         <th style="text-align:right;" title="What is left of a SARO: its amount less the NCAs released under it">Unreleased (₱)</th>
+                        <th style="text-align:right;" title="What the RFAs that have this SARO picked have taken off it — the total of its SARO transactions. The SARO's own Amount is never changed">RFA Charged (₱)</th>
+                        <th style="text-align:right;" title="What is left of a SARO after the RFAs charged to it: its amount less RFA Charged">Balance (₱)</th>
                         <th class="no-print" style="text-align:center;">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="sr-tbody">
-                    <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -645,6 +653,16 @@ function sr_unreleasedCell(r, kids) {
     return `<span class="sr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the NCAs released exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
+// RFA Charged and Balance of a SARO — from its ledger (fims.saro_transaction), worked out by the API: `rfa_charged` is what the RFAs that have this SARO picked have taken off it, `saro_balance`
+// the SARO's amount less that. The stored amount is never rewritten. A row the API sent no figures for (an NCA, or an API without the ledger) shows a dash. Balance is red when the RFAs
+// charged add up to more than the SARO.
+const sr_chargedCell = r => (r.rfa_charged === undefined || r.rfa_charged === null ? '—' : sr_amountCell(r.rfa_charged));
+function sr_balanceCell(r) {
+    if (r.saro_balance === undefined || r.saro_balance === null) return '—';
+    const bal = parseFloat(r.saro_balance) || 0, over = bal < 0;
+    return `<span class="sr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
+}
+
 // The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). It is switched off when the
 // SARO has nothing left to release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops
 // the click from reaching the row, which would expand / collapse it.
@@ -742,9 +760,9 @@ function sr_parentTags(r, kids) {
         : `<span class="sr-tag sr-tag-none">No NCA yet</span>`);
 }
 
-// Columns: SARO ID · Description · Nature of Fund · Fiscal Year · Date · Amount · NCA Received · Unreleased · Actions.
+// Columns: SARO ID · Description · Nature of Fund · Fiscal Year · Date · Amount · NCA Received · Unreleased · RFA Charged · Balance · Actions.
 // Amount is a SARO's own amount. An NCA's amount goes in the NCA Received column (a dash under Amount); a SARO's NCA Received is the sum of its NCAs, and
-// Unreleased (a SARO's amount less its NCAs) is a SARO-only figure.
+// Unreleased (a SARO's amount less its NCAs), RFA Charged (what its RFAs took off it) and Balance (its amount less that) are SARO-only figures.
 function sr_parentRow(r, expanded) {
     const kids = sr_kids(r);
     const hasKids = kids.length > 0;
@@ -765,6 +783,8 @@ function sr_parentRow(r, expanded) {
             ? `<span class="sr-nca-cell">${hasKids ? sr_amountCell(sr_sum(kids)) : '—'}${sr_addNcaButton(r, kids)}</span>`
             : sr_amountCell(r.amount)}</td>
         <td class="sr-num">${isSaro ? sr_unreleasedCell(r, kids) : '—'}</td>
+        <td class="sr-num">${isSaro ? sr_chargedCell(r) : '—'}</td>
+        <td class="sr-num">${isSaro ? sr_balanceCell(r) : '—'}</td>
         ${sr_toolsCell(r)}
     </tr>`;
 }
@@ -787,6 +807,8 @@ function sr_childRow(c, isLast) {
         <td class="sr-num">—</td>
         <td class="sr-num">${sr_amountCell(c.amount)}</td>
         <td class="sr-num">—</td>
+        <td class="sr-num">—</td>
+        <td class="sr-num">—</td>
         ${sr_toolsCell(c)}
     </tr>`;
 }
@@ -795,11 +817,11 @@ function sr_renderTable() {
     const body = $sr('sr-tbody');
 
     if (sr.error) {
-        body.innerHTML = `<tr><td colspan="9" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="11" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
     } else if (!sr.loaded) {
-        body.innerHTML = `<tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     } else if (!sr.rows.length) {
-        body.innerHTML = `<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No SARO / NCA records found.</span></div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="11"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No SARO / NCA records found.</span></div></td></tr>`;
     } else {
         body.innerHTML = sr.rows.map(r => {
             const expanded = sr_kids(r).length > 0 && sr.expanded.has(Number(r.id));
@@ -959,7 +981,9 @@ async function sr_view(id) {
 
         // a SARO with NCAs under it: what it has left once they are deducted
         let html = `<div class="srv-stats">${sr_vstat('Amount', d.amount)}${kids.length ? sr_vstat('NCA Received', sr_sum(kids)) : ''}`
-            + `${type === 'SARO' && kids.length ? sr_vstat('Unreleased', (parseFloat(d.amount) || 0) - sr_sum(kids)) : ''}</div>`;
+            + `${type === 'SARO' && kids.length ? sr_vstat('Unreleased', (parseFloat(d.amount) || 0) - sr_sum(kids)) : ''}`
+            // what the RFAs attached to this SARO have taken off it, and what is left (the API works both out of the SARO's ledger; the Amount above is the original)
+            + `${type === 'SARO' && d.saro_balance !== undefined ? sr_vstat('RFA Charged', d.rfa_charged) + sr_vstat('Balance', d.saro_balance) : ''}</div>`;
 
         const classification = [
             sr_vrow('Tracking Type', d.tracking_type ? `${sr_esc(d.tracking_type.fund_tracking_code)} <span class="srv-muted">— ${sr_esc(d.tracking_type.fund_tracking_name || '')}</span>` : sr_dash),
@@ -992,6 +1016,35 @@ async function sr_view(id) {
             html += sr_vsec(`NCA Releases (${kids.length})`, `<div class="srv-nca-wrap"><table class="srv-nca">
                 <thead><tr><th>NCA ID</th><th>Fiscal Year</th><th class="r">Amount</th><th>Date</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`);
+        }
+
+        // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
+        // SARO's own Amount is never changed — its Balance is that amount plus these rows.
+        if (type === 'SARO' && Array.isArray(d.rfa_transactions)) {
+            const tx = d.rfa_transactions;
+            const TX_LABEL = { CHARGE: ['Charge', 'nha-bdg-navy'], ADJUSTMENT: ['Adjustment', 'nha-bdg-amber'], REVERSAL: ['Reversal', 'nha-bdg-green'] };
+            const signed = v => {
+                const n = parseFloat(v) || 0;
+                return n < 0 ? `<span style="color:var(--afims-danger, #DC3545);">−${sr_esc(sr_pesoFull(-n))}</span>` : `<span style="color:var(--afims-success, #11A752);">+${sr_esc(sr_pesoFull(n))}</span>`;
+            };
+            const rfa = t => (t.allocation_id
+                ? `<span class="nha-mono">${sr_esc(t.rfa_no || 'RFA #' + t.allocation_id)}</span>${t.rfa_deleted ? ' <span class="srv-muted">(deleted)</span>' : (t.rfa_status ? ` <span class="srv-muted">${sr_esc(t.rfa_status)}</span>` : '')}`
+                : sr_dash);
+            html += sr_vsec(`SARO Transactions (${tx.length})`, tx.length
+                ? `<div class="srv-nca-wrap"><table class="srv-nca">
+                    <thead><tr><th>Date</th><th>Type</th><th>RFA</th><th>Remarks</th><th class="r">Amount</th><th class="r">Balance After</th></tr></thead>
+                    <tbody>${tx.map(t => {
+                        const [label, cls] = TX_LABEL[t.type] || [t.type, 'nha-bdg-gray'];
+                        return `<tr>
+                            <td style="white-space:nowrap;">${sr_esc(sr_fmtDate(t.created_at))}</td>
+                            <td><span class="nha-bdg ${cls} nha-bdg-xs">${sr_esc(label)}</span></td>
+                            <td>${rfa(t)}</td>
+                            <td>${t.remarks ? sr_esc(t.remarks) : sr_dash}</td>
+                            <td class="r">${signed(t.amount)}</td>
+                            <td class="r">${sr_esc(sr_pesoFull(t.balance_after))}</td>
+                        </tr>`;
+                    }).join('')}</tbody></table></div>`
+                : `<div class="srv-info"><span class="srv-muted">No RFA has been charged to this SARO yet. When an RFA is saved with this SARO picked on its form, what it takes is recorded here; the SARO's own amount is never changed.</span></div>`);
         }
 
         if (supp) {

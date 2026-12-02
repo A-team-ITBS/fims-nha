@@ -39,6 +39,7 @@ $userid = CurrentUserID();
 $_mrq_fmdRcCode = '35-074-0000000-032';
 $_mrq_isFmd = false;
 $_mrq_isAdmin = (int) $userid === -1;
+$_mrq_hasOffice = false;   // the user has an office (uac.users.rc_id): an originating office or a Region — see MRQ_HAS_OFFICE
 try {
     // LEFT JOIN: a superadmin may have no office (rc_id) — the user row is still needed for its user_level_id
     $_mrq_rc = ExecuteRow(
@@ -47,6 +48,7 @@ try {
         'DB'
     ) ?: null;
     $_mrq_isFmd = $_mrq_rc !== null && trim((string) ($_mrq_rc['rc_code'] ?? '')) === $_mrq_fmdRcCode;
+    $_mrq_hasOffice = $_mrq_rc !== null && trim((string) ($_mrq_rc['rc_id'] ?? '')) !== '';
     if ($_mrq_rc !== null) {
         foreach (explode(',', (string) ($_mrq_rc['user_level_id'] ?? '')) as $_mrq_level) {
             if (trim($_mrq_level) === '-1') {
@@ -56,6 +58,7 @@ try {
     }
 } catch (\Throwable $e) {
     $_mrq_isFmd = false;   // can't tell who this is -> the ordinary view, never an error page
+    $_mrq_hasOffice = false;
     LogError('memo-req-page: could not look up the current user\'s RC — '.$e->getMessage());
 }
 // Who is offered the "Process" action (details + Endorse / Approve / Return): FMD, and a superadmin without restriction.
@@ -289,7 +292,8 @@ include_once __DIR__.'/readone/print-preview-readone.php';
    Create CAF → (Actions menu, RFA rows only — and only for an FMD user on an RFA whose status is Approved and that has no CAF
              yet; a superadmin gets it on every RFA row) the CAF form modal with that RFA already selected: form/caf-form.php
              (window.cafModal), saved with POST /caf/add → fims.caf (CafService::create() refuses everybody else)
-   Print   → (Actions menu, every row) the printed form of the request — CBA / RFA / LAA by its allocation type — in
+   Print   → (Actions menu, every row for FMD / a superadmin; on an RFA row also for the office that raised it and the Region above
+             it — any user with an office; CBA / LAA rows stay FMD / superadmin only) the printed form of the request — CBA / RFA / LAA by its allocation type — in
              the shared print preview (readone/print-preview-readone.php): GET /print/payload/allocation/{id}, then
              prp_open(payload, { type }). The details modal has ONE Print button in its footer: it prints the request, or — for an
              RFA that has a CAF — opens a small menu: Print RFA / Print CAF.
@@ -308,6 +312,10 @@ const MRQ_IS_FMD = <?php echo $_mrq_isFmd ? 'true' : 'false'; ?>;
 const MRQ_IS_ADMIN = <?php echo $_mrq_isAdmin ? 'true' : 'false'; ?>;
 // who is offered the Process action: FMD, or a superadmin
 const MRQ_CAN_PROCESS = <?php echo $_mrq_canProcess ? 'true' : 'false'; ?>;
+// true when the user has an office (uac.users.rc_id) — an originating office, or a Region over its districts. Besides FMD and a
+// superadmin, such a user prints an RFA: the list only holds the requests of their own office and those under it, and the API
+// (GlobalService::canPrintRfa) checks the record's office again. CBA / LAA / CAF printing stays FMD / superadmin only.
+const MRQ_HAS_OFFICE = <?php echo $_mrq_hasOffice ? 'true' : 'false'; ?>;
 
 let mrq_page = 1;
 let mrq_rows = [];
@@ -631,10 +639,11 @@ function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved =
                 Create CAF
             </button>`;
 
-    // Print: the printed form of this request (CBA / RFA / LAA by its allocation type). Those forms — and an RFA's CAF, below —
-    // are for FMD users and administrators to print: a row has no Print for anyone else (hiding it is cosmetic: the API refuses
-    // them too, routes/print.php).
-    const canPrint = !['CBA', 'RFA', 'LAA'].includes(type) || MRQ_IS_FMD || MRQ_IS_ADMIN;
+    // Print: the printed form of this request (CBA / RFA / LAA by its allocation type). The CBA and LAA forms — and an RFA's CAF,
+    // below — are for FMD users and administrators to print. An RFA is also printed by the office that raised it and by the Region
+    // above it: any user with an office (MRQ_HAS_OFFICE) — this list holds only the requests of their own office and those under it.
+    // A row has no Print for anyone else (hiding it is cosmetic: the API refuses them too, routes/print.php).
+    const canPrint = !['CBA', 'RFA', 'LAA'].includes(type) || MRQ_IS_FMD || MRQ_IS_ADMIN || (type === 'RFA' && MRQ_HAS_OFFICE);
     const printIcon ='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>';
     // RFA / LAA printing is paused (PRP_PAUSED in readone/print-preview-readone.php): their Print item shows, disabled.
     const printPaused = typeof prp_isPaused === 'function' && prp_isPaused(type);

@@ -397,6 +397,9 @@ class BudgetAllocationService
 
             $this->insertProjectBlocks($allocationId, $blocks);
 
+            // an RFA saved with a SARO charges it: the SARO ledger takes the RFA's amount (see syncSaroLedger()); same transaction
+            $this->syncSaroLedger($allocationId, $userId);
+
             App\Execute('COMMIT', 'DB');
             $inTransaction = false;
 
@@ -428,7 +431,7 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
     // Update — /budget_allocation/update/{id}   (PATCH: only the fields sent change)
     // -----------------------------------------------------------------------
-    public function update(int|string $id, array $body): array
+    public function update(int|string $id, array $body, ?int $userId = null): array
     {
         $inTransaction = false;
         try {
@@ -502,6 +505,9 @@ class BudgetAllocationService
                 $this->replaceProjectBlocks($id, $blocks);
             }
 
+            // the SARO picked / taken off, or the amount of its blocks changed: the SARO ledger follows (see syncSaroLedger()); same transaction
+            $this->syncSaroLedger($id, $userId);
+
             App\Execute('COMMIT', 'DB');
             $inTransaction = false;
 
@@ -531,7 +537,7 @@ class BudgetAllocationService
     // (BudgetLineItemService::releaseForAllocation() / reverseConversions()). Either way the soft delete
     // and that reversal are ONE transaction, so a failure part-way leaves both untouched.
     // -----------------------------------------------------------------------
-    public function delete(int|string $id): array
+    public function delete(int|string $id, ?int $userId = null): array
     {
         $inTransaction = false;
         try {
@@ -585,6 +591,9 @@ class BudgetAllocationService
             // Frees whatever this request was holding against its COB(s) and reverses whatever its approval
             // did to them — a no-op if it was never Approved (nothing held, nothing applied).
             (new BudgetLineItemService())->releaseForAllocation($id);
+
+            // a deleted RFA gives back what it charged its SARO (see syncSaroLedger()); same transaction
+            $this->syncSaroLedger($id, $userId);
 
             App\Execute('COMMIT', 'DB');
             $inTransaction = false;
@@ -648,7 +657,9 @@ class BudgetAllocationService
 
     /**
      * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
-     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount, date }.
+     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
+     * charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount − charged) }. An RFA being edited is already inside
+     * `charged` of the SARO it is attached to.
      */
     public function fetchSaros(): array
     {
@@ -661,15 +672,23 @@ class BudgetAllocationService
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
+            $charged = (new SaroTransactionService())->chargedBySaro(array_column($rows, 'id'));
 
-            return ['success' => true, 'data' => array_map(static fn (array $r): array => [
-                'id' => (int) $r['id'],
-                'saro_id' => trim((string) ($r['saro_id'] ?? '')),
-                'description' => trim((string) ($r['description'] ?? '')),
-                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
-                'amount' => round((float) $r['amount'], 2),
-                'date' => $r['date'] ?? null,
-            ], $rows)];
+            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged): array {
+                $amount = round((float) $r['amount'], 2);
+                $took = $charged[(int) $r['id']] ?? 0.0;
+
+                return [
+                    'id' => (int) $r['id'],
+                    'saro_id' => trim((string) ($r['saro_id'] ?? '')),
+                    'description' => trim((string) ($r['description'] ?? '')),
+                    'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                    'amount' => $amount,
+                    'date' => $r['date'] ?? null,
+                    'charged' => $took,
+                    'balance' => round($amount - $took, 2),
+                ];
+            }, $rows)];
         } catch (\Throwable $e) {
             App\LogError('BudgetAllocationService::fetchSaros '.$e->getMessage());
 
@@ -737,6 +756,27 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
     // Internals
     // -----------------------------------------------------------------------
+
+    /**
+     * Brings the SARO ledger (fims.saro_transaction — SaroTransactionService) in line with this request: an RFA that is live and names a SARO (fund_tracking_id) charges that SARO
+     * its amount — the total of the requested amounts of its project blocks, the same figure as `requested_total` — and anything else (no SARO, another type, deleted) charges
+     * none. Only the DIFFERENCE from what the ledger already holds is written, so it is safe to call after every create / update / delete; call it inside their transaction, after
+     * the row and its blocks are written. The SARO's own amount is never touched: its balance is worked out from the ledger.
+     */
+    private function syncSaroLedger(int $allocationId, ?int $userId = null): void
+    {
+        $row = App\ExecuteRow(
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, {$this->requestedTotalSql()} AS total
+             FROM {$this->table} a WHERE a.allocation_id = {$allocationId}",
+            'DB'
+        );
+        if (!$row) {
+            return;
+        }
+        $deleted = $row['deleted_at'] !== null;
+        $charges = !$deleted && strtoupper(trim((string) ($row['allocation_type'] ?? ''))) === 'RFA' && !empty($row['fund_tracking_id']);
+        (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, (float) $row['total'], $userId, $deleted);
+    }
 
     private function fail(string $message): array
     {
