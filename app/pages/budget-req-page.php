@@ -687,9 +687,10 @@ function bgr_fmdActionButtons(flatRow, idx) {
     const { header, program } = flatRow;
     const isDraft = header.status_name === 'Draft';
 
-    // Budget Head (level 8) on an Approved request: nothing left to DECIDE, so Budget Review drops off
-    // (headIsDone below) — but View stays, so they can still look at what they approved.
-    const headIsDone = BGR_IS_BUDGET_HEAD && header.status_name === 'Approved';
+    // Budget Head (or a superadmin, BGR_CAN_PREVIEW — see its own comment above) on an Approved
+    // request: nothing left to DECIDE, so Budget Review drops off (headIsDone below) — but View stays,
+    // so they can still look at what they approved.
+    const headIsDone = BGR_CAN_PREVIEW && header.status_name === 'Approved';
 
     // The request's details, read-only: every Program, Project and line item. Offered on every request,
     // whatever its status or who is looking.
@@ -724,9 +725,12 @@ function bgr_fmdActionButtons(flatRow, idx) {
             Budget Processing
         </a>`
         : '';
-    // Read-only counterpart of Budget Processing. Budget Head (level 8) only, hidden once the
-    // request is Approved (headIsDone): nothing left to decide.
-    const budgetPreviewItem = (BGR_IS_BUDGET_HEAD && (program || (header.coe_line_items ?? []).length) && !headIsDone)
+    // Read-only counterpart of Budget Processing. Budget Head, or a superadmin (BGR_CAN_PREVIEW — same
+    // population bgr_actionButtons()'s own budgetPreviewItem above uses), hidden once the request is
+    // Approved (headIsDone): nothing left to decide. This was BGR_IS_BUDGET_HEAD-only before — a real
+    // Budget Head saw Budget Review here, but a superadmin (who now gets this same FMD-style list, not
+    // just the flat one) didn't, leaving them with only View on a request only they could otherwise act on.
+    const budgetPreviewItem = (BGR_CAN_PREVIEW && (program || (header.coe_line_items ?? []).length) && !headIsDone)
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_budgetPreview(${idx});bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Budget Review

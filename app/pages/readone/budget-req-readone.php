@@ -379,14 +379,16 @@
             <button type="button" class="nha-modal-close" id="bgrv-print-modal-close" aria-label="Close">&times;</button>
         </div>
         <div class="nha-modal-body">
-            <!-- Step 1: Per Region / Program / Per Component. "Program" doesn't print by itself — it drills
-                 into step 2 (bgrv_showPrintStep2) to ask Project vs Program granularity first. "Per
+            <!-- Step 1: Per Region / Program / Per Component. "Program" now generates the Program Level
+                 (DBM) report directly (mode 'program', buildProgramSummary()) — it used to drill into a
+                 step 2 asking Project vs Program granularity first; that step (and "Project Level",
+                 mode 'project', the older full Program -> Sub-Program -> Project tree) is hidden for now
+                 per request, not removed — see the commented-out block below for an easy revert. "Per
                  Component" breaks CO lines down by their own stored Component/Sub-Component instead
-                 (BudgetReqCobReportService::buildComponent()) — a different shape from the other three
-                 modes here, see that method's own doc comment. "Per Region" / "Per Component" are tagged
-                 .bgrv-print-central-only: a Regional/District user only ever works with their own single
-                 office/region, so those two are hidden for them (see bgrv_openPrintModal()) — they still get
-                 "Program" (-> Project Level / Program Level). -->
+                 (BudgetReqCobReportService::buildComponent()) — a different shape from "Per Region"/
+                 "Program". "Per Region" / "Per Component" are tagged .bgrv-print-central-only: a
+                 Regional/District user only ever works with their own single office/region, so those two
+                 are hidden for them (see bgrv_openPrintModal()) — they still get "Program". -->
             <div id="bgrv-print-step1" class="bgrv-print-grid">
                 <button type="button" class="bgrv-print-card bgrv-print-central-only" onclick="bgrv_printCob('region')">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -395,7 +397,7 @@
                     </svg>
                     <span>Per Region</span>
                 </button>
-                <button type="button" class="bgrv-print-card" onclick="bgrv_showPrintStep2()">
+                <button type="button" class="bgrv-print-card" onclick="bgrv_printCob('program')">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-19.5 0v6a2.25 2.25 0 002.25 2.25h15a2.25 2.25 0 002.25-2.25v-6m-19.5 0h19.5M3 9.75v-2.25A2.25 2.25 0 015.25 5.25h3.129c.412 0 .81.158 1.11.44l1.613 1.527a1.5 1.5 0 001.11.44h4.138a2.25 2.25 0 012.25 2.25v.093" />
                     </svg>
@@ -410,7 +412,10 @@
             </div>
 
             <!-- Step 2 (the "Program" drill-down): Project (Program -> Sub-Program -> Project tree) or
-                 Program (one rolled-up total per Program, no Sub-Program/Project breakdown). -->
+                 Program (one rolled-up total per Program, no Sub-Program/Project breakdown). Hidden for
+                 now, not deleted — "Program" above goes straight to mode 'program' (Program Level)
+                 instead of opening this; bgrv_showPrintStep2()/bgrv_showPrintStep1() are both still
+                 defined and work exactly as before, just nothing in step 1 calls them any more.
             <div id="bgrv-print-step2" style="display:none;">
                 <button type="button" class="bgrv-print-back" onclick="bgrv_showPrintStep1()">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
@@ -431,6 +436,7 @@
                     </button>
                 </div>
             </div>
+            -->
         </div>
     </div>
 </div>
@@ -500,14 +506,20 @@ function bgrv_openPrintModal(format) {
     $bgrv('bgrv-print-overlay')?.classList.add('open');
 }
 
-// Step 1 <-> step 2 (the "Program" drill-down: Project vs Program) — see the markup above.
+// Step 1 <-> step 2 (the "Program" drill-down: Project vs Program) — see the markup above. #bgrv-print-step2
+// is commented out of the markup for now (nothing currently calls bgrv_showPrintStep2 either), so this
+// reads it with ?. rather than assuming it is always in the DOM — bgrv_openPrintModal() calls
+// bgrv_showPrintStep1() on every open to reset the picker, and that must not throw just because step 2 is hidden.
 function bgrv_showPrintStep1() {
-    $bgrv('bgrv-print-step2').style.display = 'none';
+    const step2 = $bgrv('bgrv-print-step2');
+    if (step2) step2.style.display = 'none';
     $bgrv('bgrv-print-step1').style.display = '';
 }
 function bgrv_showPrintStep2() {
+    const step2 = $bgrv('bgrv-print-step2');
+    if (!step2) return;
     $bgrv('bgrv-print-step1').style.display = 'none';
-    $bgrv('bgrv-print-step2').style.display = '';
+    step2.style.display = '';
 }
 
 // mode: 'region', 'project', 'program', 'component', or 'detailed' — one of BudgetReqCobReportService::MODES

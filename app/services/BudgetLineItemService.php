@@ -99,7 +99,8 @@ class BudgetLineItemService
 
     /**
      * Line items of APPROVED budget requests — the Memo Request form's COB list, ordered by Account Code. Every row
-     * carries its Type of Fund and Account Code. Each optional filter narrows the list to what is attached to that Program /
+     * carries its Type of Fund, Account Code and source_of_fund. An ACCOUNTS PAYABLE-sourced line never comes back
+     * at all — see approvedConditions()'s own doc comment. Each optional filter narrows the list to what is attached to that Program /
      * Sub-Program / Project (and, with $typeOfFundId, to line items of that Type of Fund): a line item hangs off
      * budget_line_items -> budget_req_project (project_code) -> budget_req_program (program_code, sub_program_code).
      * Only a budget_req whose status is 'Approved' (fims.settings_status, status_for = 'budget_req') qualifies.
@@ -125,7 +126,7 @@ class BudgetLineItemService
             // keeps its real account_code/account_title — a genuine pick among several accounts.
             $sql = 'SELECT li.budget_line_item_id, li.budget_reference_number, br.fiscal_yr,
                            brpr.program_code, brpr.sub_program_code, brp.project_code, pj.project_name,
-                           li.type_of_fund_id, tf.name AS type_of_fund,
+                           li.type_of_fund_id, tf.name AS type_of_fund, li.source_of_fund,
                            li.account_id,
                            CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_code END AS account_code,
                            CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_title END AS account_title,
@@ -157,11 +158,15 @@ class BudgetLineItemService
      * WHERE conditions of "an approved line item", narrowed by whichever of the filters are given. Shared by the COB
      * list and by the list of available types of fund, so the two always agree.
      *
+     * An ACCOUNTS PAYABLE-sourced line (budget_line_items.source_of_fund) is excluded outright — a CBA may not be
+     * issued against one, and neither the Memo Request form's COB list nor its Type of Fund dropdown (the two
+     * callers of this method) is meant to offer one, for a CBA, RFA, or LAA alike.
+     *
      * @return string[]
      */
     private function approvedConditions(string $programCode, string $subProgramCode, string $projectCode, string $fiscalYr, string $typeOfFundId = ''): array
     {
-        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'"];
+        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'", "COALESCE(UPPER(li.source_of_fund), '') != 'ACCOUNTS PAYABLE'"];
         if (trim($programCode) !== '') {
             $where[] = 'brpr.program_code = '.$this->str($programCode);
         }
