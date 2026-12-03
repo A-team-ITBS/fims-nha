@@ -26,6 +26,41 @@ $_jel_voucherView = 'Voucher';
     #jel-root .jaf-remove-btn { background: none; border: none; cursor: pointer; color: var(--afims-danger, #C0392B); font-size:var(--fs-lg); line-height: 1; padding: 4px 6px; border-radius: 5px; }
     #jel-root .jaf-remove-btn:hover { background: var(--afims-danger-soft, #FAE1E3); }
 
+    /* Debit/Credit line inputs: a plain <input type=number> clips a large peso amount (SARO/NCA entries
+       routinely run into 8-9 digits) — the browser's native spin-button arrows alone eat ~20px of an
+       already-tight 120px column, on top of which the value then scrolls instead of shrinking to fit.
+       Drop the spinner (never used here — amounts are typed, not stepped) and widen the column so a
+       nine-figure amount reads in full without the field needing to scroll. */
+    #jel-root .jaf-debit, #jel-root .jaf-credit { -moz-appearance: textfield; }
+    #jel-root .jaf-debit::-webkit-outer-spin-button, #jel-root .jaf-debit::-webkit-inner-spin-button,
+    #jel-root .jaf-credit::-webkit-outer-spin-button, #jel-root .jaf-credit::-webkit-inner-spin-button {
+        -webkit-appearance: none; margin: 0;
+    }
+
+    /* Account Code cell: one bordered box that reads like a single field — "1-04-03-020 - Work-in-
+       Process Inventory", the code in normal text and the title muted — instead of the code in the
+       input with its title captioned on a second line below. The code itself still lives in a real
+       <input> (so it stays searchable/editable — see jaf_wireAcctSearch()), just borderless and sized
+       to the code's own width; the title is a plain adjacent span, not part of the input's value. While
+       actively searching (.jaf-acct-editing, toggled on focus/blur) the input takes over the full box
+       instead, since the typed query needs the room the title would otherwise occupy. */
+    #jel-root .jaf-acct-wrap {
+        position: relative; display: flex; align-items: center; min-width: 0;
+        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; background: var(--afims-surface, #fff);
+        padding-right: 26px; /* room for the chevron */
+    }
+    #jel-root .jaf-acct-wrap:focus-within { border-color: var(--afims-primary, #0035A9); }
+    #jel-root .jaf-acct-wrap input.jaf-acct {
+        border: none; outline: none; background: transparent; box-shadow: none;
+        flex: 0 0 auto; width: 112px; min-width: 0; padding: 8px 4px 8px 10px;
+    }
+    #jel-root .jaf-acct-wrap .jaf-acct-desc {
+        flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        color: var(--afims-text-muted, #99A1B3); padding-right: 4px;
+    }
+    #jel-root .jaf-acct-wrap.jaf-acct-editing input.jaf-acct { flex: 1 1 auto; width: auto; }
+    #jel-root .jaf-acct-wrap.jaf-acct-editing .jaf-acct-desc { display: none; }
+
     /* Supporting Documents card — same convention as voucher/form.php's #vf-root .vf-card/.vf-dz/.vf-att-*. */
     #jel-root .jaf-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
     #jel-root .jaf-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
@@ -225,16 +260,14 @@ $_jel_voucherView = 'Voucher';
                     <div class="jaf-att-list" id="jaf-att-list"></div>
                 </div>
 
-                <datalist id="jaf-coa-options"></datalist>
-
                 <div style="overflow-x:auto;">
-                    <table class="nha-tbl" style="min-width:880px;">
+                    <table class="nha-tbl" style="min-width:960px;">
                         <thead><tr>
                             <th style="width:36px;">#</th>
                             <th>Account Code / Account Description</th>
                             <th>Particulars</th>
-                            <th class="text-end" style="width:120px;">Debit (₱)</th>
-                            <th class="text-end" style="width:120px;">Credit (₱)</th>
+                            <th class="text-end" style="width:160px;">Debit (₱)</th>
+                            <th class="text-end" style="width:160px;">Credit (₱)</th>
                             <th style="width:30px;"></th>
                         </tr></thead>
                         <tbody id="jaf-lines-tbody"></tbody>
@@ -326,6 +359,15 @@ async function jel_boot() {
         if (viewId > 0) {
             if ((q.get('status') || '').toUpperCase() === 'DRAFT') await jaf_openEdit(viewId);
             else await jaf_viewPrint(viewId);
+            return;
+        }
+        // Deep link from a source module that doesn't create its own JEV (e.g. the SARO/NCA Registry's
+        // "Create JEV" on an NCA row): ?new_jev_from=<module>&fund_tracking_id=<id> opens the "Add" form
+        // here, prefilled — this is the one place any module's JEV actually gets created. See
+        // jaf_openAddFromFundTracking().
+        const fundTrackingId = parseInt(q.get('fund_tracking_id') || '', 10);
+        if (q.get('new_jev_from') === 'fund_tracking' && fundTrackingId > 0) {
+            await jaf_openAddFromFundTracking(fundTrackingId);
         }
     } catch (e) { /* the list is still usable if the deep link fails */ }
 }
@@ -573,6 +615,10 @@ let jaf_lookupsReady = null; // promise, so a fast double-open doesn't double-fe
 let jaf_editId = null;       // jev_id being edited, or null when adding
 let jaf_readOnly = false;    // viewing a non-DRAFT standalone JEV
 let jaf_lineSeq = 0;
+// Set only while the open "Add" form was prefilled from a source module (currently just the SARO/NCA
+// Registry — see jaf_openAddFromFundTracking()): the fims.fund_tracking id to link back to once Save
+// succeeds. null for every other Add/Edit, including a plain manual "Add Journal Entry Voucher".
+let jaf_fundTrackingLinkId = null;
 
 async function jaf_ensureLookups() {
     if (jaf_lookupsReady) return jaf_lookupsReady;
@@ -587,7 +633,6 @@ async function jaf_ensureLookups() {
                 (bookJson.data ?? []).map(b => `<option value="${b.book_id}">${jel_esc(b.name)}</option>`).join('');
             JAF_COA = (coaJson.data ?? []).filter(a => a.posting_allowed);
             JAF_RC  = rcJson.data ?? [];
-            $jel('jaf-coa-options').innerHTML = JAF_COA.map(a => `<option value="${jel_esc(a.account_code)}">${jel_esc(a.account_title)}</option>`).join('');
             $jel('jaf-rc').innerHTML = '<option value="">— None —</option>' +
                 JAF_RC.map(r => `<option value="${jel_esc(r.rc_id)}">${jel_esc(r.rc_id)} — ${jel_esc(r.rc_name)}</option>`).join('');
             // Lines added before the COA arrived: fill in their account descriptions now.
@@ -616,6 +661,7 @@ async function jaf_openAdd() {
     await jaf_ensureLookups();
     jaf_editId = null;
     jaf_readOnly = false;
+    jaf_fundTrackingLinkId = null; // a plain manual Add never links back anywhere
     $jel('jaf-modal-title').textContent = 'Add Journal Entry Voucher';
     jaf_hideError();
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
@@ -633,6 +679,58 @@ async function jaf_openAdd() {
     jaf_setFieldsDisabled(false);
     $jel('jaf-btn-print').style.display = 'none'; // nothing saved yet — no jev_no to print
     $jel('jaf-overlay').classList.add('open');
+}
+
+/**
+ * Opens the same "Add" form as jaf_openAdd(), prefilled from a SARO/NCA Registry NCA row
+ * (GET /fund_tracking/{id}/jev-prefill — FundTrackingServices::proformaJev(): Dr Cash in Bank-MDS /
+ * Cr Subsidy from National Government). The Book/Responsibility Center are still left for the user to
+ * pick here, same as any other Add — this only fills in what the source record already determines
+ * (date, particulars, accounts, amounts). Saving goes through the exact same POST
+ * /voucher/journal-entry/add as a manual entry (jaf_save()); jaf_fundTrackingLinkId just tells that
+ * function to link the result back onto fund_tracking.nca_jev_id afterward (POST
+ * /fund_tracking/{id}/link-jev — FundTrackingServices::linkJev()).
+ *
+ * If this NCA was already journalized, redirects to view it instead — same "already" shape
+ * CollectionsService's own prefill uses. On any other failure, shows the list-level error banner
+ * (the Add form itself never opens, since there'd be nothing valid to show in it).
+ *
+ * The per-line Sub-Ledger this registry books against (e.g. the NCA's own bank account) has no field
+ * on this generic form — folded into each line's Particulars instead ("SL: …") so it's still visible,
+ * even though only account_code/debit/credit are actually saved per line here.
+ */
+async function jaf_openAddFromFundTracking(fundTrackingId) {
+    window.PagePreloader?.show();
+    try {
+        const res = await jel_authFetch(`${JEL_BASE}/fund_tracking/${fundTrackingId}/jev-prefill`);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not prepare this Journal Entry Voucher.');
+        const d = json.data || {};
+        if (d.already) {
+            window.location.href = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(d.already.jev_id) + '&status=' + encodeURIComponent(d.already.jev_status || '');
+            return;
+        }
+
+        await jaf_openAdd();
+        jaf_fundTrackingLinkId = fundTrackingId;
+        $jel('jaf-modal-title').textContent = 'Add Journal Entry Voucher — from SARO / NCA Registry';
+        $jel('jaf-date').value = String(d.jev_date || '').slice(0, 10);
+        $jel('jaf-particulars').value = d.particulars || '';
+        $jel('jaf-lines-tbody').innerHTML = '';
+        jaf_lineSeq = 0;
+        (d.lines || []).forEach(l => jaf_addLine({
+            account_code: l.account_code,
+            description: l.sl_name ? ('SL: ' + l.sl_name) : '',
+            debit: l.debit,
+            credit: l.credit,
+        }));
+        jaf_recalc();
+        if ((d.warnings || []).length) jaf_showError(d.warnings.join(' '));
+    } catch (e) {
+        jel_showError(e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
 }
 
 async function jaf_openEdit(jevId) {
@@ -666,6 +764,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
 
         jaf_editId = jevId;
         jaf_readOnly = readOnly;
+        jaf_fundTrackingLinkId = null; // editing/viewing an existing JEV never links anything back
         $jel('jaf-modal-title').textContent = readOnly ? `View Journal Entry Voucher — ${jel_esc(jev.jev_no)}` : `Edit Journal Entry Voucher — ${jel_esc(jev.jev_no)}`;
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
@@ -714,32 +813,35 @@ function jaf_addLine(line) {
     tr.id = `jaf-line-${id}`;
     tr.innerHTML = `
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
-        <td><input type="text" list="jaf-coa-options" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Search GL account code (UACS)…" value="${jel_esc(line?.account_code)}">
-            <div class="jaf-acct-desc" style="font-size:12px;color:var(--afims-text-muted,#62657E);margin-top:3px;min-height:15px;"></div></td>
+        <td>
+            <div class="jaf-acct-wrap">
+                <input type="text" class="jaf-acct" autocomplete="off" placeholder="Click or type to search…" value="${jel_esc(line?.account_code)}">
+                <span class="jaf-acct-desc"></span>
+                <i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--afims-text-muted,#99A1B3);pointer-events:none;"></i>
+            </div>
+        </td>
         <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars" value="${jel_esc(line?.description)}"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
+        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
+        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
     tr.querySelectorAll('input').forEach(el => el.addEventListener('input', jaf_recalc));
-    // Account description: shows the COA title under the account code (display only — not saved
-    // in Particulars). Refreshes on load and whenever the code changes.
-    const acctEl = tr.querySelector('.jaf-acct');
-    const acctDescEl = tr.querySelector('.jaf-acct-desc');
-    const showAcctDesc = () => {
-        const code = acctEl.value.trim();
-        const hit = (typeof JAF_COA !== 'undefined' && Array.isArray(JAF_COA))
-            ? JAF_COA.find(a => a.account_code === code) : null;
-        acctDescEl.textContent = hit ? hit.account_title : '';
-    };
-    showAcctDesc();
-    acctEl.addEventListener('input', showAcctDesc);
-    acctEl.addEventListener('change', showAcctDesc);
+    tr._acctDropdown = jaf_wireAcctSearch(tr);
+    // Comma-formatted while not focused (typing raw digits is easier with nothing reformatting mid-
+    // keystroke); shows "20,000,000.00" once the field is left, same as every peso figure elsewhere in
+    // the app — see jaf_formatAmountField()/jaf_unformatAmountField().
+    [tr.querySelector('.jaf-debit'), tr.querySelector('.jaf-credit')].forEach(el => {
+        el.addEventListener('focus', () => jaf_unformatAmountField(el));
+        el.addEventListener('blur', () => jaf_formatAmountField(el));
+        jaf_formatAmountField(el); // format the prefilled/edit value immediately
+    });
     jaf_renumberLines();
 }
 function jaf_removeLine(id) {
-    $jel(`jaf-line-${id}`)?.remove();
+    const tr = $jel(`jaf-line-${id}`);
+    tr?._acctDropdown?.remove(); // the dropdown panel lives on <body>, not inside the row — drop it too
+    tr?.remove();
     jaf_renumberLines();
     jaf_recalc();
 }
@@ -750,13 +852,102 @@ function jaf_renumberLines() {
         if (cell) cell.textContent = String(idx + 1).padStart(2, '0');
     });
 }
+// Account Code — a type-to-filter combobox against JAF_COA (1,100+ postable accounts; a plain
+// <select> would be unusable at that size), same dropdown pattern as Collections' own line account
+// picker (collections-page.php wireColLineCoaSearch()): click opens it showing every account, typing
+// narrows it, and every row shows the code and title together ("1-01-02-020 — Cash in Bank…").
+// The dropdown panel is appended to <body> and positioned with position:fixed from the input's own
+// bounding rect, not nested inside the table cell — same reasoning as Collections' version: the table
+// sits inside an `overflow-x:auto` wrapper, which forces overflow-y to `auto` too, silently clipping an
+// absolutely-positioned child extending below the row.
+function jaf_wireAcctSearch(tr) {
+    const wrap    = tr.querySelector('.jaf-acct-wrap');
+    const input   = tr.querySelector('.jaf-acct');
+    const descEl  = tr.querySelector('.jaf-acct-desc');
+    const dropdown = document.createElement('div');
+    dropdown.className = 'jaf-acct-dropdown';
+    dropdown.style.cssText = 'display:none;position:fixed;background:#fff;border:1px solid #E4ECF2;border-radius:6px;max-height:220px;overflow-y:auto;z-index:10000;box-shadow:0 4px 12px rgba(0,0,0,.15);';
+    document.body.appendChild(dropdown);
+
+    function positionDropdown() {
+        const rect = input.getBoundingClientRect();
+        dropdown.style.left  = rect.left + 'px';
+        dropdown.style.top   = (rect.bottom + 2) + 'px';
+        dropdown.style.width = Math.max(rect.width, 280) + 'px'; // wider than the collapsed code box alone, so code + title fit on one line
+    }
+    // " - " + title, not the bare title — reads as one line with the code: "1-04-03-020 - Work-in-
+    // Process Inventory" (hidden while .jaf-acct-editing — see the CSS — so it never fights the typed
+    // search query for room).
+    function showAcctDesc() {
+        const hit = (typeof JAF_COA !== 'undefined' && Array.isArray(JAF_COA))
+            ? JAF_COA.find(a => a.account_code === input.value.trim()) : null;
+        descEl.textContent = hit ? (' - ' + hit.account_title) : '';
+    }
+    // Leaving the field (a selection made, or focus lost elsewhere): back to the collapsed
+    // code + muted-title display. Only ever called from an outside click or a selection — never from
+    // the input's own 'blur', which can fire before a dropdown item's 'click' and hide it first.
+    function closeDropdown() {
+        dropdown.style.display = 'none';
+        wrap.classList.remove('jaf-acct-editing');
+        showAcctDesc();
+    }
+    function renderDropdown(query) {
+        const q = query.trim().toLowerCase();
+        const pool = (typeof JAF_COA !== 'undefined' && Array.isArray(JAF_COA)) ? JAF_COA : [];
+        const matches = (q ? pool.filter(a =>
+            a.account_code.toLowerCase().includes(q) || a.account_title.toLowerCase().includes(q)
+        ) : pool).slice(0, 50);
+
+        dropdown.innerHTML = matches.length
+            ? matches.map(a => `<div class="jaf-acct-item" data-code="${jel_esc(a.account_code)}" style="padding:7px 12px;cursor:pointer;font-size:12.5px;border-bottom:1px solid #F4F7FA;"><strong>${jel_esc(a.account_code)}</strong> — ${jel_esc(a.account_title)}</div>`).join('')
+            : '<div style="padding:8px 12px;font-size:12px;color:var(--afims-text-muted,#62657E);">No matching accounts</div>';
+        dropdown.querySelectorAll('.jaf-acct-item').forEach(item => {
+            item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
+            item.addEventListener('mouseout', () => item.style.background = 'transparent');
+            item.addEventListener('click', () => {
+                input.value = item.dataset.code;
+                closeDropdown();
+                jaf_recalc();
+            });
+        });
+    }
+    input.addEventListener('focus', () => { wrap.classList.add('jaf-acct-editing'); positionDropdown(); renderDropdown(input.value); dropdown.style.display = 'block'; });
+    input.addEventListener('input', () => { positionDropdown(); renderDropdown(input.value); dropdown.style.display = 'block'; });
+    input.addEventListener('change', showAcctDesc); // refreshed once JAF_COA arrives — see jaf_ensureLookups()
+    // The muted title takes up most of the box visually, but it's a plain <span>, not the input — a
+    // click there wouldn't otherwise focus anything. Clicking the wrapper itself (not already on the
+    // input, which handles its own focus/caret placement) focuses it, same as clicking any other
+    // combobox.
+    wrap.addEventListener('mousedown', e => { if (e.target !== input) { e.preventDefault(); input.focus(); } });
+    document.addEventListener('mousedown', e => { if (!wrap.contains(e.target) && !dropdown.contains(e.target)) closeDropdown(); });
+    window.addEventListener('scroll', () => { closeDropdown(); }, true);
+    window.addEventListener('resize', () => { closeDropdown(); });
+
+    showAcctDesc();
+    return dropdown;
+}
 // A line is either a debit or a credit, never both — clearing the other side when one is typed
 // into mirrors readone.php's vje_ grid convention.
 function jaf_onAmountInput(el, side) {
+    el.value = el.value.replace(/[^0-9.,]/g, ''); // free text now (for the comma formatting), but still amount-only
     const tr = el.closest('tr');
-    if (side === 'debit' && parseFloat(el.value) > 0) tr.querySelector('.jaf-credit').value = '';
-    if (side === 'credit' && parseFloat(el.value) > 0) tr.querySelector('.jaf-debit').value = '';
+    if (side === 'debit' && jaf_parseAmount(el.value) > 0) tr.querySelector('.jaf-credit').value = '';
+    if (side === 'credit' && jaf_parseAmount(el.value) > 0) tr.querySelector('.jaf-debit').value = '';
     jaf_recalc();
+}
+// Comma-formatted Debit/Credit fields: plain text inputs (not type=number, which can't display
+// "20,000,000") — jaf_parseAmount() strips the commas back out before use, jaf_formatAmountField()/
+// jaf_unformatAmountField() switch a field between the two on blur/focus.
+function jaf_parseAmount(v) {
+    return parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
+}
+function jaf_formatAmountField(el) {
+    const n = jaf_parseAmount(el.value);
+    el.value = n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+}
+function jaf_unformatAmountField(el) {
+    const n = jaf_parseAmount(el.value);
+    el.value = n ? String(n) : '';
 }
 // Every line shares the header-level Responsibility Center (jaf-rc) — there is no per-line RC
 // control anymore.
@@ -766,8 +957,8 @@ function jaf_collectLines() {
         account_code: tr.querySelector('.jaf-acct').value.trim(),
         description : tr.querySelector('.jaf-desc').value.trim(),
         rc_id       : rcId,
-        debit       : parseFloat(tr.querySelector('.jaf-debit').value) || 0,
-        credit      : parseFloat(tr.querySelector('.jaf-credit').value) || 0,
+        debit       : jaf_parseAmount(tr.querySelector('.jaf-debit').value),
+        credit      : jaf_parseAmount(tr.querySelector('.jaf-credit').value),
     })).filter(l => l.account_code || l.debit || l.credit);
 }
 function jaf_recalc() {
@@ -936,6 +1127,22 @@ async function jaf_save() {
         const res    = await jel_authFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const json   = await res.json();
         if (!json.success) throw new Error((json.errors?.length ? json.errors.join('\n') : null) || json.message || 'Failed to save.');
+
+        // Opened from the SARO/NCA Registry (jaf_openAddFromFundTracking()) — link this NCA back onto
+        // the JEV just created. Best-effort: the JEV itself is already saved at this point, so a link
+        // failure is reported but doesn't undo the save or block closing the form.
+        if (!jaf_editId && jaf_fundTrackingLinkId && json.data?.jev_id) {
+            try {
+                const linkRes  = await jel_authFetch(`${JEL_BASE}/fund_tracking/${jaf_fundTrackingLinkId}/link-jev`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ jev_id: json.data.jev_id }),
+                });
+                const linkJson = await linkRes.json();
+                if (!linkJson.success) jel_showError(linkJson.message || 'Saved, but could not link this JEV back to the SARO/NCA Registry.');
+            } catch (e) { jel_showError('Saved, but could not link this JEV back to the SARO/NCA Registry.'); }
+        }
+        jaf_fundTrackingLinkId = null;
+
         jaf_close();
         jel_page = 1;
         jel_load();
