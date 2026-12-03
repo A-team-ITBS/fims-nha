@@ -87,8 +87,8 @@ class FmrService
     ];
 
     /**
-     * One entry per report. cols: [figure, kind amt|pct|pcts (pcts = a whole-number percent with its % sign), print width in % of the page — an amount column is made
-     * wider when the amounts are printed to the centavo]. head: the header after the first cell — a plain entry spans both header rows, an entry with `kids` sits over its
+     * One entry per report. cols: [figure, kind amt|pct|pcts (pcts = a whole-number percent with its % sign), the narrowest print width in % of the page — a column is made
+     * wider when its figures need it, see fitPrint()]. head: the header after the first cell — a plain entry spans both header rows, an entry with `kids` sits over its
      * sub-headings (one column each); "\n" breaks a line.
      */
     private const REPORTS = [
@@ -358,7 +358,7 @@ class FmrService
         $title = trim(preg_replace('/[\x00-\x1f]+/', ' ', $title) ?? '');
         $title = function_exists('mb_substr') ? mb_substr($title, 0, 150) : substr($title, 0, 150);
 
-        return ['success' => true, 'data' => [
+        $model = [
             'report' => $report,
             'title' => $cfg['title'],
             'lead' => $cfg['lead'],
@@ -384,7 +384,11 @@ class FmrService
             'has_data' => $hasData,
             'row_count' => count($rows),
             'rows' => $rows,
-        ]];
+        ];
+        // the print sheet's font size and column widths, from the figures this report really has (so none is wider than its column)
+        [$model['print_pt'], $model['col_w']] = self::fitPrint($model);
+
+        return ['success' => true, 'data' => $model];
     }
 
     private function fiscalYearLabel(array $f): string
@@ -557,20 +561,68 @@ class FmrService
         return $kind === 'amt' ? self::amt((float) $v, $m['unit'], $m['zero_as_number']) : ($kind === 'pcts' ? self::pct((float) $v).'%' : self::pct((float) $v));
     }
 
+    /** The print sheet's cell padding (td / th: 3px each side) in pt, and the margin of error left in every column. */
+    private const CELL_PAD_PT = 4.5;
+    private const CELL_SLACK_PT = 3.0;
+    /** fitPrint(): the first (tree) column keeps at least this many pt, and the font is never shrunk below MIN_PRINT_PT to get it. */
+    private const MIN_LABEL_PT = 150.0;
+    private const MIN_PRINT_PT = 5.5;
+    /** The row styles the print sheet draws bold (printHtml()'s CSS) — bold is the wider face, and the totals are the biggest figures. */
+    private const BOLD_STYLES = ['total', 'section', 'fund', 'caption'];
+
+    /** The width of a text in em, in DejaVu Sans (the PDF's font) — a hair over the real advances, so a cell sized from it is never short. */
+    private static function textEm(string $s, bool $bold): float
+    {
+        $em = 0.0;
+        foreach ($s === '' ? [] : str_split($s) as $c) {
+            $em += match (true) {
+                ctype_digit($c) => $bold ? 0.70 : 0.64,
+                $c === ',' || $c === '.' => $bold ? 0.39 : 0.33,
+                $c === '(' || $c === ')' => $bold ? 0.47 : 0.40,
+                $c === '-' => $bold ? 0.43 : 0.37,
+                $c === '%' => $bold ? 0.97 : 0.89,
+                default => $bold ? 0.85 : 0.75,   // a letter (a caption such as OBLIGATIONS): upper case, the widest
+            };
+        }
+
+        return $em;
+    }
+
     /**
-     * The print width (%) of the $i-th data column. An amount printed to the centavo has to hold the NHA's largest figure — a 34-billion-peso budget is "34,268,845,001.80",
-     * 13 digits and 4 separators, about 9.6 em in DejaVu Sans — plus the cell's padding, so its width is worked out from the font size and the page (Dompdf never squeezes a
-     * number, it overflows), but never less than the layout's own. The first column takes what is left.
+     * The printed font size and the width (%) of each figure column, worked out from what is really printed: the widest text of each column (bold where its row is) at the
+     * font size, plus the cell's padding — never less than the layout's own width (the headings fit that). The old fixed width assumed 13 digits in the regular weight
+     * ("34,268,845,001.80"), which a bold total, or several fiscal years added up (102,806,535,005.40), does not fit: Dompdf never squeezes a number, it overflows onto its
+     * neighbour. When the columns would leave the tree column (the first one) under MIN_LABEL_PT, the font is shrunk a quarter point at a time, to MIN_PRINT_PT, until they fit.
+     *
+     * @return array{0: float, 1: list<float>} [font size in pt, width % of each column]
      */
+    private static function fitPrint(array $m): array
+    {
+        $pageWidthPt = $m['orient'] === 'landscape' ? 774.0 : 527.0;   // A4 less the 12 mm margins
+        $em = [];   // the widest text of each column, in em — it does not depend on the font size
+        foreach ($m['cols'] as $i => $col) {
+            $em[$i] = 0.0;
+            foreach ($m['rows'] as $r) {
+                $em[$i] = max($em[$i], self::textEm(self::cell($m, $col, $r), in_array($r['style'], self::BOLD_STYLES, true)));
+            }
+        }
+        $pt = (float) $m['print_pt'];
+        while (true) {
+            $w = [];
+            foreach ($m['cols'] as $i => $col) {
+                $w[$i] = max((float) $col[2], ceil(($em[$i] * $pt + self::CELL_PAD_PT + self::CELL_SLACK_PT) / $pageWidthPt * 1000) / 10);
+            }
+            if ((100.0 - array_sum($w)) / 100.0 * $pageWidthPt >= self::MIN_LABEL_PT || $pt - 0.25 < self::MIN_PRINT_PT) {
+                return [$pt, $w];
+            }
+            $pt -= 0.25;
+        }
+    }
+
+    /** The print width (%) of the $i-th figure column: fitPrint()'s (build() stores it as `col_w`); a model without it gets the layout's own. The first column takes what is left. */
     private static function colWidth(array $m, int $i): float
     {
-        [, $kind, $w] = $m['cols'][$i];
-        if ($kind !== 'amt' || $m['unit'] !== 'full') {
-            return (float) $w;
-        }
-        $pageWidthPt = $m['orient'] === 'landscape' ? 774.0 : 527.0;   // A4 less the 12 mm margins
-
-        return max((float) $w, ceil((9.6 * $m['print_pt'] + 8.0) / $pageWidthPt * 1000) / 10);
+        return (float) ($m['col_w'][$i] ?? $m['cols'][$i][2]);
     }
 
     // -------------------------------------------------------------------------
@@ -711,7 +763,9 @@ class FmrService
 
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>FMR - '.self::h($m['title']).'</title><style>'
             .'@page{size:A4 '.($land ? 'landscape' : 'portrait').';margin:12mm}'
-            .'html,body{margin:0;padding:0}'
+            // body only, NOT html: Dompdf applies the @page margin to the root <html> element, so `html{margin:0}` cancelled it — the PDF came out with no
+            // margins at all (the table ran to the paper's edge, and the last rows of a page printed under the "Page X of Y" footer). A browser's own `html` has no margin.
+            .'body{margin:0;padding:0}'
             .'body{font-family:"DejaVu Sans",Arial,Helvetica,sans-serif;font-size:9pt;color:#000}'
             .'@media screen{body{background:#E5E7EB;padding:18px 0}.sheet{width:'.($land ? '297mm' : '210mm').';min-height:'.($land ? '210mm' : '297mm').';margin:0 auto;padding:12mm;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.28)}}'
             .'.hdr{text-align:center;margin-bottom:10px}.hdr .org{font-size:9pt;font-weight:bold;letter-spacing:.5px}'

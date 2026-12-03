@@ -67,8 +67,12 @@ The reports say so themselves: each carries a line under its notes naming what F
 
 - The **print sheet** (`FmrService::printHtml()`) is a complete page — plain black on white, dotted row lines, the tree indented, bold group rows, a thin gap above each block, a header repeated on every page —
   portrait or landscape as the old report was (`orient`). The Print Preview frame shows it and **Print** prints that frame. The **PDF** (Dompdf, A4, "Page X of Y") is laid out from the very same HTML, so what
-  is previewed is what prints. The percent widths of the first header row are what Dompdf honours; an amount printed to the centavo has to hold a 34-billion-peso figure (17 characters), so its column width is
-  worked out from the font size and the page rather than fixed.
+  is previewed is what prints. The percent widths of the first header row are what Dompdf honours. The page has a **12 mm margin on all four sides**: the print sheet resets `body`'s margin but must **not**
+  reset `html`'s, because Dompdf applies the `@page` margin to the root `<html>` element — `html{margin:0}` made the PDF come out with no margins (the table ran to the paper's edge and the last rows of a
+  page printed under the "Page X of Y" footer). The figure columns are sized from the figures the report really prints (`FmrService::fitPrint()`): the widest text of each column, in DejaVu Sans, **bold
+  where its row is bold** (the totals are the biggest figures), plus the cell padding — never less than the layout's own width. That holds a 34-billion-peso budget to the centavo (17 characters) and several
+  fiscal years added up (`102,806,535,005.40`, 18). If the columns would leave the tree column under 150 pt, the font is shrunk a quarter point at a time (to 5.5 pt) until they fit — Dompdf never squeezes a
+  number, it overflows onto its neighbour. The result is stored on the model as `print_pt` and `col_w`.
 - The **on-screen report** (`reportHtml()`) is the navy-cover look, rows tinted by level, scrolling inside its box.
 - **Excel** (`XlsxWriter`, one sheet named after the report): title lines, the same two header rows merged as on the print sheet, indented rows, bold where the report is bold. Cells keep the **full peso
   value**; the number format only scales what is shown (a trailing comma divides by 1,000), so a Millions workbook still sums correctly. A zero shows as a dash (0.00 on "vs Target"), a negative in brackets.

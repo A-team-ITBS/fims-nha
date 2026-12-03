@@ -766,12 +766,14 @@ function mpr_printEntries() {
     if (!mpr_row) return [];
     const type = String(mpr_row.allocation_type || '').toUpperCase();
     if (!['CBA', 'RFA', 'LAA'].includes(type)) return [];
-    // The CBA / RFA / LAA forms and an RFA's CAFs are for FMD users and administrators to print (the API refuses everyone else
-    // too): for anyone else there is nothing to print, so no Print button at all.
-    if (!(MRQ_IS_FMD || MRQ_IS_ADMIN)) return [];
+    // The CBA and LAA forms and an RFA's CAFs are for FMD users and administrators to print (the API refuses everyone else too).
+    // An RFA is also printed by the office that raised it and by the Region above it — any user with an office (MRQ_HAS_OFFICE;
+    // the API checks the record's office again). For anyone else there is nothing to print, so no Print button at all.
+    const fmdOrAdmin = MRQ_IS_FMD || MRQ_IS_ADMIN;
+    if (!(fmdOrAdmin || (type === 'RFA' && MRQ_HAS_OFFICE))) return [];
     const entries = [];
     entries.push({ label: `Print ${type}`, sub: '', run: () => mrq_printAllocation(mpr_row.allocation_id) });
-    if (type === 'RFA') {
+    if (type === 'RFA' && fmdOrAdmin) {
         const many = mpr_cafs.length > 1;
         mpr_cafs.forEach((c, i) => entries.push({
             label: many ? `Print CAF ${i + 1} of ${mpr_cafs.length}` : 'Print CAF',

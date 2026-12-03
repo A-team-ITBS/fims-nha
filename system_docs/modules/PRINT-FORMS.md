@@ -155,16 +155,25 @@ Ported from the old FMD module (`FMD/scripts/gen_cba_docx.js` +
 rebuilt on this repo's components.
 
 **Who may print it:** the Financial Management Department and administrators — and the same
-goes for the **RFA**, the **LAA** (the three memo request forms) and the **CAF**. The user's `uac.users.rc_id` is
+goes for the **LAA** and the **CAF**. The user's `uac.users.rc_id` is
 joined to `fims.responsibility_code` and its `rc_code` must be FMD's
 (`GlobalService::CENTRAL_REVIEW_RC_CODE`, `35-074-0000000-032` — recognised by rc_code, not by
 rc_id, whose format differs between datasets) — or the user is a superadmin (user level -1, the
 built-in administrator included; `GlobalService::canPrintAllocationForm()`). The API enforces it —
-`POST /print/cba`, `/print/rfa`, `/print/laa`, `/print/caf` (`PrintPayloadService::FMD_ONLY_DOCS`),
-`GET /print/payload/allocation/{id}` and `GET /print/payload/caf/{id}` answer 403 for anyone else, so the preview, PDF and DOCX are
+`POST /print/cba`, `/print/laa`, `/print/caf` (`PrintPayloadService::FMD_ONLY_DOCS`),
+`GET /print/payload/allocation/{id}` (for a CBA / LAA) and `GET /print/payload/caf/{id}` answer 403 for anyone else, so the preview, PDF and DOCX are
 all closed — and those forms' Print / Print Preview buttons (and the row's **Print CAF**, which an FMD user only gets once the RFA has a CAF — a superadmin always gets it) are hidden for everyone else (the memo
 request pages' row menu, the request details modal, and the memo form). The CFA, LAA release
 request and the other forms are not restricted.
+
+**The RFA is wider.** Besides FMD and administrators, it is printed by the **office that raised it** (the
+originating office, `budget_allocation.requesting_rc_id`) and by the **Region above that office** — the same
+scope the memo request list shows a user: their RC and every descendant (`GlobalService::getRcIdsInScope()`), so a
+Region also prints its district offices' RFAs and a District only its own. `GlobalService::canPrintRfa()` decides:
+`GET /print/payload/allocation/{id}` answers 403 (`PrintPayloadService::RFA_PRINT_DENIED`) when the RFA's requesting
+office is outside the user's scope. `POST /print/rfa` renders a payload the caller supplies and names no record, so
+it only requires that the user has an office (a user with no `rc_id` is refused, like everything here fails closed).
+The RFA's **CAF** is not widened — it stays FMD / superadmin only.
 
 ## Pieces
 

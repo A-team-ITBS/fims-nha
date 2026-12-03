@@ -16,7 +16,9 @@ $PrintPayloadService = new PrintPayloadService();
 //   GET /print/payload/allocation/{id}   a memo request (CBA / RFA / LAA) -> { success, doc: CBA|RFA|LAA, payload }
 //   GET /print/payload/caf/{id}          a CAF                            -> { success, doc: CAF, payload }
 // The page then calls prp_open(payload, { type: doc }) — the preview, PDF and DOCX all go through POST /print/{doc} below.
-// The CBA / RFA / LAA forms and the CAF are for FMD users and administrators to print: for any other user both answer 403.
+// The CBA / LAA forms and the CAF are for FMD users and administrators to print: for any other user both answer 403. An RFA is also
+// printed by the office that raised it and by the Region above that office (GlobalService::canPrintRfa, against the record's
+// requesting office); for anyone else the allocation endpoint answers 403 too.
 $app->get('/print/payload/allocation/{id:[0-9]+}', function ($request, $response, $args) use ($PrintPayloadService) {
     try {
         $result = $PrintPayloadService->forAllocation($args['id'], (int) $request->getAttribute('user_id'));
@@ -46,14 +48,20 @@ $app->get('/print/payload/caf/{id:[0-9]+}', function ($request, $response, $args
 // form's model() (CbaPrintService, CafPrintService, RfaPrintService, LaaPrintService); `letterhead`
 // = this print's header items + footer_text (see LetterheadLayoutService).
 // html → { success, html };  pdf / docx → { success, filename, mime, data: base64 }
-// {doc} = cba | rfa | laa | caf (PrintPayloadService::FMD_ONLY_DOCS) is for FMD users (uac.users.rc_id ->
+// {doc} = cba | laa | caf (PrintPayloadService::FMD_ONLY_DOCS) is for FMD users (uac.users.rc_id ->
 // fims.responsibility_code.rc_code is the FMD's) and superadmins to print: 403 for anyone else — the preview, the PDF and the
-// DOCX all come through here, so none of them can be reached with the button hidden. The other forms are not restricted.
+// DOCX all come through here, so none of them can be reached with the button hidden. {doc} = rfa is also open to any user with an
+// office (the originating office, or a Region): this route renders a payload and names no record, so which RFAs a user may print is
+// decided where the record is read — GET /print/payload/allocation/{id}. The other forms are not restricted.
 $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $args) use ($PrintService) {   // digits allowed after the first letter: BIR2307
     try {
-        if (in_array(strtoupper((string) $args['doc']), PrintPayloadService::FMD_ONLY_DOCS, true)
-            && !GlobalService::canPrintAllocationForm((int) $request->getAttribute('user_id'))) {
+        $userId = (int) $request->getAttribute('user_id');
+        $doc = strtoupper((string) $args['doc']);
+        if (in_array($doc, PrintPayloadService::FMD_ONLY_DOCS, true) && !GlobalService::canPrintAllocationForm($userId)) {
             return $response->withJson(['success' => false, 'message' => PrintPayloadService::PRINT_DENIED], 403);
+        }
+        if ($doc === 'RFA' && !GlobalService::canPrintRfa($userId)) {
+            return $response->withJson(['success' => false, 'message' => PrintPayloadService::RFA_PRINT_DENIED], 403);
         }
         $body = $request->getParsedBody();
         if (!is_array($body) || !$body) {
