@@ -239,6 +239,14 @@ html.afims-dark[data-bs-theme="dark"] #caf-overlay button.btn.btn-primary:focus:
             <div id="caf-summary"><div class="caf-empty">Select an RFA.</div></div>
         </div>
 
+        <!-- ── Requirements Checklist (read-only — the RFA's own; a CAF has no checklist of its own, see
+             mpr_rfaRequirementsChecklistHtml() in readone/memo-process-readone.php, included before this file on
+             every page that hosts the CAF form and reused here as-is) ── -->
+        <div class="form-section">
+            <h2 class="section-header">Requirements Checklist</h2>
+            <div id="caf-requirements"><div class="caf-empty">Select an RFA.</div></div>
+        </div>
+
         <!-- ── CAF lines ── -->
         <div class="form-section">
             <h2 class="section-header">CAF Lines</h2>
@@ -358,7 +366,16 @@ html.afims-dark[data-bs-theme="dark"] #caf-overlay button.btn.btn-primary:focus:
     }
 
     function renderSummary() {
-        if (!rfa) { byId('caf-summary').innerHTML = '<div class="caf-empty">Select an RFA.</div>'; return; }
+        if (!rfa) {
+            byId('caf-summary').innerHTML = '<div class="caf-empty">Select an RFA.</div>';
+            byId('caf-requirements').innerHTML = '<div class="caf-empty">Select an RFA.</div>';
+            return;
+        }
+        // Read-only — the RFA's own checklist (budget_allocation.requirements_checklist): a CAF never has one of
+        // its own, it is created from an already-Approved RFA. mpr_rfaRequirementsChecklistHtml() /
+        // MPR_RFA_REQUIREMENTS come from readone/memo-process-readone.php, included earlier on every page that
+        // hosts this form.
+        byId('caf-requirements').innerHTML = mpr_rfaRequirementsChecklistHtml(rfa.requirements_checklist, rfa.fiscal_year);
         const office = [named(rfa.requesting_rc_name, rfa.requesting_rc_code), rfa.requesting_district_name].filter(Boolean).join(' — ');
         byId('caf-summary').innerHTML =
             `<div class="form-row">` +

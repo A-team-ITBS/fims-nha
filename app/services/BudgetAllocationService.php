@@ -297,6 +297,9 @@ class BudgetAllocationService
             $this->attachProjects($rows);
             $this->attachSaro($rows);
             $data = $rows[0];
+            if (isset($data['requirements_checklist']) && is_string($data['requirements_checklist'])) {
+                $data['requirements_checklist'] = json_decode($data['requirements_checklist'], true);
+            }
             if ($withFiles) {
                 $data['file_attachments'] = (new FileUploadServices())->attachmentsFor($data['multiple_node_id'] ?? null);
             }
@@ -1896,6 +1899,21 @@ class BudgetAllocationService
             }
         }
 
+        // requirements_checklist: the CBA issuance checklist (CBA only — see "02 - alter_table/84"), keyed by
+        // requirement id, e.g. {"1": {"original": false, "photocopy": true}, ...}. Sent as a JSON string by the
+        // form (same shape as a project block's line_transaction, see blockLineTransactionLiteral()); accepted as
+        // an array too for callers that already decoded it. Not validated item-by-item — the form owns that shape.
+        if (array_key_exists('requirements_checklist', $body)) {
+            $v = $body['requirements_checklist'];
+            if (is_string($v)) {
+                $v = trim($v) === '' ? null : json_decode($v, true);
+            }
+            if ($v !== null && !is_array($v)) {
+                return [[], 'requirements_checklist must be a JSON object.'];
+            }
+            $clean['requirements_checklist'] = $v;
+        }
+
         return [$clean, null];
     }
 
@@ -1919,6 +1937,9 @@ class BudgetAllocationService
         }
         if ($field === 'multiple_node_id') {
             return App\QuotedValue((string) $value, DataType::STRING, 'DB').'::uuid';
+        }
+        if ($field === 'requirements_checklist') {
+            return App\QuotedValue(json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), DataType::STRING, 'DB').'::jsonb';
         }
 
         throw new \LogicException("No SQL literal rule for field '{$field}'.");
