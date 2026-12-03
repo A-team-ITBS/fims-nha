@@ -105,7 +105,7 @@ $_pl_api = preg_match('~/api$~', $_pl_api) ? $_pl_api : $_pl_api . '/api';
 
     <div class="nha-table-wrap">
         <div class="nha-tbl-bar">
-            <span class="nha-tbl-bar-hint">Click an account to see its postings. Balances are debit − credit (Dr / Cr).</span>
+            <span class="nha-tbl-bar-hint">Click an account to see its postings. An account's balance is on its normal side; an amount in ( ) is on the opposite side.</span>
             <div class="nha-tbl-bar-tools">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="pl-expand">Expand all</button>
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="pl-collapse">Collapse all</button>
@@ -139,11 +139,16 @@ const pl = { tree: [], totals: null, fy: null, open: new Set(), allOpen: true, s
 
 const pl_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pl_money = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const PL_VIEW_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const PL_DASH = '<span class="nha-text-muted">—</span>';
 const pl_amt = n => Math.abs(Number(n || 0)) < 0.005 ? PL_DASH : pl_money(n);
-// a net (debit − credit) balance → "1,234.00 Dr" / "1,234.00 Cr"
-const pl_bal = n => { const v = Number(n || 0); return Math.abs(v) < 0.005 ? PL_DASH : `${pl_money(Math.abs(v))} <span class="u-text-2xs u-text-muted">${v > 0 ? 'Dr' : 'Cr'}</span>`; };
-const pl_kpiBal = n => { const v = Number(n || 0); return '₱ ' + pl_money(Math.abs(v)) + (Math.abs(v) < 0.005 ? '' : v > 0 ? ' Dr' : ' Cr'); };
+// A balance from its net (debit − credit). On an account it is shown on the account's normal side (debit-normal: assets / expenses;
+// credit-normal: liabilities / equity / income), so a payable reads as a plain positive amount; the opposite side shows in ( ).
+// Group and total rows (debitNormal undefined) show the plain net. No Dr / Cr tags.
+const pl_side = (n, debitNormal) => { const v = Number(n || 0); return debitNormal === false ? -v : v; };
+const pl_paren = v => v < 0 ? `(${pl_money(-v)})` : pl_money(v);
+const pl_bal = (n, debitNormal) => { const v = pl_side(n, debitNormal); return Math.abs(v) < 0.005 ? PL_DASH : pl_paren(v); };
+const pl_kpiBal = n => { const v = Number(n || 0); return '₱ ' + (Math.abs(v) < 0.005 ? pl_money(0) : pl_paren(v)); };
 
 function pl_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 4000 }).fire({ icon: type, title: msg });
@@ -242,7 +247,7 @@ function pl_render() {
     $pl('pl-body').innerHTML = rows.join('');
 }
 const PL_AMT = 'class="amt-cell u-nowrap"';
-const pl_cells = n => `<td ${PL_AMT}>${pl_bal(n.beginning_net)}</td><td ${PL_AMT}>${pl_amt(n.debit)}</td><td ${PL_AMT}>${pl_amt(n.credit)}</td><td ${PL_AMT}>${pl_bal(n.ending_net)}</td>`;
+const pl_cells = n => `<td ${PL_AMT}>${pl_bal(n.beginning_net, n.debit_normal)}</td><td ${PL_AMT}>${pl_amt(n.debit)}</td><td ${PL_AMT}>${pl_amt(n.credit)}</td><td ${PL_AMT}>${pl_bal(n.ending_net, n.debit_normal)}</td>`;
 
 // ── one project's lines (loaded on demand, cached per year / book / accounts) ──
 async function pl_detail(code) {
@@ -267,14 +272,14 @@ function pl_linesHtml(code, account) {
     }
     const a = cached.accounts.find(x => x.code === account);
     if (!a) return '<div class="nha-empty-text">No postings.</div>';
-    const rows = [`<tr class="u-font-semibold"><td></td><td colspan="3">Beginning Balance</td><td></td><td></td><td ${PL_AMT}>${pl_bal(a.beginning_net)}</td></tr>`];
+    const rows = [`<tr class="u-font-semibold"><td></td><td colspan="3">Beginning Balance</td><td></td><td></td><td ${PL_AMT}>${pl_bal(a.beginning_net, a.debit_normal)}</td></tr>`];
     a.lines.forEach(l => rows.push(`<tr><td class="nha-td-date">${pl_esc(l.posting_date)}</td>
         <td class="u-nowrap">${pl_esc(l.jev_no || '#' + l.jev_id)}${l.jev_type ? `<div class="nha-td-xs">${pl_esc(l.jev_type)}</div>` : ''}</td>
-        <td class="u-nowrap">${l.dv_id ? `<a class="nha-tbl-link" href="Voucher?dv=${encodeURIComponent(l.dv_id)}" target="_blank" rel="noopener">${pl_esc(l.dv_no || '#' + l.dv_id)}</a>` : PL_DASH}</td>
+        <td class="u-nowrap">${l.dv_id ? `<a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="Voucher?dv=${encodeURIComponent(l.dv_id)}" target="_blank" rel="noopener" title="Open the DV in a new tab">${PL_VIEW_ICON} ${pl_esc(l.dv_no || '#' + l.dv_id)}</a>` : PL_DASH}</td>
         <td>${pl_esc(l.particulars)} ${l.ratio < 0.999999 ? `<span class="nha-bdg nha-bdg-amber nha-bdg-xs" title="This DV covers several projects; this project's share">split ${(l.ratio * 100).toFixed(2)}%</span>` : ''}
             ${l.link === 'tagged' ? '<div class="nha-td-xs">infrastructure entry (project on the line)</div>' : ''}</td>
-        <td ${PL_AMT}>${pl_amt(l.debit)}</td><td ${PL_AMT}>${pl_amt(l.credit)}</td><td ${PL_AMT}>${pl_bal(l.balance_net)}</td></tr>`));
-    rows.push(`<tr class="u-font-semibold"><td></td><td colspan="3">Ending Balance</td><td ${PL_AMT}>${pl_amt(a.debit)}</td><td ${PL_AMT}>${pl_amt(a.credit)}</td><td ${PL_AMT}>${pl_bal(a.ending_net)}</td></tr>`);
+        <td ${PL_AMT}>${pl_amt(l.debit)}</td><td ${PL_AMT}>${pl_amt(l.credit)}</td><td ${PL_AMT}>${pl_bal(l.balance_net, a.debit_normal)}</td></tr>`));
+    rows.push(`<tr class="u-font-semibold"><td></td><td colspan="3">Ending Balance</td><td ${PL_AMT}>${pl_amt(a.debit)}</td><td ${PL_AMT}>${pl_amt(a.credit)}</td><td ${PL_AMT}>${pl_bal(a.ending_net, a.debit_normal)}</td></tr>`);
     return `<table class="nha-tbl"><thead><tr><th>Date</th><th>JEV No.</th><th>DV No.</th><th>Particulars</th><th class="text-right">Debit</th><th class="text-right">Credit</th><th class="text-right">Balance</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 

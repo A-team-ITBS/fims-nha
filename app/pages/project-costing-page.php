@@ -84,11 +84,6 @@ $_pc_api = preg_match('~/api$~', $_pc_api) ? $_pc_api : $_pc_api . '/api';
         <div class="nha-tbl-bar">
             <span class="nha-tbl-bar-hint" id="pc-hint">Click a project to see its RFA / LAA, DV billings, JEVs and accomplishment.</span>
             <div class="nha-tbl-bar-tools">
-                <select id="pc-unit" class="nha-filter-select" aria-label="Amount unit">
-                    <option value="1">Full amount</option>
-                    <option value="1000">In thousands</option>
-                    <option value="1000000">In millions</option>
-                </select>
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="pc-expand">Expand all</button>
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="pc-collapse">Collapse all</button>
             </div>
@@ -118,7 +113,7 @@ $_pc_api = preg_match('~/api$~', $_pc_api) ? $_pc_api : $_pc_api . '/api';
 
     <!-- project detail -->
     <div class="nha-overlay" id="pc-overlay">
-        <div class="nha-modal u-modal-xl u-modal-h-80" role="dialog" aria-modal="true" aria-labelledby="pc-m-title">
+        <div class="nha-modal u-modal-w-90 u-modal-h-90" role="dialog" aria-modal="true" aria-labelledby="pc-m-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="pc-m-title">Project</h3>
                 <button type="button" class="nha-modal-close" id="pc-m-close" aria-label="Close">&times;</button>
@@ -134,18 +129,13 @@ $_pc_api = preg_match('~/api$~', $_pc_api) ? $_pc_api : $_pc_api . '/api';
 <script>
 const PC_API = '<?php echo $_pc_api; ?>';
 const $pc = id => document.getElementById(id);
-const pc = { tree: [], totals: null, open: new Set(), allOpen: true, unit: 1, seq: 0, timer: null };
+const pc = { tree: [], totals: null, open: new Set(), allOpen: true, seq: 0, timer: null };
 
 const pc_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PC_DASH = '<span class="nha-text-muted">—</span>';
 const PC_AMT = 'class="amt-cell u-nowrap"';
 const pc_money = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function pc_amt(n) {
-    const v = Number(n || 0);
-    if (!v) return PC_DASH;
-    if (pc.unit === 1) return pc_money(v);
-    return (v / pc.unit).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+const pc_amt = n => Number(n || 0) ? pc_money(n) : PC_DASH;
 const pc_kpi = n => '₱ ' + pc_money(n);
 // a % with a small bar (the shared coverage bar); over 100% shows red
 function pc_pct(p) {
@@ -237,7 +227,9 @@ function pc_render() {
 // Actions (project rows only): the shared Actions menu (nha-tools-menu) with View → the project detail. The cell keeps its
 // clicks from reaching the row; the menu is placed with fixed coordinates so the table's scrolling never clips it.
 const PC_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
-const PC_VIEW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const PC_DOWN_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>';
+const PC_UP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 15l-6-6-6 6"/></svg>';
+const PC_VIEW_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const pc_actions = n => n.type !== 'project' ? '<td class="no-print"></td>' : `<td class="no-print u-text-center pc-act">
     <div class="nha-tools-menu">
         <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" data-menu>${PC_MENU_ICON}Actions</button>
@@ -276,8 +268,11 @@ async function pc_openProject(code) {
         const stat = (l, v) => `<div class="nha-kpi-card nha-kpi-static nha-sc-plain"><div class="nha-kpi-label">${l}</div><div class="nha-kpi-val nha-kpi-val-md u-font-mono">${v}</div></div>`;
         const tabs = [['rfa', `RFA / LAA (${d.allocations.length})`], ['dv', `DV Billings (${d.dvs.length})`], ['jev', `JEVs (${d.jevs.length})`], ['swa', `Accomplishment (${d.swas.length})`]];
         $pc('pc-m-body').innerHTML = `
-            <div class="nha-td-sub u-leading-relaxed mb-3"><b>${pc_esc(p.program_code)}</b> ${pc_esc(p.program_name)} › <b>${pc_esc(p.sub_program_code)}</b> ${pc_esc(p.sub_program_name)}<br>
-                Region: ${pc_esc(p.region_name)}${p.office_name ? ' · Office: ' + pc_esc(p.office_name) : ''}</div>
+            <div class="nha-sc nha-sc-plain mb-3"><div class="row g-2 u-text-lg u-leading-relaxed">
+                ${pc_kv('Project', p.code, p.label, 'col-12')}
+                ${pc_kv('Program', p.program_code, p.program_name)}${pc_kv('Sub-Program', p.sub_program_code, p.sub_program_name)}
+                ${pc_kv('Region', '', p.region_name)}${p.office_name && p.office_name !== p.region_name ? pc_kv('Office', '', p.office_name) : ''}
+            </div></div>
             <div class="nha-kpi-grid">
                 ${stat('Approved Budget', '₱ ' + pc_money(p.budget))}${stat('RFA / LAA', '₱ ' + pc_money(p.rfa_laa))}
                 ${stat('Released', '₱ ' + pc_money(p.released))}${stat('In Process', '₱ ' + pc_money(p.in_process))}
@@ -293,6 +288,9 @@ async function pc_openProject(code) {
         $pc('pc-m-body').innerHTML = `<div class="nha-error">${pc_esc(e.message)}</div>`;
     }
 }
+// "Label: value" for the detail window's header (code in bold before the name when there is one)
+const pc_kv = (label, code, name, col = 'col-md-6') => `<div class="${col}"><span class="u-font-semibold u-text-heading">${label}:</span>
+    <span class="u-text-body">${code ? `<b>${pc_esc(code)}</b> — ` : ''}${pc_esc(name) || '—'}</span></div>`;
 const pc_table = (head, rows, empty) => rows.length
     ? `<div class="nha-table-wrap"><div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`
     : `<div class="nha-empty nha-empty-sm"><div class="nha-empty-text">${empty}</div></div>`;
@@ -304,8 +302,9 @@ function pc_tabRfa(list) {
             <td ${PC_AMT}>${pc_money(a.balance)}</td></tr>`), 'No approved RFA / LAA for this project.');
 }
 function pc_tabDv(list) {
-    return pc_table('<th>DV No.</th><th>Date</th><th>Status</th><th>Payee</th><th>Particulars</th><th>RFA</th><th class="text-right">Gross</th><th class="text-right">Project Share</th><th class="text-right">Net</th><th>Released</th>',
-        list.map(v => `<tr><td><a href="Voucher?dv=${encodeURIComponent(v.dv_id)}" target="_blank" rel="noopener">${pc_esc(v.dv_no || '#' + v.dv_id)}</a></td><td>${pc_date(v.dv_date)}</td>
+    return pc_table('<th>DV No.</th><th>Date</th><th>Status</th><th>Payee</th><th>Particulars</th><th>RFA</th><th class="text-right">Gross Amount</th><th class="text-right">Project Share</th><th class="text-right">Net Amount</th><th>Date Released</th>',
+        list.map(v => `<tr><td><a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="Voucher?dv=${encodeURIComponent(v.dv_id)}" target="_blank" rel="noopener"
+                title="Open the DV in a new tab">${PC_VIEW_ICON} ${pc_esc(v.dv_no || '#' + v.dv_id)}</a></td><td>${pc_date(v.dv_date)}</td>
             <td>${pc_badge(v.status)}${v.status === 'DRAFT' ? '<div class="nha-td-xs">not counted</div>' : ''}</td><td>${pc_esc(v.payee)}</td>
             <td>${v.is_billing ? '<span class="nha-bdg nha-bdg-xs">Billing</span> ' : ''}${pc_esc(v.particulars)}</td><td>${pc_esc(v.rfa_numbers || '')}</td>
             <td ${PC_AMT}>${pc_money(v.gross_amount)}</td><td ${PC_AMT}>${pc_money(v.project_share)}</td><td ${PC_AMT}>${pc_money(v.net_amount)}</td><td>${pc_date(v.released_at)}</td></tr>`),
@@ -316,13 +315,14 @@ function pc_tabJev(list) {
     list.forEach(j => {
         rows.push(`<tr class="pc-jev" data-jev="${j.jev_id}" role="button" title="Show the lines"><td>${pc_esc(j.jev_no || '#' + j.jev_id)}</td><td>${pc_badge(j.jev_type || 'STANDALONE')}</td>
             <td>${pc_date(j.jev_date)}</td><td>${pc_badge(j.status)}</td><td>${pc_esc(j.book)}</td><td>${pc_esc(j.dv_no || '—')}</td>
-            <td ${PC_AMT}>${pc_money(j.total_debit)}</td><td ${PC_AMT}>${pc_money(j.total_credit)}</td></tr>`);
-        rows.push(`<tr class="nha-tree-detail" data-lines="${j.jev_id}" hidden><td colspan="8"><table class="nha-tbl"><thead><tr><th>Account</th><th>Description</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>
+            <td ${PC_AMT}>${pc_money(j.total_debit)}</td><td ${PC_AMT}>${pc_money(j.total_credit)}</td>
+            <td class="u-text-center"><button type="button" class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" data-jev-toggle aria-expanded="false">${PC_DOWN_ICON} Show lines</button></td></tr>`);
+        rows.push(`<tr class="nha-tree-detail" data-lines="${j.jev_id}" hidden><td colspan="9"><table class="nha-tbl"><thead><tr><th>Account</th><th>Description</th><th class="text-right">Debit</th><th class="text-right">Credit</th></tr></thead><tbody>
             ${(j.lines || []).map(l => `<tr><td><b>${pc_esc(l.account_code)}</b> ${pc_esc(l.account_title)}</td><td>${pc_esc(l.description)}</td>
                 <td ${PC_AMT}>${Number(l.debit) ? pc_money(l.debit) : ''}</td><td ${PC_AMT}>${Number(l.credit) ? pc_money(l.credit) : ''}</td></tr>`).join('')}
             </tbody></table></td></tr>`);
     });
-    return pc_table('<th>JEV No.</th><th>Type</th><th>Date</th><th>Status</th><th>Book</th><th>DV No.</th><th class="text-right">Debit</th><th class="text-right">Credit</th>', rows,
+    return pc_table('<th>JEV No.</th><th>Type</th><th>Date</th><th>Status</th><th>Book</th><th>DV No.</th><th class="text-right">Debit</th><th class="text-right">Credit</th><th class="text-center">Lines</th>', rows,
         'No JEV for this project yet.');
 }
 function pc_tabSwa(list) {
@@ -339,15 +339,12 @@ function pc_close() { $pc('pc-overlay').classList.remove('open'); }
 
 // ── events ──
 document.addEventListener('DOMContentLoaded', () => {
-    try { pc.unit = Number(localStorage.getItem('pc_unit')) || 1; } catch (e) {}
-    $pc('pc-unit').value = String(pc.unit);
     pc_loadFilters();
     pc_load();
     ['pc-f-fy', 'pc-f-program', 'pc-f-region'].forEach(id => $pc(id).addEventListener('change', () => { pc.allOpen = true; pc_load(); }));
     $pc('pc-f-q').addEventListener('input', () => { clearTimeout(pc.timer); pc.timer = setTimeout(() => { pc.allOpen = true; pc_load(); }, 350); });
     $pc('pc-clear').addEventListener('click', () => { ['pc-f-fy', 'pc-f-program', 'pc-f-region', 'pc-f-q'].forEach(id => { $pc(id).value = ''; }); pc.allOpen = true; pc_load(); });
     $pc('pc-refresh').addEventListener('click', pc_load);
-    $pc('pc-unit').addEventListener('change', e => { pc.unit = Number(e.target.value) || 1; try { localStorage.setItem('pc_unit', pc.unit); } catch (err) {} pc_render(); });
     $pc('pc-expand').addEventListener('click', () => { pc.open = new Set(pc_paths(pc.tree)); pc_render(); });
     $pc('pc-collapse').addEventListener('click', () => { pc.open.clear(); pc_render(); });
     const onRow = tr => {
@@ -381,7 +378,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const jev = e.target.closest('tr.pc-jev');
         const lines = jev && $pc('pc-m-body').querySelector(`tr[data-lines="${jev.dataset.jev}"]`);
-        if (lines) lines.hidden = !lines.hidden;
+        if (!lines) return;
+        lines.hidden = !lines.hidden;
+        const btn = jev.querySelector('[data-jev-toggle]');
+        btn.setAttribute('aria-expanded', String(!lines.hidden));
+        btn.innerHTML = lines.hidden ? `${PC_DOWN_ICON} Show lines` : `${PC_UP_ICON} Hide lines`;
     });
     $pc('pc-m-close').addEventListener('click', pc_close);
     $pc('pc-m-close2').addEventListener('click', pc_close);
