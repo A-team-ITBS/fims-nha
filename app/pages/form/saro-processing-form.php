@@ -110,6 +110,9 @@ $_sar_type_first = !empty($sarTypeFirst);
         .nha-root .sar-cols-3, .nha-root .sar-cols-4 { grid-template-columns: 1fr 1fr; }
     }
     .nha-root .sar-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
+    /* where a SARO's Amount came from (its Journal Entry Voucher — jevRender); nothing is drawn while it is empty */
+    .nha-root .sar-jev-hint { color: var(--afims-primary-text, #0035A9); }
+    .nha-root .sar-jev-hint:empty { display: none; }
     /* SARO ID's hint, with the GAAAO "Generate" link on its right */
     .nha-root .sar-ref-hintrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .nha-root .sar-ref-hintrow .sar-hint:empty { display: none; }
@@ -299,6 +302,8 @@ $_sar_type_first = !empty($sarTypeFirst);
                         <label for="sar-amount">Amount <span class="nha-req">*</span></label>
                         <div class="sar-money"><span>&#8369;</span><input type="text" inputmode="decimal" id="sar-amount" data-money placeholder="0.00"></div>
                         <span class="sar-hint" id="sar-amount-hint">Total allotment amount</span>
+                        <!-- a SARO whose SARO ID a Journal Entry Voucher carries takes that JEV's amount (jevLookup) — this says so -->
+                        <span class="sar-hint sar-jev-hint" id="sar-amount-jev" role="status"></span>
                     </div>
                 </div>
 
@@ -458,6 +463,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         update:  id => API + '/fund_tracking/update/' + encodeURIComponent(id),
         list:    API + '/fund_tracking/list',
         all:     API + '/fund_tracking/all',
+        jevAmount: API + '/fund_tracking/jev-amount',   // the amount of the JEV(s) that carry a SARO ID — fills a SARO's Amount (jevLookup)
         upload:  API + '/upload/file',
         multi:   API + '/upload/multi-upload',
         types:   API + '/fund-tracking-type/all',
@@ -496,6 +502,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         typeLocked: false,     // a NEW entry opened with a type (the registry's "+" buttons, SARO or NCA): the type is settled, so "What are you adding?" is hidden
         saroBal: { id: null, ref: '', amount: 0, released: 0 },   // the SARO an NCA is released under, as last read (syncSaroBalance)
         saroBalSeq: 0,         // guards that read against a newer pick
+        jev: { seq: 0, timer: null, pending: null, asked: '', filled: null, info: null },   // a SARO's Amount from its JEV (jevLookup): the ID last asked (lower case), the amount it filled in, the JEV(s) behind it
     };
 
     /* ── HTTP ─────────────────────────────────────────────────────
@@ -1149,6 +1156,95 @@ $_sar_type_first = !empty($sarTypeFirst);
     // The most this NCA can be: what its SARO has left (null while the SARO is unknown). The API enforces the same limit.
     const saroLeft = () => (S.saroBal.id !== null && S.saroBal.id === (Number($('sar-parent-id').value) || 0)) ? S.saroBal.amount - S.saroBal.released : null;
 
+    /* ── A SARO's Amount from its Journal Entry Voucher ─────────────
+       A JEV carries the SARO ID it is for (its "SARO Reference No." — text; the SARO need not exist yet). So when the SARO ID typed here is one that a JEV
+       carries (compared ignoring case and spaces, as the registry does), the SARO takes that JEV's amount as its own Amount: GET /fund_tracking/jev-amount
+       answers with the amount (the JEV's total debit; several JEVs on the ID add up, REVERSED ones left out) and the Amount is filled in under the field.
+         · only for a SARO — an NCA's / OR's reference has nothing to do with a JEV;
+         · asked as the ID is typed (debounced) and when the field is left; the amount filled in replaces what the Amount held, and stays editable — a
+           hint under it says where it came from, or that it was changed;
+         · a SARO ID with no JEV (or the ID emptied / the type changed away from SARO) takes back an amount it filled in, if the user has not changed it;
+         · opening a saved record never asks, and never overwrites its Amount — only an ID the user then changes does;
+         · a lookup that fails leaves the Amount as it is (it is only a convenience); Save waits for one that is still on its way. */
+    function jevReset() {
+        clearTimeout(S.jev.timer);
+        S.jev = { seq: S.jev.seq + 1, timer: null, pending: null, asked: '', filled: null, info: null };   // seq keeps counting: an answer still on its way is dropped
+        $('sar-amount-jev').textContent = '';
+    }
+
+    // the hint under the Amount: where the amount came from, or that the user changed it since
+    function jevRender() {
+        const el = $('sar-amount-jev'), info = S.jev.info;
+        if (!info || !isSaro()) { el.textContent = ''; return; }
+        const live = info.jevs.filter(j => String(j.jev_status || '').toUpperCase() !== 'REVERSED');
+        const names = live.map(j => j.jev_no || '#' + j.jev_id).join(', ');
+        const from = live.length === 1 ? names : 'the total of ' + live.length + ' JEVs (' + names + ')';
+        const same = Math.abs((parseMoney($('sar-amount').value) || 0) - info.amount) < 0.005;
+        el.textContent = same ? 'Taken from ' + from + ' — you can still change it' : from + ' is ' + peso(info.amount) + ' — this amount was changed';
+    }
+
+    // forget what a lookup filled in: its amount goes too while the Amount still holds it (a figure the user changed or typed stays)
+    function jevForget() {
+        const input = $('sar-amount');
+        if (S.jev.filled !== null && Math.abs((parseMoney(input.value) || 0) - S.jev.filled) < 0.005) input.value = '';
+        S.jev.filled = null;
+        S.jev.info = null;
+        jevRender();
+    }
+
+    async function jevLookup() {
+        S.jev.timer = null;
+        if (!isSaro()) return;
+        const text = $('sar-ref').value.trim(), key = text.toLowerCase();
+        if (key === '' || key === S.jev.asked) return;   // nothing typed, or this ID was already asked (a blur right after the debounce)
+        S.jev.asked = key;
+        const mine = ++S.jev.seq;
+        let data = null;
+        S.jev.pending = (async () => {
+            try {
+                data = (await api(U.jevAmount + '?saro_id=' + encodeURIComponent(text))).data || null;
+            } catch (e) {
+                console.warn('[sar jev amount]', e);
+                if (mine === S.jev.seq) S.jev.asked = '';   // not answered: ask again next time
+                data = null;
+                return;
+            }
+        })();
+        await S.jev.pending;
+        if (mine !== S.jev.seq) return;                  // a newer ID was typed (or the form was reset) while this was on its way
+        S.jev.pending = null;
+        if (!data) return;
+        const amount = Number(data.amount) > 0 ? Number(data.amount) : null;
+        const jevs = Array.isArray(data.jevs) ? data.jevs : [];
+        if (amount === null) { jevForget(); return; }    // no JEV on this ID (or nothing to take from it): an amount a previous ID filled in goes
+        const input = $('sar-amount');
+        input.value = fmtMoney(amount);
+        input.classList.remove('sar-invalid');
+        S.jev.filled = amount;
+        S.jev.info = { amount, jevs };
+        jevRender();
+    }
+
+    // the SARO ID (or the type) changed: ask — after a short pause while typing, at once when the field is left or the type is switched
+    function jevSchedule(now) {
+        clearTimeout(S.jev.timer);
+        S.jev.timer = null;
+        if (!isSaro() || $('sar-ref').value.trim() === '') {
+            S.jev.seq++;                                  // an answer still on its way is dropped
+            S.jev.asked = '';
+            jevForget();
+            return;
+        }
+        if ($('sar-ref').value.trim().toLowerCase() === S.jev.asked) return;
+        S.jev.timer = setTimeout(jevLookup, now ? 0 : 400);
+    }
+
+    // Save must not run ahead of a lookup that is still on its way (the Amount it fills in is required)
+    async function jevSettle() {
+        if (S.jev.timer) { clearTimeout(S.jev.timer); jevLookup(); }
+        if (S.jev.pending) await S.jev.pending;
+    }
+
     /* ── Supplemental Details ───────────────────────────────────── */
     // Working days from `from` through the day BEFORE `to` (the pricing sheet's NETWORKDAYS(from, to-1, holidays)).
     // The holiday list is the same one amortization-form.php uses — extend both yearly.
@@ -1463,6 +1559,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         S.saroBal = { id: null, ref: '', amount: 0, released: 0 };   // read again for this open: its NCAs may have changed since
         S.saroBalSeq++;
         $('sar-saro-bal').style.display = 'none';
+        jevReset();
     }
 
     // select `value`, adding an option for it first when the list doesn't have it (a year / type retired since the record was saved)
@@ -1500,6 +1597,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         if (isSaro()) setProject(r.project_code, r.sub_program);
 
         $('sar-ref').value = r.saro_id || '';
+        S.jev.asked = (r.saro_id || '').trim().toLowerCase();   // the saved SARO ID is not asked about — the saved Amount stays unless the ID is changed
         $('sar-name').value = r.description || '';
         $('sar-purpose').value = r.purpose || '';
         $('sar-amount').value = r.amount != null ? fmtMoney(r.amount) : '';
@@ -1591,6 +1689,10 @@ $_sar_type_first = !empty($sarTypeFirst);
     async function save(ev) {
         ev.preventDefault();
         if (S.saving) return;
+        if (S.jev.timer || S.jev.pending) {   // the Amount a SARO ID is about to fill in
+            await jevSettle();
+            if (S.saving) return;
+        }
         showErr('');
 
         const form = $('sar-form');
@@ -1666,9 +1768,12 @@ $_sar_type_first = !empty($sarTypeFirst);
     // Tracking type: "OR No." label, the Trust Fund pick-list for an OR's parent, no parent field for a SARO / a "SARO" field for an
     // NCA (on a "What are you adding?" host), and the buttons of "What are you adding?"
     // (an NCA has no Nature of Fund, so choosing it hides that field — and a GAAAO reference generated for the SARO goes with it)
-    $('sar-type').addEventListener('change', () => { const cleared = syncNature(); syncReference(!cleared); syncParentMode(false); syncSaroBalance(); syncTypeChooser(); });
+    $('sar-type').addEventListener('change', () => { const cleared = syncNature(); syncReference(!cleared); syncParentMode(false); syncSaroBalance(); syncTypeChooser(); jevSchedule(true); });
     // the SARO's balance follows the amount being typed
-    $('sar-amount').addEventListener('input', () => { if (ncaUnderSaro()) syncSaroBalance(); });
+    $('sar-amount').addEventListener('input', () => { if (ncaUnderSaro()) syncSaroBalance(); jevRender(); });
+    // a SARO ID a Journal Entry Voucher carries gives the SARO its Amount (typed → after a short pause; field left → at once)
+    $('sar-ref').addEventListener('input', () => jevSchedule(false));
+    $('sar-ref').addEventListener('blur', () => jevSchedule(true));
     $('sar-seg').addEventListener('click', e => {
         const b = e.target.closest('.sar-seg-btn');
         if (!b || $('sar-type').value === b.dataset.id) return;

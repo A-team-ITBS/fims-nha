@@ -1144,6 +1144,11 @@ class FundTrackingServices
     //   saro_balance  amount − rfa_charged
     // Only SARO rows get them (an NCA, a Trust Fund or an OR has none: the keys are absent). A failed lookup never blocks the list.
     //
+    // The same SARO rows also carry the Journal Entry Vouchers for them (fims.journal_entry_vouchers.saro_id — the SARO ID text on the JEV, "03 - alter_table/87"):
+    //   jev_count     how many JEVs have the SARO's SARO ID — the registry shows a SARO's NCA "+" only when this is more than 0
+    //   jevs          those JEVs, oldest first: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }]
+    // (a failed lookup — say the column is not migrated yet — leaves them 0 / [] and never blocks the list either).
+    //
     // @param list<array<string,mixed>> $rows nested rows (nestRow())
     // @return list<array<string,mixed>>
     // -----------------------------------------------------------------------
@@ -1164,7 +1169,107 @@ class FundTrackingServices
             App\LogError('FundTrackingServices::attachSaroLedger '.$e->getMessage());
         }
 
+        return $this->attachSaroJevs($rows);
+    }
+
+    /**
+     * jev_count + jevs on every SARO row (see the note above attachSaroLedger()). One query for all the rows.
+     *
+     * @param list<array<string,mixed>> $rows nested rows (nestRow())
+     * @return list<array<string,mixed>>
+     */
+    private function attachSaroJevs(array $rows): array
+    {
+        $isSaro = static fn (array $r): bool => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? ''))) === 'SARO';
+        // a SARO's JEVs are the ones carrying its SARO ID — text, compared ignoring case and surrounding spaces; a JEV may have been saved for a SARO
+        // that did not exist yet, and is found here once a SARO with that ID is entered
+        $saroIdOf = static fn (array $r): string => strtolower(trim((string) ($r['saro_id'] ?? '')));
+        $ids = array_values(array_unique(array_filter(array_map($saroIdOf, array_filter($rows, $isSaro)), static fn (string $s): bool => $s !== '')));
+        $bySaro = [];
+        try {
+            $bySaro = $this->fetchJevsBySaroIds($ids);
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::attachSaroJevs '.$e->getMessage());
+        }
+        foreach ($rows as &$row) {
+            if ($isSaro($row)) {
+                $row['jevs'] = $bySaro[$saroIdOf($row)] ?? [];
+                $row['jev_count'] = count($row['jevs']);
+            }
+        }
+        unset($row);
+
         return $rows;
+    }
+
+    /**
+     * The Journal Entry Vouchers that carry each of the given SARO IDs, oldest first — one query. Keys and the match are the SARO ID in lower case,
+     * trimmed (journal_entry_vouchers.saro_id is text, not a link). Throws when the query fails (say before "03 - alter_table/87" has run): the callers
+     * decide what that means.
+     *
+     * @param list<string> $ids SARO IDs, already lower-cased and trimmed, none empty
+     * @return array<string,list<array<string,mixed>>>
+     */
+    private function fetchJevsBySaroIds(array $ids): array
+    {
+        $bySaro = [];
+        if (!$ids) {
+            return $bySaro;
+        }
+        $list = implode(',', array_map(static fn (string $s): string => App\QuotedValue($s, App\DataType::STRING, 'DB'), $ids));
+        foreach (App\ExecuteRows(
+            "SELECT j.saro_id AS jev_saro_id, j.jev_id, j.jev_no, j.jev_date, st.name AS jev_status, j.particulars, j.total_debit
+             FROM fims.journal_entry_vouchers j
+             LEFT JOIN fims.settings_status st ON st.id = j.status_id
+             WHERE LOWER(BTRIM(j.saro_id)) IN ({$list})
+             ORDER BY j.jev_date ASC, j.jev_id ASC",
+            'DB'
+        ) ?: [] as $j) {
+            $bySaro[strtolower(trim((string) $j['jev_saro_id']))][] = [
+                'jev_id'      => (int) $j['jev_id'],
+                'jev_no'      => (string) ($j['jev_no'] ?? ''),
+                'jev_date'    => $j['jev_date'] ?? null,
+                'jev_status'  => $j['jev_status'] ?? null,
+                'particulars' => (string) ($j['particulars'] ?? ''),
+                'total_debit' => round((float) ($j['total_debit'] ?? 0), 2),
+            ];
+        }
+
+        return $bySaro;
+    }
+
+    /**
+     * The amount a SARO takes from its Journal Entry Voucher(s) — GET /fund_tracking/jev-amount?saro_id=…. The SARO form calls it as a SARO ID is typed and, when
+     * a JEV carries that SARO ID (matched as the registry does: ignoring case and surrounding spaces — the SARO itself need not exist yet), puts the amount in the
+     * SARO's Amount. The amount of a JEV is its total debit (= its total credit). With more than one JEV on the SARO ID the amount is their SUM, REVERSED ones
+     * left out (a reversed entry no longer stands); `jevs` lists them all, whatever their status, as the registry does. `amount` is null when there is
+     * nothing to take (no JEV, or only reversed ones, or they add up to nothing) — the form then leaves its Amount alone.
+     *
+     * @return array{success:bool,message?:string,data?:array<string,mixed>}
+     */
+    public function fetchJevAmountBySaroId(mixed $saroId): array
+    {
+        $text = is_string($saroId) ? trim($saroId) : '';
+        $key = strtolower($text);
+        $jevs = [];
+        if ($key !== '') {
+            try {
+                $jevs = $this->fetchJevsBySaroIds([$key])[$key] ?? [];
+            } catch (\Throwable $e) {
+                App\LogError('FundTrackingServices::fetchJevAmountBySaroId '.$e->getMessage());
+
+                return ['success' => false, 'message' => 'Could not look up the Journal Entry Vouchers of that SARO ID.'];
+            }
+        }
+        $counted = array_filter($jevs, static fn (array $j): bool => strtoupper((string) ($j['jev_status'] ?? '')) !== 'REVERSED');
+        $amount = round(array_sum(array_column($counted, 'total_debit')), 2);
+
+        return ['success' => true, 'data' => [
+            'saro_id'   => $text,
+            'jev_count' => count($jevs),
+            'jevs'      => array_values($jevs),
+            'amount'    => $amount > 0 ? $amount : null,
+        ]];
     }
 
     // -----------------------------------------------------------------------

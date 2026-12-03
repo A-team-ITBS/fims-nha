@@ -43,6 +43,27 @@ $_jel_voucherView = 'Voucher';
     #jel-root .jaf-att-remove { background: none; border: none; cursor: pointer; color: var(--afims-danger, #DC3545); font-size:var(--fs-lg); line-height: 1; padding: 2px 6px; border-radius: 5px; }
     #jel-root .jaf-att-remove:hover { background: var(--afims-danger-soft, #FAE1E3); }
 
+    /* SARO Reference No.: a searchable dropdown (type to search, pick from the list) — the same idea as the budget line picker of the Budget Amendment form */
+    #jel-root .jaf-combo { position: relative; }
+    #jel-root .jaf-combo input { width: 100%; box-sizing: border-box; padding-right: 30px; }
+    #jel-root .jaf-combo-clear { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); border: 0; background: transparent; cursor: pointer;
+        color: var(--afims-text-disabled, #A9AAB8); font-size: 18px; line-height: 1; padding: 2px 6px; }
+    #jel-root .jaf-combo-clear:hover { color: var(--afims-text, #1A1B21); }
+    #jel-root .jaf-combo-clear[hidden], #jel-root .jaf-combo-list[hidden] { display: none; }
+    /* wider than the box so a description fits; never wider than the screen */
+    #jel-root .jaf-combo-list { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; min-width: 100%; width: 420px; max-width: min(520px, 86vw);
+        max-height: 260px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--afims-surface, #FFFFFF);
+        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); }
+    #jel-root .jaf-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 8px 10px; border-radius: 7px;
+        cursor: pointer; font-size: var(--fs-base); color: var(--afims-text, #1A1B21); }
+    #jel-root .jaf-opt:hover, #jel-root .jaf-opt.is-active { background: var(--afims-surface-subtle, #F4F7FA); }
+    #jel-root .jaf-opt.is-picked .jaf-opt-main::after { content: ' ✓'; color: var(--afims-primary-text, #0035A9); }
+    #jel-root .jaf-opt-main { font-weight: 600; overflow-wrap: anywhere; }
+    #jel-root .jaf-opt-amt { font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #jel-root .jaf-opt-sub { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--afims-text-muted, #62657E); overflow-wrap: anywhere; }
+    #jel-root .jaf-opt-custom { border-top: 1px dashed var(--afims-border, #E4ECF2); border-radius: 0 0 7px 7px; }
+    #jel-root .jaf-opt-empty { padding: 8px 10px; font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+
     /* Actions column (last column — review-chain buttons + Print) stays visible without having to
        scroll the table all the way right: pinned via position:sticky, same convention as a frozen
        spreadsheet column. #jel-root gives these enough specificity to beat the shared .nha-tbl rules
@@ -195,6 +216,20 @@ $_jel_voucherView = 'Voucher';
                     <div class="nha-fg" style="max-width:240px;">
                         <label>Responsibility Center</label>
                         <select id="jaf-rc"><option value="">— None —</option></select>
+                    </div>
+                    <!-- The SARO this entry is for (optional): a searchable dropdown of the SAROs that have no JEV yet — click it, type to narrow the list (SARO ID,
+                         description, fiscal year, amount), pick one — or type a SARO ID that is not in the list (the SARO may not exist yet). The SARO ID itself (text,
+                         not a link to fund_tracking) is saved on the JEV as journal_entry_vouchers.saro_id ("03 - alter_table/87"); the SARO Registry then lists this JEV
+                         under the SARO with that ID, and a SARO with a JEV can have NCAs filed under it. -->
+                    <div class="nha-fg" style="width:300px;max-width:100%;">
+                        <label for="jaf-saro">SARO Reference No.</label>
+                        <div class="jaf-combo">
+                            <input type="text" id="jaf-saro" placeholder="Search or type a SARO ID" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-controls="jaf-saro-list" aria-autocomplete="list">
+                            <button type="button" class="jaf-combo-clear" id="jaf-saro-clear" aria-label="Clear SARO" hidden>&times;</button>
+                            <ul class="jaf-combo-list" id="jaf-saro-list" role="listbox" hidden></ul>
+                        </div>
+                        <small id="jaf-saro-hint" style="display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Optional — pick a SARO, or type a SARO ID that is not in the list yet.</small>
                     </div>
                 </div>
                 <div class="nha-fg" style="margin-bottom:10px;">
@@ -383,7 +418,7 @@ function jel_renderTable(rows) {
             : `jel_print(${r.dv_id}, null, ${r.jev_id})`;
         const actions = jel_actionButtons(r, isStandalone);
         return `<tr style="cursor:pointer;" onclick="${rowClick}">
-        <td class="nha-mono">${jel_esc(r.jev_no) || '—'}</td>
+        <td class="nha-mono">${jel_esc(r.jev_no) || '—'}${r.saro_id ? '<br><span style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);" title="The SARO this entry is for">SARO ' + jel_esc(r.saro_id) + '</span>' : ''}</td>
         <td class="nha-td-date">${jel_fmtDate(r.jev_date)}</td>
         <td title="${jel_esc(r.source_module)}${r.doc_ref_no ? ' — ' + jel_esc(r.doc_ref_no) : ''}">
             ${jel_esc(r.source_module) || '—'}${r.doc_ref_no ? '<br><span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">' + jel_esc(r.doc_ref_no) + '</span>' : ''}
@@ -569,6 +604,9 @@ function jel_hideError()    { $jel('jel-error').style.display = 'none'; }
 ═══════════════════════════════════════════════════════════════ */
 let JAF_COA = [];   // postable chart-of-accounts rows, loaded once on first open
 let JAF_RC  = [];   // responsibility centers (fims.responsibility_code), loaded once on first open
+let JAF_SARO = [];  // the SAROs suggested for a JEV — those with no JEV yet ([{ id, saro_id, description, fiscal_year, amount, date }]), loaded on every open
+let jaf_saroLoaded = false;  // JAF_SARO has arrived (the list says "Loading…" until then)
+let jaf_saroSel = null;      // the SARO picked for this JEV (a JAF_SARO row), or null
 let jaf_lookupsReady = null; // promise, so a fast double-open doesn't double-fetch
 let jaf_editId = null;       // jev_id being edited, or null when adding
 let jaf_readOnly = false;    // viewing a non-DRAFT standalone JEV
@@ -600,8 +638,168 @@ async function jaf_ensureLookups() {
     return jaf_lookupsReady;
 }
 
+// The SAROs suggested in the SARO Reference No. dropdown — the ones that have no JEV yet. Fetched on EVERY open (not once, like the lookups above): the
+// answer changes as JEVs are made. jevId = the JEV being edited, whose own SARO stays in the list. Optional, so a failure here never blocks the form.
+async function jaf_loadSaros(jevId) {
+    jaf_saroLoaded = false;
+    try {
+        const json = await jel_authFetch(`${JEL_API}/journal-entry/saros${jevId ? '?jev_id=' + encodeURIComponent(jevId) : ''}`).then(r => r.json());
+        JAF_SARO = json.success && Array.isArray(json.data) ? json.data : [];
+    } catch (e) {
+        JAF_SARO = [];
+    }
+    jaf_saroLoaded = true;
+    jaf_saroRender();   // if the list is open while it loads
+}
+
+/* ── SARO Reference No. ─────────────────────────────────────────
+   A searchable dropdown — the same idea as the budget line picker of the Budget Amendment form (form/budget-rev-form.php): click or focus the box and the
+   suggested SAROs open under it — the ones that have no JEV yet, newest fiscal year first —, typing narrows them (SARO ID, description, fiscal year or amount),
+   a pick fills the box with its SARO ID, × clears it. The SARO does NOT have to exist: whatever is typed that is not one of the suggestions is offered as
+   'Use "…"' and is saved as typed — a JEV can be made for a SARO that has not been entered in the registry yet (it shows up under that SARO once it is).
+   What is saved is the SARO ID text itself (journal_entry_vouchers.saro_id); the box empty = no SARO. The box's text is the value: leaving it (or Enter, or
+   Save) commits what is typed — a SARO ID typed in full picks that SARO's row, any other text is kept as it is. */
+const JAF_SARO_MAX = 50;   // a long list is cut short, and says so
+let jaf_saroShown = [], jaf_saroActive = -1;
+
+const jaf_saroPeso = n => '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const jaf_saroRef = s => s.saro_id;
+// FY · amount · description — whatever the SARO row has (a SARO ID that is just typed text has no details)
+const jaf_saroLabel = s => [s.fiscal_year ? 'FY ' + s.fiscal_year : '', s.amount === undefined || s.amount === null ? '' : jaf_saroPeso(s.amount), s.description || ''].filter(Boolean).join(' · ');
+const jaf_saroSame = (a, b) => String(a.saro_id).trim().toLowerCase() === String(b.saro_id).trim().toLowerCase();
+const jaf_saroText = () => $jel('jaf-saro').value.trim();
+
+// What the box is searching for: nothing while it just shows the picked SARO ID (so the whole list opens), else the typed text
+function jaf_saroQuery() {
+    const t = jaf_saroText();
+    return (jaf_saroSel && jaf_saroSame(jaf_saroSel, { saro_id: t }) ? '' : t).toLowerCase();
+}
+
+function jaf_saroItems(q) {
+    const all = !q ? JAF_SARO : JAF_SARO.filter(s => [jaf_saroRef(s), s.description, s.fiscal_year ? 'FY ' + s.fiscal_year + ' ' + s.fiscal_year : '', jaf_saroPeso(s.amount), s.amount]
+        .join(' ').toLowerCase().includes(q));
+    const items = all.slice(0, JAF_SARO_MAX);
+    items.more = all.length - items.length;
+    // text that is none of the suggestions (the SARO may not exist yet, or may already have a JEV): offered last, as typed
+    const typed = jaf_saroText();
+    if (q && !JAF_SARO.some(s => jaf_saroSame(s, { saro_id: typed }))) items.push({ saro_id: typed, custom: true });
+    return items;
+}
+
+function jaf_saroRender() {
+    const list = $jel('jaf-saro-list');
+    const add = (cls, text, parent = list, tag = 'li') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; parent.appendChild(e); return e; };
+    jaf_saroShown = jaf_saroItems(jaf_saroQuery());
+    jaf_saroActive = -1;
+    list.textContent = '';
+    jaf_saroShown.forEach((s, i) => {
+        const li = document.createElement('li');
+        li.className = 'jaf-opt' + (s.custom ? ' jaf-opt-custom' : jaf_saroSel && jaf_saroSame(jaf_saroSel, s) ? ' is-picked' : '');
+        li.setAttribute('role', 'option');
+        li.dataset.i = String(i);
+        if (s.custom) {
+            add('jaf-opt-main', `Use "${s.saro_id}"`, li, 'span');
+            add('jaf-opt-sub', 'Not in the list — saved on the JEV as typed (the SARO may not exist yet)', li, 'span');
+        } else {
+            add('jaf-opt-main', jaf_saroRef(s), li, 'span');
+            add('jaf-opt-amt', jaf_saroPeso(s.amount), li, 'span');
+            const sub = [s.fiscal_year ? 'FY ' + s.fiscal_year : '', s.description || ''].filter(Boolean).join(' · ');
+            if (sub) add('jaf-opt-sub', sub, li, 'span');
+        }
+        list.appendChild(li);
+    });
+    const real = jaf_saroShown.filter(s => !s.custom).length;
+    if (jaf_saroShown.more > 0) add('jaf-opt-empty', `Showing the first ${real} of ${real + jaf_saroShown.more} — type to narrow down`);
+    if (!jaf_saroLoaded) add('jaf-opt-empty', 'Loading…');
+    else if (!jaf_saroShown.length) add('jaf-opt-empty', 'Every SARO already has a JEV — type a SARO ID');
+}
+
+const jaf_saroIsOpen = () => !$jel('jaf-saro-list').hidden;
+function jaf_saroOpen() {
+    if ($jel('jaf-saro').disabled) return;   // a read-only (non-DRAFT) JEV: nothing to pick
+    jaf_saroRender();
+    $jel('jaf-saro-list').hidden = false;
+    $jel('jaf-saro').setAttribute('aria-expanded', 'true');
+}
+function jaf_saroClose() {
+    $jel('jaf-saro-list').hidden = true;
+    $jel('jaf-saro').setAttribute('aria-expanded', 'false');
+    jaf_saroActive = -1;
+}
+function jaf_saroSetActive(i) {
+    const opts = $jel('jaf-saro-list').querySelectorAll('.jaf-opt');
+    opts.forEach(o => o.classList.remove('is-active'));
+    if (!opts.length) { jaf_saroActive = -1; return; }
+    jaf_saroActive = (i + opts.length) % opts.length;
+    opts[jaf_saroActive].classList.add('is-active');
+    opts[jaf_saroActive].scrollIntoView({ block: 'nearest' });
+}
+
+// the × and the hint follow what is in the box (and the read-only state)
+function jaf_saroSync() {
+    const input = $jel('jaf-saro');
+    const t = jaf_saroText();
+    $jel('jaf-saro-clear').hidden = !input.value || input.disabled;
+    const known = !t ? null : (jaf_saroSel && jaf_saroSame(jaf_saroSel, { saro_id: t }) ? jaf_saroSel : JAF_SARO.find(s => jaf_saroSame(s, { saro_id: t })));
+    $jel('jaf-saro-hint').textContent = !t ? 'Optional — pick a SARO, or type a SARO ID that is not in the list yet.'
+        : (known && jaf_saroLabel(known)) || 'Not a suggested SARO — this SARO ID is saved on the JEV as typed.';
+}
+
+/** Set the SARO — a JAF_SARO row, or { saro_id } for a SARO ID that is only typed text — or none (null): the box shows its SARO ID. */
+function jaf_saroSet(s) {
+    jaf_saroSel = s || null;
+    const input = $jel('jaf-saro');
+    input.value = s ? jaf_saroRef(s) : '';
+    input.title = s ? jaf_saroLabel(s) || '' : '';
+    jaf_saroSync();
+}
+
+// Take what is typed in the box as the SARO ID: empty = none; a SARO ID typed in full (any case) = that SARO's row; anything else = the text itself
+function jaf_saroCommit() {
+    const t = jaf_saroText();
+    if (!t) return jaf_saroSet(null);
+    if (jaf_saroSel && jaf_saroSame(jaf_saroSel, { saro_id: t })) return jaf_saroSet(jaf_saroSel);
+    jaf_saroSet(JAF_SARO.find(s => jaf_saroSame(s, { saro_id: t })) || { saro_id: t });
+}
+
+function jaf_saroPick(i) {
+    const s = jaf_saroShown[i];
+    if (!s) return;
+    jaf_saroClose();
+    jaf_saroSet(s.custom ? { saro_id: s.saro_id } : s);
+}
+
+function jaf_saroBind() {
+    const input = $jel('jaf-saro'), list = $jel('jaf-saro-list');
+    input.addEventListener('focus', jaf_saroOpen);
+    input.addEventListener('click', () => { if (!jaf_saroIsOpen()) jaf_saroOpen(); });
+    input.addEventListener('input', () => { jaf_saroSync(); jaf_saroOpen(); });
+    input.addEventListener('blur', () => { jaf_saroClose(); jaf_saroCommit(); });
+    input.addEventListener('keydown', e => {
+        if (e.key === 'ArrowDown')      { e.preventDefault(); if (!jaf_saroIsOpen()) jaf_saroOpen(); jaf_saroSetActive(jaf_saroActive + 1); }
+        else if (e.key === 'ArrowUp')   { e.preventDefault(); if (!jaf_saroIsOpen()) jaf_saroOpen(); jaf_saroSetActive(jaf_saroActive - 1); }
+        else if (e.key === 'Enter' && jaf_saroIsOpen()) {
+            e.preventDefault();   // never act on the form while picking
+            if (jaf_saroActive >= 0) jaf_saroPick(jaf_saroActive);
+            else { jaf_saroClose(); jaf_saroCommit(); }   // nothing highlighted: what is typed is the SARO ID
+        }
+        else if (e.key === 'Escape' && jaf_saroIsOpen()) { e.preventDefault(); e.stopPropagation(); jaf_saroClose(); }   // closes the list, not the modal
+        else if (e.key === 'Tab') jaf_saroClose();
+    });
+    // mousedown (not click) with preventDefault: the box keeps focus, so its blur does not close the list before the pick lands
+    list.addEventListener('mousedown', e => {
+        e.preventDefault();
+        const li = e.target.closest('.jaf-opt');
+        if (li) jaf_saroPick(Number(li.dataset.i));
+    });
+    $jel('jaf-saro-clear').addEventListener('click', () => { jaf_saroSet(null); input.focus(); });
+    document.addEventListener('mousedown', e => { if (!input.parentElement.contains(e.target)) jaf_saroClose(); });
+}
+jaf_saroBind();
+
 function jaf_setFieldsDisabled(disabled) {
-    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
+    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-saro', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
+    jaf_saroClose(); jaf_saroSync();   // read-only: no list, no ×
     $jel('jaf-btn-save').style.display = disabled ? 'none' : '';
     $jel('jaf-btn-addline').disabled = disabled;
     document.querySelectorAll('#jaf-lines-tbody input, #jaf-lines-tbody select, #jaf-lines-tbody button').forEach(el => { el.disabled = disabled; });
@@ -613,7 +811,7 @@ function jaf_setFieldsDisabled(disabled) {
 }
 
 async function jaf_openAdd() {
-    await jaf_ensureLookups();
+    await Promise.all([jaf_ensureLookups(), jaf_loadSaros(null)]);
     jaf_editId = null;
     jaf_readOnly = false;
     $jel('jaf-modal-title').textContent = 'Add Journal Entry Voucher';
@@ -621,6 +819,7 @@ async function jaf_openAdd() {
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
     $jel('jaf-book').value = '';
     $jel('jaf-rc').value = '';
+    jaf_saroSet(null);
     $jel('jaf-particulars').value = '';
     $jel('jaf-lines-tbody').innerHTML = '';
     jaf_lineSeq = 0;
@@ -655,7 +854,7 @@ async function jaf_viewPrint(jevId) {
     }
 }
 async function jaf_loadForEdit(jevId, readOnly) {
-    await jaf_ensureLookups();
+    await Promise.all([jaf_ensureLookups(), jaf_loadSaros(jevId)]);
     jaf_hideError();
     window.PagePreloader?.show();
     try {
@@ -670,6 +869,10 @@ async function jaf_loadForEdit(jevId, readOnly) {
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
         $jel('jaf-rc').value = (jev.lines ?? []).find(l => l.rc_id)?.rc_id || '';
+        // its SARO: the box shows the SARO ID the JEV carries — with that SARO's details (the list's own row when it has it, else the one the JEV came
+        // with); an ID that no SARO has (it was saved for a SARO that did not exist yet, or the SARO is gone) is kept as it is — just the ID
+        const jevSaroId = String(jev.saro_id ?? '').trim();
+        jaf_saroSet(!jevSaroId ? null : (JAF_SARO.find(s => jaf_saroSame(s, { saro_id: jevSaroId })) || jev.saro || { saro_id: jevSaroId }));
         $jel('jaf-particulars').value = jev.particulars || '';
         $jel('jaf-lines-tbody').innerHTML = '';
         jaf_lineSeq = 0;
@@ -920,10 +1123,13 @@ async function jaf_persistAttachments() {
 
 async function jaf_save() {
     jaf_hideError();
+    // The SARO Reference No.: the SARO ID in the box (typed text is committed first); empty = null, which takes an existing one off
+    jaf_saroCommit();
     const body = {
         jev_date    : $jel('jaf-date').value,
         book_id     : $jel('jaf-book').value,
         particulars : $jel('jaf-particulars').value.trim(),
+        saro_id     : jaf_saroSel ? jaf_saroSel.saro_id : null,
         lines       : jaf_collectLines(),
     };
     window.PagePreloader?.show();

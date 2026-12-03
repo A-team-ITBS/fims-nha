@@ -108,6 +108,22 @@ $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use 
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
+// GET /fund_tracking/jev-amount?saro_id=… — the amount of the Journal Entry Voucher(s) that carry that SARO ID (JWT)
+// The SARO form's Amount fills in from it once a SARO ID that a JEV has is typed (the JEV's "SARO Reference No." — a SARO ID that need not exist yet,
+// matched ignoring case and spaces). `data`: { saro_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
+// — `amount` is the total of the JEVs that are not REVERSED, null when there is none to take.
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use ($Services) {
+    try {
+        $result = $Services->fetchJevAmountBySaroId($request->getQueryParams()['saro_id'] ?? '');
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
 // Body (JSON): tracking_type_id (required), fiscal_year, saro_id
 //              (required unless the nature of fund is GAAAO, which generates

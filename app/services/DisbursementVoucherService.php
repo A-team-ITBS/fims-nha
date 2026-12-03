@@ -1768,7 +1768,12 @@ class DisbursementVoucherService
             }
             $whereSql = implode(' AND ', $where);
 
-            $select = "SELECT * FROM {$this->tableViewJev} WHERE {$whereSql} ORDER BY created_at DESC, jev_id DESC";
+            // + the SARO ID each JEV is for (journal_entry_vouchers.saro_id, "03 - alter_table/87" — text on the JEV itself): filtered inside, joined
+            // outside, so the filters above keep their unqualified column names
+            $select = "SELECT v.*, jj.saro_id
+                       FROM (SELECT * FROM {$this->tableViewJev} WHERE {$whereSql}) v
+                       LEFT JOIN {$this->tableJev} jj ON jj.jev_id = v.jev_id
+                       ORDER BY v.created_at DESC, v.jev_id DESC";
 
             if ($page === null) {
                 return ['success' => true, 'data' => $this->flagJevsActedByCurrentUser(App\ExecuteRows($select, 'DB') ?: [])];
@@ -2240,6 +2245,12 @@ class DisbursementVoucherService
             // DisbursementVoucherService::fetchById()'s file_attachments.
             $jev['file_attachments'] = (new FileUploadServices())->attachmentsFor($jev['multiple_node_id'] ?? null);
 
+            // The SARO this JEV is for: its SARO ID is the row's own `saro_id` (its "SARO Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
+            // has that ID (the newest fiscal year's when several share it) — for the edit form's details line — or null when none has it any more
+            $jev['saro'] = trim((string) ($jev['saro_id'] ?? '')) !== ''
+                ? ($this->findLiveSaroById((string) $jev['saro_id']) ?: null)
+                : null;
+
             // Review-chain history (who moved it to which status, when, with what remarks) — written by
             // changeJevStatus() via GlobalService::logStatusChange(), oldest first.
             $jev['status_history'] = App\ExecuteRows(
@@ -2260,9 +2271,92 @@ class DisbursementVoucherService
         }
     }
 
+    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    private function saroOnlyJoinSql(): string
+    {
+        return "JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+    }
+
+    /** The live SARO (a fund_tracking record of tracking type SARO, not deleted) whose SARO ID is $saroId — ignoring case and surrounding spaces; the newest fiscal year's when several share it. Null if none. */
+    private function findLiveSaroById(string $saroId): ?array
+    {
+        return App\ExecuteRow(
+            "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, ft.amount, ft.date
+             FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
+             WHERE ft.deleted_at IS NULL AND LOWER(TRIM(ft.saro_id)) = LOWER(" . $this->str(trim($saroId)) . ')
+             ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC
+             LIMIT 1',
+            'DB'
+        ) ?: null;
+    }
+
+    /**
+     * A JEV's SARO ID ("SARO Reference No.", fims.journal_entry_vouchers.saro_id — text, no link to fund_tracking): optional. Empty = none; anything
+     * else is saved as typed (trimmed) — the SARO does NOT have to exist (yet): a JEV can be made for a SARO that has not been entered in the SARO
+     * Registry, and shows up under it once a SARO with that ID is. When a live SARO already has that ID (ignoring case), the ID is stored as that SARO
+     * spells it, so the two always read the same.
+     *
+     * @return array{0: ?string, 1: ?string} [error message or null, the SARO ID to store or null]
+     */
+    private function validateJevSaro(mixed $value): array
+    {
+        if ($value === null || $value === '' || $value === false) {
+            return [null, null];
+        }
+        if (!is_scalar($value) || is_bool($value)) {
+            return ['saro_id must be a SARO ID (text).', null];
+        }
+        $text = trim((string) $value);
+        if ($text === '') {
+            return [null, null];
+        }
+        if (mb_strlen($text) > 225) {
+            return ['saro_id is too long (225 characters at most).', null];
+        }
+        $saro = $this->findLiveSaroById($text);
+
+        return [null, $saro ? trim((string) $saro['saro_id']) : $text];
+    }
+
+    /**
+     * The SAROs suggested in the Add / Edit JEV form's "SARO Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
+     * fiscal year first — [{ id, saro_id (the SARO ID — what the JEV stores), description, fiscal_year, amount, date }]. A SARO already has a JEV
+     * when any JEV carries its SARO ID (ignoring case; any status). $exceptJevId = the JEV being edited: its own SARO ID does not count, so that
+     * SARO is still offered (and shown as picked) on its own form.
+     */
+    public function fetchSarosForJev(?int $exceptJevId = null): array
+    {
+        try {
+            $except = $exceptJevId !== null && $exceptJevId > 0 ? ' AND j.jev_id <> ' . (int) $exceptJevId : '';
+            $rows = App\ExecuteRows(
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                 FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
+                 WHERE ft.deleted_at IS NULL AND TRIM(COALESCE(ft.saro_id, '')) <> ''
+                   AND NOT EXISTS (SELECT 1 FROM {$this->tableJev} j WHERE LOWER(BTRIM(j.saro_id)) = LOWER(BTRIM(ft.saro_id)){$except})
+                 ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => array_map(static fn (array $r): array => [
+                'id'          => (int) $r['id'],
+                'saro_id'     => trim((string) ($r['saro_id'] ?? '')),
+                'description' => trim((string) ($r['description'] ?? '')),
+                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                'amount'      => round((float) $r['amount'], 2),
+                'date'        => $r['date'] ?? null,
+            ], $rows)];
+        } catch (\Exception $e) {
+            App\LogError('DisbursementVoucherService::fetchSarosForJev ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the SAROs.'];
+        }
+    }
+
     /**
      * Create a standalone JEV — DRAFT, no dv_id. Accounting Department only (same RC gate as
      * saveJournalEntry()). $body: jev_date, fiscal_yr, book_id, jev_classification, particulars?,
+     * saro_id? (the SARO ID it is for — any text, saved on the JEV as typed even if no such SARO exists yet: "03 - alter_table/87"),
      * lines: [{account_code, debit, credit, description?, sl_code?, sl_detail_id?, rc_id?}] (≥2,
      * balanced — always required here, unlike persistJournalEntry()'s optional-prefill case).
      */
@@ -2296,6 +2390,12 @@ class DisbursementVoucherService
 
             $jevClassification = 'REGULAR';
 
+            // The SARO ID this entry is for (optional)
+            [$saroError, $saroId] = $this->validateJevSaro($body['saro_id'] ?? null);
+            if ($saroError !== null) {
+                $errors[] = $saroError;
+            }
+
             [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines(is_array($body['lines'] ?? null) ? $body['lines'] : []);
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
@@ -2328,10 +2428,10 @@ class DisbursementVoucherService
             try {
                 $row = App\ExecuteRow(
                     "INSERT INTO {$this->tableJev}
-                        (jev_no, jev_date, dv_id, fiscal_yr, book_id, jev_classification, particulars, total_debit, total_credit, status_id, multiple_node_id, created_by)
+                        (jev_no, jev_date, dv_id, fiscal_yr, book_id, jev_classification, particulars, total_debit, total_credit, status_id, multiple_node_id, saro_id, created_by)
                      VALUES (" . $this->str($jevNo) . ', ' . $this->str($jevDate) . ', NULL, ' . (int) $fiscalYr . ', ' . (int) $bookId . ', '
                         . $this->str($jevClassification) . ', ' . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ", {$totalDebit}, {$totalCredit}, "
-                        . $this->intOrNull($draftStatusId) . ', ' . $this->strOrNull($multipleNodeId) . ", {$uid})
+                        . $this->intOrNull($draftStatusId) . ', ' . $this->strOrNull($multipleNodeId) . ', ' . $this->strOrNull($saroId) . ", {$uid})
                      RETURNING jev_id",
                     'DB'
                 );
@@ -2404,6 +2504,13 @@ class DisbursementVoucherService
 
             $jevClassification = 'REGULAR';
 
+            // The SARO ID this entry is for — key absent = unchanged; null / '' = taken off; anything else = that SARO ID, as typed
+            $keepSaro = !array_key_exists('saro_id', $body);
+            [$saroError, $saroId] = $keepSaro ? [null, null] : $this->validateJevSaro($body['saro_id']);
+            if ($saroError !== null) {
+                $errors[] = $saroError;
+            }
+
             [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines(is_array($body['lines'] ?? null) ? $body['lines'] : []);
             $errors = array_merge($errors, $lineErrors);
             if (count($clean) < 2) {
@@ -2439,6 +2546,7 @@ class DisbursementVoucherService
                         particulars = " . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ",
                         total_debit = {$totalDebit}, total_credit = {$totalCredit},
                         multiple_node_id = {$multipleNodeIdSql},
+                        saro_id = " . ($keepSaro ? 'saro_id' : $this->strOrNull($saroId)) . ",
                         updated_by = {$uid}, updated_at = CURRENT_TIMESTAMP
                      WHERE jev_id = {$jevId}",
                     'DB'
