@@ -528,7 +528,7 @@ function jel_statusBadge(s) {
         FOR_ACCOUNTING: ['nha-bdg-blue', 'For Accounting'],
         FOR_DIVISION_MANAGER: ['nha-bdg-purple', 'For Division Manager'], FOR_DEPARTMENT_MANAGER: ['nha-bdg-navy', 'For Department Manager'],
         FOR_TREASURY: ['nha-bdg-teal', 'For Treasury'],
-        RELEASED: ['nha-bdg-green', 'Released'], REJECTED: ['nha-bdg-red', 'Rejected'], CANCELLED: ['nha-bdg-orange', 'Cancelled'],
+        RELEASED: ['nha-bdg-green', 'Released'], REJECTED: ['nha-bdg-red', 'Returned'], CANCELLED: ['nha-bdg-orange', 'Cancelled'], // DV status: REJECTED is shown as "Returned" (as on the Voucher page)
     };
     const [cls, label] = map[s] || ['nha-bdg-gray', s || '—'];
     return `<span class="nha-bdg ${cls}">${jel_esc(label)}</span>`;
