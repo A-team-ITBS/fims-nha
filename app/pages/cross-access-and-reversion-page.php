@@ -374,7 +374,7 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
 
     <!-- ═══════════ MODAL: Initiate Pool Movement ═══════════ -->
     <div class="nha-overlay" id="ca-modal-pool-movement" role="dialog" aria-modal="true">
-        <div class="nha-modal u-modal-sm">
+        <div class="nha-modal u-modal-lg">
             <div class="nha-modal-hdr">
                 <div><div class="nha-modal-title">Initiate Pool Movement</div><div class="fims-modal-subtitle" id="ca-pm-pool-name"></div></div>
                 <button type="button" class="nha-modal-close" data-ca-close="ca-modal-pool-movement">
@@ -392,7 +392,8 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                             <input type="checkbox" id="ca-pm-from-all"> Select all
                         </label>
                     </label>
-                    <div id="ca-pm-from-list" style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:8px 10px;max-height:160px;overflow-y:auto"></div>
+                    <div class="u-text-xs" style="margin-bottom:6px;color:var(--muted)">Check an account and set its own transfer amount.</div>
+                    <div id="ca-pm-from-list" style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:8px 10px;max-height:280px;overflow-y:auto"></div>
                 </div>
                 <div class="nha-fg">
                     <label class="form-label">To Account (pool member) *</label>
@@ -400,21 +401,8 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     <span class="u-text-xs" id="ca-pm-to-hint"></span>
                 </div>
                 <div class="nha-fg">
-                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-                        <input type="checkbox" id="ca-pm-sweep-full" checked>
-                        <span>Sweep each selected account's full available balance (recommended for a pool sweep)</span>
-                    </label>
-                </div>
-                <div class="fims-form-grid fims-form-grid-2">
-                    <div class="nha-fg">
-                        <label class="form-label">Amount (PHP) <span id="ca-pm-amount-req">*</span></label>
-                        <input type="text" class="form-control" id="ca-pm-amount" inputmode="decimal" placeholder="0.00">
-                        <span class="u-text-xs">Used for every selected account when not sweeping full balance.</span>
-                    </div>
-                    <div class="nha-fg">
-                        <label class="form-label">Transfer Date *</label>
-                        <input type="date" class="form-control" id="ca-pm-date">
-                    </div>
+                    <label class="form-label">Transfer Date *</label>
+                    <input type="date" class="form-control" id="ca-pm-date" style="max-width:220px">
                 </div>
                 <div class="nha-fg">
                     <label class="form-label">Purpose</label>
@@ -923,21 +911,21 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         const toId = $('ca-pm-to').value;
         const list = ca_pmMembers.filter(m => String(m.bank_account_id) !== String(toId));
         $('ca-pm-from-list').innerHTML = list.length ? list.map(m => `
-            <label style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer">
-                <input type="checkbox" class="ca-pm-from-chk" value="${m.bank_account_id}" data-balance="${m.available_balance}">
-                <span style="flex:1">${esc(m.bank_name)} — ${esc(m.account_name)} <small class="u-text-xs">(${esc(m.role || 'MEMBER')})</small></span>
-                <strong>${money(m.available_balance)}</strong>
-            </label>`).join('') : '<div class="nha-empty">No other member accounts in this pool.</div>';
+            <div style="display:flex;align-items:center;gap:8px;padding:5px 0">
+                <input type="checkbox" class="ca-pm-from-chk" value="${m.bank_account_id}">
+                <span style="flex:1">${esc(m.bank_name)} — ${esc(m.account_name)} <small class="u-text-xs">(${esc(m.role || 'MEMBER')})</small><br>
+                    <small class="u-text-xs">Available: ${money(m.available_balance)}</small></span>
+                <input type="text" class="form-control ca-pm-from-amt" inputmode="decimal" placeholder="0.00" style="width:140px" data-bank-id="${m.bank_account_id}">
+            </div>`).join('') : '<div class="nha-empty">No other member accounts in this pool.</div>';
         $('ca-pm-from-all').checked = false;
+        document.querySelectorAll('#ca-pm-from-list .ca-pm-from-amt').forEach(el =>
+            el.addEventListener('blur', () => formatAmountInput(el)));
     }
     async function openPoolMovementModal(poolId) {
         $('ca-pm-error').style.display = 'none';
-        ['ca-pm-amount', 'ca-pm-purpose'].forEach(id => { $(id).value = ''; });
+        $('ca-pm-purpose').value = '';
         $('ca-pm-date').value = new Date().toISOString().slice(0, 10);
         $('ca-pm-pool-id').value = poolId;
-        $('ca-pm-sweep-full').checked = true;
-        $('ca-pm-amount').disabled = true;
-        $('ca-pm-amount-req').textContent = '';
         try {
             const res = await apiGet(CA_API, `pools/${poolId}/balances`);
             const d = res.data;
@@ -965,32 +953,23 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     $('ca-pm-from-all')?.addEventListener('change', e => {
         document.querySelectorAll('.ca-pm-from-chk').forEach(cb => { cb.checked = e.target.checked; });
     });
-    $('ca-pm-sweep-full')?.addEventListener('change', e => {
-        $('ca-pm-amount').disabled = e.target.checked;
-        $('ca-pm-amount-req').textContent = e.target.checked ? '' : '*';
-        if (e.target.checked) $('ca-pm-amount').value = '';
-    });
-    $('ca-pm-amount')?.addEventListener('blur', () => formatAmountInput($('ca-pm-amount')));
     $('ca-pm-save')?.addEventListener('click', async function () {
         const errEl = $('ca-pm-error');
         errEl.style.display = 'none';
         const poolId = $('ca-pm-pool-id').value;
         const toId = $('ca-pm-to').value;
-        const sweepFull = $('ca-pm-sweep-full').checked;
-        const manualAmount = parseAmount($('ca-pm-amount').value);
         const checked = [...document.querySelectorAll('.ca-pm-from-chk:checked')];
 
         if (!toId) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
         if (!checked.length) { errEl.textContent = 'Select at least one From Account.'; errEl.style.display = ''; return; }
-        if (!sweepFull && !(manualAmount > 0)) { errEl.textContent = 'Amount must be greater than zero.'; errEl.style.display = ''; return; }
 
-        const jobs = checked.map(cb => ({
-            bank_account_id: cb.value,
-            amount: sweepFull ? Number(cb.dataset.balance) || 0 : manualAmount,
-        }));
-        const skipped = jobs.filter(j => !(j.amount > 0));
-        const toRun = jobs.filter(j => j.amount > 0);
-        if (!toRun.length) { errEl.textContent = 'None of the selected accounts have a balance to sweep.'; errEl.style.display = ''; return; }
+        const jobs = checked.map(cb => {
+            const amtEl = document.querySelector(`.ca-pm-from-amt[data-bank-id="${cb.value}"]`);
+            return { bank_account_id: cb.value, amount: parseAmount(amtEl ? amtEl.value : '') };
+        });
+        const missing = jobs.some(j => !(j.amount > 0));
+        if (missing) { errEl.textContent = 'Enter an amount greater than zero for each selected account.'; errEl.style.display = ''; return; }
+        const toRun = jobs;
 
         this.disabled = true;
         let okCount = 0;
@@ -1013,7 +992,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         this.disabled = false;
 
         if (okCount) {
-            toast(`${okCount} Pool Movement${okCount > 1 ? 's' : ''} initiated.` + (skipped.length ? ` (${skipped.length} account(s) skipped — zero balance.)` : ''), 'success');
+            toast(`${okCount} Pool Movement${okCount > 1 ? 's' : ''} initiated.`, 'success');
         }
         if (errors.length) {
             errEl.textContent = `${errors.length} movement(s) failed: ${errors.join('; ')}`;
