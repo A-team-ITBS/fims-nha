@@ -730,6 +730,21 @@ function bgr_fmdActionButtons(flatRow, idx) {
             View
         </a>`;
 
+    // Edits the header's first Program (bgr_editProgram(idx) already resolves to flatRow.program, which
+    // bgr_renderFmdTable's own row construction sets to header.programs[0] ?? null — an FMD row has no
+    // per-Program rows to pick from the way the flat list does, so a header with more than one Program
+    // always opens the first; nothing else edits a specific OTHER Program from here yet). Gated on
+    // program_submitted_at (not status_name), same reasoning as submitForReviewItem below — a CO Program
+    // can still be edited even once the header's overall status moved on because of the COE side. COE
+    // itself is never edited from here (see submitForReviewItem's own comment on why) — that's
+    // bgr_editCoe, on the originating region's own (non-FMD) page.
+    const editItem = ((BGR_FMD || BGR_IS_ADMIN) && program && !header.program_submitted_at)
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_editProgram(${idx});bgr_closeMenus();">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+            Edit
+        </a>`
+        : '';
+
     // Moves the CO/Program side into review (BudgetReqService::submitForReview()), which is what
     // actually unlocks Budget Processing below (review.can_decide only turns true once the status is
     // one of REVIEW_STEPS — Draft isn't). CO ONLY: a COE row belongs to the originating region, which
@@ -776,7 +791,7 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`
         : '';
 
-    const items = [viewItem, submitForReviewItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
+    const items = [viewItem, editItem, submitForReviewItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
     const deleteSection = deleteItem ? `<div class="nha-menu-divider"></div>${deleteItem}` : '';
 
     if (!items && !deleteSection) return '';

@@ -563,7 +563,10 @@ let bgr_formReadyResolve;
 window.bgrFormReady = new Promise(resolve => { bgr_formReadyResolve = resolve; });
 async function bgr_formBootstrap() {
     try {
-        await Promise.all([bgr_loadPrograms(), bgr_loadSubPrograms(), bgr_loadFiscalYears(), bgr_loadRegions(), bgr_loadTypesOfFund(), bgr_loadComponents(), bgr_loadSubComponents(), bgr_loadProgramSources()]);
+        // Regions are NOT loaded here — bgr_openModal() lazy-loads them itself (CO mode only, COE has no
+        // Region at all) the first time the modal actually opens, same reasoning as its own
+        // bgr_loadChartOfAccounts() call: no point fetching a list a brand-new page view may never need.
+        await Promise.all([bgr_loadPrograms(), bgr_loadSubPrograms(), bgr_loadFiscalYears(), bgr_loadTypesOfFund(), bgr_loadComponents(), bgr_loadSubComponents(), bgr_loadProgramSources()]);
         bgr_bindFormEvents();
         bgr_bindCoeDocSection();
     } finally {
@@ -582,11 +585,16 @@ function bgr_bindFormEvents() {
     $bgr('bgr-form')?.addEventListener('submit', bgr_save);
 
     // Fiscal Year affects every Program block's project-code preview (its prefix includes the
-    // fiscal year) — refresh all of them, not just one.
-    $bgr('bgr-fiscal-yr')?.addEventListener('change', () => {
+    // fiscal year) — refresh all of them, not just one. In plain 'add' mode (the only one where both
+    // Fiscal Year and Region are still editable — edit-program locks both, add-coe has no Region at
+    // all), it also reloads the Region list for whichever year is now picked (see bgr_loadRegions()'s
+    // own doc comment) — a region already excluded for the old year may be open again this year, or
+    // vice versa.
+    $bgr('bgr-fiscal-yr')?.addEventListener('change', (ev) => {
         document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(bgr_refreshAllProjectCodeFields);
         // Every block's own "preceding fiscal year" shifts together — see bgr_updatePriorBalanceHint().
         document.querySelectorAll('#bgr-pblocks-wrap .bgr-block').forEach(bgr_updatePriorBalanceHint);
+        if ($bgr('bgr-mode').value === 'add') bgr_loadRegions(ev.target.value);
     });
     $bgr('bgr-region')?.addEventListener('change', bgr_onRequestRegionChange);
     $bgr('bgr-add-program-block')?.addEventListener('click', () => bgr_addProgramBlock());
@@ -657,20 +665,40 @@ async function bgr_loadSubPrograms() {
     }
 }
 
-// Builds #bgr-region's own <option> list ONCE (not rebuilt per block/open — there's only ever the
-// one select now) — same static-population style bgr_loadFiscalYears() uses for #bgr-fiscal-yr.
-// bgr_openModal sets its value/disabled per mode on each open instead.
-async function bgr_loadRegions() {
+// Builds #bgr-region's own <option> list — REBUILT (not just appended) every time this runs, since which
+// regions are offered depends on `fiscalYr`: a region that already has a CO/Program for THAT year — in
+// ANY status, Draft included — is excluded server-side (?year=, see ResponsibilityCenterService::
+// fetchAlls()'s own doc comment). "Add Budget Request" is for starting a region's FIRST Program for a
+// fiscal year; once it has one (whatever its status), reaching it again is "Edit Program" (or adding
+// another Program from the flat list), not re-picking it here — deliberately stricter than
+// addProgram()'s own guard, which still allows appending to a Draft header. `fiscalYr` omitted/blank =
+// no exclusion (every Regional office) — used for 'edit-program', where Region is prefilled/locked to
+// the existing header's own rc_id and must stay selectable regardless.
+// bgr_openModal() calls this when the modal opens (CO mode only — COE has no Region at all), and the
+// #bgr-fiscal-yr change listener calls it again whenever the fiscal year changes while 'add' mode is
+// still open, so the list always matches whichever year is currently selected.
+// office_type=Regional is filtered server-side too — excludes District offices without fetching every
+// responsibility center just to throw most of them away client-side.
+async function bgr_loadRegions(fiscalYr = '') {
+    const regionSel = $bgr('bgr-region');
+    if (!regionSel) return;
+    const keep = regionSel.value;
     try {
-        const res  = await fetch(`${BGR_RC_API}/all`, { credentials: 'same-origin' });
+        const params = new URLSearchParams({ office_type: 'Regional' });
+        if (fiscalYr) params.set('year', fiscalYr);
+        const res  = await fetch(`${BGR_RC_API}/all?${params}`, { credentials: 'same-origin' });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load regions.');
-        BGR_REGIONS = (json.data ?? []).filter(rc => rc.office_type === 'Regional');
+        BGR_REGIONS = json.data ?? [];
 
         const optsHtml = BGR_REGIONS.map(rc =>
             `<option value="${bgr_escHtmlAttr(rc.rc_id)}">${bgr_esc(rc.rc_name)}</option>`
         ).join('');
-        $bgr('bgr-region')?.insertAdjacentHTML('beforeend', optsHtml);
+        regionSel.innerHTML = '<option value="">— Select region —</option>' + optsHtml;
+        // The previously-picked region may have just been excluded (its CO got submitted for this
+        // fiscal year in the meantime, e.g. in another tab) — fall back to the placeholder rather than
+        // silently keeping a now-invalid selection.
+        regionSel.value = BGR_REGIONS.some(rc => String(rc.rc_id) === String(keep)) ? keep : '';
     } catch (e) {
         bgr_toast(e.message, 'error');
     }
@@ -2123,6 +2151,8 @@ async function bgr_openModal(mode, data = null) {
     // Lazy-loaded here rather than at page load — the Account Code picker
     // (built inside bgr_addProjectBlock below) needs BGR_COA_OPTIONS already
     // populated, so this must finish before any project block is built.
+    // Regions are NOT loaded here — each mode branch below calls bgr_loadRegions() itself once it knows
+    // the right fiscal year to filter by (see that function's own doc comment).
     window.PagePreloader?.show();
     await bgr_loadChartOfAccounts();
     window.PagePreloader?.hide();
@@ -2159,8 +2189,11 @@ async function bgr_openModal(mode, data = null) {
         // The request's own Region isn't reassigned from here (it's the header's own rc_id — changing
         // it would move this Program to a different budget_req header entirely) — prefilled from the
         // existing header and locked, same as Fiscal Year just above. bgr_editProgram (budget-req-page.php)
-        // passes it along as data.rc_id. Must happen BEFORE bgr_addProgramBlock below builds this
-        // Program's own Project blocks — their code preview/typeahead both read #bgr-region.
+        // passes it along as data.rc_id. No fiscal-year exclusion here (the region must stay selectable
+        // regardless of submission status — it's already assigned, not being newly picked). Must happen
+        // BEFORE bgr_addProgramBlock below builds this Program's own Project blocks — their code
+        // preview/typeahead both read #bgr-region.
+        await bgr_loadRegions();
         $bgr('bgr-region').value = data.rc_id || '';
         $bgr('bgr-region').disabled = true;
         bgr_syncProjectInputsRegionState();
@@ -2208,7 +2241,9 @@ async function bgr_openModal(mode, data = null) {
             bgr_resetCoeDocSection('');
         } else {
             // No good default for a brand-new request — force a fresh pick every time (the previous
-            // modal session's Region, if any, must not leak in).
+            // modal session's Region, if any, must not leak in). Filtered to the fiscal year just
+            // defaulted above (?year= — excludes a region whose CO is already submitted for it).
+            await bgr_loadRegions($bgr('bgr-fiscal-yr').value);
             $bgr('bgr-region').value = '';
             bgr_syncProjectInputsRegionState();
             $bgr('bgr-add-program-block').style.display = '';

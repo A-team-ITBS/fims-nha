@@ -1779,6 +1779,146 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					color: var(--afims-danger, #DC3545);
 				}
 			</style>
+
+			<!-- ── Requirements Checklist (CBA only — hidden otherwise, see cbaApplyAllocationTypeVisibility()) ── -->
+			<!-- Issuance of Certificate of Budget Allocation (CBA): which supporting documents are attached, as
+			     Original and/or Photocopy. Not every requirement needs both columns (see the blank cells below) —
+			     mirrors readone/memo-process-readone.php's read-only copy and CBA_REQUIREMENTS there. -->
+			<div class="form-section" id="cba_requirements_section" style="display:none;margin-top:18px;">
+				<h2 class="section-header">Requirements Checklist</h2>
+				<p class="input-hint" style="margin-bottom:12px;">
+					Issuance of Certificate of Budget Allocation (CBA) — mark which of these are attached, as Original
+					and/or Photocopy.
+				</p>
+				<div class="reqchk-wrap">
+					<table class="reqchk-form-tbl">
+						<thead>
+							<tr>
+								<th rowspan="2" class="reqchk-req-col">Requirements</th>
+								<th colspan="2">Attached as Required</th>
+							</tr>
+							<tr>
+								<th class="reqchk-chk-col">Original</th>
+								<th class="reqchk-chk-col">Photocopy</th>
+							</tr>
+						</thead>
+						<tbody id="cba_requirements_tbody">
+							<!-- Rows injected by JS (renderRequirementsChecklist) -->
+						</tbody>
+					</table>
+				</div>
+
+				<style>
+					.reqchk-wrap {
+						overflow-x: auto;
+						border: 1px solid var(--afims-border, #E4ECF2);
+						border-radius: 8px;
+					}
+
+					.reqchk-form-tbl {
+						width: 100%;
+						border-collapse: collapse;
+						font-size: 12.5px;
+					}
+
+					.reqchk-form-tbl th,
+					.reqchk-form-tbl td {
+						border: 1px solid var(--afims-border, #E4ECF2);
+						padding: 8px 10px;
+						vertical-align: middle;
+					}
+
+					.reqchk-form-tbl thead th {
+						background: var(--afims-surface-subtle, #F4F7FA);
+						color: var(--afims-text, #1A1B21);
+						font-weight: 600;
+						text-align: center;
+					}
+
+					.reqchk-chk-col {
+						width: 90px;
+						text-align: center;
+					}
+
+					.reqchk-form-tbl td.reqchk-chk-col {
+						text-align: center;
+					}
+
+					.reqchk-form-tbl input[type="checkbox"] {
+						width: 16px;
+						height: 16px;
+						cursor: pointer;
+					}
+
+					.reqchk-group-row td {
+						background: var(--afims-surface-subtle, #F4F7FA);
+						font-weight: 600;
+					}
+
+					.reqchk-sub-col {
+						padding-left: 24px;
+					}
+				</style>
+			</div>
+
+			<!-- ── Requirements Checklist (RFA only — hidden otherwise, see cbaApplyAllocationTypeVisibility()) ── -->
+			<!-- Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of
+			     Funds (CAF): one shared checklist, filled in while processing the RFA — the CAF (created from an
+			     already-Approved RFA) has no checklist of its own; the processing modal's CAF tab shows this same
+			     data read-only (readone/memo-process-readone.php, mpr_cafContextHtml()). Mirrors that file's
+			     read-only copy, RFA_REQUIREMENTS there. -->
+			<div class="form-section" id="rfa_requirements_section" style="display:none;margin-top:18px;">
+				<h2 class="section-header">Requirements Checklist</h2>
+				<p class="input-hint" style="margin-bottom:12px;">
+					Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of
+					Funds (CAF) — mark which of these are attached, as Original and/or Photocopy.
+				</p>
+				<div class="reqchk-wrap">
+					<table class="reqchk-form-tbl">
+						<thead>
+							<tr>
+								<th rowspan="2" class="reqchk-req-col">Requirements</th>
+								<th colspan="2">Attached as Required</th>
+							</tr>
+							<tr>
+								<th class="reqchk-chk-col">Original</th>
+								<th class="reqchk-chk-col">Photocopy</th>
+							</tr>
+						</thead>
+						<tbody id="rfa_requirements_tbody">
+							<!-- Rows injected by JS (renderRfaRequirementsChecklist) -->
+						</tbody>
+					</table>
+				</div>
+			</div>
+
+			<!-- ── Requirements Checklist (LAA only — hidden otherwise, see cbaApplyAllocationTypeVisibility()) ── -->
+			<!-- Issuance of Letter of Advice of Allotment (LAA). Mirrors readone/memo-process-readone.php's
+			     read-only copy, LAA_REQUIREMENTS there. -->
+			<div class="form-section" id="laa_requirements_section" style="display:none;margin-top:18px;">
+				<h2 class="section-header">Requirements Checklist</h2>
+				<p class="input-hint" style="margin-bottom:12px;">
+					Issuance of Letter of Advice of Allotment (LAA) — mark which of these are attached, as Original
+					and/or Photocopy.
+				</p>
+				<div class="reqchk-wrap">
+					<table class="reqchk-form-tbl">
+						<thead>
+							<tr>
+								<th rowspan="2" class="reqchk-req-col">Requirements</th>
+								<th colspan="2">Attached as Required</th>
+							</tr>
+							<tr>
+								<th class="reqchk-chk-col">Original</th>
+								<th class="reqchk-chk-col">Photocopy</th>
+							</tr>
+						</thead>
+						<tbody id="laa_requirements_tbody">
+							<!-- Rows injected by JS (renderLaaRequirementsChecklist) -->
+						</tbody>
+					</table>
+				</div>
+			</div>
 		</div>
 
 		<!-- ── Remarks ────────────────────────────────────────────────── -->
@@ -1967,6 +2107,213 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// ── Shared state ─────────────────────────────────────────────────────────────
 	const CURRENT_YEAR = <?php echo (int) date('Y'); ?> ;
 
+	// ── Requirements Checklist (CBA only) ─────────────────────────────────────────
+	// "Issuance of Certificate of Budget Allocation (CBA)" — id and text (%YEAR% is replaced with the Fiscal Year
+	// field's value); every requirement is checkable as both Original and Photocopy. Kept in step with
+	// readone/memo-process-readone.php's read-only copy (MPR_CBA_REQUIREMENTS) — same ids, same text, same order —
+	// so a saved checklist renders identically in both places.
+	const CBA_REQUIREMENTS = [
+		{ id: 1, text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+		{ id: 2, text: 'Approved Budget for the Contract (ABC) for Bid-Out Projects or Project Profile for Community Based Initiative Approach (CBIA)/LGU Implemented Projects' },
+		{ id: 3, text: 'Cost Estimates (for Insurance Premium, Security/Janitorial Services, etc)' },
+		{ id: 4, text: 'Management Approved Annual Procurement Plan' },
+		{ id: 5, text: 'Project Proposal' },
+		{ id: 6, text: 'For Variation Order (VO), endorsement from the HTTRD or POSDD' },
+	];
+
+	// Renders the 6 fixed rows into #cba_requirements_tbody — called once at boot and again whenever the Fiscal Year
+	// changes (so requirement #1's "CY %YEAR%" stays current); re-rendering never loses what is already checked
+	// because it reads the checkboxes' own current state back into itself first.
+	function renderRequirementsChecklist() {
+		var tbody = document.getElementById('cba_requirements_tbody');
+		if (!tbody) return;
+		var saved = collectRequirementsChecklist(); // preserve whatever is already checked across a re-render
+		var year = document.getElementById('fiscal_year').value || CURRENT_YEAR;
+		tbody.innerHTML = CBA_REQUIREMENTS.map(function(item) {
+			var text = item.text.replace('%YEAR%', year);
+			var cell = function(col) {
+				var checked = !!(saved[item.id] && saved[item.id][col]);
+				return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + item.id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
+			};
+			return '<tr>' +
+				'<td>' + item.id + '. ' + escSdoc(text) + '</td>' +
+				cell('original') + cell('photocopy') +
+				'</tr>';
+		}).join('');
+	}
+
+	// The checked state of every checkbox, keyed by requirement id: { "1": { original: true, photocopy: false }, ... }.
+	function collectRequirementsChecklist() {
+		var out = {};
+		document.querySelectorAll('#cba_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var id = cb.dataset.reqId;
+			if (!out[id]) out[id] = {};
+			out[id][cb.dataset.reqCol] = cb.checked;
+		});
+		return out;
+	}
+
+	// Restores a saved checklist (budget_allocation.requirements_checklist, as fetched — an object keyed by requirement
+	// id) onto the checkboxes; re-renders first so the rows exist (edit mode loads before the boot-time render might
+	// have run with the record's own Fiscal Year).
+	function cbaRestoreRequirementsChecklist(saved) {
+		renderRequirementsChecklist();
+		if (!saved || typeof saved !== 'object') return;
+		document.querySelectorAll('#cba_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var row = saved[cb.dataset.reqId];
+			cb.checked = !!(row && row[cb.dataset.reqCol]);
+		});
+	}
+
+	// ── Requirements Checklist (RFA only) ─────────────────────────────────────────
+	// "Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of Funds (CAF)" —
+	// one shared checklist (see the form section's own comment above): item 1 stands alone, items 2-6 are a group
+	// heading (no checkbox of its own) over its own lettered sub-items, each independently checkable as Original and
+	// Photocopy. Flat ids ("1", "2a", "2b", ...) are what is actually saved/restored. Kept in step with
+	// readone/memo-process-readone.php's read-only copy (MPR_RFA_REQUIREMENTS) — same ids, text and order.
+	const RFA_REQUIREMENTS = [
+		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+		{ group: 'For CBIA Projects', items: [
+			{ id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
+			{ id: '2b', letter: 'b', text: 'Notice of Award (NOA)' },
+			{ id: '2c', letter: 'c', text: 'Board Resolution' },
+			{ id: '2d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+		] },
+		{ group: 'For Bid-Out Projects', items: [
+			{ id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
+			{ id: '3b', letter: 'b', text: 'NOA' },
+			{ id: '3c', letter: 'c', text: 'Board Resolution' },
+			{ id: '3d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+		] },
+		{ group: 'For LGU-Implemented Project', items: [
+			{ id: '4a', letter: 'a', text: 'Issued CBA for the Project' },
+			{ id: '4b', letter: 'b', text: 'Notarized Memorandum of Agreement (MOA)' },
+		] },
+		{ group: 'For Emergency Housing Assistance Program (EHAP)', items: [
+			{ id: '5a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
+		] },
+		{ group: 'For COE/MOOE chargeable against the SARO/GAAAO or Downloaded Funds from Partner-Agency', items: [
+			{ id: '6a', letter: 'a', text: 'Memorandum for funding to be approved by the General Manager' },
+		] },
+	];
+
+	// Renders #rfa_requirements_tbody — a numbered row for item 1, then a bold group-heading row (no checkboxes) per
+	// group followed by its own indented, lettered, checkable sub-items. Same "preserve what's already checked across
+	// a re-render" approach as renderRequirementsChecklist() (CBA).
+	function renderRfaRequirementsChecklist() {
+		var tbody = document.getElementById('rfa_requirements_tbody');
+		if (!tbody) return;
+		var saved = collectRfaRequirementsChecklist();
+		var year = document.getElementById('fiscal_year').value || CURRENT_YEAR;
+		var checkCell = function(id, col) {
+			var checked = !!(saved[id] && saved[id][col]);
+			return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
+		};
+		var n = 1;
+		var html = '';
+		RFA_REQUIREMENTS.forEach(function(entry) {
+			if (entry.items) {
+				n++;
+				html += '<tr class="reqchk-group-row"><td colspan="3">' + n + '. ' + escSdoc(entry.group) + '</td></tr>';
+				entry.items.forEach(function(item) {
+					html += '<tr><td class="reqchk-sub-col">' + item.letter + '. ' + escSdoc(item.text) + '</td>' +
+						checkCell(item.id, 'original') + checkCell(item.id, 'photocopy') + '</tr>';
+				});
+			} else {
+				var text = entry.text.replace('%YEAR%', year);
+				html += '<tr><td>' + n + '. ' + escSdoc(text) + '</td>' + checkCell(entry.id, 'original') + checkCell(entry.id, 'photocopy') + '</tr>';
+			}
+		});
+		tbody.innerHTML = html;
+	}
+
+	function collectRfaRequirementsChecklist() {
+		var out = {};
+		document.querySelectorAll('#rfa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var id = cb.dataset.reqId;
+			if (!out[id]) out[id] = {};
+			out[id][cb.dataset.reqCol] = cb.checked;
+		});
+		return out;
+	}
+
+	function cbaRestoreRfaRequirementsChecklist(saved) {
+		renderRfaRequirementsChecklist();
+		if (!saved || typeof saved !== 'object') return;
+		document.querySelectorAll('#rfa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var row = saved[cb.dataset.reqId];
+			cb.checked = !!(row && row[cb.dataset.reqCol]);
+		});
+	}
+
+	// ── Requirements Checklist (LAA only) ─────────────────────────────────────────
+	// "Issuance of Letter of Advice of Allotment (LAA)" — same group/sub-item shape as RFA_REQUIREMENTS. Note item 3
+	// ("For LGU-Implemented Project") really does skip letter "b" on the official form — kept as-is, not renumbered.
+	// Kept in step with readone/memo-process-readone.php's read-only copy (MPR_LAA_REQUIREMENTS).
+	const LAA_REQUIREMENTS = [
+		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+		{ group: 'For Bid-Out Projects', items: [
+			{ id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
+			{ id: '2b', letter: 'b', text: 'NOA' },
+			{ id: '2c', letter: 'c', text: 'Board Resolution' },
+		] },
+		{ group: 'For LGU-Implemented Project', items: [
+			{ id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
+			{ id: '3c', letter: 'c', text: 'Notarized MOA' },
+		] },
+		{ group: 'For Emergency Housing Assistance Program (EHAP)', items: [
+			{ id: '4a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
+		] },
+	];
+
+	// Same shape as renderRfaRequirementsChecklist() — item 1 stands alone, the rest are group headings (no
+	// checkbox) over their own lettered, checkable sub-items.
+	function renderLaaRequirementsChecklist() {
+		var tbody = document.getElementById('laa_requirements_tbody');
+		if (!tbody) return;
+		var saved = collectLaaRequirementsChecklist();
+		var year = document.getElementById('fiscal_year').value || CURRENT_YEAR;
+		var checkCell = function(id, col) {
+			var checked = !!(saved[id] && saved[id][col]);
+			return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
+		};
+		var n = 1;
+		var html = '';
+		LAA_REQUIREMENTS.forEach(function(entry) {
+			if (entry.items) {
+				n++;
+				html += '<tr class="reqchk-group-row"><td colspan="3">' + n + '. ' + escSdoc(entry.group) + '</td></tr>';
+				entry.items.forEach(function(item) {
+					html += '<tr><td class="reqchk-sub-col">' + item.letter + '. ' + escSdoc(item.text) + '</td>' +
+						checkCell(item.id, 'original') + checkCell(item.id, 'photocopy') + '</tr>';
+				});
+			} else {
+				var text = entry.text.replace('%YEAR%', year);
+				html += '<tr><td>' + n + '. ' + escSdoc(text) + '</td>' + checkCell(entry.id, 'original') + checkCell(entry.id, 'photocopy') + '</tr>';
+			}
+		});
+		tbody.innerHTML = html;
+	}
+
+	function collectLaaRequirementsChecklist() {
+		var out = {};
+		document.querySelectorAll('#laa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var id = cb.dataset.reqId;
+			if (!out[id]) out[id] = {};
+			out[id][cb.dataset.reqCol] = cb.checked;
+		});
+		return out;
+	}
+
+	function cbaRestoreLaaRequirementsChecklist(saved) {
+		renderLaaRequirementsChecklist();
+		if (!saved || typeof saved !== 'object') return;
+		document.querySelectorAll('#laa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
+			var row = saved[cb.dataset.reqId];
+			cb.checked = !!(row && row[cb.dataset.reqCol]);
+		});
+	}
+
 	// ── Per-type series counters (populated by refreshAllocationCount) ────────────
 	var CBA_SERIES = {
 		CBA: 1,
@@ -1995,6 +2342,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 		generateCBANumber();
 		addBudgetAllocationLine(); // render the first Budget Allocation Amount row
+		renderRequirementsChecklist(); // Requirements Checklist rows (CBA only — section itself stays hidden until cbaApplyAllocationTypeVisibility)
+		renderRfaRequirementsChecklist(); // Requirements Checklist rows (RFA only — same deal)
+		renderLaaRequirementsChecklist(); // Requirements Checklist rows (LAA only — same deal)
 
 		document.getElementById('allocation_type').addEventListener('change', generateCBANumber);
 		document.getElementById('allocation_type').addEventListener('change', toggleCbaIdRow);
@@ -2257,6 +2607,11 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		if (a.description) g('project_description').value = a.description;
 		if (a.remarks) g('remarks').value = a.remarks;
 		if (g('is_bidding')) g('is_bidding').checked = !!a.is_bidding;
+		switch (String(a.allocation_type || '').toUpperCase()) {
+			case 'RFA': cbaRestoreRfaRequirementsChecklist(a.requirements_checklist); break;
+			case 'LAA': cbaRestoreLaaRequirementsChecklist(a.requirements_checklist); break;
+			default: cbaRestoreRequirementsChecklist(a.requirements_checklist);
+		}
 
 		// 14. Category (by id, from the loaded /budget_category/all list)
 		catSelectById(a.category_id);
@@ -2928,6 +3283,25 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		if (vendorNameGroup) vendorNameGroup.style.display = isCBA ? 'none' : '';
 		cbaApplyVendorRequirement();
 		if (isCBA) cbaClearVendor();
+
+		// Requirements Checklist ("Issuance of Certificate of Budget Allocation (CBA)") — CBA only; re-rendered on every
+		// toggle so requirement #1's "CY %YEAR%" tracks the Fiscal Year field (renderRequirementsChecklist() preserves
+		// whatever is already checked).
+		var requirementsSection = document.getElementById('cba_requirements_section');
+		if (requirementsSection) requirementsSection.style.display = isCBA ? '' : 'none';
+		if (isCBA) renderRequirementsChecklist();
+
+		// Requirements Checklist ("Processing of RFA and Issuance of CAF") — RFA only, same re-render-on-toggle deal.
+		var isRFA = document.getElementById('allocation_type').value === 'RFA';
+		var rfaRequirementsSection = document.getElementById('rfa_requirements_section');
+		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA ? '' : 'none';
+		if (isRFA) renderRfaRequirementsChecklist();
+
+		// Requirements Checklist ("Issuance of Letter of Advice of Allotment (LAA)") — LAA only, same deal.
+		var isLAA = document.getElementById('allocation_type').value === 'LAA';
+		var laaRequirementsSection = document.getElementById('laa_requirements_section');
+		if (laaRequirementsSection) laaRequirementsSection.style.display = isLAA ? '' : 'none';
+		if (isLAA) renderLaaRequirementsChecklist();
 
 		var biddingRow = document.getElementById('is_bidding_row');
 		if (biddingRow) biddingRow.style.display = usesIndependentProject ? 'none' : '';
@@ -6252,6 +6626,13 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 			description: v('project_description'),
 			remarks: v('remarks'),
 			is_bidding: g('is_bidding') ? (g('is_bidding').checked ? '1' : '0') : '0',
+			// Requirements Checklist — CBA's own copy, RFA's (one shared with the CAF it leads to), or LAA's; any
+			// other type saves {} (no section is shown, so there is nothing to collect).
+			requirements_checklist: JSON.stringify(
+				v('allocation_type') === 'CBA' ? collectRequirementsChecklist() :
+				v('allocation_type') === 'RFA' ? collectRfaRequirementsChecklist() :
+				v('allocation_type') === 'LAA' ? collectLaaRequirementsChecklist() : {}
+			),
 			category_id: v('category_id'),
 			vendor_id: v('vendor_id'),
 			fund_tracking_id: v('fund_tracking_id'),   // the SARO an RFA is charged to — '' for no SARO / any other type (postToApi() settles what is sent)
