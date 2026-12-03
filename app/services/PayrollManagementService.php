@@ -1157,6 +1157,168 @@ class PayrollManagementService
         return $row;
     }
 
+    // ═══ BIR 1601-C — the month's compensation and tax withheld ════════════════════════════
+
+    /**
+     * Part II of BIR 1601-C (Monthly Remittance Return of Income Taxes Withheld on Compensation) for one calendar month: every
+     * EMPLOYEE payroll of the month (Regular and Special — a CoSW payroll is not compensation), counted with the items' tax
+     * treatment the way the annualization does:
+     *   i14 total compensation (TAXABLE + NON_TAXABLE + DE_MINIMIS + BENEFIT_90K pay);
+     *   i17 13th month & other benefits exempt this month — the ₱90,000 cap counted per employee year-to-date (benefits paid in
+     *       earlier months use it up first; de minimis over its limit joins the benefits, as in the annualization);
+     *   i18 de minimis exempt this month — each benefit's yearly limit counted year-to-date per employee;
+     *   i19 mandatory contributions and union dues (employee share, CONTRIBUTION); i20 other non-taxable pay (NON_TAXABLE: PERA);
+     *   i25 taxes withheld (WITHHOLDING_TAX, less tax refunds).
+     * Also: the payrolls counted (labels), employees, and the month's BIR payroll remittance (DV / date / no. / amount) for Part III.
+     */
+    public function bir1601cFigures(int $year, int $month): array
+    {
+        if ($year < 2000 || $month < 1 || $month > 12) {
+            throw new \InvalidArgumentException('Choose the year and the month.');
+        }
+        $lines = App\ExecuteRows(
+            "SELECT r.employee_id, p.payroll_month, i.category, i.tax_treatment, COALESCE(i.de_minimis_id, 0) AS de_minimis_id, SUM(li.amount) AS amount
+               FROM {$this->tLine} li
+               JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
+               JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+               JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
+              WHERE p.fiscal_yr = {$year} AND p.payroll_month <= {$month} AND " . self::EMPLOYEE_PAY_SQL . "
+              GROUP BY 1, 2, 3, 4, 5",
+            'DB'
+        ) ?: [];
+        // per employee: [through the month before, through this month] → treatment sums (de minimis per benefit); this month's own sums
+        $cum = [];
+        $now = ['TAXABLE' => 0.0, 'NON_TAXABLE' => 0.0, 'DE_MINIMIS' => 0.0, 'BENEFIT_90K' => 0.0, 'CONTRIBUTION' => 0.0, 'WITHHOLDING_TAX' => 0.0];
+        $emps = [];
+        foreach ($lines as $l) {
+            $t   = (string) $l['tax_treatment'];
+            $pay = in_array($t, self::PAY_TREATMENTS, true);
+            $sign = match ((string) $l['category']) {
+                'EARNING'   => $pay ? 1 : 0,
+                'DEDUCTION' => $pay ? -1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? 1 : 0),
+                'REFUND'    => $pay ? 1 : (in_array($t, ['CONTRIBUTION', 'WITHHOLDING_TAX'], true) ? -1 : 0),
+                default     => 0,
+            };
+            if ($sign === 0 || $t === 'NONE') {
+                continue;
+            }
+            $id  = (int) $l['employee_id'];
+            $amt = $sign * (float) $l['amount'];
+            $thisMonth = (int) $l['payroll_month'] === $month;
+            foreach ($thisMonth ? [1] : [0, 1] as $k) {   // 0 = before this month, 1 = through this month
+                if ($t === 'DE_MINIMIS') {
+                    $cum[$id][$k]['DE_MINIMIS'][(int) $l['de_minimis_id']] = ($cum[$id][$k]['DE_MINIMIS'][(int) $l['de_minimis_id']] ?? 0.0) + $amt;
+                } else {
+                    $cum[$id][$k][$t] = ($cum[$id][$k][$t] ?? 0.0) + $amt;
+                }
+            }
+            if ($thisMonth) {
+                $now[$t] += $amt;
+                $emps[$id] = true;
+            }
+        }
+        // the exempt de minimis and benefits through a point of the year (the annualization's rule) — this month's = through it less before it
+        $limits = $this->deMinimisLimits();
+        $exempt = function (array $s) use ($limits): array {
+            [$deMinPaid, $deMinExempt] = self::deMinimisExempt($s['DE_MINIMIS'] ?? [], $limits);
+            $benefits = max(0.0, (float) ($s['BENEFIT_90K'] ?? 0.0)) + ($deMinPaid - $deMinExempt);
+
+            return [$deMinExempt, min($benefits, self::BENEFIT_CAP)];
+        };
+        $i17 = $i18 = 0.0;
+        foreach (array_keys($emps) as $id) {
+            [$dmAfter, $benAfter]   = $exempt($cum[$id][1] ?? []);
+            [$dmBefore, $benBefore] = $exempt($cum[$id][0] ?? []);
+            $i18 += $dmAfter - $dmBefore;
+            $i17 += $benAfter - $benBefore;
+        }
+        $r2 = static fn ($x) => round((float) $x, 2);
+
+        $periods = App\ExecuteRows(
+            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name FROM {$this->tPeriod} p
+              WHERE p.fiscal_yr = {$year} AND p.payroll_month = {$month} AND " . self::EMPLOYEE_PAY_SQL . "
+                AND EXISTS (SELECT 1 FROM {$this->tRecord} r WHERE r.payroll_period_id = p.payroll_period_id)
+              ORDER BY p.payroll_type = 'REGULAR' DESC, p.special_name",
+            'DB'
+        ) ?: [];
+        // Part III: the month's BIR payroll remittance(s) (Deductions & Remittances) — their DV, date and amount
+        $remit = App\ExecuteRows(
+            "SELECT rm.total_amount, rm.remittance_date, rm.remittance_no, rm.remittance_method, rm.remittance_receipt_no, rm.receipt_date, dv.dv_no, dv.dv_date, st.name AS dv_status
+               FROM fims.payroll_remittances rm
+               JOIN {$this->tPeriod} p ON p.payroll_period_id = rm.payroll_period_id
+               LEFT JOIN {$this->tDv} dv ON dv.dv_id = rm.disbursement_voucher_id
+               LEFT JOIN {$this->tSt} st ON st.id = dv.status_id
+              WHERE p.fiscal_yr = {$year} AND p.payroll_month = {$month} AND rm.remittance_agency = 'BIR' AND rm.remittance_status <> 'CANCELLED'
+              ORDER BY dv.dv_date, dv.dv_no",
+            'DB'
+        ) ?: [];
+
+        return [
+            'year' => $year, 'month' => $month, 'employees' => count($emps),
+            'payrolls' => array_map(fn ($p) => self::periodLabel($p), $periods),
+            'i14' => $r2($now['TAXABLE'] + $now['NON_TAXABLE'] + $now['DE_MINIMIS'] + $now['BENEFIT_90K']),
+            'i17' => $r2($i17), 'i18' => $r2($i18), 'i19' => $r2($now['CONTRIBUTION']), 'i20' => $r2($now['NON_TAXABLE']),
+            'i25' => $r2($now['WITHHOLDING_TAX']),
+            'remittances' => array_map(static fn ($x) => [
+                'dv_no' => $x['dv_no'], 'dv_status' => $x['dv_status'], 'date' => $x['receipt_date'] ?: ($x['remittance_date'] ?: $x['dv_date']),
+                // the BIR's confirmation (eROR / TRA) is the receipt Accounting enters at Confirm Receipt; blank until then (the DV no. is in `dv_no`)
+                'no' => (string) ($x['remittance_receipt_no'] ?? ''), 'method' => $x['remittance_method'], 'amount' => $r2($x['total_amount']),
+            ], $remit),
+        ];
+    }
+
+    /**
+     * BIR 1604-C Part II and its alphalist (Schedule 1) for a year:
+     *   months   [1..12 => {tax, remittance {date, no, dv_no, amount} | null}] — each month's taxes withheld on compensation (1601-C item
+     *            25: the employee payrolls' WITHHOLDING_TAX less refunds; CoSW is not compensation) and its BIR payroll remittance;
+     *   employees the stored annualization (fims.payroll_annualization — Payroll Management → Annualization) per employee with the
+     *            first / last month paid, by last name — the alphalist rows; [] when the year has not been annualized.
+     */
+    public function bir1604cData(int $year): array
+    {
+        if ($year < 2000 || $year > 2100) {
+            throw new \InvalidArgumentException('Choose the year.');
+        }
+        $months = array_fill_keys(range(1, 12), ['tax' => 0.0, 'remittance' => null]);
+        foreach (App\ExecuteRows(
+            "SELECT p.payroll_month, SUM(CASE WHEN i.category = 'REFUND' THEN -li.amount WHEN i.category = 'DEDUCTION' THEN li.amount ELSE 0 END) AS tax
+               FROM {$this->tLine} li
+               JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
+               JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+               JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
+              WHERE p.fiscal_yr = {$year} AND " . self::EMPLOYEE_PAY_SQL . " AND i.tax_treatment = 'WITHHOLDING_TAX'
+              GROUP BY 1",
+            'DB'
+        ) ?: [] as $r) {
+            $months[(int) $r['payroll_month']]['tax'] = round((float) $r['tax'], 2);
+        }
+        foreach (App\ExecuteRows(
+            "SELECT p.payroll_month, MAX(COALESCE(rm.receipt_date, rm.remittance_date, dv.dv_date)) AS date, STRING_AGG(DISTINCT rm.remittance_receipt_no, ', ') AS no,
+                    STRING_AGG(DISTINCT dv.dv_no, ', ') AS dv_no, SUM(rm.total_amount) AS amount
+               FROM fims.payroll_remittances rm
+               JOIN {$this->tPeriod} p ON p.payroll_period_id = rm.payroll_period_id
+               LEFT JOIN {$this->tDv} dv ON dv.dv_id = rm.disbursement_voucher_id
+              WHERE p.fiscal_yr = {$year} AND rm.remittance_agency = 'BIR' AND rm.remittance_status <> 'CANCELLED' AND " . self::EMPLOYEE_PAY_SQL . "
+              GROUP BY 1",
+            'DB'
+        ) ?: [] as $r) {
+            $months[(int) $r['payroll_month']]['remittance'] = ['date' => $r['date'], 'no' => $r['no'], 'dv_no' => $r['dv_no'], 'amount' => round((float) $r['amount'], 2)];
+        }
+        $employees = App\ExecuteRows(
+            "SELECT a.*, e.employee_no, e.last_name, e.first_name, e.middle_name, e.tin, e.employment_status,
+                    (SELECT MIN(p.payroll_month) FROM {$this->tRecord} r JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+                      WHERE r.employee_id = a.employee_id AND p.fiscal_yr = a.fiscal_yr AND " . self::EMPLOYEE_PAY_SQL . ") AS first_month,
+                    (SELECT MAX(p.payroll_month) FROM {$this->tRecord} r JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
+                      WHERE r.employee_id = a.employee_id AND p.fiscal_yr = a.fiscal_yr AND " . self::EMPLOYEE_PAY_SQL . ") AS last_month
+               FROM fims.payroll_annualization a JOIN {$this->tEmp} e ON e.employee_id = a.employee_id
+              WHERE a.fiscal_yr = {$year}
+              ORDER BY e.last_name, e.first_name, e.employee_no",
+            'DB'
+        ) ?: [];
+
+        return ['year' => $year, 'months' => $months, 'employees' => $employees];
+    }
+
     // ═══ CoSW withholding per worker (BIR 2307) ════════════════════════════════════════════
 
     /**
