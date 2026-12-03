@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "CrossAccessAndReversionPageController";
+    public $CurrentPageName = "CoeBudgetAllocationDashboardPageController";
 
     // Page headings
     public $Heading = "";

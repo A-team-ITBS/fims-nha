@@ -186,6 +186,7 @@ return [
     "cibr_page" => \DI\create(CibrPage::class),
     "treasury_reports_page" => \DI\create(TreasuryReportsPage::class),
     "cross_access_and_reversion_page" => \DI\create(CrossAccessAndReversionPage::class),
+    "coe_budget_allocation_dashboard_page" => \DI\create(CoeBudgetAllocationDashboardPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

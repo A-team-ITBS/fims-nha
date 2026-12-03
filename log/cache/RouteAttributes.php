@@ -141,6 +141,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -244,6 +246,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1493,6 +1505,8 @@
                 '/CibrPage[/{params:.*}]',
                 '/ClosingBalancePage[/{params:.*}]',
                 '/CobPage[/{params:.*}]',
+                '/CoeBaDashboardPage[/{params:.*}]',
+                '/CoeBudgetAllocationDashboardPage[/{params:.*}]',
                 '/CollectionsPage[/{params:.*}]',
                 '/ConstructionInProgressPage[/{params:.*}]',
                 '/CrossAccessAndReversionPage[/{params:.*}]',
@@ -1734,6 +1748,8 @@
                 'PHPMaker2024\\FIMS\\CibrPageController:custom',
                 'PHPMaker2024\\FIMS\\ClosingBalancePageController:custom',
                 'PHPMaker2024\\FIMS\\CobPageController:custom',
+                'PHPMaker2024\\FIMS\\CoeBaDashboardPageController:custom',
+                'PHPMaker2024\\FIMS\\CoeBudgetAllocationDashboardPageController:custom',
                 'PHPMaker2024\\FIMS\\CollectionsPageController:custom',
                 'PHPMaker2024\\FIMS\\ConstructionInProgressPageController:custom',
                 'PHPMaker2024\\FIMS\\CrossAccessAndReversionPageController:custom',
@@ -1919,6 +1935,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2692,6 +2714,8 @@
                 'custom.cibr_page',
                 'custom.closing_balance_page',
                 'custom.cob_page',
+                'custom.coe_ba_dashboard_page',
+                'custom.coe_budget_allocation_dashboard_page',
                 'custom.collections_page',
                 'custom.construction_in_progress_page',
                 'custom.cross_access_and_reversion_page',
@@ -2877,6 +2901,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3359,6 +3385,8 @@
         $o[236],
         $o[237],
         $o[238],
+        $o[239],
+        $o[240],
     ],
     []
 );

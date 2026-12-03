@@ -8,6 +8,9 @@
     <menu id="9">
       <phrase id="menutext" value="Dashboard" />
     </menu>
+    <menu id="982">
+      <phrase id="menutext" value="COE Budget Allocation" />
+    </menu>
     <menu id="541">
       <phrase id="menutext" value="COB Preparation" />
     </menu>
@@ -1933,6 +1936,9 @@
     </table>
     <table id="cross_access_and_reversion_page">
       <phrase id="tblcaption" value="Cross Access and Reversion" />
+    </table>
+    <table id="coe_budget_allocation_dashboard_page">
+      <phrase id="tblcaption" value="COE Budget Allocation" />
     </table>
   </project>
 </ew-language>
