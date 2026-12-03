@@ -669,7 +669,7 @@ function ipr_view(i) {
         <div class="ipr-card"><h4>Project</h4><div class="ipr-grid">
             ${kv('RFA No.', ipr_dash(r.rfa_number))}${kv('SWA No.', ipr_dash(r.swa_number))}
             ${kv('Book of Accounts', ipr_dash(r.book_name))}${kv('Regional Office / District Office', ipr_dash(r.requesting_office))}
-            ${kv('Project Code', ipr_dash(r.project_code))}${kv('Name of Project', ipr_dash(r.project_name))}
+            ${kv('Project Code', ipr_dash(r.reference_number))}${kv('Name of Project', ipr_dash(r.project_name))}
             ${kv('Program', ipr_dash(r.program_name))}${kv('Location', ipr_dash(r.location))}
             ${kv('Contractor', ipr_dash(r.contractor))}${kv('Contract', ipr_dash(r.contract))}
             ${kv('TCT Number', ipr_dash(r.tct_number))}

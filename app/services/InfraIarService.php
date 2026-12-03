@@ -426,7 +426,7 @@ class InfraIarService
     private const COLS = "s.swa_id, s.swa_number, s.allocation_id, a.allocation_number AS rfa_number, a.vendor_id, s.contract,
                           TO_CHAR(s.date_started, 'YYYY-MM-DD') AS date_started, TO_CHAR(s.completion_date_revised, 'YYYY-MM-DD') AS completion_date_revised,
                           s.contract_duration, s.total_land_area, s.tct_number, s.category, s.line_transaction, s.transfer_line, rc.rc_name AS requesting_office,
-                          s.status AS asset_status, (s.donation_details IS NOT NULL) AS donated, COALESCE(s.donation_details ->> 'contractor', s.donation_details ->> 'description') AS contractor, s.donation_details ->> 'description' AS project_name,
+                          s.reference_number, s.status AS asset_status, (s.donation_details IS NOT NULL) AS donated, COALESCE(s.donation_details ->> 'contractor', s.donation_details ->> 'description') AS contractor, s.donation_details ->> 'description' AS project_name,
                           s.donation_details ->> 'location' AS location, s.donation_details ->> 'rc_id' AS donated_rc_id, s.donation_details ->> 'multiple_node_id' AS multiple_node_id,
                           (SELECT xs.name FROM fims.journal_entry_vouchers xj JOIN fims.settings_status xs ON xs.id = xj.status_id
                             WHERE xj.jev_id = NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int) AS transfer_jev_status";
@@ -525,7 +525,7 @@ class InfraIarService
     private function searchWhere(string $s): string
     {
         return "(s.swa_number ILIKE {$s} OR a.allocation_number ILIKE {$s} OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(s.line_transaction -> 0 -> 'items', '[]'::jsonb)) it WHERE it ->> 'description' ILIKE {$s})
-                           OR s.contract ILIKE {$s} OR s.tct_number ILIKE {$s} OR s.donation_details::text ILIKE {$s}
+                           OR s.contract ILIKE {$s} OR s.tct_number ILIKE {$s} OR s.reference_number ILIKE {$s} OR s.donation_details::text ILIKE {$s}
                            OR EXISTS (SELECT 1 FROM fims.vendors v WHERE v.vendor_id = a.vendor_id AND v.vendor_name ILIKE {$s})
                            OR EXISTS (SELECT 1 FROM fims.project pr WHERE pr.project_code = blk.project_code AND (pr.project_code ILIKE {$s} OR pr.project_name ILIKE {$s}))
                            OR EXISTS (SELECT 1 FROM fims.budget_req_project brp WHERE brp.project_code = blk.project_code AND brp.location ILIKE {$s}))";
@@ -635,7 +635,7 @@ class InfraIarService
                 if (!$moved && $pct < 100.0) {
                     $ongoing++;
                 }
-                if (!$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id'])) {
+                if (!$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id']) && $this->hasMoa($r)) {
                     $forTransfer++;
                 }
                 if ($moved || $pct >= 100.0) {
@@ -741,13 +741,13 @@ class InfraIarService
                         $mv   = !empty($r['transfer_approved']);   // approved transfer: gone from CIP
                         $open = empty($r['transfer_jev_id']);       // not transferred, not waiting for approval
 
-                        return $status === 'ongoing' ? (!$mv && $p < 100.0) : ($status === 'transfer' ? ($open && $p >= self::TRANSFER_MIN_PCT) : ($mv || $p >= 100.0));
+                        return $status === 'ongoing' ? (!$mv && $p < 100.0) : ($status === 'transfer' ? ($open && $p >= self::TRANSFER_MIN_PCT && $this->hasMoa($r)) : ($mv || $p >= 100.0));
                     }
                     $moved = !empty($r['transfer_approved']);
                     $open  = empty($r['transfer_jev_id']);
                     $pct   = (float) $r['percent_completion'];
 
-                    return $status === 'transfer' ? ($open && $pct >= self::TRANSFER_MIN_PCT) : ($moved || $pct >= 100.0);
+                    return $status === 'transfer' ? ($open && $pct >= self::TRANSFER_MIN_PCT && $this->hasMoa($r)) : ($moved || $pct >= 100.0);
                 }));
                 $total = count($data);
                 $data  = array_slice($data, $offset, $limit);
@@ -787,7 +787,7 @@ class InfraIarService
                 $pct = (float) $r["percent_completion"];
                 if (!$moved) {
                     $ongoing++;
-                    if ($pct >= self::TRANSFER_MIN_PCT && empty($r["transfer_jev_id"])) {
+                    if ($pct >= self::TRANSFER_MIN_PCT && empty($r["transfer_jev_id"]) && $this->hasMoa($r)) {
                         $forTransfer++;
                     }
                 }
@@ -1350,7 +1350,147 @@ class InfraIarService
      */
     public function merchandiseInventory(int $page = 1, int $limit = 10, string $search = '', string $account = '', string $bookId = '', string $rcId = ''): array
     {
-        return $this->transferList(self::MI_ACCOUNTS, $page, $limit, $search, $account, $bookId, $rcId);
+        $r = $this->transferList(self::MI_ACCOUNTS, $page, $limit, $search, $account, $bookId, $rcId);
+        if (empty($r['success']) || empty($r['data'])) {
+            return $r;
+        }
+        // Area / Units and Total Amount of the list = what is LEFT of the project: its disposable area / project cost minus what the recorded awards (the Ledger Card's dispositions) took; the Cost Per Sqm / Unit stays the project's
+        $disp = $this->miDispositions(array_map('intval', array_column($r['data'], 'swa_id')));
+        $reg  = $this->withSalesRegister(array_column($r['data'], 'swa_id'));
+        $r['data'] = array_map(function ($x) use ($disp, $reg) {
+            $x['has_sales_register'] = isset($reg[(int) $x['swa_id']]);   // its Project Code can no longer be edited
+            $area = (float) ($x['total_land_area'] ?? 0);
+            $amt  = (float) ($x['total_amount'] ?? 0);
+            $x['original_area']   = $x['total_land_area'] ?? null;
+            $x['original_amount'] = $x['total_amount'] ?? null;
+            foreach ($disp[(int) $x['swa_id']] ?? [] as $d) {   // an award takes from the project, a cancellation gives it back
+                $area -= (int) $d['sign'] * (float) $d['area'];
+                $amt  -= (int) $d['sign'] * (float) $d['cost'];
+            }
+            if (isset($disp[(int) $x['swa_id']])) {
+                $x['total_land_area'] = round($area, 2);
+                $x['total_amount']    = round($amt, 2);
+            }
+
+            return $x;
+        }, $r['data']);
+
+        return $r;
+    }
+
+    /** The ids (of those given) of the Merchandise Inventory records that already have a Sales Register — at least one batch of awards recorded for them (its JEV approved or not). */
+    private function withSalesRegister(array $swaIds): array
+    {
+        $swaIds = array_values(array_filter(array_unique(array_map('intval', $swaIds))));
+        if (!$swaIds) {
+            return [];
+        }
+        try {
+            $out = [];
+            foreach (App\ExecuteRows('SELECT DISTINCT swa_id FROM fims.merchandise_inventory WHERE swa_id IN (' . implode(',', $swaIds) . ')', 'DB') ?: [] as $r) {
+                $out[(int) $r['swa_id']] = true;
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            App\LogError('InfraIarService::withSalesRegister ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /** The area of a Merchandise Inventory project left after its approved Sales Register dispositions (the Area / Units of the list). */
+    public function miBalanceArea(int $swaId, $original)
+    {
+        if ($original === null || $original === '') {
+            return $original;
+        }
+        $area = (float) $original;
+        foreach ($this->miDispositions([$swaId])[$swaId] ?? [] as $d) {
+            $area -= (int) $d['sign'] * (float) $d['area'];
+        }
+
+        return round($area, 2);
+    }
+
+    /** The dispositions of Merchandise Inventory records: the awards recorded to the Sales Register (fims.merchandise_inventory, SR-AWARDED) — swa_id => [{ jev_no, jev_date, accounts, area, cost }], oldest first. Only batches whose JEV is APPROVED / POSTED count. */
+    private function miDispositions(array $swaIds): array
+    {
+        $swaIds = array_values(array_filter(array_unique($swaIds)));
+        if (!$swaIds) {
+            return [];
+        }
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT m.swa_id, m.total_no_accounts AS accounts, m.total_area AS area, m.total_selling_price AS cost, (CASE WHEN m.type_of_merchandise = 'SR-CANCELLATION' THEN -1 ELSE 1 END) AS sign, j.jev_no, TO_CHAR(j.jev_date, 'YYYY-MM-DD') AS jev_date
+                   FROM fims.merchandise_inventory m JOIN fims.journal_entry_vouchers j ON j.jev_id = m.jev_id
+                  WHERE m.type_of_merchandise IN ('SR-AWARDED', 'SR-CANCELLATION') AND m.swa_id IN (" . implode(',', $swaIds) . ') AND ' . $this->approvedJevSql('j') . '
+                  ORDER BY j.jev_date, m.merchandise_inventory_id',
+                'DB'
+            ) ?: [];
+        } catch (\Throwable $e) {
+            App\LogError('InfraIarService::miDispositions ' . $e->getMessage());
+
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['swa_id']][] = $r;
+        }
+
+        return $out;
+    }
+
+    /**
+     * The LEDGER CARD of a Merchandise Inventory record (Completed Development for Sale - Land / Building), like the old Ledger Card: the first line is the project as transferred (reference = its
+     * transfer JEV; Disposable Area / Unit, Project Cost), then one line per DISPOSITION — a batch of awards recorded to the Sales Register (reference = its JEV; # = accounts, Area / Unit, Cost =
+     * the total selling price credited to the inventory account) — each reducing the Balance (Area / Unit, Cost); Cost per Sq. M. = the project's cost ÷ its area. GET /infra-iar/ledger-card?id=
+     */
+    public function ledgerCard(int $id): array
+    {
+        try {
+            $f = $this->fetchById($id);
+            if (empty($f['success']) || !in_array(trim(explode(' - ', (string) ($f['data']['category'] ?? ''), 2)[0]), self::MI_ACCOUNTS, true) || empty($f['data']['transfer_approved'])) {
+                return ['success' => false, 'message' => 'The project is not in the Merchandise Inventory.'];
+            }
+            $r     = $f['data'];
+            foreach ($this->transferList(self::MI_ACCOUNTS, 1, 5, (string) $r['swa_number'], '', '', '')['data'] ?? [] as $x) {   // the project as transferred (area and amount are computed by the list, not by the record)
+                if ((int) $x['swa_id'] === $id) {
+                    $r = $x;
+                    break;
+                }
+            }
+            $area  = (float) ($r['total_land_area'] ?? 0);
+            $cost  = (float) ($r['total_amount'] ?? 0);
+            $unit  = $area > 0 ? $cost / $area : 0.0;
+            $rows  = [['reference' => $r['transfer_jev_no'] ?? null, 'date' => $r['transfer_date'] ?? null, 'units' => 1, 'disposable_area' => $area, 'project_cost' => $cost,
+                       'disposition_units' => null, 'disposition_area' => null, 'disposition_cost' => null, 'balance_area' => $area, 'balance_cost' => $cost, 'cost_per_sqm' => round($unit, 2)]];
+            $bArea = $area;
+            $bCost = $cost;
+            $dUnits = 0;
+            $dArea  = 0.0;
+            $dCost  = 0.0;
+            foreach ($this->miDispositions([$id])[$id] ?? [] as $d) {
+                $sg = (int) $d['sign'];   // 1 = an award (taken from the balance), -1 = a cancellation (added back to it: shown in parentheses)
+                $bArea -= $sg * (float) $d['area'];
+                $bCost -= $sg * (float) $d['cost'];
+                $dUnits += $sg * (int) $d['accounts'];
+                $dArea  += $sg * (float) $d['area'];
+                $dCost  += $sg * (float) $d['cost'];
+                $rows[] = ['reference' => $d['jev_no'], 'date' => $d['jev_date'], 'units' => null, 'disposable_area' => null, 'project_cost' => null, 'cancellation' => $sg < 0,
+                           'disposition_units' => (int) $d['accounts'], 'disposition_area' => (float) $d['area'], 'disposition_cost' => (float) $d['cost'],
+                           'balance_area' => round($bArea, 2), 'balance_cost' => round($bCost, 2), 'cost_per_sqm' => round($unit, 2)];
+            }
+
+            return ['success' => true, 'data' => $rows, 'totals' => [
+                'units' => 1, 'disposable_area' => $area, 'project_cost' => $cost, 'disposition_units' => $dUnits, 'disposition_area' => round($dArea, 2), 'disposition_cost' => round($dCost, 2),
+                'balance_area' => round($bArea, 2), 'balance_cost' => round($bCost, 2),
+            ], 'meta' => ['swa_id' => $id, 'swa_number' => $r['swa_number'], 'project_name' => $r['project_name'], 'project_code' => $r['reference_number'] ?? null, 'category' => $r['category']]];
+        } catch (\Throwable $e) {
+            App\LogError('InfraIarService::ledgerCard ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the Ledger Card.'];
+        }
     }
 
     private function transferList(array $accounts, int $page, int $limit, string $search, string $account, string $bookId, string $rcId): array
@@ -1493,8 +1633,230 @@ class InfraIarService
         }
     }
 
-    /** Paginated list: one row per infrastructure IAR. */
-    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = ''): array
+    /**
+     * Upload MOA/Transfer (Infrastructure tab → Actions): the record's PROJECT REFERENCE (`reference_number`, shown as "Project Reference" — the reference for the merchandise inventory pages later)
+     * and the MOA / transfer documents (a link, or a file already uploaded to the storage — like the documents of a donation). GET /infra-iar/moa?id= → { swa_number, project_name, reference_number, file_attachments }.
+     */
+    public function moaRead(int $id): array
+    {
+        try {
+            $r = App\ExecuteRow("SELECT swa_number, reference_number, moa_node_id::text AS node FROM {$this->t} WHERE donation_details IS NULL AND swa_id = " . (int) $id, 'DB');
+            if (!$r) {
+                return ['success' => false, 'message' => 'Infrastructure record not found.'];
+            }
+            $f = $this->fetchById($id);
+
+            return ['success' => true, 'data' => [
+                'swa_id' => $id, 'swa_number' => $r['swa_number'], 'project_name' => $f['data']['project_name'] ?? null, 'reference_number' => $r['reference_number'],
+                'file_attachments' => (new \PHPMaker2024\FIMS\Service\FileUploadServices())->attachmentsFor($r['node'] ?: null),
+            ]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::moaRead ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the MOA / transfer.'];
+        }
+    }
+
+    /**
+     * The MOA / transfer of a project was uploaded: the Accounting Officer(s) (user level "Accounting Officer") are notified; a click goes to the project's Work-In-Process or Construction in Progress page
+     * (its category tab, the For Transfer card, the project searched and highlighted, its transfer window opened). Sent once per project and person (event_key); never to the uploader; never throws. Returns how many people were notified.
+     */
+    private function notifyMoaUploaded(int $id, string $ref): int
+    {
+        try {
+            $f = $this->fetchById($id);
+            if (empty($f['success'])) {
+                return 0;
+            }
+            $r    = $f['data'];
+            $code = trim(explode(' - ', (string) ($r['category'] ?? ''), 2)[0]);
+            if ($code === '') {   // no pro-forma submitted yet: the account of the first account entry
+                $code = (string) (($r['entries'][0]['account_code'] ?? '') ?: ($r['line_transaction'][0]['lines'][0]['account_code'] ?? ''));
+            }
+            $wip = str_starts_with($code, self::WIP_ACCOUNT);
+            $cip = str_starts_with($code, '1-06-99');
+            if (!$wip && !$cip) {
+                return 0;
+            }
+            $path = ($wip ? 'WorkInProcessPage' : 'ConstructionInProgressPage') . '?tab=' . rawurlencode($code) . '&status=transfer&open=transfer&q=' . rawurlencode((string) $r['swa_number']);
+            try {
+                $link = (string) App\GetUrl($path);
+            } catch (\Throwable $e) {
+                $link = $path;
+            }
+            $link = '/' . ltrim($link, '/');
+            $name = trim((string) ($r['project_name'] ?? '')) !== '' ? $r['project_name'] : $r['swa_number'];
+            $subject = 'MOA/Transfer uploaded';
+            $body    = "{$name} ({$r['swa_number']}) — Project Reference {$ref}: the MOA/Transfer was uploaded. The project can now be transferred in " . ($wip ? 'Work-In-Process' : 'Construction in Progress') . '.';
+
+            $users = App\ExecuteRows(
+                "SELECT DISTINCT u.user_id FROM uac.users u
+                  WHERE COALESCE(u.is_active, TRUE)
+                    AND EXISTS (SELECT 1 FROM regexp_split_to_table(COALESCE(u.user_level_id, ''), ',') AS part(id)
+                                JOIN uac.user_levels ul ON part.id ~ '^\\s*-?\\d+\\s*\$' AND ul.user_level_id = TRIM(part.id)::int
+                                WHERE LOWER(TRIM(ul.name)) = 'accounting officer')",
+                'DB'
+            ) ?: [];
+            $skip  = (int) App\CurrentUserID();
+            $count = 0;
+            foreach ($users as $u) {
+                $uid = (int) $u['user_id'];
+                if ($uid <= 0 || $uid === $skip) {
+                    continue;
+                }
+                if (NotificationService::toUser($uid, $subject, $body, $link, ['sender_id' => $skip > 0 ? $skip : null, 'event_key' => "moa_uploaded:{$id}:{$uid}"]) !== null) {
+                    ++$count;
+                }
+            }
+
+            return $count;
+        } catch (\Throwable $e) {
+            App\LogError("InfraIarService: could not notify the MOA upload of record #{$id} — " . $e->getMessage());
+
+            return 0;
+        }
+    }
+    /** A Project Reference identifies ONE project. Returns "Already existed" when another record already has $ref (case-insensitive), else null. */
+    private function referenceClash(string $ref, int $exceptId): ?string
+    {
+        $r = App\ExecuteRow("SELECT swa_id FROM {$this->t} WHERE swa_id <> " . (int) $exceptId . ' AND LOWER(TRIM(reference_number)) = LOWER(' . $this->q($ref) . ') LIMIT 1', 'DB');
+        if (!$r) {
+            return null;
+        }
+
+        return 'Already existed';
+    }
+
+    /** POST /infra-iar/reference-save?id= { reference_number } — edits the Project Reference (= the Project Code shown on the lifecycle pages) of a record: Merchandise Inventory → Edit, and the transfer window. */
+    public function referenceSave(int $id, string $ref): array
+    {
+        try {
+            $ref = trim($ref);
+            if ($ref === '' || mb_strlen($ref) > 100) {
+                return ['success' => false, 'message' => 'Enter the Project Code (up to 100 characters).'];
+            }
+            if (!App\ExecuteRow("SELECT swa_id FROM {$this->t} WHERE donation_details IS NULL AND swa_id = " . (int) $id, 'DB')) {
+                return ['success' => false, 'message' => 'Infrastructure record not found.'];
+            }
+            if ($this->withSalesRegister([$id])) {
+                return ['success' => false, 'message' => 'The project already has a Sales Register: its Project Code can no longer be changed.', 'httpCode' => 409];
+            }
+            if ($clash = $this->referenceClash($ref, $id)) {
+                return ['success' => false, 'message' => $clash, 'httpCode' => 409];
+            }
+            App\Execute("UPDATE {$this->t} SET reference_number = " . $this->q($ref) . ' WHERE swa_id = ' . (int) $id, 'DB');
+
+            return ['success' => true, 'message' => 'Project Code ' . $ref . ' saved.', 'data' => ['reference_number' => $ref]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::referenceSave ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the Project Code.'];
+        }
+    }
+
+    /** POST /infra-iar/moa-save?id= { reference_number, file_data[{document_name, link}] } — saves the Project Reference and adds the documents to the record's MOA batch. */
+    public function moaSave(int $id, array $body, ?int $userId = null): array
+    {
+        try {
+            $cur = App\ExecuteRow("SELECT moa_node_id::text AS node FROM {$this->t} WHERE donation_details IS NULL AND swa_id = " . (int) $id, 'DB');
+            if (!$cur) {
+                return ['success' => false, 'message' => 'Infrastructure record not found.'];
+            }
+            $ref = trim((string) ($body['reference_number'] ?? ''));
+            if ($ref === '' || mb_strlen($ref) > 100) {
+                return ['success' => false, 'message' => 'Enter the Reference Number (up to 100 characters).'];
+            }
+            if ($clash = $this->referenceClash($ref, $id)) {
+                return ['success' => false, 'message' => $clash, 'httpCode' => 409];
+            }
+            $files = array_values(array_filter(is_array($body['file_data'] ?? null) ? $body['file_data'] : [], 'is_array'));
+            if (count($files) > 50) {
+                return ['success' => false, 'message' => 'Send up to 50 documents.'];
+            }
+            foreach ($files as $i => $fl) {
+                $name = trim((string) ($fl['document_name'] ?? ''));
+                $link = trim((string) ($fl['link'] ?? ''));
+                if ($name === '' || mb_strlen($name) > 225 || $link === '') {
+                    return ['success' => false, 'message' => 'Document ' . ($i + 1) . ': a name (up to 225 characters) and a link are required.'];
+                }
+            }
+            $node = strtolower(trim((string) ($cur['node'] ?? '')));
+            $new  = !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $node);
+            $first = $new;   // the first upload of this project's MOA
+            if ($new && !$files) {
+                return ['success' => false, 'message' => 'Upload the MOA / transfer document (a picture or a link).'];
+            }
+            $by = $userId ? (int) $userId : 'NULL';
+            App\Execute('BEGIN', 'DB');
+            try {
+                if ($new) {
+                    $node = (string) App\ExecuteScalar('SELECT gen_random_uuid()::TEXT', 'DB');
+                }
+                foreach ($files as $fl) {
+                    $row = App\ExecuteRow(
+                        'INSERT INTO fims.ip_filemeta (document_name, link, created_by) VALUES (' . $this->q(trim((string) $fl['document_name'])) . ', ' . $this->q(trim((string) $fl['link'])) . ", {$by}) RETURNING id, node_id",
+                        'DB'
+                    );
+                    if (empty($row['node_id'])) {
+                        throw new \RuntimeException('Failed to save a document.');
+                    }
+                    App\Execute('INSERT INTO fims.file_attachments (multiple_node_id, file_node_id, created_by) VALUES (' . $this->q($node) . '::uuid, ' . $this->q(trim((string) $row['node_id'])) . "::uuid, {$by})", 'DB');
+                }
+                App\Execute("UPDATE {$this->t} SET reference_number = " . $this->q($ref) . ($new ? ', moa_node_id = ' . $this->q($node) . '::uuid' : '') . ' WHERE swa_id = ' . (int) $id, 'DB');
+                App\Execute('COMMIT', 'DB');
+            } catch (\Throwable $e) {
+                App\Execute('ROLLBACK', 'DB');
+                throw $e;
+            }
+
+            if ($first) {
+                $this->notifyMoaUploaded((int) $id, $ref);   // the Accounting Officer(s) are told
+            }
+
+            return ['success' => true, 'message' => 'Project Reference ' . $ref . ' saved.', 'data' => ['reference_number' => $ref]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::moaSave ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the MOA / transfer.'];
+        }
+    }
+    /**
+     * The cards of the Infrastructure tab (IAR module), by PHYSICAL accomplishment (the work items' % added up), like Construction in Progress:
+     *   ongoing      — projects under 100% that are not transferred;   for_transfer — projects at 90% or more with no transfer yet;   completed — projects at 100%, or transferred (approved).
+     */
+    private function infraBucket(array $r): array
+    {
+        $pct   = (float) ($r['accomplishment'] ?? 0);
+        $moved = !empty($r['transfer_approved']);
+
+        return [
+            'ongoing'  => !$moved && $pct < 100.0,
+            'transfer' => !$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id']),
+            'completed' => $moved || $pct >= 100.0,
+        ];
+    }
+
+    /** GET /infra-iar/summary — the counts of the three cards: { ongoing, for_transfer, completed }. */
+    public function infraSummary(): array
+    {
+        try {
+            $rows = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE s.donation_details IS NULL", 'DB') ?: [];
+            $n    = ['ongoing' => 0, 'for_transfer' => 0, 'completed' => 0];
+            foreach ($this->live($rows) as $r) {
+                $b = $this->infraBucket($this->shape($r));
+                $n['ongoing']      += $b['ongoing'] ? 1 : 0;
+                $n['for_transfer'] += $b['transfer'] ? 1 : 0;
+                $n['completed']    += $b['completed'] ? 1 : 0;
+            }
+
+            return ['success' => true, 'data' => $n];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /** Paginated list: one row per infrastructure IAR. $status = a card: ongoing | transfer | completed (filtered, and paged, here — the % comes from the work items). */
+    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $status = ''): array
     {
         try {
             $where = 's.donation_details IS NULL';   // donated assets have their own list (donatedList)
@@ -1511,6 +1873,17 @@ class InfraIarService
             $limit  = max(1, $limit);
             $page   = max(1, $page);
             $offset = ($page - 1) * $limit;
+            if (in_array($status, ['ongoing', 'transfer', 'completed'], true)) {   // a card: filter by the physical accomplishment, then page
+                $all  = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE {$where} ORDER BY s.swa_id DESC", 'DB') ?: [];
+                $all  = array_values(array_filter(array_map(fn($r) => $this->shape($r), $this->live($all)), fn($r) => $this->infraBucket($r)[$status]));
+                $cnt  = count($all);
+
+                return [
+                    'success'    => true,
+                    'data'       => array_slice($all, $offset, $limit),
+                    'pagination' => ['total' => $cnt, 'per_page' => $limit, 'current_page' => $page, 'last_page' => max(1, (int) ceil($cnt / $limit))],
+                ];
+            }
             $total  = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->t} s LEFT JOIN fims.budget_allocation a ON a.allocation_id = s.allocation_id {$this->projectBlockSql()} WHERE {$where}", 'DB');
             $rows   = App\ExecuteRows('SELECT ' . self::COLS . " {$this->from()} WHERE {$where} ORDER BY s.swa_id DESC LIMIT {$limit} OFFSET {$offset}", 'DB') ?: [];
 
@@ -1776,6 +2149,12 @@ class InfraIarService
     /** The Percentage of Completion (payment) from which a project can be transferred. */
     public const TRANSFER_MIN_PCT = 90.0;
 
+    /** A project can be transferred (and is listed under For Transfer) only once its MOA / transfer was uploaded in the Infrastructure tab — i.e. it has its Project Reference. */
+    private function hasMoa(array $r): bool
+    {
+        return trim((string) ($r['reference_number'] ?? '')) !== '';
+    }
+
     /** What the project's Disbursement Voucher paid: the RFA's DV gross amount once it is RELEASED (same figure as the Work-In-Process page). */
     private function paidFor(int $allocationId): float
     {
@@ -1859,9 +2238,12 @@ class InfraIarService
                 'amount' => round($amount, 2),
                 'debit_accounts' => array_map(fn($c) => ['account_code' => $c, 'account_title' => $titles[$c] ?? ''], $targets), 'kind' => $fa ? 'fa' : 'wip', 'basis' => $fa ? 'physical' : 'payment',
                 'amount_paid' => $paid, 'percent_completion' => $pct, 'min_percent' => self::TRANSFER_MIN_PCT,
-                'eligible' => $pct >= self::TRANSFER_MIN_PCT,
+                'has_moa' => $this->hasMoa($r), 'eligible' => $pct >= self::TRANSFER_MIN_PCT && $this->hasMoa($r),
                 'transfer' => $r['transfer_jev_id'] ? ['jev_id' => $r['transfer_jev_id'], 'jev_no' => $r['transfer_jev_no'], 'account_code' => $r['transfer_account'], 'amount' => $r['transfer_amount'], 'jev_date' => $r['transfer_date']] : null,
                 'rc_id' => $lines[0]['rc_id'] ?? null,
+                // the MOA / transfer uploaded in the Infrastructure tab: shown at the left of the transfer window
+                'reference_number' => $r['reference_number'] ?? null,
+                'moa_documents'    => (new \PHPMaker2024\FIMS\Service\FileUploadServices())->attachmentsFor(App\ExecuteScalar("SELECT moa_node_id::text FROM {$this->t} WHERE swa_id = " . (int) $id, 'DB') ?: null),
             ]];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
@@ -1882,6 +2264,9 @@ class InfraIarService
         $d = $p['data'];
         if ($d['transfer']) {
             return [null, ["This project was already transferred as Journal Entry Voucher {$d['transfer']['jev_no']}.", 409]];
+        }
+        if (!$d['has_moa']) {
+            return [null, ['Upload the MOA/Transfer of this project first (IAR module → Infrastructure tab → Actions → Upload MOA/Transfer): the transfer needs its Project Reference.', 400]];
         }
         if (!$d['eligible']) {
             return [null, [($fa ? 'The Physical Accomplishment is ' : 'The Percentage of Completion is ') . number_format($d['percent_completion'], 2) . '%; the transfer needs ' . number_format(self::TRANSFER_MIN_PCT, 0) . '% or more.', 400]];
