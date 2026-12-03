@@ -59,7 +59,13 @@ function project_resolveMineRcId($request, array $params): string
 $app->get('/project/all', function ($request, $response, $args) use ($ProjectService) {
     try {
         $params = $request->getQueryParams();
-        $rcId   = project_resolveMineRcId($request, $params);
+        // An explicit rc_id (form/budget-req-form.php's Project typeahead, scoped to the request-level
+        // Region picked there) wins over scope=mine — the two are different callers' own ways of asking
+        // for the same filter, project_resolveMineRcId() only recognizes the latter.
+        $rcId   = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId === '') {
+            $rcId = project_resolveMineRcId($request, $params);
+        }
         $result = $ProjectService->fetchAlls(null, 10, $params['search'] ?? '', $params['program_code'] ?? '', $params['sub_program_code'] ?? '', $rcId);
 
         return $response->withJson($result);
@@ -74,7 +80,11 @@ $app->get('/project/list', function ($request, $response, $args) use ($ProjectSe
         $params = $request->getQueryParams();
         $page   = isset($params['page']) ? (int) $params['page'] : 1;
         $limit  = isset($params['limit']) ? (int) $params['limit'] : 10;
-        $rcId   = project_resolveMineRcId($request, $params);
+        // Same explicit-rc_id-wins-over-scope=mine rule as /project/all — see its own comment.
+        $rcId   = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId === '') {
+            $rcId = project_resolveMineRcId($request, $params);
+        }
 
         $result = $ProjectService->fetchAlls($page, $limit, $params['search'] ?? '', $params['program_code'] ?? '', $params['sub_program_code'] ?? '', $rcId);
 

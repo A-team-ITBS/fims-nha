@@ -186,7 +186,7 @@ class DeductionRemittanceService
             if (!isset(self::AGENCIES[$agency])) {
                 return ['success' => false, 'message' => 'Unknown agency.'];
             }
-            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
@@ -226,7 +226,7 @@ class DeductionRemittanceService
             unset($em);
 
             return ['success' => true, 'data' => [
-                'label' => (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $p['fiscal_yr'],
+                'label' => PayrollManagementService::periodLabel($p),
                 'agency' => $agency, 'agency_name' => self::AGENCIES[$agency],
                 'items' => array_values($items), 'employees' => array_values($employees),
             ]];
@@ -411,8 +411,8 @@ class DeductionRemittanceService
                 return ['success' => false, 'message' => $err];
             }
             $periodId = (int) $rem['payroll_period_id'];
-            $p        = App\ExecuteRow("SELECT fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
-            $label    = (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $p['fiscal_yr'];
+            $p        = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $label    = PayrollManagementService::periodLabel($p);
             $group    = [$rem];   // one agency per remittance DV
             $byAcct = [];
             $emp = $gov = 0.0;
@@ -557,7 +557,7 @@ class DeductionRemittanceService
     {
         try {
             $row = App\ExecuteRow(
-                "SELECT rm.payroll_remittance_id, rm.remittance_agency, rm.total_amount, rm.due_date, p.fiscal_yr, p.payroll_month
+                "SELECT rm.payroll_remittance_id, rm.remittance_agency, rm.total_amount, rm.due_date, p.fiscal_yr, p.payroll_month, p.payroll_type
                    FROM {$this->table} rm JOIN {$this->tPeriod} p ON p.payroll_period_id = rm.payroll_period_id
                   WHERE rm.disbursement_voucher_id = {$dvId} AND rm.remittance_status <> 'CANCELLED' LIMIT 1",
                 'DB'
@@ -574,7 +574,7 @@ class DeductionRemittanceService
         $all = App\ExecuteRows("SELECT remittance_agency, total_amount FROM {$this->table} WHERE disbursement_voucher_id = {$dvId} AND remittance_status <> 'CANCELLED'", 'DB') ?: [];
         $row['agency_name']  = implode(', ', array_map(fn ($r) => self::AGENCIES[$r['remittance_agency']] ?? $r['remittance_agency'], $all));
         $row['total_amount'] = round(array_sum(array_map('floatval', array_column($all, 'total_amount'))), 2);
-        $row['label'] = (self::MONTHS[(int) $row['payroll_month']] ?? '') . ' ' . $row['fiscal_yr'];
+        $row['label'] = PayrollManagementService::periodLabel($row);
         $periodId = (int) App\ExecuteScalar("SELECT payroll_period_id FROM {$this->table} WHERE payroll_remittance_id = " . (int) $row['payroll_remittance_id'], 'DB');
 
         return $row + $this->payrollRef($periodId);
@@ -685,14 +685,14 @@ class DeductionRemittanceService
     private function agencyTotals(string $periodWhere): array
     {
         $rows = App\ExecuteRows(
-            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, i.category, ri.account_code,
+            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, i.category, ri.account_code,
                     SUM(ri.amount) AS amount, COUNT(DISTINCT r.employee_id) AS employees, COUNT(DISTINCT i.payroll_item_id) AS items
                FROM {$this->tPeriod} p
                JOIN {$this->tRecord} r ON r.payroll_period_id = p.payroll_period_id
                JOIN {$this->tLine} ri ON ri.payroll_record_id = r.payroll_record_id
                JOIN {$this->tItem} i ON i.payroll_item_id = ri.payroll_item_id
               WHERE {$periodWhere} AND i.category IN ('DEDUCTION', 'REFUND', 'EMPLOYER_SHARE')
-              GROUP BY p.payroll_period_id, i.category, ri.account_code",
+              GROUP BY p.payroll_period_id, p.payroll_type, i.category, ri.account_code",
             'DB'
         ) ?: [];
         $g = [];
@@ -703,7 +703,7 @@ class DeductionRemittanceService
             }
             $key = $r['payroll_period_id'] . '|' . $agency;
             $g[$key] ??= ['payroll_period_id' => (int) $r['payroll_period_id'], 'fiscal_yr' => (int) $r['fiscal_yr'], 'payroll_month' => (int) $r['payroll_month'],
-                'label' => (self::MONTHS[(int) $r['payroll_month']] ?? '') . ' ' . $r['fiscal_yr'], 'month_name' => self::MONTHS[(int) $r['payroll_month']] ?? '',
+                'label' => PayrollManagementService::periodLabel($r), 'month_name' => self::MONTHS[(int) $r['payroll_month']] ?? '',
                 'agency' => $agency, 'agency_name' => self::AGENCIES[$agency], 'employee_share' => 0.0, 'employer_share' => 0.0, 'employees' => 0, 'items' => 0];
             $g[$key][$kind === 'EMPLOYER' ? 'employer_share' : 'employee_share'] += $signed;
             $g[$key]['employees'] = max($g[$key]['employees'], (int) $r['employees']);

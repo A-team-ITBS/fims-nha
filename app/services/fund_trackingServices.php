@@ -944,6 +944,7 @@ class FundTrackingServices
             ));
             $nested = $this->attachChildren($nested, $typeIds, $childCond);
             $nested = $this->attachSupplementalStatus($nested);
+            $nested = $this->attachSaroLedger($nested);
 
             return [
                 'success' => true,
@@ -1124,6 +1125,38 @@ class FundTrackingServices
     }
 
     // -----------------------------------------------------------------------
+    // The SARO ledger on a SARO row — fims.saro_transaction (SaroTransactionService)
+    //
+    // What the RFAs charged to a SARO have taken off it is NOT written onto the SARO: fund_tracking.amount stays the original allotment, and the figures are worked out
+    // from the ledger each time —
+    //   rfa_charged   the total the RFAs attached to the SARO have taken off it (positive)
+    //   saro_balance  amount − rfa_charged
+    // Only SARO rows get them (an NCA, a Trust Fund or an OR has none: the keys are absent). A failed lookup never blocks the list.
+    //
+    // @param list<array<string,mixed>> $rows nested rows (nestRow())
+    // @return list<array<string,mixed>>
+    // -----------------------------------------------------------------------
+    private function attachSaroLedger(array $rows): array
+    {
+        try {
+            $isSaro = static fn (array $r): bool => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? ''))) === 'SARO';
+            $charged = (new SaroTransactionService())->chargedBySaro(array_column(array_filter($rows, $isSaro), 'id'));
+            foreach ($rows as &$row) {
+                if ($isSaro($row)) {
+                    $took = $charged[(int) $row['id']] ?? 0.0;
+                    $row['rfa_charged'] = $took;
+                    $row['saro_balance'] = round((float) ($row['amount'] ?? 0) - $took, 2);
+                }
+            }
+            unset($row);
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::attachSaroLedger '.$e->getMessage());
+        }
+
+        return $rows;
+    }
+
+    // -----------------------------------------------------------------------
     // Fetch one by ID — /fund_tracking/read/{id}
     // -----------------------------------------------------------------------
     public function fetchById(int|string $id): array
@@ -1160,6 +1193,17 @@ class FundTrackingServices
 
             // Supplemental Fund details (fmd.supplemental_fund_details), or null
             $nested['supplemental'] = $this->fetchSupplementalDetails($id);
+
+            // A SARO also carries its ledger: what RFAs charged to it have taken off (rfa_charged, saro_balance) and the movements themselves (rfa_transactions)
+            [$nested] = $this->attachSaroLedger([$nested]);
+            if (array_key_exists('saro_balance', $nested)) {
+                try {
+                    $nested['rfa_transactions'] = (new SaroTransactionService())->forSaro($id, (float) ($nested['amount'] ?? 0));
+                } catch (\Throwable $e) {
+                    App\LogError('FundTrackingServices::fetchById (saro ledger) '.$e->getMessage());
+                    $nested['rfa_transactions'] = [];
+                }
+            }
 
             return ['success' => true, 'data' => $nested];
         } catch (\Exception $e) {

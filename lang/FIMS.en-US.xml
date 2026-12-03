@@ -1,4 +1,4 @@
-<ew-language date="2026/12/2" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/3" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -7,6 +7,9 @@
     </menu>
     <menu id="9">
       <phrase id="menutext" value="Dashboard" />
+    </menu>
+    <menu id="982">
+      <phrase id="menutext" value="COE Budget Allocation" />
     </menu>
     <menu id="541">
       <phrase id="menutext" value="COB Preparation" />
@@ -104,6 +107,9 @@
     <menu id="757">
       <phrase id="menutext" value="Collections and Deposits" />
     </menu>
+    <menu id="981">
+      <phrase id="menutext" value="Cross Access and Reversion" />
+    </menu>
     <menu id="551">
       <phrase id="menutext" value="Registry" />
     </menu>
@@ -124,6 +130,9 @@
     </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
+    </menu>
+    <menu id="979">
+      <phrase id="menutext" value="Cash in Bank Register" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -167,6 +176,9 @@
     <menu id="977">
       <phrase id="menutext" value="Financial Schedules" />
     </menu>
+    <menu id="980">
+      <phrase id="menutext" value="Treasury Reports" />
+    </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
     </menu>
@@ -178,6 +190,9 @@
     </menu>
     <menu id="396">
       <phrase id="menutext" value="Journals" />
+    </menu>
+    <menu id="983">
+      <phrase id="menutext" value="Project Ledger" />
     </menu>
     <menu id="651">
       <phrase id="menutext" value="Accounts Set-up" />
@@ -1915,6 +1930,21 @@
     </table>
     <table id="project_costing_page">
       <phrase id="tblcaption" value="Project Costing" />
+    </table>
+    <table id="cibr_page">
+      <phrase id="tblcaption" value="Cash in Bank Register" />
+    </table>
+    <table id="treasury_reports_page">
+      <phrase id="tblcaption" value="Treasury Reports" />
+    </table>
+    <table id="cross_access_and_reversion_page">
+      <phrase id="tblcaption" value="Cross Access and Reversion" />
+    </table>
+    <table id="coe_budget_allocation_dashboard_page">
+      <phrase id="tblcaption" value="COE Budget Allocation" />
+    </table>
+    <table id="project_ledger_page">
+      <phrase id="tblcaption" value="Project Ledger" />
     </table>
   </project>
 </ew-language>

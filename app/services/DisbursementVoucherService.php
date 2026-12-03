@@ -101,6 +101,10 @@ class DisbursementVoucherService
     // Deduction types a voucher may carry only once (fims.deduction_types.code) — see prepareDeductions().
     private const SINGLE_DEDUCTION_TYPES = ['RETENTION', 'RECOUPMENT', 'PENALTY_TAX', 'VAT'];
 
+    // BIR EWT convention: gross_amount is VAT-inclusive, so ATC withholding tax is computed net of the
+    // standard 12% VAT — see vatExclusiveBase()/prepareAtcLines().
+    private const VAT_FACTOR = 1.12;
+
     private const EDITABLE      = ['DRAFT', 'REJECTED'];
     private const DELETABLE     = ['DRAFT', 'CANCELLED'];
     private const SAVE_STATUSES = ['DRAFT', 'FOR_FMD_REVIEW'];
@@ -443,7 +447,7 @@ class DisbursementVoucherService
         [$deductionErrors, $deductionLines] = $this->prepareDeductions($body['deductions'] ?? [], $gross);
         $errors            = array_merge($errors, $deductionErrors);
         $fields['deductions'] = $deductionLines;
-        $totalDeductions   = array_sum(array_column($deductionLines, 'deduction_amount'));
+        $totalDeductions   = $this->netAmountDeductions($deductionLines, $gross);
         $fields['net_amount'] = round($gross - $totalDeductions, 2);
         if ($gross > 0 && $fields['net_amount'] < 0) {
             $errors[] = 'Total deductions (' . number_format($totalDeductions, 2) . ') cannot exceed the Amount (' . number_format($gross, 2) . ').';
@@ -630,6 +634,7 @@ class DisbursementVoucherService
 
             $out[] = [
                 'deduction_type_id' => (int) $typeId,
+                'code'              => $type['code'],
                 'rate'              => $rate,
                 'gross_amount'      => $gross,
                 'deduction_amount'  => $amount,
@@ -638,6 +643,51 @@ class DisbursementVoucherService
         }
 
         return [$errors, $out];
+    }
+
+    /**
+     * The base ATC withholding tax is computed on. A 'VAT' deduction line's own gross_amount already
+     * IS this base — the frontend (vf_syncVat()/vf_vatSplit()) stores Gross / 1.12 there for Inclusive,
+     * or Gross unchanged for Exclusive (VAT is added on top there, not backed out) — so this just reads
+     * whichever one was saved, rather than assuming Inclusive by re-deriving Gross / 1.12 itself. Falls
+     * back to the Inclusive default (Gross / 1.12) when there's no VAT line at all.
+     */
+    private function vatExclusiveBase(array $deductionRows, float $dvGross): float
+    {
+        foreach ($deductionRows as $d) {
+            if (($d['code'] ?? null) === 'VAT') {
+                $base = (float) ($d['gross_amount'] ?? 0);
+                if ($base > 0) {
+                    return $base;
+                }
+                break;
+            }
+        }
+
+        return round($dvGross / self::VAT_FACTOR, 2);
+    }
+
+    /**
+     * Net Amount = Gross − deductions, except an Exclusive VAT line: it represents VAT added ON TOP of
+     * Gross (the typed Amount is the pre-VAT base, e.g. an invoice's VAT-exclusive price), not VAT
+     * withheld FROM Gross — so it's added back (ADDS to Net) instead of subtracted, the opposite of
+     * every other deduction. Inclusive VAT is already folded into Gross, so it's subtracted normally
+     * like any other deduction (same inferral as vatExclusiveBase(): Exclusive leaves the VAT line's own
+     * gross_amount equal to the DV's gross; Inclusive backs it out, so it's always less).
+     */
+    private function netAmountDeductions(array $deductionRows, float $dvGross): float
+    {
+        $total = 0.0;
+        foreach ($deductionRows as $d) {
+            $amount = (float) ($d['deduction_amount'] ?? 0);
+            if (($d['code'] ?? null) === 'VAT' && (float) ($d['gross_amount'] ?? 0) >= $dvGross - 0.005) {
+                $total -= $amount;
+            } else {
+                $total += $amount;
+            }
+        }
+
+        return round($total, 2);
     }
 
     /** Full replace of a DV's deduction lines — same upsert shape as the JEV lines. */
@@ -1174,16 +1224,14 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
         ) ?: [];
         if ($payrollRfas) {
-            $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . ($months[(int) $r['payroll_month']] ?? '') . " {$r['fiscal_yr']} payroll RFA — "
-                . 'only that month\'s payroll DV can use it.', $payrollRfas), null];
+            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . PayrollManagementService::periodLabel($r) . ' payroll RFA — '
+                . 'only that payroll\'s DV can use it.', $payrollRfas), null];
         }
         $budget = 0.0;
         $remaining = 0.0;
@@ -1236,19 +1284,18 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type",
             'DB'
         );
         if (!$payroll) {
             return [[], null];   // validateDvLink() reports a missing month
         }
-        $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        $label  = ($months[(int) $payroll['payroll_month']] ?? 'Month ' . $payroll['payroll_month']) . ' ' . $payroll['fiscal_yr'];
+        $label  = PayrollManagementService::periodLabel($payroll);
 
         // The month's own RFA (Payroll Management → Create RFA) is the only one its DV may use. A DV saved before payroll RFAs
         // existed (being edited, the month has none) keeps the older rules below.
@@ -1801,16 +1848,18 @@ class DisbursementVoucherService
 
     /**
      * Validates the `atc_lines` array from saveJournalEntry()'s body — withholding tax is optional
-     * (0 or more classifications; a DV can withhold under more than one ATC at once).
+     * (0 or more classifications; a DV can withhold under more than one ATC at once — e.g. Final
+     * Withholding VAT (WV010) and an EWT code (e.g. WC157) are two DIFFERENT taxes on the SAME
+     * VAT-exclusive amount, not a split of one pool between them, so every line gets the full base).
      * withholding_tax is always server-computed from tax_base/rate, never trusted from the client,
-     * same convention as deduction_amount. Returns [errors[], rows[], totalWithholding].
+     * same convention as deduction_amount; tax_base is likewise always server-computed now (Gross /
+     * 1.12), never trusted from the client. Returns [errors[], rows[], totalWithholding].
      */
-    private function prepareAtcLines(mixed $rows, ?float $dvGross = null): array
+    private function prepareAtcLines(mixed $rows, float $vatExclusiveBase): array
     {
-        $errors    = [];
-        $out       = [];
-        $total     = 0.0;
-        $baseTotal = 0.0;
+        $errors = [];
+        $out    = [];
+        $total  = 0.0;
         if (!is_array($rows)) {
             return [$errors, $out, $total];
         }
@@ -1822,39 +1871,26 @@ class DisbursementVoucherService
             $n          = $i + 1;
             $atcCode    = trim((string) ($row['atc_code'] ?? ''));
             $rate       = is_numeric($row['rate'] ?? null) ? (float) $row['rate'] : 0.0;
-            $taxBase    = is_numeric($row['tax_base'] ?? null) ? (float) $row['tax_base'] : 0.0;
             $chargeability = trim((string) ($row['chargeability'] ?? ''));
-            if ($atcCode === '' && $taxBase <= 0) {
+            if ($atcCode === '') {
                 continue; // a fully blank trailing row
             }
-            if ($atcCode === '') {
-                $errors[] = "ATC line {$n}: ATC code is required.";
-            } elseif ((int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableAtc . ' WHERE atc_code = ' . $this->str($atcCode) . ' AND is_active = TRUE', 'DB') === 0) {
+            if ((int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableAtc . ' WHERE atc_code = ' . $this->str($atcCode) . ' AND is_active = TRUE', 'DB') === 0) {
                 $errors[] = "ATC line {$n}: ATC code '{$atcCode}' does not exist or is inactive.";
-            }
-            if ($taxBase <= 0) {
-                $errors[] = "ATC line {$n}: tax base must be greater than zero.";
             }
             if ($chargeability !== '' && (int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableRc . ' WHERE rc_id = ' . $this->str($chargeability), 'DB') === 0) {
                 $errors[] = "ATC line {$n}: chargeability '{$chargeability}' is not a known Responsibility Center.";
             }
 
-            $withholdingTax = round($taxBase * $rate / 100, 2);
+            $withholdingTax = round($vatExclusiveBase * $rate / 100, 2);
             $total += $withholdingTax;
-            $baseTotal += $taxBase;
             $out[] = [
                 'atc_code'        => $atcCode,
                 'rate'            => $rate,
-                'tax_base'        => $taxBase,
+                'tax_base'        => $vatExclusiveBase,
                 'withholding_tax' => $withholdingTax,
                 'chargeability'   => $chargeability !== '' ? $chargeability : null,
             ];
-        }
-
-        // The ATC lines split ONE base between them (e.g. 60k at 2% + 40k at 5%): their Tax Bases adding up to more
-        // than the DV's Amount means the same money is being withheld on twice (a second line left at the whole base).
-        if ($dvGross !== null && round($baseTotal, 2) - round($dvGross, 2) > 0.005) {
-            $errors[] = 'ATC tax bases total ' . number_format($baseTotal, 2) . ', which is more than the Amount (' . number_format($dvGross, 2) . ') — split the base between the ATC lines.';
         }
 
         return [$errors, $out, round($total, 2)];
@@ -2031,8 +2067,12 @@ class DisbursementVoucherService
             [$dedErrors, $cleanDeductions] = $this->prepareDeductions($deductions, (float) $dv['gross_amount']);
             $errors = array_merge($errors, $dedErrors);
         }
+        // $deductions is null on the create()/update() pre-fill path — its own deduction lines (including
+        // any VAT line) are already persisted by the time persistJournalEntry() runs there, so fall back
+        // to what's on file for this DV instead of re-validating a body that was never passed in.
+        $vatExclusiveBase = $this->vatExclusiveBase($cleanDeductions ?? $this->fetchDeductions($dvId), (float) $dv['gross_amount']);
 
-        [$atcErrors, $cleanAtc, $totalWithholding] = $this->prepareAtcLines($atcLines, (float) $dv['gross_amount']);
+        [$atcErrors, $cleanAtc, $totalWithholding] = $this->prepareAtcLines($atcLines, $vatExclusiveBase);
         $errors = array_merge($errors, $atcErrors);
 
         [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines($lines);
@@ -2054,7 +2094,7 @@ class DisbursementVoucherService
             $this->replaceDeductions($dvId, $cleanDeductions);
         }
 
-        $totalDeductions = (float) (App\ExecuteScalar("SELECT COALESCE(SUM(deduction_amount), 0) FROM {$this->tableDvDeductions} WHERE dv_id = {$dvId}", 'DB') ?? 0);
+        $totalDeductions = $this->netAmountDeductions($this->fetchDeductions($dvId), (float) $dv['gross_amount']);
         $netAmount       = round((float) $dv['gross_amount'] - $totalDeductions - $totalWithholding, 2);
         if ($netAmount < 0) {
             return ['success' => false, 'message' => 'Validation failed.', 'errors' => ['Deductions (' . number_format($totalDeductions, 2) . ') plus withholding tax (' . number_format($totalWithholding, 2) . ') cannot exceed the Amount (' . number_format((float) $dv['gross_amount'], 2) . ').']];

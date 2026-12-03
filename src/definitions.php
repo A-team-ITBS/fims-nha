@@ -183,6 +183,11 @@ return [
     "investment_property_page" => \DI\create(InvestmentPropertyPage::class),
     "financial_schedules_page" => \DI\create(FinancialSchedulesPage::class),
     "project_costing_page" => \DI\create(ProjectCostingPage::class),
+    "cibr_page" => \DI\create(CibrPage::class),
+    "treasury_reports_page" => \DI\create(TreasuryReportsPage::class),
+    "cross_access_and_reversion_page" => \DI\create(CrossAccessAndReversionPage::class),
+    "coe_budget_allocation_dashboard_page" => \DI\create(CoeBudgetAllocationDashboardPage::class),
+    "project_ledger_page" => \DI\create(ProjectLedgerPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

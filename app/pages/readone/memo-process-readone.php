@@ -589,6 +589,153 @@ function mpr_docsHtml(files) {
     }).join('')}</ul>`;
 }
 
+/* ── Requirements Checklist (CBA only) ────────────────────────
+   "Issuance of Certificate of Budget Allocation (CBA)" — same ids, text and order as the form's own copy
+   (budget-allocation-form.php, CBA_REQUIREMENTS). Read-only here: a checkmark/blank per saved
+   budget_allocation.requirements_checklist. */
+const MPR_CBA_REQUIREMENTS = [
+    { id: 1, text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+    { id: 2, text: 'Approved Budget for the Contract (ABC) for Bid-Out Projects or Project Profile for Community Based Initiative Approach (CBIA)/LGU Implemented Projects' },
+    { id: 3, text: 'Cost Estimates (for Insurance Premium, Security/Janitorial Services, etc)' },
+    { id: 4, text: 'Management Approved Annual Procurement Plan' },
+    { id: 5, text: 'Project Proposal' },
+    { id: 6, text: 'For Variation Order (VO), endorsement from the HTTRD or POSDD' },
+];
+
+function mpr_requirementsChecklistHtml(checklist, fiscalYear) {
+    checklist = (checklist && typeof checklist === 'object') ? checklist : {};
+    const year = fiscalYear || '____';
+    const mark = (item, col) => {
+        const row = checklist[item.id] || checklist[String(item.id)] || {};
+        return row[col] ? '✓' : '';
+    };
+    const body = MPR_CBA_REQUIREMENTS.map(item => `<tr>
+        <td>${item.id}. ${mrq_esc(item.text.replace('%YEAR%', year))}</td>
+        <td style="text-align:center;">${mark(item, 'original')}</td>
+        <td style="text-align:center;">${mark(item, 'photocopy')}</td>
+    </tr>`).join('');
+    return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <tbody>${body}</tbody>
+    </table></div>`;
+}
+
+/* ── Requirements Checklist (RFA only) ────────────────────────
+   "Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of Funds (CAF)" —
+   same ids, text and order as the form's own copy (budget-allocation-form.php, RFA_REQUIREMENTS). Item 1 stands
+   alone; items 2-6 are a group heading (no checkbox) over its own lettered sub-items. Read-only here — shown on the
+   RFA's own Details card (mpr_render()) and again, from the same data, on the CAF tab (mpr_cafContextHtml()) since a
+   CAF has no checklist of its own. */
+const MPR_RFA_REQUIREMENTS = [
+    { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+    { group: 'For CBIA Projects', items: [
+        { id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
+        { id: '2b', letter: 'b', text: 'Notice of Award (NOA)' },
+        { id: '2c', letter: 'c', text: 'Board Resolution' },
+        { id: '2d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+    ] },
+    { group: 'For Bid-Out Projects', items: [
+        { id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
+        { id: '3b', letter: 'b', text: 'NOA' },
+        { id: '3c', letter: 'c', text: 'Board Resolution' },
+        { id: '3d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+    ] },
+    { group: 'For LGU-Implemented Project', items: [
+        { id: '4a', letter: 'a', text: 'Issued CBA for the Project' },
+        { id: '4b', letter: 'b', text: 'Notarized Memorandum of Agreement (MOA)' },
+    ] },
+    { group: 'For Emergency Housing Assistance Program (EHAP)', items: [
+        { id: '5a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
+    ] },
+    { group: 'For COE/MOOE chargeable against the SARO/GAAAO or Downloaded Funds from Partner-Agency', items: [
+        { id: '6a', letter: 'a', text: 'Memorandum for funding to be approved by the General Manager' },
+    ] },
+];
+
+function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear) {
+    checklist = (checklist && typeof checklist === 'object') ? checklist : {};
+    const year = fiscalYear || '____';
+    const mark = (id, col) => {
+        const row = checklist[id] || {};
+        return row[col] ? '✓' : '';
+    };
+    let n = 1;
+    const body = MPR_RFA_REQUIREMENTS.map(entry => {
+        if (entry.items) {
+            n++;
+            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="3">${n}. ${mrq_esc(entry.group)}</td></tr>`;
+            const subRows = entry.items.map(item => `<tr>
+                <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
+                <td style="text-align:center;">${mark(item.id, 'original')}</td>
+                <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
+            </tr>`).join('');
+            return groupRow + subRows;
+        }
+
+        return `<tr>
+            <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
+            <td style="text-align:center;">${mark(entry.id, 'original')}</td>
+            <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
+        </tr>`;
+    }).join('');
+    return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <tbody>${body}</tbody>
+    </table></div>`;
+}
+
+/* ── Requirements Checklist (LAA only) ────────────────────────
+   "Issuance of Letter of Advice of Allotment (LAA)" — same ids, text and order as the form's own copy
+   (budget-allocation-form.php, LAA_REQUIREMENTS). Item 3 ("For LGU-Implemented Project") really does skip letter
+   "b" on the official form — kept as-is. Read-only here, same shape as mpr_rfaRequirementsChecklistHtml(). */
+const MPR_LAA_REQUIREMENTS = [
+    { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
+    { group: 'For Bid-Out Projects', items: [
+        { id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
+        { id: '2b', letter: 'b', text: 'NOA' },
+        { id: '2c', letter: 'c', text: 'Board Resolution' },
+    ] },
+    { group: 'For LGU-Implemented Project', items: [
+        { id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
+        { id: '3c', letter: 'c', text: 'Notarized MOA' },
+    ] },
+    { group: 'For Emergency Housing Assistance Program (EHAP)', items: [
+        { id: '4a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
+    ] },
+];
+
+function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear) {
+    checklist = (checklist && typeof checklist === 'object') ? checklist : {};
+    const year = fiscalYear || '____';
+    const mark = (id, col) => {
+        const row = checklist[id] || {};
+        return row[col] ? '✓' : '';
+    };
+    let n = 1;
+    const body = MPR_LAA_REQUIREMENTS.map(entry => {
+        if (entry.items) {
+            n++;
+            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="3">${n}. ${mrq_esc(entry.group)}</td></tr>`;
+            const subRows = entry.items.map(item => `<tr>
+                <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
+                <td style="text-align:center;">${mark(item.id, 'original')}</td>
+                <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
+            </tr>`).join('');
+            return groupRow + subRows;
+        }
+
+        return `<tr>
+            <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
+            <td style="text-align:center;">${mark(entry.id, 'original')}</td>
+            <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
+        </tr>`;
+    }).join('');
+    return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <tbody>${body}</tbody>
+    </table></div>`;
+}
+
 /* ── CAF tab ───────────────────────────────────────────────── */
 // A CAF's lines: the RFA line it was made from (type of fund, account, requested amount) and the CAF Amount certified for it.
 function mpr_cafLines(c) {
@@ -625,7 +772,9 @@ function mpr_cafContextHtml(r) {
             mpr_row_('Sub-Program', mpr_named(r.sub_program_name, r.sub_program_code)) +
             mpr_row_('Project', mpr_named(r.project_name, r.project_code))) +
         mpr_card('Purpose / Description',
-            r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>');
+            r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>') +
+        // The CAF has no checklist of its own — it is the RFA's (see MPR_RFA_REQUIREMENTS above).
+        mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
 }
 
 // The CAF tab: the RFA's context once, then for each CAF a card with its own details and a card with its lines.
@@ -716,6 +865,18 @@ function mpr_render(r) {
         ? mpr_saroReadHtml(mpr_saroPicked)
         : mpr_saroPickerHtml(mpr_saroPicked));
 
+    // Requirements Checklist — CBA only, read-only in both View and Process mode (it is only ever edited on the form).
+    const isCba = String(r.allocation_type || '').toUpperCase() === 'CBA';
+    const requirementsCard = !isCba ? '' : mpr_card('Requirements Checklist', mpr_requirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+
+    // Requirements Checklist — RFA only ("Processing of RFA and Issuance of CAF", one shared checklist: the CAF this
+    // RFA leads to has no checklist of its own — see mpr_cafContextHtml(), which shows this same data on the CAF tab).
+    const rfaRequirementsCard = !isRfa ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+
+    // Requirements Checklist — LAA only ("Issuance of Letter of Advice of Allotment (LAA)").
+    const isLaa = String(r.allocation_type || '').toUpperCase() === 'LAA';
+    const laaRequirementsCard = !isLaa ? '' : mpr_card('Requirements Checklist', mpr_laaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+
     const detailsHtml = [
         returnedCard,
         mpr_card('Request',
@@ -741,6 +902,9 @@ function mpr_render(r) {
             : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`),
         mpr_card('Budget Allocation Lines', mpr_linesHtml(r.line_transaction)),
         mpr_card('Supporting Documents', mpr_docsHtml(r.file_attachments)),
+        requirementsCard,
+        rfaRequirementsCard,
+        laaRequirementsCard,
         remarksCard,
     ].join('');
     // With a CAF the body holds two panels (Details, the default, and CAF) switched by the tab bar; without one it is the
@@ -766,12 +930,14 @@ function mpr_printEntries() {
     if (!mpr_row) return [];
     const type = String(mpr_row.allocation_type || '').toUpperCase();
     if (!['CBA', 'RFA', 'LAA'].includes(type)) return [];
-    // The CBA / RFA / LAA forms and an RFA's CAFs are for FMD users and administrators to print (the API refuses everyone else
-    // too): for anyone else there is nothing to print, so no Print button at all.
-    if (!(MRQ_IS_FMD || MRQ_IS_ADMIN)) return [];
+    // The CBA and LAA forms and an RFA's CAFs are for FMD users and administrators to print (the API refuses everyone else too).
+    // An RFA is also printed by the office that raised it and by the Region above it — any user with an office (MRQ_HAS_OFFICE;
+    // the API checks the record's office again). For anyone else there is nothing to print, so no Print button at all.
+    const fmdOrAdmin = MRQ_IS_FMD || MRQ_IS_ADMIN;
+    if (!(fmdOrAdmin || (type === 'RFA' && MRQ_HAS_OFFICE))) return [];
     const entries = [];
     entries.push({ label: `Print ${type}`, sub: '', run: () => mrq_printAllocation(mpr_row.allocation_id) });
-    if (type === 'RFA') {
+    if (type === 'RFA' && fmdOrAdmin) {
         const many = mpr_cafs.length > 1;
         mpr_cafs.forEach((c, i) => entries.push({
             label: many ? `Print CAF ${i + 1} of ${mpr_cafs.length}` : 'Print CAF',
