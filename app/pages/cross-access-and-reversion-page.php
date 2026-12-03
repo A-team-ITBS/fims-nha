@@ -28,6 +28,27 @@ $apiBase     = Config('API.FIMS_URL');
 $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
+<style>
+    /* Pool Movement "From Account(s)" checklist — scoped here since .nha-fg input{width:100%}
+       (nha-fims.css) stretches a bare checkbox's layout box to fill the row, pushing everything
+       else off to the right; these rules override that for this specific checklist only. */
+    /* #ca-pm-from-list-scoped (id) so these reliably beat nha-fims.css's
+       ".nha-root .nha-fg input { width:100% }" — that rule and a same-specificity
+       plain-class override tie on specificity and the external stylesheet loses
+       the cascade ordering fight unpredictably; an id selector always wins. */
+    #ca-pm-from-list.ca-pm-list { display: flex; flex-direction: column; }
+    #ca-pm-from-list .ca-pm-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--afims-border, #E4ECF2); transition: background .12s; }
+    #ca-pm-from-list .ca-pm-row:last-child { border-bottom: none; }
+    #ca-pm-from-list .ca-pm-row:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+    #ca-pm-from-list .ca-pm-row input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--afims-heading-fill, #000E3E); cursor: pointer; }
+    #ca-pm-from-list .ca-pm-row-info { flex: 1 1 0%; min-width: 0; }
+    #ca-pm-from-list .ca-pm-row-name { font-size: 13px; font-weight: 600; color: var(--txt); overflow-wrap: break-word; }
+    #ca-pm-from-list .ca-pm-row-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11px; color: var(--afims-text-muted, #62657E); }
+    #ca-pm-from-list .ca-pm-row input.ca-pm-from-amt { width: 150px; flex: 0 0 150px; text-align: right; }
+    #ca-pm-from-list .ca-pm-row.is-checked { background: var(--afims-surface-subtle, #F4F7FA); }
+    .ca-pm-selectall { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--afims-text-muted, #62657E); cursor: pointer; }
+    #ca-pm-from-all { width: 14px; height: 14px; margin: 0; accent-color: var(--afims-heading-fill, #000E3E); cursor: pointer; }
+</style>
 
 <div id="ca-root" class="nha-root">
 
@@ -179,10 +200,6 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
                 <div class="nha-filter-group">
-                    <label class="nha-filter-label">Fund Source</label>
-                    <input type="text" id="ca-pf-fund-source" class="nha-filter-input" placeholder="e.g. GAA, Corporate Funds…">
-                </div>
-                <div class="nha-filter-group">
                     <label class="nha-filter-label">Status</label>
                     <select id="ca-pf-status" class="nha-filter-select">
                         <option value="">All</option>
@@ -209,13 +226,13 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 <table class="nha-tbl" id="ca-pools-table">
                     <thead>
                         <tr>
-                            <th>#</th><th>Pool Name</th><th>Fund Source</th>
+                            <th>#</th><th>Pool Name</th>
                             <th class="text-center">Member Accounts</th>
                             <th class="text-right">Total Pooled</th><th class="text-right">Available</th>
                             <th class="text-center">Status</th><th class="text-center nha-th-actions">Actions</th>
                         </tr>
                     </thead>
-                    <tbody id="ca-pools-tbody"><tr><td colspan="8" class="nha-empty">Loading…</td></tr></tbody>
+                    <tbody id="ca-pools-tbody"><tr><td colspan="7" class="nha-empty">Loading…</td></tr></tbody>
                 </table>
             </div>
             <div class="nha-pag-wrap">
@@ -329,10 +346,6 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                         <input type="text" class="form-control" id="ca-pool-name">
                     </div>
                     <div class="nha-fg">
-                        <label class="form-label">Fund Source</label>
-                        <input type="text" class="form-control" id="ca-pool-fund-source" placeholder="e.g. GAA, Corporate Funds…">
-                    </div>
-                    <div class="nha-fg">
                         <label class="form-label">Effective Date</label>
                         <input type="date" class="form-control" id="ca-pool-eff-date">
                     </div>
@@ -353,13 +366,14 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     <textarea class="form-control" id="ca-pool-approvers" rows="2" placeholder="Names/titles authorized to approve movements within this pool"></textarea>
                 </div>
                 <div class="nha-fg">
+                    <label class="form-label">Master Account *</label>
+                    <select class="form-control" id="ca-pool-master-account"><option value="">— Select the concentration/master account —</option></select>
+                    <span class="u-text-xs" style="color:var(--muted)">The account every Pool Movement sweeps into — e.g. "NHA General Fund - Main".</span>
+                </div>
+                <div class="nha-fg">
                     <label class="form-label">Member Accounts</label>
                     <div style="display:flex;gap:8px;margin-bottom:8px">
-                        <select class="form-control" id="ca-pool-add-account" style="flex:2"><option value="">— Select bank account —</option></select>
-                        <select class="form-control" id="ca-pool-add-role" style="flex:1">
-                            <option value="MEMBER">Member</option>
-                            <option value="MASTER">Master</option>
-                        </select>
+                        <select class="form-control" id="ca-pool-add-account" style="flex:1"><option value="">— Select bank account —</option></select>
                         <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="ca-pool-add-member-btn">Add</button>
                     </div>
                     <div id="ca-pool-members-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
@@ -386,26 +400,26 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 <input type="hidden" id="ca-pm-pool-id">
                 <div id="ca-pm-members-list" style="margin-bottom:10px"></div>
                 <div class="nha-fg">
-                    <label class="form-label" style="display:flex;justify-content:space-between;align-items:center">
-                        <span>From Account(s) — pool member *</span>
-                        <label style="font-weight:400;display:flex;align-items:center;gap:4px;cursor:pointer">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+                        <label class="form-label" style="margin-bottom:0">From Account(s) — pool member *</label>
+                        <label class="ca-pm-selectall">
                             <input type="checkbox" id="ca-pm-from-all"> Select all
                         </label>
-                    </label>
+                    </div>
                     <div class="u-text-xs" style="margin-bottom:6px;color:var(--muted)">Check an account and set its own transfer amount.</div>
-                    <div id="ca-pm-from-list" style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:8px 10px;max-height:280px;overflow-y:auto"></div>
+                    <div id="ca-pm-from-list" class="ca-pm-list" style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:4px 10px;max-height:280px;overflow-y:auto"></div>
                 </div>
                 <div class="nha-fg">
-                    <label class="form-label">To Account (pool member) *</label>
-                    <select class="form-control" id="ca-pm-to"><option value="">— Select —</option></select>
-                    <span class="u-text-xs" id="ca-pm-to-hint"></span>
+                    <label class="form-label">To Account (Master)</label>
+                    <input type="hidden" id="ca-pm-to">
+                    <div class="form-control" id="ca-pm-to-display" style="background:var(--afims-surface-subtle, #F4F7FA)"></div>
                 </div>
                 <div class="nha-fg">
                     <label class="form-label">Transfer Date *</label>
                     <input type="date" class="form-control" id="ca-pm-date" style="max-width:220px">
                 </div>
                 <div class="nha-fg">
-                    <label class="form-label">Purpose</label>
+                    <label class="form-label">Purpose *</label>
                     <textarea class="form-control" id="ca-pm-purpose" rows="2"></textarea>
                 </div>
             </div>
@@ -434,7 +448,8 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         wfMeta: {},
         mv: { page: 1, pageSize: 15, total: 0, records: [] },
         pools: { page: 1, pageSize: 15, total: 0, records: [] },
-        currentPoolMembers: [], // the pool modal's working member list before save
+        currentPoolMembers: [], // the pool modal's working MEMBER-role list before save (Master is tracked separately, below)
+        currentPoolMaster: '', // the pool modal's working Master-role bank_account_id before save
         detailId: null,
     };
 
@@ -514,9 +529,10 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             ca.bankAccounts = res.data || [];
             const optsHtml = (placeholder) => `<option value="">${placeholder}</option>` + ca.bankAccounts.map(b =>
                 `<option value="${b.bank_account_id}">${esc(b.bank_name)} — ${esc(b.account_name)} (${esc(b.account_number)})</option>`).join('');
-            ['ca-f-from', 'ca-f-to', 'ca-mv-from', 'ca-mv-to', 'ca-pool-add-account'].forEach(id => {
+            ['ca-f-from', 'ca-f-to', 'ca-mv-from', 'ca-mv-to', 'ca-pool-add-account', 'ca-pool-master-account'].forEach(id => {
                 const el = $(id);
-                if (el) el.innerHTML = optsHtml(id.startsWith('ca-f-') ? 'All Accounts' : '— Select —');
+                if (!el) return;
+                el.innerHTML = optsHtml(id.startsWith('ca-f-') ? 'All Accounts' : (id === 'ca-pool-master-account' ? '— Select the concentration/master account —' : '— Select —'));
             });
         } catch (e) {
             toast('Failed to load bank accounts: ' + e.message, 'error');
@@ -684,6 +700,9 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             repayment_due_date: $('ca-mv-repay-date').value || null,
             ftla_number: $('ca-mv-ftla-number').value.trim(),
         };
+        // Cross Access / Inter-Account / Reversion movements are always created as DRAFT so
+        // they land in FTLA Preparation for review before anyone submits them for approval.
+        if (!id) body.status = 'DRAFT';
         const errEl = $('ca-mv-error');
         errEl.style.display = 'none';
         if (!body.to_bank_account_id) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
@@ -756,11 +775,10 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     // ══════════════════════════════════════════════════════
     async function loadPools() {
         const tbody = $('ca-pools-tbody');
-        tbody.innerHTML = '<tr><td colspan="8" class="nha-empty">Loading…</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="nha-empty">Loading…</td></tr>';
         const params = new URLSearchParams({
             page: ca.pools.page,
             page_size: ca.pools.pageSize,
-            fund_source: $('ca-pf-fund-source').value || '',
             status: $('ca-pf-status').value || '',
             search: $('ca-pf-search').value || '',
         });
@@ -771,7 +789,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             renderPools();
             renderPoolsPagination();
         } catch (e) {
-            tbody.innerHTML = `<tr><td colspan="8" class="nha-empty" style="color:var(--red)">Failed to load: ${esc(e.message)}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="nha-empty" style="color:var(--red)">Failed to load: ${esc(e.message)}</td></tr>`;
         }
     }
 
@@ -779,14 +797,13 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         const tbody = $('ca-pools-tbody');
         const offset = (ca.pools.page - 1) * ca.pools.pageSize;
         if (!ca.pools.records.length) {
-            tbody.innerHTML = '<tr><td colspan="8" class="nha-empty">No Cash Pools found.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="nha-empty">No Cash Pools found.</td></tr>';
             return;
         }
         tbody.innerHTML = ca.pools.records.map((r, i) => `
             <tr>
                 <td class="nha-td-seq">${offset + i + 1}</td>
                 <td><strong>${esc(r.pool_name)}</strong></td>
-                <td>${esc(r.fund_source || '—')}</td>
                 <td class="text-center"><span class="nha-bdg nha-bdg-blue">${r.member_count || 0}</span></td>
                 <td class="text-right nha-amt">${money(r.total_pooled)}</td>
                 <td class="text-right nha-amt">${money(r.available_balance)}</td>
@@ -818,30 +835,56 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     }
 
     // ── New / Edit Pool modal ──
+    // Master Account and Member Accounts are two separate pickers so the Master can never be
+    // mistaken for a plain member (or vice versa) — each dropdown excludes whatever the other
+    // one currently holds, and the two lists are combined into one member_accounts[] (with role
+    // MASTER/MEMBER) only at save time.
+    function refreshPoolAccountOptions() {
+        const memberEl = $('ca-pool-add-account');
+        const masterEl = $('ca-pool-master-account');
+        const usedByMembers = new Set(ca.currentPoolMembers.map(m => String(m.bank_account_id)));
+
+        if (memberEl) {
+            const excluded = new Set([...usedByMembers, String(ca.currentPoolMaster)]);
+            const available = ca.bankAccounts.filter(b => !excluded.has(String(b.bank_account_id)));
+            memberEl.innerHTML = '<option value="">— Select —</option>' + available.map(b =>
+                `<option value="${b.bank_account_id}">${esc(b.bank_name)} — ${esc(b.account_name)} (${esc(b.account_number)})</option>`).join('');
+        }
+        if (masterEl) {
+            const available = ca.bankAccounts.filter(b => !usedByMembers.has(String(b.bank_account_id)));
+            masterEl.innerHTML = '<option value="">— Select the concentration/master account —</option>' + available.map(b =>
+                `<option value="${b.bank_account_id}" ${String(b.bank_account_id) === String(ca.currentPoolMaster) ? 'selected' : ''}>${esc(b.bank_name)} — ${esc(b.account_name)} (${esc(b.account_number)})</option>`).join('');
+        }
+    }
     function renderPoolMembers() {
         const el = $('ca-pool-members-list');
-        if (!ca.currentPoolMembers.length) { el.innerHTML = '<span class="u-text-xs">No member accounts added yet.</span>'; return; }
-        el.innerHTML = ca.currentPoolMembers.map((m, i) => `
+        el.innerHTML = ca.currentPoolMembers.length ? ca.currentPoolMembers.map((m, i) => `
             <span class="nha-bdg nha-bdg-gray" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px">
-                ${esc(bankLabel(m.bank_account_id))} <small>(${esc(m.role)})</small>
+                ${esc(bankLabel(m.bank_account_id))}
                 <button type="button" onclick="CA.removePoolMember(${i})" style="border:none;background:none;cursor:pointer;color:inherit;font-weight:700">×</button>
-            </span>`).join('');
+            </span>`).join('') : '<span class="u-text-xs">No member accounts added yet.</span>';
+        refreshPoolAccountOptions();
     }
     function removePoolMember(i) { ca.currentPoolMembers.splice(i, 1); renderPoolMembers(); }
     $('ca-pool-add-member-btn')?.addEventListener('click', () => {
         const bankId = parseInt($('ca-pool-add-account').value, 10);
         if (!bankId) return;
         if (ca.currentPoolMembers.some(m => m.bank_account_id === bankId)) { toast('That account is already a member of this pool.', 'warning'); return; }
-        ca.currentPoolMembers.push({ bank_account_id: bankId, role: $('ca-pool-add-role').value || 'MEMBER' });
+        ca.currentPoolMembers.push({ bank_account_id: bankId, role: 'MEMBER' });
         $('ca-pool-add-account').value = '';
         renderPoolMembers();
+    });
+    $('ca-pool-master-account')?.addEventListener('change', e => {
+        ca.currentPoolMaster = e.target.value;
+        refreshPoolAccountOptions();
     });
 
     function openPoolModal(poolId) {
         $('ca-pool-error').style.display = 'none';
-        ['ca-pool-id', 'ca-pool-name', 'ca-pool-fund-source', 'ca-pool-eff-date', 'ca-pool-description', 'ca-pool-approvers'].forEach(id => { const el = $(id); if (el) el.value = ''; });
+        ['ca-pool-id', 'ca-pool-name', 'ca-pool-eff-date', 'ca-pool-description', 'ca-pool-approvers'].forEach(id => { const el = $(id); if (el) el.value = ''; });
         $('ca-pool-status').value = 'ACTIVE';
         ca.currentPoolMembers = [];
+        ca.currentPoolMaster = '';
         $('ca-pool-title').textContent = poolId ? 'Edit Cash Pool' : 'New Cash Pool';
         if (poolId) {
             const r = ca.pools.records.find(x => String(x.pool_id) === String(poolId));
@@ -849,13 +892,14 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 const d = res.data || r || {};
                 $('ca-pool-id').value = d.pool_id;
                 $('ca-pool-name').value = d.pool_name || '';
-                $('ca-pool-fund-source').value = d.fund_source || '';
                 $('ca-pool-eff-date').value = (d.effective_date || '').slice(0, 10);
                 $('ca-pool-status').value = d.status || 'ACTIVE';
                 $('ca-pool-description').value = d.description || '';
                 $('ca-pool-approvers').value = d.authorized_approvers || '';
                 const members = Array.isArray(d.member_accounts) ? d.member_accounts : (JSON.parse(d.member_accounts || '[]'));
-                ca.currentPoolMembers = members.map(m => ({ bank_account_id: m.bank_account_id, role: m.role || 'MEMBER' }));
+                const master = members.find(m => (m.role || 'MEMBER') === 'MASTER');
+                ca.currentPoolMaster = master ? String(master.bank_account_id) : '';
+                ca.currentPoolMembers = members.filter(m => m !== master).map(m => ({ bank_account_id: m.bank_account_id, role: 'MEMBER' }));
                 renderPoolMembers();
             }).catch(e => toast('Failed to load pool: ' + e.message, 'error'));
         } else {
@@ -870,14 +914,18 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         errEl.style.display = 'none';
         const poolName = $('ca-pool-name').value.trim();
         if (!poolName) { errEl.textContent = 'Pool Name is required.'; errEl.style.display = ''; return; }
+        if (!ca.currentPoolMaster) {
+            errEl.textContent = 'A Master Account is required.';
+            errEl.style.display = '';
+            return;
+        }
         const body = {
             pool_name: poolName,
-            fund_source: $('ca-pool-fund-source').value.trim(),
             effective_date: $('ca-pool-eff-date').value || null,
             status: $('ca-pool-status').value,
             description: $('ca-pool-description').value.trim(),
             authorized_approvers: $('ca-pool-approvers').value.trim(),
-            member_accounts: ca.currentPoolMembers,
+            member_accounts: [{ bank_account_id: parseInt(ca.currentPoolMaster, 10), role: 'MASTER' }, ...ca.currentPoolMembers],
         };
         try {
             const res = await apiPost(CA_API, id ? `pools/${id}` : 'pools', body);
@@ -891,14 +939,20 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     }
     $('ca-pool-save')?.addEventListener('click', savePool);
 
-    async function deletePool(id) {
-        if (!confirm('Delete this Cash Pool? This cannot be undone.')) return;
-        try {
-            const res = await apiDelete(CA_API, `pools/${id}`);
-            toast(res.message || 'Cash Pool deleted.', 'success');
-            loadPools();
-        } catch (e) {
-            toast('Failed to delete: ' + e.message, 'error');
+    function deletePool(id) {
+        const run = async () => {
+            try {
+                const res = await apiDelete(CA_API, `pools/${id}`);
+                toast(res.message || 'Cash Pool deleted.', 'success');
+                loadPools();
+            } catch (e) {
+                toast('Failed to delete: ' + e.message, 'error');
+            }
+        };
+        if (typeof nha_confirm === 'function') {
+            nha_confirm('Delete Cash Pool', 'Delete this Cash Pool? This cannot be undone.', 'Delete', 'danger', run);
+        } else if (confirm('Delete this Cash Pool? This cannot be undone.')) {
+            run();
         }
     }
 
@@ -911,15 +965,22 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         const toId = $('ca-pm-to').value;
         const list = ca_pmMembers.filter(m => String(m.bank_account_id) !== String(toId));
         $('ca-pm-from-list').innerHTML = list.length ? list.map(m => `
-            <div style="display:flex;align-items:center;gap:8px;padding:5px 0">
+            <div class="ca-pm-row" data-bank-id="${m.bank_account_id}">
                 <input type="checkbox" class="ca-pm-from-chk" value="${m.bank_account_id}">
-                <span style="flex:1">${esc(m.bank_name)} — ${esc(m.account_name)} <small class="u-text-xs">(${esc(m.role || 'MEMBER')})</small><br>
-                    <small class="u-text-xs">Available: ${money(m.available_balance)}</small></span>
-                <input type="text" class="form-control ca-pm-from-amt" inputmode="decimal" placeholder="0.00" style="width:140px" data-bank-id="${m.bank_account_id}">
+                <div class="ca-pm-row-info">
+                    <div class="ca-pm-row-name">${esc(m.bank_name)} — ${esc(m.account_name)}</div>
+                    <div class="ca-pm-row-meta">
+                        <span class="nha-bdg nha-bdg-gray">${esc(m.role || 'MEMBER')}</span>
+                        <span>Available: ${money(m.available_balance)}</span>
+                    </div>
+                </div>
+                <input type="text" class="form-control ca-pm-from-amt" inputmode="decimal" placeholder="0.00" data-bank-id="${m.bank_account_id}">
             </div>`).join('') : '<div class="nha-empty">No other member accounts in this pool.</div>';
         $('ca-pm-from-all').checked = false;
         document.querySelectorAll('#ca-pm-from-list .ca-pm-from-amt').forEach(el =>
             el.addEventListener('blur', () => formatAmountInput(el)));
+        document.querySelectorAll('#ca-pm-from-list .ca-pm-from-chk').forEach(cb =>
+            cb.addEventListener('change', () => cb.closest('.ca-pm-row').classList.toggle('is-checked', cb.checked)));
     }
     async function openPoolMovementModal(poolId) {
         $('ca-pm-error').style.display = 'none';
@@ -933,25 +994,20 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             ca_pmMembers = d.members || [];
             $('ca-pm-members-list').innerHTML = `<div class="fims-form-grid fims-form-grid-2">${ca_pmMembers.map(m =>
                 `<div class="nha-fg"><span class="u-text-xs">${esc(m.bank_name)} — ${esc(m.account_name)}</span><br><strong>${money(m.available_balance)}</strong></div>`).join('')}</div>`;
-            const optsHtml = '<option value="">— Select —</option>' + ca_pmMembers.map(m =>
-                `<option value="${m.bank_account_id}">${esc(m.bank_name)} — ${esc(m.account_name)} (${esc(m.role || 'MEMBER')})</option>`).join('');
-            $('ca-pm-to').innerHTML = optsHtml;
-            const masters = ca_pmMembers.filter(m => m.role === 'MASTER');
-            if (masters.length === 1) {
-                $('ca-pm-to').value = masters[0].bank_account_id;
-                $('ca-pm-to-hint').textContent = 'Auto-filled: this pool\'s Master account.';
-            } else {
-                $('ca-pm-to-hint').textContent = masters.length > 1 ? 'This pool has more than one Master account — pick one.' : '';
-            }
+            const master = ca_pmMembers.find(m => m.role === 'MASTER');
+            $('ca-pm-to').value = master ? master.bank_account_id : '';
+            $('ca-pm-to-display').textContent = master ? `${master.bank_name} — ${master.account_name}` : 'This pool has no Master account assigned.';
             renderFromChecklist();
             openModal('ca-modal-pool-movement');
         } catch (e) {
             toast('Failed to load pool: ' + e.message, 'error');
         }
     }
-    $('ca-pm-to')?.addEventListener('change', renderFromChecklist);
     $('ca-pm-from-all')?.addEventListener('change', e => {
-        document.querySelectorAll('.ca-pm-from-chk').forEach(cb => { cb.checked = e.target.checked; });
+        document.querySelectorAll('.ca-pm-from-chk').forEach(cb => {
+            cb.checked = e.target.checked;
+            cb.closest('.ca-pm-row')?.classList.toggle('is-checked', cb.checked);
+        });
     });
     $('ca-pm-save')?.addEventListener('click', async function () {
         const errEl = $('ca-pm-error');
@@ -962,6 +1018,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
         if (!toId) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
         if (!checked.length) { errEl.textContent = 'Select at least one From Account.'; errEl.style.display = ''; return; }
+        if (!$('ca-pm-purpose').value.trim()) { errEl.textContent = 'Purpose is required.'; errEl.style.display = ''; return; }
 
         const jobs = checked.map(cb => {
             const amtEl = document.querySelector(`.ca-pm-from-amt[data-bank-id="${cb.value}"]`);
@@ -1033,10 +1090,9 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     });
 
     ['ca-pf-status'].forEach(id => $(id)?.addEventListener('change', () => { ca.pools.page = 1; loadPools(); }));
-    $('ca-pf-fund-source')?.addEventListener('input', () => { ca.pools.page = 1; loadPools(); });
     $('ca-pf-search')?.addEventListener('input', () => { ca.pools.page = 1; loadPools(); });
     $('ca-pf-reset')?.addEventListener('click', () => {
-        ['ca-pf-fund-source', 'ca-pf-status', 'ca-pf-search'].forEach(id => { $(id).value = ''; });
+        ['ca-pf-status', 'ca-pf-search'].forEach(id => { $(id).value = ''; });
         ca.pools.page = 1;
         loadPools();
     });
@@ -1054,4 +1110,44 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         loadMovements();
     });
 })();
+</script>
+
+<script>
+/* ── NHA Toast / Confirm utilities (same as ftla-page.php's) — this page's own
+   toast() falls back to plain window.alert() unless nha_toast exists globally. ── */
+function nha_toast(msg, type, title) {
+    const ICONS = {
+        success: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--afims-success-hover, #0C7539)"><polyline points="20 6 9 17 4 12"/></svg>',
+        error:   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--afims-danger, #DC3545)"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+        warning: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--afims-warning-text, #7E6908)"><path d="M10 3L19 17H1z"/><line x1="10" y1="9" x2="10" y2="13"/><circle cx="10" cy="15.5" r=".5" fill="currentColor"/></svg>',
+        info:    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--afims-primary-text, #0035A9)"><circle cx="10" cy="10" r="9"/><line x1="10" y1="9" x2="10" y2="14"/><circle cx="10" cy="6.5" r=".5" fill="currentColor"/></svg>',
+    };
+    const LABELS = { success: 'Success', error: 'Error', warning: 'Warning', info: 'Info' };
+    type = type || 'info';
+    let c = document.getElementById('nha-toast-container');
+    if (!c) { c = document.createElement('div'); c.id = 'nha-toast-container'; document.body.appendChild(c); }
+    const t = document.createElement('div');
+    t.className = `nha-toast nha-toast-${type}`;
+    t.innerHTML = `<div class="nha-toast-ico">${ICONS[type] || ICONS.info}</div><div class="nha-toast-body"><div class="nha-toast-title">${title || LABELS[type] || 'Notice'}</div><div class="nha-toast-msg">${msg}</div></div><button class="nha-toast-close" onclick="this.closest('.nha-toast').remove()">×</button>`;
+    c.appendChild(t);
+    requestAnimationFrame(() => { requestAnimationFrame(() => t.classList.add('show')); });
+    setTimeout(() => { t.classList.remove('show'); t.addEventListener('transitionend', () => t.remove(), { once: true }); }, 3500);
+}
+function nha_confirm(title, msg, actionLabel, actionStyle, onConfirm) {
+    let ov = document.getElementById('nha-confirm-overlay');
+    if (!ov) {
+        ov = document.createElement('div'); ov.id = 'nha-confirm-overlay';
+        ov.innerHTML = `<div id="nha-confirm-box"><div id="nha-confirm-hdr"><div id="nha-confirm-hdr-title"></div><button id="nha-confirm-close">×</button></div><div id="nha-confirm-body"></div><div id="nha-confirm-foot"><button class="nha-confirm-btn-cancel" id="nha-confirm-cancel">Cancel</button><button class="nha-confirm-btn-action" id="nha-confirm-action"></button></div></div>`;
+        document.body.appendChild(ov);
+        document.getElementById('nha-confirm-close').addEventListener('click', () => { ov.style.display = 'none'; });
+        document.getElementById('nha-confirm-cancel').addEventListener('click', () => { ov.style.display = 'none'; });
+    }
+    document.getElementById('nha-confirm-hdr-title').textContent = title || 'Confirm';
+    document.getElementById('nha-confirm-body').textContent = msg || '';
+    const btn = document.getElementById('nha-confirm-action');
+    btn.textContent = actionLabel || 'Confirm';
+    btn.className = `nha-confirm-btn-action ${actionStyle || 'navy'}`;
+    btn.onclick = () => { ov.style.display = 'none'; if (typeof onConfirm === 'function') onConfirm(); };
+    ov.style.display = 'flex';
+}
 </script>
