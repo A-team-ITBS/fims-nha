@@ -248,3 +248,44 @@ WHERE pi.item_code = m.item_code;
 
 -- Sanity check: any payroll item still unmapped (should return 0 rows).
 -- SELECT item_code FROM fims.payroll_items WHERE account_code IS NULL;
+
+-- ── CoSW payroll (Contract of Service Workers) — the columns of the CoSW PAYROLL TEMPLATE ──
+-- Payroll Management → Import → Payroll Type "CoSW Payroll" reads that template (ID NO., TIN, LAST / FIRST / MIDDLE NAME, DEPT +
+-- these columns; the header text is the item code). Accounts from the template's row 2: the pay is Other Professional Services
+-- (5-02-11-990 — CoS workers are paid for services, not salaries; undertime / overpayment reduce it); the withholding is Due to
+-- BIR, one column per rate, each with its BIR ATC (atc_code) so the Remittance List lists it per worker by ATC and rate and the
+-- monthly BIR Remittance DV pays it with the vendors' withholding (1601-EQ / 2307) — not the payroll's 1601-C. The tax refunds give
+-- back over-withheld tax under the same ATC. PFAI contribution / welfare use the PFAI accounts of the Regular payroll; House & Lot
+-- awards keep the template's 2-99-99-040. CoSW pay is not compensation: these items are left out of the annualization anyway.
+-- Here, after this file's chart accounts: payroll_items.account_code is a foreign key to the chart, and the PFAI sub-ledgers
+-- (2-02-01-150-10 / -14) are created above. Re-running refreshes every field (ON CONFLICT DO UPDATE).
+INSERT INTO fims.payroll_items (item_code, item_name, category, account_code, atc_code, tax_treatment, sort_order, status)
+VALUES
+    ('SALARY',                    'CoSW — Salary (services)',                   'EARNING',   '5-02-11-990',    NULL,    'NONE', 2000, 'ACTIVE'),
+    ('REFUND FROM PREV. CUT-OFF', 'CoSW — Refund from previous cut-off',        'EARNING',   '5-02-11-990',    NULL,    'NONE', 2010, 'ACTIVE'),
+    ('UNDERTIME',                 'CoSW — Undertime',                           'DEDUCTION', '5-02-11-990',    NULL,    'NONE', 2020, 'ACTIVE'),
+    ('OVERPAYMENT',               'CoSW — Overpayment',                         'DEDUCTION', '5-02-11-990',    NULL,    'NONE', 2030, 'ACTIVE'),
+    ('EWT 10%',                   'CoSW — EWT 10% (professional fee, > P3M / VAT-registered)', 'DEDUCTION', '2-02-01-010', 'WI011', 'NONE', 2040, 'ACTIVE'),
+    ('BP EWT 10%',                'CoSW — Back pay EWT 10%',                    'DEDUCTION', '2-02-01-010',    'WI011', 'NONE', 2050, 'ACTIVE'),
+    ('10% TAX REFUND',            'CoSW — 10% tax refund',                      'REFUND',    '2-02-01-010',    'WI011', 'NONE', 2060, 'ACTIVE'),
+    ('EWT 5%',                    'CoSW — EWT 5% (professional fee, ≤ P3M)',    'DEDUCTION', '2-02-01-010',    'WI010', 'NONE', 2070, 'ACTIVE'),
+    ('BP EWT 5%',                 'CoSW — Back pay EWT 5%',                     'DEDUCTION', '2-02-01-010',    'WI010', 'NONE', 2080, 'ACTIVE'),
+    ('5% TAX REFUND',             'CoSW — 5% tax refund',                       'REFUND',    '2-02-01-010',    'WI010', 'NONE', 2090, 'ACTIVE'),
+    ('EWT 2%',                    'CoSW — EWT 2% (government to individual supplier of services)', 'DEDUCTION', '2-02-01-010', 'WI157', 'NONE', 2100, 'ACTIVE'),
+    ('BP EWT 2%',                 'CoSW — Back pay EWT 2%',                     'DEDUCTION', '2-02-01-010',    'WI157', 'NONE', 2110, 'ACTIVE'),
+    ('2% TAX REFUND',             'CoSW — 2% tax refund',                       'REFUND',    '2-02-01-010',    'WI157', 'NONE', 2120, 'ACTIVE'),
+    ('PT 3%',                     'CoSW — Percentage tax 3% (non-VAT)',         'DEDUCTION', '2-02-01-010',    'WB080', 'NONE', 2130, 'ACTIVE'),
+    ('BP PT 3%',                  'CoSW — Back pay percentage tax 3%',          'DEDUCTION', '2-02-01-010',    'WB080', 'NONE', 2140, 'ACTIVE'),
+    ('3% TAX REFUND',             'CoSW — 3% tax refund',                       'REFUND',    '2-02-01-010',    'WB080', 'NONE', 2150, 'ACTIVE'),
+    ('PFAI CONT',                 'CoSW — PFAI contribution',                   'DEDUCTION', '2-02-01-150-10', NULL,    'NONE', 2160, 'ACTIVE'),
+    ('PFAI WELFARE',              'CoSW — PFAI welfare',                        'DEDUCTION', '2-02-01-150-14', NULL,    'NONE', 2170, 'ACTIVE'),
+    ('NHA HOUSE & LOT AWARDS',    'CoSW — NHA house & lot awards',              'DEDUCTION', '2-99-99-040',    NULL,    'NONE', 2180, 'ACTIVE')
+ON CONFLICT (item_code) DO UPDATE SET
+    item_name     = EXCLUDED.item_name,
+    category      = EXCLUDED.category,
+    account_code  = EXCLUDED.account_code,
+    atc_code      = EXCLUDED.atc_code,
+    tax_treatment = EXCLUDED.tax_treatment,
+    sort_order    = EXCLUDED.sort_order,
+    status        = EXCLUDED.status,
+    updated_at    = CURRENT_TIMESTAMP;

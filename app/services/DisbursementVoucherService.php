@@ -1242,7 +1242,7 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
@@ -1302,12 +1302,12 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name",
             'DB'
         );
         if (!$payroll) {
@@ -1341,15 +1341,19 @@ class DisbursementVoucherService
             if (!$detail['success']) {
                 continue;
             }
-            $hasPs = false;
+            // a CoSW payroll is paid as Other Professional Services (MOOE, 5-02-11-…), every other payroll as Personnel Services (5-01-…)
+            $cosw   = ($payroll['payroll_type'] ?? '') === PayrollManagementService::COSW;
+            $prefix = $cosw ? '5-02-11-' : '5-01-';
+            $hasPs  = false;
             foreach ($detail['data']['lines'] ?? [] as $line) {
-                if (str_starts_with((string) ($line['account_code'] ?? ''), '5-01-')) {
+                if (str_starts_with((string) ($line['account_code'] ?? ''), $prefix)) {
                     $hasPs = true;
                     break;
                 }
             }
             if (!$hasPs) {
-                $errors[] = "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
+                $errors[] = $cosw ? "RFA {$rfaLabel} has no Professional Services line (account 5-02-11-…) — a CoSW payroll can't be charged to it."
+                    : "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
             }
             $budget    += (float) $detail['data']['budget_amount'];
             $remaining += (float) $detail['data']['remaining_balance'];
