@@ -211,7 +211,7 @@ class ProjectCostingService
      * One row per project matching $f (fiscal_year, program_code, region_id, q; 'only' = one project code), with every figure.
      * Built from a handful of grouped queries keyed by project_code, merged here.
      */
-    private function projectRows(array $f): array
+    public function projectRows(array $f): array
     {
         $fy   = $f['fiscal_year'] ?? null;
         $only = isset($f['only']) ? ' = ' . $this->q($f['only']) : null;
@@ -401,7 +401,7 @@ class ProjectCostingService
     }
 
     /** One row per approved RFA / LAA project block: its allocation, project and amount (the requested amounts of its lines). */
-    private function blockRowsSql(): string
+    public function blockRowsSql(): string
     {
         return "SELECT bap.budget_allocation_project_id AS bap_id, bap.allocation_id, UPPER(a.allocation_type) AS alloc_type, a.allocation_number,
                        a.fiscal_year, a.requesting_rc_id, a.created_at, bap.project_code, bap.program_code, bap.sub_program_code,
@@ -421,9 +421,10 @@ class ProjectCostingService
 
     /**
      * One row per (live DV, block of an RFA / LAA it cites): ratio = the block's share of all the DV's blocks (by amount; equal shares
-     * when they are all 0), share = gross × ratio. Admin Fee DVs, CANCELLED and REJECTED DVs are left out; status is upper-cased.
+     * when they are all 0), share = gross × ratio. Admin Fee DVs are left out; so are CANCELLED and REJECTED DVs unless $liveOnly
+     * is false (the Project Subsidiary Ledger keeps them: a cancelled DV's posted entry and its reversal net to zero). Status is upper-cased.
      */
-    private function dvShareSql(): string
+    public function dvShareSql(bool $liveOnly = true): string
     {
         return "SELECT x.*, x.gross_amount * x.ratio AS share FROM (
                     SELECT dv.dv_id, dv.gross_amount, UPPER(COALESCE(st.name, '')) AS status, b.bap_id, b.allocation_id, b.allocation_number,
@@ -432,12 +433,12 @@ class ProjectCostingService
                       FROM {$this->tDv} dv
                       JOIN {$this->tStat} st ON st.id = dv.status_id
                       JOIN ({$this->blockRowsSql()}) b ON b.allocation_id = ANY(dv.rfa_allocation_ids)
-                     WHERE dv.admin_fee_id IS NULL AND UPPER(COALESCE(st.name, '')) NOT IN ('CANCELLED', 'REJECTED')
+                     WHERE dv.admin_fee_id IS NULL" . ($liveOnly ? " AND UPPER(COALESCE(st.name, '')) NOT IN ('CANCELLED', 'REJECTED')" : '') . "
                 ) x";
     }
 
     /** Cost accounts: expenses (5-…) and assets other than Cash (1-01) and Receivables (1-03). */
-    private function costAccountSql(string $col): string
+    public function costAccountSql(string $col): string
     {
         return "({$col} LIKE '5-%' OR ({$col} LIKE '1-%' AND {$col} NOT LIKE '1-01-%' AND {$col} NOT LIKE '1-03-%'))";
     }

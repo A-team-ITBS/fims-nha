@@ -158,8 +158,9 @@ route. Recipe, with a real example (`BudgetReqPage`):
    for role-based UI gating (see §5), fetches data client-side with
    `'X-Authorization': 'Bearer ' + ew.API_JWT_TOKEN`. Styling: wrap the page in
    `<div id="<x>-root" class="nha-root">`, start it with the `app-page-header` banner and build it from the
-   global classes in `_shared/css/nha-fims.css` — no new stylesheet, no font `<link>`, no hard-coded font
-   sizes (see **§5 → Global styles**).
+   global classes in `_shared/css/nha-fims.css` — look for an existing class first and write a page style
+   only when none fits; no new stylesheet, no font `<link>`, no hard-coded font sizes or colours (see
+   **§5 → Global styles**).
 4. **Page class** — `models/BudgetReqPage.php`. Clone of an existing single-page model
    (e.g. `models/MainDashboard.php`), renaming `PageObjName` / `CurrentPageName` / breadcrumb /
    heading. PSR-4 autoload — no `composer dump-autoload` needed for a new class under `models/`.
@@ -259,8 +260,34 @@ the opt-in `.nha-legacy` form kit → token wiring.
 - Use the **type scale** and **`u-` utilities** instead of hard-coded `font-size` / `font-weight` / `font-family`.
 - Colours: use the `--afims-*` tokens (or the `.nha-root` vars such as `--navy`, `--txt`, `--muted`), never a bare
   hex, so dark mode works by itself. Dark-mode overrides use `html.afims-dark[data-bs-theme="dark"] …`.
-- Page-only rules go in a `<style>` block in the page, every selector scoped under the page root id
-  (`#bgr-root .my-thing { … }`). If a rule would help other pages, add it to `nha-fims.css` instead.
+- **Shared classes first — a page style is the last resort.** Before writing any CSS for a page, search
+  `_shared/css/nha-fims.css` for a class that already does it, and use it, together with the `u-` utilities and the
+  tokens. Only when nothing there fits:
+  1. if other pages could use it too, add it to `nha-fims.css` (in section 6, with a comment saying what it is for and
+     its class names) and use it from there;
+  2. only a rule that is truly specific to this one page (for example a table's `min-width`) goes in the page's own
+     `<style>` block, every selector scoped under the page root id (`#bgr-root .my-thing { … }`), using tokens
+     (`var(--fs-sm)`, `var(--font-mono)`, `var(--bdr)`, `--afims-*`), never hard-coded px font sizes, font names or hex colours.
+
+  Common needs and the class to use:
+
+  | Need | Use |
+  |---|---|
+  | Money / amount cell | `<td class="amt-cell u-nowrap">` in a `.nha-tbl` |
+  | Empty cell dash | `<span class="nha-text-muted">—</span>` |
+  | Empty / failed state | `nha-empty nha-empty-sm` + `nha-empty-title` / `nha-empty-text` ("No data available.") |
+  | Secondary line in a cell | `nha-td-sub`, `nha-td-xs`; dates `nha-td-date`; links `nha-tbl-link` |
+  | Small coloured tag | `nha-bdg nha-bdg-<colour> nha-bdg-xs` (amber, green, red, blue, teal, purple, orange, gray) |
+  | KPI cards | `nha-summary` (4 columns, responsive) + `nha-sc`; no coloured stripe → add `nha-sc-plain`; small stats → `nha-kpi-grid` + `nha-kpi-card nha-kpi-static` + `nha-kpi-label` / `nha-kpi-val nha-kpi-val-md` |
+  | Bar above a table / footnote under it | `nha-tbl-bar` (`nha-tbl-bar-hint`, `nha-tbl-bar-tools`) / `nha-tbl-note` |
+  | Expandable tree table | `nha-tbl nha-tree` with `nha-tree-row`, `nha-tree-group`, `nha-tree-d0`, `nha-tree-total`, `nha-tree-code`, `nha-tree-name` (`style="--d:<depth>"`), `nha-tree-caret [open]`, `nha-tree-sub`, `nha-tree-detail` |
+  | Tabs | `nha-tabs` / `nha-tab` + panels `nha-panel` (`.active` shows it) |
+  | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` |
+  | Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |
+  | % with a small bar | `fims-coverage-bar` › `fims-coverage-fill fims-progress-fill` (`danger` / `warning` / `success`) |
+
+  A value computed at run time (a bar's `width:${pct}%`) may stay inline. A **print preview window** opened with
+  `window.open()` is a separate document that does not load `nha-fims.css`, so its own print CSS is allowed there.
 - Do not copy the `app-page-header` CSS into a page — it is global.
 - **Page container**: the page root (`.nha-root`, `.fims-wrap`, or a Bootstrap `.container-fluid`) sitting directly in
   PHPMaker's layout gets the same 20px space on every side from one global rule (tokens `--page-gutter`, `--page-pad-y`,
@@ -1176,6 +1203,28 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
 - `buildTree()` sums every level; `publicNode()` adds `physical_pct` (weighted by RFA / LAA).
 - `project()` = the modal: allocations (amount / used / released / balance), DVs (project share, link `Voucher?dv=`), JEVs with lines, SWAs with items.
 - No RC scope: every logged-in user sees every project. No export yet.
+- `projectRows()`, `blockRowsSql()`, `dvShareSql(bool $liveOnly = true)` and `costAccountSql()` are public: the Project Subsidiary Ledger (§8.14) reuses them
+  (`dvShareSql(false)` keeps CANCELLED / REJECTED DVs, whose posted entry and reversal net to zero).
+
+### 8.14 Project Subsidiary Ledger
+
+Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No tables of its own, no schema change; the PHPMaker scaffold
+(`views/ProjectLedgerPage.php` including `app/pages/project-ledger-page.php`, menu, user-level settings) is created by the team.
+
+| Piece | Files |
+|---|---|
+| Page | `app/pages/project-ledger-page.php` (root `#pl-root`, prefix `pl_`): KPI cards, filters (fiscal year, book, program, region, accounts all / cost, search), tree Program › Sub-Program › Region › Project › Account, account postings on click, Print ▾ Per Project / Per Program preview with Excel (ExcelJS) |
+| API | `app/routes/project_ledger.php`: `GET /project-ledger/filters`, `GET /project-ledger/summary` (tree + totals, accounts without lines), `GET /project-ledger/project/{code}` (accounts with lines) |
+| Service | `app/services/ProjectLedgerService.php` |
+
+- `linkSql()` = `(gl_id, project_code, ratio, link)`: tagged lines (`general_ledger.project_code`, ratio 1) UNION ALL untagged lines of a DV's JEVs joined to
+  `ProjectCostingService::dvShareSql(false)` summed per (dv, project). Admin Fee DVs are excluded there. Standalone JEVs without `project_code` never match.
+- `accountRows()`: per (project, account) `beginning_net` (fiscal_yr < FY), `debit` / `credit` (fiscal_yr = FY), all × ratio; `lineRows()`: the year's lines of one
+  project; the running balance (`balance_net`) is built in PHP. Book filter on `general_ledger.book_id`; cost accounts via `costAccountSql()`.
+- Project names / program / sub-program / region come from `ProjectCostingService::projectRows()` (its program / region / q filters); a project with postings
+  but no costing row is named from `fims.project` (Central Office) when no program / region filter is set.
+- The page caches each project's detail per (FY, book, accounts); Print fetches every project shown, four at a time.
+- Not included: standalone JEVs with no project (no Project field on the JEV form yet), `fims.opening_balances` (per account, not per project).
 
 ---
 
