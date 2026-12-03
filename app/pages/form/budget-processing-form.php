@@ -9,22 +9,27 @@
  *     table whose last row is "Subtotal – Project <code>": the totals of THAT Project's line items, under the Amount
  *     and Suggested Amount columns. A Program that has no Projects yet shows "No projects yet.";
  *   - a note, the GRAND TOTAL bar (every Program), one REMARKS / COMPLIANCE NEEDED box, then Return / Endorse.
- * The line-item table, with the processing inputs per column:
- *       Type of Fund (fims.type_of_fund) · Component (fims.component_type) ·
- *       Account Code · Account Description (the account name, the line's particulars under it) ·
- *       Amount (what the office asked for) · Suggested Amount (the input).
- * Account Description and Amount come from the office's proposal and are shown in read-only boxes (the Account
- * Description follows the Account Code when that is changed); Account Code and Suggested Amount are editable.
- * The per-Project Subtotals and the Grand Total (all Projects) cover BOTH amount columns (Amount and Suggested);
- * the Suggested ones follow the inputs as they are edited.
+ * The line-item table's columns differ by WHICH side a block is (bpr_rowHtml's own `isCoe` flag;
+ * BPR_THEAD_CO/BPR_COLGROUP_CO vs BPR_THEAD_COE/BPR_COLGROUP_COE):
+ *   - CO (Program/Project): Type of Fund (fims.type_of_fund) · Component · Sub-Component · Source of
+ *     Fund · Program Source · Amount · Suggested Amount. Every CO line is posted against the same
+ *     fixed chart-of-accounts entry (id 214, "Work-in-Process Inventory"), so there's no Account Code
+ *     to show or re-code here — Component/Sub-Component/Source of Fund/Program Source are shown
+ *     instead, read-only (bpr_roCell), straight off the office's own proposal, never re-edited here.
+ *   - COE: Type of Fund · Account Code · Account Description (the account name, the line's
+ *     particulars under it) · Amount · Suggested Amount — each COE line picks its own real account.
+ * Either way: Amount comes from the office's proposal and is shown in a read-only box; Suggested
+ * Amount is editable. The per-Project Subtotals and the Grand Total (all Projects) cover BOTH amount
+ * columns; the Suggested ones follow the inputs as they are edited.
  *
- * Account Code — the Budget Officer (the only role that gets this modal) can re-code a line to another chart-of-accounts
- *                entry: a searchable picker (bpr_pick*), over the postable,
+ * Account Code (COE rows only) — the Budget Officer (the only role that gets this modal) can re-code a line to
+ *                another chart-of-accounts entry: a searchable picker (bpr_pick*), over the postable,
  *                for-budget-proposal accounts of GET /chart_of_accounts/all (the list the Budget Request form uses).
  *                The box shows the account code, the list "code — title"; type to filter by either. It is never empty:
  *                clearing it (or typing something that is not picked) puts the previous account back. Saved on
  *                fims.budget_line_items.account_id (NOT NULL, FK to fims.chart_of_accounts) by Endorse, which sends
- *                account_id for every line; the server only writes the lines whose account actually changed.
+ *                account_id for every line (a CO line's own account_id rides along unchanged, via bpr_rowHtml's
+ *                hidden field); the server only writes the lines whose account actually changed.
  *
  * Supporting Documents — under each Project's table, the documents the originating office attached to THAT Project
  *                (fims.budget_req_project_attachment: an uploaded file or a pasted link, keyed by the Program and the project
@@ -52,9 +57,11 @@
  *             the request's status to "Returned" (back to the originating office — the Budget Officer is the first
  *             step of the review chain) and saves the remarks to fims.status_change_log (via
  *             GlobalService::logStatusChange()); the line items are left untouched.
- *   Endorse — PUT /budget_req/endorse/{id}: Type of Fund is REQUIRED on every line item of
- *             EVERY Project (Suggested Amount, and Component — hidden in this form, see BPR_THEAD/
- *             bpr_rowHtml below — are optional); saves them, and the
+ *   Endorse — disabled (bpr_updateButtons) unless the header has BOTH a CO (Program) side and a COE side
+ *             (bpr_hasCo / bpr_hasCoe, set by bpr_render) — BudgetReqService::endorse() rejects it server-side
+ *             too if only one side is present. Otherwise: PUT /budget_req/endorse/{id}: Type of Fund is REQUIRED
+ *             on every line item of EVERY Project (Suggested Amount, and Component — hidden in this form, see
+ *             BPR_THEAD/bpr_rowHtml below — are optional); saves them, and the
  *             Account Code, to fims.budget_line_items and
  *             sets the request's status to "For Endorsement" — now with the Budget Head (one transaction). If something required is missing the
  *             first such field is focused and its Project section is outlined in red. The remarks box is not used.
@@ -121,8 +128,11 @@ $_bpr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 .nha-root .bpr-proj-k { font-weight: 600; color: var(--sec); }
 .nha-root .bpr-tbl-wrap { border: 1px solid var(--bdr); border-radius: 10px; overflow: hidden; }
 .nha-root .bpr-block.has-error .bpr-tbl-wrap { border-color: var(--red, #DC3545); box-shadow: 0 0 0 3px rgba(220, 53, 69, .12); }
-/* one fixed column grid (see BPR_COLGROUP) shared by every table: the columns line up from one Project to the next; a narrow screen scrolls */
-.nha-root .bpr-tbl { table-layout: fixed; width: 100%; min-width: 880px; }
+/* one fixed column grid per table kind (BPR_COLGROUP_CO / BPR_COLGROUP_COE): columns line up from one
+   Project to the next within the same kind (CO tables all share one grid, COE's own is wider — it
+   has Account Code/Description, CO instead has Component/Sub-Component/Source of Fund/Program
+   Source); a narrow screen scrolls either way. */
+.nha-root .bpr-tbl { table-layout: fixed; width: 100%; min-width: 960px; }
 .nha-root .bpr-tbl td { padding: 10px 8px; vertical-align: middle; }
 .nha-root .bpr-tbl thead th { padding-left: 8px; padding-right: 8px; }
 .nha-root .bpr-tbl select.bpr-field { width: 100%; text-overflow: ellipsis; }
@@ -323,6 +333,8 @@ let BPR_ACCOUNTS = null;    // [{ account_id, account_code, account_title }] —
 
 let bpr_ctx = null;         // requestContext of the modal that is currently open
 let bpr_rowCount = 0;       // number of line-item rows rendered, across all blocks
+let bpr_hasCo = false;      // true when this header has at least one CO (Program) line item
+let bpr_hasCoe = false;     // true when this header has at least one COE line item
 let bpr_renderSeq = 0;      // bumped by every render and every close: a Supporting Documents answer that arrives after that is dropped
 
 const $bpr = id => document.getElementById(id);
@@ -649,13 +661,14 @@ function bpr_pickInit() {
 }
 
 /* ── Table ───────────────────────────────────────────────────── */
-// Column order: Type of Fund · Account Code · Account Description · Amount · Suggested Amount.
-// Component is hidden (commented out, not deleted, so it's a one-line revert to bring back) —
-// see bpr_rowHtml below and bpr_collectItems' commented component_id line. It's also no longer
-// required: BudgetLineItemService::applyProcessing()'s requireAll check now only requires Type of
-// Fund — that part IS a real logic change, not just hidden, since Endorse would otherwise reject
-// every item (component_id is never sent anymore).
-const BPR_THEAD = `<thead><tr>
+// COE line items (bpr_coeBlockHtml): Type of Fund · Account Code · Account Description · Amount ·
+// Suggested Amount — each COE line picks its OWN real chart-of-accounts entry (BPR_PICKERS.account),
+// so both those columns earn their place. Component is hidden (commented out, not deleted, so it's a
+// one-line revert to bring back) — see bpr_rowHtml below and bpr_collectItems' commented
+// component_id line. It's also no longer required: BudgetLineItemService::applyProcessing()'s
+// requireAll check now only requires Type of Fund — that part IS a real logic change, not just
+// hidden, since Endorse would otherwise reject every item (component_id is never sent anymore).
+const BPR_THEAD_COE = `<thead><tr>
     <th>Type of Fund<span class="bpr-req">*</span></th>
     <!-- <th>Component<span class="bpr-req">*</span></th> -->
     <th>Account Code<span class="bpr-req">*</span></th>
@@ -665,7 +678,27 @@ const BPR_THEAD = `<thead><tr>
 </tr></thead>`;
 // Column widths (they add up to 100%), matching the columns actually rendered (5 — Component's
 // is commented out above). The amounts need room for 16 characters ("1,402,000,000.00").
-const BPR_COLGROUP = '<colgroup>' + [18, 18, 22, 20, 22].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
+const BPR_COLGROUP_COE = '<colgroup>' + [18, 18, 22, 20, 22].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
+
+// CO (Program/Project) line items (bpr_tableHtml): Type of Fund · Component · Sub-Component ·
+// Source of Fund · Program Source · Amount · Suggested Amount. Every CO line is posted against ONE
+// fixed chart-of-accounts entry (id 214, "Work-in-Process Inventory" — see budget-req-form.php's
+// bgr_buildProgramPayload), never a real pick of its own, so Account Code/Description (COE's own
+// columns — BPR_THEAD_COE above) would just be clutter here; bpr_rowHtml still sends the existing
+// account_id along via a hidden field — see its own comment — Endorse still needs it, it's just not
+// shown. Component/Sub-Component/Source of Fund/Program Source are read-only here (bpr_rowHtml's
+// own .bpr-ro cells) — they're set once, on the originating office's own proposal form
+// (budget-req-form.php), and never re-edited by Budget Processing.
+const BPR_THEAD_CO = `<thead><tr>
+    <th>Type of Fund<span class="bpr-req">*</span></th>
+    <th>Component</th>
+    <th>Sub-Component</th>
+    <th>Source of Fund</th>
+    <th>Program Source</th>
+    <th class="text-right">Amount</th>
+    <th class="text-right">Suggested Amount</th>
+</tr></thead>`;
+const BPR_COLGROUP_CO = '<colgroup>' + [13, 13, 13, 13, 13, 17, 18].map(w => `<col style="width:${w}%">`).join('') + '</colgroup>';
 
 // The Suggested Amount is optional. It starts as a copy of the Amount (the proposed amount) — unless the line item
 // already has a saved suggested amount (above 0), which is kept. Either way it is an ordinary input: it can be
@@ -702,14 +735,32 @@ function bpr_defaultRegularFundId() {
     return BPR_FUNDS?.find(f => String(f.name).trim().toUpperCase() === 'NG SUPPORT - GAA')?.type_of_fund_id ?? null;
 }
 
-// isCoe: true for a COE line item's row (bpr_coeBlockHtml) — see bpr_defaultCoeFundId above.
+// A plain read-only display cell — '—' when the value is empty (Component/Sub-Component/Program
+// Source are all optional on the originating office's own proposal form).
+function bpr_roCell(value) {
+    return `<td><div class="bpr-ro">${value ? bgr_esc(value) : '<span class="bpr-muted">—</span>'}</div></td>`;
+}
+
+// isCoe: true for a COE line item's row (bpr_coeBlockHtml) — see bpr_defaultCoeFundId above, and
+// also which columns this row renders (see BPR_THEAD_CO/BPR_THEAD_COE above). A CO row still carries
+// its account_id along as a plain hidden field (not a <td> of its own — the CO table has no Account
+// Code column to put one in) so bpr_collectItems() still sends it at Endorse; it's just never shown
+// or editable, since every CO line already points at the same fixed account. Its Component/
+// Sub-Component/Source of Fund/Program Source (li.component_name/sub_component_name/source_of_fund/
+// program_source_name — already joined in by BudgetReqService::attachProgramsToHeaders(), the same
+// list data this whole modal is built from, never re-fetched) are shown read-only instead — set once
+// on the proposal form, never re-edited here.
 function bpr_rowHtml(li, isCoe = false) {
     const fundId = li.type_of_fund_id ?? (isCoe ? bpr_defaultCoeFundId() : bpr_defaultRegularFundId());
+    const accountHiddenInput = `<input type="hidden" class="bpr-account" value="${bgr_escHtmlAttr(li.account_id ?? '')}">`;
+    const coCellsHtml = isCoe ? '' :
+        bpr_roCell(li.component_name) + bpr_roCell(li.sub_component_name) + bpr_roCell(li.source_of_fund) + bpr_roCell(li.program_source_name);
     return `<tr data-li-id="${Number(li.budget_line_item_id)}">
-        <td><select class="nha-filter-select bpr-field bpr-fund">${bpr_optionsHtml(BPR_FUNDS, 'type_of_fund_id', fundId)}</select></td>
+        <td><select class="nha-filter-select bpr-field bpr-fund">${bpr_optionsHtml(BPR_FUNDS, 'type_of_fund_id', fundId)}</select>${isCoe ? '' : accountHiddenInput}</td>
         <!-- <td><select class="nha-filter-select bpr-field bpr-component">${bpr_optionsHtml(BPR_COMPONENTS, 'component_type_id', li.component_id)}</select></td> -->
-        ${bpr_pickCellHtml('account', li.account_id, li.account_code)}
-        <td><div class="bpr-ro"><span class="bpr-acct-title">${bgr_esc(li.account_title)}</span>${li.particulars ? `<span class="bpr-desc-sub">${bgr_esc(li.particulars)}</span>` : ''}</div></td>
+        ${isCoe ? bpr_pickCellHtml('account', li.account_id, li.account_code) : ''}
+        ${isCoe ? `<td><div class="bpr-ro"><span class="bpr-acct-title">${bgr_esc(li.account_title)}</span>${li.particulars ? `<span class="bpr-desc-sub">${bgr_esc(li.particulars)}</span>` : ''}</div></td>` : ''}
+        ${coCellsHtml}
         <td class="text-right bpr-proposed" data-amount="${bgr_escHtmlAttr(li.proposed_amount ?? 0)}"><div class="bpr-ro bpr-ro-amt">${bgr_fmtAmountInitial(li.proposed_amount ?? 0)}</div></td>
         <td class="text-right"><input type="text" inputmode="decimal" autocomplete="off" class="nha-filter-input bpr-field bpr-suggested"
                    placeholder="0.00"
@@ -742,12 +793,12 @@ function bpr_tableHtml(project) {
     const lineItems = project.line_items ?? [];
     const rowsHtml  = lineItems.length
         ? lineItems.map(li => bpr_rowHtml(li)).join('')
-        : '<tr><td colspan="5"><div class="bpr-empty">No line items have been added under this project.</div></td></tr>';
+        : '<tr><td colspan="7"><div class="bpr-empty">No line items have been added under this project.</div></td></tr>';
 
     return `<div class="bpr-tbl-wrap">
         <div class="nha-tbl-scroll">
-            <table class="nha-tbl bpr-tbl">${BPR_COLGROUP}${BPR_THEAD}<tbody>${rowsHtml}</tbody>
-                <tfoot><tr><td colspan="3" class="text-right">Subtotal – Project${project.project_code ? ' ' + bgr_esc(project.project_code) : ''}</td><td class="text-right bpr-sub-p">${bgr_fmtMoney(0)}</td><td class="text-right bpr-sub-s">${bgr_fmtMoney(0)}</td></tr></tfoot>
+            <table class="nha-tbl bpr-tbl">${BPR_COLGROUP_CO}${BPR_THEAD_CO}<tbody>${rowsHtml}</tbody>
+                <tfoot><tr><td colspan="5" class="text-right">Subtotal – Project${project.project_code ? ' ' + bgr_esc(project.project_code) : ''}</td><td class="text-right bpr-sub-p">${bgr_fmtMoney(0)}</td><td class="text-right bpr-sub-s">${bgr_fmtMoney(0)}</td></tr></tfoot>
             </table>
         </div>
     </div>`;
@@ -899,11 +950,11 @@ function bpr_programHtml(program, pi) {
     </section>`;
 }
 
-// A COE request's own block — same line-item table every Project uses (BPR_THEAD/
-// BPR_COLGROUP/bpr_rowHtml are already Project-agnostic, operating per line item only),
-// just with no per-Project Supporting Documents panel (COE's own Supporting Documents are
-// request-level — see the COE form's own modal). Nested inside bpr_coeContainerHtml below,
-// the same way bpr_projectHtml nests inside a Program's own card.
+// A COE request's own block — its own line-item table (BPR_THEAD_COE/BPR_COLGROUP_COE, 5 columns —
+// Account Code/Description included, unlike a Program's bpr_tableHtml above, since each COE line
+// picks its own real account), just with no per-Project Supporting Documents panel (COE's own
+// Supporting Documents are request-level — see the COE form's own modal). Nested inside
+// bpr_coeContainerHtml below, the same way bpr_projectHtml nests inside a Program's own card.
 function bpr_coeBlockHtml(lineItems) {
     const rowsHtml = lineItems.length
         ? lineItems.map(li => bpr_rowHtml(li, true)).join('')
@@ -912,7 +963,7 @@ function bpr_coeBlockHtml(lineItems) {
     return `<section class="bpr-block" data-block="coe">
         <div class="bpr-tbl-wrap">
             <div class="nha-tbl-scroll">
-                <table class="nha-tbl bpr-tbl">${BPR_COLGROUP}${BPR_THEAD}<tbody>${rowsHtml}</tbody>
+                <table class="nha-tbl bpr-tbl">${BPR_COLGROUP_COE}${BPR_THEAD_COE}<tbody>${rowsHtml}</tbody>
                     <tfoot><tr><td colspan="3" class="text-right">Subtotal</td><td class="text-right bpr-sub-p">${bgr_fmtMoney(0)}</td><td class="text-right bpr-sub-s">${bgr_fmtMoney(0)}</td></tr></tfoot>
                 </table>
             </div>
@@ -940,8 +991,10 @@ function bpr_coeContainerHtml(lineItems) {
 function bpr_render(requestContext, programArg, coeLineItems = []) {
     const programs = Array.isArray(programArg) ? programArg : (programArg ? [programArg] : []);
     bpr_pickClose();   // a list left open over the old rows would point at inputs that are about to be replaced
-    bpr_rowCount = programs.flatMap(p => p.projects ?? []).reduce((n, pj) => n + (pj.line_items ?? []).length, 0)
-        + coeLineItems.length;
+    const coRowCount = programs.flatMap(p => p.projects ?? []).reduce((n, pj) => n + (pj.line_items ?? []).length, 0);
+    bpr_rowCount = coRowCount + coeLineItems.length;
+    bpr_hasCo  = coRowCount > 0;
+    bpr_hasCoe = coeLineItems.length > 0;
 
     $bpr('bpr-ref').textContent = requestContext.budget_reference_number ?? '';
     $bpr('bpr-meta').innerHTML  = bpr_metaHtml(requestContext, programs, coeLineItems);
@@ -962,11 +1015,16 @@ function bpr_hideErr() {
     $bpr('bpr-err').hidden = true;
 }
 
-// While a request is in flight both actions are locked; Endorse also stays
-// disabled when there are no line items to endorse.
+// While a request is in flight both actions are locked; Endorse also stays disabled unless the
+// header has BOTH a CO (Program) side and a COE side (see bpr_render) — matches
+// BudgetReqService::endorse()'s own server-side check, so the button's disabled state is never a
+// false promise.
 function bpr_updateButtons(busy) {
-    $bpr('bpr-return').disabled  = busy;
-    $bpr('bpr-endorse').disabled = busy || bpr_rowCount === 0;
+    $bpr('bpr-return').disabled = busy;
+    const endorseBtn = $bpr('bpr-endorse');
+    const missingBoth = !bpr_hasCo || !bpr_hasCoe;
+    endorseBtn.disabled = busy || bpr_rowCount === 0 || missingBoth;
+    endorseBtn.title = missingBoth ? 'This request needs both a CO program and COE line items before it can be endorsed.' : '';
 }
 
 /* ── Validation / collecting ─────────────────────────────────── */
@@ -977,8 +1035,8 @@ function bpr_isValidAmount(value) {
 }
 
 // Endorse needs a Type of Fund on every line item, in every block (Component used to be required
-// too — now hidden, see BPR_THEAD/bpr_rowHtml above — so .bpr-field only ever matches
-// .bpr-fund/.bpr-suggested here).
+// too — now hidden on COE rows, see BPR_THEAD_COE/bpr_rowHtml above — so .bpr-field only ever
+// matches .bpr-fund/.bpr-suggested here).
 // The first offender is focused (which scrolls it into view) and every block with a problem is outlined in red.
 function bpr_validate() {
     let firstInvalid = null;
@@ -1034,6 +1092,10 @@ function bpr_collectItems() {
 // (see budget-req-page.php's bgr_submitForReview()/bgr_delete()) — not the native confirm().
 function bpr_endorse() {
     bpr_hideErr();
+    if (!bpr_hasCo || !bpr_hasCoe) {
+        bpr_showErr('This request needs both a CO program and COE line items before it can be endorsed.');
+        return;
+    }
     if (!bpr_validate()) return;
 
     Swal.fire({

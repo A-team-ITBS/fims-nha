@@ -154,7 +154,9 @@ $app->get('/print/gl-opening', function ($request, $response, $args) {
 // has no EWT / percentage-tax line to certify.
 $app->get('/print/prefill/bir2307/{id:[0-9]+}', function ($request, $response, $args) {
     try {
-        return $response->withJson(['success' => true, 'data' => (new Service\Bir2307PrintService())->prefill((int) $args['id'])]);
+        // ?record= — a CoSW payroll DV: the worker (payroll_record_id) whose 2307 it is (default: the first worker with tax)
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir2307PrintService())->prefill((int) $args['id'],
+            (int) ($request->getQueryParams()['record'] ?? 0))]);
     } catch (\InvalidArgumentException $e) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     } catch (\Throwable $e) {
