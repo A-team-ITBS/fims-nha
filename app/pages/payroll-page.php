@@ -247,6 +247,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <div class="nha-filter-group nha-filter-group-actions">
                     <button type="button" id="pr-a-run" class="nha-btn nha-btn-primary">Annualize</button>
                     <button type="button" id="pr-a-export" class="nha-btn nha-btn-outline" disabled>Export CSV</button>
+                    <button type="button" id="pr-a-1604c" class="nha-btn nha-btn-outline" title="BIR Form 1604-C — the year's annual return of taxes withheld on compensation, with the alphalist of employees (Schedule 1, from this annualization)">BIR 1604-C</button>
                 </div>
             </div>
             <p class="pr-hint" id="pr-a-note" style="margin:6px 0 0;">Annualize computes each employee's tax on the year's compensation (TRAIN table) from the imported payroll and compares it with the tax withheld. Run it again after importing or correcting a month.</p>
@@ -1076,6 +1077,10 @@ function pr_boot() {
     $pr('pr-a-search').addEventListener('input', pr_renderAnnual);
     $pr('pr-a-run').addEventListener('click', pr_runAnnual);
     $pr('pr-a-export').addEventListener('click', pr_exportAnnual);
+    // BIR 1604-C of the selected year (its alphalist comes from this annualization) — the shared print preview
+    $pr('pr-a-1604c').addEventListener('click', () => {
+        if (typeof prp_open === 'function') prp_open({ fiscal_yr: Number($pr('pr-a-year').value) }, { type: 'BIR1604C' });
+    });
     $pr('pr-y-year').addEventListener('change', () => { pr_ytdYearTouched = true; pr_loadYtd(); });
     $pr('pr-y-month').addEventListener('change', pr_loadYtd);
     $pr('pr-y-export').addEventListener('click', pr_exportYtd);

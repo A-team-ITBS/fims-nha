@@ -38,7 +38,7 @@ use PHPMaker2024\FIMS as App;
  *   FOR_DIVISION_MANAGER    -> FOR_DEPARTMENT_MANAGER | REJECTED | CANCELLED    (Division Manager reviews)
  *   FOR_DEPARTMENT_MANAGER  -> FOR_TREASURY | REJECTED | CANCELLED              (Department Manager approves)
  *   FOR_TREASURY            -> RELEASED | CANCELLED                             (Treasury releases payment)
- *   REJECTED                -> CANCELLED           (or edited + re-saved via update())
+ *   REJECTED                -> CANCELLED           (or edited + re-saved via update(); a Remittance DV may also go straight back to FOR_ACCOUNTING)
  *   RELEASED / CANCELLED are terminal.
  * The monthly Remittance DV (Remittance List page) skips FMD — DRAFT -> FOR_ACCOUNTING — see transitionsFor().
  *
@@ -127,7 +127,9 @@ class DisbursementVoucherService
      */
     private function transitionsFor(string $status, bool $isRemittance = false): array
     {
-        if ($isRemittance && $status === 'DRAFT') {
+        if ($isRemittance && in_array($status, ['DRAFT', 'REJECTED'], true)) {
+            // A Returned Remittance DV can go straight back to Accounting, no edit needed: it keeps its tax lines (fims.dv_deduction_remittances, unique per
+            // voucher + tax) and has no RFA that someone else could have taken meanwhile — the reason a regular Returned DV must be re-saved through update().
             return ['FOR_ACCOUNTING', 'CANCELLED'];
         }
 
@@ -1607,6 +1609,19 @@ class DisbursementVoucherService
             // fims.budget_allocation — see FileUploadServices::attachmentsFor()).
             $row['file_attachments'] = (new FileUploadServices())->attachmentsFor($row['multiple_node_id'] ?? null);
 
+            // Review history (who moved it to which status, when, with what remarks — a Return's reason included), oldest first.
+            // Written by changeStatus() / create() / update() via GlobalService::logStatusChange(); vouchers that moved before the
+            // log existed simply have none. changed_at is formatted here so the page doesn't parse a timestamptz offset.
+            $row['status_history'] = App\ExecuteRows(
+                "SELECT l.status, l.remarks, to_char(l.changed_at, 'YYYY-MM-DD HH24:MI:SS') AS changed_at,
+                        TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS actor_name
+                 FROM fims.status_change_log l
+                 LEFT JOIN {$this->tableUsers} u ON u.user_id = l.changed_by
+                 WHERE l.status_for = " . $this->str(self::STATUS_FOR) . " AND l.record_id = '{$dvId}'
+                 ORDER BY l.changed_at ASC, l.status_change_log_id ASC",
+                'DB'
+            ) ?: [];
+
             // account_title/account_posting_allowed let the view show the account's name (same
             // Chart of Accounts lookup the searchable-select pickers use elsewhere) and flag it if
             // it's somehow not posting_allowed (e.g. a legacy voucher saved before that check
@@ -2939,6 +2954,10 @@ class DisbursementVoucherService
                 throw $e;
             }
 
+            if ($submitted) {
+                GlobalService::logStatusChange(self::STATUS_FOR, (int) $row['dv_id'], $f['status'], $userId); // created straight as submitted — see changeStatus()
+            }
+
             return [
                 'success'  => true,
                 'message'  => 'Disbursement Voucher created successfully.',
@@ -3087,6 +3106,11 @@ class DisbursementVoucherService
             } catch (\Exception $e) {
                 App\Execute('ROLLBACK', 'DB');
                 throw $e;
+            }
+
+            if ($submitted) {
+                // A Returned voucher corrected and re-submitted (or a Draft submitted from the edit form) — keeps the history's "Returned → Submitted" sequence readable.
+                GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $f['status'], $userId);
             }
 
             return ['success' => true, 'message' => 'Disbursement Voucher updated successfully.', 'data' => ['dv_id' => $dvId, 'status' => $f['status']]];
@@ -3254,8 +3278,8 @@ class DisbursementVoucherService
 
             $uid = $userId > 0 ? (string) $userId : 'NULL';
             $set = ["status_id = {$newId}", 'updated_at = CURRENT_TIMESTAMP', "updated_by = {$uid}"];
-            if ($new === 'FOR_FMD_REVIEW' || ($new === 'FOR_ACCOUNTING' && $cur['status'] === 'DRAFT')) {
-                // submitted (a Remittance DV submits straight to Accounting — no FMD approval is recorded for it)
+            if ($new === 'FOR_FMD_REVIEW' || ($new === 'FOR_ACCOUNTING' && in_array($cur['status'], ['DRAFT', 'REJECTED'], true))) {
+                // submitted (a Remittance DV submits straight to Accounting — no FMD approval is recorded for it — also when it is re-submitted after a Return)
                 $set[] = "submitted_at = CURRENT_TIMESTAMP, submitted_by = {$uid}";
                 $set[] = 'rejected_at = NULL, rejected_by = NULL, rejection_reason = NULL';
             } elseif ($new === 'FOR_ACCOUNTING') {
@@ -3318,7 +3342,16 @@ class DisbursementVoucherService
                 throw $e;
             }
 
-            return ['success' => true, 'message' => "Disbursement Voucher is now {$new}.", 'data' => ['dv_id' => $dvId, 'status' => $new]];
+            // Review history — one row per move with its remarks (a Return's reason is the remark), shown as "Review History &
+            // Remarks" in the view modal (see fetchById()). Same shared log changeJevStatus() writes to; rejection_reason above is
+            // only the LATEST reason and is cleared when the originator re-submits, the log keeps every one.
+            GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $new, $userId, $notes);
+
+            return [
+                'success' => true,
+                'message' => $new === 'REJECTED' ? 'Disbursement Voucher returned to the originator for correction.' : "Disbursement Voucher is now {$new}.",
+                'data'    => ['dv_id' => $dvId, 'status' => $new],
+            ];
         } catch (\Exception $e) {
             App\LogError('DisbursementVoucherService::changeStatus ' . $e->getMessage());
 

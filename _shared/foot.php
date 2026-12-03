@@ -55,6 +55,8 @@
 
     fetch(endpoint, { method: 'GET', headers: headers, credentials: 'same-origin' })
       .then(response => {
+        // The /systems/accessible endpoint is optional; if it isn't deployed, just show an empty switcher.
+        if (response.status === 404) return null;
         if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         return response.json();
       })

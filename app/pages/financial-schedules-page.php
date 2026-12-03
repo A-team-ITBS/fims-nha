@@ -183,7 +183,7 @@ function fsc_wipRow(p) {
     return `<tr class="fsc-w"><td>${fsc_esc(p.project_name || '')}</td><td>${fsc_esc(p.location || '')}</td><td>${fsc_esc(String(p.contractor || '').toUpperCase())}</td><td>${fsc_esc(p.contract || '')}</td><td class="fsc-amt${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`;
 }
 
-/* Merchandise Inventory - Completed Development for Sale (1-04-01-010-01 Land / -02 Building) and Property and Equipment for Distribution (1-04-02-090-01 Land / -02 Building / Community Facilities): PROJECT CODE | PROJECT | AREA IN SQM / UNITS | TOTAL COST,
+/* Merchandise Inventory - Completed Development for Sale (1-04-01-010-01 Land / -02 Building) and Property and Equipment for Distribution (1-04-02-090-01 Land / -02 Building / Community Facilities): PROJECT CODE (= the reference number typed with the project's MOA) | PROJECT | AREA IN SQM / UNITS | TOTAL COST,
    looped by BOOK (Consolidated = every book, one block each) → sector → office → project, like the old "Schedule of Merchandise Inventory" */
 const fsc_isMi = d => /^(1-04-01-010-0[12]|1-04-02-090-0[12])$/.test(String((d.account && d.account.code) || ''));
 const FSC_BOOK_FULL = { CISFA: 'Comprehensive and Integrated Shelter Financing Act (CISFA)' };
@@ -199,7 +199,7 @@ function fsc_miHtml(d) {
                 if (o.name) rows.push(`<tr class="fsc-of"><td></td><td>${fsc_esc(o.name)}</td><td></td><td></td></tr>`);
                 o.projects.forEach(p => {
                     const area = p.area === null || p.area === undefined || p.area === '' ? '' : fsc_money(p.area);
-                    rows.push(`<tr class="fsc-pj"><td>${fsc_esc(p.project_code || '')}</td><td>${fsc_esc(p.project_name || p.location || '')}</td><td class="fsc-mono fsc-ctr">${fsc_esc(area)}</td><td class="fsc-amt fsc-mono${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`);
+                    rows.push(`<tr class="fsc-pj"><td>${fsc_esc(p.reference_number || '')}</td><td>${fsc_esc(p.project_name || p.location || '')}</td><td class="fsc-mono fsc-ctr">${fsc_esc(area)}</td><td class="fsc-amt fsc-mono${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`);
                 });
             });
             rows.push(`<tr class="fsc-sb"><td></td><td>Total ${fsc_esc(g.name)}</td><td></td><td class="fsc-amt fsc-mono">${fsc_money(g.total)}</td></tr>`);

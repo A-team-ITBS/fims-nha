@@ -2002,8 +2002,7 @@ function gl_balSide(balance, debitNormal) {
 // side is always the positive sign, see gl_balSide above) — flags something worth checking, not just "it's a credit".
 function gl_balHtml(balance, debitNormal) {
     const n = Number(balance) || 0;
-    const sign = n > 0.005 ? '+' : (n < -0.005 ? '−' : '');   // + = on the account's normal side, − = on the abnormal side
-    const text = sign + gl_peso(Math.abs(n)) + gl_balSide(balance, debitNormal);
+    const text = gl_peso(Math.abs(n)) + gl_balSide(balance, debitNormal);
     return Number(balance) < -0.005 ? `<span class="gl-abnormal">${text}</span>` : text;
 }
 /* ── Formatters ────────────────────────────────────────────── */

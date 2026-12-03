@@ -472,7 +472,7 @@ function bs_renderConsolidated(d, fallbackFy) {
         badge.className = 'nha-bdg nha-bdg-red';
         badge.textContent = 'Out of balance';
         diff.style.display = 'block';
-        diff.textContent = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
+        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
             '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
     }
 }
@@ -543,7 +543,7 @@ function bs_render(d, fallbackFy) {
         badge.className = 'nha-bdg nha-bdg-red';
         badge.textContent = 'Out of balance';
         diff.style.display = 'block';
-        diff.textContent = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
+        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
             '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
     }
 }
