@@ -45,14 +45,16 @@
  * API (app/routes/fund_tracking.php and friends — the user is the logged-in session, never sent):
  *   GET  /fund_tracking/read/{id}          POST /fund_tracking/add         PATCH /fund_tracking/update/{id}
  *   GET  /fund_tracking/all?search=&lean=1 (Parent Fund search)            GET   /fund_tracking/list?type=TRUST_FUND
- *   GET  /fund-tracking-type/all  /nature-of-fund/all  /fiscal_year/all  /sub_program/all (a SARO's Sub-Program)
+ *   GET  /fund-tracking-type/all  /nature-of-fund/all  /fiscal_year/all  /project/all (a SARO's Project)  /sub_program/all (names a saved Sub-Program)
  *   GET  /responsibility-center/all?office_type=Regional   (Supplemental Details → Region)
  *   GET  /bank-management/all                              (Bank Account No.)
  *   POST /upload/file (multipart)          POST /upload/multi-upload       (Supporting Documents)
  *
  * What changed from the FMD version (the table is fims.fund_tracking now):
- *   Program (program_id)        → Sub-Program (a SARO only — not an NCA, which has no such field): a searchable list of fims.sub_program whose CODE is
- *                                 saved in fims.fund_tracking.sub_program ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
+ *   Program (program_id)        → Program / Sub-Program / Project (a SARO only — not an NCA, which has no such fields). The PROJECT is picked, from a
+ *                                 searchable list of fims.project; Program and Sub-Program are read-only and fill in from it. Saved:
+ *                                 fims.fund_tracking.project_code ("03 - alter_table/85") and .sub_program = the project's sub-program CODE
+ *                                 ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
  *   Date                        → a required date picker: typed in, never filled in for the user (a request without one is dated the day it is created)
  *   Fiscal Year (period id)     → fiscal_year, a plain 4-digit year TYPED in (1900–2200) — not picked from fims.fiscal_year any more
  *   Bank Account (a picker)     → Bank Account No.: a searchable list (like the Sub-Program) of every fims.bank_accounts row (GET /bank-management/all).
@@ -241,12 +243,25 @@ $_sar_type_first = !empty($sarTypeFirst);
                         <select id="sar-nature"><option value="">Loading…</option></select>
                         <span class="sar-hint">Insertions, Equity, GAAAO, Unprogrammed or SUPPLEMENTAL</span>
                     </div>
-                    <!-- SARO only (syncNature): a searchable list of fims.sub_program; the code picked is what is saved in fund_tracking.sub_program -->
-                    <div class="nha-fg" id="sar-sub-group" style="margin-bottom:0;display:none;">
+                </div>
+                <!-- SARO only (syncNature): Program → Sub-Program → Project. The PROJECT is the one that is picked (a searchable list of
+                     fims.project); Program and Sub-Program are read-only and fill in from it. Saved: project_code, and sub_program = the
+                     project's sub-program code. -->
+                <div class="sar-cols-3" id="sar-project-row" style="display:none;margin-top:14px;">
+                    <div class="nha-fg" id="sar-program-group" style="margin-bottom:0;">
+                        <label for="sar-program">Program</label>
+                        <input type="text" id="sar-program" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off">
+                    </div>
+                    <div class="nha-fg" id="sar-sub-group" style="margin-bottom:0;">
                         <label for="sar-sub">Sub-Program</label>
-                        <input type="text" id="sar-sub" placeholder="Search sub-program code, name or program…" autocomplete="off">
+                        <input type="text" id="sar-sub" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off">
                         <input type="hidden" id="sar-sub-code" value="">
-                        <span class="sar-hint">Link this SARO to a sub-program (optional)</span>
+                    </div>
+                    <div class="nha-fg" id="sar-project-group" style="margin-bottom:0;">
+                        <label for="sar-project">Project</label>
+                        <input type="text" id="sar-project" placeholder="Search project name…" autocomplete="off">
+                        <input type="hidden" id="sar-project-code" value="">
+                        <span class="sar-hint">Link this SARO to a project (optional) — its Program and Sub-Program fill in</span>
                     </div>
                 </div>
             </div>
@@ -448,6 +463,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         types:   API + '/fund-tracking-type/all',
         natures: API + '/nature-of-fund/all',
         subs:    API + '/sub_program/all',
+        projects: API + '/project/all',
         regions: API + '/responsibility-center/all?office_type=Regional',
         banks:   API + '/bank-management/all',
     };
@@ -468,7 +484,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         opening: false,
         loaded: {},            // which lookups have been read
         types: [],             // [{id, code, name}]
-        subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — the SARO's Sub-Program list
+        subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — names a saved sub-program (setProject)
+        projectsPromise: null, // the Project list (GET /project/all), read once per open
         banks: [],             // bank accounts [{account_number, account_name, bank_name, status, …}] — the Bank Account No. list
         parentMode: 'search',  // 'search' (any record, by reference) | 'trust' (OR → pick a Trust Fund)
         parentKind: '',        // what the parent field is for: 'none' (hidden — a SARO) | 'saro' (an NCA's SARO) | 'search' | 'trust'
@@ -572,7 +589,7 @@ $_sar_type_first = !empty($sarTypeFirst);
          source(q)   → the items (array or Promise)   minChars() → how much must be typed before it is asked
          local()     → true when source() returns the FULL list, filtered here with match(item)
          key / label → the saved value / the text kept in the box once picked        render(item, q) → option html
-         onChange()  → (optional) called when the USER changes the value: picks one, or empties it
+         onChange(item) → (optional) called when the USER changes the value: picks one (with that item), or empties it (no argument)
          input / hidden are element ids or the elements themselves (an NCA row's picker is made on its own elements);
          destroy() removes the dropdown and its listeners when such a row goes away. */
     function makeCombo(cfg) {
@@ -618,7 +635,7 @@ $_sar_type_first = !empty($sarTypeFirst);
             input.classList.add('sar-has-value');
             hide();
             atFocus = hidden.value;
-            if (cfg.onChange) cfg.onChange();
+            if (cfg.onChange) cfg.onChange(item);
         }
 
         input.addEventListener('input', () => {
@@ -784,20 +801,69 @@ $_sar_type_first = !empty($sarTypeFirst);
         onChange: () => syncSaroBalance(),   // an NCA's SARO was picked / emptied
     });
 
-    /* ── Sub-Program picker (SARO only) ─────────────────────────────
-       A searchable list over fims.sub_program (GET /sub_program/all, read once). What is stored in fims.fund_tracking.sub_program is the
-       sub-program CODE (e.g. 001-001); the box shows "code — name". */
-    const subLabel = s => s.sub_program_code + ' — ' + s.sub_program_name;
-    const subCombo = makeCombo({
-        input: 'sar-sub', hidden: 'sar-sub-code',
+    /* ── Program / Sub-Program / Project (SARO only) ─────────────────
+       The PROJECT is what is picked: a searchable list over fims.project (GET /project/all, read once per open — each row carries its
+       program_code / program_name and sub_program_code / sub_program_name). Program and Sub-Program are read-only boxes that fill in
+       from the picked project (and clear with it). Saved: fims.fund_tracking.project_code, and .sub_program = the project's sub-program
+       CODE (what Status of Funds and the other readers work from). A project with no sub-program leaves Sub-Program empty; the program
+       is not stored, it follows from the project. */
+    const codeName = (code, name) => code + (name ? ' — ' + name : '');
+    // A project shows by its NAME only (the code is still what is saved and searched); a project with no name falls back to its code
+    const projectLabel = p => p.project_name || p.project_code;
+
+    function loadProjects() {
+        if (S.projectsPromise) return S.projectsPromise;
+        S.projectsPromise = api(U.projects).then(json => json.data || []);
+        S.projectsPromise.catch(() => { S.projectsPromise = null; });   // let the next focus retry
+        return S.projectsPromise;
+    }
+
+    // Fill the read-only Program and Sub-Program boxes from `p` — {program_code, program_name, sub_program_code, sub_program_name}, a
+    // project row — or empty them (null). The sub-program code also goes into the hidden sar-sub-code, which is what is saved.
+    function showParents(p) {
+        const sub = p && p.sub_program_code ? String(p.sub_program_code) : '';
+        $('sar-sub-code').value = sub;
+        $('sar-sub').value = sub ? codeName(sub, p.sub_program_name) : '';
+        $('sar-program').value = p && p.program_code ? codeName(String(p.program_code), p.program_name) : '';
+    }
+
+    const projectCombo = makeCombo({
+        input: 'sar-project', hidden: 'sar-project-code',
         minChars: () => 0, local: () => true,
-        source: () => S.subs,
-        match: s => [s.sub_program_code, s.sub_program_name, s.program_code, s.program_name].join(' '),
-        key: s => s.sub_program_code,
-        label: subLabel,
-        render: (s, q) => `<span class="nha-ss-opt-code">${hl(s.sub_program_code, q)}</span><span class="nha-ss-opt-label">${hl(s.sub_program_name, q)}${s.program_name ? ' · ' + esc(s.program_name) : ''}</span>`,
-        empty: () => 'No sub-programs found', noMatch: 'No matching sub-programs',
+        source: () => loadProjects(),
+        match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
+        key: p => p.project_code,
+        label: projectLabel,
+        render: (p, q) => `<span class="nha-ss-opt-label" style="white-space:normal;">${hl(projectLabel(p), q)}`
+            + `<br><span class="sar-opt-sub">${esc([p.program_name || p.program_code, p.sub_program_name || p.sub_program_code].filter(Boolean).join(' › ')) || '—'}</span></span>`,
+        empty: () => 'No projects found', noMatch: 'No matching projects',
+        // picking a project fills in its Program and Sub-Program; emptying the box (no item) empties them too
+        onChange: p => showParents(p || null),
     });
+
+    // Empty the whole chain (the type is not a SARO, or a new entry is starting)
+    function clearProject() {
+        projectCombo.reset();
+        showParents(null);
+    }
+
+    // Show a saved record's project. Until the project list is read the box says "Loading…", and the Program / Sub-Program come from the
+    // saved sub-program (S.subs) — which is all a SARO saved before it had a Project has: it shows them with no project, and saving it
+    // as it is keeps that sub-program. A project that is no longer on the list (or a list that could not be read) shows as its code.
+    function setProject(projectCode, subProgramCode) {
+        clearProject();
+        const sub = String(subProgramCode ?? '').trim();
+        const code = String(projectCode ?? '').trim();
+        if (sub) showParents({ sub_program_code: sub, ...(S.subs.find(s => s.sub_program_code === sub) || {}) });
+        if (!code) return;
+        projectCombo.set(code, 'Loading…');
+        loadProjects().then(list => {
+            if (projectCombo.value() !== code) return;   // another record was opened meanwhile
+            const p = list.find(x => x.project_code === code);
+            projectCombo.set(code, p ? projectLabel(p) : code);
+            if (p) showParents(p);
+        }).catch(() => { if (projectCombo.value() === code) projectCombo.set(code, code); });
+    }
 
     /* ── Bank Account No. picker ────────────────────────────────────
        A searchable list over fims.bank_accounts (GET /bank-management/all, read once), the same idea as the Sub-Program picker. What is
@@ -908,10 +974,10 @@ $_sar_type_first = !empty($sarTypeFirst);
         // with the bank_account_id of an account picked while the form was still a SARO (and no number to go with it)
         if (noNatureBank) { $('sar-nature').value = ''; bankCombo.reset(); $('sar-bank-id').value = ''; }
         if (hide) $('sar-name').value = '';
-        // Sub-Program belongs to a SARO only: any other type has no such field, and a choice made while it was a SARO goes with it
-        const sub = isSaro();
-        $('sar-sub-group').style.display = sub ? '' : 'none';
-        if (!sub) subCombo.reset();
+        // Program / Sub-Program / Project belong to a SARO only: any other type has no such fields, and a choice made while it was a SARO goes with it
+        const proj = isSaro();
+        $('sar-project-row').style.display = proj ? '' : 'none';
+        if (!proj) clearProject();
         const supp = isSupplemental();
         $('sar-name-group').style.display = supp || hide ? 'none' : '';
         $('sar-purpose-group').style.display = supp ? '' : 'none';
@@ -1355,9 +1421,12 @@ $_sar_type_first = !empty($sarTypeFirst);
         if (SUPP_FIELDS) payload.purpose = supp ? v('sar-purpose') : null;
         // always sent: for GAAAO it is the generated reference as the user left it (edited or not); blank = the API generates it
         payload.saro_id = v('sar-ref');
-        // Sub-Program: a SARO's pick (null clears it on update). Any other type has no such field on the form, so the key is left out
-        // and whatever the record already has stays exactly as it is.
-        if (isSaro()) payload.sub_program = subCombo.value() || null;
+        // Project and its Sub-Program: a SARO's pick (null clears them on update). Any other type has no such fields on the form, so the
+        // keys are left out and whatever the record already has stays exactly as it is.
+        if (isSaro()) {
+            payload.project_code = projectCombo.value() || null;
+            payload.sub_program = $('sar-sub-code').value || null;
+        }
         if (supp && (suppTouched() || S.hadSupp)) payload.supplemental = buildSupplemental();
         // The OR form has no Nature of Fund or Bank Account No., so none of the three keys is sent: a new OR has none, and an
         // OR saved earlier with one keeps it exactly as it is (null would clear it).
@@ -1375,7 +1444,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         $('sar-form').reset();
         showErr('');
         parentCombo.reset();
-        subCombo.reset();
+        clearProject();
+        S.projectsPromise = null;                        // the Project list is read again for this open: projects may have been added since
         bankCombo.reset();
         $('sar-bank-id').value = '';
         $('sar-docs').innerHTML = '';
@@ -1426,11 +1496,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         syncNature();
         syncReference(true);
 
-        // the saved sub-program code, shown as "code — name" when it is on the list (a code that is not — retired since — shows as it is)
-        if (r.sub_program && isSaro()) {
-            const sp = S.subs.find(s => s.sub_program_code === r.sub_program);
-            subCombo.set(r.sub_program, sp ? subLabel(sp) : r.sub_program);
-        }
+        // the saved project, with its Program and Sub-Program (see setProject)
+        if (isSaro()) setProject(r.project_code, r.sub_program);
 
         $('sar-ref').value = r.saro_id || '';
         $('sar-name').value = r.description || '';
@@ -1516,7 +1583,7 @@ $_sar_type_first = !empty($sarTypeFirst);
     function close() {
         $('sar-overlay').classList.remove('open');
         parentCombo.hide();
-        subCombo.hide();
+        projectCombo.hide();
         bankCombo.hide();
     }
 

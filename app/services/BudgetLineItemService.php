@@ -110,11 +110,14 @@ class BudgetLineItemService
      * available_amount is the real derived ceiling (BudgetLineBalanceSql::availableExpr()) — the exact figure
      * lockAndGetAvailable() re-checks at approval time — NOT suggested_amount itself, which is now a stable,
      * never-depleted figure (see this class's Earmarks section header comment).
+     *
+     * $rcId — see approvedConditions()'s own doc comment: scopes to the caller's own office (plus its
+     * descendants), '' (an admin) leaves it system-wide.
      */
-    public function fetchApproved(string $programCode = '', string $subProgramCode = '', string $projectCode = '', string $fiscalYr = '', string $typeOfFundId = ''): array
+    public function fetchApproved(string $programCode = '', string $subProgramCode = '', string $projectCode = '', string $fiscalYr = '', string $typeOfFundId = '', string $rcId = ''): array
     {
         try {
-            $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr, $typeOfFundId);
+            $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr, $typeOfFundId, $rcId);
 
             // account_code/account_title: NULL for a CO line (brp.project_code IS NOT NULL — the same
             // "tied to a Project" rule BudgetReqCobReportService/BudgetReqService use to tell CO from
@@ -171,9 +174,14 @@ class BudgetLineItemService
      * issued against one, and neither the Memo Request form's COB list nor its Type of Fund dropdown (the two
      * callers of this method) is meant to offer one, for a CBA, RFA, or LAA alike.
      *
+     * $rcId scopes to one office's own budget requests, PLUS every descendant office's (GlobalService::
+     * getRcIdsInScope() — same "a parent sees its children's rows too" rule /budget_req/list's own
+     * resolveBudgetReqRcFilter()+getRcIdsInScope() pair applies) — '' (an admin, or the caller resolved
+     * no scope) leaves every office's approved line items on the table, same as before this existed.
+     *
      * @return string[]
      */
-    private function approvedConditions(string $programCode, string $subProgramCode, string $projectCode, string $fiscalYr, string $typeOfFundId = ''): array
+    private function approvedConditions(string $programCode, string $subProgramCode, string $projectCode, string $fiscalYr, string $typeOfFundId = '', string $rcId = ''): array
     {
         $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'", "COALESCE(UPPER(li.source_of_fund), '') != 'ACCOUNTS PAYABLE'"];
         if (trim($programCode) !== '') {
@@ -191,6 +199,11 @@ class BudgetLineItemService
         if (trim($typeOfFundId) !== '') {
             $where[] = 'li.type_of_fund_id = '.(int) $typeOfFundId;
         }
+        if (trim($rcId) !== '') {
+            $rcIds = GlobalService::getRcIdsInScope($rcId) ?: [$rcId];
+            $quotedRcIds = implode(', ', array_map(fn ($id) => $this->str($id), $rcIds));
+            $where[] = "br.rc_id IN ({$quotedRcIds})";
+        }
 
         return $where;
     }
@@ -201,10 +214,10 @@ class BudgetLineItemService
      * type of fund itself (it is what is being chosen). A type of fund no approved line item uses is not offered, and
      * neither are line items with no type of fund.
      */
-    public function fetchApprovedTypesOfFund(string $programCode = '', string $subProgramCode = '', string $projectCode = '', string $fiscalYr = ''): array
+    public function fetchApprovedTypesOfFund(string $programCode = '', string $subProgramCode = '', string $projectCode = '', string $fiscalYr = '', string $rcId = ''): array
     {
         try {
-            $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr);
+            $where = $this->approvedConditions($programCode, $subProgramCode, $projectCode, $fiscalYr, '', $rcId);
             $where[] = 'tf.deleted_at IS NULL';
 
             $sql = "SELECT DISTINCT tf.type_of_fund_id, tf.name

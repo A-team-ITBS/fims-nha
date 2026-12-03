@@ -561,7 +561,7 @@ function rl_emptyText() {
 function rl_dvStageLabel(st) {
     const map = {
         DRAFT: 'Draft', FOR_FMD_REVIEW: 'With FMD', FOR_ACCOUNTING: 'With Accounting', FOR_DIVISION_MANAGER: 'With Division Manager',
-        FOR_DEPARTMENT_MANAGER: 'With Department Manager', FOR_TREASURY: 'With Treasury', RELEASED: 'Paid', REJECTED: 'Rejected',
+        FOR_DEPARTMENT_MANAGER: 'With Department Manager', FOR_TREASURY: 'With Treasury', RELEASED: 'Paid', REJECTED: 'Returned', // the status code stays REJECTED (DB / API); everywhere it is shown the word is "Returned", as on the Voucher page
     };
     return map[st] || st || '—';
 }

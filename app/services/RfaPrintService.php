@@ -74,7 +74,12 @@ class RfaPrintService
      *   funding_source { saro_no, saro_date, or_no, or_date, corporate_receipts,
      *                    subsidy, equity, agency_name },
      *   certified_funds_name / _title, recommending_name (blank → the current FMD
-     *   Department Manager), approved_name
+     *   Department Manager), approved_name,
+     *   show_part2_amounts (bool, default FALSE) — whether the Finance Unit's own entries are filled in: the AMOUNTS of Part II
+     *   (a–g, h, i, j) and the NAME under RECOMMENDING APPROVAL (Finance Unit Head). The template always prints (Part II, the
+     *   "(Finance Unit Head)" label); POST /print/rfa sets this from the logged-in user — true for FMD users and superadmins
+     *   only (routes/print.php), whatever a client sends — and the originating office's copy prints the same form with those
+     *   slots blank. A caller that does not set it gets them blank too.
      */
     public function model(array $p): array
     {
@@ -92,8 +97,13 @@ class RfaPrintService
         // Money that may be negative (c = a − b is, when the request is more than the COB has left): shown whenever it is not zero.
         $showSigned = fn (?float $v) => $v !== null && abs($v) >= 0.005 ? PrintService::money($v) : '';
 
-        $payments  = $num('payments_outstanding');
-        $thisReq   = $num('this_request', $amount);
+        // Part II's amounts are for FMD only (see the doc above): without show_part2_amounts every Part II slot prints blank — the
+        // COB is not even read, and e / f are not taken from the payload. Part I's AMOUNT is untouched.
+        $p2Amounts = filter_var($p['show_part2_amounts'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $showP2    = fn (float $v) => $p2Amounts ? $show($v) : '';
+
+        $payments  = $p2Amounts ? $num('payments_outstanding') : 0.0;
+        $thisReq   = $p2Amounts ? $num('this_request', $amount) : 0.0;
 
         // Part II is the Finance Unit's, and it is filled from the COB the RFA draws on (cobFigures(): the COB's current
         // balance, its Account Payable and its Disbursement — summed over every COB line when the RFA has several):
@@ -105,7 +115,7 @@ class RfaPrintService
         //   h = j = this RFA's amount
         // e (payments & outstanding payable), f (this request) and i (adjustments) keep their own fields. With no COB line to read,
         // a, b, c and g print blank — they cannot be worked out.
-        $cob = $this->cobFigures($p);
+        $cob = $p2Amounts ? $this->cobFigures($p) : null;
         $a   = $cob ? round($cob['fund_balance'] + $cob['account_payable'], 2) : null;
         $b   = $cob ? round($amount + $cob['account_payable'], 2) : null;
         $c   = $cob ? round($a - $b, 2) : null;
@@ -147,13 +157,13 @@ class RfaPrintService
         ];
         $partB = [
             ['text', 'h. Total Contract Cost/RIV/PO'],
-            ['field', '   Included in ( c )', $show($amount), 'P'],
+            ['field', '   Included in ( c )', $showP2($amount), 'P'],
             ['text', 'i. Adjustment'],
-            ['field', '   ● Additive', $show($num('adjustment_additive')), ''],
-            ['field', '   ● Deductive', $show($num('adjustment_deductive')), ''],
+            ['field', '   ● Additive', $showP2($num('adjustment_additive')), ''],
+            ['field', '   ● Deductive', $showP2($num('adjustment_deductive')), ''],
             ['text', 'j. Total allotment for this'],
             ['text', '   Contract/RIV/PO'],
-            ['field', '   ', $show($amount), ''],
+            ['field', '   ', $showP2($amount), ''],
         ];
 
         return [
@@ -175,6 +185,7 @@ class RfaPrintService
                 'office' => PrintService::text($p['cert_correct_office'] ?? ''),
             ],
             'part2_by'      => $isStaff ? 'Financial Management Department' : 'Finance Unit',
+            'show_part2_amounts' => $p2Amounts,
             'part_a'        => $partA,
             'part_b'        => $partB,
             'funding'       => [
@@ -195,8 +206,11 @@ class RfaPrintService
             // prints under RECOMMENDING APPROVAL; APPROVED stays blank unless sent.
             // The regional office's RFA gets it too (the "(Finance Unit Head)" line), as the
             // regional CBA is signed by the FMD Department Manager when nobody is named.
-            'recommending'  => PrintService::text($p['recommending_name'] ?? '')
-                ?: (PrintService::resolveSignatoryName('FMD Department Manager') ?? ''),
+            // The Finance Unit Head's name is the Finance Unit's own entry: only an FMD user / superadmin (show_part2_amounts)
+            // gets it — for anyone else it is blank (and not even looked up), the "(Finance Unit Head)" label stays.
+            'recommending'  => $p2Amounts
+                ? (PrintService::text($p['recommending_name'] ?? '') ?: (PrintService::resolveSignatoryName('FMD Department Manager') ?? ''))
+                : '',
             'approved'      => PrintService::text($p['approved_name'] ?? ''),
             'file_base'     => preg_match('/^RFA/i', $rfaNo)
                 ? preg_replace('/[^A-Za-z0-9\-]/', '_', $rfaNo)

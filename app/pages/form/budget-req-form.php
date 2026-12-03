@@ -32,11 +32,18 @@
  *                                              the chosen fiscal year (creates
  *                                              that request if none exists yet,
  *                                              or appends to it if it's still Draft)
- *   bgr_openModal('edit-program', program)  — edit one existing Program's own
- *                                              projects/line items; `program`
- *                                              must include budget_req_program_id,
- *                                              fiscal_yr, program_code,
- *                                              sub_program_code, projects[]
+ *   bgr_openModal('edit-program', data)     — edit one or more existing Programs' own
+ *                                              projects/line items, one block each;
+ *                                              `data.programs` is an array (one
+ *                                              Program per FMD row's whole header,
+ *                                              or just the one clicked on the flat
+ *                                              list's own per-Program row — see
+ *                                              budget-req-page.php's bgr_editProgram),
+ *                                              each entry including
+ *                                              budget_req_program_id, program_code,
+ *                                              sub_program_code, projects[]; `data`
+ *                                              itself also carries fiscal_yr,
+ *                                              budget_reference_number, rc_id
  *   bgr_openModal('add-coe')                — add line items to the COE request for
  *                                              the chosen fiscal year (same
  *                                              create-or-append rule as 'add')
@@ -604,7 +611,10 @@ function bgr_bindFormEvents() {
     // delegation on the one static wrapper covers every block that will ever exist, present or future.
     $bgr('bgr-pblocks-wrap')?.addEventListener('change', (ev) => {
         if (ev.target.matches('.bgr-pblock-program')) bgr_onProgramChange(ev.target.closest('.bgr-pblock'));
-        else if (ev.target.matches('.bgr-pblock-sub-program')) bgr_refreshAllProjectCodeFields(ev.target.closest('.bgr-pblock'));
+        else if (ev.target.matches('.bgr-pblock-sub-program')) {
+            bgr_refreshAllProjectCodeFields(ev.target.closest('.bgr-pblock'));
+            bgr_refreshDuplicateProgramOptions();
+        }
         else if (ev.target.matches('.bgr-block-component')) bgr_onBlockComponentChange(ev.target);
     });
     $bgr('bgr-pblocks-wrap')?.addEventListener('click', (ev) => {
@@ -772,13 +782,32 @@ async function bgr_loadComponents() {
 // own name) — a regular CO Project's own Component excludes "COE" (that's a separate request type
 // entirely — see #bgr-coe-root), and a COE request's own Component (#bgr-coe-component) excludes
 // "CAPITAL OUTLAY"/"OTHER-CAPITAL OUTLAY" (those belong to a CO Project instead) — see both call sites.
+//
+// `keep` not appearing among `options` (excluded by name above, or missing from BGR_COMPONENTS
+// entirely — e.g. soft-deleted) used to silently reset the select to "— None —" — losing the saved
+// value for good the moment this block was next saved, even though the user never touched this
+// field (discovered via a CO Project whose component_id went NULL while its paired sub_component_id/
+// type_of_fund_id stayed exactly as before — see bgr_syncSubComponentForComponent's own "no Component
+// but something already picked" comment, which deliberately keeps Sub-Component in this same
+// situation but, until now, had nothing to keep Component itself visible). So `keep` now always gets
+// its own option when it doesn't match one already offered, labeled with its real name if
+// BGR_COMPONENTS (the unfiltered cache) still has it, so it stays selected and visible — surviving
+// untouched unless the user deliberately picks something else — instead of vanishing.
 function bgr_fillBlockComponents(selectEl, keep = '', excludeNames = []) {
     if (!selectEl) return;
     const options = BGR_COMPONENTS.filter(c => !excludeNames.includes((c.name ?? '').trim().toUpperCase()));
-    selectEl.innerHTML = '<option value="">— None —</option>' + options.map(c =>
+    let optionsHtml = options.map(c =>
         `<option value="${bgr_escHtmlAttr(c.component_type_id)}">${bgr_esc(c.name)}</option>`
     ).join('');
-    selectEl.value = options.some(c => String(c.component_type_id) === String(keep)) ? String(keep) : '';
+
+    if (keep && !options.some(c => String(c.component_type_id) === String(keep))) {
+        const stale = BGR_COMPONENTS.find(c => String(c.component_type_id) === String(keep));
+        const label = stale ? `${stale.name} (not offered here)` : `Unrecognized component #${keep}`;
+        optionsHtml += `<option value="${bgr_escHtmlAttr(keep)}">${bgr_esc(label)}</option>`;
+    }
+
+    selectEl.innerHTML = '<option value="">— None —</option>' + optionsHtml;
+    selectEl.value = keep ? String(keep) : '';
 }
 
 async function bgr_loadSubComponents() {
@@ -842,12 +871,15 @@ async function bgr_fetchSubComponentsForComponent(componentName) {
 // them (sub_component_type has no component_type_id column at all — the "narrowing" is a name-bucket
 // match done entirely server-side), so a saved line item can perfectly well have a Sub-Component with no
 // Component (e.g. budget_req.rc_id R03's BP-001 does). bgr_addProjectLineItemRow's own prefill passes
-// componentSel.value here, which bgr_fillBlockComponents may have already reset to '' — editing such a
-// row used to then blank Sub-Component too, on the very next save silently discarding a value that had
-// nothing to do with Component being unresolved. Now: no Component AND nothing to keep (a genuinely new
-// row) still gets the guided "pick Component first" prompt; no Component but something already picked
-// shows the full unfiltered list (same one COE's own Sub-Component block always uses) with that value
-// still selected and the field left enabled, instead of discarding it.
+// componentSel.value here — now reliably the saved component_id even when bgr_fillBlockComponents can't
+// offer it as a normal option (see that function's own comment on keeping it visible instead of
+// resetting it), so this branch is reached only when component_id was GENUINELY null to begin with, not
+// as a side effect of an unresolvable one. Editing such a row used to then blank Sub-Component too, on
+// the very next save silently discarding a value that had nothing to do with Component being unresolved.
+// Now: no Component AND nothing to keep (a genuinely new row) still gets the guided "pick Component
+// first" prompt; no Component but something already picked shows the full unfiltered list (same one
+// COE's own Sub-Component block always uses) with that value still selected and the field left enabled,
+// instead of discarding it.
 function bgr_syncSubComponentForComponent(subSel, componentId, keep = '') {
     if (!subSel) return;
     if (!componentId) {
@@ -1065,6 +1097,43 @@ function bgr_onProgramChange(pblock) {
     // list), which doesn't fire that select's own 'change' listener — so this has to be called
     // explicitly here too.
     bgr_refreshAllProjectCodeFields(pblock);
+    bgr_refreshDuplicateProgramOptions();
+}
+
+// Every OTHER Program block's own Program + Sub-Program combo (this one's own excluded) — used by
+// bgr_refreshDuplicateProgramOptions to grey out whichever combo is already claimed elsewhere.
+// Mirrors BudgetReqService::programCombinationExists()'s own notion of "the same combo" (no
+// sub-program is one value, '', not distinct from another block's unset '').
+function bgr_usedProgramCombos(excludePblock) {
+    const used = new Set();
+    document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(pb => {
+        if (pb === excludePblock) return;
+        const programCode = pb.querySelector('.bgr-pblock-program')?.value || '';
+        if (!programCode) return;
+        const subProgramCode = pb.querySelector('.bgr-pblock-sub-program')?.value || '';
+        used.add(`${programCode}|${subProgramCode}`);
+    });
+    return used;
+}
+
+// Greys out (not hides — a combo another block already uses should stay visible, just unpickable,
+// so it's clear why it's unavailable) every Sub-Program option, across EVERY Program block, that
+// another block's CURRENT Program/Sub-Program already claims — catching the duplicate this form's
+// own Save already rejects (bgr_save) and the server does too (programCombinationExists()) before
+// the user ever gets that far. Never disables a block's own current value, so an already-duplicate
+// selection (e.g. from before this existed) isn't silently reset out from under the user.
+function bgr_refreshDuplicateProgramOptions() {
+    document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock').forEach(pb => {
+        const programCode = pb.querySelector('.bgr-pblock-program')?.value || '';
+        const subSel = pb.querySelector('.bgr-pblock-sub-program');
+        if (!subSel) return;
+        const used = bgr_usedProgramCombos(pb);
+        [...subSel.options].forEach(opt => {
+            const dup = !!programCode && opt.value !== subSel.value && used.has(`${programCode}|${opt.value}`);
+            opt.disabled = dup;
+            opt.title = dup ? 'Already used by another Program block above.' : '';
+        });
+    });
 }
 
 async function bgr_loadFiscalYears() {
@@ -1125,10 +1194,12 @@ function bgr_isCoeEligibleAccount(accountCode) {
 
 
 /* ── Program blocks — one per "Program block" (fims.budget_req_program), repeatable via
-   "+ Add Program" ('add' mode only — 'edit-program' always has exactly one, with no add/remove
-   affordance, since it edits a single existing Program and nothing more; see bgr_openModal). Each
-   holds its own Program/Sub-Program pair and its own repeatable Project blocks. COE mode never
-   creates one of these at all (it has no Program) — see #bgr-coe-root instead. ──────────────── */
+   "+ Add Program" ('add' mode) or one per Program being edited ('edit-program' — may be several at
+   once now, for an FMD row covering a whole multi-Program header; see bgr_openModal). Neither mode
+   offers add/remove once there's more than one in 'edit-program' — see
+   bgr_updatePblockRemoveVisibility's own mode check — it edits exactly the existing set, nothing
+   more or fewer. Each holds its own Program/Sub-Program pair and its own repeatable Project blocks.
+   COE mode never creates one of these at all (it has no Program) — see #bgr-coe-root instead. ── */
 let bgr_pblockSeq = 0;
 
 function bgr_addProgramBlock(prefillProgram = null) {
@@ -1136,6 +1207,12 @@ function bgr_addProgramBlock(prefillProgram = null) {
     const pblock = document.createElement('div');
     pblock.className = 'bgr-pblock';
     pblock.dataset.pblockSeq = bgr_pblockSeq;
+    // 'edit-program' only: which existing fims.budget_req_program row this block saves back to —
+    // bgr_save reads this per block (PUT /budget_req/program/update/{id}), since 'edit-program' may
+    // now open with several blocks at once. Absent/empty for a brand-new 'add' mode block.
+    if (prefillProgram?.budget_req_program_id !== undefined && prefillProgram?.budget_req_program_id !== null) {
+        pblock.dataset.budgetReqProgramId = prefillProgram.budget_req_program_id;
+    }
     pblock.innerHTML = `
         <div class="bgr-pblock-hd">
             <div class="bgr-pblock-fields">
@@ -1163,6 +1240,7 @@ function bgr_addProgramBlock(prefillProgram = null) {
     bgr_fillSubPrograms(pblock.querySelector('.bgr-pblock-sub-program'), programSel.value, prefillProgram?.sub_program_code ?? '');
 
     bgr_updatePblockRemoveVisibility();
+    bgr_refreshDuplicateProgramOptions();
 
     const projectsWrap = pblock.querySelector('.bgr-pblock-projects-wrap');
     const projects = (prefillProgram && prefillProgram.projects && prefillProgram.projects.length) ? prefillProgram.projects : [{}];
@@ -1177,16 +1255,19 @@ function bgr_removeProgramBlock(pblock) {
     pblock.remove();
     bgr_updatePblockRemoveVisibility();
     bgr_updateGrandTotal();
+    bgr_refreshDuplicateProgramOptions();   // may free up a combo another block had greyed out
 }
 
-// Hides a lone Program block's own Remove button (nothing to remove down to zero) — shown once a
-// second block exists. 'edit-program' mode's single block stays hidden forever (it never gets a
-// sibling — see bgr_openModal), exactly like before this feature existed.
+// Hides every Program block's own Remove button in 'edit-program' mode, however many blocks it opens
+// with — that mode edits the header's EXISTING set of Programs, not restructures it (see
+// bgr_openModal's own comment). 'add' mode is the only one where Remove ever shows, once a second
+// block exists (nothing to remove down to zero with just one).
 function bgr_updatePblockRemoveVisibility() {
     const pblocks = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
+    const isAddMode = $bgr('bgr-mode').value === 'add';
     pblocks.forEach(pb => {
         const btn = pb.querySelector('.bgr-pblock-remove');
-        if (btn) btn.style.display = pblocks.length > 1 ? '' : 'none';
+        if (btn) btn.style.display = (isAddMode && pblocks.length > 1) ? '' : 'none';
     });
 }
 
@@ -1354,10 +1435,12 @@ function bgr_addProjectLineItemRow(block, prefill = {}) {
     bgr_fillBlockTypeOfFund(row.querySelector('.bgr-block-type-of-fund'), prefill.type_of_fund_id ?? defaultTypeOfFundId);
     const componentSel = row.querySelector('.bgr-block-component');
     bgr_fillBlockComponents(componentSel, prefill.component_id ?? '', ['COE']);
-    // componentSel.value (not prefill.component_id) — bgr_fillBlockComponents may have reset it to '' if
-    // that id wasn't actually offered (e.g. stale "COE" data on an old CO row). Disabled until a
-    // Component is picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the backend
-    // (not awaited — this stays synchronous, same "briefly empty until it resolves" tradeoff the
+    // componentSel.value (not prefill.component_id directly) — bgr_fillBlockComponents keeps whatever
+    // was passed as `keep` selected even when it isn't one of the options actually offered (e.g. stale
+    // "COE" data on an old CO row), so reading it back here is just the usual "ask the element what it
+    // ended up with" rather than a sign the id might have been dropped. Disabled until a Component is
+    // picked (see bgr_syncSubComponentForComponent) — otherwise fetched from the backend (not awaited —
+    // this stays synchronous, same "briefly empty until it resolves" tradeoff the
     // Project Code preview already makes elsewhere in this form).
     bgr_syncSubComponentForComponent(row.querySelector('.bgr-block-sub-component'), componentSel.value, prefill.sub_component_id ?? '');
     // Source of Fund is a fixed, static <option> list (no loader to call) — just preselect it directly.
@@ -2179,9 +2262,15 @@ async function bgr_openModal(mode, data = null) {
     }
 
     if (mode === 'edit-program') {
-        $bgr('bgr-id').value = data.budget_req_program_id;
-        $bgr('bgr-modal-title').textContent = 'Edit Program';
-        $bgr('bgr-save').textContent = 'Save Program';
+        // bgr_editProgram (budget-req-page.php) passes one Program per block to edit: just the one
+        // clicked, from the flat (non-FMD) list's own per-Program row, or EVERY Program under the
+        // header at once from an FMD row (FMD's own row is one per whole REQUEST, not per Program —
+        // see that function's own comment) — either way `data.programs` is always an array now, each
+        // with its own budget_req_program_id, which bgr_addProgramBlock stores on its own block
+        // (pblock.dataset.budgetReqProgramId) so bgr_save can PUT each one back separately.
+        const programs = data.programs ?? [];
+        $bgr('bgr-modal-title').textContent = programs.length > 1 ? 'Edit Programs' : 'Edit Program';
+        $bgr('bgr-save').textContent = programs.length > 1 ? 'Save Programs' : 'Save Program';
 
         $bgr('bgr-fiscal-yr').value = data.fiscal_yr || '';
         $bgr('bgr-fiscal-yr').disabled = true;
@@ -2191,7 +2280,7 @@ async function bgr_openModal(mode, data = null) {
         // existing header and locked, same as Fiscal Year just above. bgr_editProgram (budget-req-page.php)
         // passes it along as data.rc_id. No fiscal-year exclusion here (the region must stay selectable
         // regardless of submission status — it's already assigned, not being newly picked). Must happen
-        // BEFORE bgr_addProgramBlock below builds this Program's own Project blocks — their code
+        // BEFORE bgr_addProgramBlock below builds each Program's own Project blocks — their code
         // preview/typeahead both read #bgr-region.
         await bgr_loadRegions();
         $bgr('bgr-region').value = data.rc_id || '';
@@ -2199,14 +2288,17 @@ async function bgr_openModal(mode, data = null) {
         bgr_syncProjectInputsRegionState();
 
         const ctx = $bgr('bgr-program-context');
-        ctx.textContent = `Editing a program under Budget Request ${data.budget_reference_number} (FY ${data.fiscal_yr}).`;
+        ctx.textContent = programs.length > 1
+            ? `Editing ${programs.length} programs under Budget Request ${data.budget_reference_number} (FY ${data.fiscal_yr}).`
+            : `Editing a program under Budget Request ${data.budget_reference_number} (FY ${data.fiscal_yr}).`;
         ctx.style.display = '';
 
-        // Exactly one Program block — no "+ Add Program" (this mode edits a single existing
-        // Program, nothing more) and bgr_updatePblockRemoveVisibility (called inside
-        // bgr_addProgramBlock) already hides its lone Remove button.
+        // No "+ Add Program" and no Remove, however many blocks this opens with — this mode edits
+        // exactly the existing set of Programs already under the header, nothing more or fewer (adding
+        // a brand-new one, or dropping an existing one, is still "+ Add Budget Request"'s/Delete's own
+        // job) — see bgr_updatePblockRemoveVisibility's own mode check.
         $bgr('bgr-add-program-block').style.display = 'none';
-        bgr_addProgramBlock(data);
+        programs.forEach(program => bgr_addProgramBlock(program));
     } else if (mode === 'edit-coe') {
         // #bgr-id holds the budget_reference_number directly here (not a budget_req_program_id —
         // a COE request has no Program) — see bgr_resetCoeDocSection() and bgr_save().
@@ -2370,21 +2462,43 @@ async function bgr_save(ev) {
     if (!regionId) { bgr_showErr('Select a region.'); return; }
 
     if (mode === 'edit-program') {
-        const pblock  = document.querySelector('#bgr-pblocks-wrap .bgr-pblock');
-        const payload = bgr_buildProgramPayload(pblock, 'Program');
-        if (typeof payload === 'string') { bgr_showErr(payload); return; }
-
-        const body   = { fiscal_yr: fiscalYr, program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects };
-        const url    = `${BGR_API}/program/update/${id}`;
-        const method = payload.docFiles.length ? 'POST' : 'PUT'; // PHP only populates $_FILES/multipart bodies on POST
+        // One or more Program blocks — bgr_editProgram (budget-req-page.php) may have opened this with
+        // every Program under an FMD row's whole header at once, each tagged with its own
+        // budget_req_program_id (bgr_addProgramBlock's own dataset). Validate every block BEFORE
+        // saving any of them (same reasoning as the 'add' loop below), then PUT each back to its own
+        // existing Program row, SEQUENTIALLY — unlike 'add', there's no shared header to create first,
+        // but still one call (one transaction) per block, in order.
+        const pblocks  = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
+        const payloads = [];
+        for (let i = 0; i < pblocks.length; i++) {
+            const label   = pblocks.length > 1 ? `Program ${i + 1}` : 'Program';
+            const payload = bgr_buildProgramPayload(pblocks[i], label);
+            if (typeof payload === 'string') { bgr_showErr(payload); return; }
+            payloads.push({ programId: pblocks[i].dataset.budgetReqProgramId, payload });
+        }
 
         window.PagePreloader?.show();
+        let savedCount = 0;
         try {
-            const json = await bgr_postBody(url, method, body, payload.docFiles);
-            if (!json.success) throw new Error(json.message || 'Failed to save.');
-            bgr_toast('Program updated successfully.', 'success');
+            let lastJson = null;
+            for (const { programId, payload } of payloads) {
+                const body   = { fiscal_yr: fiscalYr, program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects };
+                const url    = `${BGR_API}/program/update/${programId}`;
+                const method = payload.docFiles.length ? 'POST' : 'PUT'; // PHP only populates $_FILES/multipart bodies on POST
+                lastJson = await bgr_postBody(url, method, body, payload.docFiles);
+                if (!lastJson.success) {
+                    // Every Program before this one already committed server-side (each call is its own
+                    // transaction) — say so, rather than implying nothing was saved.
+                    throw new Error(
+                        (savedCount > 0 ? `${savedCount} program(s) were already saved. ` : '')
+                        + (lastJson.message || `Failed to save program ${savedCount + 1}.`)
+                    );
+                }
+                savedCount++;
+            }
+            bgr_toast(payloads.length > 1 ? `${savedCount} programs updated successfully.` : 'Program updated successfully.', 'success');
             bgr_closeModal();
-            window.bgr_afterSave?.(mode, json);
+            window.bgr_afterSave?.(mode, lastJson);
         } catch (e) {
             bgr_showErr(e.message);
         } finally {
@@ -2401,10 +2515,23 @@ async function bgr_save(ev) {
     // blocks 1-2 already saved while block 3 is rejected.
     const pblocks  = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
     const payloads = [];
+    const seenCombos = new Map(); // "programCode|subProgramCode" -> the label that used it first
     for (let i = 0; i < pblocks.length; i++) {
         const label   = pblocks.length > 1 ? `Program ${i + 1}` : 'Program';
         const payload = bgr_buildProgramPayload(pblocks[i], label);
         if (typeof payload === 'string') { bgr_showErr(payload); return; }
+
+        // Same Program + Sub-Program can't be used by two blocks of the same request — their
+        // Projects belong under ONE Program block (BudgetReqService::programCombinationExists()
+        // rejects this same combination server-side too, including against Programs already saved
+        // on this header from an earlier submit).
+        const combo = `${payload.programCode}|${payload.subProgramCode}`;
+        if (seenCombos.has(combo)) {
+            bgr_showErr(`${label} uses the same Program/Sub-Program as ${seenCombos.get(combo)} — add its Projects to that block instead of a new one.`);
+            return;
+        }
+        seenCombos.set(combo, label);
+
         payloads.push(payload);
     }
 

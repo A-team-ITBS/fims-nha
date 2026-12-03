@@ -196,6 +196,21 @@ to:
   from *inside* the Docker network only. A host-side script would need `DB_HOST=localhost` and
   `DB_PORT=5433` (the host-mapped port) to reach the same container from outside Docker.
 
+## Node packages (needed for the DOCX downloads)
+
+The printed forms' **DOCX** downloads (RFA, CBA, CAF, LAA, PO, PR, IAR, LV, JEV, GL, SL, FTLA …) are built by
+`scripts/gen_*_docx.js`, which PHP runs with `node` inside the `php` container and which need the **`docx`**
+npm package (declared in `package.json`). The image has Node but **not** the package, and `node_modules/` is not
+in git, so after a fresh clone — or if a DOCX download answers *"DOCX generation failed"* with
+`Cannot find module 'docx'` in `log/log-<date>.log` — install it once from the project directory (the repo is
+bind-mounted, so the container sees it straight away, no rebuild or restart):
+
+```bash
+docker-compose exec php npm install
+```
+
+The PDF and on-screen preview do not need it.
+
 ## Wiping and starting fresh
 
 ```bash

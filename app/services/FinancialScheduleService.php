@@ -148,12 +148,13 @@ class FinancialScheduleService
         }
         $in   = implode(',', array_map('intval', $jevIds));
         $rows = App\ExecuteRows(
-            "SELECT DISTINCT ON (j.jev_id) j.jev_id, j.jev_no, NULLIF(TRIM(j.particulars), '') AS particulars, s.swa_id,
+            "SELECT DISTINCT ON (j.jev_id) j.jev_id, j.jev_no, NULLIF(TRIM(j.particulars), '') AS particulars, COALESCE(s.swa_id, mi.swa_id) AS swa_id,
                     (SELECT CASE WHEN COUNT(DISTINCT NULLIF(TRIM(l.project_code), '')) = 1 THEN MIN(NULLIF(TRIM(l.project_code), '')) END
                        FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id) AS jev_project_code
                FROM fims.journal_entry_vouchers j
                LEFT JOIN fims.statement_work_accomplishments s
                       ON NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int = j.jev_id OR NULLIF(s.transfer_line -> 0 ->> 'jev_id', '')::int = j.jev_id
+               LEFT JOIN fims.merchandise_inventory mi ON mi.jev_id = j.jev_id AND mi.swa_id IS NOT NULL   -- a Sales Register batch: its JEV reduces the project it was disposed from
               WHERE j.jev_id IN ({$in})
               ORDER BY j.jev_id, (s.donation_details IS NULL) DESC, s.swa_id",
             'DB'
@@ -199,8 +200,19 @@ class FinancialScheduleService
 
             // the lines of one SWA (or, without one, of one project code / one JEV) in one responsibility center add up
             $merged = [];
+            // a line without a responsibility center (the Sales Register JEV) takes that of the project's other lines, so it nets against the project
+            $swaRc = [];
+            foreach ($rows as $r) {
+                $sw = !empty($jevs[(int) $r['jev_id']]['swa_id']) ? (int) $jevs[(int) $r['jev_id']]['swa_id'] : 0;
+                if ($sw && !empty($r['rc_id']) && !isset($swaRc[$sw . '#' . (int) $r['book_id']])) {
+                    $swaRc[$sw . '#' . (int) $r['book_id']] = $r['rc_id'];
+                }
+            }
             foreach ($rows as $r) {
                 $swa = !empty($jevs[(int) $r['jev_id']]['swa_id']) ? (int) $jevs[(int) $r['jev_id']]['swa_id'] : 0;
+                if ($swa && empty($r['rc_id']) && isset($swaRc[$swa . '#' . (int) $r['book_id']])) {
+                    $r['rc_id'] = $swaRc[$swa . '#' . (int) $r['book_id']];
+                }
                 if (!$swa && $r['project_code'] === null && !empty($jevs[(int) $r['jev_id']]['jev_project_code'])) {
                     $r['project_code'] = $jevs[(int) $r['jev_id']]['jev_project_code'];   // no SWA, no code on the line: the project of the JEV's other lines
                 }
@@ -254,7 +266,7 @@ class FinancialScheduleService
                     $x   = $swaRow($r['swa_id']);
                     $row = ['project_code' => $x['project_code'] ?? $r['project_code'], 'project_name' => $x['project_name'] ?? null, 'contractor' => $x['contractor'] ?? null,
                             'location' => ($x['location'] ?? null) ?: ($x['project_name'] ?? ($x['swa_number'] ?? null)),
-                            'date' => $x['completion_date_revised'] ?? null, 'area' => $x['total_land_area'] ?? null, 'tct_number' => $x['tct_number'] ?? null,   // Investment Property schedule
+                            'reference_number' => $x['reference_number'] ?? null, 'date' => $x['completion_date_revised'] ?? null, 'area' => $mi ? $infra->miBalanceArea((int) $r['swa_id'], $x['total_land_area'] ?? null) : ($x['total_land_area'] ?? null), 'tct_number' => $x['tct_number'] ?? null,   // Investment Property schedule
                             'contract' => !empty($x['donated']) ? ($x['project_name'] ?? null) : (($x['contract'] ?? null) ?: null)];   // the contract typed on the SWA (a donated asset: its Donation Name)
                 } elseif ($r['project_code'] !== null) {
                     $p   = $projects[$r['project_code']] ?? [];
