@@ -45,6 +45,9 @@ ADD COLUMN IF NOT EXISTS remarks TEXT,
 -- CONTRIBUTION / WITHHOLDING_TAX (a refund of what was withheld).
 ADD COLUMN IF NOT EXISTS tax_treatment VARCHAR(20) NOT NULL DEFAULT 'NONE'
     CHECK (tax_treatment IN ('TAXABLE', 'NON_TAXABLE', 'DE_MINIMIS', 'BENEFIT_90K', 'CONTRIBUTION', 'WITHHOLDING_TAX', 'NONE')),
+-- A WITHHOLDING item's BIR ATC (fims.atc_codes) — the CoSW payroll's EWT / percentage tax columns (EWT 10 % → WI011 …): its
+-- amounts are listed per worker, by ATC and rate, in the Remittance List and remitted with the vendors' withholding (1601-EQ, 2307).
+ADD COLUMN IF NOT EXISTS atc_code VARCHAR(10),
 ADD COLUMN IF NOT EXISTS created_by INTEGER,
 ADD COLUMN IF NOT EXISTS updated_by INTEGER,
 ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

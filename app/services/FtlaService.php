@@ -123,7 +123,7 @@ class FtlaService
         'transfer_type', 'request_reference', 'for_name', 'for_title', 'thru_name', 'thru_title',
         'subject', 'signatory_name_memo', 'signatory_position_memo', 'remarks',
     ];
-    private const INT_FIELDS     = ['laa_id', 'rfa_id', 'fund_source_id', 'reviewed_by', 'approved_by', 'prepared_by'];
+    private const INT_FIELDS     = ['laa_id', 'rfa_id', 'fund_source_id', 'reviewed_by', 'approved_by', 'prepared_by', 'pool_id'];
     private const BOOL_FIELDS    = ['is_temporary'];
     private const DATE_FIELDS    = ['transfer_date', 'repayment_due_date'];
     private const JSON_FIELDS    = ['supporting_documents', 'signatories', 'bank_officers'];
@@ -339,7 +339,7 @@ class FtlaService
         try {
             $where = $all ? '1=1' : 'is_active = TRUE';
             $rows  = App\ExecuteRows(
-                "SELECT bank_account_id, account_name, account_number, bank_name, office_type, department_type
+                "SELECT bank_account_id, account_name, account_number, bank_name, office_type, department_type, fund_source
                  FROM {$this->tableBank} WHERE {$where} ORDER BY bank_name, account_name",
                 'DB'
             ) ?: [];
@@ -384,6 +384,17 @@ class FtlaService
             if (!empty($params['bank_id'])) {
                 $where[] = 'ft.to_bank_account_id = ' . (int) $params['bank_id'];
             }
+            if (!empty($params['from_bank_id'])) {
+                $where[] = 'ft.from_bank_account_id = ' . (int) $params['from_bank_id'];
+            }
+            // Comma-separated list — e.g. the Cross Access & Reversion page scoping this same
+            // list to transfer_type IN ('CROSS_ACCESS','INTER_ACCOUNT','POOL_MOVEMENT','REVERSION').
+            if (!empty($params['transfer_type'])) {
+                $types = array_filter(array_map('trim', explode(',', (string) $params['transfer_type'])));
+                if ($types) {
+                    $where[] = 'ft.transfer_type IN (' . implode(',', array_map(fn ($t) => $this->str(strtoupper($t)), $types)) . ')';
+                }
+            }
             if (!empty($params['month']) && preg_match('/^\d{4}-\d{2}$/', (string) $params['month'])) {
                 $where[] = "to_char(ft.transfer_date, 'YYYY-MM') = " . $this->str($params['month']);
             }
@@ -399,9 +410,11 @@ class FtlaService
             }
             $whereSql = implode(' AND ', $where);
 
-            $select = "SELECT ft.*, b.bank_name AS to_bank_name, b.account_number AS to_account_number, b.account_name AS to_account_name
+            $select = "SELECT ft.*, b.bank_name AS to_bank_name, b.account_number AS to_account_number, b.account_name AS to_account_name,
+                              fb.bank_name AS from_bank_name, fb.account_number AS from_account_number, fb.account_name AS from_account_name
                        FROM {$this->table} ft
                        LEFT JOIN {$this->tableBank} b ON b.bank_account_id = ft.to_bank_account_id
+                       LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = ft.from_bank_account_id
                        WHERE {$whereSql}
                        ORDER BY ft.created_at DESC, ft.fund_transfer_id DESC";
 
@@ -977,7 +990,7 @@ class FtlaService
                     from_accounts, to_accounts, transfer_amount,
                     is_temporary, repayment_due_date, purpose, request_reference, dv_numbers,
                     supporting_documents, signatories, bank_officers,
-                    laa_id, rfa_id, fund_source_id,
+                    laa_id, rfa_id, fund_source_id, pool_id,
                     for_name, for_title, thru_name, thru_title, subject,
                     signatory_name_memo, signatory_position_memo,
                     prepared_by, status, created_by, created_at{$extraCol}
@@ -992,7 +1005,7 @@ class FtlaService
                     {$this->jsonb($body['signatories'] ?? null, '{}')},
                     {$this->jsonb($body['bank_officers'] ?? null, '{}')},
                     {$this->intOrNull($body['laa_id'] ?? null)}, {$this->intOrNull($body['rfa_id'] ?? null)},
-                    {$this->intOrNull($body['fund_source_id'] ?? null)},
+                    {$this->intOrNull($body['fund_source_id'] ?? null)}, {$this->intOrNull($body['pool_id'] ?? null)},
                     {$this->strOrNull($body['for_name'] ?? null)}, {$this->strOrNull($body['for_title'] ?? null)},
                     {$this->strOrNull($body['thru_name'] ?? null)}, {$this->strOrNull($body['thru_title'] ?? null)},
                     {$this->strOrNull($body['subject'] ?? null)},

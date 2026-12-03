@@ -78,6 +78,8 @@ INSERT INTO fims.atc_codes (atc_code, description, tax_rate, tax_type) VALUES
     ('WC156', 'Income payments made by credit card companies - corporation', 1.00, 'EWT'),
     ('WC840', 'Income payments by GOCCs to local/resident suppliers of goods other than those covered by other rates of withholding tax', 1.00, 'EWT'),
     ('WC157', 'Income payments by GOCCs to local/resident suppliers of services other than those covered by other rates of withholding tax', 2.00, 'EWT'),
+    -- WI157: on BIR 1601-EQ / 2307 but missing from the client's list — the individual-payee twin of WC157 (same wording, 2%); the CoSW payroll's EWT 2%
+    ('WI157', 'Income payments by GOCCs to local/resident suppliers of services other than those covered by other rates of withholding tax', 2.00, 'EWT'),
     ('WC158', 'Income payment by top withholding agents to local/resident supplier of goods other than those covered by other rates of withholding tax', 1.00, 'EWT'),
     ('WC160', 'Income payment by top withholding agents to local/resident supplier of services other than those covered by other rates of withholding tax', 2.00, 'EWT'),
     ('WI515', 'Commissions to independent/exclusive sales representatives and marketing agents - individual (gross income did not exceed P3M)', 5.00, 'EWT'),
@@ -111,8 +113,8 @@ INSERT INTO fims.atc_codes (atc_code, description, tax_rate, tax_type) VALUES
     ('WC556', 'Sale of Real Property (Ordinary Asset) - corporation 3%', 3.00, 'EWT'),
     ('WC557', 'Sale of Real Property (Ordinary Asset) - corporation 5%', 5.00, 'EWT'),
     ('WC558', 'Sale of Real Property (Ordinary Asset) - corporation 6%', 6.00, 'EWT'),
-    ('WB080', 'Persons Exempt from VAT under Sec. 109BB (creditable) - Government Withholding Agent', 3.00, 'EWT'),
-    ('WB082', 'Persons Exempt from VAT under Sec. 109BB (creditable) - Private Withholding Agent', 3.00, 'EWT'),
+    ('WB080', 'Persons Exempt from VAT under Sec. 109BB (creditable) - Government Withholding Agent', 3.00, 'OPT'),   -- percentage tax: BIR 1600-PT (Table 1) and 2307 Part II, not 1601-EQ
+    ('WB082', 'Persons Exempt from VAT under Sec. 109BB (creditable) - Private Withholding Agent', 3.00, 'OPT'),   -- percentage tax: BIR 1600-PT (Table 1) and 2307 Part II, not 1601-EQ
     ('WV010', 'Final Withholding VAT (FWVAT) on payments for purchases of Goods', 5.00, 'WG'),
     ('WV020', 'Final Withholding VAT (FWVAT) on payments for purchases of Services', 5.00, 'WG'),
     ('WB030', 'Tax on Carriers and Keepers of Garages', 3.00, 'OPT'),
