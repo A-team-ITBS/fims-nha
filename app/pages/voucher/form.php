@@ -53,31 +53,43 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rs-tbl td { padding: 4px 6px; border-bottom: 1px dashed var(--afims-border, #E4ECF2); }
 #vf-root .vf-rs-tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
 #vf-root .vf-rs-tbl .m { font-family:var(--font-body);font-variant-numeric:tabular-nums; }
-#vf-root .vf-rs-tbl tr.ven td { color: var(--afims-text, #1e293b); }
-#vf-root .vf-rs-tbl .vf-rs-dv { margin-left: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--afims-text-muted, #62657E); }
-/* A Remittance DV's amount table, read top to bottom: each tax's lines (one amount column) and, right under them, that tax's total — only when there is more than one
-   tax — and last, below everything, the total to remit */
+/* A Remittance DV's amount to remit, the same summary as the Remittance List page: a row per tax (Tax Type · Amount); a clicked tax opens its ATC rows
+   (Tax Code · Nature of Payment · Rate · Amount) ending with its total, and last, below everything, the total to remit */
 #vf-root .vf-rs-amt th.r, #vf-root .vf-rs-amt td.r { white-space: nowrap; }
-#vf-root .vf-rs-amt td.lbl { font-weight: 600; vertical-align: top; }
-#vf-root .vf-rs-amt tr.tax td { font-weight: 700; background: var(--afims-surface-alt, #F6F8FB); border-top: 1px solid var(--afims-border, #E4ECF2); }
-#vf-root .vf-rs-amt tr.tax td.nm { text-align: right; }
+#vf-root .vf-rs-amt tr.vf-rs-tax { cursor: pointer; }
+#vf-root .vf-rs-amt tr.vf-rs-tax:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
+#vf-root .vf-rs-amt tr.vf-rs-tax:focus-visible { outline: 2px solid var(--afims-primary, #2563eb); outline-offset: -2px; }
+#vf-root .vf-rs-amt tr.vf-rs-tax > td { padding: 9px 8px; font-weight: 600; }
+#vf-root .vf-rs-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
+#vf-root .vf-rs-chev.open { transform: rotate(90deg); }
+#vf-root .vf-rs-amt tr.vf-rs-open > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); }
+#vf-root .vf-rs-sub { margin: 0; }
+#vf-root .vf-rs-sub :is(th, td):first-child { padding-left: 30px; }
+#vf-root .vf-rs-sub td { vertical-align: top; }
+#vf-root .vf-rs-sub tr:last-child td { border-bottom: 0; }
+#vf-root .vf-rs-sub tr.tot td { font-weight: 700; border-top: 1px solid var(--afims-border, #E4ECF2); }
+#vf-root .vf-rs-sub tr.tot td.nm { text-align: right; }
 #vf-root .vf-rs-amt tfoot td { border-bottom: 0; }
 #vf-root .vf-rs-amt tfoot tr:first-child td { border-top: 2px solid var(--afims-border, #E4ECF2); }
 #vf-root .vf-rs-amt tfoot tr.grand td { padding: 12px 8px; font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
-#vf-root .vf-remit-sched summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
 /* Remittance DV: section A spans the whole card (no RFA column) with the vendor and claimant side by side; section B is just the amount */
 #vf-root #vf-claimant-grid.vf-remit-on { grid-template-columns: 1fr; margin-bottom: 0; }
 #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-items: start; }
 #vf-root #vf-claimant-grid.vf-remit-on .nha-fg { margin-top: 0 !important; }
+/* The MONTHLY Remittance DV (Remittance List page) alone — class vf-remit-dv, set only for it by vf_markRemittanceFields(); every other remittance form (the payroll
+   one) keeps the rules above untouched. Section A is ONE flat grid, so there is no wrapper around its fields: the grid itself is the two columns (DV Date, Payee
+   Name; Particulars full width), and the wrapper rule above — which would land on the DV Date field itself — is switched off for it. */
+#vf-root #vf-claimant-grid.vf-remit-on.vf-remit-dv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+#vf-root #vf-claimant-grid.vf-remit-on.vf-remit-dv > div:first-child { display: block; }
 #vf-root .vf-remit-sched.vf-remit-main { border: 0; padding: 0; margin: 0; font-size:var(--fs-base); }
-#vf-root .vf-remit-sched details { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; padding: 6px 12px; margin-top: 8px; }
 /* read-only (vf_openView()): same layout, locked fields look like plain values; nothing to add, remove or fill in */
 #vf-root .vf-viewmode .nha-fg :is(input, textarea, select) { background: var(--afims-surface-subtle, #F4F7FA); cursor: default; }
 #vf-root .vf-viewmode .nha-req, #vf-root .vf-viewmode .vf-dz, #vf-root .vf-viewmode .vf-att-link-row, #vf-root .vf-viewmode .vf-att-remove { display: none; }
 @media (max-width: 768px) { #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { #vf-root #vf-claimant-grid.vf-remit-on.vf-remit-dv { grid-template-columns: 1fr; } }
 #vf-root .vf-vendor-card label { display: block; font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-success-hover, #0C7539); }
 #vf-root .vf-vendor-card span { font-size:var(--fs-base); font-weight: 600; color: var(--afims-success-hover, #0C7539); }
 
@@ -462,8 +474,8 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     <p class="vf-doc-section-hdr" id="vf-sec-b-hdr">B. Amount and VAT Computation</p>
                     <p class="vf-hint" id="vf-sec-b-note" style="margin:0 0 10px;font-size:var(--fs-base);">Account codes and amounts are filled in from the RFAs selected above, starting at each RFA balance. Change the amount to what this DV charges.</p>
 
-                    <!-- A Remittance DV's amount: the total and the rate table, with the accounting entry and the vouchers it pays folded away
-                         underneath (vf_renderRemitSchedule()). Hidden for every other DV. -->
+                    <!-- A Remittance DV's amount: a row per tax that opens its ATC rows, and the total to remit (vf_renderRemitSchedule()); its accounting
+                         entry is section C below. Hidden for every other DV. -->
                     <div class="vf-remit-sched" id="vf-remit-sched" style="display:none;"></div>
 
                     <!-- No standalone Amount input any more: the read-only Amount column of the RFA Breakdown below
@@ -505,7 +517,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
 
                 <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions
                      (e.g. contractor retention), plus the Gross/Less/Net Amount Payable summary. ══ -->
-                <div class="vf-doc-section">
+                <div class="vf-doc-section" id="vf-sec-ded">
                     <p class="vf-doc-section-hdr">C. Taxes and Other Deductions</p>
 
                     <!-- ATC and other deduction rows share one list: clicking a "+ TYPE" / "+ ATC ROW" pill adds a new
@@ -532,9 +544,10 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
 
                 <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from sections B/C (see vf_renderAcctPreview()):
                      Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts Payable for the net.
-                     Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING. ══ -->
+                     Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING.
+                     The monthly Remittance DV shows this same section as "C" (its own entry: Dr the liabilities, Cr Cash in Bank — vf_renderRemitEntry()). ══ -->
                 <div class="vf-doc-section" id="vf-sec-acct-prev">
-                    <p class="vf-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
+                    <p class="vf-doc-section-hdr" id="vf-sec-acct-hdr">D. Accounting Entry (Auto-generated)</p>
                     <div class="vf-card vf-ap-card">
                         <table class="vf-ap-table">
                             <thead><tr>
@@ -553,7 +566,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      storage as soon as they're dropped; the batch itself (multiple_node_id) is
                      only registered when the voucher is saved (vf_save -> vf_persistAttachments). ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr">E. Supporting Documents</p>
+                    <p class="vf-doc-section-hdr" id="vf-sec-e-hdr">E. Supporting Documents</p>
                     <div class="vf-card">
                         <div class="vf-dz" id="vf-dz"
                              ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -768,8 +781,8 @@ function vf_close() {
 }
 
 /**
- * Read-only look at a DV in this same form (Remittance List's "View"): every field is locked (read-only / disabled — text can still be selected and the
- * folded Accounting entry still opens), the add-file controls and the save buttons are hidden and Cancel reads Close. false puts the form back to normal;
+ * Read-only look at a DV in this same form (Remittance List's "View"): every field is locked (read-only / disabled — text can still be selected and a tax
+ * of the Amount to Remit still opens), the add-file controls and the save buttons are hidden and Cancel reads Close. false puts the form back to normal;
  * vf_reset() does that on every open, so Create / Edit never inherit it.
  */
 function vf_setViewMode(on) {
@@ -1456,15 +1469,17 @@ function vf_syncAutoJevLines() {
 }
 
 /**
- * Section C — the auto-generated Accounting Entry, a read-only preview of what Accounting will post, rebuilt from
+ * Section D — the auto-generated Accounting Entry, a read-only preview of what Accounting will post, rebuilt from
  * section B every time it recalculates (called from vf_syncAutoJevLines()). Mirrors readone.php's vje_syncAutoLines():
  * Dr each RFA account line, Cr each deduction type's account, Cr each ATC code's account, Cr Accounts Payable for the rest.
- * Not sent on save. Hidden for payroll / remittance DVs, which bring their own entries.
+ * Not sent on save. Hidden for payroll remittance DVs, which bring their own entries; the monthly Remittance DV shows its own entry in the same
+ * table (section C — vf_renderRemitEntry()).
  */
 function vf_renderAcctPreview() {
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
-    const own = !!(vf_payrollPeriodId || vf_remittanceId || vf_dvRemit);
+    if (vf_dvRemit) { vf_renderRemitEntry(); return; }
+    const own = !!(vf_payrollPeriodId || vf_remittanceId);
     sec.style.display = own ? 'none' : '';
     if (own) return;
 
@@ -2417,47 +2432,78 @@ function vf_applyDvRemit(d) {
     $vf('vf-particulars').rows = Math.min(10, Math.max(3, String(d.particulars || '').split('\n').length));
 }
 
+let vf_remitOpen = new Set();   // the taxes (EWT / VAT / PENALTY_TAX) whose rows are open in the Amount to Remit table
+let vf_remitView = null;        // the remittance that table shows — drawn again when a tax is opened or closed
+
 /**
- * Under the claimant of the monthly remittance DV: the paper form's rate rows (1% … 15% Withholding Tax, then Withholding VAT, Penalty Tax — each with
- * the Contractors/Suppliers — the vendors — it was withheld from, the DV number(s) of their vouchers beside each name, and their amounts), each tax's total right
- * under its lines (only when there is more than one tax) and the total to remit last, below. There is no vendor to pick: every vendor's withholding of the month
- * is in the one DV. null hides it.
+ * "B. Amount to Remit" of the monthly remittance DV, the same summary as the Remittance List page: one row per tax that has lines (Tax Type · Amount);
+ * click a tax and its rows open underneath — Tax Code (the ATC), Nature of Payment (the ATC's description; Penalty Tax and Withholding VAT carry no ATC, so it is the tax's own
+ * name), Rate and Amount, every vendor added together — ending with that tax's total; the total to remit comes last, below. There is no vendor to pick: every
+ * vendor's withholding of the month is in the one DV (the vendors and their voucher numbers are in the particulars). null hides it.
  */
-function vf_renderRemitSchedule(d) {
+function vf_renderRemitSchedule(d, keepOpen) {
     const box = $vf('vf-remit-sched');
     if (!box) return;
+    if (!keepOpen) vf_remitOpen.clear();
+    vf_remitView = d || null;
+    if (!box.dataset.bound) {   // one listener for the life of the box — its content is drawn again on every click
+        box.dataset.bound = '1';
+        box.addEventListener('click', e => { const tr = e.target.closest('tr.vf-rs-tax'); if (tr) vf_toggleRemitTax(tr.dataset.tax); });
+        box.addEventListener('keydown', e => {
+            const tr = e.target.closest('tr.vf-rs-tax');
+            if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); vf_toggleRemitTax(tr.dataset.tax, true); }
+        });
+    }
     if (!d) {
         box.style.display = 'none'; box.innerHTML = '';
         return;
     }
-    // 1) the amount, read top to bottom: for each tax, one line per contractor/supplier under the rate it was withheld at (its DV number(s) on the same line, right next to
-    //    the name) — all in ONE Amount column — and right under them that tax's total, only when there is more than one tax (with one it would just repeat the total to remit,
-    //    which comes last, below everything). Empty rates are left out. The rate totals are not repeated here: they are in the particulars.
-    const dvNos = v => (v.dv_nos || []).length ? `<span class="vf-rs-dv">${v.dv_nos.map(n => vf_esc(n)).join(', ')}</span>` : '';
-    const taxes = [];   // one per tax, in the order of the breakdown, with its rates
-    (d.breakdown || []).filter(b => Number(b.amount) > 0).forEach(b => {
-        let t = taxes.find(x => x.key === b.type_key);
-        if (!t) taxes.push(t = { key: b.type_key, name: b.type_name, rates: [] });
-        t.rates.push(b);
-    });
-    const rows = taxes.map(t => t.rates.map(b => {
-        const vs = (b.vendors || []).length ? b.vendors : [{ vendor: '—', amount: b.amount }];
-        return vs.map((v, i) => `<tr class="ven">${i === 0 ? `<td class="lbl" rowspan="${vs.length}">${vf_esc(b.label)}</td>` : ''}<td>${vf_esc(v.vendor)}${dvNos(v)}</td><td class="r">${vf_peso(v.amount)}</td></tr>`).join('');
-    }).join('') + (taxes.length > 1
-        ? `<tr class="tax"><td colspan="2" class="nm">Total ${vf_esc(t.name)}</td><td class="r">${vf_peso((d.taxes || []).find(x => x.type_key === t.key)?.amount)}</td></tr>` : '')).join('');
-    // 2) the accounting entry the DV posts (Dr the liability, Cr Cash in Bank) — section D is Accounting's, so it is only shown here, folded
-    const lines = d.lines || [];
-    const ent = lines.map(l => `<tr><td class="m">${vf_esc(l.account_code)}</td><td>${vf_esc(l.account_title || '')}</td>
-        <td class="r">${Number(l.debit) > 0 ? vf_peso(l.debit) : ''}</td><td class="r">${Number(l.credit) > 0 ? vf_peso(l.credit) : ''}</td></tr>`).join('');
-    const names = side => lines.filter(l => Number(l[side]) > 0).map(l => l.account_title || l.account_code).join(', ');
-
-    box.innerHTML = `<div style="overflow-x:auto;"><table class="vf-rs-tbl vf-rs-amt"><thead><tr><th>Tax / Rate</th><th>Contractors/Suppliers</th><th class="r">Amount</th></tr></thead>
+    // 1) the amount: a row per tax and, opened, its ATC rows and its total
+    const rate = r => r === null || r === undefined || r === '' ? '—' : Number(r) + '%';
+    const rows = (d.tax_rows || []).map(t => {
+        const open = vf_remitOpen.has(t.type_key);
+        const n = (t.rows || []).length;
+        const head = `<tr class="vf-rs-tax" data-tax="${vf_esc(t.type_key)}" tabindex="0" role="button" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} the ${n} row${n === 1 ? '' : 's'} of ${vf_esc(t.label)}">
+            <td class="nm"><span class="vf-rs-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${vf_esc(t.label)}</td><td class="r">${vf_peso(t.amount)}</td></tr>`;
+        if (!open) return head;
+        return head + `<tr class="vf-rs-open"><td colspan="2"><table class="vf-rs-tbl vf-rs-sub"><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
+            `<tr><td class="m">${r.atc_code ? vf_esc(r.atc_code) : '—'}</td><td>${vf_esc(r.nature)}</td><td class="r">${rate(r.rate)}</td><td class="r">${vf_peso(r.amount)}</td></tr>`).join('')}
+            <tr class="tot"><td colspan="3" class="nm">Total ${vf_esc(t.label)}</td><td class="r">${vf_peso(t.amount)}</td></tr></tbody></table></td></tr>`;
+    }).join('');
+    box.innerHTML = `<div style="overflow-x:auto;"><table class="vf-rs-tbl vf-rs-amt"><thead><tr><th>Tax Type</th><th class="r">Amount</th></tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr class="grand"><td colspan="2">Total to remit<small> — ${vf_esc(d.type_name)}, ${vf_esc(d.period_label)}</small></td><td class="r">${vf_peso(d.gross_amount)}</td></tr></tfoot></table></div>
-        <details><summary>Accounting entry — Dr ${vf_esc(names('debit'))} / Cr ${vf_esc(names('credit'))}</summary>
-        <div style="overflow-x:auto;"><table class="vf-rs-tbl"><thead><tr><th>Account code</th><th>Account title</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${ent}</tbody></table></div></details>`;
+        <tfoot><tr class="grand"><td>Total to remit<small> — ${vf_esc(d.type_name)}, ${vf_esc(d.period_label)}</small></td><td class="r">${vf_peso(d.gross_amount)}</td></tr></tfoot></table></div>`;
     box.classList.add('vf-remit-main');
     box.style.display = '';
+    vf_renderRemitEntry();   // section C: the entry this remittance posts
+}
+
+/**
+ * Section C of the monthly Remittance DV: its accounting entry (Dr each liability the withholding was credited to, Cr Cash in Bank — the `lines` of
+ * remittance-list/dv-data), in the very same table as the other DVs' "Accounting Entry (Auto-generated)" (section D there): Dr rows, then Cr rows, then the Total.
+ * Display only, like that one. Hidden when there is no remittance (vf_renderAcctPreview() takes over for every other DV).
+ */
+function vf_renderRemitEntry() {
+    const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
+    if (!sec || !body) return;
+    const lines = vf_remitView?.lines || [];
+    if (!lines.length) { sec.style.display = 'none'; body.innerHTML = ''; return; }
+    const desc = l => vf_esc(l.account_title || l.description || '');
+    const drs = lines.filter(l => Number(l.debit) > 0), crs = lines.filter(l => Number(l.credit) > 0);
+    const totalDr = drs.reduce((a, l) => a + Number(l.debit), 0), totalCr = crs.reduce((a, l) => a + Number(l.credit), 0);
+    const bad = Math.abs(totalDr - totalCr) > 0.005;
+    body.innerHTML =
+        drs.map(l => `<tr><td>${vf_esc(l.account_code)}</td><td>${desc(l)}</td><td>${vf_fmtMoneyVal(l.debit)}</td><td></td></tr>`).join('')
+        + crs.map(l => `<tr><td>${vf_esc(l.account_code)}</td><td class="vf-ap-cr">${desc(l)}</td><td></td><td>${vf_fmtMoneyVal(l.credit)}</td></tr>`).join('')
+        + `<tr class="vf-ap-total${bad ? ' vf-ap-bad' : ''}"><td></td><td>Total</td><td>${vf_fmtMoneyVal(totalDr)}</td><td>${vf_fmtMoneyVal(totalCr)}</td></tr>`;
+    sec.style.display = '';
+}
+
+/* Open / close a tax's rows in the Amount to Remit table. From the keyboard the row has just been drawn again, so it gets the focus back. */
+function vf_toggleRemitTax(key, refocus) {
+    if (vf_remitOpen.has(key)) vf_remitOpen.delete(key); else vf_remitOpen.add(key);
+    vf_renderRemitSchedule(vf_remitView, true);
+    if (refocus) $vf('vf-remit-sched').querySelector(`tr.vf-rs-tax[data-tax="${key}"]`)?.focus();
 }
 
 function vf_applyRemittance(d) {
@@ -2582,15 +2628,19 @@ function vf_markRemittanceFields(d) {
     // (the vendor card, the second Status cell, the empty RFA breakdown box and the Gross / Less / Net table — the amount is shown once, in section B)
     $vf('vf-claimant-grid').classList.toggle('vf-remit-on', !!d);
     const dr = !!(d && d.dvRemit);
+    $vf('vf-claimant-grid').classList.toggle('vf-remit-dv', dr);   // the monthly Remittance DV's own two-column section A (see the CSS) — no other form gets it
     $vf('vf-btn-submit').textContent = dr ? 'Save & Submit to Accounting' : 'Save & Submit to FMD';   // the monthly Remittance DV has no FMD step
     $vf('vf-claimant-title').textContent = d ? 'Claimant' : 'Claimant & RFA';
     $vf('vf-doc-status-td').style.display = dr ? 'none' : '';
-    
-    $vf('vf-dv-date').style.maxWidth = dr ? '260px' : '';
     $vf('vf-sec-b-hdr').textContent = dr ? 'B. Amount to Remit' : 'B. Amount and VAT Computation';
     $vf('vf-rfa-breakdown').style.display = dr ? 'none' : '';
     $vf('vf-sec-b-note').style.display = dr ? 'none' : '';
     if (dr) $vf('vf-vendor-card').classList.remove('visible');
+    // the monthly Remittance DV has no deductions to enter (the taxes it pays are the amount) — section C goes. Its accounting entry takes the letter C instead
+    // (the same Accounting Entry section the other DVs show as D — vf_renderRemitEntry()) and Supporting Documents becomes D. Every other DV keeps them as they were.
+    $vf('vf-sec-ded').style.display = dr ? 'none' : '';
+    $vf('vf-sec-acct-hdr').textContent = (dr ? 'C' : 'D') + '. Accounting Entry (Auto-generated)';
+    $vf('vf-sec-e-hdr').textContent    = (dr ? 'D' : 'E') + '. Supporting Documents';
     if (!d) $vf('vf-remit-sched').classList.remove('vf-remit-main');
     $vf('vf-rfa-req').style.display = d ? 'none' : '';
     $vf('vf-rfa-note').textContent  = d ? (d.rfa_note || '(not needed — payroll remittance, budgeted with the payroll)') : '(search and select one or more)';
@@ -2708,7 +2758,10 @@ async function vf_loadExisting() {
     $vf('vf-claimant').value         = dv.claimant_name || '';
     $vf('vf-claimant-address').value = dv.claimant_address || '';
     $vf('vf-claimant-tin').value     = dv.employee_no_tin || '';
-    $vf('vf-particulars').value      = dv.particulars || '';
+    // a remittance DV's particulars are one line per tax; a DV saved before DisbursementVoucherService stopped escaping newlines still has the two characters
+    // backslash + n where each line break was (the text is generated, so turning them back is safe)
+    $vf('vf-particulars').value      = dv.dv_remit ? String(dv.particulars || '').replace(/\\n/g, '\n') : (dv.particulars || '');
+    if (dv.dv_remit) $vf('vf-particulars').rows = Math.min(10, Math.max(3, $vf('vf-particulars').value.split('\n').length));
     $vf('vf-gross').value            = dv.gross_amount ? vf_fmtMoneyVal(dv.gross_amount) : '';
 
     vf_clearDeductionRows();

@@ -14,6 +14,9 @@ $_vl_api = preg_match('~/api$~', $_vl_api) ? $_vl_api : $_vl_api . '/api';
 // reserved PHPMaker query param (Config("VIEW") === "view", used to pick a view-template override)
 // and colliding with it makes the framework try to render a template literally named "<dv_id>.php".
 $_vl_view = (int) ($_GET['dv'] ?? 0);
+// ?edit_dv=<dv_id> opens that DV's EDIT modal on load instead of its view — the Remittance List sends a still-DRAFT remittance DV here this way (its "View" button).
+// Named edit_dv, not "edit", for the same reason "view" is avoided above: bare "edit" / "view" are names the framework itself reads.
+$_vl_edit = (int) ($_GET['edit_dv'] ?? 0);
 $_vl_payroll = (int) ($_GET['payroll'] ?? 0); // Payroll Management "Create DV": payroll_period_id to open a new DV for
 $_vl_po = preg_match('/^[A-Za-z0-9 _\-\/.]{1,100}$/', (string) ($_GET['po'] ?? '')) ? (string) $_GET['po'] : ''; // Delivery Acceptance notification (GSD): the PO to open a new DV for — see vf_openForPo()
 $_vl_remittance = (int) ($_GET['remittance'] ?? 0); // Deductions & Remittances "Create Remittance DV": payroll_remittance_id
@@ -153,6 +156,7 @@ include __DIR__ . '/voucher/readone.php';  // view / print modal — defines vr_
 const VL_BASE = <?= json_encode($_vl_api) ?>;
 const VL_API  = VL_BASE + '/voucher';
 const VL_VIEW = <?= (int) $_vl_view ?>; // dv_id to open in the view modal on load (0 = none)
+const VL_EDIT = <?= (int) $_vl_edit ?>; // dv_id to open in the edit modal on load (0 = none) — see vf_open()
 const VL_PAYROLL = <?= (int) $_vl_payroll ?>; // imported payroll month to open a new DV for on load (0 = none) — see vf_openForPayroll()
 const VL_PO = <?= json_encode($_vl_po) ?>; // PO number to open a new DV for on load ("" = none) — see vf_openForPo()
 const VL_REMITTANCE =<?= (int) $_vl_remittance ?>; // payroll remittance to open a new remittance DV for on load (0 = none) — see vf_openForRemittance()
@@ -177,7 +181,10 @@ async function vl_boot() {
     vl_bindEvents();
     vl_load();
     if (VL_VIEW > 0) vr_open(VL_VIEW);
-    else if (VL_PAYROLL > 0) {
+    else if (VL_EDIT > 0) {
+        history.replaceState(null, '', location.pathname); // a refresh after saving must not open the edit form again
+        vf_open(VL_EDIT);
+    } else if (VL_PAYROLL > 0) {
         history.replaceState(null, '', location.pathname); // a refresh after saving must not open another payroll DV
         vf_openForPayroll(VL_PAYROLL);
     } else if (VL_PO) {
