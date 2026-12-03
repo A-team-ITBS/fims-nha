@@ -361,11 +361,24 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
     <div id="pr-overlay" class="nha-overlay">
         <div class="nha-modal pr-modal u-modal-md" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
             <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="pr-modal-title">Import Monthly Payroll</h3>
+                <h3 class="nha-modal-title" id="pr-modal-title">Import Payroll</h3>
                 <button type="button" class="nha-modal-close" id="pr-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
                 <div class="pr-form">
+                    <div class="pr-full">
+                        <label for="pr-type">Payroll Type <span class="nha-req">*</span></label>
+                        <select id="pr-type">
+                            <option value="REGULAR">Regular Payroll</option>
+                            <optgroup label="Special Payroll (off-cycle)">
+                                <option value="FIRST_SALARY">First Salary</option>
+                                <option value="SALARY_DIFFERENTIAL">Salary Differential</option>
+                                <option value="LAST_SALARY">Last Salary</option>
+                                <option value="TERMINAL_LEAVE">Terminal Leave</option>
+                            </optgroup>
+                        </select>
+                        <div class="pr-hint">Same template for every type. Each type of the month is its own import with its own RFA and DV. Terminal Leave records the salary column as Terminal Leave Benefits (5-01-04-030), not taxable.</div>
+                    </div>
                     <div>
                         <label for="pr-month">Payroll Month <span class="nha-req">*</span></label>
                         <select id="pr-month"></select>
@@ -487,7 +500,7 @@ async function pr_load() {
                 ? `<button type="button" class="nha-btn-act" ${green} title="Continue this month's RFA ${pr_esc(r.rfa_no || '')} and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Create RFA</button>`
                 : `<span class="nha-text-muted" title="The RFA is being reviewed (Memo Request → RFA/LAA). Create DV appears once it is Approved.">Awaiting approval</span>`;
             return `<tr>
-                <td><strong>${pr_esc(r.month_name)}</strong></td>
+                <td><strong>${pr_esc(r.month_name)}</strong>${r.payroll_type && r.payroll_type !== 'REGULAR' ? `<div class="pr-hint">${pr_esc(r.payroll_type_name || r.payroll_type)}</div>` : ''}</td>
                 <td>${pr_esc(r.fiscal_yr)}</td>
                 <td>${pr_esc(pr_date(r.imported_at))}${r.imported_by_name ? `<div class="pr-hint">by ${pr_esc(r.imported_by_name)}</div>` : ''}</td>
                 <td>${status}</td>
@@ -571,6 +584,7 @@ function pr_open() {
     $pr('pr-month').value = String(now.getMonth() + 1);
     pr_yearOptions($pr('pr-year'), false);   // current / next fiscal year
     $pr('pr-year').value = String(now.getFullYear());
+    $pr('pr-type').value = 'REGULAR';
     $pr('pr-file').value = '';
     pr_resetPreview();
     $pr('pr-overlay').classList.add('open');
@@ -594,6 +608,7 @@ function pr_formData(replace) {
     fd.append('payroll_file', $pr('pr-file').files[0]);
     fd.append('payroll_month', $pr('pr-month').value);
     fd.append('payroll_year', $pr('pr-year').value);
+    fd.append('payroll_type', $pr('pr-type').value);
     if (replace) fd.append('replace', '1');
     return fd;
 }
@@ -1053,7 +1068,7 @@ function pr_boot() {
     $pr('pr-cancel').addEventListener('click', pr_close);
     $pr('pr-save').addEventListener('click', pr_import);
     // choosing the file / month / year previews right away (when a file is chosen) — no Preview button needed
-    ['pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
+    ['pr-type', 'pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
         pr_resetPreview();
         if ($pr('pr-file').files.length) pr_preview();
     }));

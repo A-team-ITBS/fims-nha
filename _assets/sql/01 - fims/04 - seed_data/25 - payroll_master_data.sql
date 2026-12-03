@@ -40,7 +40,7 @@ VALUES
     (2025, 1, 'January 2025', '2025-01-01'::DATE, '2025-01-31'::DATE, 'OPEN'),
     (2025, 2, 'February 2025', '2025-02-01'::DATE, '2025-02-28'::DATE, 'OPEN'),
     (2025, 12, '13th Month 2024', '2024-12-16'::DATE, '2025-01-15'::DATE, 'OPEN')
-ON CONFLICT (fiscal_yr, payroll_month) DO NOTHING;
+ON CONFLICT (fiscal_yr, payroll_month, payroll_type) DO NOTHING;   -- payroll_type defaults to REGULAR
 
 -- ── Notes for Admin ──
 -- 1. SSS contribution rate: 3.63% (employee contribution; employer contributes 8.75% + 1.69%)

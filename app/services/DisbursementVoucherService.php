@@ -1224,16 +1224,14 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
         ) ?: [];
         if ($payrollRfas) {
-            $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . ($months[(int) $r['payroll_month']] ?? '') . " {$r['fiscal_yr']} payroll RFA — "
-                . 'only that month\'s payroll DV can use it.', $payrollRfas), null];
+            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . PayrollManagementService::periodLabel($r) . ' payroll RFA — '
+                . 'only that payroll\'s DV can use it.', $payrollRfas), null];
         }
         $budget = 0.0;
         $remaining = 0.0;
@@ -1286,19 +1284,18 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type",
             'DB'
         );
         if (!$payroll) {
             return [[], null];   // validateDvLink() reports a missing month
         }
-        $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        $label  = ($months[(int) $payroll['payroll_month']] ?? 'Month ' . $payroll['payroll_month']) . ' ' . $payroll['fiscal_yr'];
+        $label  = PayrollManagementService::periodLabel($payroll);
 
         // The month's own RFA (Payroll Management → Create RFA) is the only one its DV may use. A DV saved before payroll RFAs
         // existed (being edited, the month has none) keeps the older rules below.
