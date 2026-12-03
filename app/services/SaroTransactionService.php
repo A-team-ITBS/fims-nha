@@ -131,6 +131,22 @@ class SaroTransactionService
     }
 
     /**
+     * What every RFA EXCEPT $exceptAllocationId has charged to this SARO (positive = taken off the SARO; 0 when the ledger table is not there yet). An approved RFA's own charge is
+     * in the ledger already, so "what is left for this RFA" is the SARO's amount less THIS — never less its own: BudgetAllocationService::saroShortfall().
+     */
+    public function chargedByOthers(int $saroId, int $exceptAllocationId): float
+    {
+        if ($saroId <= 0 || !$this->available()) {
+            return 0.0;
+        }
+
+        return round(-(float) App\ExecuteScalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM {$this->table} WHERE fund_tracking_id = {$saroId} AND allocation_id IS DISTINCT FROM {$exceptAllocationId}",
+            'DB'
+        ), 2);
+    }
+
+    /**
      * One SARO's ledger, oldest first. Each row: { id, type, amount (signed), remarks, created_at, allocation_id, rfa_no (the RFA's number, else its request reference), rfa_status, rfa_deleted,
      * balance_after (the SARO's balance once this row is in: $saroAmount + the rows so far) }.
      *

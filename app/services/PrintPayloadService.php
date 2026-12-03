@@ -165,6 +165,7 @@ class PrintPayloadService
         $description = (string) ($a['description'] ?? '');
 
         $payload = [
+            'allocation_id' => (int) ($a['allocation_id'] ?? 0),   // POST /print/rfa reads an RFA's number off the record by this (only once it is Approved)
             'allocation_number' => (string) ($a['allocation_number'] ?? ''),
             'allocation_type' => $type,
             'fiscal_year' => $year,

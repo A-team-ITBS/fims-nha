@@ -438,6 +438,14 @@ class BudgetAllocationService
 
             $this->insertProjectBlocks($allocationId, $blocks);
 
+            // an RFA over what is left on its SARO is not created (saroShortfall()) — nothing of it is kept
+            if ($err = $this->saroShortfall($allocationId, 'save')) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
+            }
+
             // an RFA saved with a SARO charges it: the SARO ledger takes the RFA's amount (see syncSaroLedger()); same transaction
             $this->syncSaroLedger($allocationId, $userId);
 
@@ -544,6 +552,15 @@ class BudgetAllocationService
 
             if ($blocks !== null) {
                 $this->replaceProjectBlocks($id, $blocks);
+            }
+
+            // A SARO being set, or the blocks (the amount) being sent: the RFA has to fit what is left on its SARO (saroShortfall()). A save that touches neither
+            // (a remark, the status) is not held to it, so a request that was already over its SARO before this rule can still be worked on.
+            if (($blocks !== null || !empty($clean['fund_tracking_id'])) && ($err = $this->saroShortfall($id, 'save'))) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
             }
 
             // the SARO picked / taken off, or the amount of its blocks changed: the SARO ledger follows (see syncSaroLedger()); same transaction
@@ -824,6 +841,52 @@ class BudgetAllocationService
         (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, (float) $row['total'], $userId, $deleted);
     }
 
+    /**
+     * Whether this RFA's amount fits what is left on the SARO it names: '' when it does — or when there is nothing to check (no SARO, a SARO deleted since it was picked, a
+     * request that is not an RFA, a deleted one, an amount of 0) — else the reason, in words, for a refusal. $action ('save' | 'approve') only words it.
+     *
+     * "Left" for THIS RFA = the SARO's own amount less what the OTHER RFAs charged to it (SaroTransactionService::chargedByOthers()): an RFA that is already Approved has its own charge
+     * in the ledger, which is not held against it here. A Draft / under-review RFA has none yet (the SARO is charged at the final approval — syncSaroLedger()), so two
+     * RFAs can each fit the SARO while pending; the one that is approved second is refused at ITS approval when the first one took the money. The SARO's row is locked
+     * (FOR UPDATE) so two approvals racing for the same SARO are decided one after the other — call this inside the transaction that will write the change.
+     *
+     * Applied to a save (create(); update() when the SARO or the project blocks — the amount — are in the body) and to every APPROVE of the review chain (process());
+     * a Return is never held back. Before this an RFA over its SARO was only warned about (the SARO then showed a negative balance).
+     */
+    private function saroShortfall(int $allocationId, string $action): string
+    {
+        $row = App\ExecuteRow(
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, {$this->requestedTotalSql()} AS total
+             FROM {$this->table} a WHERE a.allocation_id = {$allocationId}",
+            'DB'
+        );
+        if (!$row || $row['deleted_at'] !== null || strtoupper(trim((string) ($row['allocation_type'] ?? ''))) !== 'RFA' || empty($row['fund_tracking_id'])) {
+            return '';
+        }
+        $required = round((float) $row['total'], 2);
+        $saroId = (int) $row['fund_tracking_id'];
+        $saro = $required > 0
+            ? App\ExecuteRow("SELECT ft.saro_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
+            : null;
+        if (!$saro) {
+            return '';
+        }
+
+        $available = round((float) $saro['amount'] - (new SaroTransactionService())->chargedByOthers($saroId, $allocationId), 2);
+        $short = round($required - $available, 2);
+        if ($short <= 0.004) {
+            return '';
+        }
+
+        $money = static fn (float $v): string => '₱'.number_format($v, 2);
+        $no = trim((string) ($saro['saro_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['saro_id']) : 'the SARO';
+        $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this RFA is '.$money($required).' ('.$money($short).' short)';
+
+        return $action === 'approve'
+            ? "This RFA cannot be approved: {$facts}. Pick a SARO with enough balance, or return the RFA so its amount is lowered."
+            : "Not enough balance on the SARO: {$facts}. Lower the requested amount or pick another SARO — the RFA is not saved.";
+    }
+
     private function fail(string $message): array
     {
         return ['success' => false, 'message' => $message];
@@ -908,6 +971,14 @@ class BudgetAllocationService
 
             App\Execute('BEGIN', 'DB');
             $inTransaction = true;
+
+            // Every APPROVE (an endorsement too, not only the last one) needs the RFA to fit what is left on its SARO — a Return does not (saroShortfall())
+            if ($decision === 'approve' && ($err = $this->saroShortfall($id, 'approve'))) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
+            }
 
             $set = ["status_id = {$targetId}", 'updated_at = CURRENT_TIMESTAMP'];
             if ($decision === 'return') {
@@ -1234,6 +1305,40 @@ class BudgetAllocationService
             'LAA' => "LAA {$y}-{$qm}-",
             default => "{$type} {$y}-{$qm}-",
         };
+    }
+
+    /**
+     * The number a PRINTED RFA may show — read from the saved record, never taken from the browser. An RFA gets its number at its
+     * FINAL approval (process(): nextAllocationNumber()), so until then there is none to show: an RFA that is not Approved yet, one
+     * that was never saved, a deleted one, a request that is not an RFA, or a lookup that fails all answer with no number. Used by
+     * POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
+     *
+     * @return array{number: string, requesting_rc_id: string} both '' when there is nothing to print; requesting_rc_id lets the caller
+     *         check that the user may print this RFA (GlobalService::canPrintRfa)
+     */
+    public function printableRfaNumber(int|string $id): array
+    {
+        $none = ['number' => '', 'requesting_rc_id' => ''];
+        try {
+            $id = (int) $id;
+            $approvedId = $id > 0 ? $this->getStatusIdByName(self::STATUS_APPROVED) : null;
+            if ($approvedId === null) {
+                return $none;
+            }
+            $row = App\ExecuteRow(
+                "SELECT allocation_number, requesting_rc_id FROM {$this->table}
+                  WHERE allocation_id = {$id} AND deleted_at IS NULL AND allocation_type = 'RFA' AND status_id = {$approvedId}",
+                'DB'
+            );
+
+            return $row
+                ? ['number' => trim((string) ($row['allocation_number'] ?? '')), 'requesting_rc_id' => trim((string) ($row['requesting_rc_id'] ?? ''))]
+                : $none;
+        } catch (\Throwable $e) {
+            App\LogError('BudgetAllocationService::printableRfaNumber ' . $e->getMessage());
+
+            return $none;
+        }
     }
 
     public static function formatAllocationNumber(string $prefix, int $series): string
