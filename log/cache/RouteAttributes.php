@@ -144,6 +144,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -248,6 +250,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1554,6 +1566,7 @@
                 '/DvReviewPage[/{params:.*}]',
                 '/EventPlayground[/{params:.*}]',
                 '/FarReportPage[/{params:.*}]',
+                '/FarReportsPage[/{params:.*}]',
                 '/FidelityBondPage[/{params:.*}]',
                 '/FileManager[/{params:.*}]',
                 '/FinancialSchedulesPage[/{params:.*}]',
@@ -1583,6 +1596,7 @@
                 '/MemoRequest[/{params:.*}]',
                 '/MemoRequestForm[/{params:.*}]',
                 '/MerchandiseInventoryPage[/{params:.*}]',
+                '/NdrrmcRegistryPage[/{params:.*}]',
                 '/NotificationReadsList[/{keys:.*}]',
                 '/NotificationReadsAdd[/{keys:.*}]',
                 '/NotificationReadsView[/{keys:.*}]',
@@ -1799,6 +1813,7 @@
                 'PHPMaker2024\\FIMS\\DvReviewPageController:custom',
                 'PHPMaker2024\\FIMS\\EventPlaygroundController:custom',
                 'PHPMaker2024\\FIMS\\FarReportPageController:custom',
+                'PHPMaker2024\\FIMS\\FarReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\FidelityBondPageController:custom',
                 'PHPMaker2024\\FIMS\\FileManagerController:custom',
                 'PHPMaker2024\\FIMS\\FinancialSchedulesPageController:custom',
@@ -1828,6 +1843,7 @@
                 'PHPMaker2024\\FIMS\\MemoRequestController:custom',
                 'PHPMaker2024\\FIMS\\MemoRequestFormController:custom',
                 'PHPMaker2024\\FIMS\\MerchandiseInventoryPageController:custom',
+                'PHPMaker2024\\FIMS\\NdrrmcRegistryPageController:custom',
                 'PHPMaker2024\\FIMS\\NotificationReadsController:list',
                 'PHPMaker2024\\FIMS\\NotificationReadsController:add',
                 'PHPMaker2024\\FIMS\\NotificationReadsController:view',
@@ -1951,6 +1967,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2773,6 +2795,7 @@
                 'custom.dv_review_page',
                 'custom.EventPlayground',
                 'custom.far_report_page',
+                'custom.far_reports_page',
                 'custom.fidelity_bond_page',
                 'custom.FileManager',
                 'custom.financial_schedules_page',
@@ -2802,6 +2825,7 @@
                 'custom.MemoRequest',
                 'custom.MemoRequestForm',
                 'custom.merchandise_inventory_page',
+                'custom.ndrrmc_registry_page',
                 'list.notification_reads',
                 'add.notification_reads',
                 'view.notification_reads',
@@ -2925,6 +2949,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3415,6 +3441,8 @@
         $o[240],
         $o[241],
         $o[242],
+        $o[243],
+        $o[244],
     ],
     []
 );

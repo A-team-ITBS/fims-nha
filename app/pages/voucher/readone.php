@@ -1155,7 +1155,7 @@ function vje_addDeductionLine(d = null) {
     div.id = `vje-ded-row-${idx}`;
     div.innerHTML = `
         <button type="button" class="vje-remove" title="Remove" onclick="vje_removeDeductionLine(${idx})">&times;</button>
-        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(type?.name || d?.name) || '—'}</b>${type?.account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(type.account_code))}</span>` : ''}</div>
+        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(type?.name || d?.name) || '—'}</b>${(vr_dv?.payroll && String(type?.code || '') === 'PAYROLL_OTHER') ? '<span class="vr-acct-hint">various accounts — see the accounting entry</span>' : (type?.account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(type.account_code))}</span>` : '')}</div>
         <input type="hidden" class="vje-ded-type" value="${vr_esc(typeId)}">
         <div class="vje-grid2">
             <div class="vje-fg"><label>Rate (%)</label><input type="number" class="vje-ded-rate" min="0" step="0.01" placeholder="e.g. 10"></div>
@@ -2212,7 +2212,7 @@ function vr_vatHtml(dv) {
 function vr_taxesHtml(dv) {
     // a payroll DV's deductions come from the import, which has amounts only — no Rate box for them
     const ded = (dv.deductions ?? []).filter(d => !(d.code === 'VAT' && !vje_isFlatVat(d))).map(d => `<div class="vje-row vr-ro-ded">
-        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(d.name) || '—'}</b>${d.type_account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(d.type_account_code))}</span>` : ''}</div>
+        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(d.name) || '—'}</b>${(dv.payroll && d.code === 'PAYROLL_OTHER') ? '<span class="vr-acct-hint">various accounts — see the accounting entry</span>' : (d.type_account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(d.type_account_code))}</span>` : '')}</div>
         ${dv.payroll ? vr_roField('Deduction Amount (₱)', vr_peso(d.deduction_amount)) : `<div class="vje-grid2">
             ${vr_roField('Rate (%)', d.rate != null ? d.rate : '')}
             ${vr_roField('Deduction Amount (₱)', vr_peso(d.deduction_amount))}
