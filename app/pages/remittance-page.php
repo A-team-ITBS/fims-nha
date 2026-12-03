@@ -258,7 +258,9 @@ function dr_render() {
             </tr>`;
         if (!open) return month;
         return month + m.agencies.map(a => {
-            const i = dr_rows.indexOf(a);
+            // the same agency in the flat list (json.data — dr_openDetail / dr_openStep read it by index): json.months[].agencies are
+            // separate copies after JSON decoding, so match by payroll month + agency (indexOf(a) was always -1)
+            const i = dr_rows.findIndex(x => Number(x.payroll_period_id) === Number(a.payroll_period_id) && x.agency === a.agency);
             const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
             const dv = a.remittance_dv_id
                 ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a><div class="dr-hint">${dr_esc(a.remittance_dv_status || '')}</div>`
@@ -298,8 +300,17 @@ function dr_monthAction(m) {
     return '';
 }
 
-/* An agency's action: Create DV (Accounting, no DV yet) → opens the DV form for that agency; Confirm Receipt once remitted. */
+/* An agency's action: Create DV (Accounting, no DV yet) → opens the DV form for that agency; Confirm Receipt once remitted.
+   The BIR line also has the month's BIR 1601-C (every employee payroll of that calendar month — Bir1601cPrintService). */
 function dr_agencyAction(a, i) {
+    const f1601c = a.agency === 'BIR'
+        ? ` <button type="button" class="nha-btn-act" title="BIR Form 1601-C — the monthly return of taxes withheld on compensation for ${dr_esc(DR_MONTHS[Number(a.payroll_month) - 1] || '')} ${Number(a.fiscal_yr)}" onclick="dr_print1601c(${Number(a.fiscal_yr)}, ${Number(a.payroll_month)})">BIR 1601-C</button>` : '';
+    return dr_agencyMain(a, i) + f1601c;
+}
+function dr_print1601c(year, month) {
+    if (typeof prp_open === 'function') prp_open({ fiscal_yr: year, month }, { type: 'BIR1601C' });
+}
+function dr_agencyMain(a, i) {
     if (a.status === 'PENDING') {
         return dr_can.create_dv
             ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_startDv(${Number(a.payroll_period_id)}, '${dr_esc(a.agency)}', this)" title="A DV paying ${dr_esc(a.agency_name)} for ${dr_esc(a.label)} — no RFA needed">Create DV</button>`
@@ -415,3 +426,7 @@ function dr_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', dr_boot);
 else dr_boot();
 </script>
+<?php
+// the BIR line's BIR 1601-C through the shared print preview (prp_open({ fiscal_yr, month }, { type: 'BIR1601C' }))
+include_once __DIR__ . '/readone/print-preview-readone.php';
+?>

@@ -217,6 +217,54 @@ $app->get('/print/prefill/bir2316', function ($request, $response, $args) {
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// BIR 1601-C of a month, prefilled for the print preview's Edit Form (Bir1601cPrintService::prefill()): ?year=&month= → { success,
+// data: { editable, locked: { figures i14–i36, payrolls, remittances, agent_* } } } — 400 when the month has no employee payroll.
+$app->get('/print/prefill/bir1601c', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1601cPrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1601c ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 1604-C of a year, prefilled for the print preview's Edit Form (Bir1604cPrintService::prefill()): ?year= → { success, data: { editable
+// (months: date / bank / TRA / adjustment / penalties), locked: { taxes [12], agent_*, employees } } } — 400 when the year has no payroll tax.
+$app->get('/print/prefill/bir1604c', function ($request, $response, $args) {
+    try {
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1604cPrintService())->prefill((int) ($request->getQueryParams()['year'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1604c ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The 1604-C's alphalist of employees (Schedule 1) as Excel — the print preview's Export to Excel: { fiscal_yr } → { success, filename, mime,
+// data (base64 .xlsx) } — 400 when the year has not been annualized.
+$app->post('/print/bir1604c/excel', function ($request, $response, $args) {
+    try {
+        $svc = new Service\Bir1604cPrintService();
+        $m   = $svc->model($request->getParsedBody() ?: []);
+
+        return $response->withJson(['success' => true, 'filename' => 'BIR1604C-Alphalist-' . (int) ($m['data']['year'] ?? 0) . '.xlsx',
+            'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($svc->xlsx($m))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('POST /print/bir1604c/excel ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Current holder of a signatory role: ?role=FMD%20Department%20Manager → { success, name|null }
 // name is "FIRST M. LAST[, SUFFIX]"; add &format=first_last for just "FIRST LAST" (what the CBA prints for the
 // FMD Department Manager — the user holding that uac.user_levels role, first_name + last_name of uac.users).
