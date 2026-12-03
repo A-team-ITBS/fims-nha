@@ -26,6 +26,7 @@ $sideMenu->addMenuItem(758, "mi_check_disbursement_voucher_page", $Language->men
 $sideMenu->addMenuItem(390, "mci_Inventory", $Language->menuPhrase("390", "MenuText"), "", -1, "", true, false, true, "fas fa-clipboard-check", "", false, true);
 $sideMenu->addMenuItem(91, "mi_IARModule", $Language->menuPhrase("91", "MenuText"), "IarModule", 390, "", AllowListMenu('{FIMS}IARModule.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(333, "mi_property_record_page", $Language->menuPhrase("333", "MenuText"), "PropertyRecordPage", 390, "", AllowListMenu('{FIMS}property-record-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(984, "mi_asset_disposal_page", $Language->menuPhrase("984", "MenuText"), "AssetDisposalPage", 390, "", AllowListMenu('{FIMS}asset-disposal-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(766, "mi_work_in_process_page", $Language->menuPhrase("766", "MenuText"), "WorkInProcessPage", 390, "", AllowListMenu('{FIMS}work-in-process-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(870, "mi_merchandise_inventory_page", $Language->menuPhrase("870", "MenuText"), "MerchandiseInventoryPage", 390, "", AllowListMenu('{FIMS}merchandise-inventory-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(868, "mi_property_and_equipment_for_distribution_page", $Language->menuPhrase("868", "MenuText"), "PropertyAndEquipmentForDistributionPage", 390, "", AllowListMenu('{FIMS}property-and-equipment-for-distribution-page.php'), false, false, "", "", false, true);

@@ -143,6 +143,7 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -247,6 +248,11 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1477,6 +1483,7 @@
                 '/ApiSystemsView[/{system_id}]',
                 '/ApiSystemsEdit[/{system_id}]',
                 '/ApiSystemsDelete[/{system_id}]',
+                '/AssetDisposalPage[/{params:.*}]',
                 '/AuditLogsList[/{id}]',
                 '/AuditLogsAdd[/{id}]',
                 '/AuditLogsView[/{id}]',
@@ -1721,6 +1728,7 @@
                 'PHPMaker2024\\FIMS\\ApiSystemsController:view',
                 'PHPMaker2024\\FIMS\\ApiSystemsController:edit',
                 'PHPMaker2024\\FIMS\\ApiSystemsController:delete',
+                'PHPMaker2024\\FIMS\\AssetDisposalPageController:custom',
                 'PHPMaker2024\\FIMS\\AuditLogsController:list',
                 'PHPMaker2024\\FIMS\\AuditLogsController:add',
                 'PHPMaker2024\\FIMS\\AuditLogsController:view',
@@ -1943,6 +1951,9 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2691,6 +2702,7 @@
                 'view.api_systems',
                 'edit.api_systems',
                 'delete.api_systems',
+                'custom.asset_disposal_page',
                 'list.audit_logs',
                 'add.audit_logs',
                 'view.audit_logs',
@@ -2913,6 +2925,7 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
                 [],
                 [],
                 [],
@@ -3401,6 +3414,7 @@
         $o[239],
         $o[240],
         $o[241],
+        $o[242],
     ],
     []
 );
