@@ -304,6 +304,33 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 
         </div>
     </div>
+
+    <!-- ── RETURN MODAL (reason, then Return / Cancel — prefix: vrr_) ─────────────────────────────────
+         Same remarks-confirm pattern as the Journal Entry Voucher register's jrm_ modal, but the reason is required
+         (the server refuses a Return without one). Nothing is sent until Return is clicked; Cancel / X / Esc / backdrop just close it. ── -->
+    <div id="vrr-overlay" class="nha-overlay no-print">
+        <div class="nha-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="vrr-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="vrr-title">Return Disbursement Voucher</h3>
+                <button type="button" class="nha-modal-close" onclick="vrr_close()" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div id="vrr-error" class="nha-error" style="display:none;">
+                    <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <span id="vrr-error-msg"></span>
+                </div>
+                <p id="vrr-msg" style="margin:0 0 12px;font-size:var(--fs-base);"></p>
+                <div class="nha-fg">
+                    <label for="vrr-remarks">Reason for returning <span style="color:var(--afims-danger, #DC3545);">*</span></label>
+                    <textarea id="vrr-remarks" rows="4" style="width:100%;" placeholder="Explain what needs to be corrected…"></textarea>
+                </div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-ghost" onclick="vrr_close()">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-danger" id="vrr-proceed" onclick="vrr_proceed()">Return</button>
+            </div>
+        </div>
+    </div>
 </div><!-- /#vr-root -->
 
 <script>
@@ -364,8 +391,11 @@ function vr_close() {
 }
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && $vr('vr-overlay')?.classList.contains('open')) vr_close();
+    if (e.key !== 'Escape') return;
+    if ($vr('vrr-overlay')?.classList.contains('open')) vrr_close();          // topmost first
+    else if ($vr('vr-overlay')?.classList.contains('open')) vr_close();
 });
+$vr('vrr-overlay')?.addEventListener('mousedown', e => { if (e.target === e.currentTarget) vrr_close(); });
 
 // Print → the official DV form (PDF, pdftk fill), via the shared print preview (included below) —
 // the payload is built by its prp_dvPayload() helper. Printing this DV's own Journal Entry Voucher(s)
@@ -509,6 +539,8 @@ function vr_render(dv) {
         </div>
 
 
+        ${vr_reviewHistoryHtml(dv.status_history)}
+
         <div class="vr-card" style="margin-bottom:0;">
             <p class="vr-card-title">Workflow History</p>
             <dl class="vr-dl vr-dl3">
@@ -558,6 +590,47 @@ function vr_attachmentsSection(dv) {
     </div>`;
 }
 
+/* Review History & Remarks — one row per status change from fims.status_change_log (dv.status_history, oldest first): who,
+   when, and the remarks (a Return's reason). A row's `status` is where the voucher was moved TO, and the actor is whoever made
+   that move — the officer of the PREVIOUS stage — so each row is labelled by the actor's role + the action rather than by the
+   target status (same reading as the Journal Entry Voucher register's history). A Return's role comes from the row before it:
+   the stage the voucher was sitting in when it was sent back. */
+const VR_HISTORY_STAGE_ROLE = {
+    FOR_FMD_REVIEW: 'FMD', FOR_ACCOUNTING: 'Accounting — Section Chief', FOR_DIVISION_MANAGER: 'Accounting — Division Manager',
+    FOR_DEPARTMENT_MANAGER: 'Accounting — Department Manager', FOR_TREASURY: 'Treasury',
+};
+function vr_historyStep(h, prev) {
+    switch (h.status) {
+        case 'FOR_FMD_REVIEW':         return { role: 'Originating', action: 'Submitted to FMD' };
+        // FOR_ACCOUNTING right after FMD's review is FMD's approval; otherwise it's a Remittance DV (no FMD step) submitted by Originating
+        case 'FOR_ACCOUNTING':         return prev?.status === 'FOR_FMD_REVIEW' ? { role: 'FMD', action: 'Approved — forwarded to Accounting' } : { role: 'Originating', action: 'Submitted to Accounting' };
+        case 'FOR_DIVISION_MANAGER':   return { role: 'Accounting — Section Chief', action: 'Endorsed to Division Manager' };
+        case 'FOR_DEPARTMENT_MANAGER': return { role: 'Accounting — Division Manager', action: 'Endorsed to Department Manager' };
+        case 'FOR_TREASURY':           return { role: 'Accounting — Department Manager', action: 'Approved — forwarded to Treasury' };
+        case 'RELEASED':               return { role: 'Treasury', action: 'Released payment' };
+        case 'REJECTED':               return { role: VR_HISTORY_STAGE_ROLE[prev?.status] || '', action: 'Returned to originator' };
+        case 'CANCELLED':              return { role: '', action: 'Cancelled' };
+        default:                       return { role: '', action: h.status || '—' };
+    }
+}
+function vr_reviewHistoryHtml(rows) {
+    if (!rows?.length) return ''; // nothing logged yet (a voucher that moved before the log existed) — no empty card
+    const muted = 'color:var(--afims-text-muted, #62657E);';
+    const items = rows.map((h, i) => {
+        const step = vr_historyStep(h, rows[i - 1]);
+        const returned = h.status === 'REJECTED';
+        return `<div style="padding:${i ? '10px' : '0'} 0 ${i === rows.length - 1 ? '0' : '10px'};${i ? 'border-top:1px solid var(--afims-border, #E4ECF2);' : ''}font-size:var(--fs-base);">
+            <div style="display:flex;justify-content:space-between;gap:12px;">
+                <div><strong>${vr_esc(h.actor_name) || '—'}</strong>${step.role ? ` <span style="${muted}font-size:var(--fs-sm);">· ${vr_esc(step.role)}</span>` : ''}</div>
+                <span style="${muted}font-size:var(--fs-sm);white-space:nowrap;">${vr_fmtDateTime(h.changed_at)}</span>
+            </div>
+            <div style="margin-top:2px;font-size:var(--fs-sm);${returned ? 'color:var(--afims-danger-text, #8F222D);font-weight:600;' : muted}">${vr_esc(step.action)}</div>
+            <div style="margin-top:4px;white-space:pre-wrap;${h.remarks ? '' : muted + 'font-style:italic;'}">${h.remarks ? vr_esc(h.remarks) : 'No remarks'}</div>
+        </div>`;
+    }).join('');
+    return `<div class="vr-card"><p class="vr-card-title">Review History &amp; Remarks</p>${items}</div>`;
+}
+
 // Mirrors DisbursementVoucherService::authorizeTransition() — hiding a button is cosmetic only,
 // the API re-checks and is the real gate.
 function vr_mayTransition(dv, target) {
@@ -591,13 +664,28 @@ function vr_renderActions(dv) {
     const btn = (label, status, cls) => `<button type="button" class="nha-btn ${cls}" style="margin-left:8px;" onclick="vr_changeStatus('${status}')">${label}</button>`;
     let html = '';
     if (allowed.includes('FOR_FMD_REVIEW')) html += btn('Submit to FMD', 'FOR_FMD_REVIEW', 'nha-btn-primary');
-    // DRAFT → FOR_ACCOUNTING is only offered for the monthly Remittance DV, which has no FMD step; from FOR_FMD_REVIEW it is FMD's approval
-    if (allowed.includes('FOR_ACCOUNTING')) html += dv.status === 'DRAFT' ? btn('Submit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary') : btn('FMD Approve', 'FOR_ACCOUNTING', 'nha-btn-primary');
+    // DRAFT / REJECTED → FOR_ACCOUNTING is only offered for the monthly Remittance DV, which has no FMD step (a Returned one is simply submitted again);
+    // from FOR_FMD_REVIEW it is FMD's approval
+    if (allowed.includes('FOR_ACCOUNTING')) {
+        html += dv.status === 'DRAFT'    ? btn('Submit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary')
+              : dv.status === 'REJECTED' ? btn('Resubmit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary')
+              :                            btn('FMD Approve', 'FOR_ACCOUNTING', 'nha-btn-primary');
+    }
     if (allowed.includes('FOR_DIVISION_MANAGER'))   html += btn('Forward to Division Manager', 'FOR_DIVISION_MANAGER', 'nha-btn-primary');
     if (allowed.includes('FOR_DEPARTMENT_MANAGER')) html += btn('Forward to Department Manager', 'FOR_DEPARTMENT_MANAGER', 'nha-btn-primary');
     if (allowed.includes('FOR_TREASURY'))   html += btn('Approve &amp; Forward to Treasury', 'FOR_TREASURY', 'nha-btn-primary');
     if (allowed.includes('RELEASED'))       html += btn('Release Payment', 'RELEASED', 'nha-btn-primary');
     if (allowed.includes('REJECTED'))       html += btn('Return', 'REJECTED', 'nha-btn-outline'); // status code stays REJECTED (API / DB); only the label says "Return"
+    // A Returned voucher is back with the originating office, so there is no "approve" to press here: it is corrected and re-submitted, which restarts the
+    // review at FMD. That goes through the edit form (not a bare status change) because a Returned voucher no longer holds its RFA — only update() re-checks
+    // RFA availability and amounts before it is submitted again. Same condition as the list's Edit button (the server's EDITABLE statuses).
+    // The monthly Remittance DV is the exception: it has no RFA and keeps its tax lines, so "Resubmit to Accounting" (above) is a plain status change and
+    // Edit is just an optional step beside it. Editing a Remittance DV is Accounting's (RemittanceListService::DV_RCS, the server refuses anyone else), so
+    // the button is left out for other offices.
+    if (dv.status === 'REJECTED' && dv.is_editable && !(dv.dv_remit && !VR_IS_SYSADMIN && VR_RC_ID !== '012')) {
+        const alsoResubmit = allowed.includes('FOR_ACCOUNTING');
+        html += `<button type="button" class="nha-btn ${alsoResubmit ? 'nha-btn-outline' : 'nha-btn-primary'}" style="margin-left:8px;" onclick="vr_editReturned()">${alsoResubmit ? 'Edit' : 'Edit &amp; Resubmit'}</button>`;
+    }
     if (allowed.includes('CANCELLED'))      html += btn('Cancel', 'CANCELLED', 'nha-btn-ghost');
     // Separation of duties hides the next Accounting step from whoever already took an earlier one — say so, otherwise the approve button just isn't there.
     const me = VR_CURRENT_USER_ID;
@@ -1776,20 +1864,25 @@ async function vje_save() {
 }
 
 async function vr_changeStatus(status) {
-    let notes = null;
-    if (status === 'REJECTED') {
-        notes = prompt('Reason for returning this disbursement voucher:');
-        if (notes === null) return;
-        if (!notes.trim()) { alert('A reason is required when returning.'); return; }
-    } else if (!confirm(`Change this disbursement voucher to ${status}?`)) {
-        return;
-    }
+    // A Return needs a reason, so it goes through the remarks modal (vrr_) — which calls vr_postStatus() itself on Return.
+    if (status === 'REJECTED') { vrr_open(); return; }
+    if (!confirm(`Change this disbursement voucher to ${status}?`)) return;
 
     // Accounting's Journal Entry grids are saved as part of forwarding — no separate Save step.
     if (status === 'FOR_DIVISION_MANAGER' && vr_dv && vje_visible(vr_dv)) {
         if (!(await vje_save())) return;
     }
 
+    try {
+        await vr_postStatus(status, null);
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
+// POSTs a status change, then reloads the list (toast) and this modal. Resolves once the voucher is reloaded; throws the
+// server's message when it refuses, for the caller to show (alert for the plain steps, inside the modal for a Return).
+async function vr_postStatus(status, notes) {
     window.PagePreloader?.show();
     try {
         const res  = await vr_authFetch(`${VR_API}/voucher/${vr_id}/status`, {
@@ -1801,10 +1894,58 @@ async function vr_changeStatus(status) {
         if (!json.success) throw new Error(json.message || 'Failed to change status.');
         window.vf_onSaved?.(null, json.message); // reuses the list page's toast + reload hook
         await vr_open(vr_id);
-    } catch (e) {
-        alert(e.message);
     } finally {
         window.PagePreloader?.hide();
+    }
+}
+
+// "Edit & Resubmit" on a Returned voucher: hand over to the entry form (voucher/form.php, loaded by the same page). This view is closed first — it sits above
+// the form in the stacking order — and the form's own save reloads the list through window.vf_onSaved.
+function vr_editReturned() {
+    if (typeof vf_open !== 'function') { alert('The edit form is not available on this page.'); return; }
+    const id = vr_id;
+    vr_close();
+    vf_open(id);
+}
+
+/* ── Return (back to the originator) ─────────────────────────────
+   The voucher goes to REJECTED (shown as "Returned") with the reason; the originating office edits it and re-submits, which
+   restarts the review from FMD. The server (DisbursementVoucherService::changeStatus()) is the real gate — who may return,
+   and that a reason is given — this just collects the reason and shows whatever it answers inside the modal, so nothing typed is lost. */
+function vrr_open() {
+    if (!vr_dv) return;
+    $vr('vrr-msg').textContent = `Return voucher ${vr_dv.dv_no} to the originating office? They will correct it and re-submit it, so the review starts again from the beginning.`;
+    $vr('vrr-remarks').value = '';
+    $vr('vrr-error').style.display = 'none';
+    $vr('vrr-proceed').disabled = false;
+    $vr('vrr-overlay').classList.add('open');
+    setTimeout(() => $vr('vrr-remarks').focus(), 50);
+}
+
+function vrr_close() {
+    $vr('vrr-overlay').classList.remove('open');
+}
+
+function vrr_showError(msg) {
+    $vr('vrr-error-msg').textContent = msg;
+    $vr('vrr-error').style.display = 'flex';
+}
+
+async function vrr_proceed() {
+    const reason = $vr('vrr-remarks').value.trim();
+    if (!reason) {
+        vrr_showError('A reason is required when returning a disbursement voucher.');
+        $vr('vrr-remarks').focus();
+        return;
+    }
+    $vr('vrr-error').style.display = 'none';
+    $vr('vrr-proceed').disabled = true;
+    try {
+        await vr_postStatus('REJECTED', reason);
+        vrr_close();
+    } catch (e) {
+        vrr_showError(e.message);
+        $vr('vrr-proceed').disabled = false;
     }
 }
 
