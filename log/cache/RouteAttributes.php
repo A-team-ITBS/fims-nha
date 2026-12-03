@@ -241,6 +241,7 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
     ],
     null,
     [
@@ -1447,6 +1448,11 @@
                     'POST',
                     'OPTIONS',
                 ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
             ],
             'pattern' => [
                 '/AccountableFormsRegistryPage[/{params:.*}]',
@@ -1623,6 +1629,7 @@
                 '/ProgramPage[/{params:.*}]',
                 '/ProgramSourcesPage[/{params:.*}]',
                 '/ProjectCostingPage[/{params:.*}]',
+                '/ProjectLedgerPage[/{params:.*}]',
                 '/ProjectPage[/{params:.*}]',
                 '/PropertyAndEquipmentForDistributionPage[/{params:.*}]',
                 '/PropertyRecordPage[/{params:.*}]',
@@ -1866,6 +1873,7 @@
                 'PHPMaker2024\\FIMS\\ProgramPageController:custom',
                 'PHPMaker2024\\FIMS\\ProgramSourcesPageController:custom',
                 'PHPMaker2024\\FIMS\\ProjectCostingPageController:custom',
+                'PHPMaker2024\\FIMS\\ProjectLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\ProjectPageController:custom',
                 'PHPMaker2024\\FIMS\\PropertyAndEquipmentForDistributionPageController:custom',
                 'PHPMaker2024\\FIMS\\PropertyRecordPageController:custom',
@@ -2656,6 +2664,9 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
             ],
             'name' => [
                 'custom.accountable_forms_registry_page',
@@ -2832,6 +2843,7 @@
                 'custom.program_page',
                 'custom.program_sources_page',
                 'custom.project_costing_page',
+                'custom.project_ledger_page',
                 'custom.project_page',
                 'custom.property_and_equipment_for_distribution_page',
                 'custom.property_record_page',
@@ -2901,6 +2913,7 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
                 [],
                 [],
                 [],
@@ -3387,6 +3400,7 @@
         $o[238],
         $o[239],
         $o[240],
+        $o[241],
     ],
     []
 );
