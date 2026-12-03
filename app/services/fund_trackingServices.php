@@ -23,7 +23,8 @@ use PHPMaker2024\FIMS as App;
 //  * user_id is the verified (JWT) user, passed in by the route — never read from
 //    the request body. created_at / updated_at / deleted_at are never writable.
 //  * `unreleased` (NUMERIC 18,2) and `sub_program` (VARCHAR 225, free text) were dropped ("03 - alter_table/41") and are back
-//    ("03 - alter_table/47" and "45"). `sub_program` is a plain column. `unreleased` is returned but never written by a request: it is the
+//    ("03 - alter_table/47" and "45"). `sub_program` is a plain column (the sub-program CODE of the SARO's project). `project_code`
+//    ("03 - alter_table/85") is the project the SARO is for, a soft reference to fims.project checked in validateReferences(). `unreleased` is returned but never written by a request: it is the
 //    balance of a SARO — its amount less its NCAs — kept up to date by refreshSaroUnreleased(), and only SAROs have one. `date` is entered on
 //    the SARO / NCA / Supplemental form and accepted on add and update (YYYY-MM-DD); a request that sends none — the Trust Fund and
 //    OR forms have no Date field — is dated the day it is created (CURRENT_DATE), and so are the children saved with a SARO / Trust
@@ -42,6 +43,7 @@ class FundTrackingServices
     private string $tableSettingsStatus = 'fims.settings_status';
     private string $tableSupplementalDetails = 'fmd.supplemental_fund_details';
     private string $tableBankAccounts = 'fims.bank_accounts';
+    private string $tableProject = 'fims.project';
     private string $viewRegions = 'shared.v_rc_regions';
 
     // Condition every read of fund_tracking (alias ft_rec) starts from.
@@ -79,8 +81,9 @@ class FundTrackingServices
         'saro_id',
         'nature_of_fund_id',
         'description',
-        'sub_program',         // free text, VARCHAR(225)
-        'date',                // the date the form enters; a request that sends none is dated the day it is created (create())
+        'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
+        'project_code',        // fims.project.project_code the SARO is for (soft reference, see "03 - alter_table/85"); checked in validateReferences()
+        'date',               // the date the form enters; a request that sends none is dated the day it is created (create())
         'amount',
         'bank_account_no',
         'bank_account_id',       // fims.bank_accounts.bank_account_id this SARO's bank account resolves to, if picked from the list (soft reference, see "03 - alter_table/61")
@@ -116,6 +119,7 @@ class FundTrackingServices
                     ft_rec.nature_of_fund_id,
                     ft_rec.description,
                     ft_rec.sub_program,
+                    ft_rec.project_code,
                     ft_rec.unreleased,
                     ft_rec.date,
                     ft_rec.amount,
@@ -591,6 +595,13 @@ class FundTrackingServices
             $exists = $bankAccountId > 0 ? (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}", 'DB') : 0;
             if ($exists === 0) {
                 return 'bank_account_id does not match any bank account.';
+            }
+        }
+
+        if ($filled('project_code')) {
+            $projectCode = $this->qs(trim((string) $fields['project_code']));
+            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableProject} WHERE project_code = {$projectCode}", 'DB') === 0) {
+                return 'project_code does not match any project.';
             }
         }
 

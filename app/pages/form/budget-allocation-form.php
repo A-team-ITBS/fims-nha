@@ -1327,7 +1327,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 						<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
 					</div>
 					<div class="error-box" id="saro_error">Failed to load SAROs. Please refresh the page.</div>
-					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. The RFA's amount is taken off the SARO's balance (recorded in its SARO transactions). It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
+					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to. The RFA's amount is taken off the SARO's balance only once the RFA gets its final approval (recorded in the SARO's transactions) — picking it here deducts nothing yet. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
 				</div>
 			</div>
 		</div>
@@ -3808,10 +3808,10 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	var SARO_ALL_DATA = [];
 	var SARO_PICKED = null;    // the SARO row picked now — its number and date go into the print preview
 	var SARO_ORIGINAL = '';    // the SARO this record was opened with: taking it OFF an existing RFA has to be said (null) on save, not just left out
-	var SARO_OWN_CHARGE = 0;   // the amount this record already charges that SARO (its saved total) — inside the SARO's `charged`, given back when checking what is left
+	var SARO_OWN_CHARGE = 0;   // the amount this record already charges that SARO — its saved total, but ONLY once the RFA is Approved (the ledger holds nothing for it before that); inside the SARO's `charged`, given back when checking what is left
 	var SARO_DEBOUNCE = null;
 	var SARO_LIST_MAX = 50;    // rows rendered at once; typing narrows the rest
-	var SARO_HINT = 'The SARO this RFA is charged to. The RFA’s amount is taken off the SARO’s balance (recorded in its SARO transactions). It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
+	var SARO_HINT = 'The SARO this RFA is charged to. The RFA’s amount is taken off the SARO’s balance only once the RFA gets its final approval (recorded in the SARO’s transactions) — picking it here deducts nothing yet. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
 
 	function sarEl(id) {
 		return document.getElementById(id);
@@ -3963,7 +3963,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	// Edit mode: the saved RFA's SARO. The read answer carries it as `saro` (a SARO deleted since still shows), the list's own copy is preferred.
 	function sarSelectFromRecord(a) {
 		SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
-		SARO_OWN_CHARGE = SARO_ORIGINAL ? (Number(a.requested_total) || 0) : 0;   // what this RFA already takes from its SARO (the ledger holds it)
+		// what this RFA already takes from its SARO: the ledger holds its amount only after the final approval, so a Draft / under-review RFA has nothing inside the SARO's `charged` to give back
+		var sarApproved = String((a && a.status_name) || '').trim().toLowerCase() === 'approved';
+		SARO_OWN_CHARGE = SARO_ORIGINAL && sarApproved ? (Number(a.requested_total) || 0) : 0;
 		if (!SARO_ORIGINAL) return;
 		var s = SARO_ALL_DATA.find(function(x) {
 			return String(x.id) === SARO_ORIGINAL;
