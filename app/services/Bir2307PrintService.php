@@ -28,6 +28,12 @@ use PHPMaker2024\FIMS as App;
  *   - payor + default signatory: fims.app_settings (bir_payor_* / bir_signatory_*), else the old module's values
  *     (FALLBACK — NATIONAL HOUSING AUTHORITY, CRISALYN T. HUGO …).
  * A DV without an EWT / percentage-tax line has no 2307: prefill() / model() throw (→ HTTP 400 with the reason).
+ *
+ * A CoSW payroll DV (Payroll Management, payroll_type COSW) pays many contract of service workers and has no ATC lines of its
+ * own: its 2307s are ONE PER WORKER (payload / prefill `payroll_record_id`; the first worker with tax when none is given) —
+ * the payee is the worker (name, TIN from the payroll directory) and Part III his tax lines by ATC from the imported payroll
+ * (PayrollManagementService::coswTaxLines(): tax withheld less refunds, base = his pay for the regular column + back pay
+ * at the back-pay columns' rate — the same figures the Remittance List shows). prefill() lists the DV's workers (`workers`).
  */
 class Bir2307PrintService
 {
@@ -55,9 +61,9 @@ class Bir2307PrintService
      * The details panel's data: { editable: {…EDITABLE, quarter}, locked: {dv_no, dv_date, gross, payor_*, rows
      * [{atc_code, rate, tax_base, withholding_tax}]}, signatories: [{name, title, tin}] }.
      */
-    public function prefill(int $dvId): array
+    public function prefill(int $dvId, int $recordId = 0): array
     {
-        [$dv, $set, $rows, $period] = $this->load($dvId);
+        [$dv, $set, $rows, $period] = $this->load($dvId, $recordId);
 
         return [
             'editable'    => self::editableDefaults($dv, $set, $rows, $period) + ['quarter' => $period['q']],
@@ -71,19 +77,21 @@ class Bir2307PrintService
                 'payor_name'    => $set['bir_payor_name'],
                 'payor_address' => $set['bir_payor_address'],
                 'payor_zip'     => $set['bir_payor_zip'],
+                'payroll_record_id' => $dv['payroll_record_id'] ?? null,   // a CoSW payroll DV: the worker this 2307 is for
                 'rows'          => array_map(static fn ($l) => [
                     'atc_code' => $l['atc_code'], 'rate' => $l['rate'] !== null ? (float) $l['rate'] : null,
                     'tax_base' => round((float) $l['tax_base'], 2), 'withholding_tax' => round((float) $l['withholding_tax'], 2),
                 ], $rows),
             ],
             'signatories' => self::signatories($dv, $set),
+            'workers'     => $dv['workers'] ?? [],   // a CoSW payroll DV: every worker with tax — [{payroll_record_id, name, tin, tax}]
         ];
     }
 
     /** The form's field values. Payload: { dv_id } + optionally the EDITABLE values from the preview's details panel. */
     public function model(array $p): array
     {
-        [$dv, $set, $rows, $period] = $this->load((int) ($p['dv_id'] ?? 0));
+        [$dv, $set, $rows, $period] = $this->load((int) ($p['dv_id'] ?? 0), (int) ($p['payroll_record_id'] ?? 0));
         $def = self::editableDefaults($dv, $set, $rows, $period);
         $v   = [];
         foreach (self::EDITABLE as $k) {   // an edited value (blank included) wins over the prefilled one
@@ -104,7 +112,8 @@ class Bir2307PrintService
         $col    = $col >= 0 && $col <= 2 ? $col : 0;
 
         $digits = static fn ($x) => preg_replace('/\D/', '', (string) $x);
-        $branch = static fn (string $tin) => strlen($tin) > 9 ? str_pad(substr($tin, 9, 5), 5, '0') : '';
+        // the 5-box branch code: a 3-digit branch ("002") is "00002" — zeros on the LEFT (a right pad printed it as "00200")
+        $branch = static fn (string $tin) => strlen($tin) > 9 ? str_pad(substr($tin, 9, 5), 5, '0', STR_PAD_LEFT) : '';
         $money  = static fn (float $x) => $x != 0.0 ? number_format($x, 2) : '';
         $sum    = static fn (array $r, string $k) => round(array_sum(array_map(static fn ($x) => (float) $x[$k], $r)), 2);
 
@@ -165,7 +174,8 @@ class Bir2307PrintService
 
         return [
             'fields'    => $fields,
-            'file_base' => 'BIR2307-' . (preg_replace('/[^A-Za-z0-9\-]/', '_', (string) $dv['dv_no']) ?: (int) $p['dv_id']),
+            'file_base' => 'BIR2307-' . (preg_replace('/[^A-Za-z0-9\-]/', '_', (string) $dv['dv_no']) ?: (int) $p['dv_id'])
+                . (!empty($dv['employee_no']) ? '-' . preg_replace('/[^A-Za-z0-9\-]/', '_', (string) $dv['employee_no']) : ''),
         ];
     }
 
@@ -180,7 +190,7 @@ class Bir2307PrintService
      * {atc_code, rate, tax_base, withholding_tax, description} — and its period (the DV date's quarter: year, q, from,
      * to). Throws when there's no DV or nothing to certify.
      */
-    private function load(int $dvId): array
+    private function load(int $dvId, int $recordId = 0): array
     {
         if ($dvId <= 0) {
             throw new \InvalidArgumentException('dv_id is required.');
@@ -197,14 +207,36 @@ class Bir2307PrintService
         if (!$dv) {
             throw new \InvalidArgumentException('Disbursement Voucher not found.');
         }
-        $lines = App\ExecuteRows(
-            "SELECT UPPER(TRIM(l.atc_code)) AS atc_code, COALESCE(l.rate, a.tax_rate) AS rate, l.tax_base, l.withholding_tax, a.description
-             FROM fims.disbursement_voucher_atc_lines l
-             LEFT JOIN fims.atc_codes a ON a.atc_code = l.atc_code
-             WHERE l.dv_id = {$dvId} AND COALESCE(l.withholding_tax, 0) > 0
-             ORDER BY l.line_number, l.dv_atc_line_id",
-            'DB'
-        ) ?: [];
+        $workers = (new PayrollManagementService())->coswWorkers($dvId);
+        if ($workers) {
+            // a CoSW payroll DV: the 2307 of one worker — the payee is the worker, Part III his tax lines from the imported payroll
+            $w = null;
+            foreach ($workers as $x) {
+                if ($recordId <= 0 || (int) $x['payroll_record_id'] === $recordId) {
+                    $w = $x;
+                    break;
+                }
+            }
+            if (!$w) {
+                throw new \InvalidArgumentException("That worker is not paid by DV {$dv['dv_no']} or has no withholding tax.");
+            }
+            $dv['vendor_name']       = $w['name'];
+            $dv['vendor_tin']        = $w['tin'];
+            $dv['vendor_address']    = '';
+            $dv['employee_no']       = $w['employee_no'];
+            $dv['payroll_record_id'] = (int) $w['payroll_record_id'];
+            $dv['workers']           = $workers;
+            $lines = (new PayrollManagementService())->coswTaxLines((int) $w['payroll_record_id']);
+        } else {
+            $lines = App\ExecuteRows(
+                "SELECT UPPER(TRIM(l.atc_code)) AS atc_code, COALESCE(l.rate, a.tax_rate) AS rate, l.tax_base, l.withholding_tax, a.description
+                 FROM fims.disbursement_voucher_atc_lines l
+                 LEFT JOIN fims.atc_codes a ON a.atc_code = l.atc_code
+                 WHERE l.dv_id = {$dvId} AND COALESCE(l.withholding_tax, 0) > 0
+                 ORDER BY l.line_number, l.dv_atc_line_id",
+                'DB'
+            ) ?: [];
+        }
         $lines = array_values(array_filter($lines, static fn ($l) => !str_starts_with($l['atc_code'], 'WV')));   // VAT withheld: not a 2307
         $isBiz = static fn ($l) => str_starts_with($l['atc_code'], 'WB');
         $rows  = array_merge(array_values(array_filter($lines, static fn ($l) => !$isBiz($l))), array_values(array_filter($lines, $isBiz)));

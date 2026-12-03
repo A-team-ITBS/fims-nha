@@ -37,7 +37,8 @@ $_brv_api = Config('API.FIMS_URL');
 // fims.responsibility_code for the RC itself — the same lookup as budget-req-page.php and memo-req-page.php.
 //   FMD (the Financial Management Department: rc_code 35-074-0000000-032, rc_id 013 in this data) -> the FMD point of
 //       view: a Submitted row gets a "Review Request" action (details + Approve / Decline), every other one "View Details".
-//       FMD does not edit the offices' requests — only the Saved ones it filed itself get Edit and Process.
+//       FMD does not edit the offices' requests — only the Saved ones it filed itself get Edit; Process (submit for review) is offered
+//       on every Saved request.
 //   Anyone else -> the originating point of view: they file revision requests, and a Saved row gets Edit and Process actions.
 //       Edit is switched off once the request has been processed (Submitted), approved or declined — a processed request is in
 //       front of the reviewers, an approved one has been applied to its budget lines.
@@ -228,7 +229,7 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
    A request is filed as SAVED; Process (Saved -> Submitted) hands it to FMD and ends editing; FMD then approves or declines it.
    Row actions depend on who is looking (BRV_CAN_REVIEW / BRV_IS_ADMIN, set by the PHP at the top of this file) and on the request's status:
      FMD         -> Review Request (Submitted) / View Details (any other): the details modal with Approve / Decline;
-                    and Edit + Process on a Saved request that FMD itself filed
+                    and, on a Saved request, Process (any) + Edit (only one that FMD itself filed)
      Admin       -> the same review actions as FMD, with no restriction; plus Edit + Process on ANY Saved request
      anyone else -> Edit + Process on a Saved request; Edit is off from then on (Submitted, Approved, Declined)
    Delete is not offered to either. The API enforces what can be edited / processed / reviewed by status (Saved / Saved / Submitted),
@@ -446,8 +447,9 @@ const BRV_ICON_EDIT  = '<svg width="13" height="13" fill="none" viewBox="0 0 24 
 const BRV_ICON_PROCESS = '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>';
 
 // The menu a row gets depends on the request's status and on who is looking (BRV_CAN_REVIEW, BRV_IS_ADMIN):
-//   Saved      -> Edit and Process (Process submits it; it can't be edited after that). FMD gets them only on a request it filed itself,
-//                 and "View Details" besides — FMD does not touch the offices' drafts. An administrator gets them on any request.
+//   Saved      -> Edit and Process (Process submits it; it can't be edited after that). FMD gets Edit only on a request it filed itself
+//                 but Process on ANY Saved request, and "View Details" besides — FMD does not edit the offices' drafts. An administrator
+//                 gets both on any request.
 //   Submitted  -> FMD / administrator: Review Request (Approve / Decline). Anyone else: Edit, switched off.
 //   Approved / Declined -> FMD / administrator: View Details. Anyone else: Edit, switched off (an approved request has been applied to its budget lines).
 function brv_rowActions(r) {
@@ -455,16 +457,15 @@ function brv_rowActions(r) {
     const saved = r.status === 'SAVED';
     const own   = Number(r.user_id) === BRV_USER_ID;
     const items = [];
-    const editAndProcess = () => [
-        `<button type="button" class="nha-menu-item" onclick="brv_closeMenus();brv_edit(${id});">
+    const editItem = () => `<button type="button" class="nha-menu-item" onclick="brv_closeMenus();brv_edit(${id});">
             ${BRV_ICON_EDIT}
             Edit
-        </button>`,
-        `<button type="button" class="nha-menu-item" onclick="brv_closeMenus();brv_process(${id});">
+        </button>`;
+    const processItem = () => `<button type="button" class="nha-menu-item" onclick="brv_closeMenus();brv_process(${id});">
             ${BRV_ICON_PROCESS}
             Process
-        </button>`,
-    ];
+        </button>`;
+    const editAndProcess = () => [editItem(), processItem()];
 
     if (BRV_CAN_REVIEW) {
         const review = r.status === 'SUBMITTED';
@@ -472,7 +473,10 @@ function brv_rowActions(r) {
             ${review ? BRV_ICON_REVIEW : BRV_ICON_VIEW}
             ${review ? 'Review Request' : 'View Details'}
         </button>`);
+        // Edit stays with the request's own filer (or the administrator); PROCESS is open to every FMD user on any Saved request —
+        // submitting it for review changes nothing in it
         if (saved && (own || BRV_IS_ADMIN)) items.push(...editAndProcess());
+        else if (saved) items.push(processItem());
     } else if (saved) {
         items.push(...editAndProcess());
     } else {

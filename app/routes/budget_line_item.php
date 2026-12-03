@@ -3,6 +3,7 @@
 namespace PHPMaker2024\FIMS;
 
 use PHPMaker2024\FIMS\Service\BudgetLineItemService;
+use PHPMaker2024\FIMS\Service\GlobalService;
 
 $BudgetLineItemService = new BudgetLineItemService();
 
@@ -35,15 +36,19 @@ $app->get('/budget_line_item/list', function ($request, $response, $args) use ($
 
 // Line items of APPROVED budget requests — the Memo Request form's COB list (Type of Fund + Account Code).
 // Optional: program_code, sub_program_code, project_code, fiscal_yr, type_of_fund_id — each narrows the list to what is attached to it.
+// Scoped to the caller's own office (plus its descendants) — GlobalService::getUserRcScope(), same
+// convention /budget_req/list uses — an admin (rc_id null) sees every office's, unrestricted.
 $app->get('/budget_line_item/approved', function ($request, $response, $args) use ($BudgetLineItemService) {
     try {
         $params = $request->getQueryParams();
+        $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
         $result = $BudgetLineItemService->fetchApproved(
             (string) ($params['program_code'] ?? ''),
             (string) ($params['sub_program_code'] ?? ''),
             (string) ($params['project_code'] ?? ''),
             (string) ($params['fiscal_yr'] ?? ''),
-            (string) ($params['type_of_fund_id'] ?? '')
+            (string) ($params['type_of_fund_id'] ?? ''),
+            (string) ($scope['rc_id'] ?? '')
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
@@ -56,14 +61,17 @@ $app->get('/budget_line_item/approved', function ($request, $response, $args) us
 
 // Types of fund that exist on APPROVED line items — the Memo Request form's Type of Fund dropdown. Optional:
 // program_code, sub_program_code, project_code, fiscal_yr — the same filters as /budget_line_item/approved (but no type_of_fund_id).
+// Same rc_id scoping as /budget_line_item/approved, so the two always agree on which office's requests are in play.
 $app->get('/budget_line_item/approved/type_of_fund', function ($request, $response, $args) use ($BudgetLineItemService) {
     try {
         $params = $request->getQueryParams();
+        $scope  = GlobalService::getUserRcScope((int) $request->getAttribute('user_id'));
         $result = $BudgetLineItemService->fetchApprovedTypesOfFund(
             (string) ($params['program_code'] ?? ''),
             (string) ($params['sub_program_code'] ?? ''),
             (string) ($params['project_code'] ?? ''),
-            (string) ($params['fiscal_yr'] ?? '')
+            (string) ($params['fiscal_yr'] ?? ''),
+            (string) ($scope['rc_id'] ?? '')
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);

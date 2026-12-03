@@ -4,7 +4,7 @@ Registry → **Status of Funds**. Read-only: where each fund source stands — w
 records behind it, and a printable per-SARO statement (PDF). Page `app/pages/status-of-fund-page.php` (view `views/StatusOfFundPage.php`,
 controller `StatusOfFundPageController`, menu item 972 under Registry 551), API `app/routes/status_of_fund.php`, service
 `app/services/StatusOfFundService.php`. **No table of its own** — it reads what the other fund pages keep. The one column it depends on optionally is `budget_allocation.fund_tracking_id` (`03 - alter_table/68`, the SARO an RFA is charged to): with it
-the statement lists the RFAs connected to a SARO exactly; without it the page works as before. (The same link also charges the RFA's amount to the SARO in the SARO ledger, `fims.saro_transaction` — shown on the SARO / NCA Tracking page; this page does not read that ledger: its statement works from the RFAs / LAAs and their vouchers themselves.)
+the statement lists the RFAs connected to a SARO exactly; without it the page works as before. (The same link also charges the RFA's amount to the SARO in the SARO ledger — once the RFA has had its last approval — `fims.saro_transaction` — shown on the SARO / NCA Tracking page; this page does not read that ledger: its statement works from the RFAs / LAAs and their vouchers themselves.)
 
 ## How it connects — page → route → service → tables → result
 

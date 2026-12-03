@@ -9,6 +9,7 @@
 -- unreleased (dropped by "03 - alter_table/41") is back, from "03 - alter_table/47" in an existing database.
 -- saro_id (was reference_number), description (was name) and sub_program (dropped by 41, brought back) come from "03 - alter_table/45"
 -- in an existing database; a new database gets them here.
+-- project_code (the SARO's Project; soft reference to fims.project) comes from "03 - alter_table/85" in an existing database.
 -- Soft-deleted via deleted_at.
 CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     id SERIAL PRIMARY KEY,
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     nature_of_fund_id INT4,
     description TEXT,                  -- was name (VARCHAR 225); long text since "03 - alter_table/46"
     sub_program VARCHAR(225),
+    project_code VARCHAR(64),         -- the SARO's Project (fims.project.project_code, soft reference); sub_program holds its sub-program code
     date DATE DEFAULT CURRENT_DATE,   -- entered on the SARO / NCA / Supplemental form; a record saved without one (Trust Fund / OR) gets the day it is created
     amount NUMERIC(18,2),
     unreleased NUMERIC(18,2),

@@ -263,7 +263,9 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}coe-budget-allocation-dashboard-page.php","-2","0"],
     ["{FIMS}coe-budget-allocation-dashboard-page.php","0","0"],
     ["{FIMS}project-ledger-page.php","-2","0"],
-    ["{FIMS}project-ledger-page.php","0","0"]];
+    ["{FIMS}project-ledger-page.php","0","0"],
+    ["{FIMS}asset-disposal-page.php","-2","0"],
+    ["{FIMS}asset-disposal-page.php","0","0"]];
 
 /**
  * Tables
@@ -396,4 +398,5 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["treasury-reports-page.php","treasury_reports_page","Treasury Reports",true,"{FIMS}","TreasuryReportsPage"],
     ["cross-access-and-reversion-page.php","cross_access_and_reversion_page","Cross Access and Reversion",true,"{FIMS}","CrossAccessAndReversionPage"],
     ["coe-budget-allocation-dashboard-page.php","coe_budget_allocation_dashboard_page","COE Budget Allocation",true,"{FIMS}","CoeBudgetAllocationDashboardPage"],
-    ["project-ledger-page.php","project_ledger_page","Project Ledger",true,"{FIMS}","ProjectLedgerPage"]];
+    ["project-ledger-page.php","project_ledger_page","Project Ledger",true,"{FIMS}","ProjectLedgerPage"],
+    ["asset-disposal-page.php","asset_disposal_page","Asset Disposal",true,"{FIMS}","AssetDisposalPage"]];

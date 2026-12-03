@@ -196,6 +196,21 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
             <button type="button" class="dna-sw" id="dna-sw-dna" onclick="dna_showView('dna')">Donated Assets</button>
         </div>
         <div id="ifr-main">
+        <!-- ── CARDS (GET /infra-iar/summary), by PHYSICAL accomplishment, like Construction in Progress; clicking one filters the list ── -->
+        <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+            <div class="nha-sc nha-sc-navy ifr-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">On Going Projects</div><div class="nha-sc-val" id="ifr-card-ongoing">—</div></div></div>
+                <p class="nha-kpi-sub">Under 100% physical accomplishment</p>
+            </div>
+            <div class="nha-sc nha-sc-amber ifr-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">For Transfer</div><div class="nha-sc-val" id="ifr-card-transfer">—</div></div></div>
+                <p class="nha-kpi-sub">90% or more physical accomplishment</p>
+            </div>
+            <div class="nha-sc nha-sc-green ifr-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">Completed Project</div><div class="nha-sc-val" id="ifr-card-completed">—</div></div></div>
+                <p class="nha-kpi-sub">100% physical accomplishment</p>
+            </div>
+        </div>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
                 <div class="nha-filter-group nha-filter-group-search">
@@ -296,6 +311,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
 <?php include __DIR__ . '/form/dr-module-form.php'; ?>
 <?php include __DIR__ . '/form/infra-iar-form.php'; ?>
 <?php include __DIR__ . '/form/donated-asset-form.php'; ?>
+<?php include __DIR__ . '/form/infra-moa-form.php'; ?>
 
 </div><!-- /#amp-root -->
 

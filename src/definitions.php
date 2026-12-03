@@ -188,6 +188,7 @@ return [
     "cross_access_and_reversion_page" => \DI\create(CrossAccessAndReversionPage::class),
     "coe_budget_allocation_dashboard_page" => \DI\create(CoeBudgetAllocationDashboardPage::class),
     "project_ledger_page" => \DI\create(ProjectLedgerPage::class),
+    "asset_disposal_page" => \DI\create(AssetDisposalPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

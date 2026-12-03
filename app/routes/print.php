@@ -52,7 +52,8 @@ $app->get('/print/payload/caf/{id:[0-9]+}', function ($request, $response, $args
 // fims.responsibility_code.rc_code is the FMD's) and superadmins to print: 403 for anyone else — the preview, the PDF and the
 // DOCX all come through here, so none of them can be reached with the button hidden. {doc} = rfa is also open to any user with an
 // office (the originating office, or a Region): this route renders a payload and names no record, so which RFAs a user may print is
-// decided where the record is read — GET /print/payload/allocation/{id}. The other forms are not restricted.
+// decided where the record is read — GET /print/payload/allocation/{id}. The one thing this route does read off a record is the RFA's
+// number: it is printed only for an Approved RFA (by the payload's allocation_id) and left blank before that. The other forms are not restricted.
 $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $args) use ($PrintService) {   // digits allowed after the first letter: BIR2307
     try {
         $userId = (int) $request->getAttribute('user_id');
@@ -69,6 +70,28 @@ $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $
         }
         $format = (string) ($body['format'] ?? 'html');
         unset($body['format']);
+        // The AMOUNTS in the RFA's Part II (a–g, h, i, j) and the Finance Unit Head's NAME (under RECOMMENDING APPROVAL) are the
+        // Finance Unit's, so they are printed for FMD users and superadmins ONLY — the originating office's copy (and a Region's print
+        // of a district's RFA) has the same form with those slots blank. Decided here from the logged-in user and written over
+        // whatever the payload said, so a client cannot ask for them: the preview, the PDF and the DOCX all take the same flag
+        // (RfaPrintService::model() 'show_part2_amounts').
+        if ($doc === 'RFA') {
+            $body['show_part2_amounts'] = GlobalService::canPrintAllocationForm($userId);
+
+            // The RFA No. is generated when the RFA is APPROVED (BudgetAllocationService::process), so before that the spot on the form
+            // stays blank — whatever number the browser worked out for its preview is thrown away. It prints only for a saved, Approved
+            // RFA (the payload's allocation_id), read from the record, and only if this user may print that RFA. Nothing sent = blank.
+            $rfaNumber = '';
+            $rfaId = (int) ($body['allocation_id'] ?? 0);
+            if ($rfaId > 0) {
+                $rec = (new Service\BudgetAllocationService())->printableRfaNumber($rfaId);
+                if ($rec['number'] !== '' && GlobalService::canPrintRfa($userId, $rec['requesting_rc_id'])) {
+                    $rfaNumber = $rec['number'];
+                }
+            }
+            $body['allocation_number'] = $rfaNumber;
+            $body['rfa_no'] = $rfaNumber;
+        }
 
         $result = $PrintService->print($args['doc'], $body, $format);
 
@@ -131,7 +154,9 @@ $app->get('/print/gl-opening', function ($request, $response, $args) {
 // has no EWT / percentage-tax line to certify.
 $app->get('/print/prefill/bir2307/{id:[0-9]+}', function ($request, $response, $args) {
     try {
-        return $response->withJson(['success' => true, 'data' => (new Service\Bir2307PrintService())->prefill((int) $args['id'])]);
+        // ?record= — a CoSW payroll DV: the worker (payroll_record_id) whose 2307 it is (default: the first worker with tax)
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir2307PrintService())->prefill((int) $args['id'],
+            (int) ($request->getQueryParams()['record'] ?? 0))]);
     } catch (\InvalidArgumentException $e) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     } catch (\Throwable $e) {
@@ -187,6 +212,54 @@ $app->get('/print/prefill/bir2316', function ($request, $response, $args) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     } catch (\Throwable $e) {
         LogError('GET /print/prefill/bir2316 ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 1601-C of a month, prefilled for the print preview's Edit Form (Bir1601cPrintService::prefill()): ?year=&month= → { success,
+// data: { editable, locked: { figures i14–i36, payrolls, remittances, agent_* } } } — 400 when the month has no employee payroll.
+$app->get('/print/prefill/bir1601c', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1601cPrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1601c ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 1604-C of a year, prefilled for the print preview's Edit Form (Bir1604cPrintService::prefill()): ?year= → { success, data: { editable
+// (months: date / bank / TRA / adjustment / penalties), locked: { taxes [12], agent_*, employees } } } — 400 when the year has no payroll tax.
+$app->get('/print/prefill/bir1604c', function ($request, $response, $args) {
+    try {
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1604cPrintService())->prefill((int) ($request->getQueryParams()['year'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1604c ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The 1604-C's alphalist of employees (Schedule 1) as Excel — the print preview's Export to Excel: { fiscal_yr } → { success, filename, mime,
+// data (base64 .xlsx) } — 400 when the year has not been annualized.
+$app->post('/print/bir1604c/excel', function ($request, $response, $args) {
+    try {
+        $svc = new Service\Bir1604cPrintService();
+        $m   = $svc->model($request->getParsedBody() ?: []);
+
+        return $response->withJson(['success' => true, 'filename' => 'BIR1604C-Alphalist-' . (int) ($m['data']['year'] ?? 0) . '.xlsx',
+            'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($svc->xlsx($m))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('POST /print/bir1604c/excel ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
