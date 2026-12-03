@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "CoeBudgetAllocationDashboardPageController";
+    public $CurrentPageName = "ProjectLedgerPageController";
 
     // Page headings
     public $Heading = "";

@@ -275,7 +275,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                                 <th>Contractor</th>
                                 <th>Regional Office/District Office</th>
                                 <th>Location</th>
-                                <th>Donated</th>
+                                <th>Donated Date</th>
                                 <th style="text-align:right;">Acquisition Cost</th>
                                 <th>Actions</th>
                             </tr>

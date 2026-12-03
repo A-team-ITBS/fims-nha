@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS fims.payroll_periods (
     payroll_period_id SERIAL PRIMARY KEY,
     fiscal_yr SMALLINT NOT NULL,
     payroll_month SMALLINT NOT NULL, -- 1=January to 13=13th month/year-end
+    payroll_type VARCHAR(30) NOT NULL DEFAULT 'REGULAR', -- REGULAR | SPECIAL | COSW (below)
+    special_name VARCHAR(100), -- a Special payroll's name, e.g. "PBB 2025"; NULL for Regular
     period_name VARCHAR(100), -- e.g. "January 2025", "13th Month 2024"
 
     -- Period boundaries
@@ -31,9 +33,8 @@ CREATE TABLE IF NOT EXISTS fims.payroll_periods (
     created_by INTEGER,
     updated_by INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    UNIQUE(fiscal_yr, payroll_month)
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    -- one Regular per month + one per Special name: uq_payroll_periods_month_kind below
 );
 
 COMMENT ON TABLE fims.payroll_periods IS 'Fiscal year + month combinations for payroll processing cycles';
@@ -51,3 +52,17 @@ CREATE INDEX IF NOT EXISTS idx_payroll_periods_period_dates ON fims.payroll_peri
 ALTER TABLE fims.payroll_periods ADD COLUMN IF NOT EXISTS rfa_allocation_id INTEGER;
 COMMENT ON COLUMN fims.payroll_periods.rfa_allocation_id IS 'The month''s payroll RFA (fims.budget_allocation.allocation_id) — Payroll Management → Create RFA; the payroll DV must use it';
 CREATE INDEX IF NOT EXISTS idx_payroll_periods_rfa ON fims.payroll_periods (rfa_allocation_id);
+
+
+-- Payroll Type (Payroll Management → Import): REGULAR (the monthly payroll) or SPECIAL (an off-cycle payroll — PBB, Mid-Year
+-- Bonus, Terminal Leave, …), named by the user (special_name). Each is its own import with its own RFA → DV → JEV, so a month
+-- has one Regular payroll and any number of Special ones, one per name. Accounts and tax treatment come from the Payroll Setup
+-- items of the file's columns, as for the Regular payroll.
+ALTER TABLE fims.payroll_periods ADD COLUMN IF NOT EXISTS payroll_type VARCHAR(30) NOT NULL DEFAULT 'REGULAR';
+ALTER TABLE fims.payroll_periods ADD COLUMN IF NOT EXISTS special_name VARCHAR(100);
+COMMENT ON COLUMN fims.payroll_periods.payroll_type IS 'REGULAR | SPECIAL (off-cycle payroll, named by special_name) | COSW (contract of service workers, one per cut-off named by special_name)';
+COMMENT ON COLUMN fims.payroll_periods.special_name IS 'A Special payroll''s name, e.g. "PBB 2025" — NULL for the Regular payroll';
+ALTER TABLE fims.payroll_periods DROP CONSTRAINT IF EXISTS payroll_periods_fiscal_yr_payroll_month_key;
+DROP INDEX IF EXISTS fims.uq_payroll_periods_month_type;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payroll_periods_month_kind
+    ON fims.payroll_periods (fiscal_yr, payroll_month, payroll_type, (UPPER(COALESCE(special_name, ''))));

@@ -191,6 +191,9 @@
     <menu id="396">
       <phrase id="menutext" value="Journals" />
     </menu>
+    <menu id="983">
+      <phrase id="menutext" value="Project Ledger" />
+    </menu>
     <menu id="651">
       <phrase id="menutext" value="Accounts Set-up" />
     </menu>
@@ -1939,6 +1942,9 @@
     </table>
     <table id="coe_budget_allocation_dashboard_page">
       <phrase id="tblcaption" value="COE Budget Allocation" />
+    </table>
+    <table id="project_ledger_page">
+      <phrase id="tblcaption" value="Project Ledger" />
     </table>
   </project>
 </ew-language>

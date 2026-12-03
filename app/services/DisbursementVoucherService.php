@@ -200,6 +200,24 @@ class DisbursementVoucherService
         return $v === '' ? 'NULL' : $this->str($v);
     }
 
+    /**
+     * A DV's particulars as SQL. Every DV keeps the shared quoting (strOrNull()) exactly as before — EXCEPT the monthly Remittance DV (Remittance List page,
+     * `_dvRemit`): its particulars is one line per tax, and the shared App\QuotedValue(STRING)'s AdjustSql() escapes "\n" / "\r" / "\t" the MySQL way (backslash +
+     * letter), which Postgres (standard_conforming_strings, on by default) stores as those two literal characters — every line break came back as a visible "\n".
+     * So for that DV alone the text is quoted as a plain Postgres '...' literal (only a single quote doubled; newlines stored as given — the same fix as
+     * FtlaService::str()). Other DVs' multi-line particulars still behave as they always did; that is deliberately left alone here. A remittance DV saved before this
+     * still has the literal "\n" until it is saved again.
+     */
+    private function particularsSql(array $f): string
+    {
+        if (empty($f['_dvRemit'])) {
+            return $this->strOrNull($f['particulars']);
+        }
+        $v = trim((string) ($f['particulars'] ?? ''));
+
+        return $v === '' ? 'NULL' : "'" . str_replace("'", "''", $v) . "'";
+    }
+
     private function numOrNull(mixed $v): string
     {
         return is_numeric($v) ? (string) (float) $v : 'NULL';
@@ -1224,16 +1242,14 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
         ) ?: [];
         if ($payrollRfas) {
-            $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . ($months[(int) $r['payroll_month']] ?? '') . " {$r['fiscal_yr']} payroll RFA — "
-                . 'only that month\'s payroll DV can use it.', $payrollRfas), null];
+            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . PayrollManagementService::periodLabel($r) . ' payroll RFA — '
+                . 'only that payroll\'s DV can use it.', $payrollRfas), null];
         }
         $budget = 0.0;
         $remaining = 0.0;
@@ -1286,19 +1302,18 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name",
             'DB'
         );
         if (!$payroll) {
             return [[], null];   // validateDvLink() reports a missing month
         }
-        $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        $label  = ($months[(int) $payroll['payroll_month']] ?? 'Month ' . $payroll['payroll_month']) . ' ' . $payroll['fiscal_yr'];
+        $label  = PayrollManagementService::periodLabel($payroll);
 
         // The month's own RFA (Payroll Management → Create RFA) is the only one its DV may use. A DV saved before payroll RFAs
         // existed (being edited, the month has none) keeps the older rules below.
@@ -1326,15 +1341,19 @@ class DisbursementVoucherService
             if (!$detail['success']) {
                 continue;
             }
-            $hasPs = false;
+            // a CoSW payroll is paid as Other Professional Services (MOOE, 5-02-11-…), every other payroll as Personnel Services (5-01-…)
+            $cosw   = ($payroll['payroll_type'] ?? '') === PayrollManagementService::COSW;
+            $prefix = $cosw ? '5-02-11-' : '5-01-';
+            $hasPs  = false;
             foreach ($detail['data']['lines'] ?? [] as $line) {
-                if (str_starts_with((string) ($line['account_code'] ?? ''), '5-01-')) {
+                if (str_starts_with((string) ($line['account_code'] ?? ''), $prefix)) {
                     $hasPs = true;
                     break;
                 }
             }
             if (!$hasPs) {
-                $errors[] = "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
+                $errors[] = $cosw ? "RFA {$rfaLabel} has no Professional Services line (account 5-02-11-…) — a CoSW payroll can't be charged to it."
+                    : "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
             }
             $budget    += (float) $detail['data']['budget_amount'];
             $remaining += (float) $detail['data']['remaining_balance'];
@@ -2756,7 +2775,7 @@ class DisbursementVoucherService
                     . $this->intOrNull($f['vendor_id']) . ', '
                     . $this->strOrNull($f['claimant_name']) . ', ' . $this->strOrNull($f['claimant_address']) . ', '
                     . $this->strOrNull($f['employee_no_tin']) . ', '
-                    . $this->strOrNull($f['particulars']) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
+                    . $this->particularsSql($f) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
                     . $this->strOrNull($f['po_number']) . ', ' . $this->numOrNull($f['po_amount']) . ', '
                     . $this->strOrNull($f['account_code']) . ', ' . (float) $f['budget_amount'] . ', ' . (float) $f['obligation_amount'] . ', '
                     . (float) $paymentsPrior . ', ' . (float) $balance . ', '
@@ -2896,7 +2915,7 @@ class DisbursementVoucherService
                         claimant_name = ' . $this->strOrNull($f['claimant_name']) . ',
                         claimant_address = ' . $this->strOrNull($f['claimant_address']) . ',
                         employee_no_tin = ' . $this->strOrNull($f['employee_no_tin']) . ',
-                        particulars = ' . $this->strOrNull($f['particulars']) . ',
+                        particulars = ' . $this->particularsSql($f) . ',
                         gross_amount = ' . (float) $f['gross_amount'] . ',
                         net_amount = ' . (float) $f['net_amount'] . ',
                         po_number = ' . $this->strOrNull($f['po_number']) . ',

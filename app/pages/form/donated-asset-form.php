@@ -133,7 +133,7 @@ $_dna_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                     <div class="amp-row dna-full">
                         <div class="amp-group">
                             <label class="amp-label" for="dna-desc">Donation Name <span class="req">*</span></label>
-                            <input type="text" class="amp-input" id="dna-desc" maxlength="1000" autocomplete="off" placeholder="Name of the donation — what was donated, where (the name can be long)">
+                            <input type="text" class="amp-input" id="dna-desc" maxlength="1000" autocomplete="off" placeholder="Description of the Donation">
                         </div>
                     </div>
                     <div class="amp-row dna-full">

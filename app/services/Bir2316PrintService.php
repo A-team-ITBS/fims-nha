@@ -76,7 +76,7 @@ class Bir2316PrintService
         $tin   = static function (string $t): array {   // 3-3-3 + a 4-box branch code
             $t = preg_replace('/\D/', '', $t);
 
-            return [substr($t, 0, 3), substr($t, 3, 3), substr($t, 6, 3), strlen($t) > 9 ? str_pad(substr($t, 9, 4), 4, '0') : ''];
+            return [substr($t, 0, 3), substr($t, 3, 3), substr($t, 6, 3), strlen($t) > 9 ? str_pad(substr($t, 9, 4), 4, '0', STR_PAD_LEFT) : ''];   // branch "002" → "0002" (zeros on the left)
         };
         $date8 = static fn (string $k) => ($x = strtotime($s($k))) ? date('mdY', $x) : '';
         $mmdd  = static fn (string $k) => substr(preg_replace('/\D/', '', $s($k)), 0, 4);   // MMDD boxes
@@ -150,7 +150,7 @@ class Bir2316PrintService
         $span = App\ExecuteRow(
             "SELECT MIN(p.payroll_month) AS first_month, MAX(p.payroll_month) AS last_month
                FROM fims.payroll_records r JOIN fims.payroll_periods p ON p.payroll_period_id = r.payroll_period_id
-              WHERE p.fiscal_yr = {$year} AND r.employee_id = {$employeeId}",
+              WHERE p.fiscal_yr = {$year} AND " . PayrollManagementService::EMPLOYEE_PAY_SQL . " AND r.employee_id = {$employeeId}",
             'DB'
         ) ?: [];
         $a['first_month'] = (int) ($span['first_month'] ?? 1) ?: 1;

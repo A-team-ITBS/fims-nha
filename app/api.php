@@ -201,7 +201,19 @@ $jwtMiddleware = function (Request $request, RequestHandler $handler): Response 
     // Login the user via Security so that CurrentUserID() works in services.
     // The custom $jwtMiddleware doesn't call Security->loginUser() unlike the
     // PHPMaker JwtMiddleware class, so user_id from JWT is always -1 (guest).
-    global $Security;
+    //
+    // $Language must be set up BEFORE loginUser(): it calls setupUserLevel() ->
+    // setupUserLevelEx() (src/AdvancedSecurity.php), which — the first time ever
+    // (no Anonymous row yet in the user-level table) — dereferences the global
+    // $Language to phrase("UserAnonymous"). ApiPermissionMiddleware::__invoke()
+    // already does this same assignment (src/ApiPermissionMiddleware.php:63),
+    // but that class is only wired onto PHPMaker's own catch-all API route
+    // (src/apiroutes.php) — every custom route under app/routes/*.php goes
+    // through this $jwtMiddleware instead, which never did this, so any of
+    // those routes hit first (on a fresh DB, before the Anonymous row exists)
+    // fatals with "Call to a member function phrase() on null".
+    global $Language, $Security;
+    $Language = Container("app.language");
     $Security = Container("app.security");
     $Security->loginUser(
         $payload['username'] ?? '',

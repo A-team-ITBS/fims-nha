@@ -224,7 +224,8 @@ const PRP_TYPES = {
     DV:  { title: 'Disbursement Voucher',                    print: 'print/dv', pdfOnly: true },
     // payload { dv_id }; `prefill` — the details panel (prp_ffOpen()): payee + signatory prefilled from the DV / settings, editable
     BIR2307: { title: 'BIR Form 2307 — Certificate of Creditable Tax Withheld at Source', print: 'print/bir2307', pdfOnly: true,
-               prefill: p => 'print/prefill/bir2307/' + encodeURIComponent(p.dv_id), form: 'prp_ffForm2307' },
+               prefill: p => 'print/prefill/bir2307/' + encodeURIComponent(p.dv_id) + (p.payroll_record_id ? '?record=' + encodeURIComponent(p.payroll_record_id) : ''),
+               form: 'prp_ffForm2307' },   // a CoSW payroll DV: one 2307 per worker (payroll_record_id; the form's worker picker)
     // payload { fiscal_yr, employee_id } — Payroll Management → Annualization → Annualization of Income; `excel`: the modal's Export to Excel
     ANNUALWS: { title: 'Annualization of Income', print: 'print/annualws', pdfOnly: true, excel: 'print/annualws/excel' },
     GCG:      { title: 'GCG Quarterly Report', print: 'print/gcg', pdfOnly: true, excel: 'print/gcg/excel', full: true },
@@ -438,8 +439,13 @@ function prp_ffForm2307(box, data) {
     const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const ed = data.editable || {}, lk = data.locked || {}, sigs = data.signatories || [];
-    prp_payload = Object.assign({ dv_id: prp_payload.dv_id }, ed, { descriptions: [...(ed.descriptions || [])] });
+    prp_payload = Object.assign({ dv_id: prp_payload.dv_id }, lk.payroll_record_id ? { payroll_record_id: lk.payroll_record_id } : {},
+        ed, { descriptions: [...(ed.descriptions || [])] });
     delete prp_payload.quarter;
+    // a CoSW payroll DV pays many contract of service workers: one 2307 each — pick the worker (reloads the form for him)
+    const workers = data.workers || [];
+    const workerPick = workers.length ? `<div class="prp-ff-line">${`<div class="prp-ff-cell is-editable" style="flex:1 1 100%;"><div class="prp-ff-lbl">Worker (CoSW payroll — one 2307 per worker)</div>
+        <select id="prp-ff-worker">${workers.map(w => `<option value="${Number(w.payroll_record_id)}"${Number(w.payroll_record_id) === Number(lk.payroll_record_id) ? ' selected' : ''}>${esc(w.name)}${w.tin ? ' — TIN ' + esc(w.tin) : ''} — tax ${peso(w.tax)}</option>`).join('')}</select></div>`}</div>` : '';
 
     const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
         <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}${opts.req ? ' <span class="prp-ff-req">*</span>' : ''}</div>${inner}</div>`;
@@ -455,6 +461,7 @@ function prp_ffForm2307(box, data) {
             printout only.</div>
         <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the DV / NHA</span>
             <span><i class="lg-chg"></i>Changed from the DV / payee value</span></div>
+        ${workerPick}
         <div class="prp-ff-form">
             <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>2307</b>January 2018 (ENCS)</div>
                 <div class="prp-ff-title">Certificate of Creditable Tax Withheld at Source</div></div>
@@ -512,6 +519,11 @@ function prp_ffForm2307(box, data) {
         prp_payload.descriptions[Number(el.dataset.desc)] = el.value;
         changed(el, (ed.descriptions || [])[Number(el.dataset.desc)]);
     }));
+    // the worker of a CoSW payroll DV → that worker's 2307 (payee + tax lines): reload the form for him
+    $prp('prp-ff-worker')?.addEventListener('change', e => {
+        prp_payload = { dv_id: prp_payload.dv_id, payroll_record_id: Number(e.target.value) };
+        prp_ffOpen();
+    });
     // 1 Quarter → the period's first and last day (in the DV's fiscal year), as the old window
     $prp('prp-ff-quarter').addEventListener('change', e => {
         const q = Number(e.target.value), y = Number(lk.fiscal_year), m1 = (q - 1) * 3 + 1, pad = n => String(n).padStart(2, '0');
