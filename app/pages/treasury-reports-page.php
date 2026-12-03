@@ -33,6 +33,7 @@ $apiBaseUrl = json_encode(rtrim((string) $apiBase, '/') . '/');
 #tr-root .tr-p-box{padding:16px 0;border:1px solid var(--afims-text, #1A1B21);}
 #tr-root .tr-p-area table{border-collapse:collapse;width:100%;}
 #tr-root .tr-p-area th,#tr-root .tr-p-area td{border:1px solid var(--afims-text-disabled, #A9AAB8);padding:3px 5px;vertical-align:top;}
+#tr-root .tr-p-area th{text-align:center;vertical-align:middle;}
 /* Free-standing text blocks keep the 20px side margin; plain data tables (no class) span full
    width with no margin, so their borders connect directly to the outer .tr-p-area frame. */
 #tr-root .tr-p-title{text-align:center;font-weight:700;text-transform:uppercase;font-size:13px;margin:0 0 2px;padding:0 20px;}
@@ -50,6 +51,16 @@ $apiBaseUrl = json_encode(rtrim((string) $apiBase, '/') . '/');
 #tr-root .tr-p-sigs td{border:none;text-align:center;padding:0 10px;font-size:10px;vertical-align:bottom;}
 #tr-root .tr-p-sig-name{font-weight:700;border-bottom:1px solid #000;padding-bottom:2px;min-height:14px;display:inline-block;min-width:85%;}
 #tr-root .tr-p-sig-role{font-size:9px;margin-top:2px;display:block;}
+/* Every signatory name/role/field is contenteditable (see sigSpan()/ul()) — a dashed outline on
+   hover/focus is the only visual cue since they must otherwise look identical to plain text when
+   printed. @media print hides the cue so it never shows up on the printed page itself. */
+#tr-root .tr-p-area [contenteditable]:hover{outline:1px dashed #0035A9;outline-offset:1px;cursor:text;}
+#tr-root .tr-p-area [contenteditable]:focus{outline:1px solid #0035A9;outline-offset:1px;background:#F4F7FA;}
+#tr-root .tr-p-area [contenteditable]:empty:before{content:attr(data-placeholder);color:#999;font-style:italic;font-weight:400;}
+@media print{
+    #tr-root .tr-p-area [contenteditable]{outline:none !important;background:none !important;}
+    #tr-root .tr-p-area [contenteditable]:empty:before{content:'';}
+}
 #tr-root .tr-p-legend{font-size:9px;margin-top:6px;}
 #tr-root .tr-p-legend span{display:inline-block;margin-right:14px;}
 #tr-root .tr-p-legend i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:middle;border:1px solid #333;}
@@ -95,12 +106,6 @@ $apiBaseUrl = json_encode(rtrim((string) $apiBase, '/') . '/');
             </div>
         </div>
         <div class="nha-hdr-r">
-            <button class="nha-btn-hdr" id="tr-btn-signatories" title="Set the names/titles printed on each report's signature lines">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
-                </svg>
-                Signatories
-            </button>
             <button class="nha-btn-hdr" id="tr-btn-refresh" title="Re-run the current report">
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14">
                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -192,31 +197,6 @@ $apiBaseUrl = json_encode(rtrim((string) $apiBase, '/') . '/');
         </div>
         <div id="tr-report-body" style="padding:16px">
             <div class="nha-empty">Pick a report type above and click Generate.</div>
-        </div>
-    </div>
-
-    <!-- Signatories — one shared set of name/title pairs, reused across every report's print
-         template (same single-signatories-modal approach TREASURY's disbursementreports.php
-         used, saved to localStorage instead of a backend table — nothing here is server data). -->
-    <div class="nha-overlay" id="tr-modal-sig" role="dialog" aria-modal="true">
-        <div class="nha-modal u-modal-md">
-            <div class="nha-modal-hdr">
-                <div><div class="nha-modal-title">Report Signatories</div></div>
-                <button type="button" class="nha-modal-close" data-tr-close="tr-modal-sig">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-            </div>
-            <div class="nha-modal-body">
-                <div class="u-text-xs" style="margin-bottom:10px;color:var(--muted)">
-                    Saved on this device only. Each report's printed form pulls whichever of these names/titles it needs —
-                    leave any of them blank to print a blank signature line.
-                </div>
-                <div id="tr-sig-fields" class="fims-form-grid fims-form-grid-2"></div>
-            </div>
-            <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-ghost" data-tr-close="tr-modal-sig">Close</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="tr-sig-save">Save</button>
-            </div>
         </div>
     </div>
 
@@ -418,43 +398,24 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
     // ══════════════════════════════════════════════════════
     // SIGNATORIES — one shared set of name/title pairs reused across every report's print
-    // template (same single-signatories-modal idea as TREASURY's disbursementreports.php),
-    // saved to localStorage — nothing server-side, same as TREASURY's own localStorage use.
+    // template, saved to localStorage — nothing server-side. No separate editor modal: every
+    // name/designation is contenteditable directly on the report itself (see sigSpan() below).
     // ══════════════════════════════════════════════════════
     const SIG_STORAGE_KEY = 'fims_tr_signatories';
-    const SIGNATORY_FIELDS = [
-        ['prepared_cashier', 'Prepared by — Cashier / Disbursing Officer'],
-        ['prepared_cashier_role', 'Prepared by — Cashier’s Designation'],
-        ['prepared_ftla', 'Prepared by — FTLA (CkDR only)'],
-        ['prepared_ftla_role', 'Prepared by — FTLA Designation'],
-        ['reviewed_by', 'Verified by (RADAI only)'],
-        ['reviewed_by_role', 'Verified by — Designation'],
-        ['certified_correct', 'Certified Correct by / Certified by'],
-        ['certified_correct_role', 'Certified Correct by — Designation'],
-        ['noted_by', 'Noted by'],
-        ['noted_by_role', 'Noted by — Designation'],
-    ];
     function loadSignatories() {
         try { return JSON.parse(localStorage.getItem(SIG_STORAGE_KEY) || '{}'); } catch { return {}; }
     }
     function saveSignatories(obj) { localStorage.setItem(SIG_STORAGE_KEY, JSON.stringify(obj)); }
-    function renderSigFields() {
+
+    // Every name/designation on the printed report itself is contenteditable (see sigSpan()) —
+    // typing directly there saves straight back to the same signatories store the modal uses,
+    // so the two stay in sync and edits survive re-Generating the report.
+    $('tr-report-body').addEventListener('input', e => {
+        const el = e.target.closest('[contenteditable][data-sig-key]');
+        if (!el) return;
         const sig = loadSignatories();
-        $('tr-sig-fields').innerHTML = SIGNATORY_FIELDS.map(([key, label]) => `
-            <div class="nha-fg"><label class="form-label">${esc(label)}</label>
-            <input type="text" class="form-control" data-sig-key="${key}" value="${esc(sig[key] || '')}"></div>`).join('');
-    }
-    function openModal(id) { $(id)?.classList.add('open'); }
-    function closeModal(id) { $(id)?.classList.remove('open'); }
-    document.querySelectorAll('[data-tr-close]').forEach(btn => btn.addEventListener('click', () => closeModal(btn.dataset.trClose)));
-    document.querySelectorAll('#tr-root .nha-overlay').forEach(overlay =>
-        overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); }));
-    $('tr-btn-signatories').addEventListener('click', () => { renderSigFields(); openModal('tr-modal-sig'); });
-    $('tr-sig-save').addEventListener('click', () => {
-        const sig = {};
-        document.querySelectorAll('#tr-sig-fields [data-sig-key]').forEach(el => { sig[el.dataset.sigKey] = el.value.trim(); });
+        sig[el.dataset.sigKey] = el.textContent.trim();
         saveSignatories(sig);
-        closeModal('tr-modal-sig');
     });
 
     // ══════════════════════════════════════════════════════
@@ -501,8 +462,14 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         };
     }
 
-    function sigBlock(name, role) {
-        return `<td style="width:25%"><span class="tr-p-sig-name">${esc(name) || '&nbsp;'}</span><span class="tr-p-sig-role">${esc(role) || '&nbsp;'}</span></td>`;
+    // Every printed name/role field is directly editable right on the report (click, type) —
+    // no separate editor UI needed. Edits save back to the same localStorage signatories object,
+    // via the delegated listener further below. When empty, a greyed-out placeholder shows
+    // on-screen (CSS :empty:before) so it's obvious the field is fillable — suppressed at print
+    // time so a genuinely blank signature line still prints as a blank line, not placeholder text.
+    const SIG_PLACEHOLDER = { 'tr-p-sig-name': 'Click to add name', 'tr-p-sig-role': 'Click to add designation', 'tr-p-ul': 'Click to add designation' };
+    function sigSpan(cls, key, value, style) {
+        return `<span class="${cls}"${style ? ` style="${style}"` : ''} contenteditable="true" data-sig-key="${key}" data-placeholder="${esc(SIG_PLACEHOLDER[cls] || '')}">${esc(value)}</span>`;
     }
     function certificationBlock(text) {
         return `<div class="tr-p-cert">
@@ -626,13 +593,13 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 </tr>
                 <tr>
                     <td style="padding-top:18px">
-                        <span class="tr-p-sig-name">${esc(sig.prepared_cashier) || '&nbsp;'}</span>
-                        <span class="tr-p-sig-role">${esc(sig.prepared_cashier_role) || '&nbsp;'}</span>
+                        ${sigSpan('tr-p-sig-name', 'prepared_cashier', sig.prepared_cashier)}
+                        ${sigSpan('tr-p-sig-role', 'prepared_cashier_role', sig.prepared_cashier_role)}
                         <span class="tr-p-sig-note">(as to preparation of Check Disbursement Record)</span>
                     </td>
                     <td style="padding-top:18px">
-                        <span class="tr-p-sig-name">${esc(sig.certified_correct) || '&nbsp;'}</span>
-                        <span class="tr-p-sig-role">${esc(sig.certified_correct_role) || '&nbsp;'}</span>
+                        ${sigSpan('tr-p-sig-name', 'certified_correct', sig.certified_correct)}
+                        ${sigSpan('tr-p-sig-role', 'certified_correct_role', sig.certified_correct_role)}
                     </td>
                 </tr>
                 <tr>
@@ -641,13 +608,13 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 </tr>
                 <tr>
                     <td style="padding-top:18px">
-                        <span class="tr-p-sig-name">${esc(sig.prepared_ftla) || '&nbsp;'}</span>
-                        <span class="tr-p-sig-role">${esc(sig.prepared_ftla_role) || '&nbsp;'}</span>
+                        ${sigSpan('tr-p-sig-name', 'prepared_ftla', sig.prepared_ftla)}
+                        ${sigSpan('tr-p-sig-role', 'prepared_ftla_role', sig.prepared_ftla_role)}
                         <span class="tr-p-sig-note">(as to preparation of Checks)</span>
                     </td>
                     <td style="padding-top:18px">
-                        <span class="tr-p-sig-name">${esc(sig.noted_by) || '&nbsp;'}</span>
-                        <span class="tr-p-sig-role">${esc(sig.noted_by_role) || '&nbsp;'}</span>
+                        ${sigSpan('tr-p-sig-name', 'noted_by', sig.noted_by)}
+                        ${sigSpan('tr-p-sig-role', 'noted_by_role', sig.noted_by_role)}
                     </td>
                 </tr>
             </table>`;
@@ -703,11 +670,11 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 </div>
             </div>
             <div style="text-align:center;margin-top:18px">
-                <span class="tr-p-sig-name" style="min-width:260px">${esc(sig.prepared_cashier) || '&nbsp;'}</span>
+                ${sigSpan('tr-p-sig-name', 'prepared_cashier', sig.prepared_cashier, 'min-width:260px')}
                 <span class="tr-p-sig-role">Name and Signature of Disbursing Office/Cashier</span>
             </div>
             <table class="tr-p-sigs"><tr>
-                <td>${ul(sig.prepared_cashier_role)}<span class="tr-p-sig-role">Official Designation</span></td>
+                <td>${sigSpan('tr-p-ul', 'prepared_cashier_role', sig.prepared_cashier_role)}<span class="tr-p-sig-role">Official Designation</span></td>
                 <td>${ul(meta.reportDate)}<span class="tr-p-sig-role">Date</span></td>
             </tr></table>`;
         // Verified by / Certified by prints BELOW the bordered box, not inside it (per the real form).
@@ -715,13 +682,13 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             <table class="tr-p-sigs" style="margin-top:24px;width:100%;margin-left:0;margin-right:0"><tr>
                 <td style="text-align:left">
                     Verified by:<br><br>
-                    <span class="tr-p-sig-name">${esc(sig.reviewed_by) || '&nbsp;'}</span>
-                    <span class="tr-p-sig-role">${esc(sig.reviewed_by_role) || '&nbsp;'}</span>
+                    ${sigSpan('tr-p-sig-name', 'reviewed_by', sig.reviewed_by)}
+                    ${sigSpan('tr-p-sig-role', 'reviewed_by_role', sig.reviewed_by_role)}
                 </td>
                 <td style="text-align:left">
                     Certified by:<br><br>
-                    <span class="tr-p-sig-name">${esc(sig.certified_correct) || '&nbsp;'}</span>
-                    <span class="tr-p-sig-role">${esc(sig.certified_correct_role) || '&nbsp;'}</span>
+                    ${sigSpan('tr-p-sig-name', 'certified_correct', sig.certified_correct)}
+                    ${sigSpan('tr-p-sig-role', 'certified_correct_role', sig.certified_correct_role)}
                 </td>
             </tr></table>`;
         return `<div class="tr-p-radai tr-p-box">${body}</div>${footer}`;
@@ -766,14 +733,14 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             </tr></table>
             <table>
                 <thead>
+                    <tr><th colspan="3">&nbsp;</th><th colspan="2">&nbsp;</th><th>&nbsp;</th><th colspan="2">&nbsp;</th><th>&nbsp;</th></tr>
                     <tr>
                         <th colspan="3">Accountable Officer</th>
-                        <th>Official Designation</th><th></th><th></th>
-                        <th colspan="3">Station</th>
+                        <th colspan="2">Official Designation</th><th></th>
+                        <th colspan="2">Station</th><th></th>
                     </tr>
                     <tr>
-                        <th colspan="2">F T L A</th>
-                        <th rowspan="2">Date<br>Transferred</th>
+                        <th colspan="3">F T L A</th>
                         <th rowspan="2">Name of Payee</th>
                         <th rowspan="2">Nature of Payment</th>
                         <th rowspan="2">Deposit Made/<br>Debit Memo</th>
@@ -781,7 +748,7 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                         <th rowspan="2">Bank Balance</th>
                     </tr>
                     <tr>
-                        <th>Date</th><th>Number</th>
+                        <th>Date</th><th>Number</th><th>Date<br>Transferred</th>
                         <th>Released</th><th>Unreleased</th>
                     </tr>
                 </thead>
@@ -798,7 +765,7 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                         <td class="tr-p-amt">${money(r.running_balance)}</td>
                     </tr>` : `<tr>${Array(dataCols).fill('<td>&nbsp;</td>').join('')}</tr>`).join('')}
                     <tr class="tr-p-total">
-                        <td colspan="6" style="text-align:right">Total</td>
+                        <td></td><td></td><td></td><td></td><td></td><td style="text-align:right">Total</td>
                         <td class="tr-p-amt">${money(totalReleased)}</td>
                         <td class="tr-p-amt">${totalUnreleased ? money(totalUnreleased) : '-'}</td>
                         <td class="tr-p-amt">${money(running)}</td>
@@ -831,18 +798,18 @@ window.TRConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             <table class="tr-p-sigs"><tr>
                 <td style="width:33%">
                     Prepared by:<br><br>
-                    <span class="tr-p-sig-name">${esc(sig.prepared_cashier) || '&nbsp;'}</span>
-                    <span class="tr-p-sig-role">${esc(sig.prepared_cashier_role) || '&nbsp;'}</span>
+                    ${sigSpan('tr-p-sig-name', 'prepared_cashier', sig.prepared_cashier)}
+                    ${sigSpan('tr-p-sig-role', 'prepared_cashier_role', sig.prepared_cashier_role)}
                 </td>
                 <td style="width:33%">
                     <br><br>
-                    <span class="tr-p-sig-name">${esc(sig.certified_correct) || '&nbsp;'}</span>
-                    <span class="tr-p-sig-role">${esc(sig.certified_correct_role) || '&nbsp;'}</span>
+                    ${sigSpan('tr-p-sig-name', 'certified_correct', sig.certified_correct)}
+                    ${sigSpan('tr-p-sig-role', 'certified_correct_role', sig.certified_correct_role)}
                 </td>
                 <td style="width:33%">
                     Noted by:<br><br>
-                    <span class="tr-p-sig-name">${esc(sig.noted_by) || '&nbsp;'}</span>
-                    <span class="tr-p-sig-role">${esc(sig.noted_by_role) || '&nbsp;'}</span>
+                    ${sigSpan('tr-p-sig-name', 'noted_by', sig.noted_by)}
+                    ${sigSpan('tr-p-sig-role', 'noted_by_role', sig.noted_by_role)}
                 </td>
             </tr></table>`;
         return `<div class="tr-p-ckdr tr-p-box">${body}</div>`;

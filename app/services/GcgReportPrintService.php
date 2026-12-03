@@ -105,7 +105,8 @@ class GcgReportPrintService
         }
         [$from, $to] = self::PERIODS[$period];
         $label = "{$period} {$year}";
-        $where = "p.fiscal_yr = {$year} AND p.payroll_month BETWEEN {$from} AND {$to}";
+        // employees' pay only: a CoSW payroll (contract of service workers) is not compensation
+        $where = "p.fiscal_yr = {$year} AND p.payroll_month BETWEEN {$from} AND {$to} AND " . PayrollManagementService::EMPLOYEE_PAY_SQL;
 
         $lines = App\ExecuteRows(
             "SELECT r.employee_id, i.item_code, i.item_name, i.category,
