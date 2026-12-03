@@ -745,26 +745,6 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`
         : '';
 
-    // Moves the CO/Program side into review (BudgetReqService::submitForReview()), which is what
-    // actually unlocks Budget Processing below (review.can_decide only turns true once the status is
-    // one of REVIEW_STEPS — Draft isn't). CO ONLY: a COE row belongs to the originating region, which
-    // submits it themselves from their OWN (non-FMD) page via bgr_updateSubmitButton's toolbar button —
-    // FMD submitting on a region's behalf here would bypass that region entirely. A CO row has no such
-    // owner but the Budget Officer who created it, so this is the only place it can be submitted from.
-    // Gated on program_submitted_at (NOT the header's overall status_name) so a CO Program still shows
-    // "Submit for Review" even when the header's status already moved on because of the COE side — see
-    // "83 - budget_req_add_coe_program_submitted_at.sql" and submitForReview()'s own doc comment. Shown
-    // the same way "+ Add Budget Request" is gated ($_bgr_canAddProgram = isFmd || isAdmin, same
-    // FMD-or-superadmin population already used at bgr_programTotals'/bgr_coeTotals' own call sites
-    // below) — NOT BGR_CAN_MODIFY, which is specifically false for the Budget Officer (see its own
-    // comment) and would hide this from exactly the user who created the Draft in the first place.
-    const isCo = !!(header.programs ?? []).length;
-    const submitForReviewItem = ((BGR_FMD || BGR_IS_ADMIN) && isCo && !header.program_submitted_at)
-        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_submitForReview('${header.budget_reference_number}');bgr_closeMenus();">
-            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-            Submit for Review
-        </a>`
-        : '';
     // Step 1 of the review chain: only when the request is waiting for the Budget Officer AND this
     // user is that Budget Officer (review.can_decide, decided on the server).
     const budgetProcessingItem = (header.review?.can_decide && header.review.actor === 'Budget Officer')
@@ -791,7 +771,7 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`
         : '';
 
-    const items = [viewItem, editItem, submitForReviewItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
+    const items = [viewItem, editItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
     const deleteSection = deleteItem ? `<div class="nha-menu-divider"></div>${deleteItem}` : '';
 
     if (!items && !deleteSection) return '';
