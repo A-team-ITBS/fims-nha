@@ -188,3 +188,4 @@ WHERE pi.item_code = m.item_code;
 
 -- Sanity check: should return 108 rows affected across all categories.
 -- SELECT category, COUNT(*) FROM fims.payroll_items GROUP BY category ORDER BY category;
+

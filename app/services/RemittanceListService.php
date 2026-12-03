@@ -11,6 +11,8 @@ use PHPMaker2024\FIMS as App;
  * see what is owed to BIR and others. It reads the tables the voucher form already fills:
  *   - fims.disbursement_voucher_deductions  (Retention, Advance Recoupment, Penalty Tax, VAT = Withholding VAT, Other)
  *   - fims.disbursement_voucher_atc_lines   (ATC withholding tax / EWT)
+ *   - the imported CoSW payroll of a CoSW payroll DV (Payroll Management, payroll_type COSW): its EWT / percentage tax per worker
+ *     and ATC (fims.payroll_items.atc_code) — each worker a payee, like a vendor (see itemsSql())
  *
  * A voucher is listed from FOR_TREASURY on: that is when Accounting's approval posts its journal entry, so the amounts have become
  * real payables (Due to BIR …). It stays through RELEASED. A cancelled / rejected / not-yet-approved voucher is not listed.
@@ -96,7 +98,7 @@ class RemittanceListService
                               d.line_number AS line_no, 'DEDUCTION' AS source, dt.code AS type_code,
                               CASE WHEN dt.code = 'VAT' THEN 'Withholding VAT' ELSE dt.name END AS type_name,
                               NULL::varchar AS atc_code, d.rate AS rate, d.gross_amount AS base, d.deduction_amount AS amount,
-                              COALESCE(dt.account_code, d.account_code) AS account_code
+                              COALESCE(dt.account_code, d.account_code) AS account_code, NULL::varchar AS payee_tin
                          FROM {$this->tDed} d
                          JOIN {$this->tType} dt ON dt.deduction_type_id = d.deduction_type_id
                          JOIN {$this->tDv} dv ON dv.dv_id = d.dv_id
@@ -107,12 +109,53 @@ class RemittanceListService
                        dv.gross_amount AS dv_gross, dv.net_amount AS dv_net,
                        1000 + l.line_number AS line_no, 'ATC' AS source, 'EWT' AS type_code, 'ATC Withholding Tax' AS type_name,
                        l.atc_code AS atc_code, l.rate AS rate, l.tax_base AS base, l.withholding_tax AS amount,
-                       ac.account_code AS account_code
+                       ac.account_code AS account_code, NULL::varchar AS payee_tin
                   FROM {$this->tAtcLine} l
                   JOIN {$this->tAtc} ac ON ac.atc_code = l.atc_code
                   JOIN {$this->tDv} dv ON dv.dv_id = l.dv_id
                   JOIN {$this->tStatus} st ON st.id = dv.status_id
                  WHERE st.name IN ({$listed}) AND l.withholding_tax > 0";
+
+        // A CoSW payroll DV's withholding (Payroll Management, payroll_type COSW): read from the imported payroll, one line per
+        // worker per ATC — the payroll item's atc_code (EWT 10 % → WI011 …), the tax withheld less any tax refund — so each worker is
+        // a payee here (TIN from the payroll directory) like a vendor. The DV itself carries these amounts as payroll deductions
+        // (PAYROLL_…), which the first list leaves out. Tax base, as the old ACCOUNTING tax reports had it: the worker's pay for the
+        // cut-off (the 5-… lines: salary and refunds, less undertime / overpayment) when the regular column was withheld, plus the
+        // back pay a "BP …" column was withheld on (tax ÷ rate); a line that is only a tax refund uses tax ÷ rate.
+        // A percentage-tax ATC (tax_type OPT — the PT 3 % column, WB080: BIR 1600-PT, not 1601-EQ) is labelled as such; it is
+        // remitted in the same monthly BIR Remittance DV as the EWT (as Withholding VAT — 1600-VT — already is).
+        $payroll = "SELECT dv.dv_id, dv.dv_no, dv.dv_date, dv.fiscal_yr,
+                           btrim(e.last_name || ', ' || COALESCE(e.first_name, '') || ' ' || COALESCE(e.middle_name, '')) AS claimant_name,
+                           st.name AS dv_status, dv.gross_amount AS dv_gross, dv.net_amount AS dv_net,
+                           2000 + w.first_line AS line_no, 'PAYROLL' AS source, 'EWT' AS type_code,
+                           CASE WHEN w.tax_type = 'OPT' THEN 'ATC Percentage Tax' ELSE 'ATC Withholding Tax' END AS type_name,
+                           w.atc_code AS atc_code, w.rate AS rate,
+                           ROUND(CASE WHEN w.reg_tax > 0 THEN COALESCE(g.pay, 0) ELSE 0 END
+                                 + w.bp_tax * 100 / w.rate
+                                 + CASE WHEN w.reg_tax <= 0 AND w.bp_tax <= 0 THEN w.tax * 100 / w.rate ELSE 0 END, 2) AS base,
+                           w.tax AS amount, w.account_code AS account_code, e.tin AS payee_tin
+                      FROM (SELECT ri.payroll_record_id, i.atc_code, ac.tax_rate AS rate, MAX(ac.tax_type) AS tax_type, MIN(ri.account_code) AS account_code,
+                                   MIN(ri.payroll_record_item_id) AS first_line,
+                                   SUM(CASE WHEN i.category = 'REFUND' THEN -ri.amount ELSE ri.amount END) AS tax,
+                                   COALESCE(SUM(ri.amount) FILTER (WHERE i.category = 'DEDUCTION' AND i.item_code NOT ILIKE 'BP %'), 0) AS reg_tax,
+                                   COALESCE(SUM(ri.amount) FILTER (WHERE i.category = 'DEDUCTION' AND i.item_code ILIKE 'BP %'), 0) AS bp_tax
+                              FROM fims.payroll_record_items ri
+                              JOIN fims.payroll_items i ON i.payroll_item_id = ri.payroll_item_id AND i.atc_code IS NOT NULL
+                              JOIN {$this->tAtc} ac ON ac.atc_code = i.atc_code AND ac.tax_rate > 0
+                             GROUP BY ri.payroll_record_id, i.atc_code, ac.tax_rate
+                            HAVING SUM(CASE WHEN i.category = 'REFUND' THEN -ri.amount ELSE ri.amount END) > 0) w
+                      JOIN fims.payroll_records r ON r.payroll_record_id = w.payroll_record_id
+                      JOIN fims.payroll_periods p ON p.payroll_period_id = r.payroll_period_id AND p.payroll_type = 'COSW'
+                      JOIN fims.payroll_employees e ON e.employee_id = r.employee_id
+                      JOIN {$this->tDv} dv ON dv.dv_id = r.disbursement_voucher_id
+                      JOIN {$this->tStatus} st ON st.id = dv.status_id
+                      LEFT JOIN (SELECT ri.payroll_record_id,
+                                        SUM(CASE WHEN i.category = 'DEDUCTION' THEN -ri.amount ELSE ri.amount END) AS pay
+                                   FROM fims.payroll_record_items ri
+                                   JOIN fims.payroll_items i ON i.payroll_item_id = ri.payroll_item_id
+                                  WHERE ri.account_code LIKE '5-%'
+                                  GROUP BY ri.payroll_record_id) g ON g.payroll_record_id = w.payroll_record_id
+                     WHERE st.name IN ({$listed})";
 
         // the Remittance DV (if any) paying each (voucher, type) — see fims.dv_deduction_remittances
         $links = $this->linkTableReady()
@@ -135,7 +178,7 @@ class RemittanceListService
                        rl.remit_dv_id, rl.remit_dv_no, rl.remit_dv_status
                   FROM (SELECT x.*,
                                CASE WHEN x.type_code NOT IN ('EWT', 'VAT', 'PENALTY_TAX', 'RETENTION', 'RECOUPMENT') THEN 'OTHER' ELSE x.type_code END AS type_key
-                          FROM ({$deductions} UNION ALL {$atc}) x) y
+                          FROM ({$deductions} UNION ALL {$atc} UNION ALL {$payroll}) x) y
                   LEFT JOIN {$this->tCoa} coa ON coa.account_code = y.account_code
                   LEFT JOIN ({$links}) rl ON rl.source_dv_id = y.dv_id AND rl.type_key = y.type_key";
     }
@@ -493,7 +536,7 @@ class RemittanceListService
             // it needs one: a payee with a creditable ATC line gets a 2307 and goes on the alphalist, both of which require the payee's TIN
             $vendorRows = App\ExecuteRows(
                 "SELECT COALESCE(NULLIF(btrim(MIN(i.claimant_name)), ''), '—') AS vendor, COUNT(DISTINCT i.dv_id) AS vouchers,
-                        MAX(COALESCE(NULLIF(btrim(vx.tin), ''), NULLIF(btrim(dvx.employee_no_tin), ''))) AS tin,
+                        MAX(COALESCE(NULLIF(btrim(i.payee_tin), ''), NULLIF(btrim(vx.tin), ''), NULLIF(btrim(dvx.employee_no_tin), ''))) AS tin,
                         COALESCE(BOOL_OR(i.atc_code IS NOT NULL AND i.atc_code NOT ILIKE 'WV%'), FALSE) AS needs_tin,
                         COALESCE(SUM(i.amount) FILTER (WHERE i.type_key = 'EWT'), 0)         AS ewt,
                         COALESCE(SUM(i.amount) FILTER (WHERE i.type_key = 'VAT'), 0)         AS vat,
