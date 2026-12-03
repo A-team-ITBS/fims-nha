@@ -15,7 +15,8 @@ use PHPMaker2024\FIMS\Service\RemittanceListService;
  *   GET /remittance-list/periods?fiscal_yr=                                                     the months that have BIR tax withheld (the month filter's options)
  *   GET /remittance-list/summary?fiscal_yr=&period=                                             the month's remittance: per BIR tax (and the rates of what is ready) — withheld / ready to remit / in a Remittance DV / remitted — and its DVs
  *   GET /remittance-list/tax-summary?period=YYYY-MM                                             the "Summary of Tax Deductions" of ONE month in detail: totals, per tax and ATC code, per vendor (with TIN), and the Remittance DVs already made
- *   GET /remittance-list/taxes?fiscal_yr=&period=&scope={OPEN|REMITTED}                         the month's tax lines for the page's two tabs: OPEN = what the next Create DV pays, REMITTED = already in a Remittance DV
+ *   GET /remittance-list/taxes?fiscal_yr=&period=&scope={OPEN|REMITTED|ALL}                     the month's tax lines: OPEN = what the next Create DV pays, REMITTED = already in a Remittance DV, ALL = both (the page's summary of taxes withheld)
+ *   GET /remittance-list/atc-codes?period=YYYY-MM                                               the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
  *   GET /remittance-list/dv-data/{YYYY-MM}                                                      Remittance DV form fill for that month's withholding (all taxes, all vendors)
  * period = 'YYYY-MM' (the voucher's DV date). See RemittanceListService for what is listed and when a voucher's deductions appear.
  */
@@ -98,7 +99,7 @@ $app->get('/remittance-list/tax-summary', function ($request, $response, $args) 
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-// The tax lines of the month for the page's "To remit" (scope OPEN) and "Remitted" (scope REMITTED) tabs
+// The tax lines of the month: scope OPEN = still to remit, REMITTED = already in a Remittance DV, ALL = both (the page's summary of taxes withheld)
 $app->get('/remittance-list/taxes', function ($request, $response, $args) use ($RemittanceListService) {
     try {
         $result = $RemittanceListService->fetchTaxLines(array_intersect_key($request->getQueryParams(), ['fiscal_yr' => 1, 'period' => 1, 'scope' => 1]));
@@ -106,6 +107,19 @@ $app->get('/remittance-list/taxes', function ($request, $response, $args) use ($
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
         LogError('GET /remittance-list/taxes ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The ATC codes of BIR Form 0619-E / 1601-EQ for the chosen month (the page's "BIR Form" preview and its Excel download): only those of the EWT lines on the remit list, an individual's beside a non-individual's
+$app->get('/remittance-list/atc-codes', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->fetchEwtAtcSheet(array_intersect_key($request->getQueryParams(), ['fiscal_yr' => 1, 'period' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/atc-codes ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

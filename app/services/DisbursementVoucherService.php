@@ -200,6 +200,24 @@ class DisbursementVoucherService
         return $v === '' ? 'NULL' : $this->str($v);
     }
 
+    /**
+     * A DV's particulars as SQL. Every DV keeps the shared quoting (strOrNull()) exactly as before — EXCEPT the monthly Remittance DV (Remittance List page,
+     * `_dvRemit`): its particulars is one line per tax, and the shared App\QuotedValue(STRING)'s AdjustSql() escapes "\n" / "\r" / "\t" the MySQL way (backslash +
+     * letter), which Postgres (standard_conforming_strings, on by default) stores as those two literal characters — every line break came back as a visible "\n".
+     * So for that DV alone the text is quoted as a plain Postgres '...' literal (only a single quote doubled; newlines stored as given — the same fix as
+     * FtlaService::str()). Other DVs' multi-line particulars still behave as they always did; that is deliberately left alone here. A remittance DV saved before this
+     * still has the literal "\n" until it is saved again.
+     */
+    private function particularsSql(array $f): string
+    {
+        if (empty($f['_dvRemit'])) {
+            return $this->strOrNull($f['particulars']);
+        }
+        $v = trim((string) ($f['particulars'] ?? ''));
+
+        return $v === '' ? 'NULL' : "'" . str_replace("'", "''", $v) . "'";
+    }
+
     private function numOrNull(mixed $v): string
     {
         return is_numeric($v) ? (string) (float) $v : 'NULL';
@@ -2753,7 +2771,7 @@ class DisbursementVoucherService
                     . $this->intOrNull($f['vendor_id']) . ', '
                     . $this->strOrNull($f['claimant_name']) . ', ' . $this->strOrNull($f['claimant_address']) . ', '
                     . $this->strOrNull($f['employee_no_tin']) . ', '
-                    . $this->strOrNull($f['particulars']) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
+                    . $this->particularsSql($f) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
                     . $this->strOrNull($f['po_number']) . ', ' . $this->numOrNull($f['po_amount']) . ', '
                     . $this->strOrNull($f['account_code']) . ', ' . (float) $f['budget_amount'] . ', ' . (float) $f['obligation_amount'] . ', '
                     . (float) $paymentsPrior . ', ' . (float) $balance . ', '
@@ -2893,7 +2911,7 @@ class DisbursementVoucherService
                         claimant_name = ' . $this->strOrNull($f['claimant_name']) . ',
                         claimant_address = ' . $this->strOrNull($f['claimant_address']) . ',
                         employee_no_tin = ' . $this->strOrNull($f['employee_no_tin']) . ',
-                        particulars = ' . $this->strOrNull($f['particulars']) . ',
+                        particulars = ' . $this->particularsSql($f) . ',
                         gross_amount = ' . (float) $f['gross_amount'] . ',
                         net_amount = ' . (float) $f['net_amount'] . ',
                         po_number = ' . $this->strOrNull($f['po_number']) . ',
