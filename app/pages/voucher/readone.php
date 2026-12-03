@@ -32,6 +32,33 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
     #vr-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 #vr-root .vr-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 #vr-root .vr-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
+/* A monthly Remittance DV's Amount to Remit — the same table as the Create DV form's "B. Amount to Remit" (Remittance List page): a row per tax (Tax Type · Amount);
+   a clicked tax opens its rows (Tax Code · Nature of Payment · Rate · Amount) ending with its total; the total to remit last */
+#vr-root .vr-rs { font-size: var(--fs-base); }
+#vr-root .vr-rs-tbl { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+#vr-root .vr-rs-tbl th { text-align: left; font-size: var(--fs-xs); font-weight: 700; color: var(--afims-text-muted, #62657E); padding: 4px 6px; border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-tbl td { padding: 4px 6px; border-bottom: 1px dashed var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-tbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#vr-root .vr-rs-tbl .m { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+#vr-root .vr-rs-amt tr.vr-rs-tax { cursor: pointer; }
+#vr-root .vr-rs-amt tr.vr-rs-tax:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-amt tr.vr-rs-tax:focus-visible { outline: 2px solid var(--afims-primary, #2563eb); outline-offset: -2px; }
+#vr-root .vr-rs-amt tr.vr-rs-tax > td { padding: 9px 8px; font-weight: 600; }
+#vr-root .vr-rs-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
+#vr-root .vr-rs-chev.open { transform: rotate(90deg); }
+#vr-root .vr-rs-amt tr.vr-rs-open > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-sub { margin: 0; }
+#vr-root .vr-rs-sub :is(th, td):first-child { padding-left: 30px; }
+#vr-root .vr-rs-sub td { vertical-align: top; }
+#vr-root .vr-rs-sub tr:last-child td { border-bottom: 0; }
+#vr-root .vr-rs-sub tr.tot td { font-weight: 700; border-top: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-sub tr.tot td.nm { text-align: right; }
+#vr-root .vr-rs-amt tfoot td { border-bottom: 0; }
+#vr-root .vr-rs-amt tfoot tr:first-child td { border-top: 2px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-amt tfoot tr.grand td { padding: 12px 8px; font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
+#vr-root .vr-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#vr-root .vr-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
 #vr-root dl.vr-dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 20px; margin: 0; }
 #vr-root dl.vr-dl.vr-dl3 { grid-template-columns: repeat(3, 1fr); }
 #vr-root dl.vr-dl dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
@@ -41,6 +68,12 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-a-f dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
 #vr-root .vr-a-f dd { font-size:var(--fs-md); font-weight: 600; color: var(--afims-text, #1e293b); margin: 2px 0 0; word-break: break-word; }
 #vr-root .vr-a-full { grid-column: 1 / -1; }
+/* A monthly Remittance DV's section A: DV Date and Payee Name side by side, Particulars full width — each value in a box like the Create DV form's fields */
+#vr-root .vr-a-grid.vr-a-remit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#vr-root .vr-a-remit .vr-a-f dt { margin-bottom: 6px; }
+#vr-root .vr-a-remit .vr-a-f dd { margin: 0; padding: 11px 14px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background: var(--afims-surface, #fff); font-weight: 500; }
+#vr-root .vr-a-remit .vr-a-f dd.vr-particulars { min-height: 4.6em; }
+@media (max-width: 768px) { #vr-root .vr-a-grid.vr-a-remit { grid-template-columns: 1fr; } }
 @media (max-width: 768px) { #vr-root .vr-a-grid { grid-template-columns: 1fr; } }
 #vr-root .vr-ledger { border-collapse: collapse; width: 100%; font-size:var(--fs-base); }
 #vr-root .vr-ledger td { padding: 6px 4px; border-bottom: 1px solid var(--afims-surface-subtle, #F4F7FA); }
@@ -388,9 +421,12 @@ function vr_render(dv) {
     // before that — and for a regular DV with nothing saved — section D is the auto-generated preview built from the DV.
     const dSection = eEntriesHtml ? `
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">D. Accounting Entry</p>
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'D'}. Accounting Entry</p>
             ${eEntriesHtml}
         </div>` : vr_acctEntryHtml(dv);
+    // A monthly Remittance DV's lettering with its section C (taxes and deductions) hidden: Accounting Entry is C, Supporting Documents D — or C itself while there is no
+    // Accounting Entry section yet (Draft / FMD / Returned). Every other DV keeps D and E.
+    const suppLetter = dv.dv_remit ? (dSection ? 'D' : 'C') : 'E';
 
 
 
@@ -406,7 +442,15 @@ function vr_render(dv) {
         <div class="vr-doc-section">
             <p class="vr-doc-section-hdr">A. Voucher Information</p>
             <div class="vr-card">
-                <div class="vr-a-grid">
+                ${dv.dv_remit
+                    // The monthly Remittance DV from the Remittance List: only what its form shows — DV Date and Payee Name side by side, then Particulars — each in
+                    // a box like the form's fields. It has no address, TIN, vendor or PO of its own, and its status is at the top of this modal.
+                    ? `<div class="vr-a-grid vr-a-remit">
+                        <div class="vr-a-f"><dt>DV Date</dt><dd>${vr_fmtDate(dv.dv_date)}</dd></div>
+                        <div class="vr-a-f"><dt>Payee Name</dt><dd>${vr_esc(dv.claimant_name) || '—'}</dd></div>
+                        <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(vr_remitParticulars(dv.particulars)) || '—'}</dd></div>
+                    </div>`
+                    : `<div class="vr-a-grid">
                     <div class="vr-a-f"><dt>DV Date</dt><dd>${vr_fmtDate(dv.dv_date)}</dd></div>
                     <div class="vr-a-f"><dt>Payee Name</dt><dd>${vr_esc(dv.claimant_name) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>Address</dt><dd>${vr_esc(dv.claimant_address) || '—'}</dd></div>
@@ -415,24 +459,31 @@ function vr_render(dv) {
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
-                </div>
+                </div>`}
             </div>
-            ${vr_remitScheduleHtml(dv)}
         </div>
 
         <!-- ══ B. AMOUNT AND VAT COMPUTATION — the RFA Breakdown plus the optional VAT-withheld
-             computation. Taxes (ATC) and other deductions are section C. ══ -->
+             computation. Taxes (ATC) and other deductions are section C.
+             The monthly Remittance DV has neither: its B is "Amount to Remit" — a row per tax that opens its ATC rows, and the total to remit
+             (vr_remitScheduleHtml()), the same as the Create DV form on the Remittance List page. Every other DV keeps "Amount and VAT Computation". ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">B. Amount and VAT Computation</p>
-            ${breakdownHtml || vatHtml ? `<div class="vr-card vr-b-card">
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'B. Amount to Remit' : 'B. Amount and VAT Computation'}</p>
+            ${dv.dv_remit
+                // The VAT / deductions editor is still RENDERED for it, hidden (as for a payroll DV): vje_init() loads the deduction rows into it before the Accounting
+                // Entries lines, and without it that throws and the entries grid stays empty — the DV would show no accounting entry at all.
+                ? vr_remitScheduleHtml(dv) + `<div style="display:none;">${breakdownHtml}${vatHtml}</div>`
+                : (breakdownHtml || vatHtml ? `<div class="vr-card vr-b-card">
                 ${breakdownHtml}
                 ${vatHtml}
-            </div>` : ''}
+            </div>` : '')}
         </div>
 
         <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions,
-             plus the Gross/Less/Net Amount Payable summary. ══ -->
-        <div class="vr-doc-section">
+             plus the Gross/Less/Net Amount Payable summary.
+             The monthly Remittance DV has no deductions to add (the taxes it pays ARE its amount), so its view hides this section — hidden, not left out: the Accounting
+             grid's setup (vje_init) and its totals (vje_recalcDeductions) read the elements in here, and without them the entries grid would stay empty. ══ -->
+        <div class="vr-doc-section"${dv.dv_remit ? ' style="display:none;"' : ''}>
             <p class="vr-doc-section-hdr">C. Taxes and Other Deductions</p>
             <div class="vr-card vr-b-card">
                 ${taxesHtml}
@@ -452,7 +503,7 @@ function vr_render(dv) {
 
         <!-- ══ E. SUPPORTING DOCUMENTS ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">E. Supporting Documents</p>
+            <p class="vr-doc-section-hdr">${suppLetter}. Supporting Documents</p>
             ${attachmentsHtml || '<p class="vr-hint" style="margin:0;">None — no supporting documents attached.</p>'}
         </div>
 
@@ -871,7 +922,11 @@ async function vje_init(dv) {
 
     vje_seq = 0;
     $vr('vje-lines-tbody').innerHTML = '';
-    if (dv.jev && (dv.jev.lines ?? []).length) {
+    // A monthly Remittance DV's entry (Dr each liability the withholding was credited to / Cr Cash in Bank) is saved with the DV when it is created. When none was
+    // stored — a DV saved without it — the grid starts from the remittance's own entry (what the Create DV form shows as its Accounting Entry) instead of empty:
+    // Accounting only has to pick the Book and save it. Every other DV loads exactly what was saved.
+    const jevLines = (dv.jev?.lines ?? []).length ? dv.jev.lines : (dv.dv_remit?.lines ?? []);
+    if (jevLines.length) {
         // Reload whatever was saved before (one flat row each, same order), then TAG each loaded
         // line with the same data-auto-source vje_upsertAutoLine() would have given it, by matching
         // it against the Dr account/the just-loaded Deduction rows/the just-loaded ATC rows.
@@ -881,7 +936,7 @@ async function vje_init(dv) {
         // hand, etc.) is left untagged, so sync never touches it.
         const usedDed = new Set(), usedAtc = new Set();
         let drUsed = false, apUsed = false;
-        dv.jev.lines.forEach(l => {
+        jevLines.forEach(l => {
             const lineId = vje_addLine(l);
             const tr = $vr(`vje-row-${lineId}`);
             const debit  = Number(l.debit)  || 0;
@@ -1443,51 +1498,52 @@ function vje_renderAcctTitle(tr) {
     box.style.display = 'flex';
 }
 
+let vr_remitOpen = new Set();   // the taxes (EWT / VAT / PENALTY_TAX) whose rows are open in the Amount to Remit table
+let vr_remitD    = null;        // the remittance that table shows — drawn again when a tax is opened or closed
+
 /**
- * The monthly Remittance DV from the Remittance List (dv.dv_remit): what it pays per tax and the voucher-by-voucher schedule behind it, every vendor
- * of the month together (the vendor is named once at the top only when the whole month came from one vendor). '' for any other DV.
+ * The monthly Remittance DV from the Remittance List (dv.dv_remit): the body of its section B, "Amount to Remit" — the same table as the Create DV form's
+ * "B. Amount to Remit" on the Remittance List page: a row per tax (Tax Type · Amount); click a tax and its rows open underneath (Tax Code · Nature of Payment ·
+ * Rate · Amount, every vendor added together) ending with that tax's total, and the total to remit last. '' for any other DV.
  */
 function vr_remitScheduleHtml(dv) {
     const d = dv.dv_remit;
     if (!d) return '';
-    // the vouchers this DV pays: each source DV with its ATC lines under it
-    const groups = [];
-    (d.schedule || []).forEach(s => {
-        let g = groups.find(x => x.dv_id === s.dv_id);
-        if (!g) { g = { dv_id: s.dv_id, dv_no: s.dv_no, dv_date: s.dv_date, vendor: s.claimant_name, total: 0, lines: [] }; groups.push(g); }
-        g.total += Number(s.amount || 0);
-        g.lines.push(s);
-    });
-    // Every vendor of the month is in the one DV: each voucher names its vendor (shown once at the top only when they are all the same one)
-    const oneVendor = groups.length > 0 && groups.every(g => g.vendor === groups[0].vendor);
-    const border = '1px solid var(--afims-border,#E4ECF2)';
-    const th = 'padding:9px 14px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);background:var(--afims-surface-subtle,#F4F7FA);border-bottom:' + border + ';';
-    const td = 'padding:11px 14px;font-size:var(--fs-base);border-bottom:' + border + ';';
-    const num = "text-align:right;white-space:nowrap;font-family:var(--font-body);font-variant-numeric:tabular-nums;";
-    const sched = groups.map(g => `<div style="margin-top:14px;">
-            <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:8px;">
-                <span><span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);">DV No.</span> <strong class="nha-mono" style="font-size:14px;">${vr_esc(g.dv_no)}</strong></span>
-                <span><span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);">Date</span> <strong style="font-size:14px;">${vr_fmtDate(g.dv_date)}</strong></span>
-                ${oneVendor ? '' : `<span style="font-weight:600;">${vr_esc(g.vendor)}</span>`}
-                ${g.lines.some(s => s.atc_code && !/^WV/i.test(String(s.atc_code)))
-                    // the payee's BIR 2307 belongs to this SOURCE voucher (the remittance DV pays BIR, so it has none of its own): same preview as the voucher's own BIR 2307 button
-                    ? `<a href="#" class="no-print" style="font-size:var(--fs-sm);font-weight:600;" title="Print the BIR 2307 (Certificate of Creditable Tax Withheld at Source) for this payee" onclick="event.preventDefault();prp_open({dv_id:${Number(g.dv_id)}},{type:'BIR2307'})">BIR 2307</a>` : ''}
-            </div>
-            <div style="overflow-x:auto;border:${border};border-radius:8px;"><table style="width:100%;border-collapse:collapse;">
-                <thead><tr><th style="${th}text-align:left;">Tax / ATC</th><th style="${th}text-align:right;">Rate</th><th style="${th}text-align:right;">Tax Base</th><th style="${th}text-align:right;">Withheld</th></tr></thead>
-                <tbody>${g.lines.map(s => `<tr><td style="${td}" class="nha-mono">${vr_esc(s.atc_code || s.type_name)}</td><td style="${td}${num}">${s.rate === null || s.rate === undefined ? '' : vr_esc(Number(s.rate) + '%')}</td><td style="${td}${num}">${vr_peso(s.base)}</td><td style="${td}${num}">${vr_peso(s.amount)}</td></tr>`).join('')}
-                <tr><td colspan="3" style="${td}border-bottom:0;font-weight:700;">Total</td><td style="${td}${num}border-bottom:0;font-weight:700;">${vr_peso(g.total)}</td></tr></tbody>
-            </table></div>
-        </div>`).join('');
-    return `<div class="vr-card">
-        ${oneVendor ? `<div style="padding-bottom:14px;border-bottom:${border};">
-            <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--afims-text-muted,#62657E);margin-bottom:4px;">Vendor</div>
-            <div style="font-size:var(--fs-2xl);font-weight:700;line-height:1.25;color:var(--afims-heading,#000E3E);">${vr_esc(groups[0].vendor)}</div>
-        </div>` : ''}
-        <p class="vr-card-title" style="margin:${oneVendor ? '14px' : '0'} 0 0;">${vr_esc(d.period_label || '')} — ${(d.taxes || []).map(t => `${vr_esc(t.type_name)} <strong>${vr_peso(t.amount)}</strong>`).join(' · ')}</p>
-        <p class="vr-card-title" style="margin:14px 0 0;">Vouchers paid — ${Number(d.vouchers) || 0} DV(s), ${(d.schedule || []).length} line(s)</p>
-        ${sched}
-    </div>`;
+    vr_remitD = d;
+    vr_remitOpen.clear();   // drawn afresh; a click on a tax only draws the table inside again (vr_toggleRemitTax())
+    return `<div class="vr-card vr-rs"><div id="vr-remit-table">${vr_remitTableHtml(d)}</div></div>`;
+}
+
+/* A remittance DV's particulars, as typed: one line per tax. A DV saved before the fix in DisbursementVoucherService (a newline was stored as the two characters
+   backslash + n) still has those two characters in place of its line breaks — the text is generated, so turning them back is safe. */
+function vr_remitParticulars(text) {
+    return String(text ?? '').replace(/\\n/g, '\n');
+}
+
+function vr_remitTableHtml(d) {
+    const rate = r => r === null || r === undefined || r === '' ? '—' : Number(r) + '%';
+    const rows = (d.tax_rows || []).map(t => {
+        const key = vr_esc(t.type_key), open = vr_remitOpen.has(t.type_key), n = (t.rows || []).length;
+        const head = `<tr class="vr-rs-tax" data-tax="${key}" tabindex="0" role="button" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} the ${n} row${n === 1 ? '' : 's'} of ${vr_esc(t.label)}"
+            onclick="vr_toggleRemitTax('${key}')" onkeydown="if((event.key==='Enter'||event.key===' ')&amp;&amp;event.target===this){event.preventDefault();vr_toggleRemitTax('${key}',true)}">
+            <td class="nm"><span class="vr-rs-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr>`;
+        if (!open) return head;
+        return head + `<tr class="vr-rs-open"><td colspan="2"><table class="vr-rs-tbl vr-rs-sub"><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
+            `<tr><td class="m">${r.atc_code ? vr_esc(r.atc_code) : '—'}</td><td>${vr_esc(r.nature)}</td><td class="r">${rate(r.rate)}</td><td class="r">${vr_peso(r.amount)}</td></tr>`).join('')}
+            <tr class="tot"><td colspan="3" class="nm">Total ${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr></tbody></table></td></tr>`;
+    }).join('');
+    return `<div style="overflow-x:auto;"><table class="vr-rs-tbl vr-rs-amt"><thead><tr><th>Tax Type</th><th class="r">Amount</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr class="grand"><td>Total to remit<small> — ${vr_esc(d.type_name)}, ${vr_esc(d.period_label)}</small></td><td class="r">${vr_peso(d.gross_amount)}</td></tr></tfoot></table></div>`;
+}
+
+/* Open / close a tax's rows. From the keyboard the row has just been drawn again, so it gets the focus back. */
+function vr_toggleRemitTax(key, refocus) {
+    const box = $vr('vr-remit-table');
+    if (!vr_remitD || !box) return;
+    if (vr_remitOpen.has(key)) vr_remitOpen.delete(key); else vr_remitOpen.add(key);
+    box.innerHTML = vr_remitTableHtml(vr_remitD);
+    if (refocus) box.querySelector(`tr.vr-rs-tax[data-tax="${key}"]`)?.focus();
 }
 
 /** Keeps the Accounting Entries grid in sync with the DV's own numbers: Dr the claimant/expense
