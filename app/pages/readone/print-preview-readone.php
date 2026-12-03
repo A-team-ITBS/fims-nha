@@ -24,6 +24,13 @@
  * Trigger: prp_open(payload, { type }) — payload fields are documented on each
  * form's model() (CbaPrintService, CafPrintService, RfaPrintService, LaaPrintService).
  *
+ * RFA, for an FMD user / superadmin — TWO prints, chosen with the "Print: Full RFA | Part II only" switch above the preview
+ * (it always opens on Full RFA; the Print buttons stay ONE item):
+ *   prp_open(payload, { type: 'RFA', partTwoChoice: true })
+ * "Part II only" is FMD's own part printed onto the originating office's printed copy: payload `part2_only` makes the RFA keep its
+ * layout but show only the Part II amounts and the FMD Department Manager's name (RfaPrintService / gen_rfa_docx.js). The switch is
+ * cosmetic — POST /print/rfa honours part2_only for FMD users and superadmins only (routes/print.php).
+ *
  * Not wired into any page yet. To use it, include it in a page that already
  * loads _shared/css/nha-fims.css:
  *   <?php include __DIR__ . '/readone/print-preview-readone.php'; ?>
@@ -45,6 +52,18 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 }
 .nha-root .prp-msg[hidden], .nha-root .prp-err[hidden], .nha-root .prp-frame[hidden], .nha-root .prp-lh[hidden],
 .nha-root .prp-lh-sec[hidden], .nha-root .prp-lh-item[hidden] { display: none; }
+
+/* ── RFA: Full RFA | Part II only (FMD) ── */
+.nha-root .prp-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.nha-root .prp-mode[hidden] { display: none; }
+.nha-root .prp-mode-k { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--subtle, #62657E); }
+.nha-root .prp-mode-seg { display: inline-flex; border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; overflow: hidden; background: #fff; }
+.nha-root .prp-mode-btn { padding: 6px 14px; font-size: 12.5px; font-weight: 600; border: 0; background: transparent; cursor: pointer;
+    color: var(--subtle, #62657E); }
+.nha-root .prp-mode-btn + .prp-mode-btn { border-left: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .prp-mode-btn.is-on { background: var(--afims-heading-fill, #000E3E); color: #fff; }
+.nha-root .prp-mode-btn:disabled { opacity: .55; cursor: default; }
+.nha-root .prp-mode-hint { flex: 1 1 260px; font-size: 12px; line-height: 1.4; color: var(--subtle, #62657E); }
 
 /* ── Letterhead designer ── */
 .nha-root .prp-lh { border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); padding: 8px 12px; margin-bottom: 12px;
@@ -136,6 +155,15 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="prp-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body" id="prp-body">
+                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode() -->
+                <div class="prp-mode" id="prp-mode" role="group" aria-label="What to print" hidden>
+                    <span class="prp-mode-k">Print</span>
+                    <div class="prp-mode-seg">
+                        <button type="button" class="prp-mode-btn is-on" id="prp-mode-full" data-part2="0" aria-pressed="true">Full RFA</button>
+                        <button type="button" class="prp-mode-btn" id="prp-mode-p2" data-part2="1" aria-pressed="false">Part II only</button>
+                    </div>
+                    <span class="prp-mode-hint" id="prp-mode-hint"></span>
+                </div>
                 <div class="prp-lh" id="prp-lh" hidden>
                     <p class="prp-lh-help" id="prp-lh-help">
                         <b>Drag items anywhere in the header of the preview below</b> — they snap to the centre and to each
@@ -281,6 +309,8 @@ document.addEventListener('DOMContentLoaded', () => {
     $prp('prp-docx')?.addEventListener('click', () => prp_download('docx'));
     $prp('prp-xlsx')?.addEventListener('click', () => prp_download('xlsx'));
     $prp('prp-lh-toggle')?.addEventListener('click', prp_lhToggle);
+    $prp('prp-mode-full')?.addEventListener('click', () => prp_setMode(false));
+    $prp('prp-mode-p2')?.addEventListener('click', () => prp_setMode(true));
     document.querySelectorAll('#prp-tabs .prp-tab').forEach(b => b.addEventListener('click', () => prp_ffTab(b.dataset.tab)));
 
     $prp('prp-lh-add-image')?.addEventListener('click', () => $prp('prp-lh-addfile').click());
@@ -363,12 +393,19 @@ async function prp_open(payload, opts = {}) {
         + (regional && (prp_type === 'CBA' || prp_type === 'CAF') ? ' (Regional)' : '');
     prp_payload = Object.assign({}, payload || {});
     delete prp_payload.letterhead;   // letterhead edits belong to one open preview only
+    // RFA, for an FMD user / superadmin (the opener says so — opts.partTwoChoice; the API decides again): the Full RFA | Part II only switch
+    const modeChoice = prp_type === 'RFA' && opts.partTwoChoice === true;
+    if (prp_type === 'RFA') prp_payload.part2_only = false;   // opens on the full RFA; the switch flips it
+    else delete prp_payload.part2_only;
+    $prp('prp-mode').hidden = !modeChoice;
     const pdfOnly = !!PRP_TYPES[prp_type].pdfOnly;
     const letterhead = !pdfOnly && PRP_TYPES[prp_type].letterhead !== false;   // editable letterhead?
     $prp('prp-docx').hidden = pdfOnly;
     $prp('prp-xlsx').hidden = !PRP_TYPES[prp_type].excel;   // a form with its own Excel export (the annualization worksheet)
-    $prp('prp-lh-toggle').hidden = !letterhead;
-    if (!letterhead && !$prp('prp-lh').hidden) prp_lhToggle();   // close a designer left open by another form
+    // "Part II only" prints no letterhead (it goes onto a sheet that has one), so there is nothing to design
+    $prp('prp-lh-toggle').hidden = !letterhead || prp_payload.part2_only === true;
+    if ((!letterhead || prp_payload.part2_only === true) && !$prp('prp-lh').hidden) prp_lhToggle();   // close a designer left open by another form
+    if (prp_type === 'RFA') prp_modeSync();   // the switch + the title (others keep the title set above)
     // landscape forms ('wide') get u-modal-xl, a sheet as wide as the screen ('full' — the GCG Quarterly Report)
     // u-modal-full, the rest u-modal-lg
     const dialog = $prp('prp-overlay').querySelector('.nha-modal');
@@ -386,6 +423,32 @@ async function prp_open(payload, opts = {}) {
     $prp('prp-ff').hidden = true;
     $prp('prp-frame-wrap').hidden = false;
     await (pdfOnly ? prp_renderPdf() : Promise.all([letterhead ? prp_lhLoad() : null, prp_render()]));
+}
+
+/* ── RFA: Full RFA | Part II only ──────────────────────────────────────────────────
+ * FMD's two RFA prints. "Part II only" is for printing onto the originating office's printed copy (FMD's part, aligned to the template):
+ * only the Part II amounts and the Finance Unit Head's name come out, in the spots the full form has them. The switch re-renders the
+ * preview; PDF / DOCX follow it (payload `part2_only`). */
+function prp_modeSync() {
+    const on = prp_type === 'RFA' && prp_payload && prp_payload.part2_only === true;
+    $prp('prp-mode-full').classList.toggle('is-on', !on);
+    $prp('prp-mode-full').setAttribute('aria-pressed', String(!on));
+    $prp('prp-mode-p2').classList.toggle('is-on', on);
+    $prp('prp-mode-p2').setAttribute('aria-pressed', String(on));
+    $prp('prp-mode-hint').textContent = on
+        ? 'Only the Part II amounts and the Finance Unit Head\u2019s name (the FMD Department Manager), in the exact spots of the template — feed the originating office\u2019s printed RFA through the printer to print them onto it. The letterhead and everything else are left blank.'
+        : 'The whole form — Part I as the originating office filled it, plus FMD\u2019s Part II amounts and signatory.';
+    const base = PRP_TYPES[prp_type] ? PRP_TYPES[prp_type].title : '';
+    $prp('prp-title').textContent = 'Print Preview \u2014 ' + base + (on ? ' (Part II only)' : '');
+}
+
+async function prp_setMode(partTwoOnly) {
+    if (prp_type !== 'RFA' || !prp_payload || (prp_payload.part2_only === true) === partTwoOnly) return;
+    prp_payload.part2_only = partTwoOnly;
+    if (partTwoOnly && prp_lhEditing()) prp_lhToggle();   // no letterhead on this print: close the designer
+    $prp('prp-lh-toggle').hidden = partTwoOnly || PRP_TYPES[prp_type].letterhead === false;
+    prp_modeSync();
+    await prp_render();
 }
 
 /* ── Form details: Edit Form / Form Preview ──────────────────────────────────────

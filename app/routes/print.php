@@ -75,8 +75,16 @@ $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $
         // of a district's RFA) has the same form with those slots blank. Decided here from the logged-in user and written over
         // whatever the payload said, so a client cannot ask for them: the preview, the PDF and the DOCX all take the same flag
         // (RfaPrintService::model() 'show_part2_amounts').
+        //
+        // FMD's second print, `part2_only` ("Part II only"): the originating office's printed copy is sent to FMD and FMD prints its own
+        // part ONTO that sheet — so this print keeps the whole form's layout but shows ONLY those amounts and the FMD Department
+        // Manager's name (RfaPrintService::html() / scripts/gen_rfa_docx.js: everything else is white, so the values land exactly where
+        // the template has them). It is FMD's own part, so it follows the same rule as the amounts: honoured for FMD users and
+        // superadmins only, forced off for anyone else.
         if ($doc === 'RFA') {
-            $body['show_part2_amounts'] = GlobalService::canPrintAllocationForm($userId);
+            $canFmdPart = GlobalService::canPrintAllocationForm($userId);
+            $body['show_part2_amounts'] = $canFmdPart;
+            $body['part2_only'] = $canFmdPart && filter_var($body['part2_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             // The RFA No. is generated when the RFA is APPROVED (BudgetAllocationService::process), so before that the spot on the form
             // stays blank — whatever number the browser worked out for its preview is thrown away. It prints only for a saved, Approved
