@@ -496,7 +496,9 @@ function prp_ffForm2307(box, data) {
             <div class="prp-ff-part">Part III - Details of Monthly Income Payments and Taxes Withheld</div>
             <table><thead><tr><th>Income Payments Subject to Expanded Withholding Tax</th><th style="width:130px;">ATC</th>
                 <th class="r" style="width:150px;">Amount of Income Payments (Total for the Quarter, ₱)</th><th class="r" style="width:140px;">Tax Withheld for the Quarter (₱)</th></tr></thead>
-                <tbody>${(lk.rows || []).map((r, i) => `<tr>
+                <tbody>${(lk.rows || []).map((r, i, all) => `${/^WB/i.test(r.atc_code) && !(i > 0 && /^WB/i.test(all[i - 1].atc_code))
+                    // percentage-tax codes (WB…) go in the form's second table, as on the printed 2307 (the rows come EWT first, then WB)
+                    ? '<tr><th colspan="4" style="text-align:left;">Money Payments Subject to Withholding of Business Tax (Government &amp; Private)</th></tr>' : ''}<tr>
                     <td class="is-editable"><input type="text" data-desc="${i}" value="${esc((ed.descriptions || [])[i])}" placeholder="e.g. Purchase of office supplies" title="Description of the income payment — printed on the certificate"></td>
                     <td class="is-locked"><input type="text" class="lock" value="${esc(r.atc_code)}${r.rate != null ? ` (${Number(r.rate)}%)` : ''}" readonly tabindex="-1" title="Locked — from the DV's tax lines"></td>
                     <td class="r is-locked"><input type="text" class="lock" value="${peso(r.tax_base)}" readonly tabindex="-1"></td>
