@@ -179,6 +179,7 @@ class FinancialScheduleService
                 return ['success' => false, 'message' => 'The as-of date must be a valid date.'];
             }
             $bookName = null;
+            $mi       = in_array($account, ['1-04-01-010-01', '1-04-01-010-02', '1-04-02-090-01', '1-04-02-090-02'], true);   // Merchandise Inventory / Property and Equipment for Distribution: the schedule loops by BOOK
             $where    = '(gl.account_code = ' . $this->q($account) . ' OR gl.account_code LIKE ' . $this->q($account . '-%') . ') AND gl.posting_date <= ' . $this->q($d->format('Y-m-d'));
             if (ctype_digit(trim($bookId))) {   // one book; no book = CONSOLIDATED (every book together)
                 $where   .= ' AND gl.book_id = ' . (int) $bookId;
@@ -188,9 +189,9 @@ class FinancialScheduleService
                 $where .= ' AND gl.rc_id = ' . $this->q(trim($rcId));
             }
             $rows = App\ExecuteRows(
-                "SELECT gl.rc_id, NULLIF(TRIM(gl.project_code), '') AS project_code, gl.jev_id, ROUND(SUM(gl.debit - gl.credit), 2) AS amount
+                "SELECT gl.rc_id, gl.book_id, NULLIF(TRIM(gl.project_code), '') AS project_code, gl.jev_id, ROUND(SUM(gl.debit - gl.credit), 2) AS amount
                    FROM fims.general_ledger gl WHERE {$where}
-                  GROUP BY gl.rc_id, NULLIF(TRIM(gl.project_code), ''), gl.jev_id
+                  GROUP BY gl.rc_id, gl.book_id, NULLIF(TRIM(gl.project_code), ''), gl.jev_id
                  HAVING ROUND(SUM(gl.debit - gl.credit), 2) <> 0",
                 'DB'
             ) ?: [];
@@ -203,11 +204,11 @@ class FinancialScheduleService
                 if (!$swa && $r['project_code'] === null && !empty($jevs[(int) $r['jev_id']]['jev_project_code'])) {
                     $r['project_code'] = $jevs[(int) $r['jev_id']]['jev_project_code'];   // no SWA, no code on the line: the project of the JEV's other lines
                 }
-                $key = ($r['rc_id'] ?? '') . '|' . ($swa ? 'swa:' . $swa : ($r['project_code'] !== null ? 'proj:' . $r['project_code'] : 'jev:' . $r['jev_id']));
+                $key = ($mi ? (int) $r['book_id'] . '#' : '') . ($r['rc_id'] ?? '') . '|' . ($swa ? 'swa:' . $swa : ($r['project_code'] !== null ? 'proj:' . $r['project_code'] : 'jev:' . $r['jev_id']));
                 if (isset($merged[$key])) {
                     $merged[$key]['amount'] = round((float) $merged[$key]['amount'] + (float) $r['amount'], 2);
                 } else {
-                    $merged[$key] = ['rc_id' => $r['rc_id'], 'swa_id' => $swa, 'project_code' => $r['project_code'], 'jev_id' => (int) $r['jev_id'], 'amount' => (float) $r['amount']];
+                    $merged[$key] = ['rc_id' => $r['rc_id'], 'book_id' => (int) $r['book_id'], 'swa_id' => $swa, 'project_code' => $r['project_code'], 'jev_id' => (int) $r['jev_id'], 'amount' => (float) $r['amount']];
                 }
             }
             $rows     = array_values(array_filter($merged, fn ($r) => round($r['amount'], 2) != 0.0));
@@ -227,7 +228,16 @@ class FinancialScheduleService
             };
 
             $groups = [];   // top level name → [ 'name', 'total', 'offices' => [ key → office ] ]
+            $byBook = [];   // Merchandise Inventory: book_id → the same groups of that book alone
             $total  = 0.0;
+            $put    = function (array &$g, string $top, array $path, array $row, float $amount): void {
+                $g[$top] ??= ['name' => $top, 'total' => 0.0, 'offices' => []];
+                $key = implode('|', $path);
+                $g[$top]['offices'][$key] ??= ['levels' => $path ? array_slice($path, 0, -1) : [], 'name' => $path ? end($path) : null, 'total' => 0.0, 'projects' => []];
+                $g[$top]['offices'][$key]['projects'][] = $row;
+                $g[$top]['offices'][$key]['total'] += $amount;
+                $g[$top]['total'] += $amount;
+            };
             foreach ($rows as $r) {
                 if ($r['swa_id']) {   // transferred out of THIS account (transfer JEV approved): it already left it
                     $x    = $swaRow($r['swa_id']);
@@ -244,6 +254,7 @@ class FinancialScheduleService
                     $x   = $swaRow($r['swa_id']);
                     $row = ['project_code' => $x['project_code'] ?? $r['project_code'], 'project_name' => $x['project_name'] ?? null, 'contractor' => $x['contractor'] ?? null,
                             'location' => ($x['location'] ?? null) ?: ($x['project_name'] ?? ($x['swa_number'] ?? null)),
+                            'date' => $x['completion_date_revised'] ?? null, 'area' => $x['total_land_area'] ?? null, 'tct_number' => $x['tct_number'] ?? null,   // Investment Property schedule
                             'contract' => !empty($x['donated']) ? ($x['project_name'] ?? null) : (($x['contract'] ?? null) ?: null)];   // the contract typed on the SWA (a donated asset: its Donation Name)
                 } elseif ($r['project_code'] !== null) {
                     $p   = $projects[$r['project_code']] ?? [];
@@ -254,31 +265,47 @@ class FinancialScheduleService
                     $row = ['project_code' => null, 'project_name' => null, 'contractor' => null, 'location' => $j['particulars'] ?? ('JEV ' . ($j['jev_no'] ?? '')), 'contract' => null];
                 }
                 $row['amount'] = $amount;
-                $groups[$top] ??= ['name' => $top, 'total' => 0.0, 'offices' => []];
-                $key = implode('|', $path);
-                $groups[$top]['offices'][$key] ??= ['levels' => $path ? array_slice($path, 0, -1) : [], 'name' => $path ? end($path) : null, 'total' => 0.0, 'projects' => []];
-                $groups[$top]['offices'][$key]['projects'][] = $row;
-                $groups[$top]['offices'][$key]['total'] += $amount;
-                $groups[$top]['total'] += $amount;
+                $put($groups, $top, $path, $row, $amount);
+                if ($mi) {
+                    $byBook[(int) $r['book_id']] ??= [];
+                    $put($byBook[(int) $r['book_id']], $top, $path, $row, $amount);
+                }
                 $total += $amount;
             }
-            ksort($groups, SORT_NATURAL | SORT_FLAG_CASE);
-            $out = [];
-            foreach ($groups as $g) {
-                ksort($g['offices'], SORT_NATURAL | SORT_FLAG_CASE);
-                $g['offices'] = array_values(array_map(function ($o) {
-                    usort($o['projects'], fn ($a, $b) => strcasecmp((string) $a['location'], (string) $b['location']));
-                    $o['total'] = round($o['total'], 2);
+            $finish = function (array $groups): array {
+                ksort($groups, SORT_NATURAL | SORT_FLAG_CASE);
+                $out = [];
+                foreach ($groups as $g) {
+                    ksort($g['offices'], SORT_NATURAL | SORT_FLAG_CASE);
+                    $g['offices'] = array_values(array_map(function ($o) {
+                        usort($o['projects'], fn ($a, $b) => strcasecmp((string) $a['location'], (string) $b['location']));
+                        $o['total'] = round($o['total'], 2);
 
-                    return $o;
-                }, $g['offices']));
-                $g['total'] = round($g['total'], 2);
-                $out[]      = $g;
+                        return $o;
+                    }, $g['offices']));
+                    $g['total'] = round($g['total'], 2);
+                    $out[]      = $g;
+                }
+
+                return $out;
+            };
+            $out   = $finish($groups);
+            $books = null;
+            if ($mi) {   // one block per book (all of them when Consolidated, the chosen one otherwise), like the old Schedule of Merchandise Inventory
+                $names = [];
+                foreach (App\ExecuteRows('SELECT book_id, name FROM fims.books', 'DB') ?: [] as $b) {
+                    $names[(int) $b['book_id']] = $b['name'];
+                }
+                ksort($byBook);
+                $books = [];
+                foreach ($byBook as $bid => $g) {
+                    $fg      = $finish($g);
+                    $books[] = ['book_id' => $bid, 'name' => $names[$bid] ?? 'N/A', 'groups' => $fg, 'total' => round(array_sum(array_column($fg, 'total')), 2)];
+                }
             }
-
             return ['success' => true, 'data' => [
                 'account' => ['code' => $acc[0]['account_code'], 'title' => $acc[0]['account_title']],
-                'as_of'   => $d->format('Y-m-d'), 'book' => $bookName, 'groups' => $out, 'total' => round($total, 2),
+                'as_of'   => $d->format('Y-m-d'), 'book' => $bookName, 'groups' => $out, 'books' => $books, 'total' => round($total, 2),
             ]];
         } catch (\Exception $e) {
             App\LogError('FinancialScheduleService::schedule ' . $e->getMessage());

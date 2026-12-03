@@ -186,6 +186,31 @@ $app->get('/infra-iar/fixed-assets', function ($request, $response, $args) use (
     ));
 })->add($jwtMiddleware);
 
+// Fixed Assets page, "Depreciation Entries" tab: the submitted depreciation JEVs, latest period first (?category= an asset account, ?scope= fa | ip).
+$app->get('/infra-iar/depreciation-entries', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+
+    return $response->withJson($InfraIarService->depreciationEntries((string) ($params['category'] ?? ''), (string) ($params['scope'] ?? 'fa')));
+})->add($jwtMiddleware);
+
+// The "Create JEV" window of one category's quarterly depreciation (?account=, ?year=, ?quarter=): book choices, particulars, Debit / Credit accounts and amount.
+$app->get('/infra-iar/depreciation-proforma', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+
+    return $response->withJson($InfraIarService->depreciationProforma((string) ($params['account'] ?? ''), (int) ($params['year'] ?? 0), (int) ($params['quarter'] ?? 0)));
+})->add($jwtMiddleware);
+
+// Submit it as a Journal Entry Voucher (sent for approval). body: { account, year, quarter, book_id }
+$app->post('/infra-iar/depreciation-submit', function ($request, $response, $args) use ($InfraIarService) {
+    $result = $InfraIarService->depreciationSubmit($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($jwtMiddleware);
+// Fixed Assets page cards: Total Fixed Assets / Accumulated Depreciation / Net Book Value and the breakdown by category.
+$app->get('/infra-iar/fa-summary', function ($request, $response, $args) use ($InfraIarService) {
+    return $response->withJson($InfraIarService->faSummary());
+})->add($jwtMiddleware);
+
 $app->get('/infra-iar/fa-categories', function ($request, $response, $args) use ($InfraIarService) {
     return $response->withJson($InfraIarService->faCategories());
 })->add($jwtMiddleware);

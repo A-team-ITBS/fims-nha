@@ -44,12 +44,27 @@ $_fsc_api = Config('API.FIMS_URL');
 #fsc-root .fsc-g2 td:first-child { font-weight:700;padding-left:22px; }
 #fsc-root .fsc-g3 td:first-child { padding-left:22px; }
 #fsc-root .fsc-g3.deep td:first-child { padding-left:34px; }
+#fsc-root .fsc-w td:first-child { padding-left:22px; }
 #fsc-root .fsc-p td:first-child { padding-left:46px; }
 #fsc-root .fsc-p.deep td:first-child { padding-left:58px; }
 #fsc-root .fsc-tot td { font-weight:700;border-top:1px solid var(--afims-text, #1A1B21);border-bottom:1px solid var(--afims-text, #1A1B21); }
-#fsc-root .fsc-tot td:nth-child(2) { text-align:center; }
+#fsc-root .fsc-tot td.fsc-tl { text-align:center; }
 #fsc-root .fsc-grand td { font-weight:700;background:var(--afims-surface-subtle, #F4F7FA);border-top:2px solid var(--afims-text, #1A1B21);border-bottom:2px solid var(--afims-text, #1A1B21); }
-#fsc-root .fsc-grand td:nth-child(2) { text-align:center; }
+#fsc-root .fsc-grand td.fsc-tl { text-align:center; }
+/* Merchandise Inventory (1-04-01-010-01 / -02): the boxed schedule, by book → sector → office → project */
+#fsc-root .fsc-grid th, #fsc-root .fsc-grid td { border:1px solid var(--afims-text, #1A1B21); }
+#fsc-root .fsc-grid .fsc-bk td { font-weight:700;text-transform:uppercase;background:var(--afims-surface-subtle, #F4F7FA); }
+#fsc-root .fsc-grid .fsc-rg td:nth-child(2) { font-weight:700;text-transform:uppercase;padding-left:22px; }
+#fsc-root .fsc-grid .fsc-of td:nth-child(2) { padding-left:44px; }
+#fsc-root .fsc-grid .fsc-pj td:nth-child(2) { padding-left:66px; }
+#fsc-root .fsc-grid .fsc-pj td:first-child { text-align:center;white-space:nowrap; }
+#fsc-root .fsc-grid .fsc-sb td { font-weight:700; }
+#fsc-root .fsc-grid .fsc-sb td:nth-child(2) { text-transform:uppercase;padding-left:44px; }
+#fsc-root .fsc-grid .fsc-sp td { padding:9px 10px; }
+#fsc-root .fsc-grid .fsc-gt td { font-weight:700;text-transform:uppercase;border-bottom:4px double var(--afims-text, #1A1B21); }
+#fsc-root .fsc-grid .fsc-gt td:nth-child(2) { padding-left:44px; }
+#fsc-root .fsc-grid .fsc-mono { font-family:'Courier New', monospace;white-space:nowrap; }
+#fsc-root .fsc-grid .fsc-ctr { text-align:center; }
 #fsc-root .fsc-empty { padding:36px 12px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:13px; }
 #fsc-root .fsc-neg { color:#B91C1C; }
 </style>
@@ -162,35 +177,95 @@ function fsc_setAsOf() {
     });
 })();
 
+/* the Work-in-Process sub-ledgers (1-04-03-020-01 … -05) and the Construction in Progress accounts (1-06-99-010, 1-06-99-020-01 … -04, 1-06-99-030; also 1-04-98-010, 1-05-98-010, 1-06-98-010 … -070): NAME OF PROJECT | LOCATION | CONTRACTOR | CONTRACT | the month of the as-of date */
+const fsc_isWip = d => /^(1-04-03-020-0[1-5]|1-0[456]-98-0\d0|1-06-99-(010|020-0[1-4]|030))$/.test(String((d.account && d.account.code) || ''));
+function fsc_wipRow(p) {
+    return `<tr class="fsc-w"><td>${fsc_esc(p.project_name || '')}</td><td>${fsc_esc(p.location || '')}</td><td>${fsc_esc(String(p.contractor || '').toUpperCase())}</td><td>${fsc_esc(p.contract || '')}</td><td class="fsc-amt${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`;
+}
+
+/* Merchandise Inventory - Completed Development for Sale (1-04-01-010-01 Land / -02 Building) and Property and Equipment for Distribution (1-04-02-090-01 Land / -02 Building / Community Facilities): PROJECT CODE | PROJECT | AREA IN SQM / UNITS | TOTAL COST,
+   looped by BOOK (Consolidated = every book, one block each) → sector → office → project, like the old "Schedule of Merchandise Inventory" */
+const fsc_isMi = d => /^(1-04-01-010-0[12]|1-04-02-090-0[12])$/.test(String((d.account && d.account.code) || ''));
+const FSC_BOOK_FULL = { CISFA: 'Comprehensive and Integrated Shelter Financing Act (CISFA)' };
+function fsc_miHtml(d) {
+    const spacer = '<tr class="fsc-sp"><td></td><td></td><td></td><td></td></tr>';
+    const rows = [];
+    (d.books || []).forEach((b, bi) => {
+        if (bi > 0) rows.push(spacer + spacer);
+        rows.push(`<tr class="fsc-bk"><td colspan="2">${fsc_esc(String(FSC_BOOK_FULL[b.name] || b.name).toUpperCase())}</td><td></td><td></td></tr>`);
+        b.groups.forEach(g => {
+            rows.push(`<tr class="fsc-rg"><td></td><td>${fsc_esc(g.name)}</td><td></td><td></td></tr>`);
+            g.offices.forEach(o => {
+                if (o.name) rows.push(`<tr class="fsc-of"><td></td><td>${fsc_esc(o.name)}</td><td></td><td></td></tr>`);
+                o.projects.forEach(p => {
+                    const area = p.area === null || p.area === undefined || p.area === '' ? '' : fsc_money(p.area);
+                    rows.push(`<tr class="fsc-pj"><td>${fsc_esc(p.project_code || '')}</td><td>${fsc_esc(p.project_name || p.location || '')}</td><td class="fsc-mono fsc-ctr">${fsc_esc(area)}</td><td class="fsc-amt fsc-mono${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`);
+                });
+            });
+            rows.push(`<tr class="fsc-sb"><td></td><td>Total ${fsc_esc(g.name)}</td><td></td><td class="fsc-amt fsc-mono">${fsc_money(g.total)}</td></tr>`);
+        });
+    });
+    rows.push(spacer + spacer);
+    rows.push(`<tr class="fsc-gt"><td></td><td>GRAND TOTAL</td><td></td><td class="fsc-amt fsc-mono">${fsc_money(d.total)}</td></tr>`);      // always
+    return `<table class="fsc-tbl fsc-grid"><colgroup><col style="width:17%;"><col style="width:53%;"><col style="width:15%;"><col style="width:15%;"></colgroup>
+        <thead><tr><th>PROJECT<br>CODE</th><th>PROJECT</th><th>AREA IN SQM /<br>UNITS</th><th>TOTAL COST</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+/* Investment Property - Land / Buildings (1-05-01-010, 1-05-01-020): PROJECT | DATE | LOCATION | AREA | TCT NO. | COST, by sector (short name) like the Work-in-Process */
+const fsc_isIp = d => /^1-05-01-0(10|20)$/.test(String((d.account && d.account.code) || ''));
+function fsc_ipRow(p) {
+    const area = p.area === null || p.area === undefined || p.area === '' ? '' : Number(p.area).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.';
+    return `<tr class="fsc-w"><td>${fsc_esc(p.project_name || '')}</td><td style="white-space:nowrap;">${fsc_esc(String(p.date || '').split('T')[0])}</td><td>${fsc_esc(p.location || '')}</td><td class="fsc-amt">${fsc_esc(area)}</td><td>${fsc_esc(p.tct_number || '')}</td><td class="fsc-amt${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`;
+}
+
+function fsc_monthLabel(d) {
+    const x = new Date(d.as_of + 'T00:00:00');
+    return x.toLocaleDateString('en-US', { month: 'short' }) + '-' + String(x.getFullYear()).slice(-2);   // Jul-26
+}
+
 /* the schedule as an HTML table (the same markup is used on the page and in the print window) */
 function fsc_tableHtml(d) {
+    if (fsc_isMi(d) && d.books) return fsc_miHtml(d);
+    const ip = fsc_isIp(d), wip = ip || fsc_isWip(d), n = ip ? 6 : (wip ? 5 : 3);   // wip = the sector-only layouts (Work-in-Process / CIP, Investment Property)
+    const blanks = k => '<td></td>'.repeat(k);
+    const lbl = t => wip ? `<td>${fsc_esc(t)}</td>${blanks(n - 2)}` : `${blanks(n - 2)}<td class="fsc-tl">${fsc_esc(t)}</td>`;   // the Work-in-Process totals are labelled in the NAME OF PROJECT column
     const rows = [];
     let prevLevels = '';
     d.groups.forEach(g => {
-        rows.push(`<tr class="fsc-g1"><td>${fsc_esc(g.name)}</td><td></td><td></td></tr>`);
+        rows.push(`<tr class="fsc-g1"><td>${fsc_esc(g.name)}</td>${blanks(n - 1)}</tr>`);
         prevLevels = '';
         g.offices.forEach(o => {
+            if (wip) {   // the Work-in-Process schedule shows the sector only (e.g. Region 10): no office lines, the projects follow it
+                o.projects.forEach(p => rows.push(ip ? fsc_ipRow(p) : fsc_wipRow(p)));
+                return;
+            }
             const lv = (o.levels || []).join('|');
-            if (lv && lv !== prevLevels) (o.levels || []).forEach(l => rows.push(`<tr class="fsc-g2"><td>${fsc_esc(String(l).toUpperCase())}</td><td></td><td></td></tr>`));
+            if (lv && lv !== prevLevels) (o.levels || []).forEach(l => rows.push(`<tr class="fsc-g2"><td>${fsc_esc(String(l).toUpperCase())}</td>${blanks(n - 1)}</tr>`));
             prevLevels = lv;
             const deep = (o.levels || []).length ? ' deep' : '';
-            if (o.name) rows.push(`<tr class="fsc-g3${deep}"><td>${fsc_esc(o.name)}</td><td></td><td></td></tr>`);
+            if (o.name) rows.push(`<tr class="fsc-g3${deep}"><td>${fsc_esc(o.name)}</td>${blanks(n - 1)}</tr>`);
             o.projects.forEach(p => {
+                const cls = `fsc-p${o.name ? deep || ' ' : ''}`, amt = `<td class="fsc-amt${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td>`;
                 // the contractor's name, and under it the contract inputted on the project's SWA (when there is one)
                 const contract = (p.contractor ? `<div>${fsc_esc(String(p.contractor).toUpperCase())}</div>` : '') + (p.contract ? `<div style="padding-left:14px;">${fsc_esc(p.contract)}</div>` : '');
-                rows.push(`<tr class="fsc-p${o.name ? deep || ' ' : ''}"><td>${fsc_esc(p.location || '')}</td><td>${contract}</td><td class="fsc-amt${p.amount < 0 ? ' fsc-neg' : ''}">${fsc_money(p.amount)}</td></tr>`);
+                rows.push(`<tr class="${cls}"><td>${fsc_esc(p.location || '')}</td><td>${contract}</td>${amt}</tr>`);
             });
         });
-        rows.push(`<tr class="fsc-tot"><td></td><td>Total ${fsc_esc(g.name)}</td><td class="fsc-amt">${fsc_money(g.total)}</td></tr>`);
+        rows.push(`<tr class="fsc-tot">${lbl(`Total ${g.name}`)}<td class="fsc-amt">${fsc_money(g.total)}</td></tr>`);
     });
-    rows.push(`<tr class="fsc-grand"><td></td><td>GRAND TOTAL</td><td class="fsc-amt">${fsc_money(d.total)}</td></tr>`);      // always: even with a single sector
-    return `<table class="fsc-tbl"><colgroup><col style="width:44%;"><col style="width:36%;"><col style="width:20%;"></colgroup>
+    rows.push(`<tr class="fsc-grand">${lbl('GRAND TOTAL')}<td class="fsc-amt">${fsc_money(d.total)}</td></tr>`);      // always: even with a single sector
+    if (ip) return `<table class="fsc-tbl"><colgroup><col style="width:26%;"><col style="width:11%;"><col style="width:23%;"><col style="width:12%;"><col style="width:13%;"><col style="width:15%;"></colgroup>
+        <thead><tr><th>PROJECT</th><th>DATE</th><th>LOCATION</th><th>AREA</th><th>TCT NO.</th><th>COST</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    return wip
+        ? `<table class="fsc-tbl"><colgroup><col style="width:28%;"><col style="width:22%;"><col style="width:20%;"><col style="width:16%;"><col style="width:14%;"></colgroup>
+        <thead><tr><th>NAME OF PROJECT</th><th>LOCATION</th><th>CONTRACTOR</th><th>CONTRACT</th><th>${fsc_esc(fsc_monthLabel(d))}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+        : `<table class="fsc-tbl"><colgroup><col style="width:44%;"><col style="width:36%;"><col style="width:20%;"></colgroup>
         <thead><tr><th>PROJECT/LOCATION</th><th>CONTRACT</th><th>AMOUNT</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 function fsc_titleHtml(d) {
     const title = String(d.account.title || '').toUpperCase().replace(/\s+AND\s+/g, ' & ');
     const asOf = new Date(d.as_of + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();
-    return `<div>NATIONAL HOUSING AUTHORITY</div><div>SCHEDULE OF ${fsc_esc(title)}</div><div>${fsc_esc(d.account.code)}</div><div>AS OF ${fsc_esc(asOf)}</div>${d.book ? `<div style="font-weight:400;">BOOK: ${fsc_esc(String(d.book).toUpperCase())}</div>` : ''}`;
+    const head = fsc_isMi(d) ? `<div>SCHEDULE OF ${/^1-04-02-090/.test(d.account.code) ? 'PROPERTY AND EQUIPMENT FOR DISTRIBUTION' : 'MERCHANDISE INVENTORY'}</div><div>${fsc_esc(title)}</div>` : `<div>SCHEDULE OF ${fsc_esc(title)}</div>`;   // Merchandise Inventory: the schedule, then the category
+    return `<div>NATIONAL HOUSING AUTHORITY</div>${head}<div>${fsc_esc(d.account.code)}</div><div>AS OF ${fsc_esc(asOf)}</div>${d.book ? `<div style="font-weight:400;">BOOK: ${fsc_esc(String(d.book).toUpperCase())}</div>` : ''}`;
 }
 
 async function fsc_load() {
@@ -248,9 +323,20 @@ function fsc_print() {
         .fsc-g1 td:first-child { font-weight:700; text-transform:uppercase; }
         .fsc-g2 td:first-child { font-weight:700; padding-left:16px; }
         .fsc-g3 td:first-child { padding-left:16px; } .fsc-g3.deep td:first-child { padding-left:28px; }
+        .fsc-w td:first-child { padding-left:16px; }
         .fsc-p td:first-child { padding-left:34px; } .fsc-p.deep td:first-child { padding-left:46px; }
-        .fsc-tot td { font-weight:700; border-top:1px solid #000; border-bottom:1px solid #000; } .fsc-tot td:nth-child(2) { text-align:center; }
-        .fsc-grand td { font-weight:700; border-top:2px solid #000; border-bottom:2px solid #000; } .fsc-grand td:nth-child(2) { text-align:center; }
+        .fsc-tot td { font-weight:700; border-top:1px solid #000; border-bottom:1px solid #000; } .fsc-tot td.fsc-tl { text-align:center; }
+        .fsc-grand td { font-weight:700; border-top:2px solid #000; border-bottom:2px solid #000; } .fsc-grand td.fsc-tl { text-align:center; }
+        .fsc-grid th, .fsc-grid td { border:1px solid #000; }
+        .fsc-grid .fsc-bk td { font-weight:700; text-transform:uppercase; background:#F4F7FA; }
+        .fsc-grid .fsc-rg td:nth-child(2) { font-weight:700; text-transform:uppercase; padding-left:16px; }
+        .fsc-grid .fsc-of td:nth-child(2) { padding-left:30px; }
+        .fsc-grid .fsc-pj td:nth-child(2) { padding-left:46px; }
+        .fsc-grid .fsc-pj td:first-child { text-align:center; white-space:nowrap; }
+        .fsc-grid .fsc-sb td { font-weight:700; } .fsc-grid .fsc-sb td:nth-child(2) { text-transform:uppercase; padding-left:30px; }
+        .fsc-grid .fsc-sp td { padding:6px 8px; }
+        .fsc-grid .fsc-gt td { font-weight:700; text-transform:uppercase; border-bottom:4px double #000; } .fsc-grid .fsc-gt td:nth-child(2) { padding-left:30px; }
+        .fsc-mono { font-family:'Courier New', monospace; white-space:nowrap; } .fsc-ctr { text-align:center; }
         tr { page-break-inside:avoid; }
         @media print { .no-print { display:none !important; } .wrap { padding:0; } }
     </style></head><body>
