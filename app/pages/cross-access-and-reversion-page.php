@@ -386,17 +386,30 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 <input type="hidden" id="ca-pm-pool-id">
                 <div id="ca-pm-members-list" style="margin-bottom:10px"></div>
                 <div class="nha-fg">
-                    <label class="form-label">From Account (pool member) *</label>
-                    <select class="form-control" id="ca-pm-from"><option value="">— Select —</option></select>
+                    <label class="form-label" style="display:flex;justify-content:space-between;align-items:center">
+                        <span>From Account(s) — pool member *</span>
+                        <label style="font-weight:400;display:flex;align-items:center;gap:4px;cursor:pointer">
+                            <input type="checkbox" id="ca-pm-from-all"> Select all
+                        </label>
+                    </label>
+                    <div id="ca-pm-from-list" style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:8px 10px;max-height:160px;overflow-y:auto"></div>
                 </div>
                 <div class="nha-fg">
                     <label class="form-label">To Account (pool member) *</label>
                     <select class="form-control" id="ca-pm-to"><option value="">— Select —</option></select>
+                    <span class="u-text-xs" id="ca-pm-to-hint"></span>
+                </div>
+                <div class="nha-fg">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                        <input type="checkbox" id="ca-pm-sweep-full" checked>
+                        <span>Sweep each selected account's full available balance (recommended for a pool sweep)</span>
+                    </label>
                 </div>
                 <div class="fims-form-grid fims-form-grid-2">
                     <div class="nha-fg">
-                        <label class="form-label">Amount (PHP) *</label>
+                        <label class="form-label">Amount (PHP) <span id="ca-pm-amount-req">*</span></label>
                         <input type="text" class="form-control" id="ca-pm-amount" inputmode="decimal" placeholder="0.00">
+                        <span class="u-text-xs">Used for every selected account when not sweeping full balance.</span>
                     </div>
                     <div class="nha-fg">
                         <label class="form-label">Transfer Date *</label>
@@ -902,50 +915,114 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     }
 
     // ── Initiate Pool Movement modal ──
+    // "To Account" auto-fills to the pool's Master account when there's exactly one (sweeps
+    // conventionally flow Member -> Master); "From Account(s)" is a checklist, not a single
+    // select, so one submit can sweep several — or all — member accounts into it at once.
+    let ca_pmMembers = [];
+    function renderFromChecklist() {
+        const toId = $('ca-pm-to').value;
+        const list = ca_pmMembers.filter(m => String(m.bank_account_id) !== String(toId));
+        $('ca-pm-from-list').innerHTML = list.length ? list.map(m => `
+            <label style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer">
+                <input type="checkbox" class="ca-pm-from-chk" value="${m.bank_account_id}" data-balance="${m.available_balance}">
+                <span style="flex:1">${esc(m.bank_name)} — ${esc(m.account_name)} <small class="u-text-xs">(${esc(m.role || 'MEMBER')})</small></span>
+                <strong>${money(m.available_balance)}</strong>
+            </label>`).join('') : '<div class="nha-empty">No other member accounts in this pool.</div>';
+        $('ca-pm-from-all').checked = false;
+    }
     async function openPoolMovementModal(poolId) {
         $('ca-pm-error').style.display = 'none';
         ['ca-pm-amount', 'ca-pm-purpose'].forEach(id => { $(id).value = ''; });
         $('ca-pm-date').value = new Date().toISOString().slice(0, 10);
         $('ca-pm-pool-id').value = poolId;
+        $('ca-pm-sweep-full').checked = true;
+        $('ca-pm-amount').disabled = true;
+        $('ca-pm-amount-req').textContent = '';
         try {
             const res = await apiGet(CA_API, `pools/${poolId}/balances`);
             const d = res.data;
             $('ca-pm-pool-name').textContent = d.pool_name;
-            const members = d.members || [];
-            $('ca-pm-members-list').innerHTML = `<div class="fims-form-grid fims-form-grid-2">${members.map(m =>
+            ca_pmMembers = d.members || [];
+            $('ca-pm-members-list').innerHTML = `<div class="fims-form-grid fims-form-grid-2">${ca_pmMembers.map(m =>
                 `<div class="nha-fg"><span class="u-text-xs">${esc(m.bank_name)} — ${esc(m.account_name)}</span><br><strong>${money(m.available_balance)}</strong></div>`).join('')}</div>`;
-            const optsHtml = '<option value="">— Select —</option>' + members.map(m =>
-                `<option value="${m.bank_account_id}">${esc(m.bank_name)} — ${esc(m.account_name)}</option>`).join('');
-            $('ca-pm-from').innerHTML = optsHtml;
+            const optsHtml = '<option value="">— Select —</option>' + ca_pmMembers.map(m =>
+                `<option value="${m.bank_account_id}">${esc(m.bank_name)} — ${esc(m.account_name)} (${esc(m.role || 'MEMBER')})</option>`).join('');
             $('ca-pm-to').innerHTML = optsHtml;
+            const masters = ca_pmMembers.filter(m => m.role === 'MASTER');
+            if (masters.length === 1) {
+                $('ca-pm-to').value = masters[0].bank_account_id;
+                $('ca-pm-to-hint').textContent = 'Auto-filled: this pool\'s Master account.';
+            } else {
+                $('ca-pm-to-hint').textContent = masters.length > 1 ? 'This pool has more than one Master account — pick one.' : '';
+            }
+            renderFromChecklist();
             openModal('ca-modal-pool-movement');
         } catch (e) {
             toast('Failed to load pool: ' + e.message, 'error');
         }
     }
+    $('ca-pm-to')?.addEventListener('change', renderFromChecklist);
+    $('ca-pm-from-all')?.addEventListener('change', e => {
+        document.querySelectorAll('.ca-pm-from-chk').forEach(cb => { cb.checked = e.target.checked; });
+    });
+    $('ca-pm-sweep-full')?.addEventListener('change', e => {
+        $('ca-pm-amount').disabled = e.target.checked;
+        $('ca-pm-amount-req').textContent = e.target.checked ? '' : '*';
+        if (e.target.checked) $('ca-pm-amount').value = '';
+    });
     $('ca-pm-amount')?.addEventListener('blur', () => formatAmountInput($('ca-pm-amount')));
     $('ca-pm-save')?.addEventListener('click', async function () {
         const errEl = $('ca-pm-error');
         errEl.style.display = 'none';
-        const body = {
-            pool_id: $('ca-pm-pool-id').value,
-            from_bank_account_id: $('ca-pm-from').value,
-            to_bank_account_id: $('ca-pm-to').value,
-            transfer_amount: parseAmount($('ca-pm-amount').value),
-            transfer_date: $('ca-pm-date').value,
-            purpose: $('ca-pm-purpose').value.trim(),
-        };
-        try {
-            const res = await apiPost(CA_API, 'pool-movements', body);
-            toast(res.message || 'Pool Movement initiated.', 'success');
-            closeModal('ca-modal-pool-movement');
-            loadPools();
-            loadMovements();
-            loadStats();
-        } catch (e) {
-            errEl.textContent = e.message;
+        const poolId = $('ca-pm-pool-id').value;
+        const toId = $('ca-pm-to').value;
+        const sweepFull = $('ca-pm-sweep-full').checked;
+        const manualAmount = parseAmount($('ca-pm-amount').value);
+        const checked = [...document.querySelectorAll('.ca-pm-from-chk:checked')];
+
+        if (!toId) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
+        if (!checked.length) { errEl.textContent = 'Select at least one From Account.'; errEl.style.display = ''; return; }
+        if (!sweepFull && !(manualAmount > 0)) { errEl.textContent = 'Amount must be greater than zero.'; errEl.style.display = ''; return; }
+
+        const jobs = checked.map(cb => ({
+            bank_account_id: cb.value,
+            amount: sweepFull ? Number(cb.dataset.balance) || 0 : manualAmount,
+        }));
+        const skipped = jobs.filter(j => !(j.amount > 0));
+        const toRun = jobs.filter(j => j.amount > 0);
+        if (!toRun.length) { errEl.textContent = 'None of the selected accounts have a balance to sweep.'; errEl.style.display = ''; return; }
+
+        this.disabled = true;
+        let okCount = 0;
+        const errors = [];
+        for (const job of toRun) {
+            try {
+                await apiPost(CA_API, 'pool-movements', {
+                    pool_id: poolId,
+                    from_bank_account_id: job.bank_account_id,
+                    to_bank_account_id: toId,
+                    transfer_amount: job.amount,
+                    transfer_date: $('ca-pm-date').value,
+                    purpose: $('ca-pm-purpose').value.trim(),
+                });
+                okCount++;
+            } catch (e) {
+                errors.push(e.message);
+            }
+        }
+        this.disabled = false;
+
+        if (okCount) {
+            toast(`${okCount} Pool Movement${okCount > 1 ? 's' : ''} initiated.` + (skipped.length ? ` (${skipped.length} account(s) skipped — zero balance.)` : ''), 'success');
+        }
+        if (errors.length) {
+            errEl.textContent = `${errors.length} movement(s) failed: ${errors.join('; ')}`;
             errEl.style.display = '';
         }
+        if (okCount && !errors.length) closeModal('ca-modal-pool-movement');
+        loadPools();
+        loadMovements();
+        loadStats();
     });
 
     // ══════════════════════════════════════════════════════
