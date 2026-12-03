@@ -685,7 +685,8 @@ class InfraIarService
             $join = "JOIN fims.journal_entry_vouchers j ON j.jev_id = NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int
                      LEFT JOIN fims.books bk ON bk.book_id = j.book_id
                      LEFT JOIN fims.settings_status js ON js.id = j.status_id";
-            $where = "EXISTS (SELECT 1 FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id AND ({$acct}))";
+            // the project's recording JEV must be APPROVED / POSTED: until then it only stays in the IAR module (Infrastructure tab)
+            $where = "EXISTS (SELECT 1 FROM fims.journal_entry_voucher_lines l WHERE l.jev_id = j.jev_id AND ({$acct})) AND " . $this->approvedJevSql('j');
             if ($account !== '') {   // a tab of the page: the projects whose stored category (set when the JEV was submitted, "code - title") is this WIP sub-ledger
                 // the account itself, or (for a control account such as 1-06-99-020) any of its sub-ledgers
                 $cat = 's.category LIKE ' . $this->q($account . ' - %') . ' OR s.category LIKE ' . $this->q($account . '-%');
@@ -887,6 +888,298 @@ class InfraIarService
         return $this->depreciate($r);
     }
 
+    /**
+     * Fixed Assets → "Depreciation Entries": ONE depreciation JEV per category and quarter (like the old Asset Depreciation Tracking, where each category's quarterly depreciation was its own JEV).
+     * asset account (a Fixed Assets tab / MPLC account) => [ the name used in the particulars, the DEBIT account (Depreciation expense, with its sub-ledger account), the CREDIT account (Accumulated Depreciation) ].
+     * Land is not depreciated. e.g. Buildings: Debit 5-05-01-040-01 Buildings (Depreciation-Buildings and Other Structures) / Credit 1-06-04-011 Accumulated Depreciation-Buildings.
+     */
+    public const FA_DEPR_JEV = [
+        '1-06-04-010'    => ['Buildings and Other Structures', '5-05-01-040-01', '1-06-04-011'],
+        '1-06-09-020'    => ['Leased Assets Improvements', '5-05-01-090-02', '1-06-09-021'],
+        '1-06-04-990-03' => ['Other Structures-Properties Held for Rent- Buildings', '5-05-01-040-02', '1-06-04-991'],
+        '1-06-02-990-02' => ['Land Improvements', '5-05-01-020', '1-06-02-991'],
+        '1-06-03-050'    => ['Power Supply Systems', '5-05-01-030', '1-06-03-051'],
+        '1-06-04-020'    => ['School Buildings', '5-05-01-040-01', '1-06-04-021'],
+        '1-06-04-030'    => ['Hospitals and Health Centers', '5-05-01-040-01', '1-06-04-031'],
+        '1-06-04-040'    => ['Markets', '5-05-01-040-01', '1-06-04-041'],
+    ];
+
+    /** Investment Property → "Depreciation Entries": the same, for Investment Property, Buildings — Debit 5-05-01-010 Depreciation-Investment Property, Credit 1-05-01-021 Accumulated Depreciation-Investment Property, Buildings; its particulars end with a note. */
+    public const IP_DEPR_JEV = [
+        '1-05-01-020' => ['Investment Property-Buildings', '5-05-01-010', '1-05-01-021', ' (See attached quarterly Schedule of Depreciation)'],
+    ];
+
+    private const QTR_ORDINAL = [1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th'];
+
+    /** [name, debit, credit, particulars suffix] of a depreciable category of Fixed Assets or Investment Property; null for any other account. */
+    private function depreciationConfig(string $account): ?array
+    {
+        $c = self::FA_DEPR_JEV[$account] ?? (self::IP_DEPR_JEV[$account] ?? null);
+
+        return $c ? array_pad($c, 4, '') : null;
+    }
+
+    /** The assets of a depreciable category (Fixed Assets or Investment Property), with their depreciation columns. */
+    private function depreciationAssets(string $account): array
+    {
+        $r = isset(self::IP_DEPR_JEV[$account]) ? $this->investmentProperty(1, 100000, '', $account, '', '') : $this->fixedAssets(1, 100000, '', $account, '', '');
+
+        return $r['data'] ?? [];
+    }
+
+    /** "To take up depreciation cost of Buildings and Other Structures for the 2nd Quarter of 2026." */
+    private function depreciationParticulars(string $account, int $year, int $quarter): string
+    {
+        $c = $this->depreciationConfig($account);
+
+        return 'To take up depreciation cost of ' . $c[0] . ' for the ' . self::QTR_ORDINAL[$quarter] . ' Quarter of ' . $year . '.' . $c[3];
+    }
+
+    /** The depreciation of ONE category in ONE quarter = the "Depreciation for the quarter" total of the Quarterly Report: per asset, its monthly depreciation × the months of the quarter still inside its useful life. */
+    private function quarterDepreciation(array $rows, int $year, int $quarter): float
+    {
+        $qEnd  = (new \DateTime(sprintf('%d-%02d-01', $year, $quarter * 3)))->modify('last day of this month')->setTime(0, 0);
+        $prior = $quarter === 1 ? new \DateTime(($year - 1) . '-12-31') : (new \DateTime(sprintf('%d-%02d-01', $year, ($quarter - 1) * 3)))->modify('last day of this month');
+        $prior->setTime(0, 0);
+        $cut      = $qEnd->format('Y-m-d');
+        $monthsTo = fn (\DateTime $acq, \DateTime $to): int => $acq >= $to ? 0 : max(0, ((int) $to->format('Y') - (int) $acq->format('Y')) * 12 + ((int) $to->format('n') - (int) $acq->format('n')) - ((int) $to->format('j') < (int) $acq->format('j') ? 1 : 0));
+        $total = 0.0;
+        foreach ($rows as $r) {
+            if (!empty($r['transfer_date']) && substr((string) $r['transfer_date'], 0, 10) > $cut) {
+                continue;   // not yet in the books at the quarter end
+            }
+            $life = !empty($r['useful_life_years']) ? (float) $r['useful_life_years'] * 12 : 0;
+            $acq  = !empty($r['date_acquired']) ? \DateTime::createFromFormat('!Y-m-d', substr((string) $r['date_acquired'], 0, 10)) : false;
+            $cost = (float) ($r['acquisition_cost'] ?? 0);
+            if ($life <= 0 || !$acq || $cost <= 0) {
+                continue;
+            }
+            $base = max(0.0, $cost - (float) ($r['salvage_value'] ?? 0));
+            $n    = $base / $life;
+            $j    = $monthsTo($acq, $prior);
+            $jEnd = $monthsTo($acq, $qEnd);
+            $l    = max(0.0, $life - $j);
+            if ($l <= 0) {
+                continue;   // fully depreciated before this quarter
+            }
+            $total += $n * min(max(0, min(3, $jEnd - $j)), $l);
+        }
+
+        return round($total, 2);
+    }
+
+    /** The marker kept on a depreciation JEV (its doc_ref_no): which category and quarter it is for — the particulars can be edited, so they cannot identify it. */
+    private function depreciationMarker(string $account, int $year, int $quarter): string
+    {
+        return 'FA-DEPR|' . $account . '|' . $year . '|Q' . $quarter;
+    }
+
+    /** The depreciation JEVs already created: marker (see depreciationMarker()) => { jev_id, jev_no, jev_date, book_name, jev_approval, total_debit }. */
+    private function depreciationJevs(): array
+    {
+        $out = [];
+        foreach (App\ExecuteRows(
+            "SELECT j.jev_id, j.jev_no, TO_CHAR(j.jev_date, 'YYYY-MM-DD') AS jev_date, bk.name AS book_name, st.name AS jev_approval, COALESCE(j.total_debit, 0) AS total_debit, j.particulars, j.doc_ref_no
+               FROM fims.journal_entry_vouchers j LEFT JOIN fims.books bk ON bk.book_id = j.book_id LEFT JOIN fims.settings_status st ON st.id = j.status_id
+              WHERE j.dv_id IS NULL AND j.jev_classification = 'DEPRECIATION' AND j.doc_ref_no LIKE 'FA-DEPR|%' ORDER BY j.jev_id",
+            'DB'
+        ) ?: [] as $r) {
+            $out[(string) $r['doc_ref_no']] = $r;
+        }
+
+        return $out;
+    }
+
+    /** A created depreciation JEV as the submitted pro-forma: { jev_id, jev_no, jev_date, book_id, particulars, lines[{ account_code, account_title, debit, credit }] }. */
+    private function depreciationJevDetail(array $jev): array
+    {
+        $h = App\ExecuteRow("SELECT book_id, particulars, TO_CHAR(jev_date, 'YYYY-MM-DD') AS jev_date FROM fims.journal_entry_vouchers WHERE jev_id = " . (int) $jev['jev_id'], 'DB') ?: [];
+
+        return [
+            'jev_id' => $jev['jev_id'], 'jev_no' => $jev['jev_no'], 'jev_status' => $jev['jev_approval'] ?? null, 'jev_date' => $h['jev_date'] ?? $jev['jev_date'], 'book_id' => $h['book_id'] ?? null, 'particulars' => $h['particulars'] ?? '',
+            'lines' => App\ExecuteRows('SELECT l.account_code, c.account_title, l.debit, l.credit FROM fims.journal_entry_voucher_lines l LEFT JOIN fims.chart_of_accounts c ON c.account_code = l.account_code WHERE l.jev_id = ' . (int) $jev['jev_id'] . ' ORDER BY l.line_number', 'DB') ?: [],
+        ];
+    }
+
+    /** The category name shown on the list: the Fixed Assets tab's name, or the account's title (the MPLC accounts). */
+    private function depreciationCategoryName(string $account, array $titles): string
+    {
+        return self::FA_TAB_TITLES[$account] ?? ($titles[$account] ?? $account);
+    }
+
+    /**
+     * Fixed Assets page → "Depreciation Entries" tab: the depreciation JEVs that were SUBMITTED (created from a category's "Create JEV"), one row per JEV, the latest period first:
+     * { year, quarter, period, account, category, amount, jev_id, jev_no, jev_date, book_name }. ?category= (a category's asset account) narrows it to that category; categories = the filter's choices.
+     */
+    public function depreciationEntries(string $account = '', string $scope = 'fa'): array
+    {
+        try {
+            $map    = $scope === 'ip' ? self::IP_DEPR_JEV : self::FA_DEPR_JEV;   // the Fixed Assets page lists its own categories, the Investment Property page its own
+            $titles = [];
+            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(',', array_map(fn ($c) => $this->q($c), array_keys($map))) . ')', 'DB') ?: [] as $t) {
+                $titles[$t['account_code']] = $t['account_title'];
+            }
+            $rows = [];
+            foreach ($this->depreciationJevs() as $marker => $jev) {
+                [, $acct, $year, $q] = array_pad(explode('|', (string) $marker), 4, '');
+                if (!isset($map[$acct]) || ($account !== '' && $acct !== $account)) {
+                    continue;
+                }
+                $rows[] = [
+                    'year' => (int) $year, 'quarter' => (int) ltrim($q, 'Q'), 'period' => $q . ' ' . $year, 'account' => $acct, 'category' => $this->depreciationCategoryName($acct, $titles),
+                    'amount' => (float) $jev['total_debit'], 'jev_id' => (int) $jev['jev_id'], 'jev_no' => $jev['jev_no'], 'jev_date' => $jev['jev_date'], 'book_name' => $jev['book_name'], 'particulars' => $jev['particulars'],
+                ];
+            }
+            usort($rows, fn ($a, $b) => [$b['year'], $b['quarter'], $b['jev_id']] <=> [$a['year'], $a['quarter'], $a['jev_id']]);   // sorted by itself: the latest period first
+
+            return ['success' => true, 'data' => $rows, 'categories' => array_map(fn ($a) => ['value' => $a, 'label' => $this->depreciationCategoryName($a, $titles)], array_keys($map))];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::depreciationEntries ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the depreciation entries.'];
+        }
+    }
+    /**
+     * The cards of the Fixed Assets page: Total Fixed Assets (acquisition cost and number of assets), Accumulated Depreciation (as of today; Land is not depreciated), Net Book Value (cost − accumulated
+     * depreciation), and the Fixed Asset Breakdown by Category (every category: the five Fixed Assets tabs and the four MPLC accounts — net book value, accumulated depreciation, number of assets).
+     * Demolished (disposed) assets are not counted.
+     */
+    public function faSummary(): array
+    {
+        try {
+            $r = $this->fixedAssets(1, 100000, '', '', '', '');
+            if (empty($r['success'])) {
+                return $r;
+            }
+            $titles = [];
+            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(',', array_map(fn ($c) => $this->q($c), self::MPLC_FA_ACCOUNTS)) . ')', 'DB') ?: [] as $t) {
+                $titles[$t['account_code']] = $t['account_title'];
+            }
+            $cats = [];
+            foreach (array_merge(self::FA_TAB_ACCOUNTS, self::MPLC_FA_ACCOUNTS) as $a) {
+                $cats[$a] = ['account' => $a, 'name' => self::FA_TAB_TITLES[$a] ?? ($titles[$a] ?? $a), 'count' => 0, 'cost' => 0.0, 'depreciation' => 0.0, 'nbv' => 0.0];
+            }
+            $cost = $accum = 0.0;
+            $count = 0;
+            foreach ($r['data'] as $x) {
+                $a = (string) ($x['transfer_account'] ?? '');
+                if (($x['asset_status'] ?? 'Existing') === 'Demolished' || !isset($cats[$a])) {
+                    continue;
+                }
+                $c = (float) ($x['acquisition_cost'] ?? 0);
+                $d = (float) ($x['accum_depreciation'] ?? 0);
+                $cats[$a]['count']++;
+                $cats[$a]['cost']         += $c;
+                $cats[$a]['depreciation'] += $d;
+                $cats[$a]['nbv']          += $c - $d;
+                $cost += $c;
+                $accum += $d;
+                $count++;
+            }
+
+            return ['success' => true, 'data' => [
+                'total_cost' => round($cost, 2), 'accum_depreciation' => round($accum, 2), 'net_book_value' => round($cost - $accum, 2), 'asset_count' => $count, 'as_of' => date('Y-m-d'),
+                'categories' => array_values(array_map(fn ($c) => ['cost' => round($c['cost'], 2), 'depreciation' => round($c['depreciation'], 2), 'nbv' => round($c['nbv'], 2)] + $c, $cats)),
+            ]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::faSummary ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the Fixed Assets summary.'];
+        }
+    }
+    /**
+     * The pro-forma of one category's depreciation JEV (the "Create JEV" window): the Book is chosen by the user; the particulars, the Debit (Depreciation expense) and the Credit
+     * (Accumulated Depreciation) accounts and the quarter's amount come from the category. Returns { category, period, particulars, amount, debit, credit, books, created, can_create }.
+     */
+    public function depreciationProforma(string $account, int $year, int $quarter): array
+    {
+        try {
+            if (!$this->depreciationConfig($account) || $year < 2000 || $year > 2100 || $quarter < 1 || $quarter > 4) {
+                return ['success' => false, 'message' => 'Choose a depreciable category and a quarter.'];
+            }
+            [, $dr, $cr] = $this->depreciationConfig($account);
+            $titles = [];
+            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(',', array_map(fn ($c) => $this->q($c), [$account, $dr, $cr])) . ')', 'DB') ?: [] as $t) {
+                $titles[$t['account_code']] = $t['account_title'];
+            }
+            $amount = $this->quarterDepreciation($this->depreciationAssets($account), $year, $quarter);
+            $part   = $this->depreciationParticulars($account, $year, $quarter);
+            $jev    = $this->depreciationJevs()[$this->depreciationMarker($account, $year, $quarter)] ?? null;
+
+            return ['success' => true, 'data' => [
+                'account' => $account, 'category' => $this->depreciationCategoryName($account, $titles), 'year' => $year, 'quarter' => $quarter, 'period' => 'Q' . $quarter . ' ' . $year,
+                'particulars' => $part, 'amount' => $amount,
+                'debit'  => ['account_code' => $dr, 'account_title' => $titles[$dr] ?? $dr],
+                'credit' => ['account_code' => $cr, 'account_title' => $titles[$cr] ?? $cr],
+                'books'  => App\ExecuteRows('SELECT book_id::text AS value, name AS label FROM fims.books ORDER BY book_id', 'DB') ?: [],
+                'created' => $jev ? $this->depreciationJevDetail($jev) : null,
+                'can_create' => !$jev && $amount > 0 && new \DateTime('today') >= new \DateTime(sprintf('%d-%02d-01', $year, $quarter * 3)),
+            ]];
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::depreciationProforma ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the depreciation pro-forma.'];
+        }
+    }
+
+    /**
+     * Submits one category's quarterly depreciation as a Journal Entry Voucher (standalone, classified DEPRECIATION, sent for approval: DRAFT → FOR_SECTION_CHIEF).
+     * body: { account, year, quarter, book_id, particulars? }. The amount is worked out here, never taken from the client; the particulars are the standard sentence unless the user edited them;
+     * a category can be created once per quarter (the JEV is marked with its category and quarter).
+     */
+    public function depreciationSubmit(array $body, int $userId): array
+    {
+        try {
+            $account = trim((string) ($body['account'] ?? ''));
+            $year    = (int) ($body['year'] ?? 0);
+            $quarter = (int) ($body['quarter'] ?? 0);
+            $book    = (int) ($body['book_id'] ?? 0);
+            $pf      = $this->depreciationProforma($account, $year, $quarter);
+            if (empty($pf['success'])) {
+                return $pf;
+            }
+            $d = $pf['data'];
+            if ($book <= 0) {
+                return ['success' => false, 'message' => 'Select the Book of Accounts.'];
+            }
+            if ($d['created']) {
+                return ['success' => false, 'message' => 'The depreciation of ' . $d['category'] . ' for ' . $d['period'] . ' was already created as Journal Entry Voucher ' . $d['created']['jev_no'] . '.', 'httpCode' => 409];
+            }
+            if ($d['amount'] <= 0) {
+                return ['success' => false, 'message' => 'There is no ' . $d['category'] . ' depreciation to record for ' . $d['period'] . '.'];
+            }
+            if (!$d['can_create']) {
+                return ['success' => false, 'message' => 'The depreciation of ' . $d['period'] . ' can be created from the last month of the quarter.'];
+            }
+            $particulars = trim((string) ($body['particulars'] ?? '')) !== '' ? trim((string) $body['particulars']) : $d['particulars'];
+            $qEnd    = (new \DateTime(sprintf('%d-%02d-01', $year, $quarter * 3)))->modify('last day of this month');
+            $today   = new \DateTime('today');
+            $voucher = new DisbursementVoucherService();
+            $result  = $voucher->createStandaloneJev([
+                'jev_date' => ($qEnd < $today ? $qEnd : $today)->format('Y-m-d'), 'book_id' => $book, 'particulars' => $particulars,
+                'lines' => [
+                    ['account_code' => $d['debit']['account_code'],  'debit' => $d['amount'], 'credit' => 0],
+                    ['account_code' => $d['credit']['account_code'], 'debit' => 0, 'credit' => $d['amount']],
+                ],
+            ], $userId);
+            if (!empty($result['success'])) {
+                $jevId = (int) $result['data']['jev_id'];
+                App\Execute("UPDATE fims.journal_entry_vouchers SET jev_classification = 'DEPRECIATION', doc_ref_no = " . $this->q($this->depreciationMarker($account, $year, $quarter)) . " WHERE jev_id = {$jevId}", 'DB');   // a standalone JEV is created as REGULAR; the marker says which category / quarter it is for
+                $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $userId);
+                $result['data']['jev_status'] = !empty($sub['success']) ? 'FOR_SECTION_CHIEF' : 'DRAFT';
+                $result['data']['jev_date'] = ($qEnd < $today ? $qEnd : $today)->format('Y-m-d');
+                $result['message'] = !empty($sub['success'])
+                    ? 'Journal Entry Voucher ' . $result['data']['jev_no'] . ' created and submitted for approval.'
+                    : 'Journal Entry Voucher ' . $result['data']['jev_no'] . ' was created as a draft, but could not be submitted for approval: ' . ($sub['message'] ?? 'unknown error');
+            }
+
+            return $result;
+        } catch (\Exception $e) {
+            App\LogError('InfraIarService::depreciationSubmit ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to create the depreciation JEV.'];
+        }
+    }
     /** Adds the register / depreciation columns (see fixedAssets()) to the rows of a transferList() result; the life comes from FA_LIFE_MONTHS by the account transferred to. */
     private function depreciate(array $r): array
     {

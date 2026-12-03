@@ -13,7 +13,8 @@ use PHPMaker2024\FIMS as App;
  * payroll DV is prepared in the DV module from the imported month and must use that RFA.
  *
  * Writes into the payroll tables of the Payroll module (no tables of its own):
- *   fims.payroll_periods       one per month (fiscal_yr + payroll_month); created when missing; prepared_at/by = import date/user
+ *   fims.payroll_periods       one per month per Payroll Type (fiscal_yr + payroll_month + payroll_type: Regular or a Special
+ *                              payroll, PAYROLL_TYPES); created when missing; prepared_at/by = import date/user
  *   fims.payroll_employees     employees not in the directory yet are added (existing ones are left as they are)
  *   fims.payroll_records       one per employee per month, with the category totals (gross / net are generated from them)
  *   fims.payroll_record_items  one per employee per payroll item with an amount
@@ -37,6 +38,30 @@ class PayrollManagementService
     private const SHEET_NAME = 'MONTHLY PAYROLL';
     private const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+    // Payroll Type of an import (fims.payroll_periods.payroll_type): one import per month PER TYPE, each with its own RFA → DV → JEV.
+    // All use the same FIMS MONTHLY PAYROLL template. Special payrolls are off-cycle; they count in the year's annualization.
+    public const PAYROLL_TYPES = [
+        'REGULAR'             => 'Regular Payroll',
+        'FIRST_SALARY'        => 'Special – First Salary',
+        'SALARY_DIFFERENTIAL' => 'Special – Salary Differential',
+        'LAST_SALARY'         => 'Special – Last Salary',
+        'TERMINAL_LEAVE'      => 'Special – Terminal Leave',
+    ];
+    // Terminal Leave: the salary account's amounts are the leave credits paid, recorded as Terminal Leave Benefits (RFA, DV, JEV),
+    // and they are not taxable (annualization / BIR 2316).
+    private const TERMINAL_LEAVE_REMAP = ['5-01-01-010' => '5-01-04-030'];
+    // a TAXABLE item paid in a Terminal Leave payroll counts as non-taxable (SQL; aliases p = payroll_periods, i = payroll_items)
+    private const TAX_TREATMENT_SQL = "CASE WHEN p.payroll_type = 'TERMINAL_LEAVE' AND i.tax_treatment = 'TAXABLE' THEN 'NON_TAXABLE' ELSE i.tax_treatment END";
+
+    /** "January 2026" for a Regular payroll, "January 2026 – Special – Terminal Leave" otherwise ($p: payroll_month, fiscal_yr, payroll_type). */
+    public static function periodLabel(array $p): string
+    {
+        $label = (self::MONTHS[(int) ($p['payroll_month'] ?? 0)] ?? '') . ' ' . ($p['fiscal_yr'] ?? '');
+        $type  = strtoupper((string) ($p['payroll_type'] ?? 'REGULAR'));
+
+        return $type === 'REGULAR' || !isset(self::PAYROLL_TYPES[$type]) ? $label : $label . ' – ' . self::PAYROLL_TYPES[$type];
+    }
+
     private const COL_EMPNO = '1INCOME.EMPNO';
     private const COL_DEPT  = '1INCOME.DEPTCD';
     private const COL_LNAME = '1INCOME.LNAME';
@@ -58,7 +83,7 @@ class PayrollManagementService
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.period_name, p.status AS period_status,
+                "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, p.period_name, p.status AS period_status,
                         COALESCE(p.prepared_at, MIN(r.created_at)) AS imported_at, u.username AS imported_by_name,
                         COUNT(r.payroll_record_id) AS employee_count,
                         COALESCE(SUM(r.gross_amount), 0) AS total_gross,
@@ -92,7 +117,7 @@ class PayrollManagementService
                    LEFT JOIN {$this->tSt} rst ON rst.id = ba.status_id
                   " . (ctype_digit((string) ($filters['year'] ?? '')) ? 'WHERE p.fiscal_yr = ' . (int) $filters['year'] : '') . '
                   GROUP BY p.payroll_period_id, u.username, ba.allocation_id, rst.name
-                  ORDER BY p.fiscal_yr DESC, p.payroll_month DESC',
+                  ORDER BY p.fiscal_yr DESC, p.payroll_month DESC, p.payroll_type = \'REGULAR\' DESC, p.payroll_type',
                 'DB'
             ) ?: [];
 
@@ -106,6 +131,8 @@ class PayrollManagementService
                 $r['total_employer_share'] = round((float) ($r['gov_share'] ?? 0), 2);
                 $r['total_payroll']        = round($r['total_gross'] + $r['total_employer_share'], 2);
                 $r['month_name'] = self::MONTHS[(int) $r['payroll_month']] ?? (string) $r['period_name'];
+                $r['payroll_type_name'] = self::PAYROLL_TYPES[$r['payroll_type']] ?? (string) $r['payroll_type'];
+                $r['label'] = self::periodLabel($r);
                 if (in_array($filters['status'] ?? '', ['IMPORTED', 'DV_CREATED', 'PARTIAL_DV'], true) && $r['import_status'] !== $filters['status']) {
                     continue;
                 }
@@ -136,7 +163,7 @@ class PayrollManagementService
     public function fetchRecords(int $periodId, array $q = []): array
     {
         try {
-            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month, period_name, status FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month, payroll_type, period_name, status FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
@@ -162,7 +189,7 @@ class PayrollManagementService
             ) ?: [];
 
             return ['success' => true, 'data' => $rows,
-                'period' => ['payroll_period_id' => (int) $p['payroll_period_id'], 'label' => (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $p['fiscal_yr'], 'status' => $p['status']],
+                'period' => ['payroll_period_id' => (int) $p['payroll_period_id'], 'label' => self::periodLabel($p), 'status' => $p['status']],
                 'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => (int) ceil($total / $limit)]];
         } catch (\Throwable $e) {
             App\LogError('PayrollManagementService::fetchRecords ' . $e->getMessage());
@@ -355,13 +382,13 @@ class PayrollManagementService
         }
         try {
             $lines = App\ExecuteRows(
-                "SELECT r.employee_id, i.category, i.tax_treatment, COALESCE(i.de_minimis_id, 0) AS de_minimis_id, SUM(li.amount) AS amount
+                "SELECT r.employee_id, i.category, " . self::TAX_TREATMENT_SQL . " AS tax_treatment, COALESCE(i.de_minimis_id, 0) AS de_minimis_id, SUM(li.amount) AS amount
                    FROM {$this->tLine} li
                    JOIN {$this->tRecord} r ON r.payroll_record_id = li.payroll_record_id
                    JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
                    JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
                   WHERE p.fiscal_yr = {$year}
-                  GROUP BY r.employee_id, i.category, i.tax_treatment, 4",
+                  GROUP BY 1, 2, 3, 4",
                 'DB'
             ) ?: [];
             if (!$lines) {
@@ -369,7 +396,8 @@ class PayrollManagementService
             }
             $months = [];
             foreach (App\ExecuteRows(
-                "SELECT r.employee_id, COUNT(DISTINCT p.payroll_period_id) AS months FROM {$this->tRecord} r
+                // months, not imports: a Special payroll in a month already paid by the Regular one is not another month
+                "SELECT r.employee_id, COUNT(DISTINCT p.payroll_month) AS months FROM {$this->tRecord} r
                    JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id WHERE p.fiscal_yr = {$year} GROUP BY r.employee_id",
                 'DB'
             ) ?: [] as $m) {
@@ -527,7 +555,7 @@ class PayrollManagementService
             return ['success' => false, 'message' => 'Employee not found.'];
         }
         $lines = App\ExecuteRows(
-            "SELECT p.payroll_month, i.item_code, i.item_name, i.category, i.tax_treatment,
+            "SELECT p.payroll_month, i.item_code, i.item_name, i.category, " . self::TAX_TREATMENT_SQL . " AS tax_treatment,
                     COALESCE(NULLIF(li.account_code, ''), i.account_code, '') AS account_code, SUM(li.amount) AS amount,
                     COALESCE(i.de_minimis_id, 0) AS de_minimis_id
                FROM {$this->tLine} li
@@ -535,7 +563,7 @@ class PayrollManagementService
                JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
                JOIN {$this->tItem} i ON i.payroll_item_id = li.payroll_item_id
               WHERE p.fiscal_yr = {$year} AND r.employee_id = {$employeeId}
-              GROUP BY p.payroll_month, i.item_code, i.item_name, i.category, i.tax_treatment, 6, 8",
+              GROUP BY 1, 2, 3, 4, 5, 6, 8",
             'DB'
         ) ?: [];
         if (!$lines) {
@@ -827,7 +855,7 @@ class PayrollManagementService
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month,
+                "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type,
                         COUNT(r.payroll_record_id) AS employee_count,
                         COALESCE(SUM(r.gross_amount), 0) AS total_gross, COALESCE(SUM(r.net_amount), 0) AS total_net,
                         BOOL_OR(r.disbursement_voucher_id = {$dvId}) AS is_this_dv
@@ -841,7 +869,7 @@ class PayrollManagementService
                 'DB'
             ) ?: [];
             foreach ($rows as &$r) {
-                $r['label'] = (self::MONTHS[(int) $r['payroll_month']] ?? '') . ' ' . $r['fiscal_yr'];
+                $r['label'] = self::periodLabel($r);
             }
             unset($r);
 
@@ -867,11 +895,11 @@ class PayrollManagementService
     public function dvData(int $periodId): array
     {
         try {
-            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
-            $label = (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $p['fiscal_yr'];
+            $label = self::periodLabel($p);
             $tot = App\ExecuteRow(
                 "SELECT COUNT(*) AS n, COALESCE(SUM(net_amount), 0) AS net FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}",
                 'DB'
@@ -1062,9 +1090,9 @@ class PayrollManagementService
                 return null;
             }
         }
-        $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+        $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
 
-        return $p ? 'The ' . (self::MONTHS[(int) $p['payroll_month']] ?? '') . " {$p['fiscal_yr']} payroll has no imported records or is already used by another Disbursement Voucher."
+        return $p ? 'The ' . self::periodLabel($p) . ' payroll has no imported records or is already used by another Disbursement Voucher.'
             : "Payroll month #{$periodId} does not exist.";
     }
 
@@ -1089,7 +1117,7 @@ class PayrollManagementService
     public function forDv(int $dvId): ?array
     {
         $row = App\ExecuteRow(
-            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, COUNT(*) AS employee_count,
+            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, COUNT(*) AS employee_count,
                     SUM(r.gross_amount) AS total_gross, SUM(r.net_amount) AS total_net
                FROM {$this->tRecord} r JOIN {$this->tPeriod} p ON p.payroll_period_id = r.payroll_period_id
               WHERE r.disbursement_voucher_id = {$dvId}
@@ -1099,7 +1127,7 @@ class PayrollManagementService
         if (!$row) {
             return null;
         }
-        $row['label'] = (self::MONTHS[(int) $row['payroll_month']] ?? '') . ' ' . $row['fiscal_yr'];
+        $row['label'] = self::periodLabel($row);
         // the government share and the payroll total (gross + government share = what the DV uses up of its RFA)
         $req = $this->rfaRequirement((int) $row['payroll_period_id']);
         $row['employer_share'] = $req['employer_share'] ?? 0;
@@ -1188,12 +1216,12 @@ class PayrollManagementService
     public function createRfa(int $periodId, int $userId): array
     {
         try {
-            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p = App\ExecuteRow("SELECT payroll_period_id, fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
             $fy    = (int) $p['fiscal_yr'];
-            $label = (self::MONTHS[(int) $p['payroll_month']] ?? '') . ' ' . $fy;
+            $label = self::periodLabel($p);
             $count = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$count) {
                 return ['success' => false, 'message' => "{$label} has no imported payroll."];
@@ -1384,8 +1412,9 @@ class PayrollManagementService
             if (!$parsed['success']) {
                 return $parsed;
             }
+            $this->applyTypeAccounts($parsed, $period['type']);
             $this->readinessChecks($parsed, $period);
-            $existing = $this->periodState($period['month'], $period['year']);
+            $existing = $this->periodState($period);
 
             return ['success' => true, 'data' => $this->summaryOf($parsed, $period) + ['existing' => $existing]];
         } catch (\Throwable $e) {
@@ -1410,12 +1439,13 @@ class PayrollManagementService
             if (!$parsed['success']) {
                 return $parsed;
             }
+            $this->applyTypeAccounts($parsed, $period['type']);
             $this->readinessChecks($parsed, $period);
             if ($parsed['blocking']) {
                 return ['success' => false, 'message' => 'The payroll file cannot be imported yet.', 'errors' => $parsed['blocking'], 'fix_items' => $parsed['fix_items'] ?? []];
             }
-            $label    = self::MONTHS[$period['month']] . ' ' . $period['year'];
-            $existing = $this->periodState($period['month'], $period['year']);
+            $label    = $period['label'];
+            $existing = $this->periodState($period);
             if ($existing) {
                 if ($existing['blocked']) {
                     return ['success' => false, 'httpCode' => 409, 'message' => $existing['blocked']];
@@ -1439,8 +1469,8 @@ class PayrollManagementService
                     $start = sprintf('%04d-%02d-01', $period['year'], $period['month']);
                     $end   = date('Y-m-t', strtotime($start));
                     $periodId = (int) App\ExecuteScalar(
-                        "INSERT INTO {$this->tPeriod} (fiscal_yr, payroll_month, period_name, period_start_date, period_end_date, status, prepared_by, prepared_at, created_by)
-                         VALUES ({$period['year']}, {$period['month']}, " . $this->str($label) . ", '{$start}', '{$end}', 'OPEN', {$u}, CURRENT_TIMESTAMP, {$u})
+                        "INSERT INTO {$this->tPeriod} (fiscal_yr, payroll_month, payroll_type, period_name, period_start_date, period_end_date, status, prepared_by, prepared_at, created_by)
+                         VALUES ({$period['year']}, {$period['month']}, " . $this->str($period['type']) . ', ' . $this->str($label) . ", '{$start}', '{$end}', 'OPEN', {$u}, CURRENT_TIMESTAMP, {$u})
                          RETURNING payroll_period_id",
                         'DB'
                     );
@@ -1493,11 +1523,12 @@ class PayrollManagementService
     public function delete(int|string $periodId, int $userId): array
     {
         try {
-            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month FROM {$this->tPeriod} WHERE payroll_period_id = " . (int) $periodId, 'DB');
+            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type FROM {$this->tPeriod} WHERE payroll_period_id = " . (int) $periodId, 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
-            $state = $this->periodState((int) $p['payroll_month'], (int) $p['fiscal_yr']);
+            $state = $this->periodState(['month' => (int) $p['payroll_month'], 'year' => (int) $p['fiscal_yr'], 'type' => (string) $p['payroll_type'],
+                'label' => self::periodLabel($p)]);
             if (!$state || $state['record_count'] === 0) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'This month has no imported payroll.'];
             }
@@ -1889,10 +1920,16 @@ class PayrollManagementService
         return $ids;
     }
 
-    /** The month's period with its record count and why it cannot be (re)imported / deleted now; null when there is no period. */
-    private function periodState(int $month, int $year): ?array
+    /**
+     * The period of $period (period(): month, year, type, label) with its record count and why it cannot be (re)imported / deleted
+     * now; null when there is no period.
+     */
+    private function periodState(array $period): ?array
     {
-        $p = App\ExecuteRow("SELECT payroll_period_id, status FROM {$this->tPeriod} WHERE fiscal_yr = {$year} AND payroll_month = {$month}", 'DB');
+        $month = (int) $period['month'];
+        $year  = (int) $period['year'];
+        $p = App\ExecuteRow("SELECT payroll_period_id, status FROM {$this->tPeriod}
+                              WHERE fiscal_yr = {$year} AND payroll_month = {$month} AND payroll_type = " . $this->str($period['type']), 'DB');
         if (!$p) {
             return null;
         }
@@ -1905,7 +1942,7 @@ class PayrollManagementService
               WHERE r.payroll_period_id = {$id} AND COALESCE(st.name, '') <> 'CANCELLED'",
             'DB'
         );
-        $label   = self::MONTHS[$month] . ' ' . $year;
+        $label   = $period['label'];
         $blocked = null;
         if (in_array(strtoupper((string) $p['status']), ['LOCKED', 'CLOSED'], true)) {
             $blocked = "The {$label} payroll period is {$p['status']}.";
@@ -1926,8 +1963,8 @@ class PayrollManagementService
         $t = $parsed['totals'];
 
         return [
-            'payroll_month' => $period['month'], 'payroll_year' => $period['year'],
-            'label' => self::MONTHS[$period['month']] . ' ' . $period['year'],
+            'payroll_month' => $period['month'], 'payroll_year' => $period['year'], 'payroll_type' => $period['type'],
+            'label' => $period['label'],
             'file_name' => $parsed['file_name'], 'employee_count' => count($parsed['employees']),
             'total_gross' => $t['EARNING'], 'total_deductions' => $t['DEDUCTION'], 'total_refunds' => $t['REFUND'],
             'total_net' => round($t['EARNING'] + $t['REFUND'] - $t['DEDUCTION'], 2), 'total_employer_share' => $t['EMPLOYER_SHARE'],
@@ -1946,8 +1983,39 @@ class PayrollManagementService
         if ($y < 2000 || $y > 2100) {
             return ['error' => 'Choose the payroll year.'];
         }
+        $t = strtoupper(trim((string) ($data['payroll_type'] ?? '')));
+        $t = $t === '' ? 'REGULAR' : $t;   // an older client sends no type: the Regular payroll
+        if (!isset(self::PAYROLL_TYPES[$t])) {
+            return ['error' => 'Choose the payroll type.'];
+        }
 
-        return ['month' => $m, 'year' => $y];
+        return ['month' => $m, 'year' => $y, 'type' => $t,
+            'label' => self::periodLabel(['payroll_month' => $m, 'fiscal_yr' => $y, 'payroll_type' => $t])];
+    }
+
+    /**
+     * A Terminal Leave payroll: the salary account's lines are the leave credits paid — recorded as Terminal Leave Benefits
+     * (TERMINAL_LEAVE_REMAP) on every line, so the RFA, the DV, its JEV and the budget check all use that account.
+     */
+    private function applyTypeAccounts(array &$parsed, string $type): void
+    {
+        if ($type !== 'TERMINAL_LEAVE') {
+            return;
+        }
+        $map = self::TERMINAL_LEAVE_REMAP;
+        foreach ($parsed['employees'] as &$e) {
+            foreach ($e['lines'] as &$l) {
+                $l['account_code'] = $map[(string) $l['account_code']] ?? $l['account_code'];
+            }
+            unset($l);
+        }
+        unset($e);
+        $byAccount = [];
+        foreach ($parsed['by_account'] ?? [] as $acct => $amt) {
+            $to = $map[(string) $acct] ?? (string) $acct;
+            $byAccount[$to] = ($byAccount[$to] ?? 0) + $amt;
+        }
+        $parsed['by_account'] = $byAccount;
     }
 
     /** Template header / item code → comparison key: without the template's surrounding quotes, upper case. */
