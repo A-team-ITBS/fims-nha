@@ -534,10 +534,10 @@ function bgr_typeBadge(label, color, submittedAt) {
     const locked = !!submittedAt;
     const title = locked ? `${label}: submitted for review ${bgr_fmtDate(submittedAt)}` : `${label}: not yet submitted for review`;
     const check = locked
-        ? '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+        ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
         : '';
-    return `<span title="${bgr_escHtmlAttr(title)}" style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;
-        font-size:10px;font-weight:700;color:${color};background:${color}1A;border:1px solid ${color}40;white-space:nowrap;">
+    return `<span title="${bgr_escHtmlAttr(title)}" style="display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:999px;
+        font-size:13px;font-weight:700;color:${color};background:${color}1A;border:1px solid ${color}40;white-space:nowrap;">
         ${check}${bgr_esc(label)}
     </span>`;
 }
@@ -730,14 +730,12 @@ function bgr_fmdActionButtons(flatRow, idx) {
             View
         </a>`;
 
-    // Edits the header's first Program (bgr_editProgram(idx) already resolves to flatRow.program, which
-    // bgr_renderFmdTable's own row construction sets to header.programs[0] ?? null — an FMD row has no
-    // per-Program rows to pick from the way the flat list does, so a header with more than one Program
-    // always opens the first; nothing else edits a specific OTHER Program from here yet). Gated on
-    // program_submitted_at (not status_name), same reasoning as submitForReviewItem below — a CO Program
-    // can still be edited even once the header's overall status moved on because of the COE side. COE
-    // itself is never edited from here (see submitForReviewItem's own comment on why) — that's
-    // bgr_editCoe, on the originating region's own (non-FMD) page.
+    // Edits EVERY Program under the header at once, one block each (bgr_editProgram — an FMD row has
+    // no per-Program rows to pick from the way the flat list does, so there's no single Program to
+    // scope to here; see that function's own comment). Gated on program_submitted_at (not
+    // status_name): a CO Program can still be edited even once the header's overall status moved on
+    // because of the COE side. COE itself is never edited from here — that's bgr_editCoe, on the
+    // originating region's own (non-FMD) page.
     const editItem = ((BGR_FMD || BGR_IS_ADMIN) && program && !header.program_submitted_at)
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_editProgram(${idx});bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
@@ -745,6 +743,31 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`
         : '';
 
+    // Moves the CO/Program side into review (BudgetReqService::submitForReview()), which is what
+    // actually unlocks Budget Processing below (review.can_decide only turns true once the status is
+    // one of REVIEW_STEPS — Draft isn't). CO ONLY: a COE row belongs to the originating region, which
+    // submits it themselves from their OWN (non-FMD) page via bgr_updateSubmitButton's toolbar button —
+    // FMD submitting on a region's behalf here would bypass that region entirely. A CO row has no such
+    // owner but the Budget Officer who created it, so this is the only place it can be submitted from.
+    // Needed for a header that's STILL Draft on both sides (or Draft on COE too) — BudgetReqService::
+    // addProgram() now auto-stamps program_submitted_at the moment a Program is added to a header the
+    // OTHER side already pushed past Draft (see that method's own doc comment), so this button only
+    // ever shows for the case that doesn't cover: a brand-new or still-Draft header, where FMD may
+    // still want to add/edit more before actually submitting. Gated on program_submitted_at (NOT the
+    // header's overall status_name) so a CO Program still shows "Submit for Review" even when the
+    // header's status already moved on because of the COE side — see
+    // "83 - budget_req_add_coe_program_submitted_at.sql" and submitForReview()'s own doc comment. Shown
+    // the same way "+ Add Budget Request" is gated ($_bgr_canAddProgram = isFmd || isAdmin, same
+    // FMD-or-superadmin population already used at bgr_programTotals'/bgr_coeTotals' own call sites
+    // below) — NOT BGR_CAN_MODIFY, which is specifically false for the Budget Officer (see its own
+    // comment) and would hide this from exactly the user who created the Draft in the first place.
+    const isCo = !!(header.programs ?? []).length;
+    const submitForReviewItem = ((BGR_FMD || BGR_IS_ADMIN) && isCo && !header.program_submitted_at)
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_submitForReview('${header.budget_reference_number}');bgr_closeMenus();">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            Submit for Review
+        </a>`
+        : '';
     // Step 1 of the review chain: only when the request is waiting for the Budget Officer AND this
     // user is that Budget Officer (review.can_decide, decided on the server).
     const budgetProcessingItem = (header.review?.can_decide && header.review.actor === 'Budget Officer')
@@ -758,7 +781,12 @@ function bgr_fmdActionButtons(flatRow, idx) {
     // Approved (headIsDone): nothing left to decide. This was BGR_IS_BUDGET_HEAD-only before — a real
     // Budget Head saw Budget Review here, but a superadmin (who now gets this same FMD-style list, not
     // just the flat one) didn't, leaving them with only View on a request only they could otherwise act on.
-    const budgetPreviewItem = (BGR_CAN_PREVIEW && (program || (header.coe_line_items ?? []).length) && !headIsDone)
+    // A real Budget Head only ever decides at "For Endorsement" anyway (guardReviewStep() enforces it
+    // server-side regardless), so a superadmin seeing "Budget Review" on every other status (Draft, For
+    // Review, Returned, ...) just invited confusion over whether it was actually their turn — narrowed
+    // to BGR_IS_ADMIN specifically so a real Budget Head's own visibility is unchanged.
+    const budgetPreviewItem = (BGR_CAN_PREVIEW && (program || (header.coe_line_items ?? []).length) && !headIsDone
+            && (!BGR_IS_ADMIN || header.status_name === 'For Endorsement'))
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_budgetPreview(${idx});bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Budget Review
@@ -771,7 +799,7 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`
         : '';
 
-    const items = [viewItem, editItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
+    const items = [viewItem, editItem, submitForReviewItem, budgetProcessingItem, budgetPreviewItem].filter(Boolean).join('');
     const deleteSection = deleteItem ? `<div class="nha-menu-divider"></div>${deleteItem}` : '';
 
     if (!items && !deleteSection) return '';
@@ -930,8 +958,14 @@ function bgr_editCoe(idx) {
 function bgr_editProgram(idx) {
     const { header, program } = bgr_flatRows[idx];
     if (!program) return;
+    // An FMD row is one per WHOLE REQUEST, not per Program (bgr_renderFmdTable sets `program` to just
+    // header.programs[0] so the row actions below know there's at least one) — so Edit from there
+    // opens EVERY Program under the header at once, each its own block, rather than leaving every
+    // Program after the first unreachable. The flat (non-FMD) list's own row already IS one specific
+    // Program, so its own Edit still opens just that one.
+    const programs = BGR_FMD ? (header.programs ?? []) : [program];
     bgr_openModal('edit-program', {
-        ...program,
+        programs,
         fiscal_yr: header.fiscal_yr,
         budget_reference_number: header.budget_reference_number,
         // The request's own Region (budget_req.rc_id) — form/budget-req-form.php prefills and locks

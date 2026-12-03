@@ -943,6 +943,31 @@ class BudgetReqService
     }
 
     /**
+     * True when $budgetReferenceNumber already has a Program block with this exact
+     * Program + Sub-Program (sub_program_code treats '' the same as NULL — "no
+     * sub-program" is one value, not two). $excludeProgramId leaves one row out of the
+     * check (updateProgram(), checking against its OWN not-yet-saved new value without
+     * always matching its own current row).
+     */
+    private function programCombinationExists(string $budgetReferenceNumber, string $programCode, string $subProgramCode, ?int $excludeProgramId = null): bool
+    {
+        $subCondition = $subProgramCode === ''
+            ? 'sub_program_code IS NULL'
+            : 'sub_program_code = '.App\QuotedValue($subProgramCode, DataType::STRING, 'DB');
+        $excludeCondition = $excludeProgramId !== null ? " AND budget_req_program_id <> {$excludeProgramId}" : '';
+
+        $count = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableBudgetReqProgram}
+             WHERE budget_reference_number = ".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB')."
+               AND program_code = ".App\QuotedValue($programCode, DataType::STRING, 'DB')."
+               AND {$subCondition}{$excludeCondition}",
+            'DB'
+        );
+
+        return $count > 0;
+    }
+
+    /**
      * Adds one Program (with its project blocks and chart-of-accounts line
      * items) to the budget request for $header['fiscal_yr'] — creating that
      * request (status Draft) if it doesn't exist yet, or appending to it if
@@ -951,7 +976,12 @@ class BudgetReqService
      * which may already be past Draft because of the OTHER side, COE: see
      * "83 - budget_req_add_coe_program_submitted_at.sql"). Rejected only once THIS
      * side has actually been submitted. Either way the request's
-     * submitted_at is stamped with NOW() (set on creation, refreshed on append). $projects shape:
+     * submitted_at is stamped with NOW() (set on creation, refreshed on append).
+     * If the existing header is already past Draft (its COE side got there first), this Program is
+     * stamped program_submitted_at = NOW() right away — FMD has no separate "Submit for Review" step
+     * for CO any more, so a Program added to a review already under way counts as submitted the
+     * moment it's added. A brand-new header (just created by this same call) stays Draft/unstamped,
+     * same as before. $projects shape:
      *   [ ['project_code' => ..., 'line_items' => [['account_id'=>.., 'particulars'=>.., 'proposed_amount'=>..], ...]], ... ].
      */
     public function addProgram(array $header, array $projects): array
@@ -983,6 +1013,13 @@ class BudgetReqService
 
             $existingHeader = $this->fetchHeaderByFiscalYearAndRc($fiscalYr, $rcId);
             $createdNewHeader = false;
+            // FMD files CO directly now — there is no more "Submit for Review" step for it (that action
+            // was removed from budget-req-page.php's FMD row; see its own history). So a Program added to
+            // a header the OTHER side (COE) has already pushed past Draft is considered submitted the
+            // moment it's added — it's entering a review already under way, not starting a fresh Draft of
+            // its own. A header still sitting in Draft (nothing submitted on either side yet) leaves this
+            // Program unlocked, same as before, so FMD can still fix it before anything reaches review.
+            $autoSubmitProgram = false;
 
             if ($existingHeader) {
                 if (!empty($existingHeader['program_submitted_at'])) {
@@ -991,6 +1028,18 @@ class BudgetReqService
                     return ['success' => false, 'message' => "The CO/Program side of the budget request for fiscal year {$fiscalYr} has already been submitted for review and can no longer accept new programs."];
                 }
                 $budgetReferenceNumber = (string) $existingHeader['budget_reference_number'];
+
+                // Same Program + Sub-Program can't be added twice to the same request — edit the
+                // existing one (to add more Projects to it) instead of creating a sibling that
+                // duplicates it.
+                if ($this->programCombinationExists($budgetReferenceNumber, $programCode, $subProgramCode)) {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return ['success' => false, 'message' => "This budget request already has Program {$programCode}".($subProgramCode !== '' ? " / Sub-Program {$subProgramCode}" : '').' — edit that Program to add more Projects to it instead of adding it again.'];
+                }
+
+                $autoSubmitProgram = ($existingHeader['status_name'] ?? '') !== 'Draft';
+
                 $this->touchSubmittedAt($budgetReferenceNumber);   // appending a Program = a new save of this request
             } else {
                 $defaultStatusId = $this->getDefaultStatusId();
@@ -1024,6 +1073,13 @@ class BudgetReqService
             $budgetReqProgramId = (int) $programRow['budget_req_program_id'];
 
             $this->insertProjectsAndLineItems($budgetReferenceNumber, $budgetReqProgramId, $programCode, $subProgramCode, $projects, $fiscalYr);
+
+            if ($autoSubmitProgram) {
+                App\Execute(
+                    "UPDATE {$this->table} SET program_submitted_at = NOW() WHERE budget_reference_number = ".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB'),
+                    'DB'
+                );
+            }
 
             App\Execute('COMMIT', 'DB');
 
@@ -1318,6 +1374,13 @@ class BudgetReqService
             return ['success' => false, 'message' => $err];
         }
 
+        // Retargeting this Program to a Program + Sub-Program another Program on the SAME request
+        // already uses isn't allowed either (see addProgram()'s own check) — exclude this program
+        // itself, since it's always going to match its own current, not-yet-updated row otherwise.
+        if ($this->programCombinationExists((string) $programRow['budget_reference_number'], $programCode, $subProgramCode, $id)) {
+            return ['success' => false, 'message' => "This budget request already has Program {$programCode}".($subProgramCode !== '' ? " / Sub-Program {$subProgramCode}" : '').' under another Program block — pick a different one.'];
+        }
+
         try {
             App\Execute('BEGIN', 'DB');
 
@@ -1566,6 +1629,8 @@ class BudgetReqService
      * only by an FMD user holding the Budget Officer user level (see guardReviewStep()). The status lives on the
      * request header, so it applies to the whole request — a CO Program's line items go through this same step too
      * (submitForReview() no longer skips it for CO — see that method's own doc comment), not just a COE's.
+     * Rejected unless the header has BOTH a CO (Program) side and a COE side — see the check right after
+     * guardReviewStep() below.
      *
      * @param array $items [['budget_line_item_id' => .., 'type_of_fund_id' => .., 'component_id' => .., 'suggested_amount' => .., 'account_id' => ..], ...]
      *                     (the last two are optional — see BudgetLineItemService::applyProcessing())
@@ -1582,6 +1647,22 @@ class BudgetReqService
         $guard = $this->guardReviewStep($check['data'], $userId, self::STATUS_FOR_ENDORSEMENT);
         if (!$guard['success']) {
             return $guard;
+        }
+
+        // A request can only be endorsed once it carries BOTH a CO (Program) side and a COE side —
+        // neither alone is enough, even though either can be submitted for review on its own
+        // (submitForReview() above).
+        if (empty($check['data']['programs']) || empty($check['data']['coe_line_items'])) {
+            return ['success' => false, 'message' => 'This budget request needs both a CO program and COE line items before it can be endorsed.'];
+        }
+        // Both sides present is not the same as both sides SUBMITTED — guardReviewStep() above only
+        // checked the header's overall status, which can reach "For Review" from just one side (the
+        // other may have been added afterward and never itself submitted; see addProgram()'s own
+        // "auto-submit only once the header is already past Draft" doc comment, and reviewInfo()'s own
+        // can_decide check, which is what actually keeps Budget Processing from opening on this in the
+        // UI — this is the same rule enforced again server-side).
+        if (empty($check['data']['program_submitted_at']) || empty($check['data']['coe_submitted_at'])) {
+            return ['success' => false, 'message' => 'Both the CO program and COE line items must be submitted for review (not just added) before this request can be endorsed.'];
         }
 
         $forEndorsementId = $this->getStatusIdByName(self::STATUS_FOR_ENDORSEMENT);
@@ -1865,6 +1946,15 @@ class BudgetReqService
      * return_actor — null = back to the originating office), is_returned (it came back from the Budget Head) and
      * whether THIS user may decide it now (can_decide: an FMD user holding the step's user level, or a superadmin at any step). The endorse /
      * approve / return calls enforce the same rules again.
+     *
+     * $row must carry programs/coe_line_items/program_submitted_at/coe_submitted_at (attachProgramsToHeaders()'
+     * own shape — every caller of withReview() already fetches rows that way). can_decide is forced false
+     * whenever a side the header actually HAS hasn't itself been submitted yet: the header's overall status
+     * can reach a review step from just ONE side (e.g. COE submitted first, pulling status to "For Review"
+     * while a CO Program added afterward — still Draft, see addProgram()'s own "auto-submit only once the
+     * header is already past Draft" doc comment — sits there unsubmitted). Without this, Budget Processing
+     * would already be open to a Program the originating office/FMD hasn't actually sent in for review yet,
+     * right alongside Edit and Submit for Review still showing for that very same Program.
      */
     public function reviewInfo(array $row, ?int $userId): array
     {
@@ -1872,6 +1962,10 @@ class BudgetReqService
         if ($step === null) {
             return ['in_review' => false, 'can_decide' => false];
         }
+
+        $hasUnsubmittedSide =
+            (!empty($row['programs']) && empty($row['program_submitted_at']))
+            || (!empty($row['coe_line_items']) && empty($row['coe_submitted_at']));
 
         return [
             'in_review' => true,
@@ -1883,8 +1977,10 @@ class BudgetReqService
             'return_actor' => self::REVIEW_STEPS[$step['return']]['actor'] ?? null,
             'is_returned' => $step['status'] === self::STATUS_RETURNED_TO_BUDGET_OFFICER,
             // a superadmin may decide it at any step; anyone else must be FMD AND hold the step's user level
-            'can_decide' => $this->isSuperAdmin($userId)
-                || ($this->isReviewer($userId) && $this->hasUserLevel($userId, $step['actor'])),
+            'can_decide' => !$hasUnsubmittedSide && (
+                $this->isSuperAdmin($userId)
+                || ($this->isReviewer($userId) && $this->hasUserLevel($userId, $step['actor']))
+            ),
         ];
     }
 
