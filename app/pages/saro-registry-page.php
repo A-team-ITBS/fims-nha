@@ -25,8 +25,9 @@ namespace PHPMaker2024\FIMS;
  * that (type=SARO&type=NCA, exclude_nature_of_fund=SUPPLEMENTAL), so totals and paging stay exact; a record with no
  * nature of fund still shows. The entry form is held to the same rule (see the include below).
  *
- * RFAs charged to a SARO: an RFA that has this SARO picked on its form takes its amount out of it — but the SARO's own Amount is never rewritten. It is recorded in the SARO's
- * ledger, fims.saro_transaction ("01 - table/59", SaroTransactionService: a CHARGE when the SARO is attached, an ADJUSTMENT when the RFA's amount changes, a REVERSAL when it is taken
+ * RFAs charged to a SARO: an RFA that has this SARO picked on its form takes its amount out of it once the RFA has had its LAST approval (status Approved) — picking the SARO on a Draft /
+ * under-review RFA deducts nothing — and the SARO's own Amount is never rewritten. It is recorded in the SARO's
+ * ledger, fims.saro_transaction ("01 - table/59", SaroTransactionService: a CHARGE when the RFA is approved, an ADJUSTMENT when the approved RFA's amount changes, a REVERSAL when the SARO is taken
  * off or the RFA is deleted), and the API works two figures out of it on every SARO row — `rfa_charged` and `saro_balance` (= amount − rfa_charged). They are the last two columns,
  * RFA Charged and Balance, and View Details lists the SARO's transactions, each with the balance after it. Unreleased is a different figure (the SARO's amount less its NCAs, the cash
  * released); the two are independent.
@@ -449,6 +450,8 @@ const SR_U = {
 const SR_ALLOWED_TYPES = ['SARO', 'NCA'];
 // … and never a record of this nature of fund: Supplemental Funds have their own page. Sent as exclude_nature_of_fund.
 const SR_EXCLUDE_NATURE = 'SUPPLEMENTAL';
+// The "+" beside a SARO's NCA Received amount (files an NCA under that SARO) is hidden: false = not drawn (see sr_addNcaButton).
+const SR_SHOW_ADD_NCA = false;
 
 const $sr = id => document.getElementById(id);
 const sr_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -666,7 +669,9 @@ function sr_balanceCell(r) {
 // The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). It is switched off when the
 // SARO has nothing left to release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops
 // the click from reaching the row, which would expand / collapse it.
+// Hidden for now (SR_SHOW_ADD_NCA = false, near the top of the script): the button is simply not drawn; set it to true to bring it back.
 function sr_addNcaButton(r, kids) {
+    if (!SR_SHOW_ADD_NCA) return '';
     const ref = r.saro_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - sr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;

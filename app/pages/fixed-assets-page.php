@@ -821,7 +821,7 @@ function fxa_view(i) {
         <div class="fxa-card"><h4>Project</h4><div class="fxa-grid">
             ${r.donated ? kv('Donation No.', fxa_dash(r.swa_number)) + kv('Source', 'Donated asset') : kv('RFA No.', fxa_dash(r.rfa_number)) + kv('SWA No.', fxa_dash(r.swa_number))}
             ${kv('Book of Accounts', fxa_dash(r.book_name))}${kv('Regional Office / District Office', fxa_dash(r.requesting_office))}
-            ${kv('Project Code', fxa_dash(r.project_code))}${kv('Name of Project', fxa_dash(r.project_name))}
+            ${kv('Project Code', fxa_dash(r.reference_number))}${kv('Name of Project', fxa_dash(r.project_name))}
             ${kv('Program', fxa_dash(r.program_name))}${kv('Location', fxa_dash(r.location))}
             ${kv('Contractor', fxa_dash(r.contractor))}${r.donated ? '' : kv('Contract', fxa_dash(r.contract))}
             ${kv('TCT Number', fxa_dash(r.tct_number))}

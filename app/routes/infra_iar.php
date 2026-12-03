@@ -17,8 +17,44 @@ $app->get('/infra-iar/list', function ($request, $response, $args) use ($InfraIa
         isset($params['limit']) ? (int) $params['limit'] : 10,
         (string) ($params['search'] ?? ''),
         (string) ($params['rc_id'] ?? ''),        // filter: Regional Office/District Office
-        (string) ($params['vendor_id'] ?? '')     // filter: Contractor
+        (string) ($params['vendor_id'] ?? ''),    // filter: Contractor
+        (string) ($params['status'] ?? '')        // a card: ongoing | transfer | completed
     ));
+})->add($jwtMiddleware);
+
+// Upload MOA/Transfer (Infrastructure tab → Actions): the Project Reference and the MOA / transfer documents.
+$app->get('/infra-iar/moa', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+
+    return $response->withJson($InfraIarService->moaRead((int) ($params['id'] ?? 0)));
+})->add($jwtMiddleware);
+
+$app->post('/infra-iar/moa-save', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $result = $InfraIarService->moaSave((int) ($params['id'] ?? 0), $request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($jwtMiddleware);
+
+// Edit the Project Reference (the Project Code of the lifecycle pages): body { reference_number }.
+$app->post('/infra-iar/reference-save', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+    $body   = $request->getParsedBody() ?: [];
+    $result = $InfraIarService->referenceSave((int) ($params['id'] ?? 0), (string) ($body['reference_number'] ?? ''));
+
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($jwtMiddleware);
+
+// Merchandise Inventory → Ledger Card of a project (?id= the record): the project as transferred, the dispositions (awards recorded to the Sales Register) and the balance.
+$app->get('/infra-iar/ledger-card', function ($request, $response, $args) use ($InfraIarService) {
+    $params = $request->getQueryParams();
+
+    return $response->withJson($InfraIarService->ledgerCard((int) ($params['id'] ?? 0)));
+})->add($jwtMiddleware);
+
+// The cards of the Infrastructure tab: { ongoing, for_transfer, completed } by physical accomplishment.
+$app->get('/infra-iar/summary', function ($request, $response, $args) use ($InfraIarService) {
+    return $response->withJson($InfraIarService->infraSummary());
 })->add($jwtMiddleware);
 
 // Values of the list's Regional Office/District Office and Contractor filter dropdowns

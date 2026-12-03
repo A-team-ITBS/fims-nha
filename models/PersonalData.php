@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "ProjectLedgerPageController";
+    public $CurrentPageName = "NdrrmcRegistryPageController";
 
     // Page headings
     public $Heading = "";

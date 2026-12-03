@@ -1720,7 +1720,7 @@ function vf_addDeductionLine(d = null) {
     div.dataset.typeId = d?.deduction_type_id ?? '';
     div.innerHTML = `
         <button type="button" class="vf-ded-remove" title="Remove" onclick="vf_removeDeductionLine(${idx})">&times;</button>
-        <div class="vf-ded-type-label"><span class="vf-less">Less:</span> <b>${vf_esc(t?.name) || '—'}</b>${t?.account_code ? ` <span class="vf-ded-acct-hint">${vf_esc([t.account_code, (vf_coaOptions.find(a => a.account_code === t.account_code) || {}).account_title].filter(Boolean).join(' '))}</span>` : ''}</div>
+        <div class="vf-ded-type-label"><span class="vf-less">Less:</span> <b>${vf_esc(t?.name) || '—'}</b>${vf_payrollOtherDed(t) ? ` <span class="vf-ded-acct-hint">various accounts — see the accounting entry</span>` : (t?.account_code ? ` <span class="vf-ded-acct-hint">${vf_esc([t.account_code, (vf_coaOptions.find(a => a.account_code === t.account_code) || {}).account_title].filter(Boolean).join(' '))}</span>` : '')}</div>
         <div class="vf-grid2" style="margin-top:6px;">
             <div class="nha-fg"><label>Rate (%)</label><input type="number" class="vf-ded-rate" min="0" step="0.01" placeholder="Rate %"></div>
             <div class="nha-fg"><label>Deduction Amount (₱)</label><input type="text" inputmode="decimal" class="vf-ded-amount" placeholder="Amount"></div>
@@ -1908,6 +1908,9 @@ function vf_collectDeductions() {
    reaches FOR_ACCOUNTING; here it's just a plain add/remove grid, saved as-is). ───────────────── */
 /* Each ATC row is its own card in the same list as the other deductions (#vf-ded-container), added below the previous one. */
 function vf_clearDeductionRows() { vf_dedRows().forEach(r => r.remove()); }
+// A payroll DV's "Other Payroll Deductions" line groups PFAI, union dues, loans… — each on its own account (the payroll's, in the
+// accounting entry), not the deduction type's default 2-99-99-990: its label says so instead of naming that one account.
+function vf_payrollOtherDed(t) { return !!vf_payrollPeriodId && String(t?.code || '') === 'PAYROLL_OTHER'; }
 function vf_clearAtcRows()       { $vf('vf-ded-container').querySelectorAll('.vf-atc-row').forEach(r => r.remove()); }
 function vf_atcRows()            { return $vf('vf-ded-container').querySelectorAll('.vf-atc-row'); }
 
