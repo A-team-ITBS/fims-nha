@@ -129,6 +129,13 @@ $app->post('/property-record/depreciation-submit', function ($request, $response
     return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
 })->add($jwtMiddleware);
 
+// Edit the Location / Property Number / Item Description of the items of the register
+$app->post('/property-record/item-edit', function ($request, $response, $args) use ($PropertyRecordService) {
+    $result = $PropertyRecordService->itemEdit($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
 // The items of ALL the categories for the Quarterly Depreciation Schedule (?year=, ?quarter=)
 $app->get('/property-record/depreciation-schedule', function ($request, $response, $args) use ($PropertyRecordService) {
     $params = $request->getQueryParams();

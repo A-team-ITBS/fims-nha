@@ -144,10 +144,11 @@ class PropertyRecordService
                             continue;   // only the property accounts
                         }
                         $out[] = [
+                            'edit_key' => 'IAR|' . $r['po_number'] . '|' . (string) ($dr['dr_number'] ?? '') . '|' . $k,
                             'po_number' => $r['po_number'], 'iar_number' => $r['iar_number'], 'dr_number' => (string) ($dr['dr_number'] ?? ''),
                             'rc_id' => $r['rc_id'], 'rc_name' => $r['rc_name'],
                             'account_code' => $code, 'account_title' => $title !== '' ? $title : self::CATEGORIES[$gl],
-                            'description' => (string) ($it['description'] ?? ''), 'serial_no' => $it['serial_no'] ?? null, 'property_no' => $it['property_no'] ?? null,
+                            'description' => (string) ($it['description'] ?? ''), 'serial_no' => $it['serial_no'] ?? null, 'property_no' => $it['property_no'] ?? null, 'location' => (string) ($it['location'] ?? ''), 'desc_override' => (string) ($it['description_full'] ?? ''),
                             'date_acquired' => $dr['delivery_date'] ?? null, 'amount' => (float) ($it['amount'] ?? 0),
                             // the JEV created for the DR's pro-forma (recorded on the DR by the IAR module's Submit)
                             'jev_id' => $dr['jev_id'] ?? null, 'jev_no' => $dr['jev_no'] ?? null, 'jev_date' => null,
@@ -198,16 +199,17 @@ class PropertyRecordService
                     }
                     $docNames[$node] = $names;
                 }
-                foreach ($this->itemsOf($d['line_transaction']) as $k) {
+                foreach ($this->itemsOf($d['line_transaction']) as $ki => $k) {
                     $code = trim((string) ($det['accounts'][0]['account_code'] ?? $k['GL'] ?? ''));
                     $gl   = preg_match('/^(\d+-\d+-\d+-\d+)/', $code, $mt) ? $mt[1] : $code;
                     if (!isset(self::CATEGORIES[$gl])) {
                         continue;
                     }
                     $out[] = [
+                        'edit_key' => 'DON|' . $d['donation_id'] . '|' . $ki,
                         'po_number' => $d['po_number'], 'iar_number' => '', 'dr_number' => '', 'rc_id' => $d['rc_id'], 'rc_name' => $d['rc_name'],
                         'account_code' => $code, 'account_title' => self::CATEGORIES[$gl],
-                        'description' => trim($this->text($k['MODELNO'] ?? '') . ' ' . $this->text($k['ITEMDESC'] ?? '')), 'serial_no' => $k['SNO'] ?? null, 'property_no' => $k['PROPNO'] ?? null,
+                        'description' => trim($this->text($k['MODELNO'] ?? '') . ' ' . $this->text($k['ITEMDESC'] ?? '')), 'serial_no' => $k['SNO'] ?? null, 'property_no' => $k['PROPNO'] ?? null, 'location' => $this->text($k['LOCATION'] ?? ''), 'desc_override' => $this->text($k['DESC_FULL'] ?? ''),
                         'date_acquired' => $k['DATEACQD'] ?: ($det['date_acquired'] ?? null), 'amount' => (float) ($k['COST'] ?? 0),
                         'jev_id' => $d['jev_id'], 'jev_no' => $d['jev_no'], 'jev_date' => $d['jev_date'], 'donated' => true, 'sub_category' => $this->text($k['inv_glcode_sub'] ?? ''), 'unit' => self::UNIT_LABELS[(string) ($k['UNIT'] ?? '')] ?? (string) ($k['UNIT'] ?? ''), 'serial_no_raw' => $this->text($k['SNO'] ?? ''), 'documents' => $docNames[$node], 'donation_id' => (int) $d['donation_id'],
                         'department' => (string) ($det['donor_department'] ?? ''), 'procured_by_dept' => (string) ($d['procured_by_dept'] ?? ''),
@@ -1218,6 +1220,8 @@ class PropertyRecordService
             'location'      => $this->text($k['dept_proj_desc'] ?? ''),
             'department'    => $this->text($k['DEPTCD'] ?? ''),
             'district'      => $this->text($k['District'] ?? ''),
+            'location'      => $this->text($k['LOCATION'] ?? ''),   // the Location within the responsibility center (Edit)
+            'desc_override' => $this->text($k['DESC_FULL'] ?? ''),   // the whole description of the list, as the user typed it (Edit)
             'po_no'         => $this->text($k['PO_NO'] ?? ''),
         ];
     }
@@ -1564,7 +1568,9 @@ class PropertyRecordService
             $items = [];
             foreach ($rows as $r) {
                 foreach ($this->itemsOf($r['line_transaction']) as $k) {
-                    $items[] = $this->display($k, true) + [
+                    $ek = 'PIS|' . $r['po_number'] . '|' . ($k['inv_id'] ?? '');
+                    $u = $this->display($k, true) + [
+                        'edit_key'      => $ek,
                         'saved_po'      => $r['po_number'],
                         'iar_number'    => (string) ($r['iar_number'] ?? ''),
                         'rc_name'       => (string) ($r['rc_name'] ?? ''),
@@ -1573,6 +1579,7 @@ class PropertyRecordService
                         'jev_no'        => (string) ($r['dj_jev_no'] ?? ''),   // a donation: its JEV (shown as the JEV reference/date of the register)
                         'jev_date'      => (string) ($r['dj_jev_date'] ?? ''),
                     ];
+                    $items[] = $u;
                 }
             }
 
@@ -1583,6 +1590,118 @@ class PropertyRecordService
             App\LogError('PropertyRecordService::listSaved - ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Could not load the property records: ' . $e->getMessage()];
+        }
+    }
+
+    // ───────────────────────── edits: Location / Property Number / Item Description ─────────────────────────
+
+    /**
+     * POST /property-record/item-edit { edits: [{ item_key, property_no, item_description, location }] } — the Location within the responsibility center, the Property Number and the Item Description
+     * of an item are written ON the item itself (no extra table): an item of the IAR module in its DR's items (inspection_acceptance_report.line_transaction: property_no / description / location),
+     * an item saved from the PIS or a donated asset in fims.property_records.line_transaction (PROPNO / ITEMDESC / LOCATION). item_key: 'IAR|<po_number>|<dr_number>|<item index>',
+     * 'DON|<property_record_id>|<item index>', 'PIS|<po_number>|<inv_id>'. A blank Property Number keeps the current one; a blank Description goes back to the composed one; a blank Location clears it. The Item Description is the WHOLE description of the list ("1 unit Cabinet Set (sample); SAMPLE (PAR No. SAMPLE-0005)"), kept as typed.
+     */
+    public function itemEdit(array $body, int $userId): array
+    {
+        try {
+            $edits = is_array($body['edits'] ?? null) ? $body['edits'] : [];
+            if (!$edits) {
+                return ['success' => false, 'message' => 'Nothing to save.'];
+            }
+            $clean = [];
+            foreach ($edits as $e) {
+                $key = trim((string) ($e['item_key'] ?? ''));
+                if (!preg_match('/^(IAR|DON|PIS)\|/', $key) || strlen($key) > 250) {
+                    return ['success' => false, 'message' => 'The item could not be identified.'];
+                }
+                $pn  = trim((string) ($e['property_no'] ?? ''));
+                $ds  = trim((string) ($e['item_description'] ?? ''));
+                $loc = trim((string) ($e['location'] ?? ''));
+                if (strlen($pn) > 100 || strlen($loc) > 255 || strlen($ds) > 1000) {
+                    return ['success' => false, 'message' => 'A value is too long.'];
+                }
+                $clean[] = [$key, $pn, $ds, $loc];
+            }
+            $pns = array_filter(array_column($clean, 1), fn ($v) => $v !== '');
+            if (count($pns) !== count(array_unique(array_map('strtoupper', $pns)))) {
+                return ['success' => false, 'message' => 'The same Property Number is entered twice.'];
+            }
+            $json = fn ($v) => $this->q(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '::jsonb';
+            foreach ($clean as [$key, $pn, $ds, $loc]) {
+                $p = explode('|', $key);
+                if ($p[0] === 'IAR') {
+                    [, $po, $dr, $idx] = array_pad($p, 4, '');
+                    $row = App\ExecuteRow('SELECT iar_id, line_transaction FROM fims.inspection_acceptance_report WHERE po_number = ' . $this->q($po) . ' LIMIT 1', 'DB');
+                    $drs = $row ? (is_string($row['line_transaction']) ? json_decode($row['line_transaction'], true) : $row['line_transaction']) : null;
+                    $hit = false;
+                    foreach (is_array($drs) ? array_keys($drs) : [] as $di) {
+                        if (!is_array($drs[$di]) || (string) ($drs[$di]['dr_number'] ?? '') !== $dr || !is_array($drs[$di]['items'] ?? null)) {
+                            continue;
+                        }
+                        $n = -1;
+                        foreach (array_keys($drs[$di]['items']) as $ii) {   // the index of the item among the item arrays (as iarItems() counts)
+                            if (!is_array($drs[$di]['items'][$ii]) || ++$n !== (int) $idx) {
+                                continue;
+                            }
+                            $it = &$drs[$di]['items'][$ii];
+                            if ($pn !== '') {
+                                $it['property_no'] = $pn;
+                            }
+                            if ($ds !== '') {
+                                $it['description_full'] = $ds;   // the whole description of the list, as typed
+                            } else {
+                                unset($it['description_full']);
+                            }
+                            $it['location'] = $loc;
+                            unset($it);
+                            $hit = true;
+                            break 2;
+                        }
+                    }
+                    if (!$hit) {
+                        return ['success' => false, 'message' => 'The item was not found.'];
+                    }
+                    App\Execute('UPDATE fims.inspection_acceptance_report SET line_transaction = ' . $json($drs) . ' WHERE iar_id = ' . (int) $row['iar_id'], 'DB');
+                    continue;
+                }
+                // an item of fims.property_records (saved from the PIS, or a donation)
+                $row = $p[0] === 'DON'
+                    ? App\ExecuteRow("SELECT property_record_id, line_transaction FROM {$this->t} WHERE property_record_id = " . (int) ($p[1] ?? 0), 'DB')
+                    : App\ExecuteRow("SELECT property_record_id, line_transaction FROM {$this->t} WHERE po_number = " . $this->q($p[1] ?? '') . ' LIMIT 1', 'DB');
+                $items = $row ? (is_string($row['line_transaction']) ? json_decode($row['line_transaction'], true) : $row['line_transaction']) : null;
+                $hit   = false;
+                $n     = -1;
+                foreach (is_array($items) ? array_keys($items) : [] as $ii) {
+                    if (!is_array($items[$ii])) {
+                        continue;
+                    }
+                    $n++;
+                    if ($p[0] === 'DON' ? $n !== (int) ($p[2] ?? 0) : (string) ($items[$ii]['inv_id'] ?? '') !== (string) ($p[2] ?? '')) {
+                        continue;
+                    }
+                    if ($pn !== '') {
+                        $items[$ii]['PROPNO'] = $pn;
+                    }
+                    if ($ds !== '') {
+                        $items[$ii]['DESC_FULL'] = $ds;   // the whole description of the list, as typed
+                    } else {
+                        unset($items[$ii]['DESC_FULL']);
+                    }
+                    $items[$ii]['LOCATION'] = $loc;
+                    $hit = true;
+                    break;
+                }
+                if (!$hit) {
+                    return ['success' => false, 'message' => 'The item was not found.'];
+                }
+                App\Execute("UPDATE {$this->t} SET line_transaction = " . $json($items) . ', updated_by = ' . ($userId > 0 ? $userId : 'NULL') . ', updated_at = CURRENT_TIMESTAMP WHERE property_record_id = ' . (int) $row['property_record_id'], 'DB');
+            }
+
+            return ['success' => true, 'message' => 'Saved.'];
+        } catch (\Throwable $e) {
+            App\LogError('PropertyRecordService::itemEdit ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the changes.'];
         }
     }
 
@@ -1650,6 +1769,8 @@ class PropertyRecordService
             $rows[$key]['qty']++;
             $rows[$key]['units'][] = [
                 'inv_id'       => $u['inv_id'],
+                'edit_key'     => $u['edit_key'] ?? '',
+                'desc_override' => $u['desc_override'] ?? '',
                 'property_no'  => $u['property_no'],
                 'department'   => $u['department'],
                 'serial_no'    => $u['serial_no'],
@@ -1675,6 +1796,12 @@ class PropertyRecordService
             $specs   = implode(', ', array_filter([implode(' / ', $serials), implode(' / ', $models)]));
             $r['description_full'] = $r['qty'] . ' ' . $unit . ($r['qty'] === 1 || substr($unit, -1) === 's' ? '' : 's') . ' ' . $r['description']
                 . ($specs !== '' ? '; ' . $specs : '') . ($props ? ' (PAR No. ' . implode(', ', $props) . ')' : '');
+            foreach ($r['units'] as $x) {   // the description typed by the user (Edit) replaces the composed one
+                if (($x['desc_override'] ?? '') !== '') {
+                    $r['description_full'] = $x['desc_override'];
+                    break;
+                }
+            }
             $r['departments']  = $depts;
             $r['department']   = implode(', ', $depts);
             $r['property_nos'] = $props;

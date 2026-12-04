@@ -444,6 +444,24 @@ try {
         </div>
     </div>
 
+    <!-- ═════════ EDIT an item of the register: its Location (within the responsibility center), Property Number and Item Description ═════════ -->
+    <div id="prp-ed-overlay" class="nha-overlay">
+        <div class="nha-modal" style="max-width:560px;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Edit Item</h3><button type="button" class="nha-modal-close" id="prp-ed-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body">
+                <div id="prp-ed-err" class="prp-err" style="display:none;margin-bottom:12px;"></div>
+                <div id="prp-ed-ctx" style="font-size:12px;color:var(--afims-text-muted, #62657E);margin-bottom:12px;"></div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Item Description</label><textarea id="prp-ed-desc" class="nha-filter-input" rows="3" style="width:100%;height:auto;padding:8px 10px;"></textarea></div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
+                <div class="nha-filter-group"><label class="nha-filter-label">Property Number</label><div id="prp-ed-pns"></div></div>
+            </div>
+            <div class="nha-modal-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
+                <button type="button" class="nha-btn nha-btn-secondary" id="prp-ed-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="prp-ed-save">Save</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ═════════ SIGNATORIES: asked before a report opens ═════════ -->
     <div id="prp-sig-overlay" class="nha-overlay">
         <div class="nha-modal" style="max-width:460px;">
@@ -813,8 +831,8 @@ const PRP_CAT_COLORS = ['#0035A9', '#0E9F6E', '#7C3AED', '#D97706', '#DC2626', '
 /* an IAR item as a row of the register (the same columns as an item saved from the PIS): quantity 1, depreciation worked out from its cost and acquired date */
 function prp_iarRow(it, i) {
     const d = prp_depr(it), cost = Number(it.amount || 0), r2 = v => Math.round(v * 100) / 100, begin = prp_accumAt(it, (Number(prp_asOf.slice(0, 4)) - 1) + '-12-31');
-    return { iar_index: i, row_type: 'PAR', qty: null, unit: '', description: it.description, description_full: (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''),
-        departments: [], department: '', location: '', iar_number: it.iar_number, jev_no: it.jev_no, jev_date: it.jev_date, dv_no: it.dv_no, saved_po: it.po_number, po_no: it.po_number, donated: false, date_acquired: it.date_acquired,
+    return { iar_index: i, row_type: 'PAR', qty: null, unit: '', description: it.description, description_full: it.desc_override || (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''),
+        departments: [], department: '', location: it.location || '', edit_key: it.edit_key || '', iar_number: it.iar_number, jev_no: it.jev_no, jev_date: it.jev_date, dv_no: it.dv_no, saved_po: it.po_number, po_no: it.po_number, donated: false, date_acquired: it.date_acquired,
         property_nos: it.property_no ? [it.property_no] : [], property_no: it.property_no || '', cost, acq_cost: cost, add_cost: 0, total_cost: cost, life_years: prp_lifeMonths(it.account_code) / 12, salvage: r2(cost * 0.1),
         accum_begin: begin, depr_year: r2(Math.max(0, d.accum - begin)), monthly_depr: d.monthly, accum_depr: d.accum, book_value: d.nbv, remarks: d.fully ? 'Fully Depreciated' : '',
         status: '', statuses: [], units: [], gl_code: prp_glOf(it.account_code), category: it.account_title, sub_category: '', rc_name: it.rc_name || '' };
@@ -881,7 +899,7 @@ function prp_renderTable() {
         return grp + `<tr>
             <td></td>
             <td style="vertical-align:top;"><div style="font-weight:600;">${prp_dash(it.description_full)}</div></td>
-            ${mid(stack(it.departments, v => prp_dash(v)))}
+            ${mid((it.location ? '<div style="margin:2px 0;">' + prp_esc(it.location) + '</div>' : stack(it.departments, v => prp_dash(v))))}
             <td style="vertical-align:top;text-align:center;">${it.donated
                 ? `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div><div class="prp-sub">${prp_esc(it.saved_po)}</div>`
                 : `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no || it.iar_number)}</code></div>${it.jev_date ? '<div class="prp-sub">' + prp_date(it.jev_date) + '</div>' : ''}${it.dv_no ? '<div class="prp-sub">DV#' + prp_esc(it.dv_no) + '</div>' : ''}<div class="prp-sub">PO#${prp_esc(it.saved_po)}</div>`}</td>
@@ -911,6 +929,10 @@ function prp_renderTable() {
                         <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_viewItem(${prp_items.indexOf(it)});">
                             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                             View
+                        </button>
+                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_editReg(${prp_items.indexOf(it)});">
+                            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                            Edit
                         </button>
                     </div>
                 </div>
@@ -1410,11 +1432,11 @@ function prp_renderDonReg(match) {
     const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
     body.innerHTML = items.map(it => {
         const d = prp_depr(it), cost = Number(it.amount || 0);
-        const full = '1 ' + prp_esc(it.description) + (it.serial_no ? '; ' + prp_esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + prp_esc(it.property_no) + ')' : '');
+        const full = it.desc_override ? prp_esc(it.desc_override) : '1 ' + prp_esc(it.description) + (it.serial_no ? '; ' + prp_esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + prp_esc(it.property_no) + ')' : '');
         return `<tr>
             <td style="vertical-align:top;">${prp_dash(it.rc_name)}</td>
             <td class="prp-desc" style="vertical-align:top;"><div style="font-weight:600;">${full}</div></td>
-            ${mid(prp_dash(it.procured_by_dept))}
+            ${mid(prp_dash(it.procured_by_dept) + (it.location ? '<div class="prp-sub" style="text-align:center;">' + prp_esc(it.location) + '</div>' : ''))}
             <td style="vertical-align:top;text-align:center;"><div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div></td>
             ${mid('<code class="nha-code">' + prp_dash(it.property_no) + '</code>')}
             ${mid(it.donated ? (it.documents && it.documents.length ? it.documents : ['Deed of Donation']).map((n, i) => `<a href="#" class="prp-doc" title="Open the uploaded document" onclick="prp_openDeed(${it.donation_id}, ${i});return false;">${prp_esc(n)}</a>`).join('<br>') : (it.dr_number ? 'Delivery Receipt<br>' + prp_esc(it.dr_number) : ''), 'white-space:normal;')}
@@ -1425,6 +1447,57 @@ function prp_renderDonReg(match) {
             <td style="vertical-align:top;font-style:italic;font-size:11px;">${d.fully ? 'Fully Depreciated' : ''}</td></tr>`;
     }).join('');
 }/* ══════════════════════════════════════════════════════════════
+   EDIT an item (Actions → Edit; the Donated Assets list's Edit): only the Location within the responsibility center, the Property Number and the Item Description.
+   POST /property-record/item-edit { edits: [{ item_key, property_no, item_description, location }] } — the source (IAR module, PIS, donation) is never changed; the edit is read over it.
+   An item saved from the PIS can be a row of several units: the Property Number of each unit is then asked.
+═══════════════════════════════════════════════════════════════ */
+let prp_edUnits = [];
+let prp_edDefault = '';
+function prp_editOpen(ctx, desc, location, units) {
+    prp_edUnits = units;
+    prp_edDefault = desc || '';   // the description as the list shows it: kept as is unless the user types another
+    $prp('prp-ed-err').style.display = 'none';
+    $prp('prp-ed-ctx').innerHTML = ctx;
+    $prp('prp-ed-desc').value = desc || '';
+    $prp('prp-ed-loc').value = location || '';
+    $prp('prp-ed-pns').innerHTML = units.map((u, i) => (units.length > 1 ? '<div style="font-size:11px;color:var(--afims-text-muted, #62657E);margin:6px 0 2px;">' + prp_esc(u.label) + '</div>' : '') + '<input type="text" class="nha-filter-input prp-ed-pn" data-i="' + i + '" style="width:100%;" maxlength="100" value="' + prp_esc(u.property_no || '') + '" placeholder="Property Number">').join('');
+    $prp('prp-ed-overlay').classList.add('open');
+}
+function prp_editIar(i, shown) {
+    const it = prp_iar[i];
+    if (!it || !it.edit_key) { prp_toast('This item cannot be edited.', 'warning'); return; }
+    const full = shown || it.desc_override || ('1 ' + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''));
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, it.location, [{ key: it.edit_key, property_no: it.property_no || '', label: it.description }]);
+}
+function prp_editReg(i) {
+    const it = prp_items[i];
+    if (!it) return;
+    if (it.iar_index !== undefined && it.iar_index !== null) { prp_editIar(it.iar_index, it.description_full); return; }   // an item of the IAR module
+    const units = (it.units || []).filter(u => u.edit_key);
+    if (!units.length) { prp_toast('This item cannot be edited.', 'warning'); return; }
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || ''), it.description_full, it.location || it.department || '', units.map(u => ({ key: u.edit_key, property_no: u.property_no || '', label: [u.serial_no, u.model_no].filter(Boolean).join(' · ') || ('Unit ' + (u.inv_id || '')) })));
+}
+async function prp_editSave() {
+    const err = $prp('prp-ed-err'), btn = $prp('prp-ed-save');
+    const desc = $prp('prp-ed-desc').value.trim(), loc = $prp('prp-ed-loc').value.trim();
+    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, location: loc }));
+    btn.disabled = true;
+    window.PagePreloader?.show();
+    try {
+        const res  = await fetch(PRP_API + '/item-edit', { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ edits }) });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to save the changes.');
+        $prp('prp-ed-overlay').classList.remove('open');
+        prp_toast('Saved.', 'success');
+        await Promise.all([prp_loadSaved(), prp_loadIar()]);
+    } catch (e) {
+        err.textContent = e.message; err.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        window.PagePreloader?.hide();
+    }
+}
+/* ══════════════════════════════════════════════════════════════
    PREVIEW REPORT — "Lapsing Schedule - Donated Assets" (Donated Assets tab), print for signature.
    The layout of the old Property Records lapsing schedule (old_data_for_report/js/property-records.js → _printLapsingForSignature): the register columns, grouped by
    responsibility area with a SUB-TOTAL, "GRAND TOTAL", the signatories. It lists the donated assets of the tab (the filters / the category card apply).
@@ -1471,7 +1544,7 @@ async function prp_recLapsing() {
             rowsHtml += `<tr class="frp-rc-row"><td>${esc(rc)}:</td>${'<td></td>'.repeat(totalCols - 1)}</tr><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>`;
             items.forEach(it => {
                 const jev = ((it.jev_no || it.iar_number) ? `<div>${esc(it.jev_no || it.iar_number)}</div>` : '') + (it.jev_date ? `<div>${esc(fmtDate(it.jev_date))}</div>` : '') + (it.dv_no ? `<div>DV#${esc(it.dv_no)}</div>` : '') + (it.saved_po ? `<div>PO#${esc(String(it.saved_po).replace(/^PO-/i, ''))}</div>` : '');
-                const locs = (it.departments && it.departments.length ? it.departments : [it.department || '']).map(d => `<div>${esc(d || '')}</div>`).join('');
+                const locs = it.location ? `<div>${esc(it.location)}</div>` : (it.departments && it.departments.length ? it.departments : [it.department || '']).map(d => `<div>${esc(d || '')}</div>`).join('');
                 const props = (it.property_nos && it.property_nos.length ? it.property_nos : [it.property_no || '']).map(p => `<div>${esc(p || '')}</div>`).join('');
                 rowsHtml += `<tr><td></td>
                     <td style="white-space:normal;word-break:break-word;text-align:left;">${esc(it.description_full || it.description || '')}</td>
@@ -1586,10 +1659,10 @@ async function prp_donLapsing() {
             rowsHtml += `<tr class="frp-rc-row"><td>${esc(rc)}:</td>${'<td></td>'.repeat(totalCols - 1)}</tr><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>`;
             list.forEach(r => {
                 const it = r.it;
-                const full = esc(it.description) + (it.serial_no ? '; ' + esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + esc(it.property_no) + ')' : '');
+                const full = it.desc_override ? esc(it.desc_override) : esc(it.description) + (it.serial_no ? '; ' + esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + esc(it.property_no) + ')' : '');
                 rowsHtml += `<tr><td></td>
                     <td style="white-space:normal;word-break:break-word;text-align:left;">${full}</td>
-                    <td style="text-align:center;">${esc(it.procured_by_dept || '')}</td>
+                    <td style="text-align:center;">${esc(it.procured_by_dept || '')}${it.location ? `<div>${esc(it.location)}</div>` : ''}</td>
                     <td style="text-align:center;">${it.jev_no ? '<div>' + esc(it.jev_no) + '</div>' : ''}${it.jev_date ? '<div>' + esc(fmtDate(it.jev_date)) + '</div>' : ''}</td>
                     <td style="text-align:center;">${esc(it.property_no || '')}</td>
                     <td style="text-align:center;white-space:normal;word-break:break-word;width:90px;max-width:90px;">${esc((it.documents || []).join(', '))}</td>
@@ -1793,7 +1866,7 @@ function prp_open(i) {
             row('Additional Cost (b)', num(it.add_cost))) +
         card('Responsibility Center &amp; Location',
             row('Responsibility Center', prp_dash(it.rc_name) + (it.rc_center_code ? `<div class="prp-md-sub">${prp_esc(it.rc_center_code)}</div>` : '')) +
-            row('Location/Department within Responsibility Area', prp_dash(it.district || it.location) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''))) +
+            row('Location/Department within Responsibility Area', prp_dash(it.location || it.district) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''))) +
         card('Units (' + units.length + ')',
             `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th style="text-align:right;">Cost</th><th>Status</th></tr></thead><tbody>` +
             units.map(u => `<tr><td><span class="prp-md-code">${prp_dash(u.property_no)}</span></td><td>${prp_dash(u.department)}</td><td>${prp_dash(u.serial_no)}</td><td>${prp_dash(u.model_no)}</td><td class="amt">${prp_money(u.cost)}</td><td>${prp_badge(u.status, u.status_label)}</td></tr>`).join('') +
@@ -1918,7 +1991,7 @@ function prp_renderSearchRows() {
             <td style="vertical-align:top;">${prp_dash(it.unit)}</td>
             <td style="vertical-align:top;white-space:nowrap;">${prp_date(it.date_acquired)}</td>
             <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(it.cost)}</strong></td>
-            <td style="vertical-align:top;"><div style="font-weight:700;">${prp_dash(it.district || it.location)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
+            <td style="vertical-align:top;"><div style="font-weight:700;">${prp_dash(it.location || it.district)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
             <td style="vertical-align:top;">${prp_badge(it.status, it.status_label)}</td>
             <td style="vertical-align:top;">${it.saved ? '<span class="nha-bdg nha-bdg-green">Saved</span>' : (!it.is_property ? '<span class="nha-bdg" style="color:#B45309;background:#FEF3C7;white-space:normal;" title="PIS TYPENO ' + prp_esc(it.type_no) + '">Not a property record</span>' : '—')}</td>
         </tr>`;
@@ -2450,6 +2523,8 @@ async function prp_qdRun(q) {
 function prp_dpBind() {
     $prp('prp-rec-qdep').addEventListener('click', () => prp_sigAsk(() => prp_qdOpen('all')));
     $prp('prp-don-qdep').addEventListener('click', () => prp_sigAsk(() => prp_qdOpen('donated')));
+    $prp('prp-ed-save').addEventListener('click', prp_editSave);
+    ['prp-ed-close', 'prp-ed-cancel'].forEach(id => $prp(id).addEventListener('click', () => $prp('prp-ed-overlay').classList.remove('open')));
     $prp('prp-sig-ok').addEventListener('click', prp_sigOk);
     $prp('prp-sig-cancel').addEventListener('click', () => $prp('prp-sig-overlay').classList.remove('open'));
     $prp('prp-sig-close').addEventListener('click', () => $prp('prp-sig-overlay').classList.remove('open'));
