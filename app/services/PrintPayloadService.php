@@ -182,10 +182,14 @@ class PrintPayloadService
             'allocated_amount' => $allocatedStr,
             'remarks' => (string) ($a['remarks'] ?? ''),
             // the CO certificate's validity wording: for bidding purposes / for whatever legal purpose it may serve
-            'is_bidding' => self::truthy($a['is_bidding'] ?? false),
+            'purpose' => (string) ($a['purpose'] ?? ''),
             'fund_source_name' => self::fundSource($lines),
-            // the day the request was created (the LAA writes its day without the leading zero)
-            'date' => self::longDate($a['created_at'] ?? null, $type === 'LAA' ? 'F j, Y' : 'F d, Y'),
+            // The Budget Officer's own endorsement date (fims.budget_allocation.budget_officer_processed_at, stamped
+            // by BudgetAllocationService::process() on THAT step's approve) once it has one; before that, the
+            // requesting office's own Request Date (request_date — "90", stamped once at creation, shown in the
+            // form's own Request Date section); created_at is the last resort, for a record that predates both
+            // columns (the LAA writes its day without the leading zero).
+            'date' => self::longDate($a['budget_officer_processed_at'] ?? $a['request_date'] ?? $a['created_at'] ?? null, $type === 'LAA' ? 'F j, Y' : 'F d, Y'),
         ];
         // A Regional / District requesting office prints the regional CBA.
         if ($regional) {
@@ -348,11 +352,21 @@ class PrintPayloadService
         foreach ($lines as $l) {
             $t = trim((string) ($l['type_of_fund'] ?? ''));
             if ($t !== '') {
-                return $t;
+                return self::fundSourceLabel($t);
             }
         }
 
         return '';
+    }
+
+    /**
+     * The printed label for a Type of Fund. Every "NG Support" variant (fims.type_of_fund: "NG SUPPORT - GAA" / "-
+     * NF" / "- UF") reads as "NG Subsidy" on the certificates, regardless of which one it is — everything else
+     * (Trust Fund, Corporate Receipt, ...) prints as stored.
+     */
+    private static function fundSourceLabel(string $name): string
+    {
+        return stripos($name, 'ng support') === 0 ? 'NG Subsidy' : $name;
     }
 
     /** A stored amount ("1,500.50", 1500.5, null, junk) -> a non-negative float; junk counts as 0. */
@@ -366,11 +380,6 @@ class PrintPayloadService
     private static function money(float $v): string
     {
         return number_format($v, 2, '.', '');
-    }
-
-    private static function truthy(mixed $v): bool
-    {
-        return $v === true || $v === 1 || in_array(strtolower(trim((string) $v)), ['1', 't', 'true', 'yes', 'on'], true);
     }
 
     /** The calendar day of a timestamp ("2026-11-16 09:15:00.5+08") as Y-m-d, '' when it is not one. */

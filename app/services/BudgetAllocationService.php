@@ -46,14 +46,16 @@ class BudgetAllocationService
      * The statuses of the review step, by NAME (their ids differ per install, so they are looked up — see
      * getStatusIdByName()). A request is "For Review" once its requester submits it; the Financial Management
      * Department then moves it step by step to Approved, or to Returned (process(), REVIEW_STEPS). Seeded by
-     * sample_data/06 and 07 and seed_data/04.
+     * sample_data/06 and 07 and seed_data/04, 17, 18.
      */
     private const STATUS_FOR_REVIEW = 'For Review';
+    private const STATUS_FOR_DIVISION_CHIEF = 'For Division Chief';
     private const STATUS_FOR_DIVISION_MANAGER = 'For Division Manager';
     private const STATUS_FOR_DEPARTMENT_MANAGER = 'For Department Manager';
     private const STATUS_APPROVED = 'Approved';
     private const STATUS_RETURNED = 'Returned';
-    private const STATUS_RETURNED_TO_SECTION_CHIEF = 'Returned to Section Chief';
+    private const STATUS_RETURNED_TO_BUDGET_OFFICER = 'Returned to Budget Officer';
+    private const STATUS_RETURNED_TO_DIVISION_CHIEF = 'Returned to Division Chief';
     private const STATUS_RETURNED_TO_DIVISION_MANAGER = 'Returned to Division Manager';
 
     /**
@@ -61,30 +63,43 @@ class BudgetAllocationService
      * uac.user_levels row — its id differs per install), the status an approval ('next') moves it to and the status a
      * Return ('return') moves it to. Only the last approval ('Approved') gives the request its allocation number.
      *
-     *   For Review  -> FMD Section Chief -> For Division Manager -> FMD Division Manager
-     *               -> For Department Manager -> FMD Department Manager -> Approved
+     *   For Review  -> Budget Officer -> For Division Chief -> FMD Division Chief -> For Division Manager
+     *               -> FMD Division Manager -> For Department Manager -> FMD Department Manager -> Approved
+     *
+     * (A new Division Chief step was inserted right after the first one — "02 - alter_table/88" (fims) renames the
+     * "Returned to ..." status that used to read "Returned to Section Chief". The first step's actor is the SAME
+     * "Budget Officer" uac.user_levels row BudgetReqService's own review chain uses — deliberately shared, not a
+     * separate "FMD Budget Officer" level: "00 - uac/02 - alter_table/07" merges any such level a database already
+     * has into it. Holding "Budget Officer" therefore grants both chains; there is no FMD-only variant of it.)
      *
      * A Return goes back ONE step, to the user who endorsed it, who then sees it in their own status and can endorse
-     * it again or return it further; only the Section Chief's Return reaches the requesting office ('Returned'):
+     * it again or return it further; only the Budget Officer's Return reaches the requesting office ('Returned'):
      *   Department Manager returns -> 'Returned to Division Manager' (acted on by the Division Manager)
-     *   Division Manager returns   -> 'Returned to Section Chief'    (acted on by the Section Chief)
-     *   Section Chief returns      -> 'Returned'                     (back to the requesting office)
+     *   Division Manager returns   -> 'Returned to Division Chief'   (acted on by the Division Chief)
+     *   Division Chief returns     -> 'Returned to Budget Officer'   (acted on by the Budget Officer)
+     *   Budget Officer returns     -> 'Returned'                     (back to the requesting office)
      */
     private const REVIEW_STEPS = [
         self::STATUS_FOR_REVIEW => [
-            'actor' => 'FMD Section Chief',      'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED,
+            'actor' => 'Budget Officer',         'next' => self::STATUS_FOR_DIVISION_CHIEF,     'return' => self::STATUS_RETURNED,
+        ],
+        self::STATUS_FOR_DIVISION_CHIEF => [
+            'actor' => 'FMD Division Chief',     'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED_TO_BUDGET_OFFICER,
         ],
         self::STATUS_FOR_DIVISION_MANAGER => [
-            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_SECTION_CHIEF,
+            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_DIVISION_CHIEF,
         ],
         self::STATUS_FOR_DEPARTMENT_MANAGER => [
             'actor' => 'FMD Department Manager', 'next' => self::STATUS_APPROVED,               'return' => self::STATUS_RETURNED_TO_DIVISION_MANAGER,
         ],
-        self::STATUS_RETURNED_TO_SECTION_CHIEF => [
-            'actor' => 'FMD Section Chief',      'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED,
+        self::STATUS_RETURNED_TO_BUDGET_OFFICER => [
+            'actor' => 'Budget Officer',         'next' => self::STATUS_FOR_DIVISION_CHIEF,     'return' => self::STATUS_RETURNED,
+        ],
+        self::STATUS_RETURNED_TO_DIVISION_CHIEF => [
+            'actor' => 'FMD Division Chief',     'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED_TO_BUDGET_OFFICER,
         ],
         self::STATUS_RETURNED_TO_DIVISION_MANAGER => [
-            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_SECTION_CHIEF,
+            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_DIVISION_CHIEF,
         ],
     ];
 
@@ -106,6 +121,7 @@ class BudgetAllocationService
         'po_number' => 50,
         'workflow_route' => 20,
         'payee_name' => 255, // free-text Payee, mutually exclusive with vendor_id — see normalize() and validateReferences()
+        'purpose' => 100, // the Memo Request form's Purpose pick, free text (e.g. "Bidding Purpose", "Others") — see "02 - alter_table/86"
     ];
 
     /** VARCHAR columns of ONE project block (fims.budget_allocation_project) → max length. Same widths as the
@@ -158,7 +174,7 @@ class BudgetAllocationService
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
         a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
-        a.workflow_route, a.category_id, a.is_bidding, a.multiple_node_id, a.status_id, a.user_id,
+        a.workflow_route, a.category_id, a.purpose, a.multiple_node_id, a.status_id, a.user_id,
         a.created_at, a.updated_at';
 
     // -----------------------------------------------------------------------
@@ -789,18 +805,19 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
     // Review — /budget_allocation/process/{id}
     //
-    // The Financial Management Department (FMD) reviews a request that its office submitted for review, in three steps
-    // (REVIEW_STEPS): For Review (FMD Section Chief) -> For Division Manager (FMD Division Manager) ->
-    // For Department Manager (FMD Department Manager) -> Approved. At each step:
+    // The Financial Management Department (FMD) reviews a request that its office submitted for review, in four steps
+    // (REVIEW_STEPS): For Review (Budget Officer) -> For Division Chief (FMD Division Chief) ->
+    // For Division Manager (FMD Division Manager) -> For Department Manager (FMD Department Manager) -> Approved. At
+    // each step:
     //   approve -> the next status of the chain; the LAST approval gives 'Approved' and the ALLOCATION NUMBER (below);
     //   return  -> ONE step back, to the user who endorsed it (status 'Returned to Division Manager' / 'Returned to
-    //              Section Chief', which that user acts on); the Section Chief's return gives 'Returned' (back to the
-    //              requesting office). No number either way. EVERY return needs REMARKS (the reason: required, at most
-    //              REMARKS_MAX_LENGTH characters): they are saved on budget_allocation.remarks (alter_table/28) in the
+    //              Division Chief' / 'Returned to Budget Officer', which that user acts on); the Budget Officer's return
+    //              gives 'Returned' (back to the requesting office). No number either way. EVERY return needs REMARKS
+    //              (the reason: required, at most REMARKS_MAX_LENGTH characters): they are saved on budget_allocation.remarks (alter_table/28) in the
     //              same UPDATE as the status change, and the Process / View modal shows them on a returned request. An
     //              approval leaves them as they were.
     // Only an FMD user may do this (the central review RC, GlobalService::isCentralReviewRc — read with getUserRcId, which
-    // fails closed), only to a request that is in one of the three review statuses, and only when the user holds the
+    // fails closed), only to a request that is in one of the four review statuses, and only when the user holds the
     // user level of that step — EXCEPT a superadmin (isSuperAdmin), who needs neither the FMD office nor the step's user
     // level and may approve or return at every step. The status change and the number are written in ONE transaction, and the UPDATE itself
     // re-checks the status, so two reviewers acting at once cannot both succeed.
@@ -868,6 +885,12 @@ class BudgetAllocationService
             $set = ["status_id = {$targetId}", 'updated_at = CURRENT_TIMESTAMP'];
             if ($decision === 'return') {
                 $set[] = 'remarks = '.App\QuotedValue($remarks, DataType::STRING, 'DB');
+            }
+            // The certificate's printed date (PrintPayloadService::forAllocation()) is the Budget Officer's own
+            // approval, not when the request was drafted — stamped only on THAT step's approve, overwritten if they
+            // ever re-approve after a Return (the latest endorsement is the one that matters for what prints).
+            if ($decision === 'approve' && $step['actor'] === 'Budget Officer') {
+                $set[] = 'budget_officer_processed_at = CURRENT_TIMESTAMP';
             }
             $number = trim((string) ($row['allocation_number'] ?? ''));
             if ($isFinal && $number === '') {
@@ -1045,7 +1068,7 @@ class BudgetAllocationService
             // where a Return sends it, and whom (the actor of that step; null = back to the requesting office)
             'return_status' => $step['return'],
             'return_actor' => self::REVIEW_STEPS[$step['return']]['actor'] ?? null,
-            'is_returned' => in_array($step['status'], [self::STATUS_RETURNED_TO_SECTION_CHIEF, self::STATUS_RETURNED_TO_DIVISION_MANAGER], true),
+            'is_returned' => in_array($step['status'], [self::STATUS_RETURNED_TO_BUDGET_OFFICER, self::STATUS_RETURNED_TO_DIVISION_CHIEF, self::STATUS_RETURNED_TO_DIVISION_MANAGER], true),
             // a superadmin may decide it at any step; anyone else must be FMD AND hold the step's user level
             'can_decide' => $this->isSuperAdmin($userId)
                 || ($this->isReviewer($userId) && $this->hasUserLevel($userId, $step['actor'])),
@@ -1874,11 +1897,6 @@ class BudgetAllocationService
             }
         }
 
-        if (array_key_exists('is_bidding', $body)) {
-            $b = $body['is_bidding'];
-            $clean['is_bidding'] = ($b === null || $b === '') ? null : filter_var($b, FILTER_VALIDATE_BOOLEAN);
-        }
-
         // Vendor / Payee are mutually exclusive: picking a real Vendor clears any typed Payee and vice versa
         // (see validateReferences() for the "one of the two" requirement). Only enforced when the body actually
         // touches one of them — an update that sends neither leaves both columns alone.
@@ -1931,9 +1949,6 @@ class BudgetAllocationService
         }
         if (in_array($field, self::AMOUNT_FIELDS, true)) {
             return number_format((float) $value, 2, '.', '');
-        }
-        if ($field === 'is_bidding') {
-            return $value ? 'TRUE' : 'FALSE';
         }
         if ($field === 'multiple_node_id') {
             return App\QuotedValue((string) $value, DataType::STRING, 'DB').'::uuid';

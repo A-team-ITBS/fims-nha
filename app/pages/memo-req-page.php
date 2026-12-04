@@ -136,7 +136,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-menu-trigger:hover { background:#2E59
             </svg>
         </div>
         <div>
-            <h1 class="app-page-title"><?php echo htmlspecialchars(implode('/', $_mrq_types)); ?> Memo Requests</h1>
+            <h1 class="app-page-title">Allocation (<?php echo htmlspecialchars(implode('/', $_mrq_types)); ?>)</h1>
             <p class="app-page-subtitle"><?php echo $_mrq_canProcess
                 ? 'Review the memo requests the offices have submitted — endorse, approve or return them.'
                 : 'Create a memo request, submit it for review and follow its status.'; ?></p>
@@ -284,8 +284,8 @@ include_once __DIR__.'/readone/print-preview-readone.php';
    Process → (Actions menu, FMD — instead of Edit / Delete — and a superadmin — besides them) the details modal with
              Endorse / Approve / Return:
              readone/memo-process-readone.php (mpr_*), PATCH /budget_allocation/process/{id}. The review is a chain:
-             For Review (FMD Section Chief) -> For Division Manager (FMD Division Manager) -> For Department Manager
-             (FMD Department Manager) -> Approved; Return at any step. The buttons show only for the user level whose
+             For Review (Budget Officer) -> For Division Chief (FMD Division Chief) -> For Division Manager
+             (FMD Division Manager) -> For Department Manager (FMD Department Manager) -> Approved; Return at any step. The buttons show only for the user level whose
              step it is — and for a superadmin at EVERY step, with no restriction (the API agrees). Every Return needs REMARKS (typed in the modal, saved on budget_allocation.remarks); a request
              that is back with someone shows the last return's remarks at the top of its View / Process modal.
 
@@ -354,8 +354,8 @@ const $mrq = id => document.getElementById(id);
 function mrq_sameStatus(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
 // Only a request that is still a Draft can be sent on for review.
 function mrq_isDraft(r)       { return mrq_sameStatus(r.status_name, MRQ_STATUS_DRAFT); }
-// A request the FMD review sent back to the requesting office (status exactly "Returned" — NOT "Returned to Section Chief" /
-// "Returned to Division Manager", which are with FMD): its office can Edit it again, and the form's Save dialog offers
+// A request the FMD review sent back to the requesting office (status exactly "Returned" — NOT "Returned to Budget Officer" /
+// "Returned to Division Chief" / "Returned to Division Manager", which are with FMD): its office can Edit it again, and the form's Save dialog offers
 // "Submit for Review" to send it on once corrected.
 function mrq_isReturned(r)    { return mrq_sameStatus(r.status_name, MRQ_STATUS_RETURNED); }
 // A request that has been given its final approval (status exactly "Approved"). A CAF can only be created for such an RFA.
@@ -573,7 +573,7 @@ function mrq_renderTable(rows) {
             <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">
                 ${r.allocation_type ? `<span class="nha-bdg nha-bdg-blue">${mrq_esc(r.allocation_type)}</span>` : ''}
                 ${r.document_type   ? `<span class="nha-bdg nha-bdg-gray">${mrq_esc(r.document_type)}</span>` : ''}
-                ${mrq_truthy(r.is_bidding) ? '<span class="nha-bdg nha-bdg-purple">Bidding</span>' : ''}
+                ${/bidding/i.test(r.purpose || '') ? '<span class="nha-bdg nha-bdg-purple">Bidding</span>' : ''}
             </div>
             ${mrq_parentRefOf(r) ? `<div class="nha-td-sub" style="margin-top:3px;">↳ ${mrq_esc(mrq_parentRefOf(r))}</div>` : ''}
         </td>
@@ -654,23 +654,10 @@ function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved =
                 Create CAF
             </button>`;
 
-    // Print: the printed form of this request (CBA / RFA / LAA by its allocation type). The CBA and LAA forms — and an RFA's CAF,
-    // below — are for FMD users and administrators to print. An RFA is also printed by the office that raised it and by the Region
-    // above it: any user with an office (MRQ_HAS_OFFICE) — this list holds only the requests of their own office and those under it.
-    // A row has no Print for anyone else (hiding it is cosmetic: the API refuses them too, routes/print.php).
-    const canPrint = !['CBA', 'RFA', 'LAA'].includes(type) || MRQ_IS_FMD || MRQ_IS_ADMIN || (type === 'RFA' && MRQ_HAS_OFFICE);
+    // Print CAF icon — Print itself was dropped from this menu (it stays reachable from View's own Print
+    // button, readone/memo-process-readone.php's mpr_printOptions() — mrq_printAllocation() is still called
+    // from there), only Print CAF below still needs the icon here.
     const printIcon ='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>';
-    // RFA / LAA printing is paused (PRP_PAUSED in readone/print-preview-readone.php): their Print item shows, disabled.
-    const printPaused = typeof prp_isPaused === 'function' && prp_isPaused(type);
-    const printItem = !canPrint ? '' : printPaused
-        ? `<button type="button" class="nha-menu-item" data-action="print" disabled style="opacity:.45;cursor:not-allowed;" title="Printing the ${mrq_esc(type)} is paused for now">
-                ${printIcon}
-                Print
-            </button>`
-        : `<button type="button" class="nha-menu-item" data-action="print" title="Print this ${mrq_esc(type || 'request')}" onclick="mrq_closeMenus();mrq_printAllocation(${id});">
-                ${printIcon}
-                Print
-            </button>`;
     // Print CAF: RFA rows only, for an FMD user or a superadmin, once the RFA has a CAF (`hasCaf` — there is nothing to
     // print before that, for either role — see canCreateCaf's own comment on why admin isn't exempt from this one
     // either). The row knows THAT it has a CAF, not which: they are looked up when it is clicked.
@@ -683,7 +670,7 @@ function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved =
     // FMD gets Process instead of Edit / Delete; a superadmin gets Process AND keeps Edit / Delete (no restriction).
     const processSection = MRQ_CAN_PROCESS ? processItem : '';
     const editSection    = (MRQ_IS_ADMIN || !MRQ_IS_FMD) ? (isDraft ? editAndDelete : (isReturned ? editItem : '')) : '';
-    const sections = [viewItem + printItem, previewItem, processSection, editSection, cafItem + printCafItem]
+    const sections = [viewItem, previewItem, processSection, editSection, cafItem + printCafItem]
         .filter(Boolean)
         .join('<div class="nha-menu-divider"></div>');
     return `<div class="nha-tools-menu">
@@ -721,8 +708,6 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') mrq_closeMenus(); });
 document.addEventListener('scroll', mrq_closeMenus, true);
-
-function mrq_truthy(v) { return v === true || v === 1 || v === '1' || v === 't' || v === 'true'; }
 
 /* ── Pagination ────────────────────────────────────────────── */
 function mrq_renderPagination(p) {

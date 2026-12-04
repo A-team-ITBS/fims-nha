@@ -11,9 +11,10 @@
  * details read-only: the request itself, Program / Sub-Program / Project, PR / PO, the purpose, the budget
  * allocation lines and the supporting documents.
  *
- * The review is a chain of three steps, each acted on by one FMD user level (BudgetAllocationService::REVIEW_STEPS):
- *   For Review (FMD Section Chief) -> For Division Manager (FMD Division Manager)
- *   -> For Department Manager (FMD Department Manager) -> Approved
+ * The review is a chain of four steps, each acted on by one user level (BudgetAllocationService::REVIEW_STEPS):
+ *   For Review (Budget Officer — shared with BudgetReqService's own chain, not an FMD-only level) -> For Division
+ *   Chief (FMD Division Chief) -> For Division Manager (FMD Division Manager) -> For Department Manager
+ *   (FMD Department Manager) -> Approved
  * The read answers with data.review { in_review, actor, next_status, is_final, can_decide } for the logged-in user.
  *
  * Tabs — once a CAF has been saved for an RFA (form/caf-form.php -> fims.caf), the modal gets two tabs under its header: "Details"
@@ -37,8 +38,9 @@
  *            allocation type and document type (CBA / RFA / LAA; RFA 57 for COE, 87 for CO), in the same step. The
  *            number is not shown before that: it is only generated then.
  *   Return   { decision: "return", remarks } at any step, ONE step back: the Department Manager's goes to "Returned to Division
- *            Manager" and the Division Manager's to "Returned to Section Chief" — those statuses are steps of the chain
- *            too, so that user sees Endorse / Return again; the Section Chief's goes to "Returned", back to the
+ *            Manager", the Division Manager's to "Returned to Division Chief" and the Division Chief's to "Returned to
+ *            Budget Officer" — those statuses are steps of the chain too, so that user sees Endorse / Return again; the
+ *            Budget Officer's goes to "Returned", back to the
  *            requesting office. No number. EVERY return needs REMARKS — the box under the details (required, at most
  *            2000 characters; checked here and by the API), saved on fims.budget_allocation.remarks. On a request that is
  *            back with someone ("Returned…") the last return's remarks show in a card at the top, in View mode too, so the
@@ -48,7 +50,7 @@
  *
  * Self-contained styling (mpr-*): it does not depend on the shared stylesheet, so a missing or older cached copy of it can
  * never turn this into an inline block (the same safeguard the memo form has). Depends on these from memo-req-page.php:
- * mrq_request, mrq_esc, mrq_money, mrq_statusBadge, mrq_statusColor, mrq_truthy, mrq_refOf, mrq_toast, mrq_load and MRQ_API.
+ * mrq_request, mrq_esc, mrq_money, mrq_statusBadge, mrq_statusColor, mrq_refOf, mrq_toast, mrq_load and MRQ_API.
  */
 ?>
 
@@ -76,10 +78,31 @@
 .mpr-tab-count { display:inline-block;min-width:18px;margin-left:5px;padding:0 5px;font-size:11px;line-height:18px;text-align:center;border-radius:9px;
     color:#fff;background:var(--afims-primary, #0035A9); }
 .mpr-body { padding:18px 20px 6px;overflow-y:auto; }
+/* Details (left) + live Print Preview (right) side by side — mpr_loadPreview(). Only the left column shows at all
+   for a type/user the Print button is itself hidden for (mpr-preview-pane stays [hidden], mpr-split stays one column). */
+.mpr-split { display:flex;min-height:0;flex:1 1 auto;overflow:hidden; }
+.mpr-body-col { flex:1 1 50%;min-width:0;display:flex;flex-direction:column;overflow-y:auto; }
+.mpr-preview-pane { flex:1 1 50%;min-width:0;display:flex;flex-direction:column;
+    border-left:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF); }
+.mpr-preview-pane[hidden] { display:none; }
+.mpr-preview-hdr { flex-shrink:0;padding:10px 16px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--afims-text-secondary, #475569);border-bottom:1px solid var(--afims-border, #E4ECF2); }
+.mpr-preview-frame { flex:1 1 auto;width:100%;border:none;background:#fff; }
+.mpr-preview-frame[hidden] { display:none; }
+.mpr-preview-msg { padding:18px;text-align:center;font-size:12.5px;color:#8A94A6; }
+.mpr-preview-msg[hidden] { display:none; }
+@media (max-width:991.98px) {
+    .mpr-split { flex-direction:column;overflow-y:auto; }
+    .mpr-body-col { overflow-y:visible; }
+    .mpr-preview-pane { border-left:none;border-top:1px solid var(--afims-border, #E4ECF2);min-height:420px; }
+}
 .mpr-card { margin-bottom:14px;padding:14px 18px;background:var(--afims-surface, #FFFFFF);
     border:1px solid var(--afims-border, #E4ECF2);border-radius:12px; }
-.mpr-card-title { margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
-    color:var(--afims-text-secondary, #475569); }
+/* font-weight is already maxed at 900 — the typeface has no heavier file for the browser to pick, so a further
+   "bolder" request is synthesized with a text-stroke (thickens the glyph outline) rather than a weight number. */
+.mpr-card-title { margin:0 0 10px;padding-bottom:10px;font-size:14px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;
+    color:var(--afims-text-secondary, #475569);border-bottom:1px solid var(--afims-border, #E4ECF2);
+    -webkit-text-stroke:.5px currentColor; }
 .mpr-row { display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;align-items:baseline;padding:4px 0;font-size:13px; }
 .mpr-k { font-weight:600;color:var(--afims-text-secondary, #475569); }
 .mpr-v { overflow-wrap:anywhere; }
@@ -88,6 +111,17 @@
     background:var(--afims-surface, #FFFFFF);border:1px solid #E6EBF6;border-radius:4px; }
 .mpr-num { font:700 13px/1.4 'IBM Plex Mono',monospace;letter-spacing:.02em; }
 .mpr-sub { margin-top:2px;font-size:11.5px;color:#8A94A6; }
+/* The Review Step row's 4-box chain (mpr_reviewStepGrid()) — Budget Officer / Division Chief / Division Manager /
+   Department Manager, in order; the current one highlighted, everything before it checked off as done. */
+.mpr-steps-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;max-width:480px;margin-bottom:6px; }
+.mpr-step-card { padding:8px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:var(--afims-surface, #FFFFFF); }
+.mpr-step-card.is-current { border-color:var(--afims-primary, #0035A9);background:color-mix(in srgb, var(--afims-primary, #0035A9) 6%, var(--afims-surface, #FFFFFF)); }
+.mpr-step-card.is-done { opacity:.65; }
+.mpr-step-role { font-size:12.5px;font-weight:700;color:var(--afims-heading, #000E3E); }
+.mpr-step-sub { margin-top:2px;font-size:11px;color:#8A94A6; }
+.mpr-step-card.is-current .mpr-step-sub { color:var(--afims-primary, #0035A9);font-weight:600; }
+.mpr-step-check { color:#16A34A;font-weight:700; }
+@media (max-width:520px) { .mpr-steps-grid { grid-template-columns:1fr;max-width:none; } }
 .mpr-desc { white-space:pre-wrap;font-size:13px;line-height:1.55; }
 .mpr-tbl-wrap { overflow-x:auto;border:1px solid var(--afims-border, #E4ECF2);border-radius:10px; }
 .mpr-tbl { width:100%;border-collapse:collapse;font-size:12.5px; }
@@ -96,6 +130,7 @@
 .mpr-tbl td { padding:9px 12px;vertical-align:top;border-top:1px solid var(--afims-border, #E4ECF2); }
 .mpr-tbl .mpr-amt { text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
 .mpr-tbl tfoot td { font-weight:700;background:var(--afims-surface-subtle, #F4F7FA); }
+.mpr-fmd-chk { width:16px;height:16px;cursor:pointer; }
 .mpr-empty, .mpr-loading { padding:14px;text-align:center;font-size:12.5px;color:#8A94A6; }
 .mpr-docs { margin:0;padding-left:18px;font-size:13px; }
 .mpr-docs a { color:#1D4ED8;text-decoration:none; }
@@ -104,6 +139,24 @@
    read-only in View mode. Saved together with Endorse / Return / Approve — see mpr_decide(). */
 .mpr-desc-input { display:block;width:100%;min-height:70px;padding:8px 10px;font:13px/1.55 inherit;color:inherit;
     background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;resize:vertical;box-sizing:border-box; }
+/* Budget Details card (mpr_budgetDetailsCard()) — 3-column grid of read-only boxes, mirroring the Memo Request
+   form's own "COB Balance" look (form/budget-allocation-form.php's .baa-earmarks-balance). */
+.mpr-bd-sub { margin-bottom:10px;font-size:12.5px;color:#8A94A6; }
+.mpr-bd-grid { display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:12px; }
+.mpr-bd-label { margin-bottom:4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+    color:var(--afims-text-secondary, #475569); }
+.mpr-bd-box { padding:8px 10px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface-subtle, #F4F7FA);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+.mpr-bd-box.is-strong { font-weight:700; }
+@media (max-width:640px) { .mpr-bd-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+/* Purpose and Description card: Purpose (left) + Description (right), same two-column layout as the
+   Memo Request form's own Purpose and Description section (form/budget-allocation-form.php). CBA only — RFA / LAA
+   show a single "Description / Nature of Request" card instead (mpr_render()), same as that form's own section
+   does for those two types; .mpr-pd-grid is unused there. */
+.mpr-pd-grid { display:grid;grid-template-columns:repeat(2, minmax(0,1fr));gap:14px; }
+.mpr-pd-label { margin-bottom:4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+    color:var(--afims-text-secondary, #475569); }
+@media (max-width:640px) { .mpr-pd-grid { grid-template-columns:1fr; } }
 /* Remarks of a Return: the box the reviewer types them in (Process mode, on their own step), and — on a request that was
    returned — the card that shows the last return's remarks (in View mode too). */
 .mpr-desc-input.is-invalid { border-color:#DC3545;box-shadow:0 0 0 3px rgba(220,53,69,.15); }
@@ -140,6 +193,8 @@
    slate (#475569) — near-invisible on the dark surface. Use the theme's muted text colour instead. */
 html.afims-dark[data-bs-theme="dark"] .mpr-k,
 html.afims-dark[data-bs-theme="dark"] .mpr-card-title,
+html.afims-dark[data-bs-theme="dark"] .mpr-pd-label,
+html.afims-dark[data-bs-theme="dark"] .mpr-bd-label,
 html.afims-dark[data-bs-theme="dark"] .mpr-tbl th,
 html.afims-dark[data-bs-theme="dark"] .mpr-tab { color:var(--afims-text-muted, #AAAFBE); }
 html.afims-dark[data-bs-theme="dark"] .mpr-tab:hover,
@@ -148,7 +203,9 @@ html.afims-dark[data-bs-theme="dark"] .mpr-muted,
 html.afims-dark[data-bs-theme="dark"] .mpr-sub,
 html.afims-dark[data-bs-theme="dark"] .mpr-hint,
 html.afims-dark[data-bs-theme="dark"] .mpr-empty,
-html.afims-dark[data-bs-theme="dark"] .mpr-loading { color:#9AA3B5; }
+html.afims-dark[data-bs-theme="dark"] .mpr-loading,
+html.afims-dark[data-bs-theme="dark"] .mpr-step-sub,
+html.afims-dark[data-bs-theme="dark"] .mpr-bd-sub { color:#9AA3B5; }
 /* Code chips (RR no., RC code, program / project codes, account code): the light-mode dark blue on a near-white
    border was unreadable on the dark surface — use the theme's light blue text on a soft blue fill. */
 html.afims-dark[data-bs-theme="dark"] .mpr-code { color:#FFFFFF;background:#3861BC;border-color:#5B7FCF; }
@@ -175,14 +232,26 @@ html.afims-dark[data-bs-theme="dark"] .mpr-saro-item:hover { background:var(--af
 
 <!-- ── MEMO REQUEST: DETAILS MODAL (View / Process) ───────── -->
 <div id="mpr-overlay" class="mpr-overlay">
-    <div class="mpr-modal u-modal-lg" role="dialog" aria-modal="true" aria-labelledby="mpr-title">
+    <div class="mpr-modal u-modal-lg" id="mpr-modal" role="dialog" aria-modal="true" aria-labelledby="mpr-title">
         <div class="mpr-hdr">
             <h3 class="mpr-title" id="mpr-title"><span id="mpr-title-text">Process Memo Request</span><span class="mpr-ref" id="mpr-ref"></span><span class="mpr-status" id="mpr-status"></span></h3>
             <button type="button" class="mpr-close" id="mpr-close" aria-label="Close">&times;</button>
         </div>
         <div class="mpr-tabs" id="mpr-tabs" role="tablist" aria-label="Memo request sections" hidden></div>
-        <div class="mpr-body" id="mpr-body"></div>
-        <div class="mpr-body" style="padding-top:0;overflow:visible;"><div class="mpr-err" id="mpr-err" hidden></div></div>
+        <div class="mpr-split" id="mpr-split">
+            <div class="mpr-body-col">
+                <div class="mpr-body" id="mpr-body"></div>
+                <div class="mpr-body" style="padding-top:0;overflow:visible;"><div class="mpr-err" id="mpr-err" hidden></div></div>
+            </div>
+            <!-- The request's own printed form, loaded live (mpr_loadPreview()) — the same html the footer's Print button
+                 would open, shown here instead of behind a click. Only for whoever the Print button is already shown to
+                 (mpr_printEntries()) — the API would 403 anyone else's fetch anyway, so this never even attempts it for them. -->
+            <div class="mpr-preview-pane" id="mpr-preview-pane" hidden>
+                <div class="mpr-preview-hdr"><span>Print Preview</span></div>
+                <div class="mpr-preview-msg" id="mpr-preview-msg">Loading preview…</div>
+                <iframe class="mpr-preview-frame" id="mpr-preview-frame" title="Print preview" sandbox="allow-same-origin" hidden></iframe>
+            </div>
+        </div>
         <div class="mpr-foot">
             <div class="mpr-print" id="mpr-print-wrap" hidden>
                 <button type="button" class="mpr-btn mpr-btn-ghost" id="mpr-print" title="Print this request" aria-haspopup="false" aria-expanded="false" hidden>Print</button>
@@ -235,6 +304,7 @@ async function mpr_open(id, viewOnly = false) {
     mpr_cafs = [];
     mpr_renderTabs();                       // no tabs until the request and its CAFs are known
     mpr_hidePrint();                        // nor a Print button
+    mpr_hidePreview();                      // nor the live preview of a previous row
     mpr_$('mpr-body').innerHTML = '<div class="mpr-loading">Loading…</div>';
     mpr_showErr('');
     mpr_setButtons(false);
@@ -259,6 +329,7 @@ async function mpr_open(id, viewOnly = false) {
         mpr_saros = saros;
         mpr_saroPicked = null; // mpr_render() seeds it from mpr_row.saro, below
         mpr_render(mpr_row);
+        mpr_loadPreview(mpr_row, seq);          // fire-and-forget: its own seq guard covers a row opened right after
     } catch (e) {
         if (seq !== mpr_seq) return;
         mpr_$('mpr-body').innerHTML = `<div class="mpr-err">${mrq_esc(e.message)}</div>`;
@@ -331,7 +402,7 @@ function mpr_setButtons(canDecide) {
     ret.hidden = app.hidden = !canDecide;
     app.textContent = (!canDecide || rv.is_final) ? 'Approve' : 'Endorse';
     app.title = canDecide && rv.next_status ? `Its status becomes ${rv.next_status}` : '';
-    // "Return to FMD Section Chief" when it goes one step back, plain "Return" when it goes to the requesting office
+    // "Return to Budget Officer" (or whichever step is one back) when it goes one step back, plain "Return" when it goes to the requesting office
     ret.textContent = canDecide && rv.return_actor ? `Return to ${rv.return_actor}` : 'Return';
     ret.title = canDecide && rv.return_status ? `Its status becomes ${rv.return_status}` : '';
     [[app, (canDecide && rv.next_status) || MPR_APPROVED], [ret, (canDecide && rv.return_status) || MPR_RETURNED]].forEach(([btn, status]) => {
@@ -382,8 +453,8 @@ async function mpr_decide(action) {
     mpr_showErr('');
     try {
         // Purpose / Description may have been edited in place (any FMD reviewer may fix a missing/wrong
-        // description — see mpr_render()) — there's no separate Save button for it any more, so it's saved
-        // here, together with this one decision, instead. Only sent if it actually changed.
+        // purpose or description — see mpr_render()) — there's no separate Save button for either any more, so
+        // they're saved here, together with this one decision, instead. Only sent if actually changed.
         const descEl = mpr_$('mpr-desc-input');
         if (descEl) {
             const descValue = descEl.value.trim();
@@ -394,6 +465,18 @@ async function mpr_decide(action) {
                     body   : JSON.stringify({ description: descValue }),
                 });
                 mpr_row.description = descValue;
+            }
+        }
+        const purposeEl = mpr_$('mpr-purpose-input');
+        if (purposeEl) {
+            const purposeValue = purposeEl.value.trim();
+            if (purposeValue !== (mpr_row.purpose || '')) {
+                await mrq_request(`${MRQ_API}/update/${encodeURIComponent(mpr_row.allocation_id)}`, {
+                    method : 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body   : JSON.stringify({ purpose: purposeValue }),
+                });
+                mpr_row.purpose = purposeValue;
             }
         }
 
@@ -411,6 +494,32 @@ async function mpr_decide(action) {
                     body   : JSON.stringify({ fund_tracking_id: newSaroId }),
                 });
                 mpr_row.fund_tracking_id = newSaroId;
+            }
+        }
+
+        // FMD Check (CBA / RFA / LAA Requirements Checklist) — same "edited in place, saved together with the
+        // decision" convention as Purpose / Description / SARO above. Only rendered as checkboxes at all when this
+        // user can decide the request's current step (mpr_render()'s canDecide), so their presence alone means
+        // this is the Budget Officer; Original / Photocopy are never touched here. Only sent if something
+        // actually changed.
+        const fmdChecks = document.querySelectorAll('.mpr-fmd-chk');
+        if (fmdChecks.length) {
+            const original = (mpr_row.requirements_checklist && typeof mpr_row.requirements_checklist === 'object') ? mpr_row.requirements_checklist : {};
+            const updated = { ...original };
+            let changed = false;
+            fmdChecks.forEach(cb => {
+                const id = cb.dataset.fmdId;
+                const row = original[id] || {};
+                updated[id] = { ...row, fmd_check: cb.checked };
+                if (!!row.fmd_check !== cb.checked) changed = true;
+            });
+            if (changed) {
+                await mrq_request(`${MRQ_API}/update/${encodeURIComponent(mpr_row.allocation_id)}`, {
+                    method : 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body   : JSON.stringify({ requirements_checklist: JSON.stringify(updated) }),
+                });
+                mpr_row.requirements_checklist = updated;
             }
         }
 
@@ -556,6 +665,36 @@ function mpr_saroSetupSearch() {
     });
 }
 
+// "Budget Details (from the approved Budget / COB Proposal)" — shown right after Program, Sub-Program and
+// Project. Only Type of Fund, Approved in COB and This Request are real (the request's own first budget line,
+// r.line_transaction[0] — denormalised at save time, see "01 - table/README" / the ERD). Everything else shown
+// here needs data this modal doesn't fetch anywhere today: which Budget Proposal (budget_req) the COB line came
+// from, its live Component / Sub-Component / Source of Fund / Program Source (only ever looked up by the form's
+// own cobSelect(), not saved onto the CBA), and "CBAs Issued to Date" / "Balance After This CBA" (summing every
+// OTHER CBA's earmark against the same COB — BudgetLineItemService's earmarks endpoint, not called here). Built
+// as a placeholder shell for now (dashes / zero, never an invented figure) — explicitly flagged "sample figures"
+// in its own footer, same as the SOL pivot table's own placeholder tranche figures elsewhere in this project.
+// A later pass can wire each box to its real source once that data is actually fetched here.
+function mpr_budgetDetailsCard(r) {
+    const lines = Array.isArray(r.line_transaction) ? r.line_transaction : [];
+    const first = lines[0] || {};
+    const field = (label, value, strong) => `<div class="mpr-bd-field"><div class="mpr-bd-label">${mrq_esc(label)}</div>` +
+        `<div class="mpr-bd-box${strong ? ' is-strong' : ''}">${value}</div></div>`;
+    return `<div class="mpr-bd-sub">Budget Proposal ${mpr_dash} · FY ${mrq_esc(r.fiscal_year || '—')} · ${mrq_esc(r.requesting_rc_name || '—')}</div>` +
+        `<div class="mpr-bd-grid">` +
+            field('Type of Fund', first.type_of_fund ? mrq_esc(first.type_of_fund) : mpr_dash) +
+            field('Component', mpr_dash) +
+            field('Sub-Component', mpr_dash) +
+            field('Source of Fund', mpr_dash) +
+            field('Program Source', mpr_dash) +
+            field('Approved in COB', mrq_money(first.suggested_amount ?? first.proposed_amount)) +
+            field('CBAs Issued to Date', mrq_money(0)) +
+            field('This Request', mrq_money(first.requested_amount)) +
+            field('Balance After This CBA', mrq_money(0), true) +
+        `</div>` +
+        `<p class="mpr-hint">Read-only · sample figures</p>`;
+}
+
 function mpr_linesHtml(lines) {
     lines = Array.isArray(lines) ? lines : [];
     if (!lines.length) return '<div class="mpr-empty">No budget allocation lines.</div>';
@@ -591,8 +730,10 @@ function mpr_docsHtml(files) {
 
 /* ── Requirements Checklist (CBA only) ────────────────────────
    "Issuance of Certificate of Budget Allocation (CBA)" — same ids, text and order as the form's own copy
-   (budget-allocation-form.php, CBA_REQUIREMENTS). Read-only here: a checkmark/blank per saved
-   budget_allocation.requirements_checklist. */
+   (budget-allocation-form.php, CBA_REQUIREMENTS). Original / Photocopy are always a read-only checkmark/blank here
+   (they are only ever set on the form, by the preparer) — FMD Check is the one column the Budget Officer ticks
+   from THIS modal, while processing their own step (editable === canDecide, see mpr_render()); collected and saved
+   together with the decision by mpr_collectFmdChecklist() / mpr_decide(). */
 const MPR_CBA_REQUIREMENTS = [
     { id: 1, text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
     { id: 2, text: 'Approved Budget for the Contract (ABC) for Bid-Out Projects or Project Profile for Community Based Initiative Approach (CBIA)/LGU Implemented Projects' },
@@ -602,20 +743,24 @@ const MPR_CBA_REQUIREMENTS = [
     { id: 6, text: 'For Variation Order (VO), endorsement from the HTTRD or POSDD' },
 ];
 
-function mpr_requirementsChecklistHtml(checklist, fiscalYear) {
+function mpr_requirementsChecklistHtml(checklist, fiscalYear, editable) {
     checklist = (checklist && typeof checklist === 'object') ? checklist : {};
     const year = fiscalYear || '____';
     const mark = (item, col) => {
         const row = checklist[item.id] || checklist[String(item.id)] || {};
         return row[col] ? '✓' : '';
     };
+    const fmdCell = item => editable
+        ? `<input type="checkbox" class="mpr-fmd-chk" data-fmd-id="${item.id}"${mark(item, 'fmd_check') ? ' checked' : ''}>`
+        : mark(item, 'fmd_check');
     const body = MPR_CBA_REQUIREMENTS.map(item => `<tr>
         <td>${item.id}. ${mrq_esc(item.text.replace('%YEAR%', year))}</td>
         <td style="text-align:center;">${mark(item, 'original')}</td>
         <td style="text-align:center;">${mark(item, 'photocopy')}</td>
+        <td style="text-align:center;">${fmdCell(item)}</td>
     </tr>`).join('');
     return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
-        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th><th style="text-align:center;">FMD Check</th></tr></thead>
         <tbody>${body}</tbody>
     </table></div>`;
 }
@@ -652,22 +797,26 @@ const MPR_RFA_REQUIREMENTS = [
     ] },
 ];
 
-function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear) {
+function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
     checklist = (checklist && typeof checklist === 'object') ? checklist : {};
     const year = fiscalYear || '____';
     const mark = (id, col) => {
         const row = checklist[id] || {};
         return row[col] ? '✓' : '';
     };
+    const fmdCell = id => editable
+        ? `<input type="checkbox" class="mpr-fmd-chk" data-fmd-id="${id}"${mark(id, 'fmd_check') ? ' checked' : ''}>`
+        : mark(id, 'fmd_check');
     let n = 1;
     const body = MPR_RFA_REQUIREMENTS.map(entry => {
         if (entry.items) {
             n++;
-            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="3">${n}. ${mrq_esc(entry.group)}</td></tr>`;
+            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="4">${n}. ${mrq_esc(entry.group)}</td></tr>`;
             const subRows = entry.items.map(item => `<tr>
                 <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
                 <td style="text-align:center;">${mark(item.id, 'original')}</td>
                 <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
+                <td style="text-align:center;">${fmdCell(item.id)}</td>
             </tr>`).join('');
             return groupRow + subRows;
         }
@@ -676,10 +825,11 @@ function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear) {
             <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
             <td style="text-align:center;">${mark(entry.id, 'original')}</td>
             <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
+            <td style="text-align:center;">${fmdCell(entry.id)}</td>
         </tr>`;
     }).join('');
     return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
-        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th><th style="text-align:center;">FMD Check</th></tr></thead>
         <tbody>${body}</tbody>
     </table></div>`;
 }
@@ -704,22 +854,26 @@ const MPR_LAA_REQUIREMENTS = [
     ] },
 ];
 
-function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear) {
+function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
     checklist = (checklist && typeof checklist === 'object') ? checklist : {};
     const year = fiscalYear || '____';
     const mark = (id, col) => {
         const row = checklist[id] || {};
         return row[col] ? '✓' : '';
     };
+    const fmdCell = id => editable
+        ? `<input type="checkbox" class="mpr-fmd-chk" data-fmd-id="${id}"${mark(id, 'fmd_check') ? ' checked' : ''}>`
+        : mark(id, 'fmd_check');
     let n = 1;
     const body = MPR_LAA_REQUIREMENTS.map(entry => {
         if (entry.items) {
             n++;
-            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="3">${n}. ${mrq_esc(entry.group)}</td></tr>`;
+            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="4">${n}. ${mrq_esc(entry.group)}</td></tr>`;
             const subRows = entry.items.map(item => `<tr>
                 <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
                 <td style="text-align:center;">${mark(item.id, 'original')}</td>
                 <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
+                <td style="text-align:center;">${fmdCell(item.id)}</td>
             </tr>`).join('');
             return groupRow + subRows;
         }
@@ -728,10 +882,11 @@ function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear) {
             <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
             <td style="text-align:center;">${mark(entry.id, 'original')}</td>
             <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
+            <td style="text-align:center;">${fmdCell(entry.id)}</td>
         </tr>`;
     }).join('');
     return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
-        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th></tr></thead>
+        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th><th style="text-align:center;">FMD Check</th></tr></thead>
         <tbody>${body}</tbody>
     </table></div>`;
 }
@@ -821,10 +976,48 @@ function mpr_showTab(name) {
     if (mpr_tab !== previous) mpr_$('mpr-body').scrollTop = 0;   // a different tab starts at its top; the same one is left where it is
 }
 
+// The review chain's 4 fixed roles, in order — BudgetAllocationService::REVIEW_STEPS always has exactly these,
+// so the box count/order never varies per request, only which one is current/done/upcoming does. `label` is each
+// role's fixed description (not relative to the current step — see the conversation this shipped from): Budget
+// Officer "Process"es a fresh request in; Division Chief gives it its first "Review", noted "Initial"; Division
+// Manager gives its own "Initial"; Department Manager's approval is final, so "Signature" (it's also the one whose
+// name prints on the certificate, PrintService::signatory()). Matched against rv.actor by a plain substring (its
+// value is always "FMD <role>") rather than the exact status name, so it doesn't care whether the request is
+// currently AT a step or has been bounced back to it ("Returned to ...").
+const MPR_CBA_STEPS = [
+    { role: 'Budget Officer',     match: 'budget officer',     label: 'Process' },
+    { role: 'Division Chief',     match: 'division chief',     label: 'Review · Initial' },
+    { role: 'Division Manager',   match: 'division manager',   label: 'Initial' },
+    { role: 'Department Manager', match: 'department manager', label: 'Signature' },
+];
+
+// 4 boxes, one per MPR_CBA_STEPS entry: the one matching rv.actor is highlighted and gets "· now"; everything
+// before it in the fixed order reads as already done (a check mark, dimmed) — true even on a request currently
+// bounced back to an earlier step, where only ITS box (now current again) and later ones are not-done.
+function mpr_reviewStepGrid(rv) {
+    const currentActor = String(rv.actor || '').toLowerCase();
+    const currentIdx = MPR_CBA_STEPS.findIndex(s => currentActor.includes(s.match));
+    const cards = MPR_CBA_STEPS.map((s, i) => {
+        const isCurrent = i === currentIdx;
+        const isDone = currentIdx >= 0 && i < currentIdx;
+        const cls = ['mpr-step-card', isCurrent ? 'is-current' : '', isDone ? 'is-done' : ''].filter(Boolean).join(' ');
+        return `<div class="${cls}">` +
+            `<div class="mpr-step-role">${i + 1}. ${mrq_esc(s.role)}</div>` +
+            `<div class="mpr-step-sub">${isDone ? '<span class="mpr-step-check">&check;</span> ' : ''}${mrq_esc(s.label)}${isCurrent ? ' · now' : ''}</div>` +
+            `</div>`;
+    }).join('');
+    return `<div class="mpr-steps-grid">${cards}</div>`;
+}
+
 function mpr_render(r) {
     const rv        = r.review || {};
     const isActor   = rv.can_decide === true;               // this user holds the user level of the step the request is at
     const canDecide = isActor && !mpr_viewOnly;             // ... and the modal was opened by "Process": the buttons
+    // FMD Check is the Budget Officer's own check, not "whoever can decide the current step" — canDecide alone is
+    // true for the Division Chief / Division Manager / Department Manager too, once the request reaches their step,
+    // which would wrongly let them tick it. Only true at the two steps whose actor IS the Budget Officer (the first
+    // review, and after a Division Chief Return) — see BudgetAllocationService::REVIEW_STEPS.
+    const canFmdCheck = canDecide && rv.actor === 'Budget Officer';
     mpr_$('mpr-ref').textContent  = mrq_refOf(r);
     mpr_$('mpr-status').innerHTML = mrq_statusBadge(r.status_name, r.status_color);
 
@@ -832,12 +1025,10 @@ function mpr_render(r) {
     const number = r.allocation_number
         ? `<span class="mpr-num">${mrq_esc(r.allocation_number)}</span>`
         : (rv.in_review ? '<span class="mpr-muted">Not assigned yet — it is generated, from the allocation type and document type, on the final approval.</span>' : '');
-    // who the request is waiting for at this step, and where an approval sends it
-    const step = !rv.in_review ? '' : mpr_row_('Review Step',
-        `${mrq_esc(rv.actor || '')}${isActor ? ' <span class="mpr-muted">(you)</span>' : ''}` +
-        `<div class="mpr-sub">${isActor ? '' : 'Waiting for this user level to act. '}${rv.is_returned ? 'It was returned to this step. ' : ''}` +
-        // where an Endorse / Return would send it is for the one who decides — not shown in the read-only view
-        `${mpr_viewOnly ? '' : `Endorse: ${mrq_esc(rv.next_status || '')} · Return: ${mrq_esc(rv.return_status || '')}`}</div>`);
+    // who the request is waiting for at this step, and where an approval sends it — the 4-box chain alone
+    // (mpr_reviewStepGrid()) now carries this; the old detail line under it ("Waiting for this user level to
+    // act.", "(you)", "Endorse: X · Return: Y") was dropped as redundant with it.
+    const step = !rv.in_review ? '' : mpr_row_('Review Step', mpr_reviewStepGrid(rv));
     const types  = [r.allocation_type ? `<span class="nha-bdg nha-bdg-blue">${mrq_esc(r.allocation_type)}</span>` : '',
                     r.document_type   ? `<span class="nha-bdg nha-bdg-gray">${mrq_esc(r.document_type)}</span>` : '']
                     .filter(Boolean).join(' ');
@@ -846,7 +1037,7 @@ function mpr_render(r) {
         : (r.requesting_district_name ? mrq_esc(r.requesting_district_name) : '');
 
     // The reason of the last Return (budget_allocation.remarks), for everybody who opens a request that is back with someone:
-    // "Returned", "Returned to Section Chief", … Once it is endorsed again its status is no longer a returned one and the
+    // "Returned", "Returned to Budget Officer", … Once it is endorsed again its status is no longer a returned one and the
     // card is gone (the remarks stay in the database until the next Return replaces them).
     const returnedCard = (r.remarks && /^returned/i.test(String(r.status_name || '').trim()))
         ? `<div class="mpr-card mpr-card-returned"><h4 class="mpr-card-title">Returned — Remarks</h4><div class="mpr-desc">${mrq_esc(r.remarks)}</div></div>`
@@ -865,41 +1056,74 @@ function mpr_render(r) {
         ? mpr_saroReadHtml(mpr_saroPicked)
         : mpr_saroPickerHtml(mpr_saroPicked));
 
-    // Requirements Checklist — CBA only, read-only in both View and Process mode (it is only ever edited on the form).
+    // Requirements Checklist — CBA only. Original / Photocopy are read-only in both View and Process mode (only ever
+    // set on the form); FMD Check is editable here too, but only for the Budget Officer specifically (canFmdCheck,
+    // not canDecide — the Division Chief / Division Manager / Department Manager can decide their OWN step too, but
+    // must not get to tick this). Collected and saved by mpr_decide().
     const isCba = String(r.allocation_type || '').toUpperCase() === 'CBA';
-    const requirementsCard = !isCba ? '' : mpr_card('Requirements Checklist', mpr_requirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+    const requirementsCard = !isCba ? '' : mpr_card('Requirements Checklist', mpr_requirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
     // Requirements Checklist — RFA only ("Processing of RFA and Issuance of CAF", one shared checklist: the CAF this
     // RFA leads to has no checklist of its own — see mpr_cafContextHtml(), which shows this same data on the CAF tab).
-    const rfaRequirementsCard = !isRfa ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+    // Same FMD Check latitude as the CBA checklist above (canFmdCheck).
+    const rfaRequirementsCard = !isRfa ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
-    // Requirements Checklist — LAA only ("Issuance of Letter of Advice of Allotment (LAA)").
+    // Requirements Checklist — LAA only ("Issuance of Letter of Advice of Allotment (LAA)"). Same FMD Check latitude
+    // as the CBA checklist above (canFmdCheck).
     const isLaa = String(r.allocation_type || '').toUpperCase() === 'LAA';
-    const laaRequirementsCard = !isLaa ? '' : mpr_card('Requirements Checklist', mpr_laaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+    const laaRequirementsCard = !isLaa ? '' : mpr_card('Requirements Checklist', mpr_laaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
     const detailsHtml = [
         returnedCard,
         mpr_card('Request',
             mpr_row_('Request Reference Number', mpr_chip(mrq_refOf(r))) +
             step +
-            mpr_row_('Allocation Number', number) +
-            mpr_row_('Allocation Type', types + (mrq_truthy(r.is_bidding) ? ' <span class="nha-bdg nha-bdg-purple">Bidding</span>' : '')) +
+            mpr_row_(`${String(r.allocation_type || '').toUpperCase() || 'Allocation'} Number`, number) +
+            mpr_row_('Allocation Type', types) +
             mpr_row_('Fiscal Year', mrq_esc(r.fiscal_year)) +
             mpr_row_('Requesting Office', office) +
             (r.parent_allocation_number || r.parent_request_referrence_no ? mpr_row_('Parent Request', mpr_chip(r.parent_allocation_number || r.parent_request_referrence_no)) : '') +
             mpr_row_('Date Created', mrq_esc(mpr_fmtDate(r.created_at)))),
+        // RFA / LAA: no Purpose control at all here either — same reasoning as the form's own Purpose and
+        // Description section (budget-allocation-form.php): Purpose is silently inherited from the Parent CBA(s)
+        // at creation, never independently editable, so showing it here would invite "fixing" a value that was
+        // never meant to be picked. #mpr-purpose-input simply doesn't exist for these two types; mpr_decide()'s
+        // `if (purposeEl)` guard already no-ops when it's missing, so purpose is never touched by this screen for
+        // an RFA/LAA. Editable latitude is UNCHANGED from before (any FMD reviewer currently processing it, same
+        // as Description always was) — only the Purpose control and the two-column layout go away.
+        (isRfa || isLaa)
+            ? mpr_card('Description / Nature of Request',
+                (mpr_viewOnly
+                    ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
+                    : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>` +
+                      `<div class="mpr-hint" style="margin:8px 0 0;">Prefilled from the Originating Unit — you can edit this text.</div>`))
+            : mpr_card('Purpose and Description',
+                `<div class="mpr-pd-grid">` +
+                    `<div><div class="mpr-pd-label">Purpose</div>` +
+                    (mpr_viewOnly
+                        ? (r.purpose ? `<div class="mpr-v">${mrq_esc(r.purpose)}</div>` : '<div class="mpr-empty">No purpose.</div>')
+                        : `<select id="mpr-purpose-input" class="mpr-desc-input" style="min-height:auto;">` +
+                            `<option value="">Select purpose</option>` +
+                            ['Bidding Purpose', 'Others'].map(p =>
+                                `<option value="${mrq_esc(p)}"${r.purpose === p ? ' selected' : ''}>${mrq_esc(p)}</option>`).join('') +
+                          `</select>`) +
+                    `</div>` +
+                    `<div><div class="mpr-pd-label">Description</div>` +
+                    (mpr_viewOnly
+                        ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
+                        : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`) +
+                    `</div>` +
+                `</div>`),
         mpr_card('Program, Sub-Program and Project',
             mpr_row_('Program', mpr_named(r.program_name, r.program_code)) +
             mpr_row_('Sub-Program', mpr_named(r.sub_program_name, r.sub_program_code)) +
             mpr_row_('Project', mpr_named(r.project_name, r.project_code))),
+        mpr_card('Budget Details (from the approved Budget / COB Proposal)', mpr_budgetDetailsCard(r)),
         // no Vendor row: the vendor is not part of the request's details, for the requesting office (View) or for FMD (Process)
         mpr_card('Purchase Documents',
             mpr_docRow('Purchase Request (PR)', r.pr_number, r.pr_amount) +
             mpr_docRow('Purchase Order (PO)', r.po_number, r.po_amount)),
         saroCard,
-        mpr_card('Purpose / Description', mpr_viewOnly
-            ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
-            : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`),
         mpr_card('Budget Allocation Lines', mpr_linesHtml(r.line_transaction)),
         mpr_card('Supporting Documents', mpr_docsHtml(r.file_attachments)),
         requirementsCard,
@@ -915,6 +1139,10 @@ function mpr_render(r) {
         : detailsHtml;
     mpr_renderTabs();
     mpr_$('mpr-remarks')?.addEventListener('input', e => { e.target.classList.remove('is-invalid'); mpr_showErr(''); });
+    // Process mode: an edited (not yet saved) Purpose or Description re-renders the live preview — see
+    // mpr_schedulePreviewRefresh()'s own comment on why this needs its own staleness token.
+    mpr_$('mpr-purpose-input')?.addEventListener('change', mpr_schedulePreviewRefresh);
+    mpr_$('mpr-desc-input')?.addEventListener('input', mpr_schedulePreviewRefresh);
     if (!mpr_viewOnly && isRfa) mpr_saroSetupSearch();
     mpr_setButtons(canDecide);
 
@@ -951,6 +1179,128 @@ function mpr_printEntries() {
 function mpr_hidePrint() {
     mpr_closePrintMenu();
     mpr_$('mpr-print-wrap').hidden = mpr_$('mpr-print').hidden = true;
+}
+
+/* ── Live Print Preview (right pane) ──────────────────────────────────────────
+ * The same two calls the footer's Print button makes (mrq_printAllocation(): GET .../print/payload/allocation/{id}
+ * for the payload, then POST .../print/{doc} {format:'html'} for the rendered html) — fetched directly here instead
+ * of through print-preview-readone.php's own prp_* system, which owns ONE shared overlay/iframe meant for a single
+ * print at a time, not one running alongside this modal's own. Eligibility is exactly mpr_printEntries()'s (empty
+ * there = no Print button = nothing this could show either — the API would 403 the fetch below, so it is never even
+ * attempted for them). Guarded by the SAME mpr_seq a newer mpr_open() bumps, so a slow fetch for a row the user has
+ * since clicked past can never land on top of the next row's own preview. */
+function mpr_hidePreview() {
+    mpr_$('mpr-modal')?.classList.remove('u-modal-full');
+    mpr_$('mpr-modal')?.classList.add('u-modal-lg');
+    const pane = mpr_$('mpr-preview-pane');
+    if (pane) pane.hidden = true;
+    const frame = mpr_$('mpr-preview-frame');
+    if (frame) { frame.hidden = true; frame.removeAttribute('srcdoc'); }
+    const msg = mpr_$('mpr-preview-msg');
+    if (msg) { msg.hidden = false; msg.textContent = 'Loading preview…'; }
+}
+
+// The fetched html is the real printed page at its real (A4/legal) size — far wider and taller than this side
+// pane, so without this it only ever showed a corner of it. zoom (not transform: scale — that doesn't affect
+// an element's layout box, so the iframe would still reserve/scroll its full unscaled size underneath) shrinks
+// the page's own layout to fit, leaving the iframe free to show the whole thing with little or no scrolling.
+// Injected into the html itself (not onto the <iframe> element) — zoom on the iframe tag only resizes its box
+// in the PARENT document, it does not reach inside to the separate document the iframe renders.
+function mpr_shrinkPreviewHtml(html) {
+    const style = '<style>html{zoom:.55}</style>';
+    return html.includes('</head>') ? html.replace('</head>', style + '</head>') : style + html;
+}
+
+function mpr_previewHeaders() {
+    const token = window.ew?.API_JWT_TOKEN;
+    return Object.assign({ 'Content-Type': 'application/json' }, token ? { 'X-Authorization': 'Bearer ' + token } : {});
+}
+
+// The doc type + payload of the preview currently loaded (set by mpr_loadPreview()) — kept so an in-progress
+// Purpose / Description edit (Process mode, not saved yet) can re-render the SAME payload with just those two
+// fields overridden, instead of re-fetching /print/payload/allocation/{id} (which would only ever reflect what
+// is already saved, not what the reviewer is still typing).
+let mpr_previewDoc = null;
+let mpr_previewPayload = null;
+let mpr_previewDebounce = null;
+
+// POSTs one payload to /print/{doc} and puts the result in the iframe — the part mpr_loadPreview() and
+// mpr_schedulePreviewRefresh() both need, the only difference being where the payload came from and what makes
+// their result stale. `isStale()` is checked right before the result is actually written to the frame (not just
+// at the top, before the await) — it must cover the fetch itself landing out of order against a newer one.
+async function mpr_renderPreviewHtml(doc, payload, isStale) {
+    const frame = mpr_$('mpr-preview-frame');
+    const msg   = mpr_$('mpr-preview-msg');
+    if (!frame || !msg) return;
+    try {
+        const { html } = await mrq_request(`${MRQ_BASE}/print/${doc}`, {
+            method : 'POST',
+            headers: mpr_previewHeaders(),
+            body   : JSON.stringify(Object.assign({}, payload, { format: 'html' })),
+        });
+        if (isStale()) return;
+        frame.srcdoc = mpr_shrinkPreviewHtml(html);
+        frame.hidden = false;
+        msg.hidden = true;
+    } catch (e) {
+        if (isStale()) return;
+        msg.hidden = false;
+        msg.textContent = 'Preview not available.';
+    }
+}
+
+async function mpr_loadPreview(r, seq) {
+    mpr_previewDoc = null;
+    mpr_previewPayload = null;
+    if (!mpr_printEntries().length) { mpr_hidePreview(); return; }
+
+    const pane  = mpr_$('mpr-preview-pane');
+    const frame = mpr_$('mpr-preview-frame');
+    const msg   = mpr_$('mpr-preview-msg');
+    if (!pane || !frame || !msg) return;
+
+    pane.hidden = false;
+    mpr_$('mpr-modal')?.classList.remove('u-modal-lg');
+    mpr_$('mpr-modal')?.classList.add('u-modal-full');
+    frame.hidden = true;
+    frame.removeAttribute('srcdoc');
+    msg.hidden = false;
+    msg.textContent = 'Loading preview…';
+
+    try {
+        const { doc, payload } = await mrq_request(`${MRQ_BASE}/print/payload/allocation/${encodeURIComponent(r.allocation_id)}`);
+        if (seq !== mpr_seq) return;
+        mpr_previewDoc = doc;
+        mpr_previewPayload = payload;
+        await mpr_renderPreviewHtml(doc, payload, () => seq !== mpr_seq);
+    } catch (e) {
+        if (seq !== mpr_seq) return;
+        msg.hidden = false;
+        msg.textContent = 'Preview not available.';
+    }
+}
+
+// Process mode only: Purpose / Description can be edited before the decision is saved (mpr_decide()) — this re-
+// renders the preview from whatever is CURRENTLY typed, not what's saved, so the reviewer sees the certificate
+// change as they fix a missing/wrong Purpose or Description, same as this form's own Print Preview would once
+// saved. Debounced (300ms) so fast typing in Description doesn't fire a render per keystroke; the trailing call
+// always wins (each call bumps its own token, checked after the fetch instead of relying on mpr_seq alone, since
+// the ROW hasn't changed here — only its fields have — so mpr_seq by itself wouldn't catch an outrun older call).
+let mpr_previewLiveToken = 0;
+function mpr_schedulePreviewRefresh() {
+    if (!mpr_previewPayload) return;   // nothing loaded (ineligible, or still loading) — nothing to patch
+    clearTimeout(mpr_previewDebounce);
+    mpr_previewDebounce = setTimeout(() => {
+        const seq = mpr_seq;
+        const token = ++mpr_previewLiveToken;
+        const purposeEl = mpr_$('mpr-purpose-input');
+        const descEl = mpr_$('mpr-desc-input');
+        const patched = Object.assign({}, mpr_previewPayload, {
+            purpose: purposeEl ? purposeEl.value : mpr_previewPayload.purpose,
+            project_description: descEl ? descEl.value : mpr_previewPayload.project_description,
+        });
+        mpr_renderPreviewHtml(mpr_previewDoc, patched, () => seq !== mpr_seq || token !== mpr_previewLiveToken);
+    }, 300);
 }
 
 function mpr_renderPrint() {

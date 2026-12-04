@@ -197,7 +197,9 @@ One model renders all three outputs, so the preview, PDF and DOCX always match.
 
 `allocation_number`, `document_type` (`CO` default / `COE`), `project_description`,
 `requested_amount`, `allocated_amount`, `fiscal_year_label` (or `fiscal_year`),
-`fund_source_name`, `program_of_cob`, `category_name`, `is_bidding` (default true),
+`fund_source_name`, `program_of_cob`, `category_name`, `purpose` (free text — the Memo
+Request form's Purpose pick, e.g. "Bidding Purpose"; matched case-insensitively on the
+word "bidding", not an exact string, so blank/missing defaults to not-bidding),
 `date` (default today, "F d, Y"), `approved_by_name` ("NAME" or "NAME — Title"),
 `letterhead` (`{items, footer_text}` — this print's letterhead, see below).
 
@@ -205,7 +207,8 @@ One model renders all three outputs, so the preview, PDF and DOCX always match.
 
 - Amount printed = `requested_amount`, else `allocated_amount`; a "Cash Requirement"
   phrase is added whenever `allocated_amount` > 0.
-- **CO**: bold title; validity says "for bidding purposes" unless `is_bidding` is false;
+- **CO**: bold title; validity says "for bidding purposes" when `purpose` contains the
+  word "bidding", else "for whatever legal purpose it may serve";
   "Sources of Fund" drops the trailing "(CODE)" and appends "(Program of COB)";
   "Program: <category>" only when there is a Cash Requirement; two reminders.
 - **COE**: plain title, first-line indent, "for whatever legal purpose it may serve",
@@ -227,8 +230,9 @@ From the old REGIONAL `gen_cba_docx.js` / `BudgetAllocationPdfService::buildCbaH
   The amount — in words and figure — is **bold** (as on the main-office CBA).
   Centavos are written only when there are some ("One Thousand and 50/100 Pesos");
   a whole-peso total reads "One Thousand Pesos", with no "and 00/100".
-- Validity always "for whatever legal purpose it may serve and valid up to
-  December 31, <year>." (no "bidding purposes", no "only").
+- Validity: "for bidding purposes" when `purpose` contains the word "bidding", else
+  "for whatever legal purpose it may serve" — same rule as the main-office CO, above —
+  "and valid up to December 31, <year>." (no "only").
 - Signatory from the payload — `signatory_name` (or `approved_by_name`),
   `signatory_title`, `signatory_office` — name bold italic, title and office
   italic. When the payload names nobody (name, title and office all blank — which is

@@ -72,7 +72,7 @@ class CbaPrintService
      * CBA model. Payload (all optional):
      *   allocation_number, document_type (CO | COE), project_description,
      *   requested_amount, allocated_amount, fiscal_year, fiscal_year_label,
-     *   fund_source_name, program_of_cob, category_name, is_bidding, date,
+     *   fund_source_name, program_of_cob, category_name, purpose, date,
      *   approved_by_name ("NAME" or "NAME — Title"; blank → the FMD Department Manager, first and last name only),
      *   issuing_office ('REGIONAL' → the regional office's CBA, see regionalModel())
      */
@@ -106,9 +106,11 @@ class CbaPrintService
         }
         $body[] = ['text' => ' are provided for in the Approved Corporate Operating Budget for CY ' . $fiscalYear . '.', 'bold' => false];
 
-        // ── Validity: CO depends on is_bidding (default true); COE never bidding
-        $isBidding = !in_array($p['is_bidding'] ?? true, [false, 'false', '0', 0], true);
-        $validity  = (!$isCoe && $isBidding)
+        // ── Validity: CO depends on purpose (the Memo Request form's free-text Purpose pick — "Bidding Purpose"
+        // by default, but matched on the word rather than an exact string so any future purpose that is itself
+        // a bidding still reads as one without a code change); COE never bidding.
+        $isBidding = !$isCoe && stripos((string) ($p['purpose'] ?? ''), 'bidding') !== false;
+        $validity  = $isBidding
             ? 'This certification is being issued for bidding purposes and valid up to December 31, ' . $fiscalYear . ' only.'
             : 'This certification is being issued for whatever legal purpose it may serve and valid up to December 31, ' . $fiscalYear . ' only.';
 
@@ -160,13 +162,14 @@ class CbaPrintService
      * The regional office's CBA (issuing_office REGIONAL) — ported from the old
      * REGIONAL gen_cba_docx.js / BudgetAllocationPdfService::buildCbaHtml(): one
      * italic paragraph "budgetary requirement … is provided for" (the amount in
-     * bold), always "whatever legal purpose", the regional signatory (name, title,
-     * office), "Source of Funds:" and the CO's two Reminders; 12pt at 1.5 lines,
-     * title 15pt.
+     * bold), "for bidding purposes" / "whatever legal purpose" per `purpose` (same
+     * word match as the main-office model(), above), the regional signatory (name,
+     * title, office), "Source of Funds:" and the CO's two Reminders; 12pt at 1.5
+     * lines, title 15pt.
      * Payload: allocation_number (or cba_no), date, project_description (or
      * description), amount (else allocated_amount / requested_amount),
      * fiscal_year_label (or a 4-digit fiscal_year), fund_source_name (or
-     * source_of_funds), signatory_name (or approved_by_name), signatory_title,
+     * source_of_funds), purpose, signatory_name (or approved_by_name), signatory_title,
      * signatory_office (all blank → the FMD Department Manager, first and last name only).
      */
     private function regionalModel(array $p): array
@@ -215,7 +218,12 @@ class CbaPrintService
                 'foot_size' => 12, 'foot_italic' => true, 'foot_bold' => 'label', 'allocnum_bold' => true,
             ]),
             'body'              => $body,
-            'validity'          => 'This certification is being issued for whatever legal purpose it may serve'
+            // Same purpose-based wording as the main-office CBA (model(), above) — matched on the word "bidding"
+            // rather than an exact string. Missed when the Purpose field was first added: a Regional/District
+            // requesting office always printed the "whatever legal purpose" wording regardless of what was picked.
+            'validity'          => (stripos((string) ($p['purpose'] ?? ''), 'bidding') !== false
+                ? 'This certification is being issued for bidding purposes'
+                : 'This certification is being issued for whatever legal purpose it may serve')
                 . ($year !== '' ? ' and valid up to December 31, ' . $year : '') . '.',
             'signatory'         => $signatory,
             'footnote'          => $fund !== '' ? [['label' => 'Source of Funds: ', 'value' => $fund]] : [],
