@@ -1109,7 +1109,8 @@ class FidelityBondService
         return App\ExecuteRowsAssociative(
             "SELECT cl.cl_id, cl.cl_number, cl.cl_date, cl.rc_id, rc.rc_name, cl.new_effectivity_date,
                     cl.new_expiration_date, cl.posted_at,
-                    clo.cl_officer_id, {$this->fullNameSql()} AS employee_name, clo.new_risk_no, clo.approved_bond_amount
+                    clo.cl_officer_id, {$this->fullNameSql()} AS employee_name, ao.position_title,
+                    clo.new_risk_no, clo.approved_bond_amount
              FROM {$this->tableCl} cl
              LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cl.rc_id
              JOIN {$this->tableClOfficers} clo ON clo.cl_id = cl.cl_id
@@ -1133,7 +1134,7 @@ class FidelityBondService
     public function exportClRegisterXlsx($params): string
     {
         $rows = $this->clRegisterRows($params);
-        $columns = ['CL No.', 'CL Date', 'Region', 'Accountable Officer', 'Risk No.', 'Effectivity', 'Expiration', 'Approved Amount'];
+        $columns = ['CL No.', 'CL Date', 'Region', 'Accountable Officer', 'Position', 'Risk No.', 'Effectivity', 'Expiration', 'Approved Amount'];
 
         $x = new XlsxWriter('CL Register');
         $font = static fn (array $o = []): array => array_merge(['name' => 'Arial', 'sz' => 10], $o);
@@ -1172,7 +1173,7 @@ class FidelityBondService
 
         foreach ($rows as $row) {
             $cells = [
-                $row['cl_number'], $row['cl_date'], $row['rc_name'] ?? '', $row['employee_name'],
+                $row['cl_number'], $row['cl_date'], $row['rc_name'] ?? '', $row['employee_name'], $row['position_title'] ?? '',
                 $row['new_risk_no'] ?? '', $row['new_effectivity_date'], $row['new_expiration_date'],
             ];
             foreach ($cells as $c => $v) {
@@ -1180,8 +1181,8 @@ class FidelityBondService
                 $widths[$c] = max($widths[$c], mb_strlen((string) $v));
             }
             $amount = (float) $row['approved_bond_amount'];
-            $x->set($r, 7, $amount, $amountStyle);
-            $widths[7] = max($widths[7], mb_strlen(number_format($amount, 2)));
+            $x->set($r, 8, $amount, $amountStyle);
+            $widths[8] = max($widths[8], mb_strlen(number_format($amount, 2)));
             $r++;
         }
 
