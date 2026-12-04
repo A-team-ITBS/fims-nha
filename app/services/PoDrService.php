@@ -421,23 +421,38 @@ class PoDrService
      * SQL (correlated to the outer alias `a` = fims.budget_allocation) for ALL the lines of an allocation as ONE jsonb array. Newer
      * databases keep the lines on the project blocks (fims.budget_allocation_project.line_transaction — one row per block, the
      * column was dropped from budget_allocation); an older database still has budget_allocation.line_transaction. Whichever exists is used.
+     *
+     * A line with no account_code gets it (and account_title) from its budget line item: the memo form saves a project line with
+     * budget_line_item_id only (budget-allocation-form.php baaLineObject()), so the account lives on fims.budget_line_items.account_id.
+     * Without this, those RFAs never matched the Infrastructure tab's account filter and their lines were dropped from the pre-fill.
      */
     public function allocationLinesSql(): string
     {
         static $blocks = null;
         $blocks ??= (int) App\ExecuteScalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'fims' AND table_name = 'budget_allocation_project'", 'DB') > 0;
         if ($blocks) {
-            return "(SELECT COALESCE(jsonb_agg(bl.value), '[]'::jsonb)
-                       FROM fims.budget_allocation_project bap
+            $from = "FROM fims.budget_allocation_project bap
                        CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(bap.line_transaction)
                                                                  WHEN 'array'  THEN bap.line_transaction
                                                                  WHEN 'object' THEN jsonb_build_array(bap.line_transaction)
                                                                  ELSE '[]'::jsonb
-                                                               END) AS bl(value)
-                      WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL)";
+                                                               END) AS bl(value)";
+            $where = 'WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL';
+        } else {
+            $from  = "FROM jsonb_array_elements(CASE jsonb_typeof(a.line_transaction) WHEN 'array' THEN a.line_transaction
+                                                    WHEN 'object' THEN jsonb_build_array(a.line_transaction) ELSE '[]'::jsonb END) AS bl(value)";
+            $where = '';
         }
 
-        return "(CASE jsonb_typeof(a.line_transaction) WHEN 'array' THEN a.line_transaction WHEN 'object' THEN jsonb_build_array(a.line_transaction) ELSE '[]'::jsonb END)";
+        return "(SELECT COALESCE(jsonb_agg(CASE WHEN COALESCE(TRIM(bl.value ->> 'account_code'), '') = '' AND lcoa.account_code IS NOT NULL
+                                                THEN bl.value || jsonb_build_object('account_code', lcoa.account_code, 'account_title', lcoa.account_title)
+                                                ELSE bl.value END), '[]'::jsonb)
+                   {$from}
+                   LEFT JOIN fims.budget_line_items lbli
+                          ON jsonb_typeof(bl.value) = 'object'
+                         AND lbli.budget_line_item_id = (CASE WHEN bl.value ->> 'budget_line_item_id' ~ '^[0-9]+\$' THEN (bl.value ->> 'budget_line_item_id')::int END)
+                   LEFT JOIN fims.chart_of_accounts lcoa ON lcoa.account_id = lbli.account_id
+                   {$where})";
     }
 
     /** The budget allocation's line_transaction → [ {account_code, account_title, amount (= requested_amount)} ] for pre-filling the form. */
