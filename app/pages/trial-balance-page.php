@@ -134,6 +134,10 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                     <option value="">Consolidated</option>
                 </select>
             </div>
+            <div class="nha-filter-group" hidden>
+                <label class="nha-filter-label">Status</label>
+                <span id="tb-badge" class="nha-bdg nha-bdg-gray">—</span>
+            </div>
         </div>
     </div>
 
@@ -262,9 +266,11 @@ async function tb_loadFiscalYears() {
         if (!json.success) throw new Error(json.message || 'Failed to load fiscal years.');
         sel.innerHTML = '<option value="">All Years</option>' +
             (json.data ?? []).map(r => `<option value="${tb_esc(r.fiscal_yr)}">${tb_esc(r.fiscal_yr)}</option>`).join('');
-        // Default to the current year (if it exists in the list)
+        // Default to the current year; if it has no fiscal_year row, fall back to the latest one available.
+        const years = (json.data ?? []).map(r => String(r.fiscal_yr));
         const cur = String(new Date().getFullYear());
-        if ((json.data ?? []).some(r => String(r.fiscal_yr) === cur)) sel.value = cur;
+        const pick = years.includes(cur) ? cur : (years.slice().sort().pop() || '');
+        if (pick) sel.value = pick;
     } catch (e) {
         tb_showError('Fiscal years: ' + e.message);
     }

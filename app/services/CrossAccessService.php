@@ -277,6 +277,9 @@ class CrossAccessService
             return ['success' => false, 'message' => 'Pool Name is required.'];
         }
         $members = $this->normalizeMembers($body['member_accounts'] ?? []);
+        if (!array_filter($members, static fn ($m) => $m['role'] === 'MASTER')) {
+            return ['success' => false, 'message' => 'At least one member account must be assigned the Master role.'];
+        }
 
         try {
             $row = App\ExecuteRow(
@@ -316,6 +319,9 @@ class CrossAccessService
             return ['success' => false, 'message' => 'Pool Name is required.'];
         }
         $members = $this->normalizeMembers($body['member_accounts'] ?? []);
+        if (!array_filter($members, static fn ($m) => $m['role'] === 'MASTER')) {
+            return ['success' => false, 'message' => 'At least one member account must be assigned the Master role.'];
+        }
 
         try {
             App\Execute(
@@ -391,6 +397,9 @@ class CrossAccessService
         if (!is_numeric($amount) || (float) $amount <= 0) {
             return ['success' => false, 'message' => 'Transfer Amount must be greater than zero.'];
         }
+        if (trim((string) ($body['purpose'] ?? '')) === '') {
+            return ['success' => false, 'message' => 'Purpose is required.'];
+        }
 
         $pool = App\ExecuteRow("SELECT pool_id, pool_name, status, member_accounts FROM {$this->tablePools} WHERE pool_id = {$poolId}", 'DB');
         if (!$pool) {
@@ -427,8 +436,11 @@ class CrossAccessService
             'from_bank_account_id' => $fromId,
             'to_bank_account_id'   => $toId,
             'transfer_amount'      => $amount,
-            'purpose'              => $body['purpose'] ?? ('Pool Movement — ' . $pool['pool_name']),
+            'purpose'              => $body['purpose'],
             'pool_id'              => $poolId,
+            // Pool Movements always start as DRAFT so they land in FTLA Preparation for
+            // review before anyone submits them for approval — same as Cash Movements.
+            'status'               => 'DRAFT',
         ], $userId);
 
         if ($result['success'] && !empty($result['data']['fund_transfer_id']) && trim((string) ($body['remarks'] ?? '')) !== '') {

@@ -8,6 +8,10 @@ namespace PHPMaker2024\FIMS;
 // Tables behind each figure: FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
+// Each per-report page (Far1ReportsPage ... Far5ReportsPage) sets $far_initial_tab to show just that report, with no tabs.
+// Without it (FarReportsPage) all five reports are shown as tabs, opening on FAR 1.
+$_far_single = isset($far_initial_tab) && in_array($far_initial_tab, ['far1', 'far1a', 'far3', 'far4', 'far5'], true);
+$_far_start = $_far_single ? $far_initial_tab : 'far1';
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -114,13 +118,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     </div>
 
     <!-- ── REPORT TABS ────────────────────────────────────── -->
+    <?php if (!$_far_single): ?>
     <div class="nha-tabs no-print" id="far-tabs">
-        <button type="button" class="nha-tab active" data-far="far1">FAR 1 · Budget Status</button>
+        <button type="button" class="nha-tab" data-far="far1">FAR 1 · Budget Status</button>
         <button type="button" class="nha-tab" data-far="far1a">FAR 1-A · By Expense Type</button>
         <button type="button" class="nha-tab" data-far="far3">FAR 3 · Unpaid Obligations</button>
         <button type="button" class="nha-tab" data-far="far4">FAR 4 · Monthly Disbursements</button>
         <button type="button" class="nha-tab" data-far="far5">FAR 5 · Quarterly Receipts</button>
     </div>
+    <?php endif; ?>
 
     <!-- ── WHAT THIS REPORT SHOWS ─────────────────────────── -->
     <div class="far-about no-print">
@@ -198,7 +204,8 @@ const FAR_INFO = {
              note: 'Year to date = every Official Receipt from January up to the end of the chosen quarter.' },
 };
 
-let far_tab = 'far1';
+const FAR_START = <?= json_encode($_far_start) ?>;
+let far_tab = FAR_START;
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -236,7 +243,7 @@ function far_boot() {
     ['far-fy', 'far-month', 'far-quarter', 'far-asof'].forEach(id => $far(id).addEventListener('change', far_load));
     $far('far-refresh').addEventListener('click', far_load);
     $far('far-print').addEventListener('click', () => window.print());
-    far_switch('far1');
+    far_switch(FAR_START);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', far_boot);
 else far_boot();
