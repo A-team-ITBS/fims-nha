@@ -8,6 +8,10 @@ namespace PHPMaker2024\FIMS;
 // Tables behind each figure: FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
+// Each per-report page (Far1ReportsPage ... Far5ReportsPage) sets $far_initial_tab to show just that report, with no tabs.
+// Without it (FarReportsPage) all five reports are shown as tabs, opening on FAR 1.
+$_far_single = isset($far_initial_tab) && in_array($far_initial_tab, ['far1', 'far1a', 'far3', 'far4', 'far5'], true);
+$_far_start = $_far_single ? $far_initial_tab : 'far1';
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -114,13 +118,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     </div>
 
     <!-- ── REPORT TABS ────────────────────────────────────── -->
+    <?php if (!$_far_single): ?>
     <div class="nha-tabs no-print" id="far-tabs">
-        <button type="button" class="nha-tab active" data-far="far1">FAR 1 · Budget Status</button>
+        <button type="button" class="nha-tab" data-far="far1">FAR 1 · Budget Status</button>
         <button type="button" class="nha-tab" data-far="far1a">FAR 1-A · By Expense Type</button>
         <button type="button" class="nha-tab" data-far="far3">FAR 3 · Unpaid Obligations</button>
         <button type="button" class="nha-tab" data-far="far4">FAR 4 · Monthly Disbursements</button>
         <button type="button" class="nha-tab" data-far="far5">FAR 5 · Quarterly Receipts</button>
     </div>
+    <?php endif; ?>
 
     <!-- ── WHAT THIS REPORT SHOWS ─────────────────────────── -->
     <div class="far-about no-print">
@@ -182,14 +188,14 @@ const FAR_MONTHS = ['January','February','March','April','May','June','July','Au
 // What each tab is, in plain words: title, explanation, footnote.
 const FAR_INFO = {
     far1:  { code: 'FAR 1',   title: 'Statement of Appropriations, Allotments, Obligations, Disbursements and Balances',
-             text: 'Where the budget stands for each project: how much was approved (appropriation), released (allotment), committed (obligation) and paid (disbursement), and what is left.',
-             note: 'Appropriation = approved budget requests · Allotment = approved LAAs · Obligation = approved RFAs (by the quarter they were approved) · Disbursement = RFAs whose DV Treasury released.' },
+             text: 'Where the budget stands for each project: how much was approved (appropriation), reserved by CBAs (allotment), committed by RFAs / LAAs (obligation) and paid (disbursement), and what is left.',
+             note: 'Appropriation = approved budget incl. revisions · Allotment = funds reserved by CBAs, incl. what RFAs / LAAs already drew · Obligation = approved RFAs and LAAs (by the quarter approved) · Disbursement = DVs released by Treasury, shared over the RFAs / LAAs they pay (by the quarter released).' },
     far1a: { code: 'FAR 1-A', title: 'Summary by Object of Expenditure',
              text: 'The same figures as FAR 1, grouped by type of expense: PS (personnel), MOOE (operating expenses) and CO (capital outlay), down to each account.',
-             note: 'The expense type comes from the account code: 5-01 PS · 5-02 / 5-03 MOOE · 1-06 / 1-07 CO.' },
+             note: 'The expense type comes from the account code of the budget line: 5-01 PS · 5-02 MOOE · any other 1-… account CO · anything else Others. Every figure is defined as in FAR 1.' },
     far3:  { code: 'FAR 3',   title: 'Aging of Due and Demandable Obligations',
-             text: 'Every approved obligation, from any fiscal year, that is still unpaid on the chosen date, and how long it has been waiting.',
-             note: 'Days are counted from the IAR date (goods accepted) when the RFA has a PO, otherwise from the date the RFA was approved.' },
+             text: 'Every approved obligation (RFA or LAA), from any fiscal year, that is still unpaid on the chosen date, and how long it has been waiting.',
+             note: 'Unpaid = what the RFA / LAA obligated less its DV once Treasury has released it · Due since = the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved · Days = from that date to the chosen date.' },
     far4:  { code: 'FAR 4',   title: 'Monthly Report of Disbursements',
              text: 'Payments made in the month (checks and ADA) for each bank account, compared with the cash allocation (NCA) received.',
              note: 'NCA balance = NCAs received up to the month\'s end − everything paid from January to the month\'s end.' },
@@ -198,7 +204,8 @@ const FAR_INFO = {
              note: 'Year to date = every Official Receipt from January up to the end of the chosen quarter.' },
 };
 
-let far_tab = 'far1';
+const FAR_START = <?= json_encode($_far_start) ?>;
+let far_tab = FAR_START;
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -236,7 +243,7 @@ function far_boot() {
     ['far-fy', 'far-month', 'far-quarter', 'far-asof'].forEach(id => $far(id).addEventListener('change', far_load));
     $far('far-refresh').addEventListener('click', far_load);
     $far('far-print').addEventListener('click', () => window.print());
-    far_switch('far1');
+    far_switch(FAR_START);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', far_boot);
 else far_boot();
@@ -314,7 +321,7 @@ function far_render1(json) {
     rows.forEach(r => {
         if (r.program_code !== prog) {
             prog = r.program_code;
-            html += `<tr class="far-section"><td colspan="16">Program ${far_esc(r.program_code || '—')} · ${far_esc(r.program_name || '')}</td></tr>`;
+            html += `<tr class="far-section"><td colspan="16">${r.program_code ? 'Program ' + far_esc(r.program_code) + ' · ' : ''}${far_esc(r.program_name || '')}</td></tr>`;
         }
         html += `<tr><td style="white-space:normal;min-width:260px;"><div class="nha-td-bold">${far_esc(r.project_name || '(No project)')}</div>
             <div class="nha-td-sub nha-mono">${far_esc(r.project_code || '')}</div></td>${cols(r)}</tr>`;
@@ -358,24 +365,28 @@ function far_render3(json) {
         far_card('orange', '91 – 365 days', far_money(t['91_365']), 'Overdue') +
         far_card('red', 'Over 1 year', far_money(t.over_365), `Total unpaid: ${far_money(t.total).replace(/<[^>]+>/g, '')} (${t.count || 0})`);
 
-    $far('far-thead').innerHTML = `<tr><th>RFA No.</th><th>Payee</th><th>Office</th><th>PO / DV</th><th>Obligated</th><th>Due since</th>
-        <th class="num">Days</th><th>Age</th><th class="num">Amount</th></tr>`;
+    $far('far-thead').innerHTML = `<tr><th>RFA / LAA No.</th><th>Payee</th><th>Office</th><th>PO / DV</th><th>Obligated</th><th>Due since</th>
+        <th class="num">Days</th><th>Age</th><th class="num">Unpaid</th></tr>`;
     const BADGE = { '0_30': ['green', '0 – 30 days'], '31_90': ['amber', '31 – 90 days'], '91_365': ['orange', '91 – 365 days'], over_365: ['red', 'Over 1 year'] };
+    const DV = { RELEASED: 'released', 'IN PROCESS': 'in process', CANCELLED: 'cancelled' };
     const rows = json.data || [];
     if (!rows.length) { $far('far-tbody').innerHTML = far_empty(9, 'No unpaid obligations on this date.'); return; }
 
     $far('far-tbody').innerHTML = rows.map(r => {
         const [color, label] = BADGE[r.age_bucket];
+        const dv = r.dv_no ? 'DV ' + far_esc(r.dv_no) + ' (' + far_esc(DV[r.dv_status] || String(r.dv_status || '').toLowerCase()) + ')' : 'No DV yet';
+        const part = r.paid_amount > 0 ? `<div class="nha-td-sub">of ${far_money(r.obligated_amount).replace(/<[^>]+>/g, '')} obligated</div>` : '';
         return `<tr>
-            <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code><div class="nha-td-sub">${far_esc(r.project_code || '')}</div></td>
+            <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code>
+                <div class="nha-td-sub">${far_esc(r.allocation_type || '')}${r.project_code ? ' · ' + far_esc(r.project_code) : ''}</div></td>
             <td>${far_esc(r.payee || '—')}</td>
             <td>${far_esc(r.rc_name || '—')}</td>
-            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${r.dv_no ? 'DV ' + far_esc(r.dv_no) + ' (not yet released)' : 'No DV yet'}</div></td>
+            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${dv}</div></td>
             <td class="nha-td-date">${far_esc(r.obligated_date)}</td>
             <td class="nha-td-date">${far_esc(r.due_date)}</td>
             <td class="num">${r.days_outstanding}</td>
             <td><span class="nha-bdg nha-bdg-${color}">${label}</span></td>
-            ${far_num(r.amount)}</tr>`;
+            <td class="num">${far_money(r.amount)}${part}</td></tr>`;
     }).join('');
     $far('far-tfoot').innerHTML = `<tr><td colspan="8">TOTAL UNPAID (${t.count || 0})</td>${far_num(t.total)}</tr>`;
 }

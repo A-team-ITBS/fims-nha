@@ -1,4 +1,4 @@
-<ew-language date="2026/12/3" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/4" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -55,6 +55,9 @@
     </menu>
     <menu id="758">
       <phrase id="menutext" value="Disbursement Preparation" />
+    </menu>
+    <menu id="974">
+      <phrase id="menutext" value="Administration Fees" />
     </menu>
     <menu id="390">
       <phrase id="menutext" value="Inventory" />
@@ -188,6 +191,21 @@
     <menu id="985">
       <phrase id="menutext" value="FAR Report" />
     </menu>
+    <menu id="987">
+      <phrase id="menutext" value="FAR 1 Reports" />
+    </menu>
+    <menu id="988">
+      <phrase id="menutext" value="FAR 2 Reports" />
+    </menu>
+    <menu id="989">
+      <phrase id="menutext" value="FAR 3 Reports" />
+    </menu>
+    <menu id="990">
+      <phrase id="menutext" value="FAR 4 Reports" />
+    </menu>
+    <menu id="991">
+      <phrase id="menutext" value="FAR 5 Reports" />
+    </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
     </menu>
@@ -201,7 +219,7 @@
       <phrase id="menutext" value="Journals" />
     </menu>
     <menu id="983">
-      <phrase id="menutext" value="Project Ledger" />
+      <phrase id="menutext" value="Ledger Per Project" />
     </menu>
     <menu id="651">
       <phrase id="menutext" value="Accounts Set-up" />
@@ -244,9 +262,6 @@
     </menu>
     <menu id="769">
       <phrase id="menutext" value="Closing Balance" />
-    </menu>
-    <menu id="974">
-      <phrase id="menutext" value="Administration Fees" />
     </menu>
     <menu id="975">
       <phrase id="menutext" value="Administration Fee Rate" />
@@ -1963,6 +1978,21 @@
     </table>
     <table id="ndrrmc_registry_page">
       <phrase id="tblcaption" value="NDRRMC Registry" />
+    </table>
+    <table id="far1_reports_page">
+      <phrase id="tblcaption" value="FAR 1 Reports" />
+    </table>
+    <table id="far2_reports_page">
+      <phrase id="tblcaption" value="FAR 2 Reports" />
+    </table>
+    <table id="far3_reports_page">
+      <phrase id="tblcaption" value="FAR 3 Reports" />
+    </table>
+    <table id="far4_reportspage">
+      <phrase id="tblcaption" value="FAR 4 Reports" />
+    </table>
+    <table id="far5_reportspage">
+      <phrase id="tblcaption" value="FAR 5 Reports" />
     </table>
   </project>
 </ew-language>

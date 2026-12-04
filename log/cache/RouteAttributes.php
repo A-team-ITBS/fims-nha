@@ -146,6 +146,11 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -250,6 +255,31 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1565,6 +1595,11 @@
                 '/DocumentTypeManager[/{params:.*}]',
                 '/DvReviewPage[/{params:.*}]',
                 '/EventPlayground[/{params:.*}]',
+                '/Far1ReportsPage[/{params:.*}]',
+                '/Far2ReportsPage[/{params:.*}]',
+                '/Far3ReportsPage[/{params:.*}]',
+                '/Far4Reportspage[/{params:.*}]',
+                '/Far5Reportspage[/{params:.*}]',
                 '/FarReportPage[/{params:.*}]',
                 '/FarReportsPage[/{params:.*}]',
                 '/FidelityBondPage[/{params:.*}]',
@@ -1812,6 +1847,11 @@
                 'PHPMaker2024\\FIMS\\DocumentTypeManagerController:custom',
                 'PHPMaker2024\\FIMS\\DvReviewPageController:custom',
                 'PHPMaker2024\\FIMS\\EventPlaygroundController:custom',
+                'PHPMaker2024\\FIMS\\Far1ReportsPageController:custom',
+                'PHPMaker2024\\FIMS\\Far2ReportsPageController:custom',
+                'PHPMaker2024\\FIMS\\Far3ReportsPageController:custom',
+                'PHPMaker2024\\FIMS\\Far4ReportspageController:custom',
+                'PHPMaker2024\\FIMS\\Far5ReportspageController:custom',
                 'PHPMaker2024\\FIMS\\FarReportPageController:custom',
                 'PHPMaker2024\\FIMS\\FarReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\FidelityBondPageController:custom',
@@ -1967,6 +2007,21 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2794,6 +2849,11 @@
                 'custom.DocumentTypeManager',
                 'custom.dv_review_page',
                 'custom.EventPlayground',
+                'custom.far1_reports_page',
+                'custom.far2_reports_page',
+                'custom.far3_reports_page',
+                'custom.far4_reportspage',
+                'custom.far5_reportspage',
                 'custom.far_report_page',
                 'custom.far_reports_page',
                 'custom.fidelity_bond_page',
@@ -2949,6 +3009,11 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
+                [],
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3443,6 +3508,11 @@
         $o[242],
         $o[243],
         $o[244],
+        $o[245],
+        $o[246],
+        $o[247],
+        $o[248],
+        $o[249],
     ],
     []
 );

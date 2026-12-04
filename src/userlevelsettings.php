@@ -269,7 +269,17 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}far-reports-page.php","-2","0"],
     ["{FIMS}far-reports-page.php","0","0"],
     ["{FIMS}ndrrmc-registry-page.php","-2","0"],
-    ["{FIMS}ndrrmc-registry-page.php","0","0"]];
+    ["{FIMS}ndrrmc-registry-page.php","0","0"],
+    ["{FIMS}far1-reports-page.php","-2","0"],
+    ["{FIMS}far1-reports-page.php","0","0"],
+    ["{FIMS}far2-reports-page.php","-2","0"],
+    ["{FIMS}far2-reports-page.php","0","0"],
+    ["{FIMS}far3-reports-page.php","-2","0"],
+    ["{FIMS}far3-reports-page.php","0","0"],
+    ["{FIMS}far4-reports.page.php","-2","0"],
+    ["{FIMS}far4-reports.page.php","0","0"],
+    ["{FIMS}far5-reports.page.php","-2","0"],
+    ["{FIMS}far5-reports.page.php","0","0"]];
 
 /**
  * Tables
@@ -405,4 +415,9 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["project-ledger-page.php","project_ledger_page","Project Ledger",true,"{FIMS}","ProjectLedgerPage"],
     ["asset-disposal-page.php","asset_disposal_page","Asset Disposal",true,"{FIMS}","AssetDisposalPage"],
     ["far-reports-page.php","far_reports_page","FAR Report",true,"{FIMS}","FarReportsPage"],
-    ["ndrrmc-registry-page.php","ndrrmc_registry_page","NDRRMC Registry",true,"{FIMS}","NdrrmcRegistryPage"]];
+    ["ndrrmc-registry-page.php","ndrrmc_registry_page","NDRRMC Registry",true,"{FIMS}","NdrrmcRegistryPage"],
+    ["far1-reports-page.php","far1_reports_page","FAR 1 Reports",true,"{FIMS}","Far1ReportsPage"],
+    ["far2-reports-page.php","far2_reports_page","FAR 2 Reports",true,"{FIMS}","Far2ReportsPage"],
+    ["far3-reports-page.php","far3_reports_page","FAR 3 Reports",true,"{FIMS}","Far3ReportsPage"],
+    ["far4-reports.page.php","far4_reportspage","FAR 4 Reports",true,"{FIMS}","Far4Reportspage"],
+    ["far5-reports.page.php","far5_reportspage","FAR 5 Reports",true,"{FIMS}","Far5Reportspage"]];
