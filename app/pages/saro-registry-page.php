@@ -450,8 +450,8 @@ const SR_U = {
 const SR_ALLOWED_TYPES = ['SARO', 'NCA'];
 // … and never a record of this nature of fund: Supplemental Funds have their own page. Sent as exclude_nature_of_fund.
 const SR_EXCLUDE_NATURE = 'SUPPLEMENTAL';
-// The "+" beside a SARO's NCA Received amount (files an NCA under that SARO) is hidden: false = not drawn (see sr_addNcaButton).
-const SR_SHOW_ADD_NCA = false;
+// The "+" beside a SARO's NCA Received amount (files an NCA under that SARO) is drawn only for a SARO that has a Journal Entry Voucher
+// connected to it (see sr_hasJev / sr_addNcaButton).
 
 const $sr = id => document.getElementById(id);
 const sr_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -666,12 +666,18 @@ function sr_balanceCell(r) {
     return `<span class="sr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
-// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). It is switched off when the
-// SARO has nothing left to release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops
-// the click from reaching the row, which would expand / collapse it.
-// Hidden for now (SR_SHOW_ADD_NCA = false, near the top of the script): the button is simply not drawn; set it to true to bring it back.
+// A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "SARO Reference No." field of the Add / Edit JEV form
+// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.saro_id, matched to this SARO's own SARO ID). /fund_tracking/list and
+// /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every SARO row; an API that does not send it (not migrated /
+// not deployed yet) counts as no JEV, so the "+" stays hidden. Any JEV counts, whatever its status.
+const sr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
+
+// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). Drawn only once the SARO has a
+// JEV (sr_hasJev) — until then it is not there at all (the SARO's details say why). It is switched off when the SARO has nothing left to
+// release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
+// the row, which would expand / collapse it.
 function sr_addNcaButton(r, kids) {
-    if (!SR_SHOW_ADD_NCA) return '';
+    if (!sr_hasJev(r)) return '';
     const ref = r.saro_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - sr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
@@ -1021,6 +1027,26 @@ async function sr_view(id) {
             html += sr_vsec(`NCA Releases (${kids.length})`, `<div class="srv-nca-wrap"><table class="srv-nca">
                 <thead><tr><th>NCA ID</th><th>Fiscal Year</th><th class="r">Amount</th><th>Date</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`);
+        }
+
+        // the Journal Entry Vouchers connected to this SARO (their "SARO Reference No." is this SARO's ID). A SARO needs at least one before an
+        // NCA can be added under it (the "+" in the table row), so with none the section says how to connect one.
+        if (type === 'SARO') {
+            const jevs = Array.isArray(d.jevs) ? d.jevs : [];
+            const JEV_BDG = { DRAFT: 'nha-bdg-gray', APPROVED: 'nha-bdg-amber', FOR_SECTION_CHIEF: 'nha-bdg-amber', FOR_DIVISION_MANAGER: 'nha-bdg-purple',
+                FOR_DEPARTMENT_MANAGER: 'nha-bdg-navy', POSTED: 'nha-bdg-green', REVERSED: 'nha-bdg-red' };
+            const jevStatus = s => (s ? `<span class="nha-bdg ${JEV_BDG[String(s).toUpperCase().replace(/ /g, '_')] || 'nha-bdg-gray'} nha-bdg-xs">${sr_esc(String(s).replace(/_/g, ' '))}</span>` : sr_dash);
+            html += sr_vsec(`Journal Entry Vouchers (${jevs.length})`, jevs.length
+                ? `<div class="srv-nca-wrap"><table class="srv-nca">
+                    <thead><tr><th>JEV No.</th><th>Date</th><th>Status</th><th>Particulars</th><th class="r">Amount</th></tr></thead>
+                    <tbody>${jevs.map(j => `<tr>
+                        <td><a class="nha-tbl-link nha-mono" href="JournalEntryVoucher?view_jev=${encodeURIComponent(j.jev_id)}&status=${encodeURIComponent(j.jev_status || '')}" title="Open this Journal Entry Voucher">${sr_esc(j.jev_no || 'JEV #' + j.jev_id)}</a></td>
+                        <td style="white-space:nowrap;">${sr_esc(sr_fmtDate(j.jev_date))}</td>
+                        <td>${jevStatus(j.jev_status)}</td>
+                        <td>${j.particulars ? sr_esc(j.particulars) : sr_dash}</td>
+                        <td class="r">${sr_esc(sr_pesoFull(j.total_debit))}</td>
+                    </tr>`).join('')}</tbody></table></div>`
+                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.saro_id || '#' + d.id)}</span>) in the <b>SARO Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The

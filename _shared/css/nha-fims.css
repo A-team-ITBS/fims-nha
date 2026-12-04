@@ -1384,6 +1384,37 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-root .nha-empty-text  { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 /* ════════════════════════════════════════════════════════════
+   TABLE BAR · TABLE NOTE · TREE TABLE · PLAIN KPI CARD   (added 2026-12-03; used by Project Costing / Project Subsidiary Ledger)
+   .nha-tbl-bar        light bar on top of a .nha-table-wrap: a hint on the left (.nha-tbl-bar-hint), tools on the right (.nha-tbl-bar-tools)
+   .nha-tbl-note       small footnote under a table (what the columns mean)
+   .nha-tree           on a .nha-tbl: an expandable tree. Rows .nha-tree-row (clickable), group rows add .nha-tree-group, the top level
+                       .nha-tree-d0, the TOTAL row .nha-tree-total; code cell .nha-tree-code; name cell .nha-tree-name with style="--d:<depth>"
+                       holding the caret <svg class="nha-tree-caret [open]"> and an optional second line .nha-tree-sub; a detail row under
+                       a leaf .nha-tree-detail (its cell also takes --d; also usable for a toggled detail row in any .nha-tbl).
+   .nha-tbl-bar-tools .nha-filter-select   a compact select (e.g. an amount-unit picker) in the table bar
+   .nha-sc-plain       a KPI card (.nha-sc or .nha-kpi-card) with a plain 1px border all round — no coloured left stripe
+════════════════════════════════════════════════════════════ */
+.nha-root .nha-tbl-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--bdr); }
+.nha-root .nha-tbl-bar-hint { font-size: var(--fs-sm); color: var(--sec); }
+.nha-root .nha-tbl-bar-tools { display: flex; align-items: center; gap: 6px; }
+.nha-root .nha-tbl-note { margin: 0; padding: 10px 14px; font-size: var(--fs-xs); line-height: var(--lh-normal); color: var(--sec); border-top: 1px solid var(--bdr); }
+.nha-root .nha-tree thead th { white-space: normal; line-height: var(--lh-snug); vertical-align: middle; }
+.nha-root .nha-tree .nha-tree-code { width: 150px; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.nha-root .nha-tree .nha-tree-name { position: relative; min-width: 280px; line-height: var(--lh-normal); padding-left: calc(var(--d, 0) * 16px + 22px); }
+.nha-root .nha-tree .nha-tree-caret { position: absolute; left: calc(var(--d, 0) * 16px); top: 2px; width: 14px; height: 14px; stroke: currentColor; transition: transform .15s; }
+.nha-root .nha-tree .nha-tree-caret.open { transform: rotate(90deg); }
+.nha-root .nha-tree .nha-tree-sub { display: block; margin-top: 2px; font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--sec); }
+.nha-root .nha-tree .nha-tree-row { cursor: pointer; }
+.nha-root .nha-tree .nha-tree-row:hover > td { background: var(--navy-bdr); }
+.nha-root .nha-tree .nha-tree-group > td { font-weight: var(--fw-semibold); color: var(--navy); }
+.nha-root .nha-tree .nha-tree-d0 > td,
+.nha-root .nha-tree .nha-tree-total > td { font-weight: var(--fw-bold); background: var(--surf); }
+.nha-root .nha-tree .nha-tree-total > td { border-bottom: 2px solid var(--bdr); }
+.nha-root .nha-tree-detail > td { background: var(--surf); padding: 6px 10px 10px calc(var(--d, 0) * 16px + 22px); }
+.nha-root .nha-tbl-bar-tools .nha-filter-select { width: auto; height: 30px; font-size: var(--fs-sm); }
+.nha-root :is(.nha-sc, .nha-kpi-card).nha-sc-plain { border-left: 1px solid var(--bdr); }
+
+/* ════════════════════════════════════════════════════════════
    ERROR BANNER
 ════════════════════════════════════════════════════════════ */
 #fmd-error-banner { display: none; }
@@ -2037,8 +2068,10 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
     padding: 8px 12px; font-size: 12px; font-weight: 500;
     color: var(--afims-text, #1A1B21); text-decoration: none; white-space: nowrap;
     cursor: pointer; transition: background .1s;
+    /* also a <button>: drop the browser's button border / background, full width, left-aligned */
+    border: none; background: none; width: 100%; text-align: left; font-family: inherit;
 }
-.nha-menu-item:hover { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-heading, #000E3E); }
+.nha-menu-item:hover, .nha-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-heading, #000E3E); outline: none; }
 .nha-menu-item svg { width: 13px; height: 13px; flex-shrink: 0; opacity: .7; }
 .nha-menu-divider { border-top: 1px solid var(--afims-border, #E4ECF2); margin: 3px 0; }
 /* ── NHA Toast ──────────────────────────────────────────────── */

@@ -707,6 +707,8 @@ flowchart TD
     FMRS --> END
     MON --> PCS["STEP 6 — PROJECT COSTING<br/>Any user — Monitoring, Project Costing<br/>• Program › Sub-Program › Region › Project<br/>• Budget, RFA / LAA, DVs, GL cost<br/>• % Accomplishment"]
     PCS --> END
+    MON --> PSL["STEP 7 — PROJECT SUBSIDIARY LEDGER<br/>Any user<br/>• posted lines per project, by account<br/>• beginning / ending balance<br/>• Print / Excel per project or program"]
+    PSL --> END
 ```
 
 ## 12. Not built yet and known limitations

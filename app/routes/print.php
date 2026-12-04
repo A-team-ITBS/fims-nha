@@ -75,8 +75,16 @@ $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $
         // of a district's RFA) has the same form with those slots blank. Decided here from the logged-in user and written over
         // whatever the payload said, so a client cannot ask for them: the preview, the PDF and the DOCX all take the same flag
         // (RfaPrintService::model() 'show_part2_amounts').
+        //
+        // FMD's second print, `part2_only` ("Part II only"): the originating office's printed copy is sent to FMD and FMD prints its own
+        // part ONTO that sheet — so this print keeps the whole form's layout but shows ONLY those amounts and the FMD Department
+        // Manager's name (RfaPrintService::html() / scripts/gen_rfa_docx.js: everything else is white, so the values land exactly where
+        // the template has them). It is FMD's own part, so it follows the same rule as the amounts: honoured for FMD users and
+        // superadmins only, forced off for anyone else.
         if ($doc === 'RFA') {
-            $body['show_part2_amounts'] = GlobalService::canPrintAllocationForm($userId);
+            $canFmdPart = GlobalService::canPrintAllocationForm($userId);
+            $body['show_part2_amounts'] = $canFmdPart;
+            $body['part2_only'] = $canFmdPart && filter_var($body['part2_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             // The RFA No. is generated when the RFA is APPROVED (BudgetAllocationService::process), so before that the spot on the form
             // stays blank — whatever number the browser worked out for its preview is thrown away. It prints only for a saved, Approved
@@ -228,6 +236,38 @@ $app->get('/print/prefill/bir1601c', function ($request, $response, $args) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     } catch (\Throwable $e) {
         LogError('GET /print/prefill/bir1601c ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 0619-E of a month (Remittance List), prefilled for the print preview's Edit Form (Bir0619ePrintService::prefill()): ?year=&month= →
+// { success, data: { editable, locked: { figures i14–i18, atc, remit_dvs, agent_* } } } — 400 for a quarter's 3rd month or a month without EWT.
+$app->get('/print/prefill/bir0619e', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir0619ePrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir0619e ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 1600-PT of a month (Remittance List), prefilled for the print preview's Edit Form (Bir1600ptPrintService::prefill()): ?year=&month= →
+// { success, data: { editable, locked: { figures i18–i27, atc, payees, remit_dvs, agent_* } } } — 400 for a month without percentage tax.
+$app->get('/print/prefill/bir1600pt', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1600ptPrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1600pt ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

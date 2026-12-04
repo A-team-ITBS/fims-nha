@@ -1190,6 +1190,7 @@ class PayrollManagementService
         $cum = [];
         $now = ['TAXABLE' => 0.0, 'NON_TAXABLE' => 0.0, 'DE_MINIMIS' => 0.0, 'BENEFIT_90K' => 0.0, 'CONTRIBUTION' => 0.0, 'WITHHOLDING_TAX' => 0.0];
         $emps = [];
+        $nowEmp = [];
         foreach ($lines as $l) {
             $t   = (string) $l['tax_treatment'];
             $pay = in_array($t, self::PAY_TREATMENTS, true);
@@ -1215,6 +1216,7 @@ class PayrollManagementService
             if ($thisMonth) {
                 $now[$t] += $amt;
                 $emps[$id] = true;
+                $nowEmp[$id][$t] = ($nowEmp[$id][$t] ?? 0.0) + $amt;   // the per-employee breakdown ("Show computation" on the 1601-C Edit Form)
             }
         }
         // the exempt de minimis and benefits through a point of the year (the annualization's rule) — this month's = through it less before it
@@ -1226,13 +1228,29 @@ class PayrollManagementService
             return [$deMinExempt, min($benefits, self::BENEFIT_CAP)];
         };
         $i17 = $i18 = 0.0;
+        $r2 = static fn ($x) => round((float) $x, 2);
+        $perEmp = [];
         foreach (array_keys($emps) as $id) {
             [$dmAfter, $benAfter]   = $exempt($cum[$id][1] ?? []);
             [$dmBefore, $benBefore] = $exempt($cum[$id][0] ?? []);
             $i18 += $dmAfter - $dmBefore;
             $i17 += $benAfter - $benBefore;
+            // the same figures for this employee alone: items 14, 17–20, 22 (14 less 17–20 — items 15 / 16 are typed in) and 25
+            $n = $nowEmp[$id] ?? [];
+            $comp = ($n['TAXABLE'] ?? 0) + ($n['NON_TAXABLE'] ?? 0) + ($n['DE_MINIMIS'] ?? 0) + ($n['BENEFIT_90K'] ?? 0);
+            $row = ['employee_id' => $id, 'compensation' => $r2($comp), 'benefits' => $r2($benAfter - $benBefore), 'de_minimis' => $r2($dmAfter - $dmBefore),
+                    'contributions' => $r2($n['CONTRIBUTION'] ?? 0), 'non_taxable' => $r2($n['NON_TAXABLE'] ?? 0), 'tax' => $r2($n['WITHHOLDING_TAX'] ?? 0),
+                    'benefits_ytd' => $r2($benAfter)];
+            $row['taxable'] = $r2($row['compensation'] - $row['benefits'] - $row['de_minimis'] - $row['contributions'] - $row['non_taxable']);
+            $perEmp[$id] = $row;
         }
-        $r2 = static fn ($x) => round((float) $x, 2);
+        if ($perEmp) {
+            foreach (App\ExecuteRows("SELECT employee_id, employee_no, btrim(last_name || ', ' || COALESCE(first_name, '') || ' ' || COALESCE(middle_name, '')) AS name
+                                        FROM {$this->tEmp} WHERE employee_id IN (" . implode(', ', array_keys($perEmp)) . ')', 'DB') ?: [] as $e) {
+                $perEmp[(int) $e['employee_id']] += ['employee_no' => $e['employee_no'], 'name' => $e['name']];
+            }
+            uasort($perEmp, static fn ($a, $b) => strcmp((string) ($a['name'] ?? ''), (string) ($b['name'] ?? '')));
+        }
 
         $periods = App\ExecuteRows(
             "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name FROM {$this->tPeriod} p
@@ -1259,6 +1277,7 @@ class PayrollManagementService
             'i14' => $r2($now['TAXABLE'] + $now['NON_TAXABLE'] + $now['DE_MINIMIS'] + $now['BENEFIT_90K']),
             'i17' => $r2($i17), 'i18' => $r2($i18), 'i19' => $r2($now['CONTRIBUTION']), 'i20' => $r2($now['NON_TAXABLE']),
             'i25' => $r2($now['WITHHOLDING_TAX']),
+            'per_employee' => array_values($perEmp),
             'remittances' => array_map(static fn ($x) => [
                 'dv_no' => $x['dv_no'], 'dv_status' => $x['dv_status'], 'date' => $x['receipt_date'] ?: ($x['remittance_date'] ?: $x['dv_date']),
                 // the BIR's confirmation (eROR / TRA) is the receipt Accounting enters at Confirm Receipt; blank until then (the DV no. is in `dv_no`)

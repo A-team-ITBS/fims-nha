@@ -1000,7 +1000,8 @@ function mpr_render(r) {
 // The footer's ONE Print button. What there is to print: the request's own form — CBA / RFA / LAA, by its allocation type
 // (the page's mrq_printAllocation()) — and, for an RFA, each of its CAFs (mrq_printCaf()). With one thing to print the button
 // prints it; with more (an RFA that has a CAF) it opens a small menu above it: "Print RFA", "Print CAF" — one "Print CAF n of N"
-// per CAF when there are several. Any other allocation type has no printed form: no button.
+// per CAF when there are several. Any other allocation type has no printed form: no button. (An RFA's two prints for FMD — Full RFA /
+// Part II only — are not separate items here: the preview has the switch.)
 function mpr_printEntries() {
     if (!mpr_row) return [];
     const type = String(mpr_row.allocation_type || '').toUpperCase();

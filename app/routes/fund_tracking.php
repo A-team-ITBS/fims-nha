@@ -108,6 +108,22 @@ $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use 
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
+// GET /fund_tracking/jev-amount?saro_id=… — the amount of the Journal Entry Voucher(s) that carry that SARO ID (JWT)
+// The SARO form's Amount fills in from it once a SARO ID that a JEV has is typed (the JEV's "SARO Reference No." — a SARO ID that need not exist yet,
+// matched ignoring case and spaces). `data`: { saro_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
+// — `amount` is the total of the JEVs that are not REVERSED, null when there is none to take.
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use ($Services) {
+    try {
+        $result = $Services->fetchJevAmountBySaroId($request->getQueryParams()['saro_id'] ?? '');
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
 // Body (JSON): tracking_type_id (required), fiscal_year, saro_id
 //              (required unless the nature of fund is GAAAO, which generates
@@ -321,6 +337,8 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 // fiscal_year), exclude_nature_of_fund (a nature of fund id or name,
 // e.g. SUPPLEMENTAL — leaves that nature out of the SARO / NCA / Trust totals;
 // the Supplemental total itself is not affected).
+// The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
+// cards (it follows the same filters and is not part of the SARO / NCA / Trust figures).
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $response, $args) use ($Services) {
     try {

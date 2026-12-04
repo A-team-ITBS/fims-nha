@@ -151,6 +151,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -255,6 +257,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1608,6 +1620,8 @@
                 '/FixedAssetsPage[/{params:.*}]',
                 '/FmrPage[/{params:.*}]',
                 '/FtlaPage[/{params:.*}]',
+                '/FundingAuthorityAgreementPage[/{params:.*}]',
+                '/FundingRegistryPage[/{params:.*}]',
                 '/FundSourcePage[/{params:.*}]',
                 '/FundSourcingDashboardPage[/{params:.*}]',
                 '/FundSweepingPage[/{params:.*}]',
@@ -1860,6 +1874,8 @@
                 'PHPMaker2024\\FIMS\\FixedAssetsPageController:custom',
                 'PHPMaker2024\\FIMS\\FmrPageController:custom',
                 'PHPMaker2024\\FIMS\\FtlaPageController:custom',
+                'PHPMaker2024\\FIMS\\FundingAuthorityAgreementPageController:custom',
+                'PHPMaker2024\\FIMS\\FundingRegistryPageController:custom',
                 'PHPMaker2024\\FIMS\\FundSourcePageController:custom',
                 'PHPMaker2024\\FIMS\\FundSourcingDashboardPageController:custom',
                 'PHPMaker2024\\FIMS\\FundSweepingPageController:custom',
@@ -2007,6 +2023,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2862,6 +2884,8 @@
                 'custom.fixed_assets_page',
                 'custom.fmr_page',
                 'custom.ftla_page',
+                'custom.funding_authority_agreement_page',
+                'custom.funding_registry_page',
                 'custom.fund_source_page',
                 'custom.fund_sourcing_dashboard_page',
                 'custom.fund_sweeping_page',
@@ -3009,6 +3033,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3513,6 +3539,8 @@
         $o[247],
         $o[248],
         $o[249],
+        $o[250],
+        $o[251],
     ],
     []
 );

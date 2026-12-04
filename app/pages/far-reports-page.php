@@ -188,14 +188,14 @@ const FAR_MONTHS = ['January','February','March','April','May','June','July','Au
 // What each tab is, in plain words: title, explanation, footnote.
 const FAR_INFO = {
     far1:  { code: 'FAR 1',   title: 'Statement of Appropriations, Allotments, Obligations, Disbursements and Balances',
-             text: 'Where the budget stands for each project: how much was approved (appropriation), released (allotment), committed (obligation) and paid (disbursement), and what is left.',
-             note: 'Appropriation = approved budget requests · Allotment = approved LAAs · Obligation = approved RFAs (by the quarter they were approved) · Disbursement = RFAs whose DV Treasury released.' },
+             text: 'Where the budget stands for each project: how much was approved (appropriation), reserved by CBAs (allotment), committed by RFAs / LAAs (obligation) and paid (disbursement), and what is left.',
+             note: 'Appropriation = approved budget incl. revisions · Allotment = funds reserved by CBAs, incl. what RFAs / LAAs already drew · Obligation = approved RFAs and LAAs (by the quarter approved) · Disbursement = DVs released by Treasury, shared over the RFAs / LAAs they pay (by the quarter released).' },
     far1a: { code: 'FAR 1-A', title: 'Summary by Object of Expenditure',
              text: 'The same figures as FAR 1, grouped by type of expense: PS (personnel), MOOE (operating expenses) and CO (capital outlay), down to each account.',
-             note: 'The expense type comes from the account code: 5-01 PS · 5-02 / 5-03 MOOE · 1-06 / 1-07 CO.' },
+             note: 'The expense type comes from the account code of the budget line: 5-01 PS · 5-02 MOOE · any other 1-… account CO · anything else Others. Every figure is defined as in FAR 1.' },
     far3:  { code: 'FAR 3',   title: 'Aging of Due and Demandable Obligations',
-             text: 'Every approved obligation, from any fiscal year, that is still unpaid on the chosen date, and how long it has been waiting.',
-             note: 'Days are counted from the IAR date (goods accepted) when the RFA has a PO, otherwise from the date the RFA was approved.' },
+             text: 'Every approved obligation (RFA or LAA), from any fiscal year, that is still unpaid on the chosen date, and how long it has been waiting.',
+             note: 'Unpaid = what the RFA / LAA obligated less its DV once Treasury has released it · Due since = the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved · Days = from that date to the chosen date.' },
     far4:  { code: 'FAR 4',   title: 'Monthly Report of Disbursements',
              text: 'Payments made in the month (checks and ADA) for each bank account, compared with the cash allocation (NCA) received.',
              note: 'NCA balance = NCAs received up to the month\'s end − everything paid from January to the month\'s end.' },
@@ -321,7 +321,7 @@ function far_render1(json) {
     rows.forEach(r => {
         if (r.program_code !== prog) {
             prog = r.program_code;
-            html += `<tr class="far-section"><td colspan="16">Program ${far_esc(r.program_code || '—')} · ${far_esc(r.program_name || '')}</td></tr>`;
+            html += `<tr class="far-section"><td colspan="16">${r.program_code ? 'Program ' + far_esc(r.program_code) + ' · ' : ''}${far_esc(r.program_name || '')}</td></tr>`;
         }
         html += `<tr><td style="white-space:normal;min-width:260px;"><div class="nha-td-bold">${far_esc(r.project_name || '(No project)')}</div>
             <div class="nha-td-sub nha-mono">${far_esc(r.project_code || '')}</div></td>${cols(r)}</tr>`;
@@ -365,24 +365,28 @@ function far_render3(json) {
         far_card('orange', '91 – 365 days', far_money(t['91_365']), 'Overdue') +
         far_card('red', 'Over 1 year', far_money(t.over_365), `Total unpaid: ${far_money(t.total).replace(/<[^>]+>/g, '')} (${t.count || 0})`);
 
-    $far('far-thead').innerHTML = `<tr><th>RFA No.</th><th>Payee</th><th>Office</th><th>PO / DV</th><th>Obligated</th><th>Due since</th>
-        <th class="num">Days</th><th>Age</th><th class="num">Amount</th></tr>`;
+    $far('far-thead').innerHTML = `<tr><th>RFA / LAA No.</th><th>Payee</th><th>Office</th><th>PO / DV</th><th>Obligated</th><th>Due since</th>
+        <th class="num">Days</th><th>Age</th><th class="num">Unpaid</th></tr>`;
     const BADGE = { '0_30': ['green', '0 – 30 days'], '31_90': ['amber', '31 – 90 days'], '91_365': ['orange', '91 – 365 days'], over_365: ['red', 'Over 1 year'] };
+    const DV = { RELEASED: 'released', 'IN PROCESS': 'in process', CANCELLED: 'cancelled' };
     const rows = json.data || [];
     if (!rows.length) { $far('far-tbody').innerHTML = far_empty(9, 'No unpaid obligations on this date.'); return; }
 
     $far('far-tbody').innerHTML = rows.map(r => {
         const [color, label] = BADGE[r.age_bucket];
+        const dv = r.dv_no ? 'DV ' + far_esc(r.dv_no) + ' (' + far_esc(DV[r.dv_status] || String(r.dv_status || '').toLowerCase()) + ')' : 'No DV yet';
+        const part = r.paid_amount > 0 ? `<div class="nha-td-sub">of ${far_money(r.obligated_amount).replace(/<[^>]+>/g, '')} obligated</div>` : '';
         return `<tr>
-            <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code><div class="nha-td-sub">${far_esc(r.project_code || '')}</div></td>
+            <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code>
+                <div class="nha-td-sub">${far_esc(r.allocation_type || '')}${r.project_code ? ' · ' + far_esc(r.project_code) : ''}</div></td>
             <td>${far_esc(r.payee || '—')}</td>
             <td>${far_esc(r.rc_name || '—')}</td>
-            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${r.dv_no ? 'DV ' + far_esc(r.dv_no) + ' (not yet released)' : 'No DV yet'}</div></td>
+            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${dv}</div></td>
             <td class="nha-td-date">${far_esc(r.obligated_date)}</td>
             <td class="nha-td-date">${far_esc(r.due_date)}</td>
             <td class="num">${r.days_outstanding}</td>
             <td><span class="nha-bdg nha-bdg-${color}">${label}</span></td>
-            ${far_num(r.amount)}</tr>`;
+            <td class="num">${far_money(r.amount)}${part}</td></tr>`;
     }).join('');
     $far('far-tfoot').innerHTML = `<tr><td colspan="8">TOTAL UNPAID (${t.count || 0})</td>${far_num(t.total)}</tr>`;
 }
