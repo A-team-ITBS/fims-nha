@@ -1027,7 +1027,7 @@ class InfraIarService
                 }
                 $rows[] = [
                     'year' => (int) $year, 'quarter' => (int) ltrim($q, 'Q'), 'period' => $q . ' ' . $year, 'account' => $acct, 'category' => $this->depreciationCategoryName($acct, $titles),
-                    'amount' => (float) $jev['total_debit'], 'jev_id' => (int) $jev['jev_id'], 'jev_no' => $jev['jev_no'], 'jev_date' => $jev['jev_date'], 'book_name' => $jev['book_name'], 'particulars' => $jev['particulars'],
+                    'amount' => (float) $jev['total_debit'], 'jev_id' => (int) $jev['jev_id'], 'jev_no' => $jev['jev_no'], 'jev_date' => $jev['jev_date'], 'book_name' => $jev['book_name'], 'particulars' => $jev['particulars'], 'jev_status' => $jev['jev_approval'],
                 ];
             }
             usort($rows, fn ($a, $b) => [$b['year'], $b['quarter'], $b['jev_id']] <=> [$a['year'], $a['quarter'], $a['jev_id']]);   // sorted by itself: the latest period first
@@ -1098,17 +1098,25 @@ class InfraIarService
                 return ['success' => false, 'message' => 'Choose a depreciable category and a quarter.'];
             }
             [, $dr, $cr] = $this->depreciationConfig($account);
+            $allCfg = array_merge(self::FA_DEPR_JEV, self::IP_DEPR_JEV);
+            $codes  = [$account, $dr, $cr];
+            foreach ($allCfg as $cfg) {
+                $codes[] = $cfg[1];
+                $codes[] = $cfg[2];
+            }
             $titles = [];
-            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(',', array_map(fn ($c) => $this->q($c), [$account, $dr, $cr])) . ')', 'DB') ?: [] as $t) {
+            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(',', array_map(fn ($c) => $this->q($c), array_values(array_unique($codes)))) . ')', 'DB') ?: [] as $t) {
                 $titles[$t['account_code']] = $t['account_title'];
             }
+            $deprIn = implode(',', array_map(fn ($c) => $this->q($c), array_values(array_unique($codes))));
+            $accounts = App\ExecuteRows("SELECT account_code AS code, account_title AS title FROM fims.chart_of_accounts WHERE posting_allowed = TRUE AND status = 'Active' ORDER BY (account_code IN ({$deprIn})) DESC, account_code", 'DB') ?: [];   // the whole chart of accounts (posting accounts) can be searched
             $amount = $this->quarterDepreciation($this->depreciationAssets($account), $year, $quarter);
             $part   = $this->depreciationParticulars($account, $year, $quarter);
             $jev    = $this->depreciationJevs()[$this->depreciationMarker($account, $year, $quarter)] ?? null;
 
             return ['success' => true, 'data' => [
                 'account' => $account, 'category' => $this->depreciationCategoryName($account, $titles), 'year' => $year, 'quarter' => $quarter, 'period' => 'Q' . $quarter . ' ' . $year,
-                'particulars' => $part, 'amount' => $amount,
+                'particulars' => $part, 'amount' => $amount, 'accounts' => $accounts,
                 'debit'  => ['account_code' => $dr, 'account_title' => $titles[$dr] ?? $dr],
                 'credit' => ['account_code' => $cr, 'account_title' => $titles[$cr] ?? $cr],
                 'books'  => App\ExecuteRows('SELECT book_id::text AS value, name AS label FROM fims.books ORDER BY book_id', 'DB') ?: [],
@@ -1152,15 +1160,44 @@ class InfraIarService
                 return ['success' => false, 'message' => 'The depreciation of ' . $d['period'] . ' can be created from the last month of the quarter.'];
             }
             $particulars = trim((string) ($body['particulars'] ?? '')) !== '' ? trim((string) $body['particulars']) : $d['particulars'];
+            $lines = [
+                ['account_code' => $d['debit']['account_code'],  'debit' => $d['amount'], 'credit' => 0],
+                ['account_code' => $d['credit']['account_code'], 'debit' => 0, 'credit' => $d['amount']],
+            ];
+            if (isset($body['entries']) && is_array($body['entries'])) {   // the entries as the user changed them: the account and the amount
+                $allowed = [];
+                foreach ($d['accounts'] as $a) {
+                    $allowed[$a['code']] = true;
+                }
+                $lines = [];
+                $dr = $cr = 0.0;
+                foreach ($body['entries'] as $e) {
+                    $code = trim((string) ($e['account_code'] ?? ''));
+                    $deb  = round((float) ($e['debit'] ?? 0), 2);
+                    $crd  = round((float) ($e['credit'] ?? 0), 2);
+                    if ($code === '' && $deb == 0.0 && $crd == 0.0) {
+                        continue;
+                    }
+                    if (!isset($allowed[$code])) {
+                        return ['success' => false, 'message' => 'Choose a depreciation account for every row.'];
+                    }
+                    if ($deb < 0 || $crd < 0 || ($deb > 0) === ($crd > 0)) {
+                        return ['success' => false, 'message' => 'Every row needs either a Debit or a Credit amount.'];
+                    }
+                    $lines[] = ['account_code' => $code, 'debit' => $deb, 'credit' => $crd];
+                    $dr += $deb;
+                    $cr += $crd;
+                }
+                if (!$lines || round($dr, 2) <= 0 || abs($dr - $cr) > 0.004) {
+                    return ['success' => false, 'message' => 'The entries must have an amount and Debit and Credit must be equal.'];
+                }
+            }
             $qEnd    = (new \DateTime(sprintf('%d-%02d-01', $year, $quarter * 3)))->modify('last day of this month');
             $today   = new \DateTime('today');
             $voucher = new DisbursementVoucherService();
             $result  = $voucher->createStandaloneJev([
                 'jev_date' => ($qEnd < $today ? $qEnd : $today)->format('Y-m-d'), 'book_id' => $book, 'particulars' => $particulars,
-                'lines' => [
-                    ['account_code' => $d['debit']['account_code'],  'debit' => $d['amount'], 'credit' => 0],
-                    ['account_code' => $d['credit']['account_code'], 'debit' => 0, 'credit' => $d['amount']],
-                ],
+                'lines' => $lines,
             ], $userId);
             if (!empty($result['success'])) {
                 $jevId = (int) $result['data']['jev_id'];

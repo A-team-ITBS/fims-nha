@@ -433,6 +433,8 @@ const mi_salesIsLoss = r => mi_salesMissing(r.area_sqm) || mi_salesMissing(r.pri
 const mi_salesRemark = r => mi_salesIsLoss(r)
     ? '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEE2E2;color:#991B1B;" title="The area, the price per sqm or the total selling price is missing">Loss</span>'
     : '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#DCF1E3;color:#166534;">Ready for take-up</span>';
+let mi_salesCap = null;                                  // { name, area, recorded, remaining } of the project: the awards cannot go past what is left
+const mi_salesAreas = new Map();                        // common code → its area (every lot of the project, not only the page on screen)
 const mi_salesSel = new Map();                          // common code → its LIBIS project code                          // the SELECTED lots (common codes) — kept while paging, like the old Sales Register preview
 function mi_salesSyncSel() {
     const boxes = [...document.querySelectorAll('#mi-sales-tbody .mi-sales-chk')], all = mi_$('mi-sales-all');
@@ -469,6 +471,9 @@ async function mi_salesLoad() {
         if (mine !== mi_salesSeq) return;                    // a newer request replaced this one
         if (!json.success) throw new Error(json.message || 'Failed to load the Sales Register.');
         const rows = json.data || [], t = json.totals || {};
+        mi_salesCap = json.capacity || null;
+        mi_salesAreas.clear();
+        Object.entries(json.lot_areas || {}).forEach(([k, v]) => mi_salesAreas.set(String(k), Number(v) || 0));
         if (mi_salesAuto && code) {                          // a project was chosen: every lot of it that is READY for take-up (and not recorded) is selected, on every page
             mi_salesAuto = false;
             mi_salesSel.clear();
@@ -790,6 +795,18 @@ const mi_srItems = () => [...mi_salesSel.entries()].map(([common_code, project_c
 const mi_srNum = v => parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
 async function mi_salesRecord() {
     if (!mi_salesSel.size) return;
+    // the selected awards cannot exceed what the project has left: a pop-up, and the pro-forma does not open
+    const selArea = [...mi_salesSel.keys()].reduce((a, k) => a + (mi_salesAreas.get(k) || 0), 0);
+    const fmt = v => Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }), peso = v => '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cost = mi_salesCap ? Math.round(selArea * mi_salesCap.cost_per_unit * 100) / 100 : 0;
+    const overArea = mi_salesCap && selArea > mi_salesCap.remaining + 0.004, overAmt = mi_salesCap && cost > 0 && cost > mi_salesCap.amount_left + 0.005;
+    if (overArea || overAmt) {
+        const text = overArea
+            ? 'The selected awards (' + fmt(selArea) + ' sq. m.) exceed the Area / Units left of ' + mi_salesCap.name + ': ' + fmt(Math.max(0, mi_salesCap.remaining)) + ' of ' + fmt(mi_salesCap.area) + ' (' + fmt(mi_salesCap.recorded) + ' already recorded). Untick some awards.'
+            : 'The cost of the selected awards (' + peso(cost) + ' = ' + fmt(selArea) + ' sq. m. x ' + peso(mi_salesCap.cost_per_unit) + ') exceeds the Total Amount left of ' + mi_salesCap.name + ': ' + peso(mi_salesCap.amount_left) + '. Untick some awards.';
+        if (window.Swal) Swal.fire({ icon: 'warning', title: overArea ? 'Exceeds the Area / Units left' : 'Exceeds the Total Amount left', text, confirmButtonText: 'OK' }); else alert(text);
+        return;
+    }
     const msg = mi_$('mi-sales-msg'), btn = mi_$('mi-sales-record');
     btn.disabled = true;
     msg.style.color = ''; msg.textContent = 'Preparing the pro-forma JEV…';
@@ -831,36 +848,33 @@ function mi_srOpen(d) {
             <div class="mi-pf-tbl">
                 <div class="mi-pf-row mi-pf-head"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div></div>
                 <div id="mi-sr-debits"></div>
-                <div class="mi-pf-row">
-                    <div><input type="text" class="mi-pf-input" value="${mi_esc(d.credit.account_code)} - ${mi_esc(d.credit.account_title)}" readonly tabindex="-1"><input type="hidden" id="mi-sr-credit" value="${mi_esc(d.credit.account_code)}"></div>
-                    <div class="mi-pf-money"><span></span><input type="text" class="mi-pf-input" value="0.00" readonly tabindex="-1"></div>
-                    <div class="mi-pf-money"><span>₱</span><input type="text" class="mi-pf-input" value="${mi_money(d.total_selling_price)}" readonly tabindex="-1"></div>
-                </div>
                 <div class="mi-pf-row mi-pf-total"><div class="lbl">Total</div>
-                    <div class="mi-pf-money"><span>₱</span><b id="mi-sr-td">0.00</b></div><div class="mi-pf-money"><span>₱</span><b id="mi-sr-tc">${mi_money(d.total_selling_price)}</b></div></div>
+                    <div class="mi-pf-money"><span>₱</span><b id="mi-sr-td">0.00</b></div><div class="mi-pf-money"><span>₱</span><b id="mi-sr-tc">0.00</b></div></div>
             </div>
-            <div style="margin-top:10px;"><button type="button" class="nha-btn-act" id="mi-sr-add">+ Add debit account</button> <span id="mi-sr-bal" style="margin-left:10px;font-size:12px;"></span></div>
+            <div style="margin-top:10px;"><button type="button" class="nha-btn-act" id="mi-sr-add">+ Add row</button> <span id="mi-sr-bal" style="margin-left:10px;font-size:12px;"></span></div>
             <div class="mi-pf-actions">
                 <button type="button" class="nha-btn-act" style="margin-right:8px;" id="mi-sr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                 <button type="button" class="mi-pf-btn" id="mi-sr-save" disabled>Submit</button>
             </div>
         </div>`;
-    mi_$('mi-sr-add').addEventListener('click', () => { const r = mi_srAddDebit(); r.querySelector('.mi-sr-text').focus(); });
+    mi_$('mi-sr-add').addEventListener('click', () => { const r = mi_srAddDebit(); r.querySelector('.mi-sr-text').focus(); });   // a new row: choose the account, then the Debit or the Credit amount
     mi_$('mi-sr-print').addEventListener('click', mi_srPrint);
     mi_$('mi-sr-save').addEventListener('click', mi_srSubmit);
-    mi_srAddDebit(d.total_selling_price);                    // the first debit row: its amount is the total (the user changes it / splits it)
+    (d.lines || []).forEach(l => mi_srAddDebit(l));            // the entries: Debit Installment Sales Receivable; Credit the project's account (area x cost per sqm) and Sales Revenue (the difference) — all editable
     mi_srRecalc();
     mi_$('mi-sr-overlay').classList.add('open');
 }
 /* a debit row: the account (a search of the chart of accounts, GET /po-dr/accounts?all=1&search=) and the amount */
-function mi_srAddDebit(amount) {
+function mi_srAddDebit(init) {
+    init = init || {};
     const row = document.createElement('div');
     row.className = 'mi-pf-row mi-sr-row';
     row.innerHTML = `<div class="mi-sr-combo" style="display:flex;align-items:center;gap:6px;"><div style="position:relative;flex:1;min-width:0;"><input type="text" class="mi-pf-input mi-sr-text" placeholder="Select the debit account" autocomplete="off"><input type="hidden" class="mi-sr-code"><div class="mi-sr-list"></div></div><button type="button" class="mi-sr-del" title="Remove">&times;</button></div>
-        <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-amt" value="${amount ? mi_money(amount) : ''}"></div>
-        <div class="mi-pf-money"><span></span><input type="text" class="mi-pf-input" value="0.00" readonly tabindex="-1"></div>`;
+        <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-amt" placeholder="0.00" value="${init.debit ? mi_money(init.debit) : ''}"></div>
+        <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-cam" placeholder="0.00" value="${init.credit ? mi_money(init.credit) : ''}"></div>`;
     mi_$('mi-sr-debits').appendChild(row);
-    const wrap = row.querySelector('.mi-sr-combo'), input = row.querySelector('.mi-sr-text'), hid = row.querySelector('.mi-sr-code'), list = row.querySelector('.mi-sr-list'), amt = row.querySelector('.mi-sr-amt');
+    const wrap = row.querySelector('.mi-sr-combo'), input = row.querySelector('.mi-sr-text'), hid = row.querySelector('.mi-sr-code'), list = row.querySelector('.mi-sr-list'), amt = row.querySelector('.mi-sr-amt'), cam = row.querySelector('.mi-sr-cam');
+    if (init.account_code) { hid.value = init.account_code; hid.dataset.label = init.account_code + ' - ' + (init.account_title || ''); input.value = hid.dataset.label; }
     let hits = [], seq = 0, timer = null;
     const label = a => a.account_code + ' - ' + a.account_title;
     const render = () => { list.innerHTML = hits.length ? hits.map((a, i) => '<div class="mi-sr-opt' + (a.account_code === hid.value ? ' active' : '') + '" data-i="' + i + '">' + mi_esc(label(a)) + '</div>').join('') : '<div class="mi-sr-empty">No matching account</div>'; };
@@ -888,30 +902,29 @@ function mi_srAddDebit(amount) {
         hid.value = a.account_code; hid.dataset.label = label(a); input.dataset.typing = '0'; wrap.classList.remove('open'); input.value = label(a);
         mi_srRecalc();
     });
-    amt.addEventListener('input', () => { amt.value = amt.value.replace(/[^0-9.,]/g, ''); mi_srRecalc(); });
+    amt.addEventListener('input', () => { amt.value = amt.value.replace(/[^0-9.,]/g, ''); if (mi_srNum(amt.value) > 0) cam.value = ''; mi_srRecalc(); });
+    cam.addEventListener('input', () => { cam.value = cam.value.replace(/[^0-9.,]/g, ''); if (mi_srNum(cam.value) > 0) amt.value = ''; mi_srRecalc(); });
     amt.addEventListener('blur', () => { if (amt.value) amt.value = mi_money(mi_srNum(amt.value)); mi_srRecalc(); });
+    cam.addEventListener('blur', () => { if (cam.value) cam.value = mi_money(mi_srNum(cam.value)); mi_srRecalc(); });
     row.querySelector('.mi-sr-del').addEventListener('click', () => { if (document.querySelectorAll('#mi-sr-debits .mi-sr-row').length > 1) { row.remove(); mi_srRecalc(); } });
     return row;
 }
-/* the debits must equal the credit (the total selling price): Submit opens only then */
+/* Debit must equal Credit (and be more than 0); every row has an account and EITHER a Debit or a Credit: Submit opens only then */
 function mi_srRecalc() {
     if (!mi_sr) return;
-    const total = Number(mi_sr.d.total_selling_price) || 0;
     const rows = [...document.querySelectorAll('#mi-sr-debits .mi-sr-row')];
-    const debit = rows.reduce((a, r) => a + mi_srNum(r.querySelector('.mi-sr-amt').value), 0);
-    const allOk = rows.every(r => r.querySelector('.mi-sr-code').value && mi_srNum(r.querySelector('.mi-sr-amt').value) > 0);
-    const balanced = Math.abs(Math.round(debit * 100) - Math.round(total * 100)) < 1;
-    mi_$('mi-sr-td').textContent = mi_money(debit);
+    const val = r => ({ d: mi_srNum(r.querySelector('.mi-sr-amt').value), c: mi_srNum(r.querySelector('.mi-sr-cam').value) });
+    const debit = rows.reduce((a, r) => a + val(r).d, 0), credit = rows.reduce((a, r) => a + val(r).c, 0);
+    const allOk = rows.every(r => { const v = val(r); return r.querySelector('.mi-sr-code').value && ((v.d > 0) !== (v.c > 0)); });
+    const balanced = debit > 0 && Math.abs(Math.round(debit * 100) - Math.round(credit * 100)) < 1;
+    mi_$('mi-sr-td').textContent = mi_money(debit); mi_$('mi-sr-tc').textContent = mi_money(credit);
     const bal = mi_$('mi-sr-bal');
-    bal.textContent = balanced ? '' : 'The debits must equal ₱' + mi_money(total) + (debit ? ' (difference ₱' + mi_money(Math.abs(total - debit)) + ')' : '');
+    bal.textContent = balanced ? '' : (debit || credit) ? 'Debit and Credit must be equal (difference ₱' + mi_money(Math.abs(debit - credit)) + ')' : '';
     bal.style.color = '#B42318';
     mi_$('mi-sr-save').disabled = !!mi_sr.done || !balanced || !allOk;
 }
 function mi_srRows() {
-    const d = mi_sr.d, credit = mi_$('mi-sr-credit').value;
-    const co = (d.credit_options || []).find(o => o.account_code === credit) || d.credit;
-    const rows = [...document.querySelectorAll('#mi-sr-debits .mi-sr-row')].map(r => ({ code: r.querySelector('.mi-sr-code').value, title: ((r.querySelector('.mi-sr-code').dataset.label || '').split(' - ').slice(1).join(' - ')), debit: mi_srNum(r.querySelector('.mi-sr-amt').value), credit: 0 }));
-    return rows.concat([{ code: co.account_code, title: co.account_title, debit: 0, credit: Number(d.total_selling_price) || 0 }]);
+    return [...document.querySelectorAll('#mi-sr-debits .mi-sr-row')].map(r => ({ code: r.querySelector('.mi-sr-code').value, title: ((r.querySelector('.mi-sr-code').dataset.label || '').split(' - ').slice(1).join(' - ')), debit: mi_srNum(r.querySelector('.mi-sr-amt').value), credit: mi_srNum(r.querySelector('.mi-sr-cam').value) }));
 }
 function mi_srPrint() {
     if (!mi_sr) return;
@@ -927,8 +940,8 @@ async function mi_srSubmit() {
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
-        const debits = [...document.querySelectorAll('#mi-sr-debits .mi-sr-row')].map(r => ({ account_code: r.querySelector('.mi-sr-code').value, amount: mi_srNum(r.querySelector('.mi-sr-amt').value) }));
-        const res  = await fetch(`${MI_LIBIS}/record`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ items: mi_srItems(), book_id: book, particulars: mi_$('mi-sr-part').value.trim(), credit_account: mi_$('mi-sr-credit').value, debits }) });
+        const entries = mi_srRows().map(r => ({ account_code: r.code, debit: r.debit, credit: r.credit }));
+        const res  = await fetch(`${MI_LIBIS}/record`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ items: mi_srItems(), book_id: book, particulars: mi_$('mi-sr-part').value.trim(), entries }) });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to record the awards.');
         mi_sr.done = { jev_no: json.data.jev_no, jev_date: new Date().toISOString().slice(0, 10), status: json.data.jev_status };

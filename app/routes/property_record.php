@@ -68,3 +68,71 @@ $app->get('/property-record/list', function ($request, $response, $args) use ($P
 
     return $response->withJson($result, $result['success'] ? 200 : 400);
 })->add($jwtMiddleware);
+
+// ── Donated assets (Add Donated Asset): the PIS donations (status SERV 4, PAR only) with their own token (PIS_DONATION_TOKEN)
+// GET /property-record/donations?search=&page=&limit=   → { success, data: [items…], pagination }   (items not saved yet, with the matched responsibility center)
+$app->get('/property-record/donations', function ($request, $response, $args) use ($PropertyRecordService) {
+    $params = $request->getQueryParams();
+    $result = $PropertyRecordService->donationItems((string) ($params['search'] ?? ''), (int) ($params['page'] ?? 1), (int) ($params['limit'] ?? 15));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// The books of the donation's pro-forma and the credit account (4-04-02-020 Donations in Kind)
+$app->get('/property-record/donation-options', function ($request, $response, $args) use ($PropertyRecordService) {
+    return $response->withJson($PropertyRecordService->donationOptions());
+})->add($jwtMiddleware);
+
+// Save the selected donations and create + submit their JEV: { items[{inv_id, description, rc_id, department}], book_id, particulars?, entries[{account_code, debit, credit}], multiple_node_id (the Deed of Donation) }
+$app->post('/property-record/donation-add', function ($request, $response, $args) use ($PropertyRecordService) {
+    $result = $PropertyRecordService->donationAdd($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['success'] ? 201 : ($result['httpCode'] ?? 400));
+})->add($jwtMiddleware);
+
+// The donated assets (property) list, newest first: ?search=&page=&limit= → { success, data: [donations…], pagination }
+$app->get('/property-record/donated', function ($request, $response, $args) use ($PropertyRecordService) {
+    $params = $request->getQueryParams();
+    $result = $PropertyRecordService->donatedList((string) ($params['search'] ?? ''), (int) ($params['page'] ?? 1), (int) ($params['limit'] ?? 15));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// One donation with its items and Deed documents (?id=)
+$app->get('/property-record/donated/read', function ($request, $response, $args) use ($PropertyRecordService) {
+    $params = $request->getQueryParams();
+    $result = $PropertyRecordService->donatedRead((int) ($params['id'] ?? 0));
+
+    return $response->withJson($result, $result['success'] ? 200 : 404);
+})->add($jwtMiddleware);
+
+// ── Depreciation Entries tab (like Fixed Assets): ONE depreciation JEV per category and quarter, from ALL the items (IAR + PIS + the donated assets)
+// The submitted depreciation JEVs (one per quarter: ALL the categories are in one JEV)
+$app->get('/property-record/depreciation-entries', function ($request, $response, $args) use ($PropertyRecordService) {
+    $result = $PropertyRecordService->depreciationEntries();
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// The "Create JEV" pro-forma of a quarter (?year=, ?quarter=): all the categories in one JEV
+$app->get('/property-record/depreciation-proforma', function ($request, $response, $args) use ($PropertyRecordService) {
+    $params = $request->getQueryParams();
+    $result = $PropertyRecordService->depreciationProforma((int) ($params['year'] ?? 0), (int) ($params['quarter'] ?? 0));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
+
+// Create + submit the JEV: { year, quarter, book_id, particulars? }
+$app->post('/property-record/depreciation-submit', function ($request, $response, $args) use ($PropertyRecordService) {
+    $result = $PropertyRecordService->depreciationSubmit($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
+
+    return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+})->add($jwtMiddleware);
+
+// The items of ALL the categories for the Quarterly Depreciation Schedule (?year=, ?quarter=)
+$app->get('/property-record/depreciation-schedule', function ($request, $response, $args) use ($PropertyRecordService) {
+    $params = $request->getQueryParams();
+    $result = $PropertyRecordService->depreciationSchedule((int) ($params['year'] ?? 0), (int) ($params['quarter'] ?? 0));
+
+    return $response->withJson($result, $result['success'] ? 200 : 400);
+})->add($jwtMiddleware);
