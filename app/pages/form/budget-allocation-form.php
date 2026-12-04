@@ -7472,7 +7472,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 			// ── The shared print preview: HTML preview, Download PDF / DOCX, letterhead.
 			// The signatory (FMD Department Manager) is filled in server-side when blank.
-			await prp_open(payload, { type: printType });
+			// An RFA, for an FMD user / superadmin (CBA_CAN_PRINT_FORM): the preview offers Full RFA | Part II only (FMD's part, to print onto the
+			// originating office's printed copy); the API honours it for no one else.
+			await prp_open(payload, { type: printType, partTwoChoice: printType === 'RFA' && CBA_CAN_PRINT_FORM });
 
 		} catch (err) {
 			console.error('[printCBA]', err);

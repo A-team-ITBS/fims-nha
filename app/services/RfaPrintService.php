@@ -76,10 +76,16 @@ class RfaPrintService
      *   certified_funds_name / _title, recommending_name (blank → the current FMD
      *   Department Manager), approved_name,
      *   show_part2_amounts (bool, default FALSE) — whether the Finance Unit's own entries are filled in: the AMOUNTS of Part II
-     *   (a–g, h, i, j) and the NAME under RECOMMENDING APPROVAL (Finance Unit Head). The template always prints (Part II, the
-     *   "(Finance Unit Head)" label); POST /print/rfa sets this from the logged-in user — true for FMD users and superadmins
+     *   (a–g, h, i, j), the SARO No. and Date in C. Funding Source (FMD assigns the SARO) and the NAME under RECOMMENDING APPROVAL
+     *   (Finance Unit Head). The template always prints (Part II, the "SARO No.: / Date:" labels, the "(Finance Unit Head)" label);
+     *   POST /print/rfa sets this from the logged-in user — true for FMD users and superadmins
      *   only (routes/print.php), whatever a client sends — and the originating office's copy prints the same form with those
      *   slots blank. A caller that does not set it gets them blank too.
+     *   part2_only (bool, default FALSE) — FMD's "Part II only" print, for the originating office's printed copy: the form is laid out
+     *   exactly as always, but only the Finance Unit's own entries show (the Part II amounts, the SARO No. / Date and the name under
+     *   RECOMMENDING APPROVAL — the FMD Department Manager); every other word, rule and the letterhead is drawn in white (the PDF / DOCX) or light grey (the
+     *   on-screen preview), so those entries land where the template has them when FMD feeds the originating's printout through the
+     *   printer. Needs show_part2_amounts: without it the flag is ignored. See html() / scripts/gen_rfa_docx.js.
      */
     public function model(array $p): array
     {
@@ -101,6 +107,8 @@ class RfaPrintService
         // COB is not even read, and e / f are not taken from the payload. Part I's AMOUNT is untouched.
         $p2Amounts = filter_var($p['show_part2_amounts'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $showP2    = fn (float $v) => $p2Amounts ? $show($v) : '';
+        // "Part II only": FMD's own entries alone, to print onto the originating's copy (needs the amounts, see the doc above).
+        $part2Only = $p2Amounts && filter_var($p['part2_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         $payments  = $p2Amounts ? $num('payments_outstanding') : 0.0;
         $thisReq   = $p2Amounts ? $num('this_request', $amount) : 0.0;
@@ -186,14 +194,16 @@ class RfaPrintService
             ],
             'part2_by'      => $isStaff ? 'Financial Management Department' : 'Finance Unit',
             'show_part2_amounts' => $p2Amounts,
+            'part2_only'    => $part2Only,
             'part_a'        => $partA,
             'part_b'        => $partB,
             'funding'       => [
                 'subsidy'    => $flag('subsidy'),
                 'equity'     => $flag('equity'),
                 'corporate'  => $flag('corporate_receipts'),
-                'saro_no'    => PrintService::text($fs['saro_no'] ?? ''),
-                'saro_date'  => PrintService::text($fs['saro_date'] ?? ''),
+                // the SARO is FMD's to assign, so its number and date are the Finance Unit's own entries (the "No.:" / "Date:" labels stay)
+                'saro_no'    => $p2Amounts ? PrintService::text($fs['saro_no'] ?? '') : '',
+                'saro_date'  => $p2Amounts ? PrintService::text($fs['saro_date'] ?? '') : '',
                 'or_no'      => PrintService::text($fs['or_no'] ?? ''),
                 'or_date'    => PrintService::text($fs['or_date'] ?? ''),
                 'agency'     => PrintService::text($fs['agency_name'] ?? ''),
@@ -212,9 +222,10 @@ class RfaPrintService
                 ? (PrintService::text($p['recommending_name'] ?? '') ?: (PrintService::resolveSignatoryName('FMD Department Manager') ?? ''))
                 : '',
             'approved'      => PrintService::text($p['approved_name'] ?? ''),
-            'file_base'     => preg_match('/^RFA/i', $rfaNo)
-                ? preg_replace('/[^A-Za-z0-9\-]/', '_', $rfaNo)
-                : 'RFA-' . (preg_replace('/[^A-Za-z0-9\-]/', '_', $rfaNo) ?: 'DRAFT'),
+            'file_base'     => (preg_match('/^RFA/i', $rfaNo)
+                    ? preg_replace('/[^A-Za-z0-9\-]/', '_', $rfaNo)
+                    : 'RFA-' . (preg_replace('/[^A-Za-z0-9\-]/', '_', $rfaNo) ?: 'DRAFT'))
+                . ($part2Only ? '_PART-II' : ''),
         ];
     }
 
@@ -229,8 +240,15 @@ class RfaPrintService
         $chk = static fn (bool $on) => '<span class="sym">' . ($on ? '☒' : '☐') . '</span>';
         $blank = static fn (string $v, int $n = 20) => $v !== '' ? $v : str_repeat('_', $n);
 
+        // "Part II only" (see model()): the whole form is still laid out — same text, same rules, so every line falls where it does on the
+        // originating's printed copy — but the template is drawn in white on paper (Dompdf cannot show a child of a `visibility:hidden`
+        // parent, so white it is) and light grey on screen, and only the entries FMD adds are in ink (`.ink`): the Part II amounts and
+        // the name under RECOMMENDING APPROVAL.
+        $ghost = !empty($m['part2_only']);
+        $tint  = $media === 'print' ? '#ffffff' : '#c2c9d4';
+
         // Part II rows — a field's value is a 14-character underlined slot.
-        $rows = function (array $list) use ($e): string {
+        $rows = function (array $list) use ($e, $ghost): string {
             $out = '';
             foreach ($list as $row) {
                 if ($row[0] === 'text') {
@@ -242,6 +260,13 @@ class RfaPrintService
                     $slot  = $value === '' ? str_repeat('_', 14) : str_repeat('_', max(0, 14 - strlen($value))) . $value;
                     $small = $value !== '' && strlen(str_replace(',', '', $value)) > 12;
                     $label = str_replace('●', '<span class="sym">●</span>', $e($label));   // ● not in Helvetica
+                    if ($ghost) {
+                        // the template keeps its slot (P + ______); the value is the only thing in ink, right-aligned to the slot's end
+                        $pad  = '<u' . ($small ? ' class="sm"' : '') . '>' . $e(str_repeat('_', max(0, 14 - strlen($value)))) . '</u>';
+                        $ink  = $value === '' ? '' : '<span class="ink' . ($small ? ' sm' : '') . '">' . $e($value) . '</span>';
+                        $out .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix) . $pad . $ink . '</td></tr></table>';
+                        continue;
+                    }
                     $out  .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix)
                         . '<u' . ($small ? ' class="sm"' : '') . '>' . $e($slot) . '</u></td></tr></table>';
                 }
@@ -277,6 +302,21 @@ class RfaPrintService
             ? '<b><u>' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</u></b>'
             : str_repeat('_', 20);
 
+        // the name under RECOMMENDING APPROVAL in "Part II only": in ink, sitting on the template's own line
+        $inkName = static fn (string $name) => $name !== ''
+            ? '<span class="ink"><b>' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</b></span>'
+            : str_repeat('_', 20);
+
+        // C. Funding Source's SARO No. / Date slot (14 underscores when blank). "Part II only": the value in ink at the slot's start, the rest of
+        // the slot as template.
+        $saroSlot = static function (string $v) use ($ghost, $e): string {
+            if ($ghost && $v !== '') {
+                return '<span class="ink">' . $e($v) . '</span><u>' . $e(str_repeat('_', max(0, 14 - strlen($v)))) . '</u>';
+            }
+
+            return '<u>' . $e($v !== '' ? $v : str_repeat('_', 14)) . '</u>';
+        };
+
         [$top, $hdrCss] = PrintService::repeatingHeaderCss($m, 540, 100, 21.6, 6);
         $pageCss = $media === 'print'
             ? '@page{size:legal portrait;margin:' . $top . 'pt 36pt 21.6pt 36pt;}body{margin:0;}' . $hdrCss
@@ -284,9 +324,20 @@ class RfaPrintService
               . '.sheet{width:612pt;min-height:1008pt;margin:0 auto;padding:21.6pt 36pt;box-sizing:border-box;'
               . 'background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);}';
 
-        return '<!doctype html><html><head><meta charset="utf-8"><title>' . $e($m['rfa_no'] ?: 'RFA') . '</title><style>'
+        // On screen "Part II only" says what it is, above the sheet (not inside it: nothing below may move).
+        $note = $ghost && $media !== 'print'
+            ? '<div class="p2note"><b>Part II only</b> — prints only the Finance Unit\'s entries (the highlighted Part II amounts and the name under '
+                . 'RECOMMENDING APPROVAL). The grey is the template: it does not print. Feed the originating office\'s printed RFA through the '
+                . 'printer to print these onto it.</div>'
+            : '';
+        $open = PrintService::bodyOpen($media, 'sheet', '<div class="hdr"' . ($ghost ? ' style="visibility:hidden"' : '') . '>' . PrintService::headerHtml($m, 540, 'RFA') . '</div>', '');
+        if ($note !== '') {
+            $open = '<body>' . $note . substr($open, strlen('<body>'));
+        }
+
+        return '<!doctype html><html><head><meta charset="utf-8"><title>' . $e($ghost ? 'RFA Part II' : ($m['rfa_no'] ?: 'RFA')) . '</title><style>'
             . $pageCss
-            . 'body,table{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.12;}'
+            . 'body,table{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:' . ($ghost ? $tint : '#000') . ';line-height:1.12;}'
             . 'p{margin:0;}table{border-collapse:collapse;}td{padding:0;vertical-align:top;}'
             . '.sym{font-family:"DejaVu Sans",sans-serif;line-height:1;}'
             . '.hdr{text-align:center;margin-bottom:6pt;}'
@@ -304,12 +355,21 @@ class RfaPrintService
             . '.fld{width:232.5pt;margin-bottom:2pt;}.fld td.l{white-space:pre;}.fld td.v{text-align:right;white-space:nowrap;}'
             . '.sm{font-size:9pt;}'
             . '.fs{line-height:1.3;}.fs td{white-space:nowrap;}.c{text-align:center;}'
+            . ($ghost
+                ? '.type,.rule,.dbl{border-bottom-color:' . $tint . ';}'
+                    . '.ink{color:#000;text-decoration:none;}'
+                    . ($media === 'print' ? '' : '.ink{background:#fff3b0;}'
+                        . '.p2note{width:612pt;margin:0 auto 12px;padding:8px 12px;box-sizing:border-box;font:12px/1.45 Arial,sans-serif;color:#1a1b21;'
+                        . 'background:#fff8e1;border:1px solid #fcd20f;border-radius:6px;}')
+                : '')
             . '</style></head>'
-            . PrintService::bodyOpen($media, 'sheet', '<div class="hdr">' . PrintService::headerHtml($m, 540, 'RFA') . '</div>', '')
+            . $open
             . (($m['form_no'] ?? '') !== '' ? '<p style="text-align:right;font-weight:bold;">' . $e($m['form_no']) . '</p>' : '')
             . '<p class="ul j">Part I: To be accomplished by Requesting Unit</p>'
             . '<p class="j" style="margin-top:12pt;">REQUEST FOR FUND ALLOTMENT NO. (To be filled-out by ' . $e($m['filled_out_by']) . ') '
-            . ($m['rfa_no'] !== '' ? '<b><u>' . $e($m['rfa_no']) . '</u></b>' : '____________') . '</p>'
+            // (Part II only: always the blank spot — the originating's copy was printed before the RFA was approved, when it is blank, and
+            // a longer number must not be able to wrap the line and push everything below it off that copy's lines. It is white anyway.)
+            . ($m['rfa_no'] !== '' && !$ghost ? '<b><u>' . $e($m['rfa_no']) . '</u></b>' : '____________') . '</p>'
             . '<p class="j">(For Job Orders, Contracts, Loan Agreements, Project Proposals,</p>'
             . '<p class="j"> Change Orders, Price Escalations, etc.)</p>'
             . '<p class="type">   ' . $e($m['rfa_type']) . '</p>'
@@ -337,8 +397,8 @@ class RfaPrintService
             . '<tr><td></td><td></td><td></td><td>Name of Agency: ' . $e($blank($fs['agency'], 10)) . '</td></tr>'
             . '<tr><td></td><td>Subsidy&nbsp; ' . $chk($fs['subsidy']) . '</td><td></td><td>Equity&nbsp; ' . $chk($fs['equity']) . '</td></tr>'
             . '<tr><td></td><td class="c ul">SARO</td><td class="c ul">OR</td><td class="c ul">Corporate Receipts</td></tr>'
-            . '<tr><td></td><td>No.: <u>' . $e($blank($fs['saro_no'], 14)) . '</u></td><td>No.: ' . $e($blank($fs['or_no'], 14)) . '</td><td class="c">' . $chk($fs['corporate']) . '</td></tr>'
-            . '<tr><td></td><td>Date: <u>' . $e($blank($fs['saro_date'], 14)) . '</u></td><td>Date: ' . $e($blank($fs['or_date'], 14)) . '</td><td></td></tr>'
+            . '<tr><td></td><td>No.: ' . $saroSlot($fs['saro_no']) . '</td><td>No.: ' . $e($blank($fs['or_no'], 14)) . '</td><td class="c">' . $chk($fs['corporate']) . '</td></tr>'
+            . '<tr><td></td><td>Date: ' . $saroSlot($fs['saro_date']) . '</td><td>Date: ' . $e($blank($fs['or_date'], 14)) . '</td><td></td></tr>'
             . '</table>'
             . '<div class="c" style="margin-top:8pt;margin-bottom:10pt;">CERTIFIED FUNDS AVAILABLE:</div>'
             . '<div class="c"><b>_______________________</b></div>'
@@ -347,7 +407,7 @@ class RfaPrintService
             . '<div class="dbl" style="margin-top:6pt;"></div>'
             . '<table class="half"><tr>'
             . '<td><div style="margin-bottom:22pt;"><b>RECOMMENDING APPROVAL:</b></div>'
-            . $nameLine($m['recommending']) . '<div>(Finance Unit Head)</div></td>'
+            . ($ghost ? $inkName($m['recommending']) : $nameLine($m['recommending'])) . '<div>(Finance Unit Head)</div></td>'
             . '<td><div style="margin-bottom:22pt;"><b>APPROVED:</b></div>'
             . $nameLine($m['approved']) . '<div>(Regional Manager)</div></td>'
             . '</tr></table>'
