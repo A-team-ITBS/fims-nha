@@ -1,6 +1,6 @@
 # Entity-Relationship Diagrams — FIMS NHA (by sidebar module)
 
-> **Status:** rewritten 2026-11-17, last updated 2026-12-02 (new Project Costing page under Monitoring; Admin Fee: FTLA memo link `fund_transfer_id`, memo columns on `fund_transfers`, Admin Fee DV amount / deductions update the billing fee; 2026-11-25: payroll Tax Annualization + `payroll_items.tax_treatment`, BIR 2307 / 2316,
+> **Status:** rewritten 2026-11-17, last updated 2026-12-03 (new Project Subsidiary Ledger page; 2026-12-02: new Project Costing page under Monitoring; Admin Fee: FTLA memo link `fund_transfer_id`, memo columns on `fund_transfers`, Admin Fee DV amount / deductions update the billing fee; 2026-11-25: payroll Tax Annualization + `payroll_items.tax_treatment`, BIR 2307 / 2316,
 > FTLA settlement JEV and its status lookup, financial statements Print / Excel; earlier: DV ↔ SARO link and PO→IAR check,
 > `fund_tracking.dv_id` / `bank_account_id`, Bank Reconciliation adjusting JEV) against the code in `app/` and the effective database structure in
 > `_assets/sql/` (base tables **plus every alter** in `03 - alter_table`, `03 - alter` and `02 - alter_table`).
@@ -1030,6 +1030,13 @@ erDiagram
 - **Code:** `app/pages/project-costing-page.php` (view `views/ProjectCostingPage.php`); route `app/routes/project_costing.php` (`GET /project-costing/filters`, `GET /project-costing/summary`, `GET /project-costing/project/{code}`); service `app/services/ProjectCostingService.php`.
 - **Tables:** none of its own. **Tables read:** fims.budget_req / budget_req_program / budget_req_project / budget_line_items (approved budget), fims.budget_allocation + budget_allocation_project (Approved RFA / LAA blocks), fims.disbursement_vouchers (`rfa_allocation_ids`, `admin_fee_id`), fims.journal_entry_vouchers / journal_entry_voucher_lines / general_ledger (`project_code`), fims.statement_work_accomplishments, fims.project / program / sub_program / responsibility_code, fims.settings_status, fims.books, fims.chart_of_accounts.
 - **Figures:** see `ProjectCostingService`'s docblock — a DV over several projects is split by block share; GL cost = posted debit − credit on cost accounts; % Accomplishment (column, as in the IAR module) = the latest SWA.
+
+### Project Subsidiary Ledger
+
+- **Status:** Built (2026-12-03) — read-only, system-generated ledger of each project's posted entries by account, Program › Sub-Program › Region › Project, Print / Excel. Page scaffold (`ProjectLedgerPage`, menu) by the team.
+- **Code:** `app/pages/project-ledger-page.php`; route `app/routes/project_ledger.php` (`GET /project-ledger/filters`, `GET /project-ledger/summary`, `GET /project-ledger/project/{code}`); service `app/services/ProjectLedgerService.php`.
+- **Tables:** none of its own. **Tables read:** fims.general_ledger (`project_code`, `fiscal_yr`, `book_id`), fims.journal_entry_vouchers (`dv_id`), fims.disbursement_vouchers (`rfa_allocation_ids`, `admin_fee_id`), fims.budget_allocation + budget_allocation_project (Approved RFA / LAA blocks), fims.chart_of_accounts, fims.books, plus the Project Costing sources for names / region.
+- **Link rule:** a GL line is the project's when it carries `project_code` (infrastructure JEVs) or its JEV is of a DV on the project's RFA / LAA blocks (split by the block's share). Standalone JEVs without a project are not included.
 
 ## Registry/NCA
 
