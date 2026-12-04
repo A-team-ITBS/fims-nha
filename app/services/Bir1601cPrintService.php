@@ -49,6 +49,7 @@ class Bir1601cPrintService
             'locked'   => [
                 'year' => $year, 'month' => $month, 'month_name' => self::MONTHS[$month],
                 'payrolls' => $fig['payrolls'], 'employees' => $fig['employees'], 'remittances' => $fig['remittances'],
+                'per_employee' => $fig['per_employee'],   // the Edit Form's "Show computation" table — the items' figures per employee
                 'agent_tin' => $set['bir_payor_tin'], 'agent_name' => $set['bir_payor_name'], 'agent_address' => $set['bir_payor_address'],
                 'agent_zip' => $set['bir_payor_zip'],
                 'figures' => self::figures($fig, $ed),
@@ -184,7 +185,7 @@ class Bir1601cPrintService
             'tax_agent_no' => '', 'tax_agent_issue' => '', 'tax_agent_expiry' => '',
             'payment_row' => $rem ? '40' : '', 'pay_bank' => '', 'pay_no' => $rem ? (string) $rem[0]['no'] : '',   // the BIR receipt / eROR no. (Confirm Receipt)
             'pay_date' => $rem ? (string) substr((string) $rem[0]['date'], 0, 10) : '', 'pay_amt' => $rem ? number_format($paid, 2, '.', '') : '',
-            'pay_specify' => $rem ? 'DV ' . implode(', ', array_filter(array_column($rem, 'dv_no'))) : '',
+            'pay_specify' => $rem ? 'DV' : '',   // 40's "specify" has 7 boxes — the DV number(s) are in the Edit Form's note (locked.remittances)
         ];
     }
 

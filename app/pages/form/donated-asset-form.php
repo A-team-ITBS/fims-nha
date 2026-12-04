@@ -533,6 +533,29 @@ async function dna_viewRow(i) {
     }
 }
 
+/* The submitted JEV of a donated asset as a read-only pro-forma, laid out like the Infrastructure (SWA) pro-forma: Book, Particulars, the entries, the
+   "Submitted as Journal Entry Voucher … — read-only" line. v = GET /voucher/journal-entry/{id} data. Shared with the property donated assets (form/property-donation-form.php). */
+function dna_pfReadonly(v, jevNo) {
+    const lines = v.lines || [];
+    const td = lines.reduce((a, l) => a + Number(l.debit || 0), 0), tc = lines.reduce((a, l) => a + Number(l.credit || 0), 0);
+    const m = x => Number(x || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const status = String(v.jev_status || '').replace(/_/g, ' ').toLowerCase();
+    const row = l => `<div class="amp-jev-row amp-pf-row">
+        <div class="amp-jev-c1"><input type="text" class="amp-input" disabled value="${amp_escAttr(l.account_code + ' - ' + (l.account_title || ''))}"></div>
+        <div class="amp-jev-amt"><span>${Number(l.debit) > 0 ? '₱' : ''}</span><input type="text" class="amp-input amp-num" disabled value="${Number(l.debit) > 0 ? m(l.debit) : '0.00'}"></div>
+        <div class="amp-jev-amt"><span>${Number(l.credit) > 0 ? '₱' : ''}</span><input type="text" class="amp-input amp-num" disabled value="${Number(l.credit) > 0 ? m(l.credit) : '0.00'}"></div></div>`;
+    return `<div class="amp-section" style="margin-bottom:0;">
+        <h4 class="amp-section-header" style="margin-top:0;">Pro-forma JEV</h4>
+        <div class="amp-row" style="margin-bottom:12px;"><div class="amp-group"><label class="amp-label">Book <span class="req">*</span></label><input type="text" class="amp-input" disabled value="${amp_escAttr(v.book_name || '')}"></div></div>
+        <div class="amp-row" style="margin-bottom:12px;display:grid;grid-template-columns:minmax(0,1fr);"><div class="amp-group"><label class="amp-label">Particulars <span class="opt">(optional)</span></label><textarea class="amp-input" disabled rows="2" style="resize:none;">${amp_esc(v.particulars || '')}</textarea></div></div>
+        <div class="amp-jev">
+            <div class="amp-jev-head"><div class="amp-jev-h">Account Code - Account Name</div><div class="amp-jev-h amp-jev-ctr">Debit (₱)</div><div class="amp-jev-h amp-jev-ctr">Credit (₱)</div></div>
+            ${lines.map(row).join('')}
+            <div class="amp-jev-row amp-jev-total"><div class="amp-jev-c1" style="justify-content:flex-end;">TOTAL</div><div class="amp-jev-amt"><span>₱</span><span>${m(td)}</span></div><div class="amp-jev-amt"><span>₱</span><span>${m(tc)}</span></div></div>
+        </div>
+        <div class="muted" style="margin-top:12px;font-size:12px;color:var(--afims-text-secondary, #5B5E73);">Submitted as Journal Entry Voucher <strong>${amp_esc(v.jev_no || jevNo)}</strong>${status ? ' (' + amp_esc(status) + ')' : ''} — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a></div>
+    </div>`;
+}
 /* ── Pro-forma: a read-only preview of the JEV that was created when the asset was saved (it is already submitted: nothing to submit here) ── */
 async function dna_proforma(id) {
     window.PagePreloader?.show();
@@ -556,20 +579,7 @@ async function dna_proforma(id) {
             jev_number: j.jev_no || r.transfer_jev_no, jev_date: String(j.jev_date || '').slice(0, 10),
         };
         dna_$('dna-pf-title').textContent = 'Pro-forma JEV — ' + (r.swa_number || '');
-        dna_$('dna-pf-body').innerHTML = `
-            <div class="dna-vcard" style="background:#ECF8F0;border-color:#B6DEC2;"><div class="dna-v" style="font-weight:600;color:#166534;">Already submitted as Journal Entry Voucher ${amp_esc(j.jev_no || r.transfer_jev_no)}${status ? ' (' + amp_esc(status) + ')' : ''} — this is a preview; it cannot be submitted again.</div></div>
-            <div class="dna-vcard"><h4>Journal Entry Voucher</h4><div class="dna-grid">
-                ${kv('JEV Number', dna_dash(j.jev_no || r.transfer_jev_no))}${kv('Status', dna_dash(status))}
-                ${kv('JEV Date', dna_dash(String(j.jev_date || '').slice(0, 10)))}${kv('Book of Accounts', dna_dash(j.book_name))}
-                ${kv('Donation Number', dna_dash(r.swa_number))}${kv('Regional Office / District Office', dna_dash(r.requesting_office))}
-                <div style="grid-column:1 / -1;">${kv('Particulars', dna_dash(j.particulars))}</div>
-            </div></div>
-            <div class="dna-vcard"><h4>Accounting Entries</h4>
-                <table class="nha-tbl"><thead><tr><th>Account Code - Account Name</th><th style="text-align:right;">Debit (₱)</th><th style="text-align:right;">Credit (₱)</th></tr></thead><tbody>
-                ${lines.map(l => `<tr><td>${amp_esc(l.account_code + ' - ' + (l.account_title || ''))}</td><td style="text-align:right;">${Number(l.debit) > 0 ? dna_money(l.debit) : ''}</td><td style="text-align:right;">${Number(l.credit) > 0 ? dna_money(l.credit) : ''}</td></tr>`).join('')}
-                <tr><td style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${dna_money(td)}</td><td style="text-align:right;font-weight:700;">${dna_money(tc)}</td></tr>
-                </tbody></table>
-            </div>`;
+        dna_$('dna-pf-body').innerHTML = dna_pfReadonly({ ...j, jev_status: j.jev_status || r.jev_status }, r.transfer_jev_no);
         dna_$('dna-pf-overlay').classList.add('open');
     } catch (e) {
         amp_toast(e.message, 'error');

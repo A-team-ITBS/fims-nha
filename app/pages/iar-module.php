@@ -63,6 +63,10 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 <span id="amp-add-label">Add PO Record</span>
             </button>
+            <button id="amp-add-pdonated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);" title="Add a donated asset (property): the donations of the Property Inventory System, with their Journal Entry Voucher">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
+                Add Donated Asset
+            </button>
             <button id="amp-add-donated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Add a donated asset (not based on an RFA)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
                 Add Donated Asset
@@ -78,6 +82,12 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
 
     <!-- ═════════ TAB 1: DELIVERIES ═════════ -->
     <div id="amp-pane-deliveries">
+    <!-- Deliveries / Donated Assets (property donations of the PIS: form/property-donation-form.php) -->
+    <div class="dna-switch no-print">
+        <button type="button" class="dna-sw active" id="pdn-sw-del" onclick="pdn_showView('del')">Deliveries</button>
+        <button type="button" class="dna-sw" id="pdn-sw-don" onclick="pdn_showView('don')">Donated Assets</button>
+    </div>
+    <div id="pdn-main">
 
     <!-- ── KPI ────────────────────────────────────────────── -->
     <div class="nha-summary">
@@ -186,6 +196,29 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
         </div>
     </div>
 
+    </div><!-- /#pdn-main -->
+    <div id="pdn-pane" hidden>
+        <div class="nha-filters no-print"><div class="nha-filter-row"><div class="nha-filter-group nha-filter-group-search">
+            <label class="nha-filter-label">Search</label>
+            <div class="nha-filter-search-wrap">
+                <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="pdn-filter-search" class="nha-filter-input" placeholder="Search donation no., PAR no., item, serial, office, reference no.…">
+                <button class="nha-filter-clear-btn" id="pdn-search-clear" hidden type="button">×</button>
+            </div>
+        </div></div></div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead><tr><th>#</th><th>Donation Number</th><th>Description</th><th>Department</th><th>Responsibility Center</th><th>Date Acquired</th><th style="text-align:right;">Cost</th><th>Actions</th></tr></thead>
+                    <tbody id="pdn-lbody"><tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span class="nha-pag-info">Showing <strong><span id="pdn-lfrom">0</span>–<span id="pdn-lto">0</span></strong> of <strong><span id="pdn-ltotal">0</span></strong></span>
+                <div id="pdn-lpagination" class="nha-pag-btns"></div>
+            </div>
+        </div>
+    </div><!-- /#pdn-pane -->
     </div><!-- /#amp-pane-deliveries -->
 
     <!-- ═════════ TAB 2: INFRASTRUCTURE ═════════ -->
@@ -311,6 +344,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
 <?php include __DIR__ . '/form/dr-module-form.php'; ?>
 <?php include __DIR__ . '/form/infra-iar-form.php'; ?>
 <?php include __DIR__ . '/form/donated-asset-form.php'; ?>
+<?php include __DIR__ . '/form/property-donation-form.php'; ?>
 <?php include __DIR__ . '/form/infra-moa-form.php'; ?>
 
 </div><!-- /#amp-root -->
@@ -346,10 +380,12 @@ function amp_syncTab() {
     if (add) add.title = infra ? 'Add an Infrastructure record' : 'Add a PO record';
     const don = $amp('amp-add-donated');                           // Add Donated Asset: Infrastructure tab only
     if (don) don.style.display = infra ? '' : 'none';
+    const pdon = $amp('amp-add-pdonated');                          // Add Donated Asset (property): Deliveries tab only
+    if (pdon) pdon.style.display = infra ? 'none' : '';
     if (infra && typeof ifr_load === 'function' && !ifr_loaded) ifr_load();   // the Infrastructure list loads the first time its tab opens
     const url = new URL(window.location.href);
     url.searchParams.set('tab', amp_activeTab);
-    if (!infra) url.searchParams.delete('sub');                      // ?sub=donated belongs to the Infrastructure tab
+    if (!infra) { let pv = ''; try { pv = pdn_view; } catch (e) { /* not loaded yet */ } if (pv === 'don') url.searchParams.set('sub', 'donated'); else if (pv) url.searchParams.delete('sub'); }   // ?sub=donated: the Donated Assets list of this tab (kept on the first call, before the list switch is read)
     else if (typeof dna_view !== 'undefined' && dna_view === 'dna') url.searchParams.set('sub', 'donated');
     window.history.replaceState(window.history.state, '', url);
 }

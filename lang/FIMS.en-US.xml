@@ -27,10 +27,10 @@
       <phrase id="menutext" value="Budget Process" />
     </menu>
     <menu id="553">
-      <phrase id="menutext" value="Request for Allocation(CBA)" />
+      <phrase id="menutext" value="Allocation (CBA)" />
     </menu>
     <menu id="554">
-      <phrase id="menutext" value="Request for Allotment(RFA/LAA)" />
+      <phrase id="menutext" value="Allotment (RFA/LAA)" />
     </menu>
     <menu id="399">
       <phrase id="menutext" value="Ledger of Budget Allocation" />
@@ -104,6 +104,9 @@
     <menu id="978">
       <phrase id="menutext" value="Project Costing" />
     </menu>
+    <menu id="993">
+      <phrase id="menutext" value="Funding Authority Agreement" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -117,7 +120,7 @@
       <phrase id="menutext" value="Cross Access and Reversion" />
     </menu>
     <menu id="551">
-      <phrase id="menutext" value="Registry" />
+      <phrase id="menutext" value="Fund Management" />
     </menu>
     <menu id="263">
       <phrase id="menutext" value="SARO Registry" />
@@ -142,6 +145,12 @@
     </menu>
     <menu id="986">
       <phrase id="menutext" value="NDRRMC Registry" />
+    </menu>
+    <menu id="266">
+      <phrase id="menutext" value="Pricing" />
+    </menu>
+    <menu id="992">
+      <phrase id="menutext" value="Funding Registry" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -274,9 +283,6 @@
     </menu>
     <menu id="264">
       <phrase id="menutext" value="Supplemental Funds" />
-    </menu>
-    <menu id="266">
-      <phrase id="menutext" value="Pricing" />
     </menu>
     <menu id="147">
       <phrase id="menutext" value="Programs &amp; Projects " />
@@ -1993,6 +1999,12 @@
     </table>
     <table id="far5_reportspage">
       <phrase id="tblcaption" value="FAR 5 Reports" />
+    </table>
+    <table id="funding_registry_page">
+      <phrase id="tblcaption" value="Funding Registry" />
+    </table>
+    <table id="funding_authority_agreement_page">
+      <phrase id="tblcaption" value="Funding Authority Agreement" />
     </table>
   </project>
 </ew-language>

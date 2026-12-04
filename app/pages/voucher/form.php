@@ -713,7 +713,8 @@ async function vf_getJson(path) {
 }
 
 /* ── Open / close ──────────────────────────────────────────── */
-/* opts.noRfa: this DV needs no RFA (the monthly Remittance DV — the vouchers it pays were obligated already), so the RFA list is not even requested. */
+/* opts.noRfa: this DV needs no RFA (the monthly Remittance DV — the vouchers it pays were obligated already), so the RFA list is not even requested.
+   opts.noPayroll: nor does it pay a payroll month, so GET payroll-management/available (the Vendor dropdown's Payroll group) is not requested either. */
 async function vf_open(id = 0, opts = {}) {
     vf_id = Number(id) || 0;
     vf_reset();
@@ -739,9 +740,10 @@ async function vf_open(id = 0, opts = {}) {
         // the form still opens with whatever did load, and the user sees the full picture.
         const results = await Promise.allSettled([
             vf_refReady, vf_booksReady, vf_dedTypesReady, vf_coaReady, vf_atcReady, vf_rcReady, vf_slReady,
-            vf_loadVendors(), opts.noRfa ? Promise.resolve() : vf_loadRfaOptions(), vf_loadSaroOptions(), vf_loadPayrollMonths(),
+            vf_loadVendors(), opts.noRfa ? Promise.resolve() : vf_loadRfaOptions(), vf_loadSaroOptions(), opts.noPayroll ? Promise.resolve() : vf_loadPayrollMonths(),
         ]);
         let loadErrors = results.filter(r => r.status === 'rejected').map(r => r.reason?.message || String(r.reason));
+        if (opts.noPayroll) vf_payrollMonths = [];   // not loaded for this DV: don't leave the previous open's months in the Vendor dropdown
         vf_renderPayrollOptions(); // after vf_loadVendors() rebuilt the Vendor dropdown
 
         if (vf_id) {
@@ -1479,6 +1481,9 @@ function vf_renderAcctPreview() {
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
     if (vf_dvRemit) { vf_renderRemitEntry(); return; }
+    // A payroll remittance DV (Deductions & Remittances → Create DV) has no RFA, so section B shows no account: show the entry it saves instead
+    // (deduction-remittance/dv-data's lines, held in the hidden Pro Forma grid) — Dr the agency's payables / gov't share, Cr Accounts Payable.
+    if (vf_remittanceId && !vf_payrollPeriodId) { vf_renderRemitEntry(vf_collectJevLines()); return; }
     const own = !!(vf_payrollPeriodId || vf_remittanceId);
     sec.style.display = own ? 'none' : '';
     if (own) return;
@@ -2392,7 +2397,7 @@ async function vf_openForRemittance(remittanceId) {
  * Accounting". The rate rows and the voucher-by-voucher schedule are listed under the claimant.
  */
 async function vf_openForDvRemit(period) {
-    await vf_open(0, { noRfa: true });   // no RFA on this DV, so none is loaded
+    await vf_open(0, { noRfa: true, noPayroll: true });   // no RFA and no payroll month on this DV, so neither is loaded
     await vf_loadDvRemit(period);
 }
 
@@ -2486,12 +2491,13 @@ function vf_renderRemitSchedule(d, keepOpen) {
  * remittance-list/dv-data), in the very same table as the other DVs' "Accounting Entry (Auto-generated)" (section D there): Dr rows, then Cr rows, then the Total.
  * Display only, like that one. Hidden when there is no remittance (vf_renderAcctPreview() takes over for every other DV).
  */
-function vf_renderRemitEntry() {
+function vf_renderRemitEntry(entryLines) {   // entryLines: a payroll remittance DV's own entry (vf_renderAcctPreview()); default the monthly Remittance DV's
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
-    const lines = vf_remitView?.lines || [];
+    const lines = entryLines || vf_remitView?.lines || [];
     if (!lines.length) { sec.style.display = 'none'; body.innerHTML = ''; return; }
-    const desc = l => vf_esc(l.account_title || l.description || '');
+    const coaTitle = code => (vf_coaOptions.find(a => a.account_code === code) || {}).account_title || '';
+    const desc = l => vf_esc(l.account_title || coaTitle(l.account_code) || l.description || '');
     const drs = lines.filter(l => Number(l.debit) > 0), crs = lines.filter(l => Number(l.credit) > 0);
     const totalDr = drs.reduce((a, l) => a + Number(l.debit), 0), totalCr = crs.reduce((a, l) => a + Number(l.credit), 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;

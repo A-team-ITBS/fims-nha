@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS fims.property_records (
     po_number          VARCHAR(100) NOT NULL,                 -- the PIS PO number (no "PO-" prefix)
     rc_id              VARCHAR(50),                           -- FK -> fims.responsibility_code.rc_id: the PO's one responsibility center
     line_transaction   JSONB        NOT NULL DEFAULT '[]'::jsonb,   -- the saved items, see above
+    donation_details   JSONB,                                 -- a donated asset (Add Donated Asset): donor department, deed date, reference no., deed documents, rc_code, PO no./date, JEV
+    procured_by_dept   VARCHAR(50),                           -- a donation: the PIS PROCURED_BY_DEPT code
+    procured_by_dept_description VARCHAR(255),                       -- a donation: the meaning of procured_by_dept (the PIS dept_proj_desc)
     created_by         INTEGER,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_by         INTEGER,
