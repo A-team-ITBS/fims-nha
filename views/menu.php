@@ -50,6 +50,7 @@ $sideMenu->addMenuItem(972, "mi_status_of_fund_page", $Language->menuPhrase("972
 $sideMenu->addMenuItem(265, "mi_trust_funds_page", $Language->menuPhrase("265", "MenuText"), "TrustFundsPage", 551, "", AllowListMenu('{FIMS}trust-funds-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(979, "mi_cibr_page", $Language->menuPhrase("979", "MenuText"), "CibrPage", 551, "", AllowListMenu('{FIMS}cibr-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(986, "mi_ndrrmc_registry_page", $Language->menuPhrase("986", "MenuText"), "NdrrmcRegistryPage", 551, "", AllowListMenu('{FIMS}ndrrmc-registry-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(266, "mi_pricing_page", $Language->menuPhrase("266", "MenuText"), "PricingPage", 551, "", AllowListMenu('{FIMS}pricing-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(865, "mci_Payroll", $Language->menuPhrase("865", "MenuText"), "", -1, "", true, false, true, "fas fa-money-check-dollar", "", false, true);
 $sideMenu->addMenuItem(761, "mi_payroll_page", $Language->menuPhrase("761", "MenuText"), "PayrollPage", 865, "", AllowListMenu('{FIMS}payroll-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(762, "mi_remittance_page", $Language->menuPhrase("762", "MenuText"), "RemittancePage", 865, "", AllowListMenu('{FIMS}remittance-page.php'), false, false, "", "", false, true);
@@ -86,7 +87,6 @@ $sideMenu->addMenuItem(769, "mi_closing_balance_page", $Language->menuPhrase("76
 $sideMenu->addMenuItem(975, "mi_admin_fee_rates_page", $Language->menuPhrase("975", "MenuText"), "AdminFeeRatesPage", 651, "", AllowListMenu('{FIMS}admin-fee-rates-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(392, "mi_fund_sourcing_dashboard_page", $Language->menuPhrase("392", "MenuText"), "FundSourcingDashboardPage", 330, "", AllowListMenu('{FIMS}fund-sourcing-dashboard-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(264, "mi_supplemental_funds_page", $Language->menuPhrase("264", "MenuText"), "SupplementalFundsPage", 330, "", AllowListMenu('{FIMS}supplemental-funds-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(266, "mi_pricing_page", $Language->menuPhrase("266", "MenuText"), "PricingPage", 330, "", AllowListMenu('{FIMS}pricing-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(206, "mci_Administration", $Language->menuPhrase("206", "MenuText"), "", -1, "", true, false, true, "fas fa-user-cog", "", false, true);
 $sideMenu->addMenuItem(70, "mi_PositionManagement", $Language->menuPhrase("70", "MenuText"), "PositionManagement", 206, "", AllowListMenu('{FIMS}PositionManagement.php'), false, false, "fas fa-briefcase", "", false, true);
 $sideMenu->addMenuItem(13, "mi_UserAccess", $Language->menuPhrase("13", "MenuText"), "UserAccess", 206, "", AllowListMenu('{FIMS}UserAccess.php'), false, false, "fas fa-user-lock", "", false, true);

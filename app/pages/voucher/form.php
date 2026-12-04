@@ -713,7 +713,8 @@ async function vf_getJson(path) {
 }
 
 /* ── Open / close ──────────────────────────────────────────── */
-/* opts.noRfa: this DV needs no RFA (the monthly Remittance DV — the vouchers it pays were obligated already), so the RFA list is not even requested. */
+/* opts.noRfa: this DV needs no RFA (the monthly Remittance DV — the vouchers it pays were obligated already), so the RFA list is not even requested.
+   opts.noPayroll: nor does it pay a payroll month, so GET payroll-management/available (the Vendor dropdown's Payroll group) is not requested either. */
 async function vf_open(id = 0, opts = {}) {
     vf_id = Number(id) || 0;
     vf_reset();
@@ -739,9 +740,10 @@ async function vf_open(id = 0, opts = {}) {
         // the form still opens with whatever did load, and the user sees the full picture.
         const results = await Promise.allSettled([
             vf_refReady, vf_booksReady, vf_dedTypesReady, vf_coaReady, vf_atcReady, vf_rcReady, vf_slReady,
-            vf_loadVendors(), opts.noRfa ? Promise.resolve() : vf_loadRfaOptions(), vf_loadSaroOptions(), vf_loadPayrollMonths(),
+            vf_loadVendors(), opts.noRfa ? Promise.resolve() : vf_loadRfaOptions(), vf_loadSaroOptions(), opts.noPayroll ? Promise.resolve() : vf_loadPayrollMonths(),
         ]);
         let loadErrors = results.filter(r => r.status === 'rejected').map(r => r.reason?.message || String(r.reason));
+        if (opts.noPayroll) vf_payrollMonths = [];   // not loaded for this DV: don't leave the previous open's months in the Vendor dropdown
         vf_renderPayrollOptions(); // after vf_loadVendors() rebuilt the Vendor dropdown
 
         if (vf_id) {
@@ -2392,7 +2394,7 @@ async function vf_openForRemittance(remittanceId) {
  * Accounting". The rate rows and the voucher-by-voucher schedule are listed under the claimant.
  */
 async function vf_openForDvRemit(period) {
-    await vf_open(0, { noRfa: true });   // no RFA on this DV, so none is loaded
+    await vf_open(0, { noRfa: true, noPayroll: true });   // no RFA and no payroll month on this DV, so neither is loaded
     await vf_loadDvRemit(period);
 }
 
