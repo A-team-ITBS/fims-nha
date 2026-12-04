@@ -279,7 +279,9 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}far4-reports.page.php","-2","0"],
     ["{FIMS}far4-reports.page.php","0","0"],
     ["{FIMS}far5-reports.page.php","-2","0"],
-    ["{FIMS}far5-reports.page.php","0","0"]];
+    ["{FIMS}far5-reports.page.php","0","0"],
+    ["{FIMS}funding-registry-page.php","-2","0"],
+    ["{FIMS}funding-registry-page.php","0","0"]];
 
 /**
  * Tables
@@ -420,4 +422,5 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["far2-reports-page.php","far2_reports_page","FAR 2 Reports",true,"{FIMS}","Far2ReportsPage"],
     ["far3-reports-page.php","far3_reports_page","FAR 3 Reports",true,"{FIMS}","Far3ReportsPage"],
     ["far4-reports.page.php","far4_reportspage","FAR 4 Reports",true,"{FIMS}","Far4Reportspage"],
-    ["far5-reports.page.php","far5_reportspage","FAR 5 Reports",true,"{FIMS}","Far5Reportspage"]];
+    ["far5-reports.page.php","far5_reportspage","FAR 5 Reports",true,"{FIMS}","Far5Reportspage"],
+    ["funding-registry-page.php","funding_registry_page","Funding Registry",true,"{FIMS}","FundingRegistryPage"]];

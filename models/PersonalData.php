@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "Far5ReportspageController";
+    public $CurrentPageName = "FundingRegistryPageController";
 
     // Page headings
     public $Heading = "";
