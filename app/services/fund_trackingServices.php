@@ -1006,11 +1006,14 @@ class FundTrackingServices
             // NATURE OF FUND further down.
             // NDRRMC (the NDRRMC Registry's own type, "88 - fund_tracking_type_add_ndrrmc.sql") is totalled in the same query but reported in
             // its own `ndrrmc_funds` block — it is not part of the SARO / NCA / Trust figures. null until that row exists.
+            // The OR type (the Official Receipts recorded under Trust Funds) is totalled the same way into `or_funds`, for the Funding Registry's
+            // Trust Fund card — also not part of the Trust figure above (that is the Trust Funds' own amount).
             $typeIdMap = [
                 'SARO'   => $this->resolveTrackingTypeId('SARO'),
                 'NCA'    => $this->resolveTrackingTypeId('NCA'),
                 'TRUST'  => $this->resolveTrackingTypeId('TRUST'),
                 'NDRRMC' => $this->resolveTrackingTypeId('NDRRMC'),
+                'OR'     => $this->resolveTrackingTypeId('OR'),
             ];
             $typeIds = array_values(array_filter($typeIdMap, fn ($id) => $id !== null));
 
@@ -1096,6 +1099,11 @@ class FundTrackingServices
                     'ndrrmc_funds' => [
                         'ndrrmc_amount' => (float) ($get($typeIdMap['NDRRMC'], 'total_amount') ?? 0),
                         'ndrrmc_record_count' => (int) ($get($typeIdMap['NDRRMC'], 'record_count') ?? 0),
+                    ],
+                    // the Official Receipts (OR) recorded under Trust Funds — what has actually been received (the Funding Registry's Trust Fund card)
+                    'or_funds' => [
+                        'or_amount' => (float) ($get($typeIdMap['OR'], 'total_amount') ?? 0),
+                        'or_record_count' => (int) ($get($typeIdMap['OR'], 'record_count') ?? 0),
                     ],
                 ],
                 'filters' => [

@@ -29,6 +29,14 @@
  *   NDRRMC record has none, and is always saved with parent_id null) and no JEV-taken Amount (that is a SARO's). The NDRRMC tracking type is a row of
  *   fims.fund_tracking_type ("03 - alter_table/88"); without it the form says so.
  *
+ *   $sarLockType — optional, defaults to false. For a host that allows SEVERAL types but always says which one it is opening (fund-registry-page.php: its tab,
+ *   or the "What are you adding?" picker of its own): the type is settled before the form opens, so neither the Tracking Type field nor the "What are you
+ *   adding?" buttons are shown — for a new entry (window.sarModal.open(null, { type })) and for an edit (the record's own type) alike, so a record's type can
+ *   never be switched from the form. A { type } that is not one of the types in the database (the NDRRMC type before "03 - alter_table/88") is refused with
+ *   a message instead of falling back to the first allowed type. The title names the type ("NCA — New Entry").
+ *   $sarOrForm — optional, defaults to false. True makes an OR the OR form (no Nature of Fund, no Bank Account No.) on a host that allows several
+ *   types, as it always is on a host that allows OR alone — the Funding Registry lists no nature of fund for an OR.
+ *
  *   $sarTypeFirst — optional, defaults to false. When true (and more than one type is allowed) the form opens with a
  *   "What are you adding?" choice — SARO or NCA — instead of the Tracking Type dropdown, and the rest of the form follows it:
  *   a SARO has no parent, so choosing SARO removes the Parent Fund field (and a SARO is always saved with parent_id null);
@@ -98,6 +106,10 @@ $_sar_parent_types = $_sar_upper($sarParentTypes ?? null);
 
 // Ask WHAT is being added first: a "What are you adding?" choice (one button per allowed tracking type) at the top of the form
 $_sar_type_first = !empty($sarTypeFirst);
+
+// The type is always given by the host (see $sarLockType above), and an OR is always the OR form (see $sarOrForm)
+$_sar_lock_type = !empty($sarLockType);
+$_sar_or_form = !empty($sarOrForm);
 ?>
 
 <style>
@@ -460,6 +472,8 @@ $_sar_type_first = !empty($sarTypeFirst);
     const EXCLUDE_NATURES = <?= json_encode($_sar_exclude_natures) ?>;   // natures of fund (upper-case names) this host leaves out
     const PARENT_TYPES = <?= json_encode($_sar_parent_types) ?>;         // tracking types the Parent Fund search is limited to; [] = any
     const TYPE_FIRST = <?= json_encode($_sar_type_first) ?>;             // true → the form opens with "What are you adding?" (SARO / NCA)
+    const LOCK_TYPE = <?= json_encode($_sar_lock_type) ?>;               // true → the host names the type on every open; the form never offers a choice of it
+    const OR_FORM = <?= json_encode($_sar_or_form) ?>;                   // true → an OR is the OR form even when other types are allowed too
     const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund', NDRRMC: 'National Disaster Risk Reduction and Management Council' };
     // the NDRRMC page allows that one type only: its form is named for it (setMode)
     const FORM_NAME = ALLOWED_TYPES.length === 1 && ALLOWED_TYPES[0] === 'NDRRMC' ? 'NDRRMC' : 'Fund Tracking';
@@ -506,6 +520,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         docSeq: 0,
         hadSupp: false,        // the record being edited already has supplemental details
         typeLocked: false,     // a NEW entry opened with a type (the registry's "+" buttons, SARO or NCA): the type is settled, so "What are you adding?" is hidden
+        titleHint: '',         // LOCK_TYPE only: the type the host asked for, named in the title until the types are read
         saroBal: { id: null, ref: '', amount: 0, released: 0 },   // the SARO an NCA is released under, as last read (syncSaroBalance)
         saroBalSeq: 0,         // guards that read against a newer pick
         jev: { seq: 0, timer: null, pending: null, asked: '', filled: null, info: null },   // a SARO's Amount from its JEV (jevLookup): the ID last asked (lower case), the amount it filled in, the JEV(s) behind it
@@ -960,7 +975,7 @@ $_sar_type_first = !empty($sarTypeFirst);
     // The OR form: this form held to the OR type (nothing else to choose). Its own fields are fewer — no Nature of Fund, no Bank Account No.
     // (syncNature). An OR edited on a host that offers other types too (the Supplemental page) keeps the full form: there the Nature of Fund
     // is what puts a record on that page.
-    const orForm = () => typeFixed() && isOr();
+    const orForm = () => (typeFixed() || OR_FORM) && isOr();
     function renderTypeChooser() {
         const on = typeChooserOn();
         $('sar-typefirst').style.display = on && !S.typeLocked ? '' : 'none';
@@ -1098,7 +1113,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         // an NCA must name its SARO; an OR's parent is always a Trust Fund, so the field says so
         $('sar-parent-label').innerHTML = nca ? 'SARO <span class="nha-req">*</span>' : mode === 'trust' ? 'Trust Fund' : 'Parent Fund';
         // with the Tracking Type not shown (a one-type host) the Trust Fund has the whole row to itself
-        $('sar-parent-group').style.gridColumn = typeFixed() ? '1 / -1' : '';
+        $('sar-parent-group').style.gridColumn = typeFixed() || LOCK_TYPE ? '1 / -1' : '';
         $('sar-parent').placeholder = mode === 'trust' ? 'Select a trust fund or search…' : nca ? 'Search the SARO ID…' : 'Search SARO ID…';
         $('sar-parent-hint').textContent = mode === 'trust'
             ? 'Select the Trust Fund this OR is linked to'
@@ -1551,13 +1566,19 @@ $_sar_type_first = !empty($sarTypeFirst);
 
     /* ── Open / populate / close ────────────────────────────────── */
     function setMode() {
-        $('sar-title').textContent = FORM_NAME + (S.editId ? ' — Edit Entry' : ' — New Entry');
+        // a host that fixes the type on every open (LOCK_TYPE) has the form named for it: "NCA — New Entry"
+        // (S.titleHint is the type the host asked for, used until the type list has been read)
+        const name = LOCK_TYPE
+            ? (S.types.length > 1 && $('sar-type').value ? ((selOpt('sar-type') || {}).dataset?.code || FORM_NAME) : (S.titleHint || FORM_NAME))
+            : FORM_NAME;
+        $('sar-title').textContent = name + (S.editId ? ' — Edit Entry' : ' — New Entry');
         $('sar-save').textContent = S.editId ? 'Update Record' : 'Save Record';
     }
 
     function resetForm() {
         $('sar-form').reset();
         showErr('');
+        $('sar-save').disabled = false;                  // a type that was missing from the database last time (open) switched it off
         parentCombo.reset();
         clearProject();
         S.projectsPromise = null;                        // the Project list is read again for this open: projects may have been added since
@@ -1644,6 +1665,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         try {
             resetForm();
             S.editId = id ? Number(id) : null;
+            S.typeLocked = LOCK_TYPE;                    // the host names the type: there is nothing to choose, on a new entry or an edit
+            S.titleHint = LOCK_TYPE && !id && opts && opts.type ? String(opts.type).trim().toUpperCase() : '';
             setMode();
             $('sar-overlay').classList.add('open');
             $('sar-body').scrollTop = 0;
@@ -1666,7 +1689,14 @@ $_sar_type_first = !empty($sarTypeFirst);
                     if (want) $('sar-type').value = String(want.id);
                     // opened with a type — a SARO from the "+" in the SARO ID header, an NCA from the "+" beside a SARO's NCA Received amount:
                     // nothing is left to choose, so "What are you adding?" stays out of the way. (Edit keeps it.)
-                    S.typeLocked = !!want;
+                    S.typeLocked = LOCK_TYPE || !!want;
+                    // a host that fixes the type must not fall back to the first allowed one (that would save a different kind of record under
+                    // this title): the type asked for is not in the database, so say so and keep Save off
+                    if (LOCK_TYPE && !want) {
+                        $('sar-type').value = '';
+                        $('sar-save').disabled = true;
+                        showErr('The ' + String(opts.type).trim().toUpperCase() + ' tracking type is not set up in the system yet, so a record cannot be saved here.');
+                    }
                 }
                 if (opts && opts.nature) {
                     const want = String(opts.nature).trim().toUpperCase();
@@ -1689,6 +1719,7 @@ $_sar_type_first = !empty($sarTypeFirst);
                 syncSaroBalance();
                 addDocRow();
             }
+            setMode();           // the title names the type the form opened with (LOCK_TYPE hosts)
             syncTypeChooser();   // the buttons show the type the form opened with (set above, or by populate())
             $('sar-typefirst').style.display = typeChooserOn() && !S.typeLocked ? '' : 'none';   // shown or hidden for THIS open
         } finally {
