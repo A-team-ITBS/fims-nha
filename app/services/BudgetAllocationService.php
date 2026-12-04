@@ -29,6 +29,9 @@ class BudgetAllocationService
     private string $tableSubProgram = 'fims.sub_program';
     private string $tableProject = 'fims.project';
     private string $tableAllocationProject = 'fims.budget_allocation_project';
+    private string $tableBudgetLineItem = 'fims.budget_line_items';
+    private string $tableChartOfAccounts = 'fims.chart_of_accounts';
+    private string $tableSubComponentType = 'fims.sub_component_type';
     private string $tableDepartment = 'uac.departments';
     private string $tableUser = 'uac.users';
     private string $tableRc = 'fims.responsibility_code';
@@ -182,7 +185,10 @@ class BudgetAllocationService
     // Fetch with pagination (for /budget_allocation/list) when $page is provided
     //
     // $filters: search, fiscal_year, status_id, status (a status NAME), allocation_type, exclude_id,
-    //           rc_id (the requesting office — see below)
+    //           rc_id (the requesting office — see below),
+    //           document_type (CO / COE, comma-separated for several), category_id, requesting_rc_id + requesting_district_id
+    //           (narrow to ONE requesting office / district — see below), sort_by + sort_dir (see orderSql()),
+    //           class_totals (truthy: every row also carries ps_total / mooe_total / equipment_total — see classTotalColumnsSql())
     // -----------------------------------------------------------------------
     public function fetchAlls(?int $page = null, int $limit = 10, array $filters = []): array
     {
@@ -233,6 +239,31 @@ class BudgetAllocationService
                     $types
                 )).')';
             }
+            // document_type: one ("COE") or several, comma-separated ("CO,COE") — the Document Type the request was filed under
+            // (the Budget Allocation dashboard's CO / COE / both filter).
+            $docTypes = array_values(array_filter(array_map('trim', explode(',', (string) ($filters['document_type'] ?? ''))), 'strlen'));
+            if ($docTypes) {
+                $where[] = 'UPPER(a.document_type) IN ('.implode(', ', array_map(
+                    fn ($t) => 'UPPER('.App\QuotedValue($t, DataType::STRING, 'DB').')',
+                    $docTypes
+                )).')';
+            }
+            if (($categoryId = $this->intFilter($filters, 'category_id')) !== null) {
+                $where[] = "a.category_id = {$categoryId}";
+            }
+            if (($districtId = $this->intFilter($filters, 'requesting_district_id')) !== null) {
+                $where[] = "a.requesting_district_id = {$districtId}";
+            }
+            // requesting_rc_id: ONE requesting office (and the offices under it) — a plain extra AND on top of the rc_id SCOPE
+            // above, so it can only narrow what the caller may already see, never widen it.
+            $reqRcId = trim((string) ($filters['requesting_rc_id'] ?? ''));
+            if ($reqRcId !== '') {
+                $reqRcIds = GlobalService::getRcIdsInScope($reqRcId) ?: [$reqRcId];
+                $where[] = 'a.requesting_rc_id IN ('.implode(', ', array_map(
+                    fn ($id) => App\QuotedValue($id, DataType::STRING, 'DB'),
+                    $reqRcIds
+                )).')';
+            }
             $rcId = trim((string) ($filters['rc_id'] ?? ''));
             if ($rcId !== '') {
                 // The user's RC plus every descendant RC (a Region also sees its district offices) — not a flat equality.
@@ -244,10 +275,16 @@ class BudgetAllocationService
                 $where[] = "a.requesting_rc_id IN ({$quotedRcIds})";
             }
             $whereSql = implode(' AND ', $where);
-            $order = 'ORDER BY a.created_at DESC, a.allocation_id DESC';
+            $order = $this->orderSql($filters);
+            // class_totals: the dashboard's PS / MOOE / Equipment cards. Opt-in — three more sub-selects per row that the pickers,
+            // the memo-request list and every other caller of this method have no use for.
+            $columns = self::LIST_COLUMNS;
+            if (filter_var($filters['class_totals'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $columns .= ",\n        ".$this->classTotalColumnsSql();
+            }
 
             if ($page === null) {
-                $data = App\ExecuteRows($this->baseSelect(self::LIST_COLUMNS)." WHERE {$whereSql} {$order}", 'DB') ?: [];
+                $data = App\ExecuteRows($this->baseSelect($columns)." WHERE {$whereSql} {$order}", 'DB') ?: [];
                 $this->attachProjects($data);
 
                 return ['success' => true, 'data' => $data];
@@ -263,14 +300,15 @@ class BudgetAllocationService
                 "SELECT COUNT(*) AS total,
                         COALESCE(SUM(a.pr_amount), 0) AS total_pr_amount,
                         COALESCE(SUM(a.po_amount), 0) AS total_po_amount,
-                        COALESCE(SUM({$this->requestedTotalSql()}), 0) AS total_requested_amount
+                        COALESCE(SUM({$this->requestedTotalSql()}), 0) AS total_requested_amount,
+                        COALESCE(SUM({$this->allocatedTotalSql()}), 0) AS total_allocated_amount
                  FROM {$core} WHERE {$whereSql}",
                 'DB'
             );
             $total = (int) ($summary['total'] ?? 0);
 
             $data = App\ExecuteRows(
-                $this->baseSelect(self::LIST_COLUMNS)." WHERE {$whereSql} {$order} LIMIT {$limit} OFFSET {$offset}",
+                $this->baseSelect($columns)." WHERE {$whereSql} {$order} LIMIT {$limit} OFFSET {$offset}",
                 'DB'
             ) ?: [];
             $this->attachProjects($data);
@@ -416,6 +454,14 @@ class BudgetAllocationService
 
             $this->insertProjectBlocks($allocationId, $blocks);
 
+            // an RFA over what is left on its SARO is not created (saroShortfall()) — nothing of it is kept
+            if ($err = $this->saroShortfall($allocationId, 'save')) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
+            }
+
             // an RFA saved with a SARO charges it: the SARO ledger takes the RFA's amount (see syncSaroLedger()); same transaction
             $this->syncSaroLedger($allocationId, $userId);
 
@@ -522,6 +568,15 @@ class BudgetAllocationService
 
             if ($blocks !== null) {
                 $this->replaceProjectBlocks($id, $blocks);
+            }
+
+            // A SARO being set, or the blocks (the amount) being sent: the RFA has to fit what is left on its SARO (saroShortfall()). A save that touches neither
+            // (a remark, the status) is not held to it, so a request that was already over its SARO before this rule can still be worked on.
+            if (($blocks !== null || !empty($clean['fund_tracking_id'])) && ($err = $this->saroShortfall($id, 'save'))) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
             }
 
             // the SARO picked / taken off, or the amount of its blocks changed: the SARO ledger follows (see syncSaroLedger()); same transaction
@@ -777,24 +832,75 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
 
     /**
-     * Brings the SARO ledger (fims.saro_transaction — SaroTransactionService) in line with this request: an RFA that is live and names a SARO (fund_tracking_id) charges that SARO
-     * its amount — the total of the requested amounts of its project blocks, the same figure as `requested_total` — and anything else (no SARO, another type, deleted) charges
-     * none. Only the DIFFERENCE from what the ledger already holds is written, so it is safe to call after every create / update / delete; call it inside their transaction, after
-     * the row and its blocks are written. The SARO's own amount is never touched: its balance is worked out from the ledger.
+     * Brings the SARO ledger (fims.saro_transaction — SaroTransactionService) in line with this request: an RFA that is live, names a SARO (fund_tracking_id) AND HAS HAD ITS FINAL
+     * APPROVAL (status Approved) charges that SARO its amount — the total of the requested amounts of its project blocks, the same figure as `requested_total` — and anything else
+     * (no SARO, another type, deleted, or not approved yet) charges none. Picking a SARO on a Draft / under-review RFA therefore deducts nothing: the SARO's balance only moves when
+     * the last reviewer approves (process() calls this at that moment, inside its transaction). Only the DIFFERENCE from what the ledger already holds is written, so it is safe to
+     * call after every create / update / delete / approval; call it inside their transaction, after the row and its blocks are written. The SARO's own amount is never touched: its
+     * balance is worked out from the ledger.
      */
     private function syncSaroLedger(int $allocationId, ?int $userId = null): void
     {
         $row = App\ExecuteRow(
-            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, {$this->requestedTotalSql()} AS total
-             FROM {$this->table} a WHERE a.allocation_id = {$allocationId}",
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, st.name AS status_name, {$this->requestedTotalSql()} AS total
+             FROM {$this->table} a
+             LEFT JOIN {$this->tableStatus} st ON st.id = a.status_id
+             WHERE a.allocation_id = {$allocationId}",
             'DB'
         );
         if (!$row) {
             return;
         }
         $deleted = $row['deleted_at'] !== null;
-        $charges = !$deleted && strtoupper(trim((string) ($row['allocation_type'] ?? ''))) === 'RFA' && !empty($row['fund_tracking_id']);
+        $approved = strtolower(trim((string) ($row['status_name'] ?? ''))) === strtolower(self::STATUS_APPROVED);
+        $charges = !$deleted && $approved && strtoupper(trim((string) ($row['allocation_type'] ?? ''))) === 'RFA' && !empty($row['fund_tracking_id']);
         (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, (float) $row['total'], $userId, $deleted);
+    }
+
+    /**
+     * Whether this RFA's amount fits what is left on the SARO it names: '' when it does — or when there is nothing to check (no SARO, a SARO deleted since it was picked, a
+     * request that is not an RFA, a deleted one, an amount of 0) — else the reason, in words, for a refusal. $action ('save' | 'approve') only words it.
+     *
+     * "Left" for THIS RFA = the SARO's own amount less what the OTHER RFAs charged to it (SaroTransactionService::chargedByOthers()): an RFA that is already Approved has its own charge
+     * in the ledger, which is not held against it here. A Draft / under-review RFA has none yet (the SARO is charged at the final approval — syncSaroLedger()), so two
+     * RFAs can each fit the SARO while pending; the one that is approved second is refused at ITS approval when the first one took the money. The SARO's row is locked
+     * (FOR UPDATE) so two approvals racing for the same SARO are decided one after the other — call this inside the transaction that will write the change.
+     *
+     * Applied to a save (create(); update() when the SARO or the project blocks — the amount — are in the body) and to every APPROVE of the review chain (process());
+     * a Return is never held back. Before this an RFA over its SARO was only warned about (the SARO then showed a negative balance).
+     */
+    private function saroShortfall(int $allocationId, string $action): string
+    {
+        $row = App\ExecuteRow(
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, {$this->requestedTotalSql()} AS total
+             FROM {$this->table} a WHERE a.allocation_id = {$allocationId}",
+            'DB'
+        );
+        if (!$row || $row['deleted_at'] !== null || strtoupper(trim((string) ($row['allocation_type'] ?? ''))) !== 'RFA' || empty($row['fund_tracking_id'])) {
+            return '';
+        }
+        $required = round((float) $row['total'], 2);
+        $saroId = (int) $row['fund_tracking_id'];
+        $saro = $required > 0
+            ? App\ExecuteRow("SELECT ft.saro_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
+            : null;
+        if (!$saro) {
+            return '';
+        }
+
+        $available = round((float) $saro['amount'] - (new SaroTransactionService())->chargedByOthers($saroId, $allocationId), 2);
+        $short = round($required - $available, 2);
+        if ($short <= 0.004) {
+            return '';
+        }
+
+        $money = static fn (float $v): string => '₱'.number_format($v, 2);
+        $no = trim((string) ($saro['saro_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['saro_id']) : 'the SARO';
+        $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this RFA is '.$money($required).' ('.$money($short).' short)';
+
+        return $action === 'approve'
+            ? "This RFA cannot be approved: {$facts}. Pick a SARO with enough balance, or return the RFA so its amount is lowered."
+            : "Not enough balance on the SARO: {$facts}. Lower the requested amount or pick another SARO — the RFA is not saved.";
     }
 
     private function fail(string $message): array
@@ -881,6 +987,14 @@ class BudgetAllocationService
 
             App\Execute('BEGIN', 'DB');
             $inTransaction = true;
+
+            // Every APPROVE (an endorsement too, not only the last one) needs the RFA to fit what is left on its SARO — a Return does not (saroShortfall())
+            if ($decision === 'approve' && ($err = $this->saroShortfall($id, 'approve'))) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+
+                return $this->fail($err);
+            }
 
             $set = ["status_id = {$targetId}", 'updated_at = CURRENT_TIMESTAMP'];
             if ($decision === 'return') {
@@ -1008,6 +1122,11 @@ class BudgetAllocationService
                         }
                     }
                 }
+
+                // The LAST approval is what takes an RFA's amount off its SARO: until now the SARO ledger held nothing for it, however long the SARO had been picked on the
+                // form (see syncSaroLedger()). The status above is already Approved inside this transaction, so the ledger follows it — and a refusal / failure above
+                // or here rolls the charge back with the approval. Does nothing for a CBA / LAA, or an RFA with no SARO.
+                $this->syncSaroLedger($id, $userId);
             }
 
             App\Execute('COMMIT', 'DB');
@@ -1210,6 +1329,40 @@ class BudgetAllocationService
         };
     }
 
+    /**
+     * The number a PRINTED RFA may show — read from the saved record, never taken from the browser. An RFA gets its number at its
+     * FINAL approval (process(): nextAllocationNumber()), so until then there is none to show: an RFA that is not Approved yet, one
+     * that was never saved, a deleted one, a request that is not an RFA, or a lookup that fails all answer with no number. Used by
+     * POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
+     *
+     * @return array{number: string, requesting_rc_id: string} both '' when there is nothing to print; requesting_rc_id lets the caller
+     *         check that the user may print this RFA (GlobalService::canPrintRfa)
+     */
+    public function printableRfaNumber(int|string $id): array
+    {
+        $none = ['number' => '', 'requesting_rc_id' => ''];
+        try {
+            $id = (int) $id;
+            $approvedId = $id > 0 ? $this->getStatusIdByName(self::STATUS_APPROVED) : null;
+            if ($approvedId === null) {
+                return $none;
+            }
+            $row = App\ExecuteRow(
+                "SELECT allocation_number, requesting_rc_id FROM {$this->table}
+                  WHERE allocation_id = {$id} AND deleted_at IS NULL AND allocation_type = 'RFA' AND status_id = {$approvedId}",
+                'DB'
+            );
+
+            return $row
+                ? ['number' => trim((string) ($row['allocation_number'] ?? '')), 'requesting_rc_id' => trim((string) ($row['requesting_rc_id'] ?? ''))]
+                : $none;
+        } catch (\Throwable $e) {
+            App\LogError('BudgetAllocationService::printableRfaNumber ' . $e->getMessage());
+
+            return $none;
+        }
+    }
+
     public static function formatAllocationNumber(string $prefix, int $series): string
     {
         return $prefix.str_pad((string) $series, 2, '0', STR_PAD_LEFT);
@@ -1262,22 +1415,92 @@ class BudgetAllocationService
      */
     private function requestedTotalSql(): string
     {
+        return $this->lineAmountTotalSql('requested_amount');
+    }
+
+    /** The same sum over the lines' `allocated_amount` — what FMD allocated against what was requested (the COE dashboard). */
+    private function allocatedTotalSql(): string
+    {
+        return $this->lineAmountTotalSql('allocated_amount');
+    }
+
+    /** $key is one of the two constants above, never client input. */
+    private function lineAmountTotalSql(string $key): string
+    {
         return "COALESCE((
-                    SELECT SUM(CASE
-                                 WHEN jsonb_typeof(ln.value->'requested_amount') = 'number' THEN (ln.value->>'requested_amount')::numeric
-                                 WHEN jsonb_typeof(ln.value->'requested_amount') = 'string'
-                                      AND REPLACE(ln.value->>'requested_amount', ',', '') ~ '^-?[0-9]+([.][0-9]+)?$'
-                                   THEN REPLACE(ln.value->>'requested_amount', ',', '')::numeric
-                                 ELSE 0
-                               END)
+                    SELECT SUM({$this->lineAmountExprSql($key)})
                     FROM {$this->tableAllocationProject} bap
-                    CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(bap.line_transaction)
-                                                WHEN 'array'  THEN bap.line_transaction
-                                                WHEN 'object' THEN jsonb_build_array(bap.line_transaction)
-                                                ELSE '[]'::jsonb
-                                              END) AS ln(value)
+                    CROSS JOIN LATERAL jsonb_array_elements({$this->lineArraySql()}) AS ln(value)
                     WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
                       AND jsonb_typeof(ln.value) = 'object'
+                ), 0)";
+    }
+
+    /** One line's amount under $key (a JSON number, or text with commas) as numeric; blank / not a number = 0. Needs the `ln` alias. */
+    private function lineAmountExprSql(string $key): string
+    {
+        return "CASE
+                  WHEN jsonb_typeof(ln.value->'{$key}') = 'number' THEN (ln.value->>'{$key}')::numeric
+                  WHEN jsonb_typeof(ln.value->'{$key}') = 'string'
+                       AND REPLACE(ln.value->>'{$key}', ',', '') ~ '^-?[0-9]+([.][0-9]+)?$'
+                    THEN REPLACE(ln.value->>'{$key}', ',', '')::numeric
+                  ELSE 0
+                END";
+    }
+
+    /** A project block's line_transaction as a jsonb array (it may be saved as an array, or as one line object). Needs the `bap` alias. */
+    private function lineArraySql(): string
+    {
+        return "CASE jsonb_typeof(bap.line_transaction)
+                  WHEN 'array'  THEN bap.line_transaction
+                  WHEN 'object' THEN jsonb_build_array(bap.line_transaction)
+                  ELSE '[]'::jsonb
+                END";
+    }
+
+    /**
+     * The columns class_totals adds: the sum of each class of COB line over the allocation's lines' requested_amount — ps_total,
+     * mooe_total, equipment_total (the Budget Allocation dashboard's PS / MOOE / Equipment cards). The class is read off the line's COB
+     * (its budget line item, `budget_line_item_id`): its Sub-Component — PERSONNEL SERVICES, MOOE, EQUIPMENT OUTLAY — and, when that
+     * says nothing, the chart-of-accounts code under the same prefix rule CobService / DisbursementVoucherService use
+     * (5-01 = PS, 5-02 = MOOE, 1-06-05 … 1-06-09 = Equipment). The line's own `account_code` snapshot is the last resort (a CO line
+     * has none; a COE line keeps it). A line of any other class — the other capital-outlay sub-components, say — is in none of the three.
+     */
+    private function classTotalColumnsSql(): string
+    {
+        $cols = [];
+        foreach (['PS' => 'ps_total', 'MOOE' => 'mooe_total', 'EQUIPMENT' => 'equipment_total'] as $class => $alias) {
+            $cols[] = $this->lineClassTotalSql($class)." AS {$alias}";
+        }
+
+        return implode(",\n        ", $cols);
+    }
+
+    /** $class is one of the three literals classTotalColumnsSql() passes, never client input. */
+    private function lineClassTotalSql(string $class): string
+    {
+        $code = "COALESCE(coa.account_code, NULLIF(TRIM(ln.value->>'account_code'), ''))";
+        $classExpr = "CASE
+                        WHEN UPPER(TRIM(sct.name)) = 'PERSONNEL SERVICES' THEN 'PS'
+                        WHEN UPPER(TRIM(sct.name)) = 'MOOE'               THEN 'MOOE'
+                        WHEN UPPER(TRIM(sct.name)) = 'EQUIPMENT OUTLAY'   THEN 'EQUIPMENT'
+                        WHEN {$code} LIKE '5-01%'                          THEN 'PS'
+                        WHEN {$code} LIKE '5-02%'                          THEN 'MOOE'
+                        WHEN {$code} ~ '^1-06-0[5-9]'                      THEN 'EQUIPMENT'
+                      END";
+
+        return "COALESCE((
+                    SELECT SUM({$this->lineAmountExprSql('requested_amount')})
+                    FROM {$this->tableAllocationProject} bap
+                    CROSS JOIN LATERAL jsonb_array_elements({$this->lineArraySql()}) AS ln(value)
+                    LEFT JOIN {$this->tableBudgetLineItem} li
+                           ON li.budget_line_item_id = CASE WHEN ln.value->>'budget_line_item_id' ~ '^[0-9]{1,9}$'
+                                                            THEN (ln.value->>'budget_line_item_id')::int END
+                    LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
+                    LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
+                    WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
+                      AND jsonb_typeof(ln.value) = 'object'
+                      AND ({$classExpr}) = '{$class}'
                 ), 0)";
     }
 
@@ -1299,6 +1522,7 @@ class BudgetAllocationService
                        pa.request_referrence_no AS parent_request_referrence_no,
                        pa.allocation_number AS parent_allocation_number,
                        {$this->requestedTotalSql()} AS requested_total,
+                       {$this->allocatedTotalSql()} AS allocated_total,
                        -- how many CAFs (not deleted) certify this request: an RFA that has one gets no more - the memo request
                        -- list hides its Create CAF action and the CAF service refuses it (a superadmin is exempt)
                        (SELECT COUNT(*) FROM {$this->tableCaf} cf
@@ -1418,6 +1642,32 @@ class BudgetAllocationService
         $rcId = trim((string) App\ExecuteScalar("SELECT rc_id FROM {$this->tableUser} WHERE user_id = {$userId}", 'DB'));
 
         return $rcId === '' ? null : $rcId;
+    }
+
+    /**
+     * ORDER BY for the list: `sort_by` is one of a FIXED set (never the client's text in SQL) and `sort_dir` asc / desc; anything
+     * else — or nothing — is the default, newest first. The allocation id is always the last key, so paging is stable.
+     * Needs the aliases baseSelect() defines (a, st, rc).
+     */
+    private function orderSql(array $filters): string
+    {
+        $columns = [
+            'created_at' => 'a.created_at',
+            'allocation_number' => 'a.allocation_number',
+            'allocation_type' => 'a.allocation_type',
+            'fiscal_year' => 'a.fiscal_year',
+            'status' => 'st.name',
+            'requesting_office' => 'rc.rc_name',
+            'requested_total' => $this->requestedTotalSql(),
+            'allocated_total' => $this->allocatedTotalSql(),
+        ];
+        $by = strtolower(trim((string) ($filters['sort_by'] ?? '')));
+        if (!isset($columns[$by])) {
+            return 'ORDER BY a.created_at DESC, a.allocation_id DESC';
+        }
+        $dir = strtolower(trim((string) ($filters['sort_dir'] ?? ''))) === 'asc' ? 'ASC' : 'DESC';
+
+        return "ORDER BY {$columns[$by]} {$dir} NULLS LAST, a.allocation_id DESC";
     }
 
     private function intFilter(array $filters, string $key): ?int

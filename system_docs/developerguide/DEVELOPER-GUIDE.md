@@ -158,8 +158,9 @@ route. Recipe, with a real example (`BudgetReqPage`):
    for role-based UI gating (see §5), fetches data client-side with
    `'X-Authorization': 'Bearer ' + ew.API_JWT_TOKEN`. Styling: wrap the page in
    `<div id="<x>-root" class="nha-root">`, start it with the `app-page-header` banner and build it from the
-   global classes in `_shared/css/nha-fims.css` — no new stylesheet, no font `<link>`, no hard-coded font
-   sizes (see **§5 → Global styles**).
+   global classes in `_shared/css/nha-fims.css` — look for an existing class first and write a page style
+   only when none fits; no new stylesheet, no font `<link>`, no hard-coded font sizes or colours (see
+   **§5 → Global styles**).
 4. **Page class** — `models/BudgetReqPage.php`. Clone of an existing single-page model
    (e.g. `models/MainDashboard.php`), renaming `PageObjName` / `CurrentPageName` / breadcrumb /
    heading. PSR-4 autoload — no `composer dump-autoload` needed for a new class under `models/`.
@@ -259,8 +260,34 @@ the opt-in `.nha-legacy` form kit → token wiring.
 - Use the **type scale** and **`u-` utilities** instead of hard-coded `font-size` / `font-weight` / `font-family`.
 - Colours: use the `--afims-*` tokens (or the `.nha-root` vars such as `--navy`, `--txt`, `--muted`), never a bare
   hex, so dark mode works by itself. Dark-mode overrides use `html.afims-dark[data-bs-theme="dark"] …`.
-- Page-only rules go in a `<style>` block in the page, every selector scoped under the page root id
-  (`#bgr-root .my-thing { … }`). If a rule would help other pages, add it to `nha-fims.css` instead.
+- **Shared classes first — a page style is the last resort.** Before writing any CSS for a page, search
+  `_shared/css/nha-fims.css` for a class that already does it, and use it, together with the `u-` utilities and the
+  tokens. Only when nothing there fits:
+  1. if other pages could use it too, add it to `nha-fims.css` (in section 6, with a comment saying what it is for and
+     its class names) and use it from there;
+  2. only a rule that is truly specific to this one page (for example a table's `min-width`) goes in the page's own
+     `<style>` block, every selector scoped under the page root id (`#bgr-root .my-thing { … }`), using tokens
+     (`var(--fs-sm)`, `var(--font-mono)`, `var(--bdr)`, `--afims-*`), never hard-coded px font sizes, font names or hex colours.
+
+  Common needs and the class to use:
+
+  | Need | Use |
+  |---|---|
+  | Money / amount cell | `<td class="amt-cell u-nowrap">` in a `.nha-tbl` |
+  | Empty cell dash | `<span class="nha-text-muted">—</span>` |
+  | Empty / failed state | `nha-empty nha-empty-sm` + `nha-empty-title` / `nha-empty-text` ("No data available.") |
+  | Secondary line in a cell | `nha-td-sub`, `nha-td-xs`; dates `nha-td-date`; links `nha-tbl-link` |
+  | Small coloured tag | `nha-bdg nha-bdg-<colour> nha-bdg-xs` (amber, green, red, blue, teal, purple, orange, gray) |
+  | KPI cards | `nha-summary` (4 columns, responsive) + `nha-sc`; no coloured stripe → add `nha-sc-plain`; small stats → `nha-kpi-grid` + `nha-kpi-card nha-kpi-static` + `nha-kpi-label` / `nha-kpi-val nha-kpi-val-md` |
+  | Bar above a table / footnote under it | `nha-tbl-bar` (`nha-tbl-bar-hint`, `nha-tbl-bar-tools`) / `nha-tbl-note` |
+  | Expandable tree table | `nha-tbl nha-tree` with `nha-tree-row`, `nha-tree-group`, `nha-tree-d0`, `nha-tree-total`, `nha-tree-code`, `nha-tree-name` (`style="--d:<depth>"`), `nha-tree-caret [open]`, `nha-tree-sub`, `nha-tree-detail` |
+  | Tabs | `nha-tabs` / `nha-tab` + panels `nha-panel` (`.active` shows it) |
+  | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` |
+  | Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |
+  | % with a small bar | `fims-coverage-bar` › `fims-coverage-fill fims-progress-fill` (`danger` / `warning` / `success`) |
+
+  A value computed at run time (a bar's `width:${pct}%`) may stay inline. A **print preview window** opened with
+  `window.open()` is a separate document that does not load `nha-fims.css`, so its own print CSS is allowed there.
 - Do not copy the `app-page-header` CSS into a page — it is global.
 - **Page container**: the page root (`.nha-root`, `.fims-wrap`, or a Bootstrap `.container-fluid`) sitting directly in
   PHPMaker's layout gets the same 20px space on every side from one global rule (tokens `--page-gutter`, `--page-pad-y`,
@@ -636,6 +663,9 @@ The furthest-along business workflow in the repo — a Budget Request → Revisi
   `01 - table/50`; sample RFAs / locations `02 - sample_data/12`). One record per **approved Infrastructure RFA without a PO** (`allocation_type='RFA'`, status Approved,
   no `po_number` **or a number in that field that is not a PO** (a CONTRACT / other reference number — `PoDrService::isPoSql()`: a PO starts with `PO` + a separator, e.g. `PO-2026-0101`, `SAMPLE-PO-PPE-01`, or exists in `purchase_orders`; the RFA form's field is labelled "Purchase Order Number / Contract or Reference Number"; such an RFA is also left out of the Deliveries PO picker; the Infrastructure picker shows "Ref. …", searches it and starts the record's Contract with it), no active DV, no record yet, and **at least one line on an infrastructure account** — the RFAs have no category, so the rule is by account code:
   `InfraIarService::INFRA_RFA_ACCOUNTS` = 1-04-03-020, 1-05-01-010, 1-05-01-020, 1-06-01-010, 1-06-02-990, 1-06-04-010, 1-06-04-990, 1-06-09-020 or a sub-ledger of one; edit that constant to change the list).
+  The RFA's account comes from `PoDrService::allocationLinesSql()`, which fills a line's empty `account_code` / `account_title` from its budget line item
+  (`budget_line_item_id` → `budget_line_items.account_id` → `chart_of_accounts`): the memo form saves project lines with the budget line item only
+  (`budget-allocation-form.php` `baaLineObject()`), so without it new RFAs never matched this filter (fixed 2026-12-04; the Deliveries pre-fill gets the same lines).
   **Account titles are never stored** — `line_transaction` lines (here and in Deliveries) keep only `account_code` + `amount`; titles are read live from `fims.chart_of_accounts`
   (`PoDrService::accountTitles()` / `withTitles()`), because a title can be renamed; the table scripts `25` / `50` migrate older rows. The header button reads **Add Infrastructure Record**; the list shows SWA Number, RFA Number, Project Name, Contractor,
   **Regional Office/District Office**, **Category**, Revised Contract Cost and % Accomplishment. **Filters**: Search, **Regional Office/District Office** and **Contractor** (searchable dropdowns, `ifr_fcBuild()`;
@@ -1176,6 +1206,31 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
 - `buildTree()` sums every level; `publicNode()` adds `physical_pct` (weighted by RFA / LAA).
 - `project()` = the modal: allocations (amount / used / released / balance), DVs (project share, link `Voucher?dv=`), JEVs with lines, SWAs with items.
 - No RC scope: every logged-in user sees every project. No export yet.
+- `projectRows()`, `blockRowsSql()`, `dvShareSql(bool $liveOnly = true)` and `costAccountSql()` are public: the Project Subsidiary Ledger (§8.14) reuses them
+  (`dvShareSql(false)` keeps CANCELLED / REJECTED DVs, whose posted entry and reversal net to zero).
+
+### 8.14 Project Subsidiary Ledger
+
+Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No tables of its own, no schema change; the PHPMaker scaffold
+(`views/ProjectLedgerPage.php` including `app/pages/project-ledger-page.php`, menu, user-level settings) is created by the team.
+
+| Piece | Files |
+|---|---|
+| Page | `app/pages/project-ledger-page.php` (root `#pl-root`, prefix `pl_`): KPI cards, filters (fiscal year, book, program, region, accounts all / cost, search), tree Program › Sub-Program › Region › Project › Account, account postings on click, Print ▾ Per Project / Per Program preview with Excel (ExcelJS) |
+| API | `app/routes/project_ledger.php`: `GET /project-ledger/filters`, `GET /project-ledger/summary` (tree + totals, accounts without lines), `GET /project-ledger/project/{code}` (accounts with lines) |
+| Service | `app/services/ProjectLedgerService.php` |
+
+- `linkSql()` = `(gl_id, project_code, ratio, link)`: tagged lines (`general_ledger.project_code`, ratio 1, link `tagged`) UNION ALL the untagged
+  lines of a standalone JEV (no DV) whose tagged lines are all of one project (ratio 1, link `jev`; e.g. the Accounts Payable credit of an Infrastructure
+  recording JEV, where migration 02/69 tags only the WIP / CIP lines, so the project's entry balances; added 2026-12-04) UNION ALL untagged lines of a
+  DV's JEVs joined to `ProjectCostingService::dvShareSql(false)` summed per (dv, project). Admin Fee DVs are excluded there. Standalone JEVs without any
+  `project_code` never match.
+- `accountRows()`: per (project, account) `beginning_net` (fiscal_yr < FY), `debit` / `credit` (fiscal_yr = FY), all × ratio; `lineRows()`: the year's lines of one
+  project; the running balance (`balance_net`) is built in PHP. Book filter on `general_ledger.book_id`; cost accounts via `costAccountSql()`.
+- Project names / program / sub-program / region come from `ProjectCostingService::projectRows()` (its program / region / q filters); a project with postings
+  but no costing row is named from `fims.project` (Central Office) when no program / region filter is set.
+- The page caches each project's detail per (FY, book, accounts); Print fetches every project shown, four at a time.
+- Not included: standalone JEVs with no project (no Project field on the JEV form yet), `fims.opening_balances` (per account, not per project).
 
 ---
 
@@ -1184,6 +1239,17 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
 `app/pages/financial-schedules-page.php` (shell `views/FinancialSchedulesPage.php`; routes `app/routes/financial_schedules.php`; `FinancialScheduleService`; sidebar Reports). The schedule of ONE account, like the General Ledger but grouped by **responsibility center and project**. Filters: Account (searchable; an account that has sub-ledgers is not offered), Fiscal year (the schedule is as of its last day, or today for the current year), As of, Book (**Consolidated** = every book, the default). The amount of a project is the net balance (debit − credit) of the account and its sub-ledgers on `fims.general_ledger` up to the as-of date — so **only POSTED / approved JEVs count** (a pending JEV is not in the ledger). One line per SWA / donated asset (a JEV without one falls back to its project code, then to the JEV particulars); the label data (project code / name, contractor, location, contract, area, TCT) is read live from the record. A project **transferred out** of the account (transfer JEV approved) is not listed there, only in the account it went to. "Print Preview" prints the same schedule. A GRAND TOTAL is always shown.
 
 Layouts (`fsc_tableHtml()`): the **general** layout is PROJECT/LOCATION | CONTRACT (contractor, and under it the SWA's contract) | AMOUNT under sector → office; **Work-in-Process sub-ledgers** (1-04-03-020-01…-05) and **Construction in Progress** accounts: NAME OF PROJECT | LOCATION | CONTRACTOR | CONTRACT | the as-of month (`Dec-26`), sector (short name, e.g. Region 10) only, totals in the first column; **Investment Property** (1-05-01-010 / -020): PROJECT | DATE (completion date = date acquired, not the JEV date) | LOCATION | AREA | TCT NO. | COST; **Merchandise Inventory** (1-04-01-010-01 / -02) and **Property and Equipment for Distribution** (1-04-02-090-01 / -02): the boxed PROJECT CODE | PROJECT | AREA IN SQM / UNITS | TOTAL COST, **looped by book** (the service returns `books[{name, groups}]` for these accounts; Consolidated = one block per book, CISFA spelled out) then sector → office → project, like the old "Schedule of Merchandise Inventory".
+### 8.15 Merchandise Inventory: Project Reference, Sales Register, Sales Adjustment (LIBIS)
+
+**Project Reference (MOA).** Infrastructure list → Actions → *Upload MOA/Transfer* (`form/infra-moa-form.php`, `InfraIarService::moaRead/moaSave`): the **Reference Number** (required, **unique** — compared case-insensitively on `LOWER(TRIM())`; a clash answers only "Already existed") plus the MOA document (upload or link). Saved in `statement_work_accomplishments.reference_number` / `moa_node_id` (`02 - alter_table/85`). It is the **Project Code shown on WIP / CIP / MI / PED / Fixed Assets / Investment Property and the Financial Schedules**, and the **link to LIBIS** (it must equal the LIBIS `project_code`, e.g. `C92`). The *original* project code stays on the JEV lines. A transfer (and the For Transfer card of WIP / CIP) needs the MOA; the first upload notifies the users with level Accounting Officer (deep link opens the project's transfer window). On Merchandise Inventory the Project Code is editable (Edit) until the project has a Sales Register (`withSalesRegister()`; the server refuses with 409).
+
+**LIBIS** (`LibisSalesService`, `routes/libis_sales.php`, key/base in the git-ignored `.env`: `LIBIS_API_BASE`, `LIBIS_API_KEY`, sent as Bearer). Endpoint `GET /fims/lot-sales` (page, limit ≤ 1000, `project_code`; ~70,000 rows, ~5 s a call, no server-side status filter). Rows are cached 5 minutes per project in the temp dir. Never use the jsonb `?` / `?|` operators in app SQL (the DB layer reads `?` as a placeholder).
+
+**Sales Register tab** (`merchandise-inventory-page.php`, `?tab=SALES`): the project code is required before anything is listed (`GET /libis-sales/register`). Rows = `awarded` lots grouped by `common_code`; a row missing area / price per sqm / total selling price is *Loss*, the others *Ready for take-up* (auto-selected when the project is chosen). *Record selected awards* → `POST /libis-sales/proforma` (read-only Project / Book / Region from the project's Merchandise Inventory record; **Credit = the project's account, read-only; the user enters the Debits**, which must equal the total selling price; particulars "Cost of Sales: N accounts; X sq. m.") → `POST /libis-sales/record` creates the standalone JEV (sent for approval), tags every line with the project's **original** project code and its `rc_id`, and saves ONE row in `fims.merchandise_inventory` (`60 - fims_merchandise_inventory.sql`): `type_of_merchandise` = `SR-AWARDED`, `total_no_accounts`, `total_area`, `total_selling_price`, `common_codes` (JSONB, hides the lots from the list), `swa_id`, `project_code`, `jev_id`. A project code that matches no Merchandise Inventory record is refused with the warning "The Project Code X does not exist in the Merchandise Inventory." (`unmatchedCodes()`), on both steps.
+
+**Sales Adjustment tab** (`?tab=ADJUSTMENT`, `GET /libis-sales/adjustments`): derived from the LIBIS rows like the old module (`deriveAdjustments()`): `CANCELLATION` (status cancelled), `PRICE_INCREASE` / `PRICE_DECREASE` (a `price_area_changes` entry whose `old_principal_amount` differs from the current total selling price), `AREA_INCREASE` / `AREA_DECREASE` (`old_area` vs `area_sqm`; no amount). Without a project code LIBIS is browsed one page (1,000 rows) at a time; with one, the whole project. Filters: searchable Project Code / Adjustment Type (default Cancellation) / search; five cards. **Only cancellations can be recorded** (the others are list only — their accounting is not decided): tick cancellations of ONE project (else a warning) → `POST /libis-sales/cancel-proforma` / `cancel-record`: **Debit = the project's inventory account (read-only), Credit = accounts the user picks** (balanced); particulars "To cancel sales taken up for {project} due to change of lot assignment"; saved as `type_of_merchandise` = `SR-CANCELLATION`. **Amount of a cancelled award** = its total selling price, else area × price per sqm, else area × the project's *cost per sqm* (LIBIS sends no price for cancelled awards); an award without an amount gives the warning "There is no cancellation amount for X."
+
+**Ledger Card** (Merchandise Inventory → Actions → Ledger Card, `GET /infra-iar/ledger-card`, opens the print preview directly): first line = the project as transferred (transfer JEV, disposable area, project cost), then one line per recorded batch whose JEV is APPROVED / POSTED — awards reduce the balance, cancellations are shown in parentheses and **add back** (`miDispositions()`, `sign`). The list's Area/Units and Total Amount show the balance; Cost per sqm stays the project's. The Financial Schedules (MI / PED layouts) are posted-GL based; a Sales Register / cancellation JEV is tied to its project through `merchandise_inventory.jev_id → swa_id`.
 ---
 
 ## 9. Shared infrastructure (`_shared/`)

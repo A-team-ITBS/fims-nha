@@ -225,6 +225,20 @@ html.afims-dark[data-bs-theme="dark"] .mpr-docs a { color:var(--afims-primary-te
 .mpr-saro-item { padding:8px 12px;font-size:13px;cursor:pointer; }
 .mpr-saro-item:hover { background:var(--afims-surface-subtle, #F4F7FA); }
 .mpr-saro-item .mpr-sub { margin-top:1px; }
+/* the picked SARO's current balance beside this RFA's amount (mpr_saroRenderBalance()) — red when the RFA is more than what is left */
+.mpr-saro-bal { display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:1px;margin-top:8px;overflow:hidden;
+    background:var(--afims-border, #E4ECF2);border:1px solid var(--afims-border, #E4ECF2);border-radius:10px; }
+.mpr-saro-bal[hidden], .mpr-saro-alert[hidden] { display:none; }
+.mpr-saro-bal-cell { display:flex;flex-direction:column;gap:2px;padding:8px 12px;background:var(--afims-surface, #FFFFFF); }
+.mpr-saro-bal-k { font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--afims-text-muted, #62657E); }
+.mpr-saro-bal-v { font:600 14px/1.3 'IBM Plex Mono', monospace;color:var(--afims-heading, #000E3E);overflow-wrap:anywhere; }
+.mpr-saro-bal.is-short .mpr-saro-bal-cell:last-child { background:rgba(220, 53, 69, .08); }
+.mpr-saro-bal.is-short .mpr-saro-bal-cell:last-child .mpr-saro-bal-v { color:var(--afims-danger, #DC3545); }
+.mpr-saro-alert { margin:8px 0 0;padding:8px 12px;font-size:12.5px;font-weight:500;line-height:1.45;color:var(--afims-danger, #DC3545);
+    background:rgba(220, 53, 69, .08);border:1px solid rgba(220, 53, 69, .35);border-radius:8px; }
+@media (max-width:640px) { .mpr-saro-bal { grid-template-columns:1fr; } }
+html.afims-dark[data-bs-theme="dark"] .mpr-saro-bal-cell { background:var(--afims-surface, #1A1F38); }
+html.afims-dark[data-bs-theme="dark"] .mpr-saro-bal-v { color:var(--afims-text, #E4ECF2); }
 html.afims-dark[data-bs-theme="dark"] .mpr-saro-input,
 html.afims-dark[data-bs-theme="dark"] .mpr-saro-dd { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);color:var(--afims-text, #E4ECF2); }
 html.afims-dark[data-bs-theme="dark"] .mpr-saro-item:hover { background:var(--afims-primary-soft, #0F2456); }
@@ -288,6 +302,7 @@ let mpr_tab    = 'details'; // the tab shown: 'details' (the default) or 'caf' �
 let mpr_saros  = [];      // every live SARO (Process mode, RFA only — see mpr_loadSaros()); [] otherwise
 let mpr_saroPicked = null; // the SARO currently chosen in the picker (Process mode); null = none picked
 let mpr_saroDebounce = null;
+let mpr_saroShort = '';    // why the RFA cannot be endorsed / approved on the SARO picked now (more than what is left of it), or '' — see mpr_saroRenderBalance()
 
 /* ── Open / close ──────────────────────────────────────────── */
 // viewOnly = true: the read-only "View" (the details, for any user); otherwise "Process" (the details + the decision buttons
@@ -296,6 +311,8 @@ async function mpr_open(id, viewOnly = false) {
     const seq = ++mpr_seq;
     mpr_row    = null;
     mpr_busy   = false;
+    mpr_saroShort = '';
+    mpr_$('mpr-approve').disabled = false;   // a previous request may have left it off (mpr_saroRenderBalance())
     mpr_viewOnly = viewOnly === true;
     mpr_opener = document.activeElement;
     mpr_$('mpr-title-text').textContent = mpr_viewOnly ? 'Memo Request Details' : 'Process Memo Request';
@@ -389,6 +406,7 @@ function mpr_showErr(msg) {
 function mpr_setBusy(busy) {
     mpr_busy = busy;
     ['mpr-return', 'mpr-approve', 'mpr-cancel', 'mpr-close'].forEach(id => { mpr_$(id).disabled = busy; });
+    if (!busy) mpr_saroApplyGuard();          // Endorse / Approve stay off while the RFA does not fit its SARO
 }
 
 // The step the request shown is at (data.review of the read), or {} when there is none.
@@ -415,6 +433,12 @@ function mpr_setButtons(canDecide) {
 async function mpr_decide(action) {
     if (!mpr_row || mpr_busy) return;
     const approve = action === 'approve';
+    // An RFA more than what is left on its SARO cannot be endorsed or approved (the API refuses it too — BudgetAllocationService::saroShortfall()); a Return is never held back.
+    if (approve) {
+        mpr_saroResolveTyped();               // a SARO number typed in full counts as picked
+        mpr_saroRenderBalance();
+        if (mpr_saroShort) { mpr_showErr(`${mpr_saroShort} Pick a SARO with enough balance, or return the RFA so its amount is lowered.`); return; }
+    }
     const ref = mrq_refOf(mpr_row) ? `"${mrq_refOf(mpr_row)}"` : `#${mpr_row.allocation_id}`;
     const rv  = mpr_review();
     const isEndorse = approve && !rv.is_final && rv.next_status;
@@ -567,9 +591,55 @@ const mpr_docRow = (label, number, amount) => mpr_row_(label, (number || (amount
 /* ── SARO (RFA only, Process mode) ──────────────────────────── */
 // "FY 2026 · ₱120,000,000.00 · dated Aug 05, 2026 · description" — same shape form/budget-allocation-form.php's
 // own sarSub() builds, using this file's own mpr_fmtDate()/mrq_money() instead.
-function mpr_saroSub(s) {
+// `noBalance`: leave the balance out (the picked SARO's balance has its own panel — mpr_saroRenderBalance()); the dropdown rows keep it, to choose by.
+function mpr_saroSub(s, noBalance) {
     const date = mpr_fmtDate(s.date);
-    return [s.fiscal_year ? `FY ${s.fiscal_year}` : '', mrq_money(s.amount), date ? `dated ${date}` : '', s.description || ''].filter(Boolean).join(' · ');
+    const bal  = !noBalance && s.balance !== undefined && s.balance !== null ? `balance ${mrq_money(s.balance)}` : '';
+    return [s.fiscal_year ? `FY ${s.fiscal_year}` : '', mrq_money(s.amount), bal, date ? `dated ${date}` : '', s.description || ''].filter(Boolean).join(' · ');
+}
+
+// The picked SARO's balance set beside this RFA's amount. An RFA that is being processed is under review, so none of it is in the SARO's ledger yet (it is charged at the
+// final approval): what is left for it is the SARO's whole balance. null with no SARO picked, or one the list carries no balance for.
+function mpr_saroFigures() {
+    const s = mpr_saroPicked && (mpr_saros.find(x => String(x.id) === String(mpr_saroPicked.id)) || mpr_saroPicked);
+    if (!s || s.balance === undefined || s.balance === null || !mpr_row) return null;
+    const requested = Number(mpr_row.requested_total) || 0;
+    const left      = Number(s.balance) || 0;
+    const over      = requested - left;
+    return { saro: s, requested, left, after: left - requested, short: over > 0.004 ? over : 0 };
+}
+
+// Endorse / Approve are off while the RFA does not fit its SARO (Return stays); the reason is its tooltip.
+function mpr_saroApplyGuard() {
+    const app = mpr_$('mpr-approve');
+    if (!app) return;
+    app.disabled = mpr_busy || mpr_saroShort !== '';
+    // the tooltip: why it is off, else what its status becomes (what mpr_setButtons() gave it)
+    const rv = mpr_review();
+    app.title = mpr_saroShort || (!app.hidden && rv.next_status ? `Its status becomes ${rv.next_status}` : '');
+}
+
+// The panel under the SARO picker: Current balance · This RFA · Balance after this RFA, red with a message when the RFA is more than what is left.
+function mpr_saroRenderBalance() {
+    const box = mpr_$('mpr-saro-bal'), alertEl = mpr_$('mpr-saro-alert');
+    const f = mpr_saroFigures();
+    mpr_saroShort = f && f.short > 0
+        ? `SARO ${f.saro.saro_id || ('#' + f.saro.id)} has only ${mrq_money(Math.max(0, f.left))} left and this RFA is ${mrq_money(f.requested)} (${mrq_money(f.short)} short).`
+        : '';
+    if (box) {
+        box.hidden = !f;
+        box.classList.toggle('is-short', mpr_saroShort !== '');
+        if (f) {
+            const cell = (k, v) => `<div class="mpr-saro-bal-cell"><span class="mpr-saro-bal-k">${k}</span><span class="mpr-saro-bal-v">${mrq_esc(v)}</span></div>`;
+            box.innerHTML = cell('Current balance', mrq_money(f.left)) + cell('This RFA', mrq_money(f.requested))
+                + cell('Balance after this RFA', (f.after < 0 ? '-' : '') + mrq_money(Math.abs(f.after)));
+        }
+    }
+    if (alertEl) {
+        alertEl.hidden = mpr_saroShort === '';
+        alertEl.textContent = mpr_saroShort ? `Not enough balance: ${mpr_saroShort} It cannot be endorsed or approved on this SARO.` : '';
+    }
+    mpr_saroApplyGuard();
 }
 
 // View mode: a plain read-out, nothing to pick.
@@ -587,7 +657,9 @@ function mpr_saroPickerHtml(s) {
             <input type="hidden" id="mpr-saro-id" value="${s ? mrq_esc(s.id) : ''}">
             <div class="mpr-saro-dd" id="mpr-saro-dd"></div>
         </div>
-        <p class="mpr-hint" id="mpr-saro-hint">${s ? mrq_esc(mpr_saroSub(s)) : 'The SARO this RFA is charged to. Optional — leave blank for none.'}</p>`;
+        <div class="mpr-saro-bal" id="mpr-saro-bal" hidden></div>
+        <p class="mpr-saro-alert" id="mpr-saro-alert" role="alert" hidden></p>
+        <p class="mpr-hint" id="mpr-saro-hint">${s ? mrq_esc(mpr_saroSub(s, true)) : 'The SARO this RFA is charged to. Optional — leave blank for none. Its current balance shows once one is picked; an RFA that is more than what is left on it cannot be endorsed or approved.'}</p>`;
 }
 
 function mpr_saroFilter(q) {
@@ -622,8 +694,9 @@ function mpr_saroSelect(s) {
     const idEl = mpr_$('mpr-saro-id'), searchEl = mpr_$('mpr-saro-search'), hint = mpr_$('mpr-saro-hint'), dd = mpr_$('mpr-saro-dd');
     if (idEl) idEl.value = s.id;
     if (searchEl) searchEl.value = s.saro_id || ('#' + s.id);
-    if (hint) hint.textContent = mpr_saroSub(s);
+    if (hint) hint.textContent = mpr_saroSub(s, true);
     if (dd) dd.classList.remove('open');
+    mpr_saroRenderBalance();
 }
 
 // The text in the box was edited: whatever was picked is withdrawn (pick-only — nothing is kept from typed
@@ -632,7 +705,8 @@ function mpr_saroWithdraw() {
     mpr_saroPicked = null;
     const idEl = mpr_$('mpr-saro-id'), hint = mpr_$('mpr-saro-hint');
     if (idEl) idEl.value = '';
-    if (hint) hint.textContent = 'The SARO this RFA is charged to. Optional — leave blank for none.';
+    if (hint) hint.textContent = 'The SARO this RFA is charged to. Optional — leave blank for none. Its current balance shows once one is picked; an RFA that is more than what is left on it cannot be endorsed or approved.';
+    mpr_saroRenderBalance();
 }
 
 // A SARO number typed in full (case-insensitive) counts as picking it.
@@ -1051,7 +1125,7 @@ function mpr_render(r) {
     // above), read-only in View mode. mpr_saroPicked seeds from r.saro (the SARO this RFA is already charged
     // to, attached by BudgetAllocationService::attachSaro()) — null for an RFA with none yet.
     const isRfa = String(r.allocation_type || '').toUpperCase() === 'RFA';
-    mpr_saroPicked = isRfa ? (r.saro || null) : null;
+    mpr_saroPicked = isRfa ? ((r.saro && mpr_saros.find(x => String(x.id) === String(r.saro.id))) || r.saro || null) : null;
     const saroCard = !isRfa ? '' : mpr_card('SARO', mpr_viewOnly
         ? mpr_saroReadHtml(mpr_saroPicked)
         : mpr_saroPickerHtml(mpr_saroPicked));
@@ -1145,6 +1219,7 @@ function mpr_render(r) {
     mpr_$('mpr-desc-input')?.addEventListener('input', mpr_schedulePreviewRefresh);
     if (!mpr_viewOnly && isRfa) mpr_saroSetupSearch();
     mpr_setButtons(canDecide);
+    if (!mpr_viewOnly && isRfa) mpr_saroRenderBalance();   // the SARO this RFA already names: its balance, and Endorse / Approve off when the RFA does not fit it
 
     mpr_renderPrint();
 }
@@ -1153,7 +1228,8 @@ function mpr_render(r) {
 // The footer's ONE Print button. What there is to print: the request's own form — CBA / RFA / LAA, by its allocation type
 // (the page's mrq_printAllocation()) — and, for an RFA, each of its CAFs (mrq_printCaf()). With one thing to print the button
 // prints it; with more (an RFA that has a CAF) it opens a small menu above it: "Print RFA", "Print CAF" — one "Print CAF n of N"
-// per CAF when there are several. Any other allocation type has no printed form: no button.
+// per CAF when there are several. Any other allocation type has no printed form: no button. (An RFA's two prints for FMD — Full RFA /
+// Part II only — are not separate items here: the preview has the switch.)
 function mpr_printEntries() {
     if (!mpr_row) return [];
     const type = String(mpr_row.allocation_type || '').toUpperCase();

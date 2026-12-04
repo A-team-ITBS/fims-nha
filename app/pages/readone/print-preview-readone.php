@@ -1,6 +1,6 @@
 <?php
 /**
- * print-preview-readone.php
+ * print-preview-readone.php.
  *
  * Print preview modal for every printed form — CBA, CAF, RFA, LAA (PrintService::DOCS):
  *   prp_open(payload, { type: 'CBA' | 'CAF' | 'RFA' | 'LAA' })
@@ -24,6 +24,13 @@
  * Trigger: prp_open(payload, { type }) — payload fields are documented on each
  * form's model() (CbaPrintService, CafPrintService, RfaPrintService, LaaPrintService).
  *
+ * RFA, for an FMD user / superadmin — TWO prints, chosen with the "Print: Full RFA | Part II only" switch above the preview
+ * (it always opens on Full RFA; the Print buttons stay ONE item):
+ *   prp_open(payload, { type: 'RFA', partTwoChoice: true })
+ * "Part II only" is FMD's own part printed onto the originating office's printed copy: payload `part2_only` makes the RFA keep its
+ * layout but show only the Part II amounts and the FMD Department Manager's name (RfaPrintService / gen_rfa_docx.js). The switch is
+ * cosmetic — POST /print/rfa honours part2_only for FMD users and superadmins only (routes/print.php).
+ *
  * Not wired into any page yet. To use it, include it in a page that already
  * loads _shared/css/nha-fims.css:
  *   <?php include __DIR__ . '/readone/print-preview-readone.php'; ?>
@@ -45,6 +52,18 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 }
 .nha-root .prp-msg[hidden], .nha-root .prp-err[hidden], .nha-root .prp-frame[hidden], .nha-root .prp-lh[hidden],
 .nha-root .prp-lh-sec[hidden], .nha-root .prp-lh-item[hidden] { display: none; }
+
+/* ── RFA: Full RFA | Part II only (FMD) ── */
+.nha-root .prp-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.nha-root .prp-mode[hidden] { display: none; }
+.nha-root .prp-mode-k { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--subtle, #62657E); }
+.nha-root .prp-mode-seg { display: inline-flex; border: 1px solid var(--bdr, #E4ECF2); border-radius: 8px; overflow: hidden; background: #fff; }
+.nha-root .prp-mode-btn { padding: 6px 14px; font-size: 12.5px; font-weight: 600; border: 0; background: transparent; cursor: pointer;
+    color: var(--subtle, #62657E); }
+.nha-root .prp-mode-btn + .prp-mode-btn { border-left: 1px solid var(--bdr, #E4ECF2); }
+.nha-root .prp-mode-btn.is-on { background: var(--afims-heading-fill, #000E3E); color: #fff; }
+.nha-root .prp-mode-btn:disabled { opacity: .55; cursor: default; }
+.nha-root .prp-mode-hint { flex: 1 1 260px; font-size: 12px; line-height: 1.4; color: var(--subtle, #62657E); }
 
 /* ── Letterhead designer ── */
 .nha-root .prp-lh { border: 1px solid var(--bdr, #E4ECF2); border-radius: var(--rs, 7px); padding: 8px 12px; margin-bottom: 12px;
@@ -136,6 +155,15 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="prp-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body" id="prp-body">
+                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode() -->
+                <div class="prp-mode" id="prp-mode" role="group" aria-label="What to print" hidden>
+                    <span class="prp-mode-k">Print</span>
+                    <div class="prp-mode-seg">
+                        <button type="button" class="prp-mode-btn is-on" id="prp-mode-full" data-part2="0" aria-pressed="true">Full RFA</button>
+                        <button type="button" class="prp-mode-btn" id="prp-mode-p2" data-part2="1" aria-pressed="false">Part II only</button>
+                    </div>
+                    <span class="prp-mode-hint" id="prp-mode-hint"></span>
+                </div>
                 <div class="prp-lh" id="prp-lh" hidden>
                     <p class="prp-lh-help" id="prp-lh-help">
                         <b>Drag items anywhere in the header of the preview below</b> — they snap to the centre and to each
@@ -233,6 +261,14 @@ const PRP_TYPES = {
     BIR2316: { title: 'BIR Form 2316 — Certificate of Compensation Payment / Tax Withheld', print: 'print/bir2316', pdfOnly: true,
                prefill: p => 'print/prefill/bir2316?year=' + encodeURIComponent(p.fiscal_yr) + '&employee_id=' + encodeURIComponent(p.employee_id),
                form: 'prp_ffForm2316' },
+    // payload { fiscal_yr, month } — from Payroll → Remittance (a month's BIR line)
+    BIR1601C: { title: 'BIR Form 1601-C — Monthly Remittance Return of Income Taxes Withheld on Compensation', print: 'print/bir1601c', pdfOnly: true,
+               prefill: p => 'print/prefill/bir1601c?year=' + encodeURIComponent(p.fiscal_yr) + '&month=' + encodeURIComponent(p.month),
+               form: 'prp_ffForm1601c' },
+    // payload { fiscal_yr } — from Payroll Management → Annualization; `excel`: the alphalist of employees (Schedule 1) from the annualization
+    BIR1604C: { title: 'BIR Form 1604-C — Annual Information Return of Income Taxes Withheld on Compensation', print: 'print/bir1604c', pdfOnly: true,
+               excel: 'print/bir1604c/excel', excelLabel: 'Alphalist (Excel)',
+               prefill: p => 'print/prefill/bir1604c?year=' + encodeURIComponent(p.fiscal_yr), form: 'prp_ffForm1604c' },
 };
 let prp_type = 'CBA';
 // The print paths carry no leading "/" (the "/" is joined here, outside any quoted literal): on a sub-folder
@@ -281,6 +317,8 @@ document.addEventListener('DOMContentLoaded', () => {
     $prp('prp-docx')?.addEventListener('click', () => prp_download('docx'));
     $prp('prp-xlsx')?.addEventListener('click', () => prp_download('xlsx'));
     $prp('prp-lh-toggle')?.addEventListener('click', prp_lhToggle);
+    $prp('prp-mode-full')?.addEventListener('click', () => prp_setMode(false));
+    $prp('prp-mode-p2')?.addEventListener('click', () => prp_setMode(true));
     document.querySelectorAll('#prp-tabs .prp-tab').forEach(b => b.addEventListener('click', () => prp_ffTab(b.dataset.tab)));
 
     $prp('prp-lh-add-image')?.addEventListener('click', () => $prp('prp-lh-addfile').click());
@@ -363,12 +401,19 @@ async function prp_open(payload, opts = {}) {
         + (regional && (prp_type === 'CBA' || prp_type === 'CAF') ? ' (Regional)' : '');
     prp_payload = Object.assign({}, payload || {});
     delete prp_payload.letterhead;   // letterhead edits belong to one open preview only
+    // RFA, for an FMD user / superadmin (the opener says so — opts.partTwoChoice; the API decides again): the Full RFA | Part II only switch
+    const modeChoice = prp_type === 'RFA' && opts.partTwoChoice === true;
+    if (prp_type === 'RFA') prp_payload.part2_only = false;   // opens on the full RFA; the switch flips it
+    else delete prp_payload.part2_only;
+    $prp('prp-mode').hidden = !modeChoice;
     const pdfOnly = !!PRP_TYPES[prp_type].pdfOnly;
     const letterhead = !pdfOnly && PRP_TYPES[prp_type].letterhead !== false;   // editable letterhead?
     $prp('prp-docx').hidden = pdfOnly;
     $prp('prp-xlsx').hidden = !PRP_TYPES[prp_type].excel;   // a form with its own Excel export (the annualization worksheet)
-    $prp('prp-lh-toggle').hidden = !letterhead;
-    if (!letterhead && !$prp('prp-lh').hidden) prp_lhToggle();   // close a designer left open by another form
+    // "Part II only" prints no letterhead (it goes onto a sheet that has one), so there is nothing to design
+    $prp('prp-lh-toggle').hidden = !letterhead || prp_payload.part2_only === true;
+    if ((!letterhead || prp_payload.part2_only === true) && !$prp('prp-lh').hidden) prp_lhToggle();   // close a designer left open by another form
+    if (prp_type === 'RFA') prp_modeSync();   // the switch + the title (others keep the title set above)
     // landscape forms ('wide') get u-modal-xl, a sheet as wide as the screen ('full' — the GCG Quarterly Report)
     // u-modal-full, the rest u-modal-lg
     const dialog = $prp('prp-overlay').querySelector('.nha-modal');
@@ -386,6 +431,32 @@ async function prp_open(payload, opts = {}) {
     $prp('prp-ff').hidden = true;
     $prp('prp-frame-wrap').hidden = false;
     await (pdfOnly ? prp_renderPdf() : Promise.all([letterhead ? prp_lhLoad() : null, prp_render()]));
+}
+
+/* ── RFA: Full RFA | Part II only ──────────────────────────────────────────────────
+ * FMD's two RFA prints. "Part II only" is for printing onto the originating office's printed copy (FMD's part, aligned to the template):
+ * only the Part II amounts and the Finance Unit Head's name come out, in the spots the full form has them. The switch re-renders the
+ * preview; PDF / DOCX follow it (payload `part2_only`). */
+function prp_modeSync() {
+    const on = prp_type === 'RFA' && prp_payload && prp_payload.part2_only === true;
+    $prp('prp-mode-full').classList.toggle('is-on', !on);
+    $prp('prp-mode-full').setAttribute('aria-pressed', String(!on));
+    $prp('prp-mode-p2').classList.toggle('is-on', on);
+    $prp('prp-mode-p2').setAttribute('aria-pressed', String(on));
+    $prp('prp-mode-hint').textContent = on
+        ? 'Only the Part II amounts and the Finance Unit Head\u2019s name (the FMD Department Manager), in the exact spots of the template — feed the originating office\u2019s printed RFA through the printer to print them onto it. The letterhead and everything else are left blank.'
+        : 'The whole form — Part I as the originating office filled it, plus FMD\u2019s Part II amounts and signatory.';
+    const base = PRP_TYPES[prp_type] ? PRP_TYPES[prp_type].title : '';
+    $prp('prp-title').textContent = 'Print Preview \u2014 ' + base + (on ? ' (Part II only)' : '');
+}
+
+async function prp_setMode(partTwoOnly) {
+    if (prp_type !== 'RFA' || !prp_payload || (prp_payload.part2_only === true) === partTwoOnly) return;
+    prp_payload.part2_only = partTwoOnly;
+    if (partTwoOnly && prp_lhEditing()) prp_lhToggle();   // no letterhead on this print: close the designer
+    $prp('prp-lh-toggle').hidden = partTwoOnly || PRP_TYPES[prp_type].letterhead === false;
+    prp_modeSync();
+    await prp_render();
 }
 
 /* ── Form details: Edit Form / Form Preview ──────────────────────────────────────
@@ -487,7 +558,9 @@ function prp_ffForm2307(box, data) {
             <div class="prp-ff-part">Part III - Details of Monthly Income Payments and Taxes Withheld</div>
             <table><thead><tr><th>Income Payments Subject to Expanded Withholding Tax</th><th style="width:130px;">ATC</th>
                 <th class="r" style="width:150px;">Amount of Income Payments (Total for the Quarter, ₱)</th><th class="r" style="width:140px;">Tax Withheld for the Quarter (₱)</th></tr></thead>
-                <tbody>${(lk.rows || []).map((r, i) => `<tr>
+                <tbody>${(lk.rows || []).map((r, i, all) => `${/^WB/i.test(r.atc_code) && !(i > 0 && /^WB/i.test(all[i - 1].atc_code))
+                    // percentage-tax codes (WB…) go in the form's second table, as on the printed 2307 (the rows come EWT first, then WB)
+                    ? '<tr><th colspan="4" style="text-align:left;">Money Payments Subject to Withholding of Business Tax (Government &amp; Private)</th></tr>' : ''}<tr>
                     <td class="is-editable"><input type="text" data-desc="${i}" value="${esc((ed.descriptions || [])[i])}" placeholder="e.g. Purchase of office supplies" title="Description of the income payment — printed on the certificate"></td>
                     <td class="is-locked"><input type="text" class="lock" value="${esc(r.atc_code)}${r.rate != null ? ` (${Number(r.rate)}%)` : ''}" readonly tabindex="-1" title="Locked — from the DV's tax lines"></td>
                     <td class="r is-locked"><input type="text" class="lock" value="${peso(r.tax_base)}" readonly tabindex="-1"></td>
@@ -641,6 +714,198 @@ function prp_ffForm2316(box, data) {
         e.target.closest('label').classList.toggle('edited', e.target.checked !== !!ed.is_mwe);
         prp_ffDirty = true;
     });
+}
+
+/**
+ * The BIR 1601-C's Edit Form (Bir1601cPrintService::prefill()): Part II's payroll figures (14, 17–20, 25) are locked to the month's
+ * employee payrolls; the items FIMS doesn't keep (15/16 MWE, 23, 26, 28/29, 32–34), NHA's RDO / contact / email, the signatory and
+ * Part III's payment are editable. The totals (21, 22, 24, 27, 30, 31, 35, 36) follow as they're typed — the server computes them
+ * the same way when printing.
+ */
+function prp_ffForm1601c(box, data) {
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ed = data.editable || {}, lk = data.locked || {}, fg = lk.figures || {};
+    prp_payload = Object.assign({ fiscal_yr: prp_payload.fiscal_yr, month: prp_payload.month }, ed);
+
+    const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
+        <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}</div>${inner}</div>`;
+    const inp  = (k, attrs = '') => `<input type="text" data-key="${k}" value="${esc(ed[k])}" autocomplete="off" ${attrs}>`;
+    const money = k => inp(k, 'inputmode="decimal" style="text-align:right;font-family:\'IBM Plex Mono\',monospace;"');
+    const lock = v => `<input type="text" value="${esc(v)}" readonly tabindex="-1">`;
+    const amt  = (id, v) => `<input type="text" class="lock" id="prp-ff-${id}" value="${peso(v)}" readonly tabindex="-1" style="text-align:right;font-family:'IBM Plex Mono',monospace;">`;
+    const line = (...cells) => `<div class="prp-ff-line">${cells.join('')}</div>`;
+    const L = { locked: true };
+    const chk = (k, label) => `<label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="checkbox" data-check="${k}" style="width:auto;"${ed[k] ? ' checked' : ''}> ${label}</label>`;
+    const rows = [['', '— none —'], ['37', '37 Cash / Bank Debit Memo'], ['38', '38 Check'], ['39', '39 Tax Debit Memo'], ['40', '40 Others (specify)']];
+
+    box.innerHTML = `
+        <div class="prp-ff-note">${esc(lk.month_name)} ${esc(lk.year)} — ${esc((lk.payrolls || []).join(' · '))} (${esc(lk.employees)} employees; a CoSW payroll is not
+            compensation and is left out). Items 14, 17–20 and 25 are locked to the imported payroll — correct the payroll to change them; NHA's details are
+            fixed. ${(lk.remittances || []).length ? 'Part III is prefilled from the month\'s BIR remittance DV.' : 'No BIR remittance DV for this month yet — fill in Part III when it is paid.'}
+            Changes here apply to this printout only.</div>
+        <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the payroll / NHA</span>
+            <span><i class="lg-chg"></i>Changed from the prefilled value</span></div>
+        <div class="prp-ff-form">
+            <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>1601-C</b>January 2018 (ENCS)</div>
+                <div class="prp-ff-title">Monthly Remittance Return of Income Taxes Withheld on Compensation</div></div>
+            ${line(cell('1', 'For the Month', lock(`${String(lk.month).padStart(2, '0')}/${lk.year}`), L), cell('2', 'Amended Return?', chk('amended', 'Yes')),
+                   cell('3', 'Any Taxes Withheld?', lock(Number(fg.i25) > 0 ? 'Yes' : 'No'), L), cell('4', 'Number of Sheet/s Attached', inp('sheets_attached', 'maxlength="2"')), cell('5', 'ATC', lock('WW010'), L))}
+            <div class="prp-ff-part">Part I - Background Information</div>
+            ${line(cell('6', 'TIN', lock(lk.agent_tin), L), cell('7', 'RDO Code', inp('rdo_code', 'maxlength="5"')))}
+            ${line(cell('8', 'Withholding Agent\'s Name', lock(lk.agent_name), L))}
+            ${line(cell('9', 'Registered Address', lock(lk.agent_address), { locked: true, style: 'flex:4 1 300px;' }), cell('9A', 'ZIP Code', lock(lk.agent_zip), L))}
+            ${line(cell('10', 'Contact Number', inp('contact_number')), cell('11', 'Category', lock('Government'), L), cell('12', 'Email Address', inp('email')))}
+            ${line(cell('13', 'Payees availing of tax relief (Special Law / Tax Treaty)?', chk('relief', 'Yes')), cell('13A', 'If yes, specify', inp('relief_specify'), { style: 'flex:2 1 260px;' }))}
+            <div class="prp-ff-part">Part II - Computation of Tax</div>
+            ${line(cell('14', 'Total Amount of Compensation', amt('i14', fg.i14), L))}
+            ${line(cell('15', 'Statutory Minimum Wage (MWEs)', money('i15')), cell('16', 'Holiday / OT / Night Shift / Hazard Pay (MWEs)', money('i16')))}
+            ${line(cell('17', '13th Month Pay and Other Benefits (≤ ₱90,000, year-to-date)', amt('i17', fg.i17), L), cell('18', 'De Minimis Benefits', amt('i18', fg.i18), L))}
+            ${line(cell('19', 'SSS, GSIS, PHIC, HDMF Contributions & Union Dues (employee share)', amt('i19', fg.i19), L), cell('20', 'Other Non-Taxable Compensation', amt('i20', fg.i20), L), cell('', 'Specify', inp('i20_specify')))}
+            ${line(cell('21', 'Total Non-Taxable Compensation', amt('i21', fg.i21), L), cell('22', 'Total Taxable Compensation', amt('i22', fg.i22), L))}
+            ${line(cell('23', 'Less: Taxable compensation not subject to withholding (₱250,000 & below a year)', money('i23')), cell('24', 'Net Taxable Compensation', amt('i24', fg.i24), L))}
+            ${line(cell('25', 'Total Taxes Withheld', amt('i25', fg.i25), L), cell('26', 'Add/(Less): Adjustment from Previous Month/s', money('i26')), cell('27', 'Taxes Withheld for Remittance', amt('i27', fg.i27), L))}
+            ${line(cell('28', 'Less: Tax Remitted in Return Previously Filed (amended)', money('i28')), cell('29', 'Other Remittances Made', money('i29')), cell('', 'Specify', inp('i29_specify')))}
+            ${line(cell('30', 'Total Tax Remittances Made', amt('i30', fg.i30), L), cell('31', 'Tax Still Due / (Over-remittance)', amt('i31', fg.i31), L))}
+            ${line(cell('32', 'Surcharge', money('i32')), cell('33', 'Interest', money('i33')), cell('34', 'Compromise', money('i34')), cell('35', 'Total Penalties', amt('i35', fg.i35), L))}
+            ${line(cell('36', 'TOTAL AMOUNT STILL DUE / (Over-remittance)', amt('i36', fg.i36), L))}
+            <div class="prp-ff-part">Signature (Non-Individual)</div>
+            ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }), cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
+            ${line(cell('', 'Tax Agent Accreditation No. / Attorney\'s Roll No.', inp('tax_agent_no')), cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`), cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
+            <div class="prp-ff-part">Part III - Details of Payment</div>
+            ${line(cell('', 'Paid by', `<select data-key="payment_row">${rows.map(([v, t]) => `<option value="${v}"${String(ed.payment_row) === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`),
+                   cell('', 'Drawee Bank / Agency', inp('pay_bank')), cell('', 'Number', inp('pay_no')))}
+            ${line(cell('', 'Date', `<input type="date" data-key="pay_date" value="${esc(ed.pay_date)}">`), cell('', 'Amount', money('pay_amt')), cell('', '40 Others — specify', inp('pay_specify'), { style: 'flex:2 1 260px;' }))}
+        </div>`;
+
+    // the totals follow the typed items (the server computes them the same way): 21 = 15…20, 22 = 14 − 21, 24 = 22 − 23, 27 = 25 + 26,
+    // 30 = 28 + 29, 31 = 27 − 30, 35 = 32 + 33 + 34, 36 = 31 + 35
+    const num = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    const r2 = x => Math.round(x * 100) / 100;
+    const recalc = () => {
+        const p = prp_payload, g = k => num(p[k]);
+        const i21 = r2(g('i15') + g('i16') + Number(fg.i17) + Number(fg.i18) + Number(fg.i19) + Number(fg.i20)), i22 = r2(Number(fg.i14) - i21), i24 = r2(i22 - g('i23'));
+        const i27 = r2(Number(fg.i25) + g('i26')), i30 = r2(g('i28') + g('i29')), i31 = r2(i27 - i30), i35 = r2(g('i32') + g('i33') + g('i34'));
+        Object.entries({ i21, i22, i24, i27, i30, i31, i35, i36: r2(i31 + i35) }).forEach(([k, v]) => { $prp('prp-ff-' + k).value = peso(v); });
+    };
+    const changed = (el, original) => { el.classList.toggle('edited', el.value !== String(original ?? '')); prp_ffDirty = true; };
+    box.querySelectorAll('[data-key]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        prp_payload[el.dataset.key] = el.value;
+        changed(el, ed[el.dataset.key]);
+        if (/^i\d+$/.test(el.dataset.key)) recalc();
+    }));
+    box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
+        prp_payload[el.dataset.check] = el.checked;
+        el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
+        prp_ffDirty = true;
+    }));
+}
+
+/**
+ * The BIR 1604-C's Edit Form (Bir1604cPrintService::prefill()): Part II's Taxes Withheld per month are locked to each month's 1601-C
+ * (item 25 — the employee payroll); the remittance date / bank / TRA (prefilled from the month's BIR payroll remittance), the
+ * adjustment and penalties, Part I's RDO / contact / email, items 11–13 and the signatory are editable. Each month's Total Amount
+ * Remitted and the TOTAL row follow as they're typed. "Alphalist (Excel)" downloads Schedule 1 from the year's annualization.
+ */
+function prp_ffForm1604c(box, data) {
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ed = data.editable || {}, lk = data.locked || {}, taxes = lk.taxes || [];
+    const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    prp_payload = Object.assign({ fiscal_yr: prp_payload.fiscal_yr }, ed, { months: (ed.months || []).map(m => Object.assign({}, m)) });
+
+    const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
+        <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}</div>${inner}</div>`;
+    const inp  = (k, attrs = '') => `<input type="text" data-key="${k}" value="${esc(ed[k])}" autocomplete="off" ${attrs}>`;
+    const lock = v => `<input type="text" value="${esc(v)}" readonly tabindex="-1">`;
+    const line = (...cells) => `<div class="prp-ff-line">${cells.join('')}</div>`;
+    const L = { locked: true };
+    const mono = "text-align:right;font-family:'IBM Plex Mono',monospace;";
+    const mVal = (i, k) => esc(((ed.months || [])[i] || {})[k] ?? '');
+    const mIn = (i, k, attrs = '') => `<input type="text" data-month="${i}" data-mkey="${k}" value="${mVal(i, k)}" autocomplete="off" ${attrs}>`;
+    const th = 'padding:6px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;text-align:left;background:var(--afims-surface-subtle,#F4F7FA);';
+    const rowsHtml = M.map((name, i) => `<tr>
+            <td style="padding:4px 8px;font-weight:600;">${name}</td>
+            <td style="padding:2px 4px;"><input type="date" data-month="${i}" data-mkey="date" value="${mVal(i, 'date')}"></td>
+            <td style="padding:2px 4px;">${mIn(i, 'bank')}</td>
+            <td style="padding:2px 4px;">${mIn(i, 'tra')}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" value="${peso(taxes[i])}" readonly tabindex="-1" style="${mono}"></td>
+            <td style="padding:2px 4px;">${mIn(i, 'adjustment', `inputmode="decimal" style="${mono}"`)}</td>
+            <td style="padding:2px 4px;">${mIn(i, 'penalties', `inputmode="decimal" style="${mono}"`)}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" id="prp-ff-rem-${i}" readonly tabindex="-1" style="${mono}"></td>
+        </tr>`).join('');
+    const yesNo = [['', '—'], ['yes', 'Yes'], ['no', 'No']].map(([v, l]) => `<option value="${v}"${ed.refund_released === v ? ' selected' : ''}>${l}</option>`).join('');
+
+    box.innerHTML = `
+        <div class="prp-ff-note">For the year ${esc(lk.year)}. Each month's Taxes Withheld is locked to that month's BIR 1601-C (item 25 — the employee payroll;
+            CoSW is not compensation) — correct the payroll to change it. The remittance date and TRA are prefilled from the month's BIR payroll remittance
+            (Payroll → Remittance). <b>Alphalist (Excel)</b> downloads Schedule 1 from the ${esc(lk.year)} annualization${Number(lk.employees) ? ` (${esc(lk.employees)} employees)` : ' — Annualize the year first'}.
+            Changes here apply to this printout only.</div>
+        <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the payroll / NHA</span>
+            <span><i class="lg-chg"></i>Changed from the prefilled value</span></div>
+        <div class="prp-ff-form">
+            <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>1604-C</b>January 2018</div>
+                <div class="prp-ff-title">Annual Information Return of Income Taxes Withheld on Compensation</div></div>
+            ${line(cell('1', 'For the Year', lock(lk.year), L),
+                   cell('2', 'Amended Return?', `<label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="checkbox" data-check="amended" style="width:auto;"${ed.amended ? ' checked' : ''}> Yes</label>`),
+                   cell('3', 'Number of Sheet/s Attached', inp('sheets_attached', 'maxlength="2"')))}
+            <div class="prp-ff-part">Part I - Background Information</div>
+            ${line(cell('4', 'TIN', lock(lk.agent_tin), L), cell('5', 'RDO Code', inp('rdo_code', 'maxlength="5"')))}
+            ${line(cell('6', "Withholding Agent's Name", lock(lk.agent_name), L))}
+            ${line(cell('7', 'Registered Address', lock(lk.agent_address), { locked: true, style: 'flex:4 1 300px;' }), cell('7A', 'ZIP Code', lock(lk.agent_zip), L))}
+            ${line(cell('8', 'Category', lock('Government'), L), cell('9', 'Contact Number', inp('contact_number')), cell('10', 'Email Address', inp('email')))}
+            ${line(cell('11', 'Over-withholding refunds released to employees after the year-end adjustment?', `<select data-key="refund_released">${yesNo}</select>`),
+                   cell('11A', 'Date of refund', `<input type="date" data-key="refund_date" value="${esc(ed.refund_date)}">`))}
+            ${line(cell('12', 'Total amount of over-remittance on tax withheld under compensation', inp('overremittance', `inputmode="decimal" style="${mono}"`)),
+                   cell('13', 'Month of First Crediting of Over-remittance (MM)', inp('first_credit_month', 'maxlength="2" inputmode="numeric"')))}
+            <div class="prp-ff-part">Part II - Summary of Remittances per BIR Form No. 1601-C</div>
+            <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:900px;">
+                <thead><tr><th style="${th}">Month</th><th style="${th}">Date of Remittance</th><th style="${th}">Drawee Bank / Agency</th><th style="${th}">TRA / eROR / eAR No.</th>
+                    <th style="${th}text-align:right;">Taxes Withheld</th><th style="${th}text-align:right;">Adjustment</th><th style="${th}text-align:right;">Penalties</th><th style="${th}text-align:right;">Total Amount Remitted</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+                <tfoot><tr><td style="padding:6px 8px;font-weight:700;">TOTAL</td><td colspan="3"></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;">${peso(taxes.reduce((s, x) => s + Number(x || 0), 0))}</td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-tadj"></td><td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-tpen"></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-trem"></td></tr></tfoot>
+            </table></div>
+            <div class="prp-ff-part">Signature (Non-Individual)</div>
+            ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }),
+                   cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
+            ${line(cell('', "Tax Agent Accreditation No. / Attorney's Roll No.", inp('tax_agent_no')),
+                   cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`),
+                   cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
+        </div>`;
+
+    // each month's Total Amount Remitted = taxes withheld + adjustment + penalties, and the TOTAL row (the server computes them the same way)
+    const num = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    const recalc = () => {
+        let ta = 0, tp = 0, tr = 0;
+        prp_payload.months.forEach((m, i) => {
+            const a = num(m.adjustment), p = num(m.penalties), r = Math.round((Number(taxes[i] || 0) + a + p) * 100) / 100;
+            ta += a; tp += p; tr += r;
+            $prp('prp-ff-rem-' + i).value = peso(r);
+        });
+        $prp('prp-ff-tadj').textContent = peso(ta);
+        $prp('prp-ff-tpen').textContent = peso(tp);
+        $prp('prp-ff-trem').textContent = peso(tr);
+    };
+    recalc();
+    const changed = (el, original) => { el.classList.toggle('edited', el.value !== String(original ?? '')); prp_ffDirty = true; };
+    box.querySelectorAll('[data-key]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        prp_payload[el.dataset.key] = el.value;
+        changed(el, ed[el.dataset.key]);
+    }));
+    box.querySelectorAll('[data-month]').forEach(el => el.addEventListener('input', () => {
+        const i = Number(el.dataset.month);
+        prp_payload.months[i][el.dataset.mkey] = el.value;
+        changed(el, ((ed.months || [])[i] || {})[el.dataset.mkey]);
+        recalc();
+    }));
+    box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
+        prp_payload[el.dataset.check] = el.checked;
+        el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
+        prp_ffDirty = true;
+    }));
 }
 
 /* ── Module record → print payload ─────────────────────────────────────────────

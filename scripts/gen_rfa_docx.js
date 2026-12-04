@@ -15,6 +15,10 @@
  * Header: the model's header_parts (letterhead layout — edited for this print
  * or the saved default), else the built-in banner via _shared/docx-branding.js
  * (UAC → Header Management, scope FMD / RFA) → _shared/images/letterhead/nha-letterhead-banner.png.
+ *
+ * "Part II only" (model.part2_only — FMD's second print, for the originating office's printed copy): the same layout, but
+ * everything is WHITE (text, rules, underlines; the letterhead is a transparent image of the same size, so every line keeps its
+ * place) except FMD's own entries — the Part II amounts, the SARO No. / Date and the name under RECOMMENDING APPROVAL — which stay black.
  */
 const docx = require('docx');
 const {
@@ -31,6 +35,29 @@ if (!dataPath || !outPath) {
     process.exit(2);
 }
 const m = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+
+// "Part II only": everything but FMD's entries is drawn white (see the header comment). `ink: true` on a run keeps it black.
+const GHOST = !!m.part2_only;
+const WHITE = 'FFFFFF';
+
+// A 1×1 fully transparent PNG: stands in for the letterhead's images in "Part II only" — it is scaled to the same box, so the
+// body starts exactly where it does with the letterhead, but nothing of the letterhead prints.
+function transparentPng() {
+    const zlib = require('zlib');
+    const table = [];
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+    const crc = (buf) => { let c = 0xFFFFFFFF; for (const b of buf) c = table[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const chunk = (type, data) => {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+        const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+        const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body));
+        return Buffer.concat([len, body, sum]);
+    };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 6;   // 1×1, 8-bit RGBA
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', ihdr),
+        chunk('IDAT', zlib.deflateSync(Buffer.from([0, 0, 0, 0, 0]))), chunk('IEND', Buffer.alloc(0))]);
+}
+const GHOST_PNG = GHOST ? transparentPng() : null;
 
 // ── Header ────────────────────────────────────────────────────────────────────
 const HEADER_W = 720;            // px — full 7.5" text width
@@ -54,6 +81,10 @@ if (Array.isArray(m.header_parts)) {
     const parts = m.header_parts.map(function (p) {
         const q = Object.assign({}, p);
         if (p.base64) q.data = Buffer.from(p.base64, 'base64');
+        if (GHOST) {   // the letterhead keeps its boxes but prints nothing
+            if (q.kind === 'text') q.text = Object.assign({}, p.text, { line1_color: WHITE, line2_color: WHITE });
+            else { q.data = GHOST_PNG; delete q.file; }
+        }
         if (p.render) q.render = { width: Math.round(p.render.width * PART_SCALE), height: Math.round(p.render.height * PART_SCALE) };
         ['x', 'y', 'box_width'].forEach(function (key) { if (p[key] != null) q[key] = p[key] * PART_SCALE; });
         return q;
@@ -64,10 +95,12 @@ if (Array.isArray(m.header_parts)) {
         : [new Paragraph({ children: [] })];
 } else {
     const fb = defaultHeader();
-    headerChildren = branding.buildHeaderChildren(docx, {
-        system: 'FMD', document: 'RFA', data: m,
-        fallbackBase64: fb.base64, totalWidth: fb.width, totalHeight: fb.height,
-    }).children;
+    headerChildren = GHOST
+        ? [new Paragraph({ children: [new docx.ImageRun({ data: GHOST_PNG, type: 'png', transformation: { width: fb.width, height: fb.height } })], spacing: { after: 0 } })]
+        : branding.buildHeaderChildren(docx, {
+            system: 'FMD', document: 'RFA', data: m,
+            fallbackBase64: fb.base64, totalWidth: fb.width, totalHeight: fb.height,
+        }).children;
 }
 
 // ── Text helpers ──────────────────────────────────────────────────────────────
@@ -82,6 +115,7 @@ function run(text, o) {
         size: o.size || SZ,
         bold: !!o.bold,
         underline: o.underline ? { type: UnderlineType.SINGLE } : undefined,
+        color: GHOST && !o.ink ? WHITE : undefined,
     });
 }
 
@@ -100,7 +134,7 @@ function p(runs, o) {
 const NONE = { style: BorderStyle.NONE, size: 0, color: 'auto' };
 const noBorders = { top: NONE, bottom: NONE, left: NONE, right: NONE };
 const tableBorders = Object.assign({}, noBorders, { insideHorizontal: NONE, insideVertical: NONE });
-const rule = (style, size, space) => ({ bottom: { style, size, color: '000000', space } });
+const rule = (style, size, space) => ({ bottom: { style, size, color: GHOST ? WHITE : '000000', space } });
 
 function cell(widthDxa, children, o) {
     o = o || {};
@@ -117,12 +151,17 @@ function field(label, value, prefix) {
     const blank = !value;
     const slot = blank ? '_'.repeat(14) : '_'.repeat(Math.max(0, 14 - value.length)) + value;
     const small = !blank && value.replace(/,/g, '').length > 12;
+    const slotRuns = GHOST
+        // the template's slot (P ______) stays white; the value alone is in ink, right-aligned to the slot's end by the tab stop
+        ? [new TextRun({ text: '_'.repeat(blank ? 14 : Math.max(0, 14 - value.length)), font: FONT, size: small ? 18 : SZ, underline: { type: UnderlineType.SINGLE }, color: WHITE })]
+            .concat(blank ? [] : [new TextRun({ text: value, font: FONT, size: small ? 18 : SZ })])
+        : [new TextRun({ text: slot, font: FONT, size: small ? 18 : SZ, underline: { type: UnderlineType.SINGLE } })];
     return new Paragraph({
         children: [
             run(label),
             run('\t'),
             ...(prefix ? [run(prefix)] : []),
-            new TextRun({ text: slot, font: FONT, size: small ? 18 : SZ, underline: { type: UnderlineType.SINGLE } }),
+            ...slotRuns,
         ],
         tabStops: [{ type: TabStopType.RIGHT, position: 4650 }],
         spacing: { before: 0, after: 60 },
@@ -135,7 +174,7 @@ function partRows(rows) {
         if (r[0] === 'project') {
             const name = r[1] || '_'.repeat(12);
             const size = r[1] && r[1].length > 12 ? Math.max(12, Math.floor(SZ * 12 / r[1].length)) : SZ;
-            return p([run('   '), new TextRun({ text: name, font: FONT, size, underline: { type: UnderlineType.SINGLE } })], { after: 0 });
+            return p([run('   '), new TextRun({ text: name, font: FONT, size, underline: { type: UnderlineType.SINGLE }, color: GHOST ? WHITE : undefined })], { after: 0 });
         }
         return field(r[1], r[2], r[3]);
     });
@@ -156,6 +195,8 @@ function wordWrap(text, max) {
 
 const chk = (on) => on ? '☒' : '☐';
 const nameRun = (name) => run(name || '_'.repeat(20), { bold: !!name, underline: !!name });
+// FMD's own name (RECOMMENDING APPROVAL) in "Part II only": in ink, sitting on the template's line (not underlined itself)
+const inkNameRun = (name) => name ? run(name, { bold: true, ink: true }) : run('_'.repeat(20));
 
 // ── Part I ────────────────────────────────────────────────────────────────────
 const children = [];
@@ -167,7 +208,8 @@ if (m.form_no) children.push(p([run(m.form_no, { bold: true })], { align: Alignm
 children.push(p([run('Part I: To be accomplished by Requesting Unit', { underline: true })], { align: J, after: 0 }));
 children.push(p([
     run('REQUEST FOR FUND ALLOTMENT NO. (To be filled-out by ' + m.filled_out_by + ') '),
-    run(m.rfa_no || '____________', { underline: !!m.rfa_no, bold: !!m.rfa_no }),
+    // (Part II only: always the blank spot — the originating's copy was printed before approval, when it is blank; it is white anyway)
+    run(m.rfa_no && !GHOST ? m.rfa_no : '____________', { underline: !!m.rfa_no && !GHOST, bold: !!m.rfa_no && !GHOST }),
 ], { align: J, before: 240, after: 0 }));
 children.push(p([run('(For Job Orders, Contracts, Loan Agreements, Project Proposals,')], { align: J, after: 0 }));
 children.push(p([run(' Change Orders, Price Escalations, etc.)')], { align: J, after: 0 }));
@@ -257,6 +299,10 @@ const fs1 = m.funding;
 children.push(p([run('C. Funding Source:', { underline: true })], { after: 0, line: 360, indent: { left: 734 } }));
 children.push(p([run('')], { after: 0 }));
 const FW = [734, 2966, 2900, 4200];
+// The SARO No. / Date slot (14 underscores when blank). "Part II only": the value in ink at the slot's start, the rest of the slot white.
+const saroSlot = (v) => GHOST && v
+    ? [run(v, { ink: true }), run('_'.repeat(Math.max(0, 14 - v.length)), { underline: true })]
+    : [run(v || '_'.repeat(14), { underline: true })];
 const fsRow = (cols) => new TableRow({ children: cols.map((c, i) => cell(FW[i], c ? [c] : [])) });
 const fsP = (runs, o) => p(runs, Object.assign({ after: 0 }, o || {}));
 children.push(new Table({
@@ -269,9 +315,9 @@ children.push(new Table({
         fsRow([null, fsP([run('Subsidy  ' + chk(fs1.subsidy))]), null, fsP([run('Equity  ' + chk(fs1.equity))])]),
         fsRow([null, fsP([run('SARO', { underline: true })], { align: C }), fsP([run('OR', { underline: true })], { align: C }),
             fsP([run('Corporate Receipts', { underline: true })], { align: C })]),
-        fsRow([null, fsP([run('No.: '), run(fs1.saro_no || '_'.repeat(14), { underline: true })]),
+        fsRow([null, fsP([run('No.: ')].concat(saroSlot(fs1.saro_no))),
             fsP([run('No.: ' + (fs1.or_no || '_'.repeat(14)))]), fsP([run(chk(fs1.corporate))], { align: C })]),
-        fsRow([null, fsP([run('Date: '), run(fs1.saro_date || '_'.repeat(14), { underline: true })]),
+        fsRow([null, fsP([run('Date: ')].concat(saroSlot(fs1.saro_date))),
             fsP([run('Date: ' + (fs1.or_date || '_'.repeat(14)))]), null]),
     ],
 }));
@@ -283,17 +329,17 @@ children.push(p([run(m.cert_funds.name)], { align: C, after: 0 }));
 children.push(p([run(m.cert_funds.title)], { align: C, after: 120 }));
 children.push(p([], { before: 120, after: 120, border: rule(BorderStyle.DOUBLE, 6, 1) }));
 
-const signBlock = (label, name, role) => cell(50, [
+const signBlock = (label, name, role, ink) => cell(50, [
     p([run(label, { bold: true })], { align: C, after: 240 }),
     p([run('')], { after: 120 }),
-    p([nameRun(name)], { align: C, after: 0 }),
+    p([ink ? inkNameRun(name) : nameRun(name)], { align: C, after: 0 }),
     p([run(role)], { align: C, after: 0 }),
 ], { pct: true });
 children.push(new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: tableBorders,
     rows: [new TableRow({ children: [
-        signBlock('RECOMMENDING APPROVAL:', m.recommending, '(Finance Unit Head)'),
+        signBlock('RECOMMENDING APPROVAL:', m.recommending, '(Finance Unit Head)', GHOST),
         signBlock('APPROVED:', m.approved, '(Regional Manager)'),
     ] })],
 }));

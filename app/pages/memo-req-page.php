@@ -778,6 +778,8 @@ function mrq_onCafCreated(allocationId) {
 // form's own Print Preview does. Used by the Actions menu and by the request details modal (readone/memo-process-readone.php).
 let mrq_printing = false;   // a print is being prepared: a second click is ignored
 
+// An RFA opens with the preview's Full RFA | Part II only switch for an FMD user / superadmin (it is ONE Print item for everybody:
+// FMD picks which of its two prints inside the preview — readone/print-preview-readone.php).
 async function mrq_openPrint(url) {
     if (mrq_printing) return;
     if (typeof prp_open !== 'function') {
@@ -789,7 +791,10 @@ async function mrq_openPrint(url) {
     try {
         const json = await mrq_request(url);            // { success, doc, payload }
         window.PagePreloader?.hide();                   // the preview shows its own "generating" state
-        await prp_open(json.payload, { type: json.doc });
+        await prp_open(json.payload, {
+            type: json.doc,
+            partTwoChoice: json.doc === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN),
+        });
     } catch (e) {
         mrq_toast(e.message, 'error');
     } finally {

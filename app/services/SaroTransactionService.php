@@ -12,17 +12,21 @@ use PHPMaker2024\FIMS as App;
  *
  *     balance = fund_tracking.amount + SUM(saro_transaction.amount)        (a charge is negative)
  *
- * Nothing in the application ever writes fund_tracking.amount for this — attaching a SARO to an RFA does not touch the SARO row, it only adds a row here.
+ * Nothing in the application ever writes fund_tracking.amount for this — a SARO is never touched by an RFA, only a row here is added.
  *
- *   apply()         called by BudgetAllocationService (create / update / delete of an RFA, inside its transaction): "this RFA now charges $amount to SARO $saroId (null = no SARO)".
- *                   It appends the DIFFERENCE between that and what the ledger already holds for the RFA — a CHARGE, an ADJUSTMENT or a REVERSAL — so calling it again with the same
- *                   facts adds nothing, and a SARO picked, changed, taken off, or an RFA deleted, all come out right.
+ * WHEN an RFA charges its SARO: not when the SARO is picked on the RFA form, but when the RFA gets its LAST approval (status Approved). BudgetAllocationService decides that
+ * (syncSaroLedger(): a Draft / under-review RFA is passed to apply() as "charges no SARO") and calls apply() from the final approval, and from create / update / delete.
+ *
+ *   apply()         called by BudgetAllocationService (final approval, create / update / delete of an RFA, inside its transaction): "this RFA now charges $amount to SARO $saroId
+ *                   (null = it charges no SARO — none picked, not approved yet, or deleted)". It appends the DIFFERENCE between that and what the ledger already holds for the RFA —
+ *                   a CHARGE, an ADJUSTMENT or a REVERSAL — so calling it again with the same facts adds nothing, and an approval, a changed amount, a SARO taken off or swapped, or
+ *                   an RFA deleted, all come out right.
  *   chargedBySaro() what is charged to each of some SAROs (positive = taken off the SARO), for the SARO registry and the RFA form's picker.
  *   forSaro()       one SARO's ledger, oldest first, each row with the RFA it belongs to and the SARO's balance after it, for the registry's View Details.
  *
  * Append-only: rows are never updated or deleted, so an RFA's own rows always add up to what it charges its SARO now (0 once reversed), and the history stays.
  * If the table does not exist yet (the code was deployed before the SQL installer ran) every method does nothing / answers "nothing charged" instead of failing: an RFA still saves,
- * and "02 - alter_table/83" posts the charge of the RFAs that already name a SARO when the installer runs.
+ * and "02 - alter_table/83" / "86" post the charge of the already-approved RFAs that name a SARO when the installer runs.
  */
 class SaroTransactionService
 {
@@ -80,13 +84,13 @@ class SaroTransactionService
             }
             if (!isset($want[$sid])) {
                 $type = self::TYPE_REVERSAL;
-                $why = $deleted ? 'RFA deleted' : ($want ? 'Another SARO was picked on the RFA' : ($amount > 0 ? 'SARO taken off the RFA' : 'RFA amount is now zero'));
+                $why = $deleted ? 'RFA deleted' : ($want ? 'Another SARO was picked on the RFA' : ($amount > 0 ? 'SARO taken off the RFA, or the RFA is no longer approved' : 'RFA amount is now zero'));
             } elseif (abs($have[$sid] ?? 0.0) < 0.005) {
                 $type = self::TYPE_CHARGE;
-                $why = 'SARO attached to the RFA';
+                $why = 'RFA approved (final approval)';
             } else {
                 $type = self::TYPE_ADJUSTMENT;
-                $why = 'RFA amount changed';
+                $why = 'Approved RFA amount changed';
             }
             $moves[] = [$type === self::TYPE_REVERSAL ? 0 : 1, (int) $sid, $type, $delta, $why];
         }
@@ -124,6 +128,22 @@ class SaroTransactionService
         }
 
         return $out;
+    }
+
+    /**
+     * What every RFA EXCEPT $exceptAllocationId has charged to this SARO (positive = taken off the SARO; 0 when the ledger table is not there yet). An approved RFA's own charge is
+     * in the ledger already, so "what is left for this RFA" is the SARO's amount less THIS — never less its own: BudgetAllocationService::saroShortfall().
+     */
+    public function chargedByOthers(int $saroId, int $exceptAllocationId): float
+    {
+        if ($saroId <= 0 || !$this->available()) {
+            return 0.0;
+        }
+
+        return round(-(float) App\ExecuteScalar(
+            "SELECT COALESCE(SUM(amount), 0) FROM {$this->table} WHERE fund_tracking_id = {$saroId} AND allocation_id IS DISTINCT FROM {$exceptAllocationId}",
+            'DB'
+        ), 2);
     }
 
     /**

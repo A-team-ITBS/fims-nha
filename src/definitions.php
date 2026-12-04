@@ -188,6 +188,14 @@ return [
     "cross_access_and_reversion_page" => \DI\create(CrossAccessAndReversionPage::class),
     "coe_budget_allocation_dashboard_page" => \DI\create(CoeBudgetAllocationDashboardPage::class),
     "project_ledger_page" => \DI\create(ProjectLedgerPage::class),
+    "asset_disposal_page" => \DI\create(AssetDisposalPage::class),
+    "far_reports_page" => \DI\create(FarReportsPage::class),
+    "ndrrmc_registry_page" => \DI\create(NdrrmcRegistryPage::class),
+    "far1_reports_page" => \DI\create(Far1ReportsPage::class),
+    "far2_reports_page" => \DI\create(Far2ReportsPage::class),
+    "far3_reports_page" => \DI\create(Far3ReportsPage::class),
+    "far4_reportspage" => \DI\create(Far4Reportspage::class),
+    "far5_reportspage" => \DI\create(Far5Reportspage::class),
 
     // User table
     "usertable" => \DI\get("users"),

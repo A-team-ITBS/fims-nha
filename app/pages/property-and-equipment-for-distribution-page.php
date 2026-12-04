@@ -289,7 +289,7 @@ function pd_render(rows, error) {
     tbody.innerHTML = rows.map((r, i) => `<tr>
         <td>${pd_dash(r.book_name)}</td>
         <td>${pd_dash(r.requesting_office)}</td>
-        <td>${pd_dash(r.project_code)}</td>
+        <td>${pd_dash(r.reference_number)}</td>
         <td>${pd_dash(r.project_name)}</td>
         <td class="pd-num">${(v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area)}</td>
         <td class="pd-num"><strong>${pd_money(r.total_amount)}</strong></td>
@@ -356,7 +356,7 @@ function pd_view(i) {
         <div class="pd-card"><h4>Project</h4><div class="pd-grid">
             ${kv('RFA No.', pd_dash(r.rfa_number))}${kv('SWA No.', pd_dash(r.swa_number))}
             ${kv('Book of Accounts', pd_dash(r.book_name))}${kv('Regional Office / District Office', pd_dash(r.requesting_office))}
-            ${kv('Project Code', pd_dash(r.project_code))}${kv('Name of Project', pd_dash(r.project_name))}
+            ${kv('Project Code', pd_dash(r.reference_number))}${kv('Name of Project', pd_dash(r.project_name))}
             ${kv('Program', pd_dash(r.program_name))}${kv('Location', pd_dash(r.location))}
             ${kv('Contractor', pd_dash(r.contractor))}${kv('Contract', pd_dash(r.contract))}
             ${kv('TCT Number', pd_dash(r.tct_number))}

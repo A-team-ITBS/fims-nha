@@ -24,6 +24,10 @@
  *   choose, so the Tracking Type field is not shown — that type is selected automatically — and, for OR, this is "the OR form": no Nature of
  *   Fund and no Bank Account No., and the Parent Fund field is the "Trust Fund", shown disabled once it is set (an OR added from a Trust
  *   Fund's "+", or an OR that already has one); an OR with no Trust Fund yet keeps the box enabled so one can be picked.
+ *   With ['NDRRMC'] (ndrrmc-registry-page.php) it is "the NDRRMC form": the SARO's fields held to the NDRRMC tracking type — Nature of Fund, Program /
+ *   Sub-Program / Project, Fiscal Year, Date, NDRRMC ID, Amount, Description, Bank Account No. and Supporting Documents — with no Parent Fund (an
+ *   NDRRMC record has none, and is always saved with parent_id null) and no JEV-taken Amount (that is a SARO's). The NDRRMC tracking type is a row of
+ *   fims.fund_tracking_type ("03 - alter_table/88"); without it the form says so.
  *
  *   $sarTypeFirst — optional, defaults to false. When true (and more than one type is allowed) the form opens with a
  *   "What are you adding?" choice — SARO or NCA — instead of the Tracking Type dropdown, and the rest of the form follows it:
@@ -45,14 +49,16 @@
  * API (app/routes/fund_tracking.php and friends — the user is the logged-in session, never sent):
  *   GET  /fund_tracking/read/{id}          POST /fund_tracking/add         PATCH /fund_tracking/update/{id}
  *   GET  /fund_tracking/all?search=&lean=1 (Parent Fund search)            GET   /fund_tracking/list?type=TRUST_FUND
- *   GET  /fund-tracking-type/all  /nature-of-fund/all  /fiscal_year/all  /sub_program/all (a SARO's Sub-Program)
+ *   GET  /fund-tracking-type/all  /nature-of-fund/all  /fiscal_year/all  /project/all (a SARO's Project)  /sub_program/all (names a saved Sub-Program)
  *   GET  /responsibility-center/all?office_type=Regional   (Supplemental Details → Region)
  *   GET  /bank-management/all                              (Bank Account No.)
  *   POST /upload/file (multipart)          POST /upload/multi-upload       (Supporting Documents)
  *
  * What changed from the FMD version (the table is fims.fund_tracking now):
- *   Program (program_id)        → Sub-Program (a SARO only — not an NCA, which has no such field): a searchable list of fims.sub_program whose CODE is
- *                                 saved in fims.fund_tracking.sub_program ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
+ *   Program (program_id)        → Program / Sub-Program / Project (a SARO only — not an NCA, which has no such fields). The PROJECT is picked, from a
+ *                                 searchable list of fims.project; Program and Sub-Program are read-only and fill in from it. Saved:
+ *                                 fims.fund_tracking.project_code ("03 - alter_table/85") and .sub_program = the project's sub-program CODE
+ *                                 ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
  *   Date                        → a required date picker: typed in, never filled in for the user (a request without one is dated the day it is created)
  *   Fiscal Year (period id)     → fiscal_year, a plain 4-digit year TYPED in (1900–2200) — not picked from fims.fiscal_year any more
  *   Bank Account (a picker)     → Bank Account No.: a searchable list (like the Sub-Program) of every fims.bank_accounts row (GET /bank-management/all).
@@ -108,6 +114,9 @@ $_sar_type_first = !empty($sarTypeFirst);
         .nha-root .sar-cols-3, .nha-root .sar-cols-4 { grid-template-columns: 1fr 1fr; }
     }
     .nha-root .sar-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
+    /* where a SARO's Amount came from (its Journal Entry Voucher — jevRender); nothing is drawn while it is empty */
+    .nha-root .sar-jev-hint { color: var(--afims-primary-text, #0035A9); }
+    .nha-root .sar-jev-hint:empty { display: none; }
     /* SARO ID's hint, with the GAAAO "Generate" link on its right */
     .nha-root .sar-ref-hintrow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .nha-root .sar-ref-hintrow .sar-hint:empty { display: none; }
@@ -241,12 +250,25 @@ $_sar_type_first = !empty($sarTypeFirst);
                         <select id="sar-nature"><option value="">Loading…</option></select>
                         <span class="sar-hint">Insertions, Equity, GAAAO, Unprogrammed or SUPPLEMENTAL</span>
                     </div>
-                    <!-- SARO only (syncNature): a searchable list of fims.sub_program; the code picked is what is saved in fund_tracking.sub_program -->
-                    <div class="nha-fg" id="sar-sub-group" style="margin-bottom:0;display:none;">
+                </div>
+                <!-- SARO only (syncNature): Program → Sub-Program → Project. The PROJECT is the one that is picked (a searchable list of
+                     fims.project); Program and Sub-Program are read-only and fill in from it. Saved: project_code, and sub_program = the
+                     project's sub-program code. -->
+                <div class="sar-cols-3" id="sar-project-row" style="display:none;margin-top:14px;">
+                    <div class="nha-fg" id="sar-program-group" style="margin-bottom:0;">
+                        <label for="sar-program">Program</label>
+                        <input type="text" id="sar-program" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off">
+                    </div>
+                    <div class="nha-fg" id="sar-sub-group" style="margin-bottom:0;">
                         <label for="sar-sub">Sub-Program</label>
-                        <input type="text" id="sar-sub" placeholder="Search sub-program code, name or program…" autocomplete="off">
+                        <input type="text" id="sar-sub" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off">
                         <input type="hidden" id="sar-sub-code" value="">
-                        <span class="sar-hint">Link this SARO to a sub-program (optional)</span>
+                    </div>
+                    <div class="nha-fg" id="sar-project-group" style="margin-bottom:0;">
+                        <label for="sar-project">Project</label>
+                        <input type="text" id="sar-project" placeholder="Search project name…" autocomplete="off">
+                        <input type="hidden" id="sar-project-code" value="">
+                        <span class="sar-hint" id="sar-project-hint">Link this SARO to a project (optional) — its Program and Sub-Program fill in</span>
                     </div>
                 </div>
             </div>
@@ -284,6 +306,8 @@ $_sar_type_first = !empty($sarTypeFirst);
                         <label for="sar-amount">Amount <span class="nha-req">*</span></label>
                         <div class="sar-money"><span>&#8369;</span><input type="text" inputmode="decimal" id="sar-amount" data-money placeholder="0.00"></div>
                         <span class="sar-hint" id="sar-amount-hint">Total allotment amount</span>
+                        <!-- a SARO whose SARO ID a Journal Entry Voucher carries takes that JEV's amount (jevLookup) — this says so -->
+                        <span class="sar-hint sar-jev-hint" id="sar-amount-jev" role="status"></span>
                     </div>
                 </div>
 
@@ -436,18 +460,22 @@ $_sar_type_first = !empty($sarTypeFirst);
     const EXCLUDE_NATURES = <?= json_encode($_sar_exclude_natures) ?>;   // natures of fund (upper-case names) this host leaves out
     const PARENT_TYPES = <?= json_encode($_sar_parent_types) ?>;         // tracking types the Parent Fund search is limited to; [] = any
     const TYPE_FIRST = <?= json_encode($_sar_type_first) ?>;             // true → the form opens with "What are you adding?" (SARO / NCA)
-    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund' };
+    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund', NDRRMC: 'National Disaster Risk Reduction and Management Council' };
+    // the NDRRMC page allows that one type only: its form is named for it (setMode)
+    const FORM_NAME = ALLOWED_TYPES.length === 1 && ALLOWED_TYPES[0] === 'NDRRMC' ? 'NDRRMC' : 'Fund Tracking';
     const U = {
         read:    id => API + '/fund_tracking/read/' + encodeURIComponent(id),
         add:     API + '/fund_tracking/add',
         update:  id => API + '/fund_tracking/update/' + encodeURIComponent(id),
         list:    API + '/fund_tracking/list',
         all:     API + '/fund_tracking/all',
+        jevAmount: API + '/fund_tracking/jev-amount',   // the amount of the JEV(s) that carry a SARO ID — fills a SARO's Amount (jevLookup)
         upload:  API + '/upload/file',
         multi:   API + '/upload/multi-upload',
         types:   API + '/fund-tracking-type/all',
         natures: API + '/nature-of-fund/all',
         subs:    API + '/sub_program/all',
+        projects: API + '/project/all',
         regions: API + '/responsibility-center/all?office_type=Regional',
         banks:   API + '/bank-management/all',
     };
@@ -468,7 +496,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         opening: false,
         loaded: {},            // which lookups have been read
         types: [],             // [{id, code, name}]
-        subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — the SARO's Sub-Program list
+        subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — names a saved sub-program (setProject)
+        projectsPromise: null, // the Project list (GET /project/all), read once per open
         banks: [],             // bank accounts [{account_number, account_name, bank_name, status, …}] — the Bank Account No. list
         parentMode: 'search',  // 'search' (any record, by reference) | 'trust' (OR → pick a Trust Fund)
         parentKind: '',        // what the parent field is for: 'none' (hidden — a SARO) | 'saro' (an NCA's SARO) | 'search' | 'trust'
@@ -479,6 +508,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         typeLocked: false,     // a NEW entry opened with a type (the registry's "+" buttons, SARO or NCA): the type is settled, so "What are you adding?" is hidden
         saroBal: { id: null, ref: '', amount: 0, released: 0 },   // the SARO an NCA is released under, as last read (syncSaroBalance)
         saroBalSeq: 0,         // guards that read against a newer pick
+        jev: { seq: 0, timer: null, pending: null, asked: '', filled: null, info: null },   // a SARO's Amount from its JEV (jevLookup): the ID last asked (lower case), the amount it filled in, the JEV(s) behind it
     };
 
     /* ── HTTP ─────────────────────────────────────────────────────
@@ -572,7 +602,7 @@ $_sar_type_first = !empty($sarTypeFirst);
          source(q)   → the items (array or Promise)   minChars() → how much must be typed before it is asked
          local()     → true when source() returns the FULL list, filtered here with match(item)
          key / label → the saved value / the text kept in the box once picked        render(item, q) → option html
-         onChange()  → (optional) called when the USER changes the value: picks one, or empties it
+         onChange(item) → (optional) called when the USER changes the value: picks one (with that item), or empties it (no argument)
          input / hidden are element ids or the elements themselves (an NCA row's picker is made on its own elements);
          destroy() removes the dropdown and its listeners when such a row goes away. */
     function makeCombo(cfg) {
@@ -618,7 +648,7 @@ $_sar_type_first = !empty($sarTypeFirst);
             input.classList.add('sar-has-value');
             hide();
             atFocus = hidden.value;
-            if (cfg.onChange) cfg.onChange();
+            if (cfg.onChange) cfg.onChange(item);
         }
 
         input.addEventListener('input', () => {
@@ -712,12 +742,19 @@ $_sar_type_first = !empty($sarTypeFirst);
         const pending = Object.keys(LOOKUPS).filter(k => !S.loaded[k] && (SUPP_FIELDS || k !== 'regions'));
         const results = await Promise.allSettled(pending.map(k => api(LOOKUPS[k].url)));
         const failed = [];
+        let noType = false;
         results.forEach((r, i) => {
             const k = pending[i];
-            if (r.status === 'fulfilled') { LOOKUPS[k].apply(r.value.data || []); S.loaded[k] = true; }
+            if (r.status === 'fulfilled') {
+                LOOKUPS[k].apply(r.value.data || []);
+                // none of the tracking types this host allows is in the database (the NDRRMC type before "03 - alter_table/88" has been run): nothing can be
+                // saved, and it is read again the next time the form opens rather than remembered as loaded
+                if (k === 'types' && !S.types.length) noType = true; else S.loaded[k] = true;
+            }
             else failed.push(`${LOOKUPS[k].label} (${r.reason.message})`);
         });
         if (failed.length) showErr('Could not load ' + failed.join(', ') + '. Close and reopen this form to try again.');
+        else if (noType) showErr('The ' + ALLOWED_TYPES.join(' / ') + ' tracking type is not set up in the system yet, so a record cannot be saved here.');
     }
 
     /* ── Parent Fund picker ─────────────────────────────────────── */
@@ -784,20 +821,69 @@ $_sar_type_first = !empty($sarTypeFirst);
         onChange: () => syncSaroBalance(),   // an NCA's SARO was picked / emptied
     });
 
-    /* ── Sub-Program picker (SARO only) ─────────────────────────────
-       A searchable list over fims.sub_program (GET /sub_program/all, read once). What is stored in fims.fund_tracking.sub_program is the
-       sub-program CODE (e.g. 001-001); the box shows "code — name". */
-    const subLabel = s => s.sub_program_code + ' — ' + s.sub_program_name;
-    const subCombo = makeCombo({
-        input: 'sar-sub', hidden: 'sar-sub-code',
+    /* ── Program / Sub-Program / Project (SARO only) ─────────────────
+       The PROJECT is what is picked: a searchable list over fims.project (GET /project/all, read once per open — each row carries its
+       program_code / program_name and sub_program_code / sub_program_name). Program and Sub-Program are read-only boxes that fill in
+       from the picked project (and clear with it). Saved: fims.fund_tracking.project_code, and .sub_program = the project's sub-program
+       CODE (what Status of Funds and the other readers work from). A project with no sub-program leaves Sub-Program empty; the program
+       is not stored, it follows from the project. */
+    const codeName = (code, name) => code + (name ? ' — ' + name : '');
+    // A project shows by its NAME only (the code is still what is saved and searched); a project with no name falls back to its code
+    const projectLabel = p => p.project_name || p.project_code;
+
+    function loadProjects() {
+        if (S.projectsPromise) return S.projectsPromise;
+        S.projectsPromise = api(U.projects).then(json => json.data || []);
+        S.projectsPromise.catch(() => { S.projectsPromise = null; });   // let the next focus retry
+        return S.projectsPromise;
+    }
+
+    // Fill the read-only Program and Sub-Program boxes from `p` — {program_code, program_name, sub_program_code, sub_program_name}, a
+    // project row — or empty them (null). The sub-program code also goes into the hidden sar-sub-code, which is what is saved.
+    function showParents(p) {
+        const sub = p && p.sub_program_code ? String(p.sub_program_code) : '';
+        $('sar-sub-code').value = sub;
+        $('sar-sub').value = sub ? codeName(sub, p.sub_program_name) : '';
+        $('sar-program').value = p && p.program_code ? codeName(String(p.program_code), p.program_name) : '';
+    }
+
+    const projectCombo = makeCombo({
+        input: 'sar-project', hidden: 'sar-project-code',
         minChars: () => 0, local: () => true,
-        source: () => S.subs,
-        match: s => [s.sub_program_code, s.sub_program_name, s.program_code, s.program_name].join(' '),
-        key: s => s.sub_program_code,
-        label: subLabel,
-        render: (s, q) => `<span class="nha-ss-opt-code">${hl(s.sub_program_code, q)}</span><span class="nha-ss-opt-label">${hl(s.sub_program_name, q)}${s.program_name ? ' · ' + esc(s.program_name) : ''}</span>`,
-        empty: () => 'No sub-programs found', noMatch: 'No matching sub-programs',
+        source: () => loadProjects(),
+        match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
+        key: p => p.project_code,
+        label: projectLabel,
+        render: (p, q) => `<span class="nha-ss-opt-label" style="white-space:normal;">${hl(projectLabel(p), q)}`
+            + `<br><span class="sar-opt-sub">${esc([p.program_name || p.program_code, p.sub_program_name || p.sub_program_code].filter(Boolean).join(' › ')) || '—'}</span></span>`,
+        empty: () => 'No projects found', noMatch: 'No matching projects',
+        // picking a project fills in its Program and Sub-Program; emptying the box (no item) empties them too
+        onChange: p => showParents(p || null),
     });
+
+    // Empty the whole chain (the type is not a SARO, or a new entry is starting)
+    function clearProject() {
+        projectCombo.reset();
+        showParents(null);
+    }
+
+    // Show a saved record's project. Until the project list is read the box says "Loading…", and the Program / Sub-Program come from the
+    // saved sub-program (S.subs) — which is all a SARO saved before it had a Project has: it shows them with no project, and saving it
+    // as it is keeps that sub-program. A project that is no longer on the list (or a list that could not be read) shows as its code.
+    function setProject(projectCode, subProgramCode) {
+        clearProject();
+        const sub = String(subProgramCode ?? '').trim();
+        const code = String(projectCode ?? '').trim();
+        if (sub) showParents({ sub_program_code: sub, ...(S.subs.find(s => s.sub_program_code === sub) || {}) });
+        if (!code) return;
+        projectCombo.set(code, 'Loading…');
+        loadProjects().then(list => {
+            if (projectCombo.value() !== code) return;   // another record was opened meanwhile
+            const p = list.find(x => x.project_code === code);
+            projectCombo.set(code, p ? projectLabel(p) : code);
+            if (p) showParents(p);
+        }).catch(() => { if (projectCombo.value() === code) projectCombo.set(code, code); });
+    }
 
     /* ── Bank Account No. picker ────────────────────────────────────
        A searchable list over fims.bank_accounts (GET /bank-management/all, read once), the same idea as the Sub-Program picker. What is
@@ -849,11 +935,15 @@ $_sar_type_first = !empty($sarTypeFirst);
     const isOr = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'OR';
     const isNca = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NCA';
     const isSaro = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'SARO';
-    // what the record's number field is called: the SARO ID of a SARO, the NCA ID of an NCA, the OR No. of an OR
-    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA ID' : 'SARO ID');
+    const isNdrrmc = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NDRRMC';
+    // what the record's number field is called: the SARO ID of a SARO, the NCA ID of an NCA, the OR No. of an OR, the NDRRMC ID of an NDRRMC record
+    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA ID' : isNdrrmc() ? 'NDRRMC ID' : 'SARO ID');
+    // Program / Sub-Program / Project: a SARO's fields, and an NDRRMC record's (it has the SARO's input fields) — no other type has them
+    const hasProject = () => isSaro() || isNdrrmc();
     // On a host that asks "What are you adding?": a SARO has no parent at all (the field is not on the form), and an NCA's one
     // field is the SARO it was released under ("SARO", offering SAROs only). Any other host keeps the plain "Parent Fund" field.
-    const parentHidden = () => typeChooserOn() && isSaro();
+    // An NDRRMC record never has a parent, on any host.
+    const parentHidden = () => (typeChooserOn() && isSaro()) || isNdrrmc();
     const ncaUnderSaro = () => typeChooserOn() && isNca();
     // An NCA has no Nature of Fund, Name or Bank Account No. (on that same host): those fields are not on the form and nothing is
     // saved for them (see syncNature).
@@ -908,10 +998,12 @@ $_sar_type_first = !empty($sarTypeFirst);
         // with the bank_account_id of an account picked while the form was still a SARO (and no number to go with it)
         if (noNatureBank) { $('sar-nature').value = ''; bankCombo.reset(); $('sar-bank-id').value = ''; }
         if (hide) $('sar-name').value = '';
-        // Sub-Program belongs to a SARO only: any other type has no such field, and a choice made while it was a SARO goes with it
-        const sub = isSaro();
-        $('sar-sub-group').style.display = sub ? '' : 'none';
-        if (!sub) subCombo.reset();
+        // Program / Sub-Program / Project belong to a SARO and an NDRRMC record only: any other type has no such fields, and a choice made while it was
+        // one of those goes with it
+        const proj = hasProject();
+        $('sar-project-row').style.display = proj ? '' : 'none';
+        $('sar-project-hint').textContent = 'Link this ' + (isNdrrmc() ? 'NDRRMC record' : 'SARO') + ' to a project (optional) — its Program and Sub-Program fill in';
+        if (!proj) clearProject();
         const supp = isSupplemental();
         $('sar-name-group').style.display = supp || hide ? 'none' : '';
         $('sar-purpose-group').style.display = supp ? '' : 'none';
@@ -1082,6 +1174,95 @@ $_sar_type_first = !empty($sarTypeFirst);
 
     // The most this NCA can be: what its SARO has left (null while the SARO is unknown). The API enforces the same limit.
     const saroLeft = () => (S.saroBal.id !== null && S.saroBal.id === (Number($('sar-parent-id').value) || 0)) ? S.saroBal.amount - S.saroBal.released : null;
+
+    /* ── A SARO's Amount from its Journal Entry Voucher ─────────────
+       A JEV carries the SARO ID it is for (its "SARO Reference No." — text; the SARO need not exist yet). So when the SARO ID typed here is one that a JEV
+       carries (compared ignoring case and spaces, as the registry does), the SARO takes that JEV's amount as its own Amount: GET /fund_tracking/jev-amount
+       answers with the amount (the JEV's total debit; several JEVs on the ID add up, REVERSED ones left out) and the Amount is filled in under the field.
+         · only for a SARO — an NCA's / OR's reference has nothing to do with a JEV;
+         · asked as the ID is typed (debounced) and when the field is left; the amount filled in replaces what the Amount held, and stays editable — a
+           hint under it says where it came from, or that it was changed;
+         · a SARO ID with no JEV (or the ID emptied / the type changed away from SARO) takes back an amount it filled in, if the user has not changed it;
+         · opening a saved record never asks, and never overwrites its Amount — only an ID the user then changes does;
+         · a lookup that fails leaves the Amount as it is (it is only a convenience); Save waits for one that is still on its way. */
+    function jevReset() {
+        clearTimeout(S.jev.timer);
+        S.jev = { seq: S.jev.seq + 1, timer: null, pending: null, asked: '', filled: null, info: null };   // seq keeps counting: an answer still on its way is dropped
+        $('sar-amount-jev').textContent = '';
+    }
+
+    // the hint under the Amount: where the amount came from, or that the user changed it since
+    function jevRender() {
+        const el = $('sar-amount-jev'), info = S.jev.info;
+        if (!info || !isSaro()) { el.textContent = ''; return; }
+        const live = info.jevs.filter(j => String(j.jev_status || '').toUpperCase() !== 'REVERSED');
+        const names = live.map(j => j.jev_no || '#' + j.jev_id).join(', ');
+        const from = live.length === 1 ? names : 'the total of ' + live.length + ' JEVs (' + names + ')';
+        const same = Math.abs((parseMoney($('sar-amount').value) || 0) - info.amount) < 0.005;
+        el.textContent = same ? 'Taken from ' + from + ' — you can still change it' : from + ' is ' + peso(info.amount) + ' — this amount was changed';
+    }
+
+    // forget what a lookup filled in: its amount goes too while the Amount still holds it (a figure the user changed or typed stays)
+    function jevForget() {
+        const input = $('sar-amount');
+        if (S.jev.filled !== null && Math.abs((parseMoney(input.value) || 0) - S.jev.filled) < 0.005) input.value = '';
+        S.jev.filled = null;
+        S.jev.info = null;
+        jevRender();
+    }
+
+    async function jevLookup() {
+        S.jev.timer = null;
+        if (!isSaro()) return;
+        const text = $('sar-ref').value.trim(), key = text.toLowerCase();
+        if (key === '' || key === S.jev.asked) return;   // nothing typed, or this ID was already asked (a blur right after the debounce)
+        S.jev.asked = key;
+        const mine = ++S.jev.seq;
+        let data = null;
+        S.jev.pending = (async () => {
+            try {
+                data = (await api(U.jevAmount + '?saro_id=' + encodeURIComponent(text))).data || null;
+            } catch (e) {
+                console.warn('[sar jev amount]', e);
+                if (mine === S.jev.seq) S.jev.asked = '';   // not answered: ask again next time
+                data = null;
+                return;
+            }
+        })();
+        await S.jev.pending;
+        if (mine !== S.jev.seq) return;                  // a newer ID was typed (or the form was reset) while this was on its way
+        S.jev.pending = null;
+        if (!data) return;
+        const amount = Number(data.amount) > 0 ? Number(data.amount) : null;
+        const jevs = Array.isArray(data.jevs) ? data.jevs : [];
+        if (amount === null) { jevForget(); return; }    // no JEV on this ID (or nothing to take from it): an amount a previous ID filled in goes
+        const input = $('sar-amount');
+        input.value = fmtMoney(amount);
+        input.classList.remove('sar-invalid');
+        S.jev.filled = amount;
+        S.jev.info = { amount, jevs };
+        jevRender();
+    }
+
+    // the SARO ID (or the type) changed: ask — after a short pause while typing, at once when the field is left or the type is switched
+    function jevSchedule(now) {
+        clearTimeout(S.jev.timer);
+        S.jev.timer = null;
+        if (!isSaro() || $('sar-ref').value.trim() === '') {
+            S.jev.seq++;                                  // an answer still on its way is dropped
+            S.jev.asked = '';
+            jevForget();
+            return;
+        }
+        if ($('sar-ref').value.trim().toLowerCase() === S.jev.asked) return;
+        S.jev.timer = setTimeout(jevLookup, now ? 0 : 400);
+    }
+
+    // Save must not run ahead of a lookup that is still on its way (the Amount it fills in is required)
+    async function jevSettle() {
+        if (S.jev.timer) { clearTimeout(S.jev.timer); jevLookup(); }
+        if (S.jev.pending) await S.jev.pending;
+    }
 
     /* ── Supplemental Details ───────────────────────────────────── */
     // Working days from `from` through the day BEFORE `to` (the pricing sheet's NETWORKDAYS(from, to-1, holidays)).
@@ -1355,9 +1536,12 @@ $_sar_type_first = !empty($sarTypeFirst);
         if (SUPP_FIELDS) payload.purpose = supp ? v('sar-purpose') : null;
         // always sent: for GAAAO it is the generated reference as the user left it (edited or not); blank = the API generates it
         payload.saro_id = v('sar-ref');
-        // Sub-Program: a SARO's pick (null clears it on update). Any other type has no such field on the form, so the key is left out
-        // and whatever the record already has stays exactly as it is.
-        if (isSaro()) payload.sub_program = subCombo.value() || null;
+        // Project and its Sub-Program: a SARO's / NDRRMC record's pick (null clears them on update). Any other type has no such fields on the form, so
+        // the keys are left out and whatever the record already has stays exactly as it is.
+        if (hasProject()) {
+            payload.project_code = projectCombo.value() || null;
+            payload.sub_program = $('sar-sub-code').value || null;
+        }
         if (supp && (suppTouched() || S.hadSupp)) payload.supplemental = buildSupplemental();
         // The OR form has no Nature of Fund or Bank Account No., so none of the three keys is sent: a new OR has none, and an
         // OR saved earlier with one keeps it exactly as it is (null would clear it).
@@ -1367,7 +1551,7 @@ $_sar_type_first = !empty($sarTypeFirst);
 
     /* ── Open / populate / close ────────────────────────────────── */
     function setMode() {
-        $('sar-title').textContent = S.editId ? 'Fund Tracking — Edit Entry' : 'Fund Tracking — New Entry';
+        $('sar-title').textContent = FORM_NAME + (S.editId ? ' — Edit Entry' : ' — New Entry');
         $('sar-save').textContent = S.editId ? 'Update Record' : 'Save Record';
     }
 
@@ -1375,7 +1559,8 @@ $_sar_type_first = !empty($sarTypeFirst);
         $('sar-form').reset();
         showErr('');
         parentCombo.reset();
-        subCombo.reset();
+        clearProject();
+        S.projectsPromise = null;                        // the Project list is read again for this open: projects may have been added since
         bankCombo.reset();
         $('sar-bank-id').value = '';
         $('sar-docs').innerHTML = '';
@@ -1393,6 +1578,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         S.saroBal = { id: null, ref: '', amount: 0, released: 0 };   // read again for this open: its NCAs may have changed since
         S.saroBalSeq++;
         $('sar-saro-bal').style.display = 'none';
+        jevReset();
     }
 
     // select `value`, adding an option for it first when the list doesn't have it (a year / type retired since the record was saved)
@@ -1426,13 +1612,11 @@ $_sar_type_first = !empty($sarTypeFirst);
         syncNature();
         syncReference(true);
 
-        // the saved sub-program code, shown as "code — name" when it is on the list (a code that is not — retired since — shows as it is)
-        if (r.sub_program && isSaro()) {
-            const sp = S.subs.find(s => s.sub_program_code === r.sub_program);
-            subCombo.set(r.sub_program, sp ? subLabel(sp) : r.sub_program);
-        }
+        // the saved project, with its Program and Sub-Program (see setProject)
+        if (hasProject()) setProject(r.project_code, r.sub_program);
 
         $('sar-ref').value = r.saro_id || '';
+        S.jev.asked = (r.saro_id || '').trim().toLowerCase();   // the saved SARO ID is not asked about — the saved Amount stays unless the ID is changed
         $('sar-name').value = r.description || '';
         $('sar-purpose').value = r.purpose || '';
         $('sar-amount').value = r.amount != null ? fmtMoney(r.amount) : '';
@@ -1516,7 +1700,7 @@ $_sar_type_first = !empty($sarTypeFirst);
     function close() {
         $('sar-overlay').classList.remove('open');
         parentCombo.hide();
-        subCombo.hide();
+        projectCombo.hide();
         bankCombo.hide();
     }
 
@@ -1524,6 +1708,10 @@ $_sar_type_first = !empty($sarTypeFirst);
     async function save(ev) {
         ev.preventDefault();
         if (S.saving) return;
+        if (S.jev.timer || S.jev.pending) {   // the Amount a SARO ID is about to fill in
+            await jevSettle();
+            if (S.saving) return;
+        }
         showErr('');
 
         const form = $('sar-form');
@@ -1599,9 +1787,12 @@ $_sar_type_first = !empty($sarTypeFirst);
     // Tracking type: "OR No." label, the Trust Fund pick-list for an OR's parent, no parent field for a SARO / a "SARO" field for an
     // NCA (on a "What are you adding?" host), and the buttons of "What are you adding?"
     // (an NCA has no Nature of Fund, so choosing it hides that field — and a GAAAO reference generated for the SARO goes with it)
-    $('sar-type').addEventListener('change', () => { const cleared = syncNature(); syncReference(!cleared); syncParentMode(false); syncSaroBalance(); syncTypeChooser(); });
+    $('sar-type').addEventListener('change', () => { const cleared = syncNature(); syncReference(!cleared); syncParentMode(false); syncSaroBalance(); syncTypeChooser(); jevSchedule(true); });
     // the SARO's balance follows the amount being typed
-    $('sar-amount').addEventListener('input', () => { if (ncaUnderSaro()) syncSaroBalance(); });
+    $('sar-amount').addEventListener('input', () => { if (ncaUnderSaro()) syncSaroBalance(); jevRender(); });
+    // a SARO ID a Journal Entry Voucher carries gives the SARO its Amount (typed → after a short pause; field left → at once)
+    $('sar-ref').addEventListener('input', () => jevSchedule(false));
+    $('sar-ref').addEventListener('blur', () => jevSchedule(true));
     $('sar-seg').addEventListener('click', e => {
         const b = e.target.closest('.sar-seg-btn');
         if (!b || $('sar-type').value === b.dataset.id) return;

@@ -8,11 +8,12 @@
 --
 -- (the same idea as fims.budget_line_item_revision_transaction, "01 - table/50", for a budget line's revisions).
 --
--- Who writes it: SaroTransactionService::syncAllocation(), called by BudgetAllocationService whenever an RFA is created, changed (its SARO, its project blocks and so its
--- amount) or deleted. It makes the ledger say what the RFA says NOW — the RFA's amount (the total of its lines' requested amounts) against the SARO picked on the RFA form
--- (budget_allocation.fund_tracking_id, "02 - alter_table/68") — by appending the difference:
---   CHARGE      the SARO was attached to the RFA (or the RFA got an amount): amount = −(the RFA's amount)
---   ADJUSTMENT  the RFA's amount changed while attached: amount = the change (signed)
+-- Who writes it: SaroTransactionService::apply(), called by BudgetAllocationService when an RFA gets its LAST approval and whenever an RFA is created, changed (its SARO, its
+-- project blocks and so its amount) or deleted. It makes the ledger say what the RFA says NOW — the RFA's amount (the total of its lines' requested amounts) against the SARO
+-- picked on the RFA form (budget_allocation.fund_tracking_id, "02 - alter_table/68") — by appending the difference. An RFA charges its SARO only once it is APPROVED (its last
+-- approval): picking a SARO on a Draft / under-review RFA writes nothing.
+--   CHARGE      the RFA was approved with this SARO on it: amount = −(the RFA's amount)
+--   ADJUSTMENT  the amount of the approved RFA changed: amount = the change (signed)
 --   REVERSAL    the RFA no longer charges this SARO (taken off, another SARO picked, or the RFA deleted): amount = + what had been charged
 -- Rows are never updated or deleted, so the history stays: an RFA's own rows add up to what it charges the SARO now (0 once reversed).
 --
