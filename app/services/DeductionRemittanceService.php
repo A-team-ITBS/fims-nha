@@ -470,6 +470,8 @@ class DeductionRemittanceService
             $names = array_map(fn ($g) => self::AGENCIES[$g['remittance_agency']] ?? $g['remittance_agency'], $group);
             $lines[] = ['account_code' => self::AP_ACCOUNT, 'debit' => 0.0, 'credit' => $total, 'description' => 'Remittance payable — ' . implode(', ', $names) . " {$label}"];
             $employees = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}", 'DB');
+            $cosw = App\ExecuteScalar("SELECT payroll_type FROM fims.payroll_periods WHERE payroll_period_id = {$periodId}", 'DB') === 'COSW';
+            $headcount = $employees . ' ' . ($cosw ? ($employees === 1 ? 'worker' : 'workers') : ($employees === 1 ? 'employee' : 'employees'));
             $ref = $this->payrollRef($periodId);   // shown for reference only: the remittance DV itself takes no RFA
 
             return ['success' => true, 'data' => [
@@ -482,7 +484,7 @@ class DeductionRemittanceService
                     ? (self::AGENCY_PAYEE[$group[0]['remittance_agency']] ?? $names[0])
                     : 'Various agencies — ' . implode(', ', $names) . ' (per attached schedule)',
                 'particulars'    => 'Remittance of the ' . implode(', ', $names) . " deductions and government share for the {$label} payroll"
-                    . ' (employee share ₱' . number_format($emp, 2) . ', government share ₱' . number_format($gov, 2) . ", {$employees} employees"
+                    . ' (employee share ₱' . number_format($emp, 2) . ', government share ₱' . number_format($gov, 2) . ", {$headcount}"
                     . ($ref['text'] !== '' ? '; ' . $ref['text'] : '') . ').',
                 'account_code'   => $mainAcct ?? ($lines[0]['account_code'] ?? null),
                 'gross_amount'   => $total,
@@ -850,6 +852,11 @@ class DeductionRemittanceService
             $m['missing_dv']      = $n - $m['with_dv'];
             $ref = $this->payrollRef((int) $m['payroll_period_id']);   // for reference: the month's payroll DV and its RFA
             $m['payroll_rfa_nos'] = $ref['payroll_rfa_nos'];
+            // the payroll's whole headcount and kind — `employees` above counts only those with a deduction to remit (the page shows "1 of 5 workers with deductions")
+            $pp = App\ExecuteRow("SELECT p.payroll_type, (SELECT COUNT(*) FROM {$this->tRecord} r WHERE r.payroll_period_id = p.payroll_period_id) AS n
+                                    FROM fims.payroll_periods p WHERE p.payroll_period_id = " . (int) $m['payroll_period_id'], 'DB') ?: [];
+            $m['payroll_employees'] = (int) ($pp['n'] ?? $m['employees']);
+            $m['is_cosw'] = ($pp['payroll_type'] ?? '') === 'COSW';
             $m['status'] = match (true) {
                 $n > 0 && $m['confirmed_count'] === $n => 'CONFIRMED',
                 $n > 0 && $m['remitted_count'] === $n  => 'REMITTED',

@@ -200,6 +200,12 @@ const dr_amt  = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDig
 const dr_esc  = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
 const dr_date = s => { if (!s) return ''; const d = new Date(String(s).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? String(s) : d.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: '2-digit' }); };
 const dr_today = () => new Date().toISOString().slice(0, 10);
+// The month's headcount line: "7 employees", "1 employee", or "1 of 5 workers with deductions" when only some have something to remit (a CoSW payroll says "workers")
+const dr_headcount = m => {
+    const all = Number(m.payroll_employees || m.employees || 0), withDed = Number(m.employees || 0);
+    const word = n => m.is_cosw ? (n === 1 ? 'worker' : 'workers') : (n === 1 ? 'employee' : 'employees');
+    return withDed > 0 && withDed < all ? `${withDed} of ${all} ${word(all)} with deductions` : `${all} ${word(all)}`;
+};
 function dr_close(id) { $dr(id).classList.remove('open'); }
 
 /* ── List ───────────────────────────────────────────────────── */
@@ -242,10 +248,10 @@ function dr_render() {
         const gov = m.agencies.filter(a => a.agency !== 'INTERNAL').reduce((t, a) => t + Number(a.employer_share || 0), 0);
         const progress = m.with_dv
             ? `<span class="dr-progress">${m.with_dv} of ${m.agency_count} DVs created · ${m.remitted_count} remitted</span>`
-            : `<span class="dr-progress">${m.agency_count} agencies</span>`;
+            : `<span class="dr-progress">${m.agency_count} ${Number(m.agency_count) === 1 ? 'agency' : 'agencies'}</span>`;
         const month = `<tr class="dr-month${open ? ' open' : ''}">
                 <td><button type="button" class="dr-toggle" onclick="dr_toggle(${mi})" aria-expanded="${open}" title="Show the agencies">${open ? '▾' : '▸'}</button>
-                    <strong>${dr_esc(m.label)}</strong><div class="dr-hint" style="padding-left:18px;">${dr_esc(m.employees)} employees · ${m.payroll_dv_id
+                    <strong>${dr_esc(m.label)}</strong><div class="dr-hint" style="padding-left:18px;">${dr_headcount(m)} · ${m.payroll_dv_id
                         ? `Payroll DV <a href="${DR_VOUCHER_URL}?dv=${Number(m.payroll_dv_id)}" class="dr-link nha-mono">${dr_esc(m.payroll_dv_no)}</a>${(m.payroll_rfa_nos || []).length ? ' · RFA ' + m.payroll_rfa_nos.map(dr_esc).join(', ') : ''}`
                         : 'No payroll DV yet'}</div></td>
                 <td class="dr-num">${dr_amt(emp)}</td>
