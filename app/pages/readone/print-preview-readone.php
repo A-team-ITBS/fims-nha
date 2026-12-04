@@ -776,6 +776,7 @@ function prp_ffForm1601c(box, data) {
             ${line(cell('30', 'Total Tax Remittances Made', amt('i30', fg.i30), L), cell('31', 'Tax Still Due / (Over-remittance)', amt('i31', fg.i31), L))}
             ${line(cell('32', 'Surcharge', money('i32')), cell('33', 'Interest', money('i33')), cell('34', 'Compromise', money('i34')), cell('35', 'Total Penalties', amt('i35', fg.i35), L))}
             ${line(cell('36', 'TOTAL AMOUNT STILL DUE / (Over-remittance)', amt('i36', fg.i36), L))}
+            ${prp_1601cComputation(lk)}
             <div class="prp-ff-part">Signature (Non-Individual)</div>
             ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }), cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
             ${line(cell('', 'Tax Agent Accreditation No. / Attorney\'s Roll No.', inp('tax_agent_no')), cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`), cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
@@ -806,6 +807,35 @@ function prp_ffForm1601c(box, data) {
         el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
         prp_ffDirty = true;
     }));
+}
+
+/**
+ * 1601-C "Show computation": the month's items per employee (PayrollManagementService::bir1601cFigures() per_employee) — compensation (14),
+ * 13th month & benefits exempt this month (17, the ₱90,000 cap counted year-to-date; the year-to-date total beside it), de minimis (18),
+ * contributions (19), other non-taxable / PERA (20), taxable (14 less 17–20) and tax withheld (25), with totals that equal those items.
+ * Collapsed by default; display only. (Review item — remove this function, its call in prp_ffForm1601c() and per_employee if not kept.)
+ */
+function prp_1601cComputation(lk) {
+    const rows = lk.per_employee || [];
+    if (!rows.length) return '';
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cols = [['compensation', '14 Compensation'], ['benefits', '17 Benefits exempt'], ['de_minimis', '18 De minimis'], ['contributions', '19 Contributions'],
+                  ['non_taxable', '20 PERA / non-taxable'], ['taxable', 'Taxable (14 − 17…20)'], ['tax', '25 Tax withheld']];
+    const th = 'padding:6px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;text-align:right;background:var(--afims-surface-subtle,#F4F7FA);white-space:nowrap;';
+    const td = 'padding:5px 8px;border-top:1px solid var(--afims-border,#E4ECF2);font-size:var(--fs-sm);text-align:right;white-space:nowrap;';
+    const sum = k => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
+    const body = rows.map(r => `<tr><td style="${td}text-align:left;">${esc(r.name)}<div style="font-size:var(--fs-xs);color:var(--subtle,#62657E);">${esc(r.employee_no)}</div></td>
+        ${cols.map(([k]) => `<td style="${td}">${peso(r[k])}</td>`).join('')}<td style="${td}color:var(--subtle,#62657E);">${peso(r.benefits_ytd)}</td></tr>`).join('');
+    const total = `<tr style="font-weight:700;"><td style="${td}text-align:left;">Total (${rows.length})</td>${cols.map(([k]) => `<td style="${td}">${peso(sum(k))}</td>`).join('')}<td style="${td}"></td></tr>`;
+    return `<details class="prp-1601c-comp" style="margin:10px 0 4px;">
+        <summary style="cursor:pointer;font-weight:600;font-size:var(--fs-sm);color:var(--afims-primary,#0B3D91);">Show computation — the items above per employee</summary>
+        <p style="margin:6px 0;font-size:var(--fs-xs);color:var(--subtle,#62657E);">From the month's employee payrolls, by each pay item's Tax Treatment (Payroll Setup). Benefits are
+            exempt up to ₱90,000 per employee for the year and de minimis up to each benefit's limit, both counted year-to-date (the last column: exempt benefits so far this year).
+            The totals equal items 14, 17, 18, 19, 20, 22 (with 15 / 16 / 23 at zero) and 25.</p>
+        <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:900px;">
+            <thead><tr><th style="${th}text-align:left;">Employee</th>${cols.map(([, l]) => `<th style="${th}">${l}</th>`).join('')}<th style="${th}">Benefits exempt YTD</th></tr></thead>
+            <tbody>${body}${total}</tbody></table></div></details>`;
 }
 
 /**
