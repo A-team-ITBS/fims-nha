@@ -65,6 +65,9 @@ $sideMenu->addMenuItem(871, "mi_bur_page", $Language->menuPhrase("871", "MenuTex
 $sideMenu->addMenuItem(973, "mi_soa_generator_page", $Language->menuPhrase("973", "MenuText"), "SoaGeneratorPage", 552, "", AllowListMenu('{FIMS}soa-generator-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(977, "mi_financial_schedules_page", $Language->menuPhrase("977", "MenuText"), "FinancialSchedulesPage", 552, "", AllowListMenu('{FIMS}financial-schedules-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(980, "mi_treasury_reports_page", $Language->menuPhrase("980", "MenuText"), "TreasuryReportsPage", 552, "", AllowListMenu('{FIMS}treasury-reports-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(987, "mi_far1_reports_page", $Language->menuPhrase("987", "MenuText"), "Far1ReportsPage", 552, "", AllowListMenu('{FIMS}far1-reports-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(988, "mi_far2_reports_page", $Language->menuPhrase("988", "MenuText"), "Far2ReportsPage", 552, "", AllowListMenu('{FIMS}far2-reports-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(989, "mi_far3_reports_page", $Language->menuPhrase("989", "MenuText"), "Far3ReportsPage", 552, "", AllowListMenu('{FIMS}far3-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(394, "mci_Ledgers", $Language->menuPhrase("394", "MenuText"), "", -1, "", true, false, true, "fas fa-scale-balanced", "", false, true);
 $sideMenu->addMenuItem(393, "mi_general_ledger_page", $Language->menuPhrase("393", "MenuText"), "GeneralLedgerPage", 394, "", AllowListMenu('{FIMS}general-ledger-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(396, "mi_journals_page", $Language->menuPhrase("396", "MenuText"), "JournalsPage", 394, "", AllowListMenu('{FIMS}journals-page.php'), false, false, "", "", false, true);
