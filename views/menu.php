@@ -39,6 +39,7 @@ $sideMenu->addMenuItem(400, "mi_cob_page", $Language->menuPhrase("400", "MenuTex
 $sideMenu->addMenuItem(756, "mi_rfa_laa_monitoring_page", $Language->menuPhrase("756", "MenuText"), "RfaLaaMonitoringPage", 755, "", AllowListMenu('{FIMS}rfa-laa-monitoring-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(331, "mi_cash_position_page", $Language->menuPhrase("331", "MenuText"), "CashPositionPage", 755, "", AllowListMenu('{FIMS}cash-position-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(978, "mi_project_costing_page", $Language->menuPhrase("978", "MenuText"), "ProjectCostingPage", 755, "", AllowListMenu('{FIMS}project-costing-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(993, "mi_funding_authority_agreement_page", $Language->menuPhrase("993", "MenuText"), "FundingAuthorityAgreementPage", 755, "", AllowListMenu('{FIMS}funding-authority-agreement-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "MenuText"), "", -1, "", true, false, true, "fas fa-exchange-alt", "", false, true);
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
