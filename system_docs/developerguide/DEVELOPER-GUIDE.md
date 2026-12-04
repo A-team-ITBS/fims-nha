@@ -1220,8 +1220,11 @@ Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No
 | API | `app/routes/project_ledger.php`: `GET /project-ledger/filters`, `GET /project-ledger/summary` (tree + totals, accounts without lines), `GET /project-ledger/project/{code}` (accounts with lines) |
 | Service | `app/services/ProjectLedgerService.php` |
 
-- `linkSql()` = `(gl_id, project_code, ratio, link)`: tagged lines (`general_ledger.project_code`, ratio 1) UNION ALL untagged lines of a DV's JEVs joined to
-  `ProjectCostingService::dvShareSql(false)` summed per (dv, project). Admin Fee DVs are excluded there. Standalone JEVs without `project_code` never match.
+- `linkSql()` = `(gl_id, project_code, ratio, link)`: tagged lines (`general_ledger.project_code`, ratio 1, link `tagged`) UNION ALL the untagged
+  lines of a standalone JEV (no DV) whose tagged lines are all of one project (ratio 1, link `jev`; e.g. the Accounts Payable credit of an Infrastructure
+  recording JEV, where migration 02/69 tags only the WIP / CIP lines, so the project's entry balances; added 2026-12-04) UNION ALL untagged lines of a
+  DV's JEVs joined to `ProjectCostingService::dvShareSql(false)` summed per (dv, project). Admin Fee DVs are excluded there. Standalone JEVs without any
+  `project_code` never match.
 - `accountRows()`: per (project, account) `beginning_net` (fiscal_yr < FY), `debit` / `credit` (fiscal_yr = FY), all × ratio; `lineRows()`: the year's lines of one
   project; the running balance (`balance_net`) is built in PHP. Book filter on `general_ledger.book_id`; cost accounts via `costAccountSql()`.
 - Project names / program / sub-program / region come from `ProjectCostingService::projectRows()` (its program / region / q filters); a project with postings

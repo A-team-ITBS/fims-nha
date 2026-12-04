@@ -277,7 +277,8 @@ function pl_linesHtml(code, account) {
         <td class="u-nowrap">${pl_esc(l.jev_no || '#' + l.jev_id)}${l.jev_type ? `<div class="nha-td-xs">${pl_esc(l.jev_type)}</div>` : ''}</td>
         <td class="u-nowrap">${l.dv_id ? `<a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="Voucher?dv=${encodeURIComponent(l.dv_id)}" target="_blank" rel="noopener" title="Open the DV in a new tab">${PL_VIEW_ICON} ${pl_esc(l.dv_no || '#' + l.dv_id)}</a>` : PL_DASH}</td>
         <td>${pl_esc(l.particulars)} ${l.ratio < 0.999999 ? `<span class="nha-bdg nha-bdg-amber nha-bdg-xs" title="This DV covers several projects; this project's share">split ${(l.ratio * 100).toFixed(2)}%</span>` : ''}
-            ${l.link === 'tagged' ? '<div class="nha-td-xs">infrastructure entry (project on the line)</div>' : ''}</td>
+            ${l.link === 'tagged' ? '<div class="nha-td-xs">infrastructure entry (project on the line)</div>' : ''}
+            ${l.link === 'jev' ? '<div class="nha-td-xs">infrastructure entry (same JEV as the project\'s line)</div>' : ''}</td>
         <td ${PL_AMT}>${pl_amt(l.debit)}</td><td ${PL_AMT}>${pl_amt(l.credit)}</td><td ${PL_AMT}>${pl_bal(l.balance_net, a.debit_normal)}</td></tr>`));
     rows.push(`<tr class="u-font-semibold"><td></td><td colspan="3">Ending Balance</td><td ${PL_AMT}>${pl_amt(a.debit)}</td><td ${PL_AMT}>${pl_amt(a.credit)}</td><td ${PL_AMT}>${pl_bal(a.ending_net, a.debit_normal)}</td></tr>`);
     return `<table class="nha-tbl"><thead><tr><th>Date</th><th>JEV No.</th><th>DV No.</th><th>Particulars</th><th class="text-right">Debit</th><th class="text-right">Credit</th><th class="text-right">Balance</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;

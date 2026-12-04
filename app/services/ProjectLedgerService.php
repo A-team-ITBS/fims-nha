@@ -14,6 +14,8 @@ use PHPMaker2024\FIMS as App;
  *   2. by its DV the line's JEV (setup or payment) is of a DV whose rfa_allocation_ids cite Approved RFA / LAA blocks of the project;
  *                the line is split by the block's share of the DV (the ratio of ProjectCostingService::dvShareSql(), summed per project).
  *                Admin Fee DVs are left out (not project cost). Cancelled DVs are kept: their entry and its reversal net to zero.
+ *   1b. same JEV the untagged lines of a standalone JEV (no DV) whose tagged lines are all of one project — e.g. the Accounts
+ *                Payable credit of an Infrastructure recording JEV (only its WIP / CIP lines are tagged) — so the entry balances.
  *   A line that is tagged is never also taken through its DV (rule 1 wins), so nothing is counted twice.
  *   Standalone JEVs with no project_code (manual / adjusting entries) cannot be traced to a project and are not included.
  *
@@ -198,6 +200,15 @@ class ProjectLedgerService
     {
         return "SELECT g.gl_id, g.project_code, 1.0::numeric AS ratio, 'tagged' AS link
                   FROM {$this->tGl} g WHERE COALESCE(g.project_code, '') <> ''
+                UNION ALL
+                -- 1b. the other lines of a tagged standalone JEV (e.g. the Accounts Payable credit of an Infrastructure recording JEV:
+                --     only its WIP / CIP lines are tagged), so the project's entry balances; only when all its tagged lines are of ONE project
+                SELECT g.gl_id, t.project_code, 1.0::numeric AS ratio, 'jev' AS link
+                  FROM {$this->tGl} g
+                  JOIN {$this->tJev} j ON j.jev_id = g.jev_id AND j.dv_id IS NULL
+                  JOIN (SELECT jev_id, MIN(project_code) AS project_code FROM {$this->tGl}
+                         WHERE COALESCE(project_code, '') <> '' GROUP BY jev_id HAVING COUNT(DISTINCT project_code) = 1) t ON t.jev_id = g.jev_id
+                 WHERE COALESCE(g.project_code, '') = ''
                 UNION ALL
                 SELECT g.gl_id, p.project_code, p.ratio, 'dv' AS link
                   FROM {$this->tGl} g
