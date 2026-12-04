@@ -1004,10 +1004,13 @@ class FundTrackingServices
             // fetchFiltered()'s `type` param) — rather than hardcoded ids.
             // Supplemental Funds are NOT a tracking type: they are matched by
             // NATURE OF FUND further down.
+            // NDRRMC (the NDRRMC Registry's own type, "88 - fund_tracking_type_add_ndrrmc.sql") is totalled in the same query but reported in
+            // its own `ndrrmc_funds` block — it is not part of the SARO / NCA / Trust figures. null until that row exists.
             $typeIdMap = [
-                'SARO'  => $this->resolveTrackingTypeId('SARO'),
-                'NCA'   => $this->resolveTrackingTypeId('NCA'),
-                'TRUST' => $this->resolveTrackingTypeId('TRUST'),
+                'SARO'   => $this->resolveTrackingTypeId('SARO'),
+                'NCA'    => $this->resolveTrackingTypeId('NCA'),
+                'TRUST'  => $this->resolveTrackingTypeId('TRUST'),
+                'NDRRMC' => $this->resolveTrackingTypeId('NDRRMC'),
             ];
             $typeIds = array_values(array_filter($typeIdMap, fn ($id) => $id !== null));
 
@@ -1088,6 +1091,11 @@ class FundTrackingServices
                         'trust_funds_record_count' => (int) ($get($typeIdMap['TRUST'], 'record_count') ?? 0),
                         'supplemental_funds' => $supplementalFunds,
                         'supplemental_funds_record_count' => (int) ($supp['record_count'] ?? 0),
+                    ],
+                    // the NDRRMC Registry's summary cards (same fiscal-year / exclude_nature_of_fund filters as the SARO / NCA totals)
+                    'ndrrmc_funds' => [
+                        'ndrrmc_amount' => (float) ($get($typeIdMap['NDRRMC'], 'total_amount') ?? 0),
+                        'ndrrmc_record_count' => (int) ($get($typeIdMap['NDRRMC'], 'record_count') ?? 0),
                     ],
                 ],
                 'filters' => [

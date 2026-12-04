@@ -337,6 +337,8 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 // fiscal_year), exclude_nature_of_fund (a nature of fund id or name,
 // e.g. SUPPLEMENTAL — leaves that nature out of the SARO / NCA / Trust totals;
 // the Supplemental total itself is not affected).
+// The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
+// cards (it follows the same filters and is not part of the SARO / NCA / Trust figures).
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $response, $args) use ($Services) {
     try {

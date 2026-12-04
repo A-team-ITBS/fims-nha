@@ -24,6 +24,10 @@
  *   choose, so the Tracking Type field is not shown — that type is selected automatically — and, for OR, this is "the OR form": no Nature of
  *   Fund and no Bank Account No., and the Parent Fund field is the "Trust Fund", shown disabled once it is set (an OR added from a Trust
  *   Fund's "+", or an OR that already has one); an OR with no Trust Fund yet keeps the box enabled so one can be picked.
+ *   With ['NDRRMC'] (ndrrmc-registry-page.php) it is "the NDRRMC form": the SARO's fields held to the NDRRMC tracking type — Nature of Fund, Program /
+ *   Sub-Program / Project, Fiscal Year, Date, NDRRMC ID, Amount, Description, Bank Account No. and Supporting Documents — with no Parent Fund (an
+ *   NDRRMC record has none, and is always saved with parent_id null) and no JEV-taken Amount (that is a SARO's). The NDRRMC tracking type is a row of
+ *   fims.fund_tracking_type ("03 - alter_table/88"); without it the form says so.
  *
  *   $sarTypeFirst — optional, defaults to false. When true (and more than one type is allowed) the form opens with a
  *   "What are you adding?" choice — SARO or NCA — instead of the Tracking Type dropdown, and the rest of the form follows it:
@@ -264,7 +268,7 @@ $_sar_type_first = !empty($sarTypeFirst);
                         <label for="sar-project">Project</label>
                         <input type="text" id="sar-project" placeholder="Search project name…" autocomplete="off">
                         <input type="hidden" id="sar-project-code" value="">
-                        <span class="sar-hint">Link this SARO to a project (optional) — its Program and Sub-Program fill in</span>
+                        <span class="sar-hint" id="sar-project-hint">Link this SARO to a project (optional) — its Program and Sub-Program fill in</span>
                     </div>
                 </div>
             </div>
@@ -456,7 +460,9 @@ $_sar_type_first = !empty($sarTypeFirst);
     const EXCLUDE_NATURES = <?= json_encode($_sar_exclude_natures) ?>;   // natures of fund (upper-case names) this host leaves out
     const PARENT_TYPES = <?= json_encode($_sar_parent_types) ?>;         // tracking types the Parent Fund search is limited to; [] = any
     const TYPE_FIRST = <?= json_encode($_sar_type_first) ?>;             // true → the form opens with "What are you adding?" (SARO / NCA)
-    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund' };
+    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund', NDRRMC: 'National Disaster Risk Reduction and Management Council' };
+    // the NDRRMC page allows that one type only: its form is named for it (setMode)
+    const FORM_NAME = ALLOWED_TYPES.length === 1 && ALLOWED_TYPES[0] === 'NDRRMC' ? 'NDRRMC' : 'Fund Tracking';
     const U = {
         read:    id => API + '/fund_tracking/read/' + encodeURIComponent(id),
         add:     API + '/fund_tracking/add',
@@ -736,12 +742,19 @@ $_sar_type_first = !empty($sarTypeFirst);
         const pending = Object.keys(LOOKUPS).filter(k => !S.loaded[k] && (SUPP_FIELDS || k !== 'regions'));
         const results = await Promise.allSettled(pending.map(k => api(LOOKUPS[k].url)));
         const failed = [];
+        let noType = false;
         results.forEach((r, i) => {
             const k = pending[i];
-            if (r.status === 'fulfilled') { LOOKUPS[k].apply(r.value.data || []); S.loaded[k] = true; }
+            if (r.status === 'fulfilled') {
+                LOOKUPS[k].apply(r.value.data || []);
+                // none of the tracking types this host allows is in the database (the NDRRMC type before "03 - alter_table/88" has been run): nothing can be
+                // saved, and it is read again the next time the form opens rather than remembered as loaded
+                if (k === 'types' && !S.types.length) noType = true; else S.loaded[k] = true;
+            }
             else failed.push(`${LOOKUPS[k].label} (${r.reason.message})`);
         });
         if (failed.length) showErr('Could not load ' + failed.join(', ') + '. Close and reopen this form to try again.');
+        else if (noType) showErr('The ' + ALLOWED_TYPES.join(' / ') + ' tracking type is not set up in the system yet, so a record cannot be saved here.');
     }
 
     /* ── Parent Fund picker ─────────────────────────────────────── */
@@ -922,11 +935,15 @@ $_sar_type_first = !empty($sarTypeFirst);
     const isOr = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'OR';
     const isNca = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NCA';
     const isSaro = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'SARO';
-    // what the record's number field is called: the SARO ID of a SARO, the NCA ID of an NCA, the OR No. of an OR
-    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA ID' : 'SARO ID');
+    const isNdrrmc = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NDRRMC';
+    // what the record's number field is called: the SARO ID of a SARO, the NCA ID of an NCA, the OR No. of an OR, the NDRRMC ID of an NDRRMC record
+    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA ID' : isNdrrmc() ? 'NDRRMC ID' : 'SARO ID');
+    // Program / Sub-Program / Project: a SARO's fields, and an NDRRMC record's (it has the SARO's input fields) — no other type has them
+    const hasProject = () => isSaro() || isNdrrmc();
     // On a host that asks "What are you adding?": a SARO has no parent at all (the field is not on the form), and an NCA's one
     // field is the SARO it was released under ("SARO", offering SAROs only). Any other host keeps the plain "Parent Fund" field.
-    const parentHidden = () => typeChooserOn() && isSaro();
+    // An NDRRMC record never has a parent, on any host.
+    const parentHidden = () => (typeChooserOn() && isSaro()) || isNdrrmc();
     const ncaUnderSaro = () => typeChooserOn() && isNca();
     // An NCA has no Nature of Fund, Name or Bank Account No. (on that same host): those fields are not on the form and nothing is
     // saved for them (see syncNature).
@@ -981,9 +998,11 @@ $_sar_type_first = !empty($sarTypeFirst);
         // with the bank_account_id of an account picked while the form was still a SARO (and no number to go with it)
         if (noNatureBank) { $('sar-nature').value = ''; bankCombo.reset(); $('sar-bank-id').value = ''; }
         if (hide) $('sar-name').value = '';
-        // Program / Sub-Program / Project belong to a SARO only: any other type has no such fields, and a choice made while it was a SARO goes with it
-        const proj = isSaro();
+        // Program / Sub-Program / Project belong to a SARO and an NDRRMC record only: any other type has no such fields, and a choice made while it was
+        // one of those goes with it
+        const proj = hasProject();
         $('sar-project-row').style.display = proj ? '' : 'none';
+        $('sar-project-hint').textContent = 'Link this ' + (isNdrrmc() ? 'NDRRMC record' : 'SARO') + ' to a project (optional) — its Program and Sub-Program fill in';
         if (!proj) clearProject();
         const supp = isSupplemental();
         $('sar-name-group').style.display = supp || hide ? 'none' : '';
@@ -1517,9 +1536,9 @@ $_sar_type_first = !empty($sarTypeFirst);
         if (SUPP_FIELDS) payload.purpose = supp ? v('sar-purpose') : null;
         // always sent: for GAAAO it is the generated reference as the user left it (edited or not); blank = the API generates it
         payload.saro_id = v('sar-ref');
-        // Project and its Sub-Program: a SARO's pick (null clears them on update). Any other type has no such fields on the form, so the
-        // keys are left out and whatever the record already has stays exactly as it is.
-        if (isSaro()) {
+        // Project and its Sub-Program: a SARO's / NDRRMC record's pick (null clears them on update). Any other type has no such fields on the form, so
+        // the keys are left out and whatever the record already has stays exactly as it is.
+        if (hasProject()) {
             payload.project_code = projectCombo.value() || null;
             payload.sub_program = $('sar-sub-code').value || null;
         }
@@ -1532,7 +1551,7 @@ $_sar_type_first = !empty($sarTypeFirst);
 
     /* ── Open / populate / close ────────────────────────────────── */
     function setMode() {
-        $('sar-title').textContent = S.editId ? 'Fund Tracking — Edit Entry' : 'Fund Tracking — New Entry';
+        $('sar-title').textContent = FORM_NAME + (S.editId ? ' — Edit Entry' : ' — New Entry');
         $('sar-save').textContent = S.editId ? 'Update Record' : 'Save Record';
     }
 
@@ -1594,7 +1613,7 @@ $_sar_type_first = !empty($sarTypeFirst);
         syncReference(true);
 
         // the saved project, with its Program and Sub-Program (see setProject)
-        if (isSaro()) setProject(r.project_code, r.sub_program);
+        if (hasProject()) setProject(r.project_code, r.sub_program);
 
         $('sar-ref').value = r.saro_id || '';
         S.jev.asked = (r.saro_id || '').trim().toLowerCase();   // the saved SARO ID is not asked about — the saved Amount stays unless the ID is changed
