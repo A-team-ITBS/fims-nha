@@ -61,6 +61,46 @@ class RfaPrintService
     }
 
     /**
+     * The "Computed by FIMS" figures — readone/memo-process-readone.php's own card next to Budget Allocation
+     * Lines, FMD only (PrintPayloadService::forAllocation() gates it there, by GlobalService::canPrintAllocationForm()
+     * before ever calling this). The SAME Part II math model() already works out from the COB lines an RFA draws
+     * on (cobFigures(), above) — just exposed as data instead of baked into the printed HTML, so it can show live
+     * in the review screen without opening the print preview. Keyed by MEANING, not the print form's own
+     * a/b/c/g/h/j letters (which do not line up 1:1 with what each row's printed label actually says — that
+     * mismatch is the legal paper form's own long-standing wording, not something to "fix" here):
+     *   funds_available     = model()'s $a  (fund balance + account payable)
+     *   contracted_planned  = model()'s $b  (this RFA's amount + account payable)
+     *   balance             = model()'s $c  (funds_available − contracted_planned)
+     *   payments_for_year   = model()'s $g  (the COB's disbursement for the year)
+     *   rfa_amount          = model()'s $h  (this RFA's own requested amount)
+     *   total_allotment     = model()'s $j  (rfa_amount ± adjustment — no adjustment in this live, read-only
+     *                         context, since e/f/i are typed fresh on each print and never saved to the
+     *                         database, so total_allotment always equals rfa_amount here)
+     * null when there is no COB line to read — same as model()'s own a/b/c/g, which print blank in that case.
+     */
+    public static function computedByFims(array $cobLineItemIds, float $requestedAmount): ?array
+    {
+        if (!$cobLineItemIds) {
+            return null;
+        }
+        $cob = (new CobService())->figuresForLines($cobLineItemIds);
+        if (!$cob) {
+            return null;
+        }
+        $fundsAvailable = round($cob['fund_balance'] + $cob['account_payable'], 2);
+        $contractedPlanned = round($requestedAmount + $cob['account_payable'], 2);
+
+        return [
+            'funds_available' => $fundsAvailable,
+            'contracted_planned' => $contractedPlanned,
+            'balance' => round($fundsAvailable - $contractedPlanned, 2),
+            'payments_for_year' => round((float) ($cob['disbursement'] ?? 0), 2),
+            'rfa_amount' => round($requestedAmount, 2),
+            'total_allotment' => round($requestedAmount, 2),
+        ];
+    }
+
+    /**
      * RFA model. Payload (all optional):
      *   allocation_number (or rfa_no), date, payee_name (requesting office),
      *   requesting_department_type ('MAIN' → STAFF form) or requesting_department_id /
@@ -198,15 +238,18 @@ class RfaPrintService
             'part_a'        => $partA,
             'part_b'        => $partB,
             'funding'       => [
+                'ng_support' => $flag('ng_support'),
                 'subsidy'    => $flag('subsidy'),
                 'equity'     => $flag('equity'),
                 'corporate'  => $flag('corporate_receipts'),
-                // the SARO is FMD's to assign, so its number and date are the Finance Unit's own entries (the "No.:" / "Date:" labels stay)
+                // Which fund record the RFA is charged to is FMD's own call (the "SARO is FMD's to assign" — same
+                // for which Trust Fund / OR), so the SARO No./Date AND the Trust Fund's Name of Agency / OR No. /
+                // Date are all Finance Unit entries alike: blank for anyone else (the "No.:" / "Date:" labels stay).
                 'saro_no'    => $p2Amounts ? PrintService::text($fs['saro_no'] ?? '') : '',
                 'saro_date'  => $p2Amounts ? PrintService::text($fs['saro_date'] ?? '') : '',
-                'or_no'      => PrintService::text($fs['or_no'] ?? ''),
-                'or_date'    => PrintService::text($fs['or_date'] ?? ''),
-                'agency'     => PrintService::text($fs['agency_name'] ?? ''),
+                'or_no'      => $p2Amounts ? PrintService::text($fs['or_no'] ?? '') : '',
+                'or_date'    => $p2Amounts ? PrintService::text($fs['or_date'] ?? '') : '',
+                'agency'     => $p2Amounts ? PrintService::text($fs['agency_name'] ?? '') : '',
             ],
             'cert_funds'    => [
                 'name'  => PrintService::text($p['certified_funds_name'] ?? ''),
@@ -237,8 +280,9 @@ class RfaPrintService
     {
         $e   = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $sym = static fn (string $s) => '<span class="sym">' . $s . '</span>';   // ₱ ☐ ☒ — not in Helvetica
-        $chk = static fn (bool $on) => '<span class="sym">' . ($on ? '☒' : '☐') . '</span>';
-        $blank = static fn (string $v, int $n = 20) => $v !== '' ? $v : str_repeat('_', $n);
+        // A ticked box is as much a filled-in detail as any typed value, so it gets the same .fill (blue) treatment.
+        $chk = static fn (bool $on) => $on ? '<span class="sym fill">☒</span>' : '<span class="sym">☐</span>';
+        $blank = static fn (string $v, int $n = 20) => $v !== '' ? '<span class="fill">' . htmlspecialchars($v, ENT_QUOTES, 'UTF-8') . '</span>' : str_repeat('_', $n);
 
         // "Part II only" (see model()): the whole form is still laid out — same text, same rules, so every line falls where it does on the
         // originating's printed copy — but the template is drawn in white on paper (Dompdf cannot show a child of a `visibility:hidden`
@@ -254,10 +298,11 @@ class RfaPrintService
                 if ($row[0] === 'text') {
                     $out .= '<div class="r">' . $e($row[1]) . '</div>';
                 } elseif ($row[0] === 'project') {
-                    $out .= '<div class="r">   <u>' . $e($row[1] !== '' ? $row[1] : str_repeat('_', 12)) . '</u></div>';
+                    $out .= $row[1] !== ''
+                        ? '<div class="r">   <u class="fill">' . $e($row[1]) . '</u></div>'
+                        : '<div class="r">   <u>' . $e(str_repeat('_', 12)) . '</u></div>';
                 } else {
                     [, $label, $value, $prefix] = $row;
-                    $slot  = $value === '' ? str_repeat('_', 14) : str_repeat('_', max(0, 14 - strlen($value))) . $value;
                     $small = $value !== '' && strlen(str_replace(',', '', $value)) > 12;
                     $label = str_replace('●', '<span class="sym">●</span>', $e($label));   // ● not in Helvetica
                     if ($ghost) {
@@ -267,8 +312,11 @@ class RfaPrintService
                         $out .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix) . $pad . $ink . '</td></tr></table>';
                         continue;
                     }
-                    $out  .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix)
-                        . '<u' . ($small ? ' class="sm"' : '') . '>' . $e($slot) . '</u></td></tr></table>';
+                    // Same slot (underscores + the typed value, right-aligned), but the value itself is blue (.fill)
+                    // so it reads apart from the template's own underscores, same as every other filled-in field.
+                    $pad = '<u' . ($small ? ' class="sm"' : '') . '>' . $e(str_repeat('_', max(0, 14 - strlen($value)))) . '</u>';
+                    $fill = $value === '' ? '' : '<span class="fill' . ($small ? ' sm' : '') . '">' . $e($value) . '</span>';
+                    $out  .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix) . $pad . $fill . '</td></tr></table>';
                 }
             }
             return $out;
@@ -277,12 +325,14 @@ class RfaPrintService
         // Particulars: a table row can't split across PDF pages, so every line
         // but the last is a plain (splittable) block; the last line shares a row
         // with the amount — unless it is very long, then the amount gets its own row.
-        $amountCell = '<b>' . $sym('₱') . ' ' . $e($m['amount']) . '</b>';
+        $amountCell = '<b class="fill">' . $sym('₱') . ' ' . $e($m['amount']) . '</b>';
         $desc  = '<table class="desc"><tr><td>DESCRIPTION/NATURE OF REQUEST</td><td class="amt"><b>AMOUNT</b></td></tr></table>';
         if (($m['desc_heading'] ?? '') !== '') {
             $desc .= '<div class="dline"><b>' . $e($m['desc_heading']) . '</b></div>';   // regional form
         }
-        $ln    = static fn (string $v) => !empty($m['particulars_bold']) ? '<b>' . $e($v) . '</b>' : $e($v);
+        // The particulars themselves are the RFA's own typed Description / Nature of Request — filled-in content,
+        // same blue (.fill) as every other dynamic value (the regional form's bold "Re:" wording stays as it was).
+        $ln    = static fn (string $v) => '<span class="fill">' . (!empty($m['particulars_bold']) ? '<b>' . $e($v) . '</b>' : $e($v)) . '</span>';
         $lines = $m['particulars'];
         if (!$lines) {
             $desc .= '<table class="desc">' . str_repeat('<tr><td>&nbsp;</td><td></td></tr>', 4) . '</table>';
@@ -299,7 +349,7 @@ class RfaPrintService
         $c  = $m['cert'];
         $fs = $m['funding'];
         $nameLine = static fn (string $name) => $name !== ''
-            ? '<b><u>' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</u></b>'
+            ? '<b><u class="fill">' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</u></b>'
             : str_repeat('_', 20);
 
         // the name under RECOMMENDING APPROVAL in "Part II only": in ink, sitting on the template's own line
@@ -313,8 +363,11 @@ class RfaPrintService
             if ($ghost && $v !== '') {
                 return '<span class="ink">' . $e($v) . '</span><u>' . $e(str_repeat('_', max(0, 14 - strlen($v)))) . '</u>';
             }
+            if ($v === '') {
+                return '<u>' . $e(str_repeat('_', 14)) . '</u>';
+            }
 
-            return '<u>' . $e($v !== '' ? $v : str_repeat('_', 14)) . '</u>';
+            return '<u class="fill">' . $e($v) . '</u>';
         };
 
         [$top, $hdrCss] = PrintService::repeatingHeaderCss($m, 540, 100, 21.6, 6);
@@ -355,6 +408,19 @@ class RfaPrintService
             . '.fld{width:232.5pt;margin-bottom:2pt;}.fld td.l{white-space:pre;}.fld td.v{text-align:right;white-space:nowrap;}'
             . '.sm{font-size:9pt;}'
             . '.fs{line-height:1.3;}.fs td{white-space:nowrap;}.c{text-align:center;}'
+            // Every filled-in / typed detail (as opposed to the template's own static wording and blank slots) —
+            // the RFA's own data — prints in this blue instead of black: the payee, date, description, amount,
+            // Part II figures, Funding Source entries and signatory names. Screen preview only — Dompdf (the
+            // actual PDF, $media 'print') and the DOCX (scripts/gen_rfa_docx.js, a separate code path entirely)
+            // both keep the plain black the form has always printed. Also left out of "Part II only" ($ghost):
+            // there, every one of these same spots is already handled by its own, pre-existing rule — the three
+            // the Finance Unit itself fills at this step (Part II amounts, SARO No./Date, the RECOMMENDING
+            // APPROVAL name) are `.ink` (real black, not blue — it is meant to print onto an already-printed
+            // sheet), and everything else (payee, date, particulars, amount, the Funding Source checkboxes/Name of
+            // Agency/OR, all already on that sheet) stays the muted template colour ($tint) — .fill only adds a
+            // colour, so leaving its rule out here means every span still wearing the class simply inherits $tint,
+            // unchanged from before this class existed.
+            . (!$ghost && $media !== 'print' ? '.fill{color:#0035A9;}' : '')
             . ($ghost
                 ? '.type,.rule,.dbl{border-bottom-color:' . $tint . ';}'
                     . '.ink{color:#000;text-decoration:none;}'
@@ -369,13 +435,13 @@ class RfaPrintService
             . '<p class="j" style="margin-top:12pt;">REQUEST FOR FUND ALLOTMENT NO. (To be filled-out by ' . $e($m['filled_out_by']) . ') '
             // (Part II only: always the blank spot — the originating's copy was printed before the RFA was approved, when it is blank, and
             // a longer number must not be able to wrap the line and push everything below it off that copy's lines. It is white anyway.)
-            . ($m['rfa_no'] !== '' && !$ghost ? '<b><u>' . $e($m['rfa_no']) . '</u></b>' : '____________') . '</p>'
+            . ($m['rfa_no'] !== '' && !$ghost ? '<b><u class="fill">' . $e($m['rfa_no']) . '</u></b>' : '____________') . '</p>'
             . '<p class="j">(For Job Orders, Contracts, Loan Agreements, Project Proposals,</p>'
             . '<p class="j"> Change Orders, Price Escalations, etc.)</p>'
             . '<p class="type">   ' . $e($m['rfa_type']) . '</p>'
             . '<table style="width:100%;margin:12pt 0 6pt;"><tr>'
-            . '<td style="width:360pt;">ALLOTMENT TO BE MADE IN FAVOR OF:&nbsp; ' . ($m['payee'] !== '' ? '<b><u>' . $e($m['payee']) . '</u></b>' : str_repeat('_', 20)) . '</td>'
-            . '<td>DATE:&nbsp; <b><u>' . $e($m['date']) . '</u></b></td></tr></table>'
+            . '<td style="width:360pt;">ALLOTMENT TO BE MADE IN FAVOR OF:&nbsp; ' . ($m['payee'] !== '' ? '<b><u class="fill">' . $e($m['payee']) . '</u></b>' : str_repeat('_', 20)) . '</td>'
+            . '<td>DATE:&nbsp; <b><u class="fill">' . $e($m['date']) . '</u></b></td></tr></table>'
             . '<div class="rule"></div>'
             . $desc
             . '<p style="margin-bottom:4pt;">&nbsp;</p>'
@@ -383,7 +449,9 @@ class RfaPrintService
             . '<table class="cc"><tr><td class="lbl">CERTIFIED CORRECT:</td><td>Allotment/Obligation item necessary, lawful and incurred under my direct supervision chargeable against my regional/department/district budget, prices just and reasonable and not in excess of current rates locality.</td></tr></table>'
             . '<p style="margin-bottom:6pt;">&nbsp;</p>'
             . '<table class="half"><tr><td></td><td>' . $nameLine($c['name'])
-            . '<div>' . $e($c['role']) . '</div><div>' . $e($c['title']) . '</div><div>' . $e($c['office']) . '</div></td></tr></table>'
+            . '<div>' . $e($c['role']) . '</div>'
+            . '<div>' . ($c['title'] !== '' ? '<span class="fill">' . $e($c['title']) . '</span>' : $e($c['title'])) . '</div>'
+            . '<div>' . ($c['office'] !== '' ? '<span class="fill">' . $e($c['office']) . '</span>' : $e($c['office'])) . '</div></td></tr></table>'
             . '<p>&nbsp;</p><div class="dbl"></div>'
             . '<p class="ul" style="margin-bottom:6pt;">Part II: To be accomplished by the ' . $e($m['part2_by']) . '</p>'
             . '<table class="p2"><tr>'
@@ -393,16 +461,16 @@ class RfaPrintService
             . '</tr></table>'
             . '<p class="ul" style="margin:6pt 0 4pt 36.7pt;">C. Funding Source:</p>'
             . '<table class="fs">'
-            . '<tr><td style="width:36.7pt;"></td><td style="width:148.3pt;">NG Support</td><td style="width:145pt;"></td><td style="width:210pt;">Others:</td></tr>'
-            . '<tr><td></td><td></td><td></td><td>Name of Agency: ' . $e($blank($fs['agency'], 10)) . '</td></tr>'
+            . '<tr><td style="width:36.7pt;"></td><td style="width:148.3pt;">NG Support&nbsp; ' . $chk($fs['ng_support']) . '</td><td style="width:145pt;"></td><td style="width:210pt;">Others:</td></tr>'
+            . '<tr><td></td><td></td><td></td><td>Name of Agency: ' . $blank($fs['agency'], 10) . '</td></tr>'
             . '<tr><td></td><td>Subsidy&nbsp; ' . $chk($fs['subsidy']) . '</td><td></td><td>Equity&nbsp; ' . $chk($fs['equity']) . '</td></tr>'
             . '<tr><td></td><td class="c ul">SARO</td><td class="c ul">OR</td><td class="c ul">Corporate Receipts</td></tr>'
-            . '<tr><td></td><td>No.: ' . $saroSlot($fs['saro_no']) . '</td><td>No.: ' . $e($blank($fs['or_no'], 14)) . '</td><td class="c">' . $chk($fs['corporate']) . '</td></tr>'
-            . '<tr><td></td><td>Date: ' . $saroSlot($fs['saro_date']) . '</td><td>Date: ' . $e($blank($fs['or_date'], 14)) . '</td><td></td></tr>'
+            . '<tr><td></td><td>No.: ' . $saroSlot($fs['saro_no']) . '</td><td>No.: ' . $blank($fs['or_no'], 14) . '</td><td class="c">' . $chk($fs['corporate']) . '</td></tr>'
+            . '<tr><td></td><td>Date: ' . $saroSlot($fs['saro_date']) . '</td><td>Date: ' . $blank($fs['or_date'], 14) . '</td><td></td></tr>'
             . '</table>'
             . '<div class="c" style="margin-top:8pt;margin-bottom:10pt;">CERTIFIED FUNDS AVAILABLE:</div>'
             . '<div class="c"><b>_______________________</b></div>'
-            . '<div class="c">' . $e($m['cert_funds']['name']) . '&nbsp;</div>'
+            . '<div class="c">' . ($m['cert_funds']['name'] !== '' ? '<span class="fill">' . $e($m['cert_funds']['name']) . '</span>' : $e($m['cert_funds']['name'])) . '&nbsp;</div>'
             . '<div class="c" style="margin-bottom:6pt;">' . $e($m['cert_funds']['title']) . '</div>'
             . '<div class="dbl" style="margin-top:6pt;"></div>'
             . '<table class="half"><tr>'

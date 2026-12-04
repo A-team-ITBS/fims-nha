@@ -10,10 +10,10 @@ use PHPMaker2024\FIMS\Service\GlobalService;
  * Personal Services (chart-of-accounts '5-01') and Maintenance and Other Operating Expenses ('5-02'),
  * rolled up from every APPROVED budget request's line items — see BurService for what each figure means.
  *
- *   GET /bur/filters              the Fiscal Year filter's options (years that have approved PS / MOOE budget)
- *   GET /bur/rollup?fiscal_yr=    the report: one row per chart-of-accounts code that carries approved budget
- *                                 (directly or through a descendant), plus the grand totals (the KPI cards).
- *                                 fiscal_yr omitted = every year combined.
+ *   GET /bur/filters                   the Fiscal Year filter's options (years that have approved PS / MOOE budget)
+ *   GET /bur/all?fiscal_yr=&type=      the report: one row per chart-of-accounts code that carries approved budget
+ *                                      (directly or through a descendant), plus the grand totals (the KPI cards).
+ *                                      fiscal_yr omitted = every year combined; type is 'PS' or 'MOOE' (omitted = both).
  *   GET /bur/rollup-for-request/{budget_reference_number}   the same tree, scoped to ONE budget request instead
  *                                 of the caller's whole RC / fiscal year — backs a COE request's own "View" /
  *                                 "Budget Preview" once it is Approved (budget-preview-readone.php).
@@ -37,11 +37,12 @@ $app->get('/bur/filters', function ($request, $response, $args) use ($BurService
     return $response->withJson($result, $result['success'] ? 200 : 500);
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-$app->get('/bur/rollup', function ($request, $response, $args) use ($BurService, $burScopeRcId) {
+$app->get('/bur/all', function ($request, $response, $args) use ($BurService, $burScopeRcId) {
     $params = $request->getQueryParams();
     $fiscalYr = isset($params['fiscal_yr']) && $params['fiscal_yr'] !== '' ? (int) $params['fiscal_yr'] : null;
+    $type = isset($params['type']) && $params['type'] !== '' ? (string) $params['type'] : null;
 
-    $result = $BurService->fetchRollup($fiscalYr, $burScopeRcId($request));
+    $result = $BurService->fetchRollup($fiscalYr, $burScopeRcId($request), $type);
 
     return $response->withJson($result, $result['success'] ? 200 : 500);
 })->add($accessMiddleware)->add($jwtMiddleware);

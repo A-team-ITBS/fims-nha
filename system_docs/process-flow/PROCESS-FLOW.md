@@ -34,9 +34,9 @@ account needs both set correctly (Section 1, step 2).
 |---|---|---|
 | System Administrator | any | 1 |
 | Requesting office user | a Regional / District office | 3, 5, 6, 8 |
-| Budget Officer | Financial Management Department — FMD (RC 013) | 3 |
+| Budget Officer | Financial Management Department — FMD (RC 013) | 3, 5, 6 |
 | Budget Head | FMD (RC 013) | 3 |
-| FMD Section Chief | FMD (RC 013) | 5, 6 |
+| FMD Division Chief | FMD (RC 013) | 5, 6 |
 | FMD Division Manager | FMD (RC 013) | 5, 6 |
 | FMD Department Manager | FMD (RC 013) | 5, 6 |
 | FMD user (Fund Sourcing) | FMD (RC 013) | 2, 8 (FMD review of the DV), 8C (approve the admin fee billings) |
@@ -242,39 +242,45 @@ The project appears in **COB Monitoring** and **RFA / LAA Monitoring** only. It 
 ## 5. Request for Allocation — CBA
 
 **Needs:** an approved COB (Section 3). **Sidebar:** Budget Process → Request for Allocation (CBA). FMD reviews from
-the same list with **Process**. **Statuses:** Draft, For Review, For Division Manager, For Department Manager,
-Approved, Returned, Returned to Section Chief, Returned to Division Manager.
+the same list with **Process**. **Statuses:** Draft, For Review, For Division Chief, For Division Manager, For Department Manager,
+Approved, Returned, Returned to Budget Officer, Returned to Division Chief, Returned to Division Manager.
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
 | 1 | Requesting office user | Budget Process → Request for Allocation (CBA) | New: pick approved COB budget lines, requested amount per line, program / project, category, description; attach documents; save | Status Draft — Print Preview available |
 | 2 | Requesting office user | Request for Allocation (CBA) | Submit for Review | Status For Review |
-| 3 | FMD Section Chief | Request for Allocation (CBA) → Process | Approve | Status For Division Manager |
-| 3a | FMD Section Chief (alternative) | Process | Return with remarks | Status Returned — office edits and repeats step 2 |
-| 4 | FMD Division Manager | Process | Approve | Status For Department Manager |
-| 4a | FMD Division Manager (alternative) | Process | Return | Status Returned to Section Chief — repeat step 3 |
-| 5 | FMD Department Manager | Process | Approve | Status Approved; a CBA number is assigned |
-| 5a | FMD Department Manager (alternative) | Process | Return | Status Returned to Division Manager — repeat step 4 |
-| 6 | FMD user or administrator (print); any user (COB Monitoring) | Request for Allocation (CBA) → Print; Monitoring → COB Monitoring | Print the CBA (FMD and administrators only — others have no Print, and the API refuses them); open the COB lines | CBA column = the CBA amount; Available reduced by it |
+| 3 | Budget Officer | Request for Allocation (CBA) → Process | Approve | Status For Division Chief |
+| 3a | Budget Officer (alternative) | Process | Return with remarks | Status Returned — office edits and repeats step 2 |
+| 4 | FMD Division Chief | Process | Approve | Status For Division Manager |
+| 4a | FMD Division Chief (alternative) | Process | Return | Status Returned to Budget Officer — repeat step 3 |
+| 5 | FMD Division Manager | Process | Approve | Status For Department Manager |
+| 5a | FMD Division Manager (alternative) | Process | Return | Status Returned to Division Chief — repeat step 4 |
+| 6 | FMD Department Manager | Process | Approve | Status Approved; a CBA number is assigned |
+| 6a | FMD Department Manager (alternative) | Process | Return | Status Returned to Division Manager — repeat step 5 |
+| 7 | FMD user or administrator (print); any user (COB Monitoring) | Request for Allocation (CBA) → Print; Monitoring → COB Monitoring | Print the CBA (FMD and administrators only — others have no Print, and the API refuses them); open the COB lines | CBA column = the CBA amount; Available reduced by it |
 
 ```mermaid
 flowchart TD
     START(["Start"]) --> S1["STEP 1 — CREATE THE CBA<br/>Requesting office — Request for Allocation (CBA)<br/>• Approved COB lines and requested amounts<br/>• Program / project, category, description<br/>• Supporting documents<br/>• Status: Draft"]
     S1 --> S2["STEP 2 — SUBMIT FOR REVIEW<br/>Requesting office<br/>• Status: For Review"]
-    S2 --> S3["STEP 3 — SECTION CHIEF<br/>FMD Section Chief — Process"]
+    S2 --> S3["STEP 3 — BUDGET OFFICER<br/>Budget Officer — Process"]
     S3 --> D1{"Approved?"}
     D1 -->|"No — Return"| R1["Office informed — Returned<br/>• Remarks required<br/>• Office edits and resubmits"]
     R1 --> S2
-    D1 -->|"Yes"| S4["STEP 4 — DIVISION MANAGER<br/>FMD Division Manager — Process<br/>• Status: For Division Manager"]
-    S4 --> D2{"Approved?"}
-    D2 -->|"No — Return"| R2["Returned to Section Chief"]
-    R2 --> S3
-    D2 -->|"Yes"| S5["STEP 5 — DEPARTMENT MANAGER<br/>FMD Department Manager — Process<br/>• Status: For Department Manager"]
-    S5 --> D3{"Approved?"}
+    D1 -->|"Yes"| S4["STEP 4 — DIVISION CHIEF<br/>FMD Division Chief — Process<br/>• Status: For Division Chief"]
+    S4 --> D1b{"Approved?"}
+    D1b -->|"No — Return"| R1b["Returned to Budget Officer"]
+    R1b --> S3
+    D1b -->|"Yes"| S5["STEP 5 — DIVISION MANAGER<br/>FMD Division Manager — Process<br/>• Status: For Division Manager"]
+    S5 --> D2{"Approved?"}
+    D2 -->|"No — Return"| R2["Returned to Division Chief"]
+    R2 --> S4
+    D2 -->|"Yes"| S6["STEP 6 — DEPARTMENT MANAGER<br/>FMD Department Manager — Process<br/>• Status: For Department Manager"]
+    S6 --> D3{"Approved?"}
     D3 -->|"No — Return"| R3["Returned to Division Manager"]
-    R3 --> S4
-    D3 -->|"Yes"| S6["STEP 6 — APPROVED<br/>• Status: Approved<br/>• CBA number assigned<br/>• Funds reserved on each COB line<br/>(available balance goes down)<br/>• Print the CBA"]
-    S6 --> END(["CBA approved — go to Section 6"])
+    R3 --> S5
+    D3 -->|"Yes"| S7["STEP 7 — APPROVED<br/>• Status: Approved<br/>• CBA number assigned<br/>• Funds reserved on each COB line<br/>(available balance goes down)<br/>• Print the CBA"]
+    S7 --> END(["CBA approved — go to Section 6"])
 ```
 
 ## 6. Request for Allocation — RFA / LAA and CAF
@@ -286,27 +292,27 @@ chain and statuses as the CBA.
 |---|---|---|---|---|
 | 1 | Requesting office user | Budget Process → Request for Allocation (RFA/LAA) | New RFA (or LAA): link the approved parent CBA; for an RFA the vendor, PR and PO numbers and amounts; amount per budget line; save | Status Draft |
 | 2 | Requesting office user | Request for Allocation (RFA/LAA) | Submit for Review | Status For Review |
-| 3–5 | FMD Section Chief → Division Manager → Department Manager | Process | Approve at each step (returns work as in Section 5) | Status Approved; RFA / LAA number assigned |
-| 5b | FMD Department Manager (alternative) | Process | Approve an amount larger than the CBA's remaining reserved balance | Approval blocked — lower the amount or link another CBA |
-| 6 | FMD user (a superadmin is exempt from the restrictions) | Approved RFA row → Actions → Create CAF | Create the Certificate as to Availability of Funds — only an FMD user can, only for an RFA whose status is Approved, and only while that RFA has no CAF yet (the action disappears once it has one) | CAF saved; Print CAF available |
-| 7 | FMD user or administrator (print); any user (COB Monitoring) | Print; Monitoring → COB Monitoring | Print the RFA / LAA (FMD and administrators only) and the CAF; open the COB lines. An RFA / LAA drawing from several CBAs prints the summed amounts — an RFA shows the first block's project, an LAA no project | RFA / LAA column increased; Remaining reduced |
+| 3–6 | Budget Officer → Division Chief → Division Manager → Department Manager | Process | Approve at each step (returns work as in Section 5) | Status Approved; RFA / LAA number assigned |
+| 6b | FMD Department Manager (alternative) | Process | Approve an amount larger than the CBA's remaining reserved balance | Approval blocked — lower the amount or link another CBA |
+| 7 | FMD user (a superadmin is exempt from the restrictions) | Approved RFA row → Actions → Create CAF | Create the Certificate as to Availability of Funds — only an FMD user can, only for an RFA whose status is Approved, and only while that RFA has no CAF yet (the action disappears once it has one) | CAF saved; Print CAF available |
+| 8 | FMD user or administrator (print); any user (COB Monitoring) | Print; Monitoring → COB Monitoring | Print the RFA / LAA (FMD and administrators only) and the CAF; open the COB lines. An RFA / LAA drawing from several CBAs prints the summed amounts — an RFA shows the first block's project, an LAA no project | RFA / LAA column increased; Remaining reduced |
 
 ```mermaid
 flowchart TD
     START(["Start"]) --> S1["STEP 1 — CREATE THE RFA / LAA<br/>Requesting office — Request for Allocation (RFA/LAA)<br/>• RFA or LAA, CO / COE<br/>• Parent CBA (approved)<br/>• RFA: vendor, PR and PO numbers<br/>• Amount per budget line<br/>• Status: Draft"]
     S1 --> S2["STEP 2 — SUBMIT FOR REVIEW<br/>Requesting office<br/>• Status: For Review"]
-    S2 --> S3["STEP 3 TO 5 — FMD REVIEW CHAIN<br/>FMD Section Chief → Division Manager →<br/>Department Manager — Process"]
+    S2 --> S3["STEP 3 TO 6 — FMD REVIEW CHAIN<br/>Budget Officer → Division Chief →<br/>Division Manager → Department Manager — Process"]
     S3 --> D1{"Approved at every step?"}
     D1 -->|"No — Return"| R1["Returned one step back<br/>(or to the office)<br/>• Remarks required"]
     R1 --> S2
     D1 -->|"Yes"| D2{"Parent CBA has enough<br/>reserved balance?"}
     D2 -->|"No"| R2["Final approval blocked<br/>• Lower the amount or<br/>link another CBA"]
     R2 --> S1
-    D2 -->|"Yes"| S6["STEP 6 — APPROVED<br/>• Status: Approved<br/>• RFA / LAA number assigned<br/>• CBA's reserved funds drawn down<br/>• Print the RFA / LAA"]
-    S6 --> D3{"Is it an RFA?"}
+    D2 -->|"Yes"| S7["STEP 7 — APPROVED<br/>• Status: Approved<br/>• RFA / LAA number assigned<br/>• CBA's reserved funds drawn down<br/>• Print the RFA / LAA"]
+    S7 --> D3{"Is it an RFA?"}
     D3 -->|"No — LAA"| END2(["LAA issued"])
-    D3 -->|"Yes"| S7["STEP 7 — CAF<br/>RFA row — Create CAF<br/>• Certificate as to Availability of Funds<br/>• Print CAF"]
-    S7 --> END(["RFA ready — go to Section 7 / 8"])
+    D3 -->|"Yes"| S8["STEP 8 — CAF<br/>RFA row — Create CAF<br/>• Certificate as to Availability of Funds<br/>• Print CAF"]
+    S8 --> END(["RFA ready — go to Section 7 / 8"])
 ```
 
 ## 7. Deliveries and IAR
@@ -446,7 +452,7 @@ Payroll Management, DV Processing → Disbursement Voucher. **Payroll month stat
 | 5 | Payroll officer | Payroll Management → Payroll Imports → **Create RFA** on the month | The month's RFA is created (Draft) and the memo request form opens on it: a direct COE draw, one line per imported expense account — the earnings accounts (less leave without pay) and the employer share accounts — with the imported amounts, each charged to the fiscal year's approved budget line of that account. Review and submit it | RFA column shows the RR no. and **Draft** (then **For Review** …); the button is **Open RFA** while Draft / Returned, then "Awaiting approval". The RFA's total = the payroll's gross + employer share |
 | 5e | Payroll officer (alternative) | Payroll Imports → Create RFA | The fiscal year's approved budget has no line for one of the accounts, or not enough available on it | No RFA created — each account short is listed (account, amount needed, available) |
 | 5f | Payroll officer (alternative) | Payroll Imports | Replace or delete a month that has its RFA | Refused — "has its RFA … made from this import. Delete that RFA first." |
-| 5g | FMD (Section Chief → Division → Department Manager) | Memo Request → RFA/LAA | Process the payroll RFA as any RFA | Approved; the month's button becomes **Create DV** |
+| 5g | FMD (Budget Officer → Division Chief → Division Manager → Department Manager) | Memo Request → RFA/LAA | Process the payroll RFA as any RFA | Approved; the month's button becomes **Create DV** |
 | 5h | Requesting office user | Payroll Imports → **Create DV** on the month | Disbursement Voucher opens a New DV for the month (Vendor or Payroll = "Payroll — month") with the month's RFA already selected; save | Claimant, particulars, amount, deductions, the balanced accounting entry and the RFA were filled; DV DRAFT; the month shows **DV Created** and its button becomes **View DV**. On save the server re-reads the Amount and deductions from the imported month (edits to them are ignored). On the payroll DV (form, view and at Accounting) each deduction shows its name and amount only — no Rate box (the import has none), no remove / "+ TYPE" buttons |
 | 5d | Requesting office user (alternative) | New DV (payroll) | Choose a month whose RFA is missing or not Approved yet; or save with another RFA than the month's own (or with extra RFAs) | Not filled / not saved — "has no RFA yet. Create it in Payroll Management …", "… must be Approved …" or "must be charged to its own RFA …, and to that RFA only." |
 | 5a | Requesting office user (alternative) | New DV | Change Vendor or Payroll back to None | Every field the payroll filled is cleared |

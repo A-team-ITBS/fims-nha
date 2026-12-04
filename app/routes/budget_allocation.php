@@ -74,10 +74,13 @@ $app->get('/budget_allocation/statuses', function ($request, $response, $args) u
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 // The SAROs an RFA can be charged to (the RFA form's SARO field): every live SARO, newest fiscal year first —
-// [{ id, saro_id (the SARO number), description, fiscal_year, amount, date }]
+// [{ id, saro_id (the SARO number), description, fiscal_year, amount, date, project_code }]. Optional
+// ?project_code= narrows to the SARO(s) tagged to that project (fims.fund_tracking.project_code — "02 -
+// alter_table/91", set on the SARO's own form) — what the RFA/LAA form's SARO section reads to show its project's
+// already-tagged SARO, read-only, instead of offering every live one to pick from.
 $app->get('/budget_allocation/saros', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
-        $result = $BudgetAllocationService->fetchSaros();
+        $result = $BudgetAllocationService->fetchSaros((string) ($request->getQueryParams()['project_code'] ?? ''));
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
@@ -178,12 +181,13 @@ $app->patch('/budget_allocation/update/{id}', function ($request, $response, $ar
 
 // Delete (soft)
 // Review — the Financial Management Department (FMD) approves or returns a request, one step at a time:
-// For Review (FMD Section Chief) -> For Division Manager (FMD Division Manager) -> For Department Manager
-// (FMD Department Manager) -> Approved. Body: { "decision": "approve" | "return", "remarks"?: string }. "approve" moves it to
-// the next status; the last approval gives the request its allocation number (by allocation type and document type).
-// "return" goes ONE step back (the Section Chief's: 'Returned', the requesting office) and REQUIRES remarks (the reason,
-// saved on budget_allocation.remarks). Anyone outside FMD, or without the user level of the current step, gets 403 — except a
-// superadmin (user level -1), who may decide at every step — see BudgetAllocationService::process().
+// For Review (Budget Officer) -> For Division Chief (FMD Division Chief) -> For Division Manager
+// (FMD Division Manager) -> For Department Manager (FMD Department Manager) -> Approved. Body: { "decision": "approve" |
+// "return", "remarks"?: string }. "approve" moves it to the next status; the last approval gives the request its
+// allocation number (by allocation type and document type). "return" goes ONE step back (the Budget Officer's:
+// 'Returned', the requesting office) and REQUIRES remarks (the reason, saved on budget_allocation.remarks). Anyone
+// outside FMD, or without the user level of the current step, gets 403 — except a superadmin (user level -1), who may
+// decide at every step — see BudgetAllocationService::process().
 $app->patch('/budget_allocation/process/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
         $body = $request->getParsedBody();

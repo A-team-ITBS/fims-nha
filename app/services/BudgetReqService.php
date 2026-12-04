@@ -203,6 +203,13 @@ class BudgetReqService
         // Required here too, same form — a fixed short list (BudgetLineItemService::SOURCE_OF_FUND_OPTIONS),
         // not a lookup table (see migration "65 - budget_line_items_add_source_of_fund.sql").
         $sourceOfFund = trim((string) ($lineItem['source_of_fund'] ?? ''));
+        // Required (like the COE flow's own validateCoeLineItems()) — component_id has no FK to catch a
+        // missing/bad pick (see "02 - alter_table/06"), so it used to silently save as NULL (or an id with no
+        // matching component_type row) instead of being rejected, surfacing later as an unexplained blank
+        // Component wherever it's displayed read-only (budget-allocation-form.php's cobSelect(),
+        // budget-processing-form.php, budget-preview-readone.php) — see "02 - alter_table/87" for the backfill.
+        $componentId = trim((string) ($lineItem['component_id'] ?? ''));
+        $subComponentId = trim((string) ($lineItem['sub_component_id'] ?? ''));
         $label = 'Project '.($projectIndex + 1).', line item '.($index + 1).': ';
 
         if ($accountId === '') {
@@ -223,6 +230,12 @@ class BudgetReqService
         if (!in_array($sourceOfFund, BudgetLineItemService::SOURCE_OF_FUND_OPTIONS, true)) {
             return $label."source of fund '{$sourceOfFund}' is not valid.";
         }
+        if ($componentId === '') {
+            return $label.'select a component.';
+        }
+        if ($subComponentId === '') {
+            return $label.'select a sub-component.';
+        }
 
         $account = App\ExecuteRow(
             "SELECT account_id FROM {$this->tableChartOfAccounts}
@@ -240,6 +253,22 @@ class BudgetReqService
         );
         if ($typeOfFundExists === 0) {
             return $label."type of fund '{$typeOfFundId}' does not exist.";
+        }
+
+        $componentExists = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableComponentType} WHERE component_type_id = ".App\QuotedValue($componentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+            'DB'
+        );
+        if ($componentExists === 0) {
+            return $label."component '{$componentId}' does not exist.";
+        }
+
+        $subComponentExists = (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->tableSubComponentType} WHERE sub_component_type_id = ".App\QuotedValue($subComponentId, DataType::NUMBER, 'DB')." AND deleted_at IS NULL",
+            'DB'
+        );
+        if ($subComponentExists === 0) {
+            return $label."sub-component '{$subComponentId}' does not exist.";
         }
 
         return null;

@@ -108,22 +108,6 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
 /* the Refresh / Add buttons stay on the right of the banner, above its decorative circles */
 #bgr-root .app-page-header-actions { position:relative;z-index:1;margin-left:auto;display:flex;flex-wrap:wrap;gap:8px; }
 
-/* ── Approved BUR tab: the chart-of-accounts tree (same shape as bur-page.php) ── */
-#bgr-root #bgrbur-table { table-layout: fixed; }
-#bgr-root #bgrbur-table .bgrbur-name span { overflow-wrap: break-word; }
-#bgr-root .bgrbur-row-total > td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-top: 2px solid var(--afims-border, #E4ECF2); }
-#bgr-root .bgrbur-name { display: flex; align-items: center; gap: 8px; }
-#bgr-root .bgrbur-toggle {
-    width: 20px; height: 20px; flex-shrink: 0;
-    display: inline-flex; align-items: center; justify-content: center;
-    border: none; background: none; cursor: pointer; padding: 0; border-radius: 4px;
-    color: var(--afims-text-muted, #62657E); transition: background .15s, color .15s;
-}
-#bgr-root .bgrbur-toggle:hover { background: var(--afims-border, #E4ECF2); color: var(--afims-heading, #000E3E); }
-#bgr-root .bgrbur-toggle svg { pointer-events: none; transition: transform .15s; }
-#bgr-root .bgrbur-toggle-spacer { display: inline-block; width: 20px; flex-shrink: 0; }
-#bgr-root .bgrbur-d0 > td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; }
-#bgr-root .bgrbur-neg { color: #dc2626; }
 </style>
 
 <div id="bgr-root" class="nha-root">
@@ -159,26 +143,6 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
             <?php } ?>
         </div>
     </div>
-
-    <?php /* The Approved BUR tab is for the Regional / District (originating) office only — the same
-             group that gets "Add Budget Request" ($_bgr_canAdd: not Budget Officer, not Budget Head,
-             not FMD). FMD already has its own org-wide "View Proposal"; Budget Officer / Budget Head
-             act on requests, they don't file one, so a per-office Approved breakdown isn't theirs either. */ ?>
-    <?php if ($_bgr_canAdd) { ?>
-    <!-- ── TABS: the request list, vs. the Approved-only chart-of-accounts breakdown (BUR),
-         scoped to the viewer's own RC the same way bur-page.php is (GET /bur/filters, /bur/rollup —
-         GlobalService::getUserRcScope on the server). ── -->
-    <div class="nha-tabs no-print" id="bgr-tabs" role="tablist">
-        <button type="button" class="nha-tab active" data-tab="requests" role="tab">
-            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m-6 4h6m-6 4h3M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/></svg>
-            Budget Proposal
-        </button>
-        <button type="button" class="nha-tab" data-tab="bur" role="tab">
-            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-            Approved COE
-        </button>
-    </div>
-    <?php } ?>
 
     <div class="nha-panel active" id="bgr-panel-requests">
 
@@ -295,57 +259,6 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
 
     </div><!-- /#bgr-panel-requests -->
 
-    <?php if ($_bgr_canAdd) { /* Regional / District only — see the tab bar's own comment above */ ?>
-    <!-- ── APPROVED BUR PANEL ───────────────────────────────
-         Same tree the standalone Budget Utilization Report (bur-page.php) shows — Personal Services (5-01) /
-         Maintenance and Other Operating Expenses (5-02), rolled up from every APPROVED budget request's line
-         items, scoped to the viewer's own RC. Reuses its API (GET /bur/filters, /bur/rollup) unchanged; the
-         JS below (prefix bgrbur_) is its own copy of the tree-building logic (bur_buildTree / bur_flattenTree
-         in bur-page.php), not shared — this tab is a different page, not an iframe of that one. ── -->
-    <div class="nha-panel" id="bgr-panel-bur">
-        <div class="nha-filters no-print">
-            <div class="nha-filter-row">
-                <div class="nha-filter-group">
-                    <label class="nha-filter-label" for="bgrbur-f-fy">Fiscal Year</label>
-                    <select id="bgrbur-f-fy" class="nha-filter-select"><option value="">All Years</option></select>
-                </div>
-                <div class="nha-filter-group" style="margin-left:auto;">
-                    <label class="nha-filter-label">&nbsp;</label>
-                    <span style="display:flex;gap:6px;">
-                        <button id="bgrbur-expand-all" type="button" class="nha-btn nha-btn-outline nha-btn-sm">Expand All</button>
-                        <button id="bgrbur-collapse-all" type="button" class="nha-btn nha-btn-outline nha-btn-sm">Collapse All</button>
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <div class="nha-table-wrap">
-            <div class="nha-tbl-scroll">
-                <table class="nha-tbl" id="bgrbur-table">
-                    <thead>
-                        <tr>
-                            <th style="width:280px;">Expense Classification (NGAS)</th>
-                            <th style="width:110px;">Acct. Code</th>
-                            <th class="text-end">Approved Budget</th>
-                            <!-- hidden per request — revert by uncommenting these <th>s and the matching BGRBUR_COLS keys / colspans below
-                            <th class="text-end">Realigned Budget</th>
-                            <th class="text-end">Increase (Decrease)</th>
-                            <th class="text-end">Utilization</th>
-                            <th class="text-end">Balance</th>
-                            <th class="text-end">Payment</th>
-                            <th class="text-end">Accounts Payable</th>
-                            -->
-                        </tr>
-                    </thead>
-                    <tbody id="bgrbur-tbody">
-                        <tr><td colspan="3"><!-- was colspan="9" --><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div><!-- /#bgr-panel-bur -->
-    <?php } ?>
-
 <?php include __DIR__.'/readone/budget-req-readone.php'; ?>
 <?php include __DIR__.'/form/budget-req-form.php'; ?>
 <?php include __DIR__.'/form/budget-processing-form.php'; ?>
@@ -458,12 +371,6 @@ function bgr_bindListEvents() {
     ['bgr-filter-fiscal-yr', 'bgr-filter-program'].forEach(id => {
         $bgr(id)?.addEventListener('change', () => { bgr_page = 1; bgr_load(); });
     });
-
-    // Tabs: the request list vs. the Approved BUR breakdown (see the section near the end of this script)
-    $bgr('bgr-tabs')?.addEventListener('click', e => { const b = e.target.closest('.nha-tab'); if (b) bgr_switchTab(b.dataset.tab); });
-    $bgr('bgrbur-f-fy')?.addEventListener('change', e => { bgrbur_fiscalYr = e.target.value; bgrbur_load(); });
-    $bgr('bgrbur-expand-all')?.addEventListener('click', bgrbur_expandAll);
-    $bgr('bgrbur-collapse-all')?.addEventListener('click', bgrbur_collapseAll);
 }
 
 /* ── Load ──────────────────────────────────────────────────── */
@@ -1262,148 +1169,4 @@ async function bgr_doDeleteCoe(budgetReferenceNumber) {
     }
 }
 
-<?php if ($_bgr_canAdd) { /* Regional / District only — no tab bar / BUR panel rendered otherwise, so none of this runs */ ?>
-/* ── Tabs: the request list vs. the Approved BUR breakdown ── */
-function bgr_switchTab(tab) {
-    document.querySelectorAll('#bgr-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    document.querySelectorAll('#bgr-root .nha-panel').forEach(p => p.classList.toggle('active', p.id === 'bgr-panel-' + tab));
-    if (tab === 'bur') bgrbur_ensureLoaded();   // lazy: only hit the API the first time this tab is opened
-}
-
-/* ══════════════════════════════════════════════════════════════
-   APPROVED BUR TAB   prefix: bgrbur_   (read-only)
-   The same tree the standalone Budget Utilization Report (bur-page.php) shows — Personal Services (5-01) /
-   Maintenance and Other Operating Expenses (5-02), rolled up from every APPROVED budget request's line
-   items, scoped to the viewer's own RC — reusing that page's own API unchanged (GET /bur/filters,
-   GET /bur/rollup?fiscal_yr=; see BurService for what each of the seven amount columns means). This is this
-   tab's own copy of the tree-building logic (bur_buildTree / bur_flattenTree in bur-page.php) — not shared,
-   since this is a different page, not an iframe of that one.
-═══════════════════════════════════════════════════════════════ */
-const BGRBUR_API = '<?php echo $_bgr_api; ?>' + '/bur';
-// hidden per request — revert by restoring the full list: ['approved_amount', 'revised_amount', 'revision_amount', 'utilization', 'balance', 'payment', 'account_payable']
-const BGRBUR_COLS = ['approved_amount'];
-
-let bgrbur_loaded = false;   // true once the tab has been opened at least once (lazy load)
-let bgrbur_rows = [];
-let bgrbur_totals = null;
-let bgrbur_collapsed = new Set();
-let bgrbur_fiscalYr = '';
-
-function bgrbur_cell(v) {
-    const n = Number(v) || 0;
-    return Math.abs(n) < 0.005 ? bgr_fmtMoney(0) : `<span class="${n < 0 ? 'bgrbur-neg' : ''}">${bgr_fmtMoney(n)}</span>`;
-}
-// Only the middle level (depth 1 — e.g. "5-01-01 Salaries and Wages", "5-01-02 Other Compensation") shows no
-// amounts of its own: left blank rather than the rolled-up total the server already computed for it. The
-// root (depth 0) keeps its combined figure, same as a leaf account (no children) does; the TOTAL row (no
-// `_depth` of its own — see bgrbur_render) is unaffected either way.
-function bgrbur_amountCells(o) {
-    const blank = o?._depth === 1;
-    return BGRBUR_COLS.map(k => `<td class="nha-mono text-end">${blank ? '' : bgrbur_cell(o?.[k])}</td>`).join('');
-}
-
-async function bgrbur_loadFilterOptions() {
-    const res = await fetch(`<?php echo $_bgr_api; ?>/fiscal_year/all`, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const json = await res.json();
-    if (!json.success) throw new Error(json.message || 'Failed to load fiscal years.');
-
-    const years = (json.data ?? []).map(r => r.fiscal_yr).filter(y => y !== null && y !== undefined && y !== '');
-    const sel = $bgr('bgrbur-f-fy');
-    sel.innerHTML = '<option value="">All Years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
-    // default to today's actual year when it's on file; otherwise fall back to the latest one available (years is DESC-sorted)
-    const currentYear = String(new Date().getFullYear());
-    sel.value = years.map(String).includes(currentYear) ? currentYear : (years.length ? String(years[0]) : '');
-    bgrbur_fiscalYr = sel.value;
-}
-
-async function bgrbur_load() {
-    window.PagePreloader?.show();
-    $bgr('bgrbur-tbody').innerHTML = '<tr><td colspan="3"><!-- was colspan="9" --><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
-    try {
-        const qs = bgrbur_fiscalYr ? `?${new URLSearchParams({ fiscal_yr: bgrbur_fiscalYr })}` : '';
-        const res = await fetch(`${BGRBUR_API}/rollup${qs}`, { credentials: 'same-origin' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to load the report.');
-
-        bgrbur_rows = json.data ?? [];
-        bgrbur_totals = json.totals ?? null;
-        bgrbur_render();
-    } catch (e) {
-        bgrbur_rows = []; bgrbur_totals = null;
-        $bgr('bgrbur-tbody').innerHTML = `<tr><td colspan="3"><!-- was colspan="9" --><div class="nha-error">${bgr_esc(e.message)}</div></td></tr>`;
-    } finally {
-        window.PagePreloader?.hide();
-    }
-}
-
-function bgrbur_buildTree(rows) {
-    const byId = new Map(rows.map(r => [r.account_id, { ...r, children: [] }]));
-    const roots = [];
-    byId.forEach(node => {
-        const parent = node.parent_account_id && byId.get(node.parent_account_id);
-        if (parent) parent.children.push(node); else roots.push(node);
-    });
-    const cmp = (a, b) => (a.account_code || '').localeCompare(b.account_code || '', undefined, { numeric: true, sensitivity: 'base' });
-    const sortRec = list => { list.sort(cmp); list.forEach(n => sortRec(n.children)); };
-    sortRec(roots);
-    return roots;
-}
-function bgrbur_flattenTree(nodes, depth, out) {
-    nodes.forEach(node => {
-        out.push({ ...node, _depth: depth, _hasChildren: node.children.length > 0 });
-        if (node.children.length && !bgrbur_collapsed.has(node.account_id)) bgrbur_flattenTree(node.children, depth + 1, out);
-    });
-    return out;
-}
-function bgrbur_toggleNode(id) {
-    if (bgrbur_collapsed.has(id)) bgrbur_collapsed.delete(id); else bgrbur_collapsed.add(id);
-    bgrbur_render();
-}
-
-function bgrbur_render() {
-    const tbody = $bgr('bgrbur-tbody');
-    const totalRow = `<tr class="bgrbur-row-total"><td>TOTAL</td><td></td>${bgrbur_amountCells(bgrbur_totals)}</tr>`;
-
-    if (!bgrbur_rows.length) {
-        tbody.innerHTML = totalRow + '<tr><td colspan="3"><!-- was colspan="9" --><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No approved budget found.</span></div></td></tr>';
-        return;
-    }
-
-    const flat = bgrbur_flattenTree(bgrbur_buildTree(bgrbur_rows), 0, []);
-    const bodyRows = flat.map(r => {
-        const indent = r._depth * 22;
-        const expanded = !bgrbur_collapsed.has(r.account_id);
-        const toggle = r._hasChildren
-            ? `<button type="button" class="bgrbur-toggle" onclick="bgrbur_toggleNode('${bgr_esc(r.account_id)}')" title="${expanded ? 'Collapse' : 'Expand'}">
-                   <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"
-                        style="transform:rotate(${expanded ? 90 : 0}deg);">
-                       <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
-                   </svg>
-               </button>`
-            : '<span class="bgrbur-toggle-spacer"></span>';
-
-        return `<tr class="bgrbur-d${Math.min(r._depth, 4)}">
-            <td><div class="bgrbur-name" style="padding-left:${indent}px;">${toggle}<span>${bgr_esc(r.account_title || '—')}</span></div></td>
-            <td class="nha-mono nha-td-sub">${bgr_esc(r.account_code || '—')}</td>
-            ${bgrbur_amountCells(r)}
-        </tr>`;
-    }).join('');
-
-    tbody.innerHTML = totalRow + bodyRows;
-}
-
-function bgrbur_expandAll() { bgrbur_collapsed.clear(); bgrbur_render(); }
-function bgrbur_collapseAll() { bgrbur_collapsed = new Set(bgrbur_rows.map(r => r.parent_account_id).filter(Boolean)); bgrbur_render(); }
-
-async function bgrbur_ensureLoaded() {
-    if (bgrbur_loaded) return;
-    bgrbur_loaded = true;
-    window.PagePreloader?.show();
-    try { await bgrbur_loadFilterOptions(); } catch (e) { /* the Fiscal Year filter just stays empty */ }
-    finally { window.PagePreloader?.hide(); }
-    bgrbur_load();
-}
-<?php } ?>
 </script>

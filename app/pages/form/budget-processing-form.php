@@ -94,6 +94,16 @@ $_bpr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 ?>
 
 <style>
+/* Wider than the shared .u-modal-xl's 70vw (nha-fims.css, --modal-desktop) — same reasoning and value as
+   form/budget-allocation-form.php's .cba-modal override: the line-items table (7 columns on the CO side,
+   BPR_COLGROUP_CO) needs more room than a typical XL modal gives before columns start cramping. Scoped to
+   desktop (matches nha-fims.css's own 992px breakpoint); needs !important to outrank .u-modal-xl's own. */
+@media (min-width: 992px) {
+    .nha-root #bpr-overlay .nha-modal.u-modal-xl {
+        max-width: 92vw !important;
+    }
+}
+
 /* ── Modal header: "Submission Ref. No. <ref>" ── */
 .nha-root #bpr-overlay .bpr-ref {
     margin-left: 8px; font-family: var(--mono); font-weight: 600; letter-spacing: .02em;
