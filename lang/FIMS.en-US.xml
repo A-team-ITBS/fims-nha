@@ -104,6 +104,9 @@
     <menu id="978">
       <phrase id="menutext" value="Project Costing" />
     </menu>
+    <menu id="993">
+      <phrase id="menutext" value="Funding Authority Agreement" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -1999,6 +2002,9 @@
     </table>
     <table id="funding_registry_page">
       <phrase id="tblcaption" value="Funding Registry" />
+    </table>
+    <table id="funding_authority_agreement_page">
+      <phrase id="tblcaption" value="Funding Authority Agreement" />
     </table>
   </project>
 </ew-language>

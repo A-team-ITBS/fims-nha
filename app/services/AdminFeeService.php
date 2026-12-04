@@ -164,15 +164,26 @@ class AdminFeeService
     {
         $r = App\ExecuteRow("SELECT b.fee_amount, dv.dv_no, dv.account_code AS billing_account,
                                     (SELECT j.book_id FROM fims.journal_entry_vouchers j WHERE j.dv_id = b.dv_id AND j.jev_type = 'SETUP'
-                                      ORDER BY j.jev_id DESC LIMIT 1) AS book_id
+                                      ORDER BY j.jev_id DESC LIMIT 1) AS book_id,
+                                    (SELECT l.account_code FROM fims.journal_entry_vouchers j
+                                       JOIN fims.journal_entry_voucher_lines l ON l.jev_id = j.jev_id
+                                      WHERE j.dv_id = b.dv_id AND j.jev_type = 'SETUP' AND l.debit > 0
+                                      ORDER BY j.jev_id DESC, l.debit DESC, l.line_number LIMIT 1) AS setup_debit_account
                                FROM {$this->tBill} b JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id WHERE b.admin_fee_id = {$id}", 'DB');
         if (!$r) {
             return ['account_code' => null, 'lines' => [], 'book_id' => null];
         }
         $fee    = round($amount !== null && $amount > 0 ? $amount : (float) $r['fee_amount'], 2);
-        $debit  = $this->setting('admin_fee_debit_account');
-        $debit  = strtoupper($debit) === 'BILLING' ? (string) $r['billing_account'] : $debit;
         $credit = $this->setting('admin_fee_credit_account');
+        $debit  = $this->setting('admin_fee_debit_account');
+        if (strtoupper($debit) === 'BILLING') {
+            // The billing DV's account. A DV saved before its RFA lines carried their account (PoDrService::allocationLinesSql(), fixed
+            // 2026-12-04) may have the payable (e.g. 2-01-01-010) stored instead: then take the main debit of its posted SETUP JEV.
+            $debit = trim((string) $r['billing_account']);
+            if (($debit === '' || ($credit !== '' && str_starts_with($debit, $credit))) && !empty($r['setup_debit_account'])) {
+                $debit = (string) $r['setup_debit_account'];
+            }
+        }
         $payee  = $this->payee();
         if (!empty($payee['sl_account_code']) && $credit !== '' && str_starts_with((string) $payee['sl_account_code'], $credit)) {
             $credit = (string) $payee['sl_account_code'];   // e.g. 2-01-01-010-05 Accounts Payable - NHA Corporate Fund
