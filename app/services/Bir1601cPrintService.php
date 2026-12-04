@@ -184,7 +184,7 @@ class Bir1601cPrintService
             'tax_agent_no' => '', 'tax_agent_issue' => '', 'tax_agent_expiry' => '',
             'payment_row' => $rem ? '40' : '', 'pay_bank' => '', 'pay_no' => $rem ? (string) $rem[0]['no'] : '',   // the BIR receipt / eROR no. (Confirm Receipt)
             'pay_date' => $rem ? (string) substr((string) $rem[0]['date'], 0, 10) : '', 'pay_amt' => $rem ? number_format($paid, 2, '.', '') : '',
-            'pay_specify' => $rem ? 'DV ' . implode(', ', array_filter(array_column($rem, 'dv_no'))) : '',
+            'pay_specify' => $rem ? 'DV' : '',   // 40's "specify" has 7 boxes — the DV number(s) are in the Edit Form's note (locked.remittances)
         ];
     }
 
