@@ -375,15 +375,15 @@ print blank; a negative c prints with its minus sign), B. Allotment Reference
 C. Funding Source (`funding_source`: subsidy,
 equity, corporate_receipts checkboxes; SARO / OR no. + date; agency name — the **SARO no. and date** are the SARO picked on the RFA form
 (`budget_allocation.fund_tracking_id`: the SARO's number and its date, written like the RFA's own date, `August 05, 2026`; blank when none is picked — a saved RFA
-reads it in `PrintPayloadService`, the form's Print Preview from the field); the OR lines are always blank),
+reads it in `PrintPayloadService`, the form's Print Preview from the field — and they print for FMD users / superadmins only, see below; the OR lines are always blank),
 Certified Funds Available (`certified_funds_name`, title default "Chief
 Corporate Accountant"), Recommending Approval / Approved. Amounts print in
 14-character underlined slots; blanks print as underscores.
 
-**Part II's amounts and the Finance Unit Head's name are printed for FMD users only.** The Part II template — its headings, the
-a–j labels, C. Funding Source (SARO no. / date), Certified Funds Available — prints on every
-copy, but the amounts in it (**a–g, h, i, j**) are the Finance Unit's, so the copy the **originating
-office** prints (and a Region's print of a district's RFA) has every Part II amount slot **blank**
+**Part II's amounts, the SARO No. / Date and the Finance Unit Head's name are printed for FMD users only.** The Part II template — its
+headings, the a–j labels, C. Funding Source (its "No.:" / "Date:" lines), Certified Funds Available — prints on every
+copy, but the amounts in it (**a–g, h, i, j**) and the **SARO No. and Date** (FMD assigns the SARO) are the Finance Unit's, so the copy the **originating
+office** prints (and a Region's print of a district's RFA) has every Part II amount slot **blank** and the SARO "No.: ______" / "Date: ______" lines blank
 (`P______`); Part I's AMOUNT is always there. Only an FMD user (`GlobalService::canPrintAllocationForm()`:
 the FMD's `rc_code`, or a superadmin) gets them filled in. `POST /print/rfa` decides it from the
 logged-in user and writes `show_part2_amounts` into the payload over anything the client sent, so it
@@ -394,6 +394,28 @@ Unit Head's name** under RECOMMENDING APPROVAL (the FMD Department Manager, auto
 superadmins get it; on the originating office's / Region's copy the name is blank (`____________________`,
 and not even looked up) while the "(Finance Unit Head)" label stays. The APPROVED name and Part I's
 Certified Correct signatory are not affected.
+
+**FMD's two RFA prints — Full RFA, and "Part II only".** The originating office prints its RFA (Part II blank) and sends the
+sheet to FMD; FMD fills Part II **onto that printed sheet**, so for an FMD user / superadmin the RFA has a second print that
+shows nothing but FMD's own entries, in the exact spots the template has them: the Part II **amounts** (a–g, h, i, j), the
+**SARO No. and Date** (at the start of their blank lines) and the name under RECOMMENDING APPROVAL (the FMD Department Manager,
+auto-assigned as always). Everything else — Part I, every label and rule, Certified Funds Available, APPROVED, the letterhead — is **laid out but
+unprinted**: white in the PDF / DOCX (Dompdf cannot show a child of a `visibility:hidden` parent, so the template is white and
+the values black), light grey on the on-screen preview with the values highlighted and a banner saying so (the banner and the
+grey are screen-only). Because the whole form still flows exactly as the full print, each value lands where the originating
+copy has its blank slot (values are right-aligned to the slot's end; the "P" prefix is template, not repeated). The RFA No. spot
+is always the blank placeholder in this print (the originating's copy was printed before approval — a longer number must not be
+able to wrap the line and shift everything below it). File name `RFA-…_PART-II`.
+`payload.part2_only` switches it (`RfaPrintService::model()` → `'part2_only'`, rendered by `html()` and
+`scripts/gen_rfa_docx.js`). It is FMD's own part, so it follows the same rule as the amounts: `POST /print/rfa` honours it
+for an FMD user or a superadmin only and **forces it false** for everyone else, whatever the client sent, and the model
+ignores it without `show_part2_amounts`. **The Print buttons are not split** — the requests list's row **Print**, the request
+details modal's **Print RFA** (and the RFA form's Print Preview button) are ONE item for everybody; an FMD user / superadmin
+chooses inside the preview: the preview modal (`readone/print-preview-readone.php`, `prp_open(payload, { type: 'RFA',
+partTwoChoice: true })`) carries a **Full RFA | Part II only** switch above the preview, always opening on Full RFA, that
+re-renders it (PDF / DOCX follow the switch; "Edit Letterhead" is hidden on Part II only — it prints no letterhead). The DOCX keeps the letterhead's
+boxes as a transparent image of the same size, so the body starts where it does in the full DOCX; alignment between a
+**DOCX** and a **PDF** print is not exact (they were never the same layout) — use the same format as the originating copy.
 
 **DOCX needs the `docx` npm package.** The DOCX download of every form runs `node scripts/gen_*_docx.js`, which
 `require('docx')`. It is declared in the root `package.json` (v9) but `node_modules/` is not in git, so a checkout
