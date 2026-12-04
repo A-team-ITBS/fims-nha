@@ -2,7 +2,7 @@
 
 **Step-by-step walkthrough, from set-up to the posted ledgers — for SQA testing and CPA review**
 
-> **Status:** written 2026-11-17, updated 2026-12-02 (Section 11 step 6: Project Costing, no Financial % column; 8C step 1c: "No data available."; 8C: Admin Fee DV amount editable — saving updates the billing's fee — and deductions allowed, e.g. "Other" on 4-02-02-340 / 5-02-14-990; new 8C Administration Fee — rate, FMD approval, Admin Fee DV with the CPA-approved entry Dr the billing's account / Cr AP – NHA Corporate Fund SL in the billing's book, vendor V-SB-005, FTLA memo path; Section 1 step 12; Section 9 step 6d; Section 12 limitations), 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
+> **Status:** written 2026-11-17, updated 2026-12-04 (new Section 7B: Infrastructure IAR — Statement of Work Accomplishment), 2026-12-03 (Section 11 step 7: Project Subsidiary Ledger), 2026-12-02 (Section 11 step 6: Project Costing, no Financial % column; 8C step 1c: "No data available."; 8C: Admin Fee DV amount editable — saving updates the billing's fee — and deductions allowed, e.g. "Other" on 4-02-02-340 / 5-02-14-990; new 8C Administration Fee — rate, FMD approval, Admin Fee DV with the CPA-approved entry Dr the billing's account / Cr AP – NHA Corporate Fund SL in the billing's book, vendor V-SB-005, FTLA memo path; Section 1 step 12; Section 9 step 6d; Section 12 limitations), 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
 > Management YTD / File Template, print notes) from the current code (`app/`) and the status chains in its services. Follows the
 > sidebar modules (`views/menu.php`). Tables behind each step: `system_docs/ERD/README.md`.
 > PDF version: `system_docs/process-flow/PROCESS-FLOW.pdf` — the flowcharts of this file, one process per page in
@@ -57,6 +57,7 @@ account needs both set correctly (Section 1, step 2).
 5. [Request for Allocation — CBA](#5-request-for-allocation--cba)
 6. [Request for Allocation — RFA / LAA and CAF](#6-request-for-allocation--rfa--laa-and-caf)
 7. [Deliveries and IAR](#7-deliveries-and-iar)
+7B. [Infrastructure IAR — Statement of Work Accomplishment](#7b-infrastructure-iar--statement-of-work-accomplishment)
 8. [Disbursement Voucher](#8-disbursement-voucher)
 8A. [Payroll — import and payroll DV](#8a-payroll--import-and-payroll-dv)
 8B. [Payroll deductions — remittance](#8b-payroll-deductions--remittance)
@@ -79,6 +80,8 @@ flowchart TD
     B --> C["5 — CBA<br/>Requesting office → FMD review chain<br/>• Reserve approved COB funds"]
     C --> D["6 — RFA / LAA AND CAF<br/>Requesting office → FMD review chain<br/>• Draw down the CBA's reserved funds<br/>• CAF for the RFA"]
     D --> IAR["7 — DELIVERIES AND IAR<br/>Inventory<br/>• Deliveries against the RFA's PO"]
+    D -.->|"infrastructure RFA, no PO"| SWA["7B — INFRASTRUCTURE IAR (SWA)<br/>Inventory → Accounting<br/>• Contract, dates, work items, % accomplishment<br/>• WIP / CIP recording JEV"]
+    SWA -.-> E
     A -.-> PR["8A — PAYROLL<br/>Payroll officer<br/>• Import the monthly payroll<br/>• Payroll DV from the imported month"]
     PR -.-> E
     PR -.-> RM["8B — REMITTANCE<br/>Accounting → FMD → Treasury<br/>• Deductions per agency<br/>• Remittance DV per agency, check, receipt"]
@@ -309,7 +312,7 @@ flowchart TD
 ## 7. Deliveries and IAR
 
 **Needs:** an approved RFA with a PO number (Section 6). **Sidebar:** Inventory → IAR Module (Deliveries tab).
-For purchases; skip for payments without deliveries.
+For purchases; skip for payments without deliveries. An infrastructure project with no PO goes through Section 7B instead.
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
@@ -334,9 +337,52 @@ flowchart TD
     D2 -->|"Yes"| END(["Deliveries complete — go to Section 8"])
 ```
 
+## 7B. Infrastructure IAR — Statement of Work Accomplishment
+
+**Needs:** an approved RFA (Section 6) for an infrastructure project: **no PO** (the PO field is blank, or holds a contract /
+reference number that is not a PO), at least one line on an infrastructure account (Work-in-Process 1-04-03-020, land,
+buildings, structures, investment property, or a sub-ledger of one), **no active DV yet**, and no record yet (one record per RFA).
+**Sidebar:** Inventory → IAR Module (**Infrastructure** tab). **Numbering:** SWA-YYYY-MM-0001, generated on save.
+
+| Step | Log in as | Where (sidebar → page) | Do this | Expected result |
+|---|---|---|---|---|
+| 1 | Inventory user | Inventory → IAR Module (Infrastructure) | Add Infrastructure Record; pick the RFA (search by RFA number, reference number, project or contractor) | Read-only: office, project, location, program, contractor; Original Contract Cost, Variation Order (approved budget revisions), Revised Contract Cost |
+| 1a | Inventory user (alternative) | IAR Module (Infrastructure) | Look for an RFA that has a PO, no infrastructure account, an active DV or a record already | Not listed |
+| 2 | Inventory user | IAR Module (Infrastructure) | Enter the Contract, Area in sq.m. / units (required), TCT number (optional), Date Started and Completion Date (Revised) (both required) | Contract Duration filled in as "N calendar days" (can be typed over) |
+| 3 | Inventory user | IAR Module (Infrastructure) | Check the Account Entries pre-filled from the RFA: ONE Work-in-Process or Construction-in-Progress sub-ledger account (other accounts such as Advances to Contractors may sit beside it); total not above the RFA amount | Entries accepted |
+| 3a | Inventory user (alternative) | IAR Module (Infrastructure) | An RFA line on the WIP control account or on a capital-asset account | Shown in amber; the account picker opens for the right group (WIP or CIP sub-ledgers) |
+| 4 | Inventory user | IAR Module (Infrastructure) | Add the Statement of Work items: description, cost, % accomplishment (each item's share of the whole project); save | SWA number assigned; the items' cost may not pass the Account Entries total and the % may not pass 100 in total |
+| 5 | Inventory user | IAR Module → Actions → Pro-forma | Check the pro-forma JEV (Book, Particulars); Print JEV; Submit | Dr the WIP / CIP account(s) / Cr the contractor's Accounts Payable sub-ledger; created as a standalone JEV and sent for approval; the record's Category is set |
+| 6 | Accounting | DV Processing → Journal Entry Voucher | Approve and post the recording JEV (Section 10 approval chain) | The project appears on **Work-In-Process Inventory** (WIP account) or **Construction in Progress** (CIP account) |
+| 7 | Requesting office → Treasury | DV Processing → Disbursement Voucher | Each progress billing: a DV on the RFA (Section 8), released by check or FTLA (Section 9) | Amount Paid, Percentage of Completion and Billing Progress on the WIP / CIP page |
+| 8 | Inventory user | IAR Module → Actions → Add Accomplishment | Add the next work item as the work progresses (or Edit to change only the contract, area, TCT, dates and duration) | Overall % accomplishment = the items' % added up (at most 100) |
+| 9 | Inventory user → Accounting | Inventory → Work-In-Process / Construction in Progress → Actions | At 90% or more (WIP: by payments; CIP: by physical accomplishment), Transfer to MI / PED or Transfer to Fixed Assets; submit the transfer pro-forma; Accounting approves it | Dr the new account / Cr the WIP / CIP account; once approved the project moves to Merchandise Inventory, Property and Equipment for Distribution or Fixed Assets |
+
+```mermaid
+flowchart TD
+    START(["Start"]) --> S1["STEP 1 — PICK THE RFA<br/>Inventory — IAR Module (Infrastructure)<br/>• Approved infrastructure RFA, no PO, no active DV<br/>• Project, contractor and costs shown read-only"]
+    S1 --> S2["STEP 2 — PROJECT DETAILS<br/>Inventory — IAR Module<br/>• Contract, area, TCT number<br/>• Date started, completion date (revised), duration"]
+    S2 --> S3["STEP 3 — ACCOUNT ENTRIES<br/>Inventory — IAR Module<br/>• Pre-filled from the RFA<br/>• One WIP or CIP sub-ledger account"]
+    S3 --> D1{"One WIP / CIP account,<br/>total within the RFA amount?"}
+    D1 -->|"No"| R1["Pick the right sub-ledger<br/>or correct the amount"]
+    R1 --> S3
+    D1 -->|"Yes"| S4["STEP 4 — STATEMENT OF WORK<br/>Inventory — IAR Module<br/>• Work items: description, cost, %<br/>• Save → SWA number"]
+    S4 --> D2{"Cost within the entries,<br/>% total 100 or less?"}
+    D2 -->|"No"| R2["Correct the work items"]
+    R2 --> S4
+    D2 -->|"Yes"| S5["STEP 5 — PRO-FORMA JEV<br/>Inventory — Actions → Pro-forma<br/>• Dr WIP / CIP / Cr contractor AP<br/>• Submit → standalone JEV for approval"]
+    S5 --> S6["STEP 6 — APPROVE THE JEV<br/>Accounting — Journal Entry Voucher<br/>• Approved / posted<br/>• Project on Work-In-Process or<br/>Construction in Progress"]
+    S6 --> S7["STEP 7 — BILLINGS<br/>Requesting office → Treasury<br/>• Billing DV on the RFA (Sections 8 and 9)<br/>• Amount paid, % of completion"]
+    S7 --> S8["STEP 8 — ADD ACCOMPLISHMENT<br/>Inventory — Actions → Add Accomplishment<br/>• Next work item and its %"]
+    S8 --> D3{"90% or more?"}
+    D3 -->|"No — more billings"| S7
+    D3 -->|"Yes"| S9["STEP 9 — TRANSFER<br/>WIP → MI / PED · CIP → Fixed Assets<br/>• Transfer pro-forma, Accounting approves"]
+    S9 --> END(["Project transferred — Fixed Assets / MI / PED"])
+```
+
 ## 8. Disbursement Voucher
 
-**Needs:** an approved RFA (Section 6); for purchases, the deliveries (Section 7). **Sidebar:** DV Processing →
+**Needs:** an approved RFA (Section 6); for purchases, the deliveries (Section 7); for an infrastructure project, its Statement of Work Accomplishment (Section 7B). **Sidebar:** DV Processing →
 Disbursement Voucher. **Statuses:** DRAFT, FOR_FMD_REVIEW, FOR_ACCOUNTING, FOR_DIVISION_MANAGER,
 FOR_DEPARTMENT_MANAGER, FOR_TREASURY, RELEASED, REJECTED, CANCELLED. Only the office holding the voucher can move it.
 
@@ -643,7 +689,8 @@ every approved amount from the earlier sections shows up correctly.
 | 4 | Any user | Ledgers → Trial Balance | Pick the fiscal year and book | Total debits = total credits; the figures include the year's Opening Balances |
 | 4a | Any user | Reports → Trial Balance, Balance Sheet, Income Statement, Statement of Changes in Net Assets / Equity, Cash Flow | Pick the fiscal year / book; **Print** or **Export to Excel** (header buttons) | The statements agree with the Trial Balance; the print and the Excel file show the same figures |
 | 5 | Any user | Monitoring → COB Monitoring | Open the office and fiscal year from Section 3 | Approved, Revision, CBA, RFA, LAA, Available and Remaining agree with Sections 3–6; PDF and Excel reports download |
-| 6 | Any user | Monitoring → **Project Costing** | Pick the fiscal year (and a program / region, or search a project); expand Program › Sub-Program › Region › Project; click a project | Per project: Approved Budget (Section 3), RFA / LAA (Section 6), Disbursed — Released / In Process (Sections 8–9; a DV over several projects is split between them; Admin Fee DVs not counted), JEV / GL Cost (posted cost accounts, Sections 8–10), % Accomplishment (latest IAR Infrastructure statement, Section 7). Each level totals its projects. The project window has tabs RFA / LAA, DV Billings, JEVs (click for the lines) and Accomplishment |
+| 6 | Any user | Monitoring → **Project Costing** | Pick the fiscal year (and a program / region, or search a project); expand Program › Sub-Program › Region › Project; click a project | Per project: Approved Budget (Section 3), RFA / LAA (Section 6), Disbursed — Released / In Process (Sections 8–9; a DV over several projects is split between them; Admin Fee DVs not counted), JEV / GL Cost (posted cost accounts, Sections 8–10), % Accomplishment (latest IAR Infrastructure statement, Section 7B). Each level totals its projects. The project window has tabs RFA / LAA, DV Billings, JEVs (click for the lines) and Accomplishment |
+| 7 | Any user | **Project Subsidiary Ledger** | Pick the fiscal year (and book, program, region, Accounts = all / cost accounts only, or search a project); expand Program › Sub-Program › Region › Project › Account; click an account; Print ▾ Per Project / Per Program → Print or Excel | Per project and account: Beginning Balance (the project's earlier years), the year's posted lines — the project's DV setup and payment JEVs (split by the project's share when a DV covers several projects; Admin Fee DVs not counted) and the infrastructure JEVs carrying the project (Section 7) — and the Ending Balance; Accounts Payable nets to zero once the DV is paid. Standalone JEVs with no project are not listed. The print is the NHA SUBSIDIARY LEDGER sheet, one per project (or per program) |
 
 ```mermaid
 flowchart TD
