@@ -10,13 +10,13 @@ use PHPMaker2024\FIMS as App;
  * Seven reports (the old FMR page's, same names and layouts), each a tree of figures over the APPROVED budget requests — the very roll-up the COB page shows
  * (CobService::rollup(), so only Approved requests, only what the caller's RC may see, one Fiscal Year range):
  *
- *   fundsraised     Funds Raised by Source                       Type of Fund > Component > Program > Sub-Program > Project
+ *   fundsraised     Funds Raised by Source                       Type of Fund > Component > Sub-Component > Program > Sub-Program > Project
  *   fundsobligated  Funds Obligated and Balances by Source       (same tree)
- *   obligatedbyuse  Funds Obligated by Use                       Component > Program > Sub-Program > Project   (CobService layout 'use')
+ *   obligatedbyuse  Funds Obligated by Use                       Component > Sub-Component > Program > Sub-Program > Project   (CobService layout 'use')
  *   disbursedbyuse  Funds Disbursed by Use                       (same tree)
  *   fundsvstarget   Funds Raised vs Target                       by Source
  *   statusoffunds   Status of Funds                              by Source
- *   corpreceipts    Status of Corporate and Other Receipts       the Corporate Receipt fund only: Component > Program
+ *   corpreceipts    Status of Corporate and Other Receipts       the Corporate Receipt fund only: Component > Sub-Component > Program
  *
  * WHERE THE FIGURES COME FROM. The old FMR was built on the old COB preparation's fund balance, carry-over obligations and new funds, and on its own obligation /
  * voucher tables; none of those has a source in the new system (see COB-MONITORING.md, "Not in this version"). So, per row of the COB tree:
@@ -32,6 +32,10 @@ use PHPMaker2024\FIMS as App;
  *
  * The by-Source layouts had Beginning Balances (Fund Balance, Carry-over Obligations) and New Funds sections above the tree, and "Obligated by Use" a Carry Over /
  * Current split; with no source for those they are gone (the Obligated column splits into RFA Approved / LAA Issued instead).
+ *
+ * SUB-COMPONENTS, named as in the COB's Generate Report (CobService::SUB_LABELS; "No Sub-Component" for a line with none), are a level under every Component. A COE budget request has no
+ * program or project, so COE stops at them (Personnel Services, MOOE) where every other component goes on to Program > Sub-Program > Project. It is the roll-up's `$withSubComponents`
+ * option (CobService::rollup()); the totals do not change.
  *
  *   options()   what the page's form offers: the fiscal years that have approved data, the seven reports and their levels, the units
  *   summary()   the KPI cards, for the Fiscal Year range chosen
@@ -63,28 +67,28 @@ class FmrService
     private const TREES = [
         'source' => [
             'layout_by' => 'fund_source',
-            'types' => ['fund', 'component', 'program', 'subprogram', 'project'],
-            'labels' => ['Type of Fund', 'Component', 'Program', 'Sub-Program', 'Projects'],
-            'styles' => ['fund' => 'fund', 'component' => 'comp', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
+            'types' => ['fund', 'component', 'subcomponent', 'program', 'subprogram', 'project'],
+            'labels' => ['Type of Fund', 'Component', 'Sub-Component', 'Program', 'Sub-Program', 'Projects'],
+            'styles' => ['fund' => 'fund', 'component' => 'comp', 'subcomponent' => 'cat', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
         ],
         'use' => [
             'layout_by' => 'use',
-            'types' => ['component', 'program', 'subprogram', 'project'],
-            'labels' => ['Component', 'Program', 'Sub-Program', 'Projects'],
-            'styles' => ['component' => 'section', 'program' => 'fund', 'subprogram' => 'comp', 'project' => 'proj'],
+            'types' => ['component', 'subcomponent', 'program', 'subprogram', 'project'],
+            'labels' => ['Component', 'Sub-Component', 'Program', 'Sub-Program', 'Projects'],
+            'styles' => ['component' => 'section', 'subcomponent' => 'comp', 'program' => 'cat', 'subprogram' => 'sub', 'project' => 'proj'],
         ],
-        // the Corporate Receipt fund's own components and programs: the by-Source tree, cut to that fund (corporateRows())
+        // the Corporate Receipt fund's own components, sub-components and programs: the by-Source tree, cut to that fund (corporateRows())
         'corp' => [
             'layout_by' => 'fund_source',
-            'types' => ['component', 'program'],
-            'labels' => ['Component', 'Program'],
-            'styles' => ['component' => 'fund', 'program' => 'comp'],
+            'types' => ['component', 'subcomponent', 'program'],
+            'labels' => ['Component', 'Sub-Component', 'Program'],
+            'styles' => ['component' => 'fund', 'subcomponent' => 'comp', 'program' => 'cat'],
         ],
     ];
 
     /**
-     * One entry per report. cols: [figure, kind amt|pct|pcts (pcts = a whole-number percent with its % sign), print width in % of the page — an amount column is made
-     * wider when the amounts are printed to the centavo]. head: the header after the first cell — a plain entry spans both header rows, an entry with `kids` sits over its
+     * One entry per report. cols: [figure, kind amt|pct|pcts (pcts = a whole-number percent with its % sign), the narrowest print width in % of the page — a column is made
+     * wider when its figures need it, see fitPrint()]. head: the header after the first cell — a plain entry spans both header rows, an entry with `kids` sits over its
      * sub-headings (one column each); "\n" breaks a line.
      */
     private const REPORTS = [
@@ -330,7 +334,8 @@ class FmrService
         $depth = max(0, min(count($tree['types']) - 1, $depth));   // "down to" a level the report has; 99 = all the way
         $unit = isset(self::UNITS[$unit]) ? $unit : 'full';
 
-        $rolled = $this->cob->rollup($tree['layout_by'], $filters, $scopeRcId);
+        // $withSubComponents (the last flag): every Component goes down to its Sub-Components, and COE stops there (Personnel Services, MOOE) — it has no program or project. See rollup()
+        $rolled = $this->cob->rollup($tree['layout_by'], $filters, $scopeRcId, false, false, false, false, true);
         if (!$rolled['success']) {
             return ['success' => false, 'httpCode' => 500, 'message' => 'Failed to load the report data.'];
         }
@@ -353,7 +358,7 @@ class FmrService
         $title = trim(preg_replace('/[\x00-\x1f]+/', ' ', $title) ?? '');
         $title = function_exists('mb_substr') ? mb_substr($title, 0, 150) : substr($title, 0, 150);
 
-        return ['success' => true, 'data' => [
+        $model = [
             'report' => $report,
             'title' => $cfg['title'],
             'lead' => $cfg['lead'],
@@ -379,7 +384,11 @@ class FmrService
             'has_data' => $hasData,
             'row_count' => count($rows),
             'rows' => $rows,
-        ]];
+        ];
+        // the print sheet's font size and column widths, from the figures this report really has (so none is wider than its column)
+        [$model['print_pt'], $model['col_w']] = self::fitPrint($model);
+
+        return ['success' => true, 'data' => $model];
     }
 
     private function fiscalYearLabel(array $f): string
@@ -398,6 +407,7 @@ class FmrService
     /**
      * COB tree -> flat, ordered rows { style, depth, label, ...the base figures }. A node is kept when its type is one of $types, the levels the report goes down to;
      * depth is how far down the tree the row really sits (a project directly under a program is one step in, not two).
+     * Under a Component come its Sub-Components (rollup()'s $withSubComponents); COE stops there, because a COE request has no program or project.
      */
     private function flatten(array $nodes, array $types, array $styles, bool $showYear, array &$rows, int $depth = 0): void
     {
@@ -419,7 +429,7 @@ class FmrService
 
     /**
      * Status of Corporate and Other Receipts: the by-Source tree cut to the Corporate Receipt fund (the same name test CobService orders the funds by). Section I is its funds raised
-     * over the printed form's blank detail lines; Section II its obligations / payments by Component > Program; the last row is what is left. A cell with no figure is null (blank).
+     * over the printed form's blank detail lines; Section II its obligations / payments by Component > Sub-Component > Program; the last row is what is left. A cell with no figure is null (blank).
      *
      * @return array{0: array, 1: bool, 2: string} the rows, whether there is any data, "Fund type: …"
      */
@@ -455,13 +465,22 @@ class FmrService
         foreach ($components as $c) {
             $m = $this->metrics($c);
             $add('fund', 1, (string) $c['label'], $m['obligated'], $m['disbursed']);
-            if ($depth >= 1) {
-                foreach ($c['children'] ?? [] as $p) {
-                    if ($p['type'] !== 'program') {
+            if ($depth >= 1) {   // + Sub-Component (COE has nothing below them)
+                foreach ($c['children'] ?? [] as $s) {
+                    if ($s['type'] !== 'subcomponent') {
                         continue;
                     }
-                    $pm = $this->metrics($p);
-                    $add('comp', 2, (string) $p['label'], $pm['obligated'], $pm['disbursed']);
+                    $sm = $this->metrics($s);
+                    $add('comp', 2, (string) $s['label'], $sm['obligated'], $sm['disbursed']);
+                    if ($depth >= 2) {   // + Program
+                        foreach ($s['children'] ?? [] as $p) {
+                            if ($p['type'] !== 'program') {
+                                continue;
+                            }
+                            $pm = $this->metrics($p);
+                            $add('cat', 3, (string) $p['label'], $pm['obligated'], $pm['disbursed']);
+                        }
+                    }
                 }
             }
         }
@@ -542,20 +561,68 @@ class FmrService
         return $kind === 'amt' ? self::amt((float) $v, $m['unit'], $m['zero_as_number']) : ($kind === 'pcts' ? self::pct((float) $v).'%' : self::pct((float) $v));
     }
 
+    /** The print sheet's cell padding (td / th: 3px each side) in pt, and the margin of error left in every column. */
+    private const CELL_PAD_PT = 4.5;
+    private const CELL_SLACK_PT = 3.0;
+    /** fitPrint(): the first (tree) column keeps at least this many pt, and the font is never shrunk below MIN_PRINT_PT to get it. */
+    private const MIN_LABEL_PT = 150.0;
+    private const MIN_PRINT_PT = 5.5;
+    /** The row styles the print sheet draws bold (printHtml()'s CSS) — bold is the wider face, and the totals are the biggest figures. */
+    private const BOLD_STYLES = ['total', 'section', 'fund', 'caption'];
+
+    /** The width of a text in em, in DejaVu Sans (the PDF's font) — a hair over the real advances, so a cell sized from it is never short. */
+    private static function textEm(string $s, bool $bold): float
+    {
+        $em = 0.0;
+        foreach ($s === '' ? [] : str_split($s) as $c) {
+            $em += match (true) {
+                ctype_digit($c) => $bold ? 0.70 : 0.64,
+                $c === ',' || $c === '.' => $bold ? 0.39 : 0.33,
+                $c === '(' || $c === ')' => $bold ? 0.47 : 0.40,
+                $c === '-' => $bold ? 0.43 : 0.37,
+                $c === '%' => $bold ? 0.97 : 0.89,
+                default => $bold ? 0.85 : 0.75,   // a letter (a caption such as OBLIGATIONS): upper case, the widest
+            };
+        }
+
+        return $em;
+    }
+
     /**
-     * The print width (%) of the $i-th data column. An amount printed to the centavo has to hold the NHA's largest figure — a 34-billion-peso budget is "34,268,845,001.80",
-     * 13 digits and 4 separators, about 9.6 em in DejaVu Sans — plus the cell's padding, so its width is worked out from the font size and the page (Dompdf never squeezes a
-     * number, it overflows), but never less than the layout's own. The first column takes what is left.
+     * The printed font size and the width (%) of each figure column, worked out from what is really printed: the widest text of each column (bold where its row is) at the
+     * font size, plus the cell's padding — never less than the layout's own width (the headings fit that). The old fixed width assumed 13 digits in the regular weight
+     * ("34,268,845,001.80"), which a bold total, or several fiscal years added up (102,806,535,005.40), does not fit: Dompdf never squeezes a number, it overflows onto its
+     * neighbour. When the columns would leave the tree column (the first one) under MIN_LABEL_PT, the font is shrunk a quarter point at a time, to MIN_PRINT_PT, until they fit.
+     *
+     * @return array{0: float, 1: list<float>} [font size in pt, width % of each column]
      */
+    private static function fitPrint(array $m): array
+    {
+        $pageWidthPt = $m['orient'] === 'landscape' ? 774.0 : 527.0;   // A4 less the 12 mm margins
+        $em = [];   // the widest text of each column, in em — it does not depend on the font size
+        foreach ($m['cols'] as $i => $col) {
+            $em[$i] = 0.0;
+            foreach ($m['rows'] as $r) {
+                $em[$i] = max($em[$i], self::textEm(self::cell($m, $col, $r), in_array($r['style'], self::BOLD_STYLES, true)));
+            }
+        }
+        $pt = (float) $m['print_pt'];
+        while (true) {
+            $w = [];
+            foreach ($m['cols'] as $i => $col) {
+                $w[$i] = max((float) $col[2], ceil(($em[$i] * $pt + self::CELL_PAD_PT + self::CELL_SLACK_PT) / $pageWidthPt * 1000) / 10);
+            }
+            if ((100.0 - array_sum($w)) / 100.0 * $pageWidthPt >= self::MIN_LABEL_PT || $pt - 0.25 < self::MIN_PRINT_PT) {
+                return [$pt, $w];
+            }
+            $pt -= 0.25;
+        }
+    }
+
+    /** The print width (%) of the $i-th figure column: fitPrint()'s (build() stores it as `col_w`); a model without it gets the layout's own. The first column takes what is left. */
     private static function colWidth(array $m, int $i): float
     {
-        [, $kind, $w] = $m['cols'][$i];
-        if ($kind !== 'amt' || $m['unit'] !== 'full') {
-            return (float) $w;
-        }
-        $pageWidthPt = $m['orient'] === 'landscape' ? 774.0 : 527.0;   // A4 less the 12 mm margins
-
-        return max((float) $w, ceil((9.6 * $m['print_pt'] + 8.0) / $pageWidthPt * 1000) / 10);
+        return (float) ($m['col_w'][$i] ?? $m['cols'][$i][2]);
     }
 
     // -------------------------------------------------------------------------
@@ -696,7 +763,9 @@ class FmrService
 
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>FMR - '.self::h($m['title']).'</title><style>'
             .'@page{size:A4 '.($land ? 'landscape' : 'portrait').';margin:12mm}'
-            .'html,body{margin:0;padding:0}'
+            // body only, NOT html: Dompdf applies the @page margin to the root <html> element, so `html{margin:0}` cancelled it — the PDF came out with no
+            // margins at all (the table ran to the paper's edge, and the last rows of a page printed under the "Page X of Y" footer). A browser's own `html` has no margin.
+            .'body{margin:0;padding:0}'
             .'body{font-family:"DejaVu Sans",Arial,Helvetica,sans-serif;font-size:9pt;color:#000}'
             .'@media screen{body{background:#E5E7EB;padding:18px 0}.sheet{width:'.($land ? '297mm' : '210mm').';min-height:'.($land ? '210mm' : '297mm').';margin:0 auto;padding:12mm;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.28)}}'
             .'.hdr{text-align:center;margin-bottom:10px}.hdr .org{font-size:9pt;font-weight:bold;letter-spacing:.5px}'

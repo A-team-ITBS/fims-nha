@@ -32,6 +32,33 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
     #vr-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 #vr-root .vr-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 #vr-root .vr-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
+/* A monthly Remittance DV's Amount to Remit — the same table as the Create DV form's "B. Amount to Remit" (Remittance List page): a row per tax (Tax Type · Amount);
+   a clicked tax opens its rows (Tax Code · Nature of Payment · Rate · Amount) ending with its total; the total to remit last */
+#vr-root .vr-rs { font-size: var(--fs-base); }
+#vr-root .vr-rs-tbl { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+#vr-root .vr-rs-tbl th { text-align: left; font-size: var(--fs-xs); font-weight: 700; color: var(--afims-text-muted, #62657E); padding: 4px 6px; border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-tbl td { padding: 4px 6px; border-bottom: 1px dashed var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-tbl .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#vr-root .vr-rs-tbl .m { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+#vr-root .vr-rs-amt tr.vr-rs-tax { cursor: pointer; }
+#vr-root .vr-rs-amt tr.vr-rs-tax:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-amt tr.vr-rs-tax:focus-visible { outline: 2px solid var(--afims-primary, #2563eb); outline-offset: -2px; }
+#vr-root .vr-rs-amt tr.vr-rs-tax > td { padding: 9px 8px; font-weight: 600; }
+#vr-root .vr-rs-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
+#vr-root .vr-rs-chev.open { transform: rotate(90deg); }
+#vr-root .vr-rs-amt tr.vr-rs-open > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-sub { margin: 0; }
+#vr-root .vr-rs-sub :is(th, td):first-child { padding-left: 30px; }
+#vr-root .vr-rs-sub td { vertical-align: top; }
+#vr-root .vr-rs-sub tr:last-child td { border-bottom: 0; }
+#vr-root .vr-rs-sub tr.tot td { font-weight: 700; border-top: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-sub tr.tot td.nm { text-align: right; }
+#vr-root .vr-rs-amt tfoot td { border-bottom: 0; }
+#vr-root .vr-rs-amt tfoot tr:first-child td { border-top: 2px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-rs-amt tfoot tr.grand td { padding: 12px 8px; font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
+#vr-root .vr-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#vr-root .vr-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
 #vr-root dl.vr-dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 20px; margin: 0; }
 #vr-root dl.vr-dl.vr-dl3 { grid-template-columns: repeat(3, 1fr); }
 #vr-root dl.vr-dl dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
@@ -41,6 +68,12 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-a-f dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
 #vr-root .vr-a-f dd { font-size:var(--fs-md); font-weight: 600; color: var(--afims-text, #1e293b); margin: 2px 0 0; word-break: break-word; }
 #vr-root .vr-a-full { grid-column: 1 / -1; }
+/* A monthly Remittance DV's section A: DV Date and Payee Name side by side, Particulars full width — each value in a box like the Create DV form's fields */
+#vr-root .vr-a-grid.vr-a-remit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#vr-root .vr-a-remit .vr-a-f dt { margin-bottom: 6px; }
+#vr-root .vr-a-remit .vr-a-f dd { margin: 0; padding: 11px 14px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background: var(--afims-surface, #fff); font-weight: 500; }
+#vr-root .vr-a-remit .vr-a-f dd.vr-particulars { min-height: 4.6em; }
+@media (max-width: 768px) { #vr-root .vr-a-grid.vr-a-remit { grid-template-columns: 1fr; } }
 @media (max-width: 768px) { #vr-root .vr-a-grid { grid-template-columns: 1fr; } }
 #vr-root .vr-ledger { border-collapse: collapse; width: 100%; font-size:var(--fs-base); }
 #vr-root .vr-ledger td { padding: 6px 4px; border-bottom: 1px solid var(--afims-surface-subtle, #F4F7FA); }
@@ -60,24 +93,37 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vje-row .vje-remove { position: absolute; top: 0; right: 0; }
 #vr-root .vje-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 6px; }
 #vr-root .vje-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
-/* Deduction / ATC rows laid out like the entry form's (form.php .vf-ded-row / .vf-atc-row): name on the left, Rate and Amount
+/* Deduction rows laid out like the entry form's (form.php .vf-ded-row): name on the left, Rate and Amount
    columns on the right, one hairline between rows. The VAT block keeps its own layout. */
-#vr-root .vje-ded-row:not([data-vat="1"]), #vr-root .vr-ro-ded, #vr-root .vje-atc-row, #vr-root .vr-ro-atc {
+#vr-root .vje-ded-row:not([data-vat="1"]), #vr-root .vr-ro-ded {
     display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px 44px; align-items: center; margin: 0; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
 #vr-root .vje-ded-row:not([data-vat="1"]) > .vr-ded-label, #vr-root .vr-ro-ded > .vr-ded-label { grid-column: 1; grid-row: 1; margin: 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
-#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2, #vr-root .vr-ro-ded > .vje-grid2, #vr-root .vje-atc-row > .vje-grid3, #vr-root .vr-ro-atc > .vje-grid3 { display: contents; }
+#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2, #vr-root .vr-ro-ded > .vje-grid2 { display: contents; }
 #vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2 > .vje-fg:nth-child(1), #vr-root .vr-ro-ded > .vje-grid2 > .vje-fg:nth-child(1) { grid-column: 2; grid-row: 1; padding-right: 14px; margin: 0; }
 #vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2 > .vje-fg:nth-child(2), #vr-root .vr-ro-ded > .vje-grid2 > .vje-fg:nth-child(2) { grid-column: 3; grid-row: 1; margin: 0; }
-#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2 label, #vr-root .vr-ro-ded > .vje-grid2 label,
-#vr-root .vje-atc-row > .vje-atc-codefg label, #vr-root .vr-ro-atc > .vje-fg label, #vr-root .vje-atc-row .vr-ded-label, #vr-root .vr-ro-atc .vr-ded-label { display: none; }
-#vr-root .vje-ded-row:not([data-vat="1"]) input, #vr-root .vr-ro-ded input, #vr-root .vje-atc-row input, #vr-root .vr-ro-atc input { text-align: right; }
-#vr-root .vje-atc-row > .vje-atc-codefg, #vr-root .vr-ro-atc > .vje-fg { grid-column: 1; grid-row: 1; margin: 0; padding-right: 14px; }
-#vr-root .vje-atc-row > .vje-atc-codefg input, #vr-root .vr-ro-atc > .vje-fg input { text-align: left; }
-#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(1), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(1) { grid-column: 2; grid-row: 1; padding-right: 14px; margin: 0; }
-#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(3), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(3) { grid-column: 3; grid-row: 1; margin: 0; }
-#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(2), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(2) { grid-column: 2 / 4; grid-row: 2; margin-top: 8px; }
+#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-grid2 label, #vr-root .vr-ro-ded > .vje-grid2 label { display: none; }
+#vr-root .vje-ded-row:not([data-vat="1"]) input, #vr-root .vr-ro-ded input { text-align: right; }
 #vr-root .vje-ded-row:not([data-vat="1"]) > .vje-fg, #vr-root .vr-ro-ded > .vje-fg { grid-column: 1 / -1; grid-row: 2; }
-#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-remove, #vr-root .vje-atc-row > .vje-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
+#vr-root .vje-ded-row:not([data-vat="1"]) > .vje-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
+
+/* ATC row: Less: [ATC code] | Tax base (₱) | Rate % | Withholding tax | x — all in one row, Tax Base always
+   server-computed/read-only (vje_applyAtcLock()). Same layout as form.php's .vf-atc-row. */
+#vr-root .vje-atc-row, #vr-root .vr-ro-atc {
+    display: grid; grid-template-columns: minmax(0, 1fr) 250px 170px 170px 44px; align-items: center; margin: 0; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
+#vr-root .vje-atc-row > .vje-grid3, #vr-root .vr-ro-atc > .vje-grid3 { display: contents; }
+#vr-root .vje-atc-row .vr-ded-label, #vr-root .vr-ro-atc .vr-ded-label { display: none; }
+#vr-root .vje-atc-row > .vje-atc-codefg label, #vr-root .vr-ro-atc > .vje-fg:nth-child(2) label,
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(1) label, #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(1) label,
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(3) label, #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(3) label { display: none; } /* Code / Rate / Withholding Tax labels stay hidden — only Tax Base's shows */
+#vr-root .vje-atc-row input, #vr-root .vr-ro-atc input { text-align: right; }
+#vr-root .vje-atc-row > .vje-atc-codefg, #vr-root .vr-ro-atc > .vje-fg:nth-child(2) { grid-column: 1; grid-row: 1; margin: 0; padding-right: 14px; }
+#vr-root .vje-atc-row > .vje-atc-codefg input, #vr-root .vr-ro-atc > .vje-fg:nth-child(2) input { text-align: left; }
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(1), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(1) { grid-column: 3; grid-row: 1; padding-right: 14px; margin: 0; } /* Rate */
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(2), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(2) { grid-column: 2; grid-row: 1; margin: 0; padding-right: 14px; display: flex; align-items: center; gap: 8px; } /* Tax Base */
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(2) label, #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(2) label { display: block; font-size:var(--fs-sm); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--afims-text-muted, #62657E); white-space: nowrap; margin: 0; flex-shrink: 0; }
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(2) input, #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(2) input { flex: 1; min-width: 0; }
+#vr-root .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(3), #vr-root .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(3) { grid-column: 4; grid-row: 1; margin: 0; } /* Withholding Tax */
+#vr-root .vje-atc-row > .vje-remove { position: static; grid-column: 5; grid-row: 1; justify-self: center; }
 /* editable VAT row (Accounting stage): same one-line layout as the entry form — Less: VAT withheld (Inclusive | Exclusive) | rate | amount | x */
 #vr-root .vje-ded-row[data-vat="1"] { display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px 44px; align-items: center; margin: 0; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-ded-label { grid-column: 1; grid-row: 1; margin: 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
@@ -101,11 +147,8 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-net-row b { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-md); }
 #vr-root .vr-acct-hint { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); white-space: nowrap; }
 #vr-root .vr-ded-label .vr-acct-hint { margin-left: 6px; }
-#vr-root .vje-atc-codefg, #vr-root .vr-ro-atc > .vje-fg:first-child { display: flex; align-items: center; gap: 10px; }
-#vr-root .vje-atc-codefg > input, #vr-root .vr-ro-atc > .vje-fg:first-child > input { flex: 0 1 430px; min-width: 0; }
-/* the Tax Base line only matters when the base is split over several ATC rows */
-#vr-root .vr-ded-section:not(.vr-atc-multi) .vr-ro-atc > .vje-grid3 > .vje-fg:nth-child(2),
-#vr-root #vje-ded-list:not(.vr-atc-multi) .vje-atc-row > .vje-grid3 > .vje-fg:nth-child(2) { display: none; }
+#vr-root .vje-atc-codefg, #vr-root .vr-ro-atc > .vje-fg:nth-child(2) { display: flex; align-items: center; gap: 10px; }
+#vr-root .vje-atc-codefg > input, #vr-root .vr-ro-atc > .vje-fg:nth-child(2) > input { flex: 0 1 430px; min-width: 0; }
 #vr-root .vr-ded-types { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
 #vr-root .vr-ded-less { font-size:var(--fs-base); color: var(--afims-text, #1C1E29); }
 #vr-root .vr-ded-add-select {
@@ -150,7 +193,7 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-ro-vat .vje-fg label { display: none; }
 #vr-root .vr-ro-vat input { text-align: right; }
 #vr-root .vr-ro-vat > .vr-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-/* C. Accounting Entry (auto-generated) */
+/* D. Accounting Entry (auto-generated) */
 #vr-root .vr-ap-card { padding: 0; overflow: hidden; }
 #vr-root .vr-ap-table { width: 100%; border-collapse: collapse; font-size:var(--fs-md); }
 #vr-root .vr-ap-table th { padding: 12px 16px; text-align: left; font-size:var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--afims-text-muted, #475069); background: var(--afims-surface-subtle); border-bottom: 1px solid var(--afims-border); }
@@ -179,9 +222,6 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vje-vat-block.info .vje-vat-block-title { color: var(--afims-primary-text, #0035A9); }
 #vr-root .vje-vat-block.real .vje-vat-block-title { color: var(--afims-danger, #DC3545); }
 #vr-root .vje-vat-hint { display: block; margin-top: 6px; font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); }
-/* One line under the ATC rows: how much of the base their Tax Bases add up to (red when they exceed it). */
-#vr-root .vje-atc-summary { margin: 4px 0 10px; font-size:var(--fs-xs); line-height: 1.5; color: var(--afims-text-muted, #62657E); }
-#vr-root .vje-atc-summary.over { padding: 6px 10px; border-radius: 6px; color: var(--afims-danger-text, #8F222D); background: var(--afims-danger-soft, #FAE1E3); }
 #vr-root .vr-rfa-list { display: flex; flex-direction: column; gap: 10px; }
 #vr-root .vr-rfa-item { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; padding: 10px 12px; }
 #vr-root .vr-att-list { display: flex; flex-direction: column; gap: 6px; }
@@ -264,6 +304,33 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 
         </div>
     </div>
+
+    <!-- ── RETURN MODAL (reason, then Return / Cancel — prefix: vrr_) ─────────────────────────────────
+         Same remarks-confirm pattern as the Journal Entry Voucher register's jrm_ modal, but the reason is required
+         (the server refuses a Return without one). Nothing is sent until Return is clicked; Cancel / X / Esc / backdrop just close it. ── -->
+    <div id="vrr-overlay" class="nha-overlay no-print">
+        <div class="nha-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="vrr-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="vrr-title">Return Disbursement Voucher</h3>
+                <button type="button" class="nha-modal-close" onclick="vrr_close()" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div id="vrr-error" class="nha-error" style="display:none;">
+                    <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <span id="vrr-error-msg"></span>
+                </div>
+                <p id="vrr-msg" style="margin:0 0 12px;font-size:var(--fs-base);"></p>
+                <div class="nha-fg">
+                    <label for="vrr-remarks">Reason for returning <span style="color:var(--afims-danger, #DC3545);">*</span></label>
+                    <textarea id="vrr-remarks" rows="4" style="width:100%;" placeholder="Explain what needs to be corrected…"></textarea>
+                </div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-ghost" onclick="vrr_close()">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-danger" id="vrr-proceed" onclick="vrr_proceed()">Return</button>
+            </div>
+        </div>
+    </div>
 </div><!-- /#vr-root -->
 
 <script>
@@ -324,8 +391,11 @@ function vr_close() {
 }
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && $vr('vr-overlay')?.classList.contains('open')) vr_close();
+    if (e.key !== 'Escape') return;
+    if ($vr('vrr-overlay')?.classList.contains('open')) vrr_close();          // topmost first
+    else if ($vr('vr-overlay')?.classList.contains('open')) vr_close();
 });
+$vr('vrr-overlay')?.addEventListener('mousedown', e => { if (e.target === e.currentTarget) vrr_close(); });
 
 // Print → the official DV form (PDF, pdftk fill), via the shared print preview (included below) —
 // the payload is built by its prp_dvPayload() helper. Printing this DV's own Journal Entry Voucher(s)
@@ -338,8 +408,9 @@ function vr_print() {
 // the DV id: its ATC lines, the vendor, NHA's payor details). Offered only when the DV withholds an EWT / percentage tax
 // (an ATC line that isn't withholding VAT — WV… is not on a 2307) and isn't cancelled — see vr_render().
 function vr_hasBir2307(dv) {
-    return dv?.status !== 'CANCELLED' && (dv?.atc_lines ?? []).some(a =>
-        Number(a.withholding_tax) > 0 && !String(a.atc_code || '').toUpperCase().startsWith('WV'));
+    // a CoSW payroll DV: one 2307 per worker, from the imported payroll's tax (the preview's worker picker) — it has no ATC lines
+    return dv?.status !== 'CANCELLED' && ((dv?.atc_lines ?? []).some(a =>
+        Number(a.withholding_tax) > 0 && !String(a.atc_code || '').toUpperCase().startsWith('WV')) || dv?.payroll?.payroll_type === 'COSW');
 }
 function vr_printBir2307() {
     if (vr_dv) prp_open({ dv_id: vr_dv.dv_id }, { type: 'BIR2307' });
@@ -352,36 +423,41 @@ function vr_render(dv) {
     const rejection = dv.status === 'REJECTED' && dv.rejection_reason
         ? `<div class="vr-rejection"><strong>Returned:</strong> ${vr_esc(dv.rejection_reason)}</div>` : '';
 
-    // Deductions / ATC are shown read-only (vr_dedAtcRowsHtml(), same look as the entry form) for every stage OTHER
-    // than FOR_ACCOUNTING — while FOR_ACCOUNTING, vje_dedAtcEditor() renders the SAME data as editable
-    // grids instead (Accounting can add/change/remove rows through the same pills as the entry form, not just Originating at creation).
+    // The VAT row (section B) and the ATC + other deduction rows (section C) are shown read-only (vr_vatHtml()/
+    // vr_taxesHtml(), same look as the entry form) for every stage OTHER than FOR_ACCOUNTING — while FOR_ACCOUNTING,
+    // vje_vatEditor()/vje_taxesEditor() render the SAME data as editable grids instead (Accounting can add/change/
+    // remove rows through the same pills as the entry form, not just Originating at creation).
     const totalDeductions = (dv.deductions ?? []).reduce((s, d) => s + (Number(d.deduction_amount) || 0), 0);
     const attachmentsHtml = vr_attachmentsSection(dv);
     const breakdownHtml = vr_rfaBreakdownHtml(dv);
-    // Deductions + ATC live in the same box as the RFA Breakdown (like the entry form): editable grids for Accounting,
-    // plain read-only rows otherwise. Each one is its own .vr-ded-section block.
     // A PAYROLL DV (made from an imported payroll month, dv.payroll): its deductions are the import's — entered once in
     // Payroll Management, re-read from it whenever the DV is saved — so at every stage they show read-only, each one's
-    // name and amount without the (always empty) Rate (vr_dedAtcRowsHtml()). Accounting's editor is still RENDERED,
-    // hidden, for it: vje_init() loads the deduction rows into it before the Accounting Entries lines (without
-    // #vje-ded-list it throws and the entries grid stays empty) and vje_save() sends them back.
-    const dedAtcHtml = vje_visible(dv)
-        ? (dv.payroll ? vr_dedAtcRowsHtml(dv) + `<div style="display:none;">${vje_dedAtcEditor(dv)}</div>` : vje_dedAtcEditor(dv))
-        : vr_dedAtcRowsHtml(dv);
+    // name and amount without the (always empty) Rate (vr_taxesHtml()). Accounting's editor is still RENDERED, hidden,
+    // for it: vje_init() loads the deduction rows into it before the Accounting Entries lines (without #vje-ded-list /
+    // #vje-vat-list it throws and the entries grid stays empty) and vje_save() sends them back.
+    const vatHtml = vje_visible(dv)
+        ? (dv.payroll ? vr_vatHtml(dv) : vje_vatEditor(dv))
+        : vr_vatHtml(dv);
+    const taxesHtml = vje_visible(dv)
+        ? (dv.payroll ? vr_taxesHtml(dv) + `<div style="display:none;">${vje_vatEditor(dv)}${vje_taxesEditor(dv)}</div>` : vje_taxesEditor(dv))
+        : vr_taxesHtml(dv);
 
-    // Section D is Accounting's. While Originating/FMD hold the voucher it isn't shown at all (any entries
+    // Section E is Accounting's. While Originating/FMD hold the voucher it isn't shown at all (any entries
     // a payroll/remittance DV was pre-filled with stay stored, just not displayed until Accounting has it).
-    const dHiddenStage = ['DRAFT', 'FOR_FMD_REVIEW', 'REJECTED'].includes(dv.status);
+    const eHiddenStage = ['DRAFT', 'FOR_FMD_REVIEW', 'REJECTED'].includes(dv.status);
     // The PAYMENT JEV cards ("Payment Entry — JEV-… (TREASURY — CHECK NO. …)") and the "Prepare Payment JEV" prompt are not shown
     // here — a released voucher's payment entry lives in the Journal Entry Voucher register.
-    const dEntriesHtml = dHiddenStage ? '' : (vje_visible(dv) ? vje_entriesCard(dv) : vje_groupedEntriesCard(dv));
-    // One entry section, not two: once Accounting has entries (editable grid, or the saved/grouped table) THAT is section C;
-    // before that — and for a regular DV with nothing saved — section C is the auto-generated preview built from the DV.
-    const cSection = dEntriesHtml ? `
+    const eEntriesHtml = eHiddenStage ? '' : (vje_visible(dv) ? vje_entriesCard(dv) : vje_groupedEntriesCard(dv));
+    // One entry section, not two: once Accounting has entries (editable grid, or the saved/grouped table) THAT is section D;
+    // before that — and for a regular DV with nothing saved — section D is the auto-generated preview built from the DV.
+    const dSection = eEntriesHtml ? `
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">C. Accounting Entry</p>
-            ${dEntriesHtml}
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'D'}. Accounting Entry</p>
+            ${eEntriesHtml}
         </div>` : vr_acctEntryHtml(dv);
+    // A monthly Remittance DV's lettering with its section C (taxes and deductions) hidden: Accounting Entry is C, Supporting Documents D — or C itself while there is no
+    // Accounting Entry section yet (Draft / FMD / Returned). Every other DV keeps D and E.
+    const suppLetter = dv.dv_remit ? (dSection ? 'D' : 'C') : 'E';
 
 
 
@@ -397,29 +473,53 @@ function vr_render(dv) {
         <div class="vr-doc-section">
             <p class="vr-doc-section-hdr">A. Voucher Information</p>
             <div class="vr-card">
-                <div class="vr-a-grid">
+                ${dv.dv_remit
+                    // The monthly Remittance DV from the Remittance List: only what its form shows — DV Date and Payee Name side by side, then Particulars — each in
+                    // a box like the form's fields. It has no address, TIN, vendor or PO of its own, and its status is at the top of this modal.
+                    ? `<div class="vr-a-grid vr-a-remit">
+                        <div class="vr-a-f"><dt>DV Date</dt><dd>${vr_fmtDate(dv.dv_date)}</dd></div>
+                        <div class="vr-a-f"><dt>Payee Name</dt><dd>${vr_esc(dv.claimant_name) || '—'}</dd></div>
+                        <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(vr_remitParticulars(dv.particulars)) || '—'}</dd></div>
+                    </div>`
+                    : `<div class="vr-a-grid">
                     <div class="vr-a-f"><dt>DV Date</dt><dd>${vr_fmtDate(dv.dv_date)}</dd></div>
                     <div class="vr-a-f"><dt>Payee Name</dt><dd>${vr_esc(dv.claimant_name) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>Address</dt><dd>${vr_esc(dv.claimant_address) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>TIN / Employee No.</dt><dd>${vr_esc(dv.employee_no_tin) || '—'}</dd></div>
-                    <div class="vr-a-f"><dt>Vendor (Supplier / Contractor) or Payroll</dt><dd>${vr_esc(dv.vendor_name || (dv.rfas ?? []).find(r => r.vendor_name)?.vendor_name) || '—'}</dd></div>
+                    <div class="vr-a-f"><dt>Vendor (Supplier / Contractor) or Payroll</dt><dd>${vr_esc(dv.vendor_name || (dv.vendor_id ? dv.claimant_name : '') || (dv.admin_fee ? '' : (dv.rfas ?? []).find(r => r.vendor_name)?.vendor_name)) || '—'}</dd></div>
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
-                </div>
+                </div>`}
             </div>
-            ${vr_remitScheduleHtml(dv)}
         </div>
 
-        <!-- ══ B. AMOUNT AND DEDUCTIONS — laid out like the entry form (form.php): the RFA Breakdown with the
-             deduction / ATC rows under it in one box, then the Gross / Less / Net summary. ══ -->
+        <!-- ══ B. AMOUNT AND VAT COMPUTATION — the RFA Breakdown plus the optional VAT-withheld
+             computation. Taxes (ATC) and other deductions are section C.
+             The monthly Remittance DV has neither: its B is "Amount to Remit" — a row per tax that opens its ATC rows, and the total to remit
+             (vr_remitScheduleHtml()), the same as the Create DV form on the Remittance List page. Every other DV keeps "Amount and VAT Computation". ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">B. Amount and Deductions</p>
-            ${breakdownHtml || dedAtcHtml ? `<div class="vr-card vr-b-card">
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'B. Amount to Remit' : 'B. Amount and VAT Computation'}</p>
+            ${dv.dv_remit
+                // The VAT / deductions editor is still RENDERED for it, hidden (as for a payroll DV): vje_init() loads the deduction rows into it before the Accounting
+                // Entries lines, and without it that throws and the entries grid stays empty — the DV would show no accounting entry at all.
+                ? vr_remitScheduleHtml(dv) + `<div style="display:none;">${breakdownHtml}${vatHtml}</div>`
+                : (breakdownHtml || vatHtml ? `<div class="vr-card vr-b-card">
                 ${breakdownHtml}
-                ${dedAtcHtml}
+                ${vatHtml}
+            </div>` : '')}
+        </div>
+
+        <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions,
+             plus the Gross/Less/Net Amount Payable summary.
+             The monthly Remittance DV has no deductions to add (the taxes it pays ARE its amount), so its view hides this section — hidden, not left out: the Accounting
+             grid's setup (vje_init) and its totals (vje_recalcDeductions) read the elements in here, and without them the entries grid would stay empty. ══ -->
+        <div class="vr-doc-section"${dv.dv_remit ? ' style="display:none;"' : ''}>
+            <p class="vr-doc-section-hdr">C. Taxes and Other Deductions</p>
+            <div class="vr-card vr-b-card">
+                ${taxesHtml}
                 <div class="vr-net-row"><span>Net amount</span><b id="vr-sum-net-vis">${vr_peso(dv.net_amount)}</b></div>
-            </div>` : ''}
+            </div>
             <table class="vr-doc-summary-table" style="display:none;">
                 <tr><td>Gross Amount</td><td>${vr_peso(dv.gross_amount)}</td></tr>
                 <tr><td>Less: Total Deductions</td><td id="vr-sum-ded">${vr_peso(totalDeductions)}</td></tr>
@@ -429,15 +529,17 @@ function vr_render(dv) {
             ${dv.remarks ? `<p class="vr-particulars" style="margin:14px 0 0;"><strong>Remarks:</strong> ${vr_esc(dv.remarks)}</p>` : ''}
         </div>
 
-        <!-- ══ C. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
-        ${cSection}
+        <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
+        ${dSection}
 
-        <!-- ══ D. SUPPORTING DOCUMENTS ══ -->
+        <!-- ══ E. SUPPORTING DOCUMENTS ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">D. Supporting Documents</p>
+            <p class="vr-doc-section-hdr">${suppLetter}. Supporting Documents</p>
             ${attachmentsHtml || '<p class="vr-hint" style="margin:0;">None — no supporting documents attached.</p>'}
         </div>
 
+
+        ${vr_reviewHistoryHtml(dv.status_history)}
 
         <div class="vr-card" style="margin-bottom:0;">
             <p class="vr-card-title">Workflow History</p>
@@ -488,6 +590,47 @@ function vr_attachmentsSection(dv) {
     </div>`;
 }
 
+/* Review History & Remarks — one row per status change from fims.status_change_log (dv.status_history, oldest first): who,
+   when, and the remarks (a Return's reason). A row's `status` is where the voucher was moved TO, and the actor is whoever made
+   that move — the officer of the PREVIOUS stage — so each row is labelled by the actor's role + the action rather than by the
+   target status (same reading as the Journal Entry Voucher register's history). A Return's role comes from the row before it:
+   the stage the voucher was sitting in when it was sent back. */
+const VR_HISTORY_STAGE_ROLE = {
+    FOR_FMD_REVIEW: 'FMD', FOR_ACCOUNTING: 'Accounting — Section Chief', FOR_DIVISION_MANAGER: 'Accounting — Division Manager',
+    FOR_DEPARTMENT_MANAGER: 'Accounting — Department Manager', FOR_TREASURY: 'Treasury',
+};
+function vr_historyStep(h, prev) {
+    switch (h.status) {
+        case 'FOR_FMD_REVIEW':         return { role: 'Originating', action: 'Submitted to FMD' };
+        // FOR_ACCOUNTING right after FMD's review is FMD's approval; otherwise it's a Remittance DV (no FMD step) submitted by Originating
+        case 'FOR_ACCOUNTING':         return prev?.status === 'FOR_FMD_REVIEW' ? { role: 'FMD', action: 'Approved — forwarded to Accounting' } : { role: 'Originating', action: 'Submitted to Accounting' };
+        case 'FOR_DIVISION_MANAGER':   return { role: 'Accounting — Section Chief', action: 'Endorsed to Division Manager' };
+        case 'FOR_DEPARTMENT_MANAGER': return { role: 'Accounting — Division Manager', action: 'Endorsed to Department Manager' };
+        case 'FOR_TREASURY':           return { role: 'Accounting — Department Manager', action: 'Approved — forwarded to Treasury' };
+        case 'RELEASED':               return { role: 'Treasury', action: 'Released payment' };
+        case 'REJECTED':               return { role: VR_HISTORY_STAGE_ROLE[prev?.status] || '', action: 'Returned to originator' };
+        case 'CANCELLED':              return { role: '', action: 'Cancelled' };
+        default:                       return { role: '', action: h.status || '—' };
+    }
+}
+function vr_reviewHistoryHtml(rows) {
+    if (!rows?.length) return ''; // nothing logged yet (a voucher that moved before the log existed) — no empty card
+    const muted = 'color:var(--afims-text-muted, #62657E);';
+    const items = rows.map((h, i) => {
+        const step = vr_historyStep(h, rows[i - 1]);
+        const returned = h.status === 'REJECTED';
+        return `<div style="padding:${i ? '10px' : '0'} 0 ${i === rows.length - 1 ? '0' : '10px'};${i ? 'border-top:1px solid var(--afims-border, #E4ECF2);' : ''}font-size:var(--fs-base);">
+            <div style="display:flex;justify-content:space-between;gap:12px;">
+                <div><strong>${vr_esc(h.actor_name) || '—'}</strong>${step.role ? ` <span style="${muted}font-size:var(--fs-sm);">· ${vr_esc(step.role)}</span>` : ''}</div>
+                <span style="${muted}font-size:var(--fs-sm);white-space:nowrap;">${vr_fmtDateTime(h.changed_at)}</span>
+            </div>
+            <div style="margin-top:2px;font-size:var(--fs-sm);${returned ? 'color:var(--afims-danger-text, #8F222D);font-weight:600;' : muted}">${vr_esc(step.action)}</div>
+            <div style="margin-top:4px;white-space:pre-wrap;${h.remarks ? '' : muted + 'font-style:italic;'}">${h.remarks ? vr_esc(h.remarks) : 'No remarks'}</div>
+        </div>`;
+    }).join('');
+    return `<div class="vr-card"><p class="vr-card-title">Review History &amp; Remarks</p>${items}</div>`;
+}
+
 // Mirrors DisbursementVoucherService::authorizeTransition() — hiding a button is cosmetic only,
 // the API re-checks and is the real gate.
 function vr_mayTransition(dv, target) {
@@ -521,13 +664,28 @@ function vr_renderActions(dv) {
     const btn = (label, status, cls) => `<button type="button" class="nha-btn ${cls}" style="margin-left:8px;" onclick="vr_changeStatus('${status}')">${label}</button>`;
     let html = '';
     if (allowed.includes('FOR_FMD_REVIEW')) html += btn('Submit to FMD', 'FOR_FMD_REVIEW', 'nha-btn-primary');
-    // DRAFT → FOR_ACCOUNTING is only offered for the monthly Remittance DV, which has no FMD step; from FOR_FMD_REVIEW it is FMD's approval
-    if (allowed.includes('FOR_ACCOUNTING')) html += dv.status === 'DRAFT' ? btn('Submit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary') : btn('FMD Approve', 'FOR_ACCOUNTING', 'nha-btn-primary');
+    // DRAFT / REJECTED → FOR_ACCOUNTING is only offered for the monthly Remittance DV, which has no FMD step (a Returned one is simply submitted again);
+    // from FOR_FMD_REVIEW it is FMD's approval
+    if (allowed.includes('FOR_ACCOUNTING')) {
+        html += dv.status === 'DRAFT'    ? btn('Submit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary')
+              : dv.status === 'REJECTED' ? btn('Resubmit to Accounting', 'FOR_ACCOUNTING', 'nha-btn-primary')
+              :                            btn('FMD Approve', 'FOR_ACCOUNTING', 'nha-btn-primary');
+    }
     if (allowed.includes('FOR_DIVISION_MANAGER'))   html += btn('Forward to Division Manager', 'FOR_DIVISION_MANAGER', 'nha-btn-primary');
     if (allowed.includes('FOR_DEPARTMENT_MANAGER')) html += btn('Forward to Department Manager', 'FOR_DEPARTMENT_MANAGER', 'nha-btn-primary');
     if (allowed.includes('FOR_TREASURY'))   html += btn('Approve &amp; Forward to Treasury', 'FOR_TREASURY', 'nha-btn-primary');
     if (allowed.includes('RELEASED'))       html += btn('Release Payment', 'RELEASED', 'nha-btn-primary');
     if (allowed.includes('REJECTED'))       html += btn('Return', 'REJECTED', 'nha-btn-outline'); // status code stays REJECTED (API / DB); only the label says "Return"
+    // A Returned voucher is back with the originating office, so there is no "approve" to press here: it is corrected and re-submitted, which restarts the
+    // review at FMD. That goes through the edit form (not a bare status change) because a Returned voucher no longer holds its RFA — only update() re-checks
+    // RFA availability and amounts before it is submitted again. Same condition as the list's Edit button (the server's EDITABLE statuses).
+    // The monthly Remittance DV is the exception: it has no RFA and keeps its tax lines, so "Resubmit to Accounting" (above) is a plain status change and
+    // Edit is just an optional step beside it. Editing a Remittance DV is Accounting's (RemittanceListService::DV_RCS, the server refuses anyone else), so
+    // the button is left out for other offices.
+    if (dv.status === 'REJECTED' && dv.is_editable && !(dv.dv_remit && !VR_IS_SYSADMIN && VR_RC_ID !== '012')) {
+        const alsoResubmit = allowed.includes('FOR_ACCOUNTING');
+        html += `<button type="button" class="nha-btn ${alsoResubmit ? 'nha-btn-outline' : 'nha-btn-primary'}" style="margin-left:8px;" onclick="vr_editReturned()">${alsoResubmit ? 'Edit' : 'Edit &amp; Resubmit'}</button>`;
+    }
     if (allowed.includes('CANCELLED'))      html += btn('Cancel', 'CANCELLED', 'nha-btn-ghost');
     // Separation of duties hides the next Accounting step from whoever already took an earlier one — say so, otherwise the approve button just isn't there.
     const me = VR_CURRENT_USER_ID;
@@ -560,7 +718,6 @@ let vje_seq    = 0;
 let vje_atcSeq = 0;
 let vje_dedSeq = 0;
 let vje_dv     = null; // the open DV — vje_liveGrossLessDeductions() reads its gross_amount
-let vje_atcFull = null; // the "full base" the ATC rows' bases were last split against (see vje_syncAtcBases()); null = not measured yet
 
 /* ── VAT — same model as form.php's vf_addVatLine() and the Accounting DV Processing page's VAT tab ──
      1. Statutory VAT, fixed 12% — INFORMATIONAL, never subtracted from the Net Amount:
@@ -571,11 +728,14 @@ let vje_atcFull = null; // the "full base" the ATC rows' bases were last split a
    inferred from it (a base below the DV's gross means inclusive). */
 const VJE_VAT_RATE = 12;
 function vje_vatSplit(gross, vatType) {
+    if (vatType === 'none') return { vat: 0, base: Math.round(gross * 100) / 100 }; // no VAT at all — Tax Base is just Gross
     const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
     const vat  = r2(vatType === 'exclusive' ? gross * VJE_VAT_RATE / 100 : gross - gross / (1 + VJE_VAT_RATE / 100));
     const base = r2(vatType === 'exclusive' ? gross : gross - vat);
     return { vat, base };
 }
+// Non-VAT and Exclusive both leave base == gross — there's no separate stored field distinguishing them,
+// so a saved/reloaded line always infers back to Exclusive; Non-VAT is a same-session re-selection only.
 function vje_vatTypeOf(gross, base) { return Number(base) > 0 && Number(base) < gross - 0.005 ? 'inclusive' : 'exclusive'; }
 /* A legacy VAT line saved as a flat peso amount with no rate can't be shown as Withholding VAT %, so it keeps the plain Rate/Amount row. */
 function vje_isFlatVat(d) { return (d.rate === null || d.rate === undefined || d.rate === '') && Number(d.deduction_amount) > 0; }
@@ -614,7 +774,7 @@ function vje_visible(dv) {
 }
 
 function vje_section(dv) {
-    return vje_dedAtcEditor(dv) + vje_entriesCard(dv);
+    return vje_vatEditor(dv) + vje_taxesEditor(dv) + vje_entriesCard(dv);
 }
 
 /**
@@ -737,17 +897,22 @@ function vje_groupedEntriesCard(dv) {
     <div class="vr-card vr-ap-card">${vje_groupedTable(lines, dv)}</div>`;
 }
 
-/** Editable at the Accounting stage — was a static read-only table set only by Originating at
-    creation; Accounting can now add/change/remove rows here too, same as ATC below. Feeds
-    vje_syncAutoLines()'s Cr lines the same way a loaded one from creation always did. */
-function vje_dedAtcEditor(dv) {
-    // Same as the entry form: deduction and ATC rows share one list (added in the order clicked, each new one below the
+/** Editable at the Accounting stage — section B's VAT row only (vje_addVatLine() appends here, not
+    #vje-ded-list — see vje_vatRow()/vje_dedRows()). */
+function vje_vatEditor(dv) {
+    return `<div id="vje-vat-list"></div>`;
+}
+
+/** Editable at the Accounting stage — section C's ATC + other deduction rows. Was a static read-only
+    table set only by Originating at creation; Accounting can now add/change/remove rows here too, same
+    as ATC below. Feeds vje_syncAutoLines()'s Cr lines the same way a loaded one from creation always did. */
+function vje_taxesEditor(dv) {
+    // Same as the entry form: ATC and other deduction rows share one list (added in the order clicked, each new one below the
     // previous), with one "+ TYPE" pill per deduction type and a "+ ATC ROW" pill under it. The pills are filled in by
     // vje_renderDedTypeButtons() once the deduction types have loaded (vje_init()).
     return `
         <div class="vr-ded-section">
             <div id="vje-ded-list"></div>
-            <div class="vje-atc-summary" id="vje-atc-summary" style="display:none;"></div>
             <div class="vr-ded-types" id="vje-ded-types"></div>
         </div>`;
 }
@@ -803,7 +968,6 @@ async function vje_getJson(path) {
 
 async function vje_init(dv) {
     vje_dv = dv;
-    vje_atcFull = null; // a different DV: measure the base afresh (vje_syncAtcBases())
     try {
         const [coaJson, atcJson, dedJson, rcJson, slJson, booksJson, rfaJson] = await Promise.all([
             // postable_only (not the region-scoped /chart-of-accounts/all) — posting a voucher
@@ -847,7 +1011,11 @@ async function vje_init(dv) {
 
     vje_seq = 0;
     $vr('vje-lines-tbody').innerHTML = '';
-    if (dv.jev && (dv.jev.lines ?? []).length) {
+    // A monthly Remittance DV's entry (Dr each liability the withholding was credited to / Cr Cash in Bank) is saved with the DV when it is created. When none was
+    // stored — a DV saved without it — the grid starts from the remittance's own entry (what the Create DV form shows as its Accounting Entry) instead of empty:
+    // Accounting only has to pick the Book and save it. Every other DV loads exactly what was saved.
+    const jevLines = (dv.jev?.lines ?? []).length ? dv.jev.lines : (dv.dv_remit?.lines ?? []);
+    if (jevLines.length) {
         // Reload whatever was saved before (one flat row each, same order), then TAG each loaded
         // line with the same data-auto-source vje_upsertAutoLine() would have given it, by matching
         // it against the Dr account/the just-loaded Deduction rows/the just-loaded ATC rows.
@@ -857,7 +1025,7 @@ async function vje_init(dv) {
         // hand, etc.) is left untagged, so sync never touches it.
         const usedDed = new Set(), usedAtc = new Set();
         let drUsed = false, apUsed = false;
-        dv.jev.lines.forEach(l => {
+        jevLines.forEach(l => {
             const lineId = vje_addLine(l);
             const tr = $vr(`vje-row-${lineId}`);
             const debit  = Number(l.debit)  || 0;
@@ -929,8 +1097,11 @@ function vje_atcAcctHint(tr) {
     if (!el) return;
     el.textContent = vr_acctLabel((VJE_ATC.find(c => c.atc_code === tr.querySelector('.vje-atc-code').value) || {}).account_code);
 }
-function vje_markAtcMulti() { $vr('vje-ded-list').classList.toggle('vr-atc-multi', vje_atcRows().length > 1); }
-function vje_dedRows() { return $vr('vje-ded-list').querySelectorAll('.vje-ded-row'); }
+// Section B's VAT row and section C's ATC/other-deduction rows are visually two different cards now, but
+// still one logical "deductions" set for totaling/collecting/clearing on save — see vje_totalDeductions()/
+// vje_collectDeductions(). A legacy saved VAT line with no rate (flatLegacy) still renders as a plain row
+// in #vje-ded-list, not #vje-vat-list.
+function vje_dedRows() { return [...$vr('vje-vat-list').querySelectorAll('.vje-ded-row'), ...$vr('vje-ded-list').querySelectorAll('.vje-ded-row')]; }
 function vje_atcRows() { return $vr('vje-ded-list').querySelectorAll('.vje-atc-row'); }
 
 /* One "+ TYPE" pill per deduction type (payroll-only types only on a payroll DV) plus "+ ATC ROW" — same as the form's. */
@@ -984,7 +1155,7 @@ function vje_addDeductionLine(d = null) {
     div.id = `vje-ded-row-${idx}`;
     div.innerHTML = `
         <button type="button" class="vje-remove" title="Remove" onclick="vje_removeDeductionLine(${idx})">&times;</button>
-        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(type?.name || d?.name) || '—'}</b>${type?.account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(type.account_code))}</span>` : ''}</div>
+        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(type?.name || d?.name) || '—'}</b>${(vr_dv?.payroll && String(type?.code || '') === 'PAYROLL_OTHER') ? '<span class="vr-acct-hint">various accounts — see the accounting entry</span>' : (type?.account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(type.account_code))}</span>` : '')}</div>
         <input type="hidden" class="vje-ded-type" value="${vr_esc(typeId)}">
         <div class="vje-grid2">
             <div class="vje-fg"><label>Rate (%)</label><input type="number" class="vje-ded-rate" min="0" step="0.01" placeholder="e.g. 10"></div>
@@ -1013,7 +1184,7 @@ function vje_removeDeductionLine(idx) {
     vje_recalcDeductions();
 }
 
-function vje_vatRow() { return $vr('vje-ded-list').querySelector('.vje-ded-row[data-vat="1"]'); }
+function vje_vatRow() { return $vr('vje-vat-list').querySelector('.vje-ded-row[data-vat="1"]'); }
 
 /* The VAT row: the toggle, a read-only VAT Computation block and the Withholding VAT block. It reuses .vje-ded-rate /
    .vje-ded-amount for the Withholding VAT, so vje_collectDeductions() / vje_totalDeductions() need no special case — except
@@ -1033,6 +1204,7 @@ function vje_addVatLine(idx, d, saved) {
             <span class="vje-vat-types">
                 <label class="vje-vat-opt" title="Gross already includes VAT"><input type="radio" name="vje-vat-type-${idx}" value="inclusive"> Inclusive</label>
                 <label class="vje-vat-opt" title="VAT is added on top of gross"><input type="radio" name="vje-vat-type-${idx}" value="exclusive"> Exclusive</label>
+                <label class="vje-vat-opt" title="No VAT applies to this transaction"><input type="radio" name="vje-vat-type-${idx}" value="none"> Non-VAT / No VAT</label>
             </span>
         </div>
         <input type="hidden" class="vje-ded-type" value="${vr_esc(typeId)}">
@@ -1043,7 +1215,7 @@ function vje_addVatLine(idx, d, saved) {
             Tax base <input type="text" class="vje-vat-base" readonly aria-label="Tax base"></div>
         <span class="vje-vat-hint"></span>`;
     div.querySelector('.vje-ded-rate').value = saved ? (d.rate ?? '') : '';
-    $vr('vje-ded-list').appendChild(div);
+    $vr('vje-vat-list').appendChild(div); // section B's own card, not #vje-ded-list (section C) — see vje_dedRows()
     div.querySelector('.vje-ded-rate').addEventListener('input', () => vje_recalcDeductions());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
@@ -1055,7 +1227,7 @@ function vje_addVatLine(idx, d, saved) {
 /* Refreshes the VAT row's VAT Amount / Tax Base / Withholding VAT from the DV's (fixed) gross. */
 function vje_syncVat(row) {
     const gross   = Number(vje_dv?.gross_amount) || 0;
-    const vatType = row.dataset.vatType === 'exclusive' ? 'exclusive' : 'inclusive';
+    const vatType = ['inclusive', 'exclusive', 'none'].includes(row.dataset.vatType) ? row.dataset.vatType : 'inclusive';
     const { vat, base } = vje_vatSplit(gross, vatType);
     row.dataset.base = base;
     row.querySelector('.vje-vat-amt').value  = vje_money2(vat);
@@ -1065,11 +1237,17 @@ function vje_syncVat(row) {
         input.checked = input.value === vatType;
         l.classList.toggle('active', input.checked);
     });
-    const rate = parseFloat(row.querySelector('.vje-ded-rate').value);
+    // Non-VAT: nothing to withhold — the Rate/Amount inputs are locked at blank/zero instead of left
+    // editable, since typing a rate here would have nothing real to apply it to.
+    const rateEl = row.querySelector('.vje-ded-rate');
+    rateEl.disabled = vatType === 'none';
+    if (vatType === 'none') rateEl.value = '';
+    const rate = vatType === 'none' ? 0 : parseFloat(rateEl.value);
     const wvat = rate > 0 ? vje_pctOf(base, rate) : 0;
     row.querySelector('.vje-ded-amount').value = wvat > 0 ? vje_money2(wvat) : '';
-    row.querySelector('.vje-vat-hint').textContent =
-        (vatType === 'inclusive' ? `Tax Base = Gross ÷ ${(1 + VJE_VAT_RATE / 100).toFixed(2)}` : 'Tax Base = Gross (VAT is added on top)')
+    row.querySelector('.vje-vat-hint').textContent = vatType === 'none'
+        ? 'No VAT applies — Tax Base = Gross, nothing withheld'
+        : (vatType === 'inclusive' ? `Tax Base = Gross ÷ ${(1 + VJE_VAT_RATE / 100).toFixed(2)}` : 'Tax Base = Gross (VAT is added on top)')
         + (rate > 0 ? ` · Withholding VAT = Tax Base × ${rate}%` : ' · enter a Withholding VAT rate to deduct it');
 }
 
@@ -1106,8 +1284,17 @@ function vje_collectDeductions() {
     return out;
 }
 
+/* An Exclusive VAT row's amount represents VAT added ON TOP of Gross (the typed Amount is the pre-VAT
+   base), not VAT withheld FROM Gross — so it ADDS to Net Amount instead of subtracting, the opposite of
+   every other deduction (Inclusive VAT is already folded into Gross, so it subtracts normally). Same
+   server-side rule — DisbursementVoucherService::netAmountDeductions(). */
 function vje_totalDeductions() {
-    return vje_collectDeductions().reduce((s, d) => s + d.deduction_amount, 0);
+    let total = 0;
+    vje_dedRows().forEach(tr => {
+        const amt = vje_num(tr.querySelector('.vje-ded-amount').value);
+        total += (tr.dataset.vat === '1' && tr.dataset.vatType === 'exclusive') ? -amt : amt;
+    });
+    return total;
 }
 
 function vje_recalcDeductions() {
@@ -1115,7 +1302,7 @@ function vje_recalcDeductions() {
     if (vatRow) vje_syncVat(vatRow); // VAT / Tax Base / Withholding VAT first — the totals below read the Withholding VAT amount
     const badge = $vr('vje-badge-net-ded');
     if (badge) badge.textContent = vr_peso(vje_liveGrossLessDeductions());
-    vje_syncAtcBases(); // the base the ATC rows split may just have moved (a deduction, the VAT type) — before the entries are built from them
+    vje_syncAtcBases(); // the base the ATC rows split (Gross ÷ 1.12) may just have moved — before the entries are built from them
     vje_refreshSummary();
     vje_syncAutoLines();
 }
@@ -1143,18 +1330,16 @@ function vje_addAtcLine(a = null) {
         </div>`;
     div.querySelector('.vje-atc-code').value = a?.atc_code ?? '';
     div.querySelector('.vje-atc-rate').value = a?.rate ?? '';
-    // New row: the part of the base the other ATC rows haven't taken yet (a second row at the whole base made the
-    // rows' total exceed it). The base is the VAT-exclusive Tax Base when this DV has a VAT line, else gross less deductions.
-    div.querySelector('.vje-atc-base').value = a ? vje_money2(Number(a.tax_base) || 0) : vje_money2(Math.max(0, Math.round((vje_fullBase() - vje_atcBaseTotal()) * 100) / 100));
-    vje_bindMoney(div.querySelector('.vje-atc-base')); // before the listeners below, so they read the comma-formatted value
+    // Tax Base is server-authoritative (always Gross ÷ 1.12 — vje_applyAtcLock(), called below via
+    // vje_recalcAtcLine() -> vje_recalcAtc()); a saved row's own tax_base is the same value anyway.
+    div.querySelector('.vje-atc-base').value = a ? vje_money2(Number(a.tax_base) || 0) : '';
+    vje_bindMoney(div.querySelector('.vje-atc-base'));
     div.querySelector('.vje-atc-rc').value   = a?.chargeability ?? '';
     div.querySelector('.vje-atc-code').addEventListener('change', () => vje_onAtcCodeSelect(idx));
-    div.querySelector('.vje-atc-base').addEventListener('input', () => vje_setAtcShare(div)); // typed by hand: its share of the base changes
-    div.querySelectorAll('.vje-atc-rate, .vje-atc-base').forEach(el => el.addEventListener('input', () => vje_recalcAtcLine(idx)));
+    div.querySelector('.vje-atc-rate').addEventListener('input', () => vje_recalcAtcLine(idx));
     $vr('vje-ded-list').appendChild(div);
-    vje_markAtcMulti();
     vje_atcAcctHint(div);
-    vje_setAtcShare(div);
+    vje_applyAtcLock(); // the new row's Tax Base is server-authoritative (Gross ÷ 1.12) same as every other ATC row
     // Bound after the row is attached to the DOM — nhaSearchableSelect reads the input's live
     // parentElement to anchor the dropdown, which is unreliable on a still-detached node.
     nhaSearchableSelect(div.querySelector('.vje-atc-code'), VJE_ATC.map(c => ({ value: c.atc_code, label: c.description })));
@@ -1163,7 +1348,6 @@ function vje_addAtcLine(a = null) {
 
 function vje_removeAtcLine(idx) {
     $vr(`vje-atc-row-${idx}`)?.remove();
-    vje_markAtcMulti();
     vje_recalcAtc();
     vje_syncAutoLines();
 }
@@ -1171,10 +1355,10 @@ function vje_removeAtcLine(idx) {
 /**
  * Picking an ATC code prefills the rest of its row — same convention as app/pages/voucher/form.php's
  * vf_onAtcCodeSelect(): Rate(%) always follows the code's own BIR default (fims.atc_codes.tax_rate,
- * overwriting whatever was there), Tax Base is already defaulted to this DV's net_amount at row
- * creation (see vje_addAtcLine) and is left alone here, and Chargeability defaults — if not already
- * set — to the first RFA this DV cites (fims.budget_allocation.requesting_rc_id), since that's who
- * the withholding is normally charged against.
+ * overwriting whatever was there). Tax Base isn't filled here at all — vje_applyAtcLock() always sets
+ * it to the VAT-exclusive base. Chargeability defaults — if not already set — to the first RFA this DV
+ * cites (fims.budget_allocation.requesting_rc_id), since that's who the withholding is normally charged
+ * against.
  */
 function vje_onAtcCodeSelect(idx) {
     const tr = $vr(`vje-atc-row-${idx}`);
@@ -1218,60 +1402,37 @@ function vje_recalcAtcLine(idx) {
     vje_syncAutoLines();
 }
 
-/* ── What the ATC rows split — same rules as form.php's vf_fullBase() / vf_syncAtcBases() ──
-   The withholding is computed on the VAT-exclusive Tax Base when the DV has a VAT line, otherwise on gross less the
-   deductions. The ATC rows' Tax Bases SPLIT that base between them: a new row defaults to the part not yet allocated, and
-   when the base moves (a deduction edited, the VAT type toggled) the rows follow it in proportion — but only while they add up
-   to the whole base, so a deliberately partial base is never overwritten. */
+/* ── What every ATC row withholds on — same rule as form.php's vf_fullBase() / vf_applyAtcLock() ──
+   BIR EWT convention: gross_amount is VAT-inclusive, so withholding tax is always computed on Gross ÷ 1.12
+   (same rule server-side — DisbursementVoucherService::vatExclusiveBase()/prepareAtcLines()). Each ATC line
+   is a DIFFERENT tax (e.g. Final Withholding VAT (WV010) + an EWT code) on that SAME base — not a shared
+   pool split between them, so every row gets the full base, not a fraction of it. */
 function vje_fullBase() {
+    // The VAT row's own Tax Base (vje_syncVat()'s dataset.base) already applies the right formula for
+    // whichever treatment is selected — Gross ÷ 1.12 for Inclusive, Gross unchanged for Exclusive (VAT
+    // is added on top there, not backed out). Falls back to the Inclusive default when there's no VAT
+    // row at all.
     const vatRow = vje_vatRow();
-    return vatRow ? (Number(vatRow.dataset.base) || 0) : vje_liveGrossLessDeductions();
+    if (vatRow) return Number(vatRow.dataset.base) || 0;
+    return Math.round(((Number(vje_dv?.gross_amount) || 0) / 1.12) * 100) / 100;
 }
 
-function vje_atcBaseTotal(exceptRow = null) {
-    let sum = 0;
-    vje_atcRows().forEach(tr => { if (tr !== exceptRow) sum += vje_num(tr.querySelector('.vje-atc-base').value); });
-    return Math.round(sum * 100) / 100;
-}
-
-function vje_setAtcShare(tr) {
+/* Every ATC row's Tax Base is server-authoritative (always Gross ÷ 1.12 — prepareAtcLines() silently
+   overwrites whatever was typed the exact same way), so it's locked here too; otherwise Accounting would
+   see a preview that doesn't match what actually gets saved. */
+function vje_applyAtcLock() {
     const full = vje_fullBase();
-    tr.dataset.share = full > 0 ? (vje_num(tr.querySelector('.vje-atc-base').value)) / full : 0;
+    vje_atcRows().forEach(tr => {
+        const baseEl = tr.querySelector('.vje-atc-base');
+        baseEl.value = vje_money2(full);
+        baseEl.readOnly = true;
+        baseEl.title = 'Server-computed: Gross ÷ 1.12 (VAT-inclusive) — not editable.';
+        vje_refreshAtcWh(tr);
+    });
 }
 
 function vje_syncAtcBases() {
-    const full = vje_fullBase();
-    const prev = vje_atcFull;
-    vje_atcFull = full;
-    const rows = [...vje_atcRows()];
-    if (prev !== null && prev > 0 && rows.length && Math.abs(full - prev) > 0.004) {
-        const bases = rows.map(tr => vje_num(tr.querySelector('.vje-atc-base').value));
-        if (Math.abs(bases.reduce((s, b) => s + b, 0) - prev) <= 0.01 * rows.length) { // fully allocated: the split follows the base
-            const next = rows.map((tr, i) => {
-                const share = tr.dataset.share !== undefined ? Number(tr.dataset.share) : bases[i] / prev;
-                return Math.round(share * full * 100) / 100;
-            });
-            const big = next.indexOf(Math.max(...next)); // the centavos lost to rounding go to the largest row, never an empty one
-            next[big] = Math.round((next[big] + (full - next.reduce((s, b) => s + b, 0))) * 100) / 100;
-            rows.forEach((tr, i) => { tr.querySelector('.vje-atc-base').value = vje_money2(next[i]); vje_refreshAtcWh(tr); });
-        }
-    }
-    vje_renderAtcSummary(full);
-}
-
-function vje_renderAtcSummary(full) {
-    const el = $vr('vje-atc-summary');
-    if (!el) return;
-    const rows = vje_atcRows();
-    if (!rows.length) { el.style.display = 'none'; return; }
-    const total = vje_atcBaseTotal();
-    const over  = total - full > 0.005;
-    const what  = vje_vatRow() ? 'the VAT-exclusive Tax Base' : 'the amount net of deductions';
-    el.className = 'vje-atc-summary' + (over ? ' over' : '');
-    el.textContent = over
-        ? `ATC Tax Bases total ${vr_peso(total)}, which is more than ${what} (${vr_peso(full)}) — the withholding would be taken on the same amount twice. Split the base between the rows.`
-        : `ATC Tax Bases total ${vr_peso(total)} of ${what} (${vr_peso(full)})${full - total > 0.005 ? ` · ${vr_peso(full - total)} not allocated to an ATC row` : ''}.`;
-    el.style.display = '';
+    vje_applyAtcLock();
 }
 
 function vje_collectAtcLines() {
@@ -1288,7 +1449,7 @@ function vje_collectAtcLines() {
 }
 
 function vje_recalcAtc() {
-    vje_renderAtcSummary(vje_fullBase()); // the "ATC Tax Bases total … of …" line under the rows
+    vje_applyAtcLock(); // a row just got added/removed — Tax Base is the same for all of them either way
     vje_refreshSummary();
 }
 
@@ -1426,51 +1587,52 @@ function vje_renderAcctTitle(tr) {
     box.style.display = 'flex';
 }
 
+let vr_remitOpen = new Set();   // the taxes (EWT / VAT / PENALTY_TAX) whose rows are open in the Amount to Remit table
+let vr_remitD    = null;        // the remittance that table shows — drawn again when a tax is opened or closed
+
 /**
- * The monthly Remittance DV from the Remittance List (dv.dv_remit): what it pays per tax and the voucher-by-voucher schedule behind it, every vendor
- * of the month together (the vendor is named once at the top only when the whole month came from one vendor). '' for any other DV.
+ * The monthly Remittance DV from the Remittance List (dv.dv_remit): the body of its section B, "Amount to Remit" — the same table as the Create DV form's
+ * "B. Amount to Remit" on the Remittance List page: a row per tax (Tax Type · Amount); click a tax and its rows open underneath (Tax Code · Nature of Payment ·
+ * Rate · Amount, every vendor added together) ending with that tax's total, and the total to remit last. '' for any other DV.
  */
 function vr_remitScheduleHtml(dv) {
     const d = dv.dv_remit;
     if (!d) return '';
-    // the vouchers this DV pays: each source DV with its ATC lines under it
-    const groups = [];
-    (d.schedule || []).forEach(s => {
-        let g = groups.find(x => x.dv_id === s.dv_id);
-        if (!g) { g = { dv_id: s.dv_id, dv_no: s.dv_no, dv_date: s.dv_date, vendor: s.claimant_name, total: 0, lines: [] }; groups.push(g); }
-        g.total += Number(s.amount || 0);
-        g.lines.push(s);
-    });
-    // Every vendor of the month is in the one DV: each voucher names its vendor (shown once at the top only when they are all the same one)
-    const oneVendor = groups.length > 0 && groups.every(g => g.vendor === groups[0].vendor);
-    const border = '1px solid var(--afims-border,#E4ECF2)';
-    const th = 'padding:9px 14px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);background:var(--afims-surface-subtle,#F4F7FA);border-bottom:' + border + ';';
-    const td = 'padding:11px 14px;font-size:var(--fs-base);border-bottom:' + border + ';';
-    const num = "text-align:right;white-space:nowrap;font-family:var(--font-body);font-variant-numeric:tabular-nums;";
-    const sched = groups.map(g => `<div style="margin-top:14px;">
-            <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:8px;">
-                <span><span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);">DV No.</span> <strong class="nha-mono" style="font-size:14px;">${vr_esc(g.dv_no)}</strong></span>
-                <span><span style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted,#62657E);">Date</span> <strong style="font-size:14px;">${vr_fmtDate(g.dv_date)}</strong></span>
-                ${oneVendor ? '' : `<span style="font-weight:600;">${vr_esc(g.vendor)}</span>`}
-                ${g.lines.some(s => s.atc_code && !/^WV/i.test(String(s.atc_code)))
-                    // the payee's BIR 2307 belongs to this SOURCE voucher (the remittance DV pays BIR, so it has none of its own): same preview as the voucher's own BIR 2307 button
-                    ? `<a href="#" class="no-print" style="font-size:var(--fs-sm);font-weight:600;" title="Print the BIR 2307 (Certificate of Creditable Tax Withheld at Source) for this payee" onclick="event.preventDefault();prp_open({dv_id:${Number(g.dv_id)}},{type:'BIR2307'})">BIR 2307</a>` : ''}
-            </div>
-            <div style="overflow-x:auto;border:${border};border-radius:8px;"><table style="width:100%;border-collapse:collapse;">
-                <thead><tr><th style="${th}text-align:left;">Tax / ATC</th><th style="${th}text-align:right;">Rate</th><th style="${th}text-align:right;">Tax Base</th><th style="${th}text-align:right;">Withheld</th></tr></thead>
-                <tbody>${g.lines.map(s => `<tr><td style="${td}" class="nha-mono">${vr_esc(s.atc_code || s.type_name)}</td><td style="${td}${num}">${s.rate === null || s.rate === undefined ? '' : vr_esc(Number(s.rate) + '%')}</td><td style="${td}${num}">${vr_peso(s.base)}</td><td style="${td}${num}">${vr_peso(s.amount)}</td></tr>`).join('')}
-                <tr><td colspan="3" style="${td}border-bottom:0;font-weight:700;">Total</td><td style="${td}${num}border-bottom:0;font-weight:700;">${vr_peso(g.total)}</td></tr></tbody>
-            </table></div>
-        </div>`).join('');
-    return `<div class="vr-card">
-        ${oneVendor ? `<div style="padding-bottom:14px;border-bottom:${border};">
-            <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--afims-text-muted,#62657E);margin-bottom:4px;">Vendor</div>
-            <div style="font-size:var(--fs-2xl);font-weight:700;line-height:1.25;color:var(--afims-heading,#000E3E);">${vr_esc(groups[0].vendor)}</div>
-        </div>` : ''}
-        <p class="vr-card-title" style="margin:${oneVendor ? '14px' : '0'} 0 0;">${vr_esc(d.period_label || '')} — ${(d.taxes || []).map(t => `${vr_esc(t.type_name)} <strong>${vr_peso(t.amount)}</strong>`).join(' · ')}</p>
-        <p class="vr-card-title" style="margin:14px 0 0;">Vouchers paid — ${Number(d.vouchers) || 0} DV(s), ${(d.schedule || []).length} line(s)</p>
-        ${sched}
-    </div>`;
+    vr_remitD = d;
+    vr_remitOpen.clear();   // drawn afresh; a click on a tax only draws the table inside again (vr_toggleRemitTax())
+    return `<div class="vr-card vr-rs"><div id="vr-remit-table">${vr_remitTableHtml(d)}</div></div>`;
+}
+
+/* A remittance DV's particulars, as typed: one line per tax. A DV saved before the fix in DisbursementVoucherService (a newline was stored as the two characters
+   backslash + n) still has those two characters in place of its line breaks — the text is generated, so turning them back is safe. */
+function vr_remitParticulars(text) {
+    return String(text ?? '').replace(/\\n/g, '\n');
+}
+
+function vr_remitTableHtml(d) {
+    const rate = r => r === null || r === undefined || r === '' ? '—' : Number(r) + '%';
+    const rows = (d.tax_rows || []).map(t => {
+        const key = vr_esc(t.type_key), open = vr_remitOpen.has(t.type_key), n = (t.rows || []).length;
+        const head = `<tr class="vr-rs-tax" data-tax="${key}" tabindex="0" role="button" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} the ${n} row${n === 1 ? '' : 's'} of ${vr_esc(t.label)}"
+            onclick="vr_toggleRemitTax('${key}')" onkeydown="if((event.key==='Enter'||event.key===' ')&amp;&amp;event.target===this){event.preventDefault();vr_toggleRemitTax('${key}',true)}">
+            <td class="nm"><span class="vr-rs-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr>`;
+        if (!open) return head;
+        return head + `<tr class="vr-rs-open"><td colspan="2"><table class="vr-rs-tbl vr-rs-sub"><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
+            `<tr><td class="m">${r.atc_code ? vr_esc(r.atc_code) : '—'}</td><td>${vr_esc(r.nature)}</td><td class="r">${rate(r.rate)}</td><td class="r">${vr_peso(r.amount)}</td></tr>`).join('')}
+            <tr class="tot"><td colspan="3" class="nm">Total ${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr></tbody></table></td></tr>`;
+    }).join('');
+    return `<div style="overflow-x:auto;"><table class="vr-rs-tbl vr-rs-amt"><thead><tr><th>Tax Type</th><th class="r">Amount</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr class="grand"><td>Total to remit<small> — ${vr_esc(d.type_name)}, ${vr_esc(d.period_label)}</small></td><td class="r">${vr_peso(d.gross_amount)}</td></tr></tfoot></table></div>`;
+}
+
+/* Open / close a tax's rows. From the keyboard the row has just been drawn again, so it gets the focus back. */
+function vr_toggleRemitTax(key, refocus) {
+    const box = $vr('vr-remit-table');
+    if (!vr_remitD || !box) return;
+    if (vr_remitOpen.has(key)) vr_remitOpen.delete(key); else vr_remitOpen.add(key);
+    box.innerHTML = vr_remitTableHtml(vr_remitD);
+    if (refocus) box.querySelector(`tr.vr-rs-tax[data-tax="${key}"]`)?.focus();
 }
 
 /** Keeps the Accounting Entries grid in sync with the DV's own numbers: Dr the claimant/expense
@@ -1485,7 +1647,9 @@ function vje_syncAutoLines() {
     // and arrive balanced. The vendor-DV auto lines below (Dr Account Code for the gross, Cr each deduction
     // type, Cr AP) would take over / double those lines, so they are left exactly as saved.
     // A Remittance DV from the Remittance List (dv_remit: Dr Due to BIR / VAT Payable, Cr Accounts Payable) is the same.
-    if (vje_dv?.payroll || vje_dv?.remittance || vje_dv?.dv_remit) {
+    // So is an Admin Fee DV (admin_fee): its saved entry (AdminFeeService::entryFor() — Dr the billing's account / Cr AP – NHA Corporate
+    // Fund SL) is already complete; re-adding "Cr AP for the rest" would double the credit.
+    if (vje_dv?.payroll || vje_dv?.remittance || vje_dv?.dv_remit || vje_dv?.admin_fee) {
         $vr('vje-lines-tbody').querySelectorAll('tr.vje-line[data-auto-source]').forEach(tr => { delete tr.dataset.autoSource; });
         vje_recalc();
         return;
@@ -1494,10 +1658,11 @@ function vje_syncAutoLines() {
 
     vje_upsertAutoLine('dr', { account_code: vje_dv?.account_code || '', debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
 
-    // Reads the LIVE Deduction grid (vje_dedAtcEditor()), not a static vje_dv.deductions snapshot —
+    // Reads the LIVE Deduction grid (vje_vatEditor()/vje_taxesEditor()), not a static vje_dv.deductions snapshot —
     // Accounting can now add/change/remove rows here, see vje_addDeductionLine()'s doc comment.
     const dedIds = new Set();
     let dedCreditTotal = 0;
+    let vatExclusiveDebit = 0;
     vje_dedRows().forEach(tr => {
         const idx      = tr.id.replace('vje-ded-row-', '');
         const typeId   = tr.querySelector('.vje-ded-type').value;
@@ -1506,8 +1671,16 @@ function vje_syncAutoLines() {
         const acctCode = type?.account_code || tr.querySelector('.vje-ded-acct')?.value.trim() || '';
         if (!typeId || !acctCode || amount <= 0) return;
         dedIds.add(idx);
-        dedCreditTotal += amount;
-        vje_upsertAutoLine(`ded:${idx}`, { account_code: acctCode, debit: 0, credit: amount, description: type.name });
+        // An Exclusive VAT line is VAT added ON TOP of Gross (not withheld from it — see vje_totalDeductions()),
+        // so it's a DEBIT here (increases what's owed, balanced by a bigger AP credit below), the opposite of
+        // every other deduction/Inclusive VAT, which credits the type's own payable account.
+        if (tr.dataset.vat === '1' && tr.dataset.vatType === 'exclusive') {
+            vatExclusiveDebit += amount;
+            vje_upsertAutoLine(`ded:${idx}`, { account_code: acctCode, debit: amount, credit: 0, description: type.name });
+        } else {
+            dedCreditTotal += amount;
+            vje_upsertAutoLine(`ded:${idx}`, { account_code: acctCode, debit: 0, credit: amount, description: type.name });
+        }
     });
     vje_pruneAutoLines('ded:', id => dedIds.has(id));
 
@@ -1533,7 +1706,7 @@ function vje_syncAutoLines() {
     // control account — see DisbursementVoucherService::fetchById()'s vendor_ap_account_code.
     // The vendor's own SL (vendors.sl_code) when it has one — shown under the GL, see vje_setLineAccount() — else the GL itself.
     const apAccountCode = vje_apDefaultCode();
-    const apRemainder = Math.round((gross - dedCreditTotal - atcCreditTotal) * 100) / 100;
+    const apRemainder = Math.round((gross + vatExclusiveDebit - dedCreditTotal - atcCreditTotal) * 100) / 100;
     if (apRemainder > 0.004) {
         vje_upsertAutoLine('ap', { account_code: apAccountCode, debit: 0, credit: apRemainder, description: 'Net Amount Payable' });
     } else {
@@ -1661,17 +1834,11 @@ async function vje_save() {
         return false;
     }
 
-    // ATC Tax Bases are a split of one base: none may be left empty, and together they may not exceed the VAT-exclusive Tax Base
-    // (with a VAT line) or the DV's Amount (the server enforces the Amount ceiling too).
+    // Every ATC row withholds on the full VAT-exclusive Tax Base (Gross ÷ 1.12), locked by vje_applyAtcLock() —
+    // the only way it's still 0 is Gross itself being 0.
     const emptyAtc = atc_lines.findIndex(l => l.atc_code && l.tax_base <= 0);
     if (emptyAtc >= 0) {
-        alert(`ATC row ${emptyAtc + 1} (${atc_lines[emptyAtc].atc_code}) has no Tax Base — give it its share of the base, or remove the row.`);
-        return false;
-    }
-    const atcTotal = vje_atcBaseTotal();
-    const atcCeiling = vje_vatRow() ? vje_fullBase() : (Number(vje_dv?.gross_amount) || 0);
-    if (atcTotal - atcCeiling > 0.005) {
-        alert(`ATC Tax Bases total ${vr_peso(atcTotal)}, more than the ${vje_vatRow() ? 'VAT-exclusive Tax Base' : 'Amount'} (${vr_peso(atcCeiling)}) — split the base between the ATC rows.`);
+        alert(`ATC row ${emptyAtc + 1} (${atc_lines[emptyAtc].atc_code}) has no Tax Base — the Amount must be greater than zero first.`);
         return false;
     }
 
@@ -1697,20 +1864,25 @@ async function vje_save() {
 }
 
 async function vr_changeStatus(status) {
-    let notes = null;
-    if (status === 'REJECTED') {
-        notes = prompt('Reason for returning this disbursement voucher:');
-        if (notes === null) return;
-        if (!notes.trim()) { alert('A reason is required when returning.'); return; }
-    } else if (!confirm(`Change this disbursement voucher to ${status}?`)) {
-        return;
-    }
+    // A Return needs a reason, so it goes through the remarks modal (vrr_) — which calls vr_postStatus() itself on Return.
+    if (status === 'REJECTED') { vrr_open(); return; }
+    if (!confirm(`Change this disbursement voucher to ${status}?`)) return;
 
     // Accounting's Journal Entry grids are saved as part of forwarding — no separate Save step.
     if (status === 'FOR_DIVISION_MANAGER' && vr_dv && vje_visible(vr_dv)) {
         if (!(await vje_save())) return;
     }
 
+    try {
+        await vr_postStatus(status, null);
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
+// POSTs a status change, then reloads the list (toast) and this modal. Resolves once the voucher is reloaded; throws the
+// server's message when it refuses, for the caller to show (alert for the plain steps, inside the modal for a Return).
+async function vr_postStatus(status, notes) {
     window.PagePreloader?.show();
     try {
         const res  = await vr_authFetch(`${VR_API}/voucher/${vr_id}/status`, {
@@ -1722,10 +1894,58 @@ async function vr_changeStatus(status) {
         if (!json.success) throw new Error(json.message || 'Failed to change status.');
         window.vf_onSaved?.(null, json.message); // reuses the list page's toast + reload hook
         await vr_open(vr_id);
-    } catch (e) {
-        alert(e.message);
     } finally {
         window.PagePreloader?.hide();
+    }
+}
+
+// "Edit & Resubmit" on a Returned voucher: hand over to the entry form (voucher/form.php, loaded by the same page). This view is closed first — it sits above
+// the form in the stacking order — and the form's own save reloads the list through window.vf_onSaved.
+function vr_editReturned() {
+    if (typeof vf_open !== 'function') { alert('The edit form is not available on this page.'); return; }
+    const id = vr_id;
+    vr_close();
+    vf_open(id);
+}
+
+/* ── Return (back to the originator) ─────────────────────────────
+   The voucher goes to REJECTED (shown as "Returned") with the reason; the originating office edits it and re-submits, which
+   restarts the review from FMD. The server (DisbursementVoucherService::changeStatus()) is the real gate — who may return,
+   and that a reason is given — this just collects the reason and shows whatever it answers inside the modal, so nothing typed is lost. */
+function vrr_open() {
+    if (!vr_dv) return;
+    $vr('vrr-msg').textContent = `Return voucher ${vr_dv.dv_no} to the originating office? They will correct it and re-submit it, so the review starts again from the beginning.`;
+    $vr('vrr-remarks').value = '';
+    $vr('vrr-error').style.display = 'none';
+    $vr('vrr-proceed').disabled = false;
+    $vr('vrr-overlay').classList.add('open');
+    setTimeout(() => $vr('vrr-remarks').focus(), 50);
+}
+
+function vrr_close() {
+    $vr('vrr-overlay').classList.remove('open');
+}
+
+function vrr_showError(msg) {
+    $vr('vrr-error-msg').textContent = msg;
+    $vr('vrr-error').style.display = 'flex';
+}
+
+async function vrr_proceed() {
+    const reason = $vr('vrr-remarks').value.trim();
+    if (!reason) {
+        vrr_showError('A reason is required when returning a disbursement voucher.');
+        $vr('vrr-remarks').focus();
+        return;
+    }
+    $vr('vrr-error').style.display = 'none';
+    $vr('vrr-proceed').disabled = true;
+    try {
+        await vr_postStatus('REJECTED', reason);
+        vrr_close();
+    } catch (e) {
+        vrr_showError(e.message);
+        $vr('vrr-proceed').disabled = false;
     }
 }
 
@@ -1789,6 +2009,34 @@ function vr_peso(v) {
    what the form shows by default. No Gross Amount row here: the summary below has it. */
 function vr_rfaBreakdownHtml(dv) {
     const gross = Number(dv.gross_amount) || 0;
+    // An Admin Fee DV (dv.admin_fee, AdminFeeService::forDv()): ONE account line = the fee, on the billing's RFA (locked; the fee does not
+    // use the RFA's balance) — its account is the saved entry's debit (dv.account_code, AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    if (dv.admin_fee) {
+        const code = dv.account_code || '';
+        const desc = dv.account_title || (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
+        const rfaNos = (dv.rfas ?? []).map(r => vr_esc(r.allocation_number)).join(', ') || vr_esc(dv.admin_fee.rfa_number || '—');
+        return `<table class="vr-bd-table">
+            <thead><tr>
+                <th style="text-align:left;">Account Code &ndash; Description</th>
+                <th style="text-align:left;">RFA</th>
+                <th style="text-align:right;">RFA Balance / %</th>
+                <th style="text-align:right;">Amount</th>
+                <th></th>
+            </tr></thead>
+            <tbody><tr>
+                <td>${[code, desc].filter(Boolean).map(vr_esc).join(' - ') || '—'}</td>
+                <td>${rfaNos}</td>
+                <td class="vr-bd-muted" style="text-align:right;">billing's RFA — not used</td>
+                <td><span class="vr-bd-amt">${vr_fmtNum(gross)}</span></td>
+                <td></td>
+            </tr></tbody>
+            <tfoot><tr class="vr-bd-gross">
+                <td colspan="3"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td><b>${vr_peso(gross)}</b></td>
+                <td></td>
+            </tr></tfoot>
+        </table>`;
+    }
     const rows = [];
     (dv.rfas ?? []).forEach(r => {
         const lines = (r.lines || []).length
@@ -1834,12 +2082,32 @@ function vr_fmtNum(v) {
     return Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/* C. Accounting Entry (auto-generated) — read-only, built from the saved DV exactly like the entry form's live preview
+/* D. Accounting Entry (auto-generated) — read-only, built from the saved DV exactly like the entry form's live preview
    (and Accounting's vje_syncAutoLines()): Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts
    Payable for the rest. Omitted for payroll / remittance DVs, which carry their own entries. */
 function vr_acctEntryHtml(dv) {
     if (dv.payroll || dv.remittance || dv.dv_remit) return '';
     const title = code => (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
+    // An Admin Fee DV: its SAVED SETUP JEV is the entry (AdminFeeService::entryFor() — one source for the form, this view, Accounting, the
+    // print and the GL), never re-derived from the RFA here.
+    if (dv.admin_fee) {
+        const saved = (dv.jev?.lines ?? []).filter(l => (Number(l.debit) || 0) > 0 || (Number(l.credit) || 0) > 0);
+        if (!saved.length) return '';
+        const td = saved.reduce((x, l) => x + (Number(l.debit) || 0), 0), tc = saved.reduce((x, l) => x + (Number(l.credit) || 0), 0);
+        const rowsHtml = saved.map(l => {
+            const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0, desc = title(l.account_code) || l.description || '';
+            return `<tr><td>${vr_esc(l.account_code)}</td><td${cr > 0 ? ' class="vr-ap-cr"' : ''}>${vr_esc(desc)}</td><td>${dr > 0 ? vr_fmtNum(dr) : ''}</td><td>${cr > 0 ? vr_fmtNum(cr) : ''}</td></tr>`;
+        }).join('');
+        return `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
+            <div class="vr-card vr-ap-card"><table class="vr-ap-table">
+                <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
+                <tbody>${rowsHtml}
+                    <tr class="vr-ap-total${Math.abs(td - tc) > 0.005 ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(td)}</td><td>${vr_fmtNum(tc)}</td></tr>
+                </tbody>
+            </table></div>
+        </div>`;
+    }
     const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
     const gross = Number(dv.gross_amount) || 0;
     const drs = [], crs = [];
@@ -1864,8 +2132,16 @@ function vr_acctEntryHtml(dv) {
     (dv.deductions ?? []).forEach(d => {
         const amt = Number(d.deduction_amount) || 0, code = d.type_account_code || d.account_code || '';
         if (amt <= 0) return;
-        credited += amt;
-        crs.push({ code, desc: title(code) || d.name || '', amt });
+        const desc = title(code) || d.name || '';
+        // An Exclusive VAT line is VAT added ON TOP of Gross (not withheld from it — see vr_taxesHtml()'s
+        // Net Amount), so it's a DEBIT here (increases what's owed, balanced by a bigger AP credit below),
+        // the opposite of every other deduction/Inclusive VAT, which credits the type's own payable account.
+        if (d.code === 'VAT' && vje_vatTypeOf(gross, d.gross_amount) === 'exclusive') {
+            drs.push({ code, desc, amt });
+        } else {
+            credited += amt;
+            crs.push({ code, desc, amt });
+        }
     });
     (dv.atc_lines ?? []).forEach(a => {
         const amt = Number(a.withholding_tax) || 0;
@@ -1878,60 +2154,82 @@ function vr_acctEntryHtml(dv) {
         const apCode = dv.vendor_ap_account_code || '2-01-01-010';
         crs.push({ code: apCode, desc: title(apCode) || 'Accounts Payable', amt: ap });
     }
+    // Two lines posting to the same GL account (e.g. two ATC codes both crediting "2-02-01-010 Due to BIR")
+    // combine into one row — that's what would actually post to the ledger, not two separate ones.
+    const grouped = rows => {
+        const byCode = new Map();
+        rows.forEach(r => {
+            const key = r.code || ` ${r.desc}`; // a blank code still groups by description rather than merging all of them together
+            const g = byCode.get(key);
+            if (g) g.amt += r.amt; else byCode.set(key, { ...r });
+        });
+        return [...byCode.values()];
+    };
+    const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((x, d) => x + d.amt, 0), totalCr = crs.reduce((x, d) => x + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
     return `<div class="vr-doc-section">
-        <p class="vr-doc-section-hdr">C. Accounting Entry (Auto-generated)</p>
+        <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>
-                ${drs.map(d => `<tr><td>${vr_esc(d.code)}</td><td>${vr_esc(d.desc)}</td><td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
-                ${crs.map(c => `<tr><td>${vr_esc(c.code)}</td><td class="vr-ap-cr">${vr_esc(c.desc)}</td><td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
+                ${drsGrouped.map(d => `<tr><td>${vr_esc(d.code)}</td><td>${vr_esc(d.desc)}</td><td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
+                ${crsGrouped.map(c => `<tr><td>${vr_esc(c.code)}</td><td class="vr-ap-cr">${vr_esc(c.desc)}</td><td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
                 <tr class="vr-ap-total${bad ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(totalDr)}</td><td>${vr_fmtNum(totalCr)}</td></tr>
             </tbody>
         </table></div>
     </div>`;
 }
 
-/* Read-only deduction + ATC rows — the SAME blocks Accounting sees (vje_addDeductionLine() / vje_addAtcLine()) and the entry
-   form shows, but view-only: read-only boxes that can't be clicked or focused (see .vje-fg input[readonly] — no caret, no focus
-   ring, no pointer), with no × remove mark and no "+ TYPE" pills. */
-function vr_dedAtcRowsHtml(dv) {
-    const ro = (label, value, extra = '') => `<div class="vje-fg"${extra}><label>${label}</label><input type="text" readonly tabindex="-1" value="${vr_esc(value)}"></div>`;
-    // A VAT line is shown as on the entry form and in Accounting's editor: Inclusive/Exclusive, the VAT Computation block
-    // (informational) and the Withholding VAT block (the deducted part).
-    const vatBlock = d => {
-        const gross = Number(dv.gross_amount) || 0;
-        const type  = vje_vatTypeOf(gross, d.gross_amount);
-        const { vat, base } = vje_vatSplit(gross, type);
-        const opt = (value, title, sub) => `<span class="vje-vat-opt${type === value ? ' active' : ''}">${type === value ? '● ' : '○ '}${title} <small>${sub}</small></span>`;
-        return `<div class="vr-ro-vat">
-            <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>VAT withheld</b><span class="vr-vat-tag">${type === 'inclusive' ? 'VAT Inclusive' : 'VAT Exclusive'}</span></div>
-            ${ro('Withholding VAT Rate (%)', d.rate != null ? d.rate : '')}
-            ${ro('Withholding VAT Amount (₱)', vr_fmtNum(d.deduction_amount))}
-            <div class="vr-vat-info">VAT computation (informational, not deducted): statutory ${VJE_VAT_RATE}% &middot; VAT ${vr_fmtNum(vat)} &middot; Tax base ${vr_fmtNum(base)}</div>
-        </div>`;
-    };
+function vr_roField(label, value, extra = '') {
+    return `<div class="vje-fg"${extra}><label>${label}</label><input type="text" readonly tabindex="-1" value="${vr_esc(value)}"></div>`;
+}
+
+/* A VAT line is shown as on the entry form and in Accounting's editor: Inclusive/Exclusive, the VAT Computation block
+   (informational) and the Withholding VAT block (the deducted part). */
+function vr_vatBlockHtml(dv, d) {
+    const gross = Number(dv.gross_amount) || 0;
+    const type  = vje_vatTypeOf(gross, d.gross_amount);
+    const { vat, base } = vje_vatSplit(gross, type);
+    return `<div class="vr-ro-vat">
+        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>VAT withheld</b><span class="vr-vat-tag">${type === 'inclusive' ? 'VAT Inclusive' : 'VAT Exclusive'}</span></div>
+        ${vr_roField('Withholding VAT Rate (%)', d.rate != null ? d.rate : '')}
+        ${vr_roField('Withholding VAT Amount (₱)', vr_fmtNum(d.deduction_amount))}
+        <div class="vr-vat-info">VAT computation (informational, not deducted): statutory ${VJE_VAT_RATE}% &middot; VAT ${vr_fmtNum(vat)} &middot; Tax base ${vr_fmtNum(base)}</div>
+    </div>`;
+}
+
+/* Read-only VAT row — section B. The SAME block Accounting's editor shows (vje_addVatLine()) and the entry
+   form shows, but view-only: read-only boxes that can't be clicked or focused (see .vje-fg input[readonly] —
+   no caret, no focus ring, no pointer). */
+function vr_vatHtml(dv) {
+    const vatDed = (dv.deductions ?? []).find(d => d.code === 'VAT' && !vje_isFlatVat(d));
+    return vatDed ? vr_vatBlockHtml(dv, vatDed) : '';
+}
+
+/* Read-only ATC + other deduction rows — section C. Same view-only convention as vr_vatHtml() above;
+   no × remove mark and no "+ TYPE" pills either. */
+function vr_taxesHtml(dv) {
     // a payroll DV's deductions come from the import, which has amounts only — no Rate box for them
-    const ded = (dv.deductions ?? []).map(d => d.code === 'VAT' && !vje_isFlatVat(d) ? vatBlock(d) : `<div class="vje-row vr-ro-ded">
-        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(d.name) || '—'}</b>${d.type_account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(d.type_account_code))}</span>` : ''}</div>
-        ${dv.payroll ? ro('Deduction Amount (₱)', vr_peso(d.deduction_amount)) : `<div class="vje-grid2">
-            ${ro('Rate (%)', d.rate != null ? d.rate : '')}
-            ${ro('Deduction Amount (₱)', vr_peso(d.deduction_amount))}
+    const ded = (dv.deductions ?? []).filter(d => !(d.code === 'VAT' && !vje_isFlatVat(d))).map(d => `<div class="vje-row vr-ro-ded">
+        <div class="vr-ded-label"><span class="vr-less">Less:</span> <b>${vr_esc(d.name) || '—'}</b>${(dv.payroll && d.code === 'PAYROLL_OTHER') ? '<span class="vr-acct-hint">various accounts — see the accounting entry</span>' : (d.type_account_code ? `<span class="vr-acct-hint">${vr_esc(vr_acctLabel(d.type_account_code))}</span>` : '')}</div>
+        ${dv.payroll ? vr_roField('Deduction Amount (₱)', vr_peso(d.deduction_amount)) : `<div class="vje-grid2">
+            ${vr_roField('Rate (%)', d.rate != null ? d.rate : '')}
+            ${vr_roField('Deduction Amount (₱)', vr_peso(d.deduction_amount))}
         </div>`}
-        ${!d.type_account_code && d.account_code ? ro('Posting Account', d.account_code, ' style="margin-top:6px;"') : ''}
+        ${!d.type_account_code && d.account_code ? vr_roField('Posting Account', d.account_code, ' style="margin-top:6px;"') : ''}
     </div>`);
     const atc = (dv.atc_lines ?? []).map(a => `<div class="vje-row vr-ro-atc">
         <div class="vr-ded-label">ATC (Withholding Tax)</div>
         <div class="vje-fg"><label>ATC Code — Description</label><input type="text" readonly tabindex="-1" value="${vr_esc([a.atc_code, a.atc_description].filter(Boolean).join(' — '))}"><span class="vr-acct-hint">${vr_esc(vr_acctLabel(a.account_code))}</span></div>
         <div class="vje-grid3">
-            ${ro('Rate (%)', a.rate != null ? a.rate : '')}
-            ${ro('Tax Base (₱)', vr_peso(a.tax_base))}
-            ${ro('Withholding Tax (₱)', vr_peso(a.withholding_tax))}
+            ${vr_roField('Rate (%)', a.rate != null ? a.rate : '')}
+            ${vr_roField('Tax Base (₱)', vr_peso(a.tax_base))}
+            ${vr_roField('Withholding Tax (₱)', vr_peso(a.withholding_tax))}
         </div>
     </div>`);
     const all = ded.concat(atc);
-    return all.length ? `<div class="vr-ded-section${atc.length > 1 ? ' vr-atc-multi' : ''}">${all.join('')}</div>` : '';
+    return all.length ? `<div class="vr-ded-section">${all.join('')}</div>` : '';
 }
 
 function vr_accountCodeDisplay(dv) {

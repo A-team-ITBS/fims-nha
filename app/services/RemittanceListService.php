@@ -11,6 +11,8 @@ use PHPMaker2024\FIMS as App;
  * see what is owed to BIR and others. It reads the tables the voucher form already fills:
  *   - fims.disbursement_voucher_deductions  (Retention, Advance Recoupment, Penalty Tax, VAT = Withholding VAT, Other)
  *   - fims.disbursement_voucher_atc_lines   (ATC withholding tax / EWT)
+ *   - the imported CoSW payroll of a CoSW payroll DV (Payroll Management, payroll_type COSW): its EWT / percentage tax per worker
+ *     and ATC (fims.payroll_items.atc_code) — each worker a payee, like a vendor (see itemsSql())
  *
  * A voucher is listed from FOR_TREASURY on: that is when Accounting's approval posts its journal entry, so the amounts have become
  * real payables (Due to BIR …). It stays through RELEASED. A cancelled / rejected / not-yet-approved voucher is not listed.
@@ -56,6 +58,8 @@ class RemittanceListService
     public const REMIT_TYPES = ['EWT' => 'Withholding Tax (EWT)', 'VAT' => 'Withholding VAT', 'PENALTY_TAX' => 'Penalty Tax'];
     // "Remittance of … withheld for the month of …" — the DV's particulars heading per type
     private const REMIT_HEADING = ['EWT' => 'Expanded Withholding Taxes', 'VAT' => 'Withholding VAT', 'PENALTY_TAX' => 'Penalty Tax'];
+    // the Remittance DV form's "Amount to Remit" table — the same rows as the page's summary of taxes withheld: the tax's short name
+    private const REMIT_LABELS  = ['EWT' => 'EWT', 'VAT' => 'VAT', 'PENALTY_TAX' => 'Penalty Tax'];
     private const RATE_ROWS     = [1, 2, 5, 10, 15]; // the rate rows the paper EWT remittance lists even when empty
     private const BIR_PAYEE     = 'Bureau of Internal Revenue (BIR)';
     private const CASH_ACCOUNT  = '1-01-02-020'; // Cash in Bank-Local Currency, Current Account — what the Remittance DV credits (no payment entry follows: nothing routes through Accounts Payable)
@@ -94,7 +98,7 @@ class RemittanceListService
                               d.line_number AS line_no, 'DEDUCTION' AS source, dt.code AS type_code,
                               CASE WHEN dt.code = 'VAT' THEN 'Withholding VAT' ELSE dt.name END AS type_name,
                               NULL::varchar AS atc_code, d.rate AS rate, d.gross_amount AS base, d.deduction_amount AS amount,
-                              COALESCE(dt.account_code, d.account_code) AS account_code
+                              COALESCE(dt.account_code, d.account_code) AS account_code, NULL::varchar AS payee_tin
                          FROM {$this->tDed} d
                          JOIN {$this->tType} dt ON dt.deduction_type_id = d.deduction_type_id
                          JOIN {$this->tDv} dv ON dv.dv_id = d.dv_id
@@ -105,12 +109,53 @@ class RemittanceListService
                        dv.gross_amount AS dv_gross, dv.net_amount AS dv_net,
                        1000 + l.line_number AS line_no, 'ATC' AS source, 'EWT' AS type_code, 'ATC Withholding Tax' AS type_name,
                        l.atc_code AS atc_code, l.rate AS rate, l.tax_base AS base, l.withholding_tax AS amount,
-                       ac.account_code AS account_code
+                       ac.account_code AS account_code, NULL::varchar AS payee_tin
                   FROM {$this->tAtcLine} l
                   JOIN {$this->tAtc} ac ON ac.atc_code = l.atc_code
                   JOIN {$this->tDv} dv ON dv.dv_id = l.dv_id
                   JOIN {$this->tStatus} st ON st.id = dv.status_id
                  WHERE st.name IN ({$listed}) AND l.withholding_tax > 0";
+
+        // A CoSW payroll DV's withholding (Payroll Management, payroll_type COSW): read from the imported payroll, one line per
+        // worker per ATC — the payroll item's atc_code (EWT 10 % → WI011 …), the tax withheld less any tax refund — so each worker is
+        // a payee here (TIN from the payroll directory) like a vendor. The DV itself carries these amounts as payroll deductions
+        // (PAYROLL_…), which the first list leaves out. Tax base, as the old ACCOUNTING tax reports had it: the worker's pay for the
+        // cut-off (the 5-… lines: salary and refunds, less undertime / overpayment) when the regular column was withheld, plus the
+        // back pay a "BP …" column was withheld on (tax ÷ rate); a line that is only a tax refund uses tax ÷ rate.
+        // A percentage-tax ATC (tax_type OPT — the PT 3 % column, WB080: BIR 1600-PT, not 1601-EQ) is labelled as such; it is
+        // remitted in the same monthly BIR Remittance DV as the EWT (as Withholding VAT — 1600-VT — already is).
+        $payroll = "SELECT dv.dv_id, dv.dv_no, dv.dv_date, dv.fiscal_yr,
+                           btrim(e.last_name || ', ' || COALESCE(e.first_name, '') || ' ' || COALESCE(e.middle_name, '')) AS claimant_name,
+                           st.name AS dv_status, dv.gross_amount AS dv_gross, dv.net_amount AS dv_net,
+                           2000 + w.first_line AS line_no, 'PAYROLL' AS source, 'EWT' AS type_code,
+                           CASE WHEN w.tax_type = 'OPT' THEN 'ATC Percentage Tax' ELSE 'ATC Withholding Tax' END AS type_name,
+                           w.atc_code AS atc_code, w.rate AS rate,
+                           ROUND(CASE WHEN w.reg_tax > 0 THEN COALESCE(g.pay, 0) ELSE 0 END
+                                 + w.bp_tax * 100 / w.rate
+                                 + CASE WHEN w.reg_tax <= 0 AND w.bp_tax <= 0 THEN w.tax * 100 / w.rate ELSE 0 END, 2) AS base,
+                           w.tax AS amount, w.account_code AS account_code, e.tin AS payee_tin
+                      FROM (SELECT ri.payroll_record_id, i.atc_code, ac.tax_rate AS rate, MAX(ac.tax_type) AS tax_type, MIN(ri.account_code) AS account_code,
+                                   MIN(ri.payroll_record_item_id) AS first_line,
+                                   SUM(CASE WHEN i.category = 'REFUND' THEN -ri.amount ELSE ri.amount END) AS tax,
+                                   COALESCE(SUM(ri.amount) FILTER (WHERE i.category = 'DEDUCTION' AND i.item_code NOT ILIKE 'BP %'), 0) AS reg_tax,
+                                   COALESCE(SUM(ri.amount) FILTER (WHERE i.category = 'DEDUCTION' AND i.item_code ILIKE 'BP %'), 0) AS bp_tax
+                              FROM fims.payroll_record_items ri
+                              JOIN fims.payroll_items i ON i.payroll_item_id = ri.payroll_item_id AND i.atc_code IS NOT NULL
+                              JOIN {$this->tAtc} ac ON ac.atc_code = i.atc_code AND ac.tax_rate > 0
+                             GROUP BY ri.payroll_record_id, i.atc_code, ac.tax_rate
+                            HAVING SUM(CASE WHEN i.category = 'REFUND' THEN -ri.amount ELSE ri.amount END) > 0) w
+                      JOIN fims.payroll_records r ON r.payroll_record_id = w.payroll_record_id
+                      JOIN fims.payroll_periods p ON p.payroll_period_id = r.payroll_period_id AND p.payroll_type = 'COSW'
+                      JOIN fims.payroll_employees e ON e.employee_id = r.employee_id
+                      JOIN {$this->tDv} dv ON dv.dv_id = r.disbursement_voucher_id
+                      JOIN {$this->tStatus} st ON st.id = dv.status_id
+                      LEFT JOIN (SELECT ri.payroll_record_id,
+                                        SUM(CASE WHEN i.category = 'DEDUCTION' THEN -ri.amount ELSE ri.amount END) AS pay
+                                   FROM fims.payroll_record_items ri
+                                   JOIN fims.payroll_items i ON i.payroll_item_id = ri.payroll_item_id
+                                  WHERE ri.account_code LIKE '5-%'
+                                  GROUP BY ri.payroll_record_id) g ON g.payroll_record_id = w.payroll_record_id
+                     WHERE st.name IN ({$listed})";
 
         // the Remittance DV (if any) paying each (voucher, type) — see fims.dv_deduction_remittances
         $links = $this->linkTableReady()
@@ -133,7 +178,7 @@ class RemittanceListService
                        rl.remit_dv_id, rl.remit_dv_no, rl.remit_dv_status
                   FROM (SELECT x.*,
                                CASE WHEN x.type_code NOT IN ('EWT', 'VAT', 'PENALTY_TAX', 'RETENTION', 'RECOUPMENT') THEN 'OTHER' ELSE x.type_code END AS type_key
-                          FROM ({$deductions} UNION ALL {$atc}) x) y
+                          FROM ({$deductions} UNION ALL {$atc} UNION ALL {$payroll}) x) y
                   LEFT JOIN {$this->tCoa} coa ON coa.account_code = y.account_code
                   LEFT JOIN ({$links}) rl ON rl.source_dv_id = y.dv_id AND rl.type_key = y.type_key";
     }
@@ -491,7 +536,7 @@ class RemittanceListService
             // it needs one: a payee with a creditable ATC line gets a 2307 and goes on the alphalist, both of which require the payee's TIN
             $vendorRows = App\ExecuteRows(
                 "SELECT COALESCE(NULLIF(btrim(MIN(i.claimant_name)), ''), '—') AS vendor, COUNT(DISTINCT i.dv_id) AS vouchers,
-                        MAX(COALESCE(NULLIF(btrim(vx.tin), ''), NULLIF(btrim(dvx.employee_no_tin), ''))) AS tin,
+                        MAX(COALESCE(NULLIF(btrim(i.payee_tin), ''), NULLIF(btrim(vx.tin), ''), NULLIF(btrim(dvx.employee_no_tin), ''))) AS tin,
                         COALESCE(BOOL_OR(i.atc_code IS NOT NULL AND i.atc_code NOT ILIKE 'WV%'), FALSE) AS needs_tin,
                         COALESCE(SUM(i.amount) FILTER (WHERE i.type_key = 'EWT'), 0)         AS ewt,
                         COALESCE(SUM(i.amount) FILTER (WHERE i.type_key = 'VAT'), 0)         AS vat,
@@ -543,16 +588,22 @@ class RemittanceListService
     }
 
     /**
-     * The tax lines (EWT · Withholding VAT · Penalty Tax, every vendor) of the page's month for one of its two tabs, grouped by tax then oldest voucher first:
+     * The tax lines (EWT · Withholding VAT · Penalty Tax, every vendor) of the page's month, grouped by tax then oldest voucher first:
      * scope 'OPEN' = what the next Create DV will pay (voucher RELEASED, in no Remittance DV yet); 'REMITTED' = what is already in a Remittance DV
-     * (still in process or paid) — each line carries `remit_dv_id` / `remit_dv_no` / `remit_dv_status`. Only the fiscal-year and month filters apply.
+     * (still in process or paid); 'ALL' = both — every tax of the month's RELEASED vouchers whether or not a Remittance DV has taken it yet, which is what
+     * the page's summary of taxes withheld lists so it looks the same before and after the DV is made. Each line carries `remit_dv_id` / `remit_dv_no` /
+     * `remit_dv_status`. Only the fiscal-year and month filters apply.
      */
     public function fetchTaxLines(array $filters = []): array
     {
         try {
+            $remitStatus = match (strtoupper(trim((string) ($filters['scope'] ?? '')))) {
+                'REMITTED' => "i.remit_status IN ('IN_DV', 'REMITTED')",
+                'ALL'      => "i.remit_status IN ('READY', 'IN_DV', 'REMITTED')",
+                default    => "i.remit_status = 'READY'",
+            };
             $where = $this->whereSql(['fiscal_yr' => $filters['fiscal_yr'] ?? '', 'period' => $filters['period'] ?? ''])
-                . " AND i.type_key IN ({$this->remitKeysSql()})"
-                . (strtoupper(trim((string) ($filters['scope'] ?? ''))) === 'REMITTED' ? " AND i.remit_status IN ('IN_DV', 'REMITTED')" : " AND i.remit_status = 'READY'");
+                . " AND i.type_key IN ({$this->remitKeysSql()}) AND {$remitStatus}";
             $rows = App\ExecuteRows(
                 "SELECT i.* FROM ({$this->itemsSql()}) i WHERE {$where}
                   ORDER BY CASE i.type_key WHEN 'EWT' THEN 1 WHEN 'VAT' THEN 2 ELSE 3 END, i.remit_dv_no NULLS LAST, i.dv_date, i.dv_no, i.line_no",
@@ -565,6 +616,84 @@ class RemittanceListService
 
             return ['success' => false, 'message' => 'Failed to load the taxes.'];
         }
+    }
+
+    // ═══ BIR form sheets (the page's "BIR Form" preview) ════════════════════════════════════════
+
+    /**
+     * The sheet of BIR Form 0619-E / 1601-EQ (Expanded Withholding Tax) of ONE month ('period' = 'YYYY-MM', the voucher's DV date): only the ATC codes
+     * that are on the page's remit list under EWT — the month's EWT lines of released vouchers that are in no Remittance DV yet (what "Create DV" pays) —
+     * with each code's wording and rate from fims.atc_codes, laid out like the form's table: one row per nature of payment, the ATC code of an individual
+     * payee beside the one of a non-individual payee, and the rate (see atcSheetRows() for how the two sides are matched). Nothing is typed in, and a
+     * code nobody was withheld under that month is not on it. An EWT line that carries no ATC code (a deduction line) has none to list.
+     *
+     * @return array{success: bool, data?: array<int, array{individual: ?string, non_individual: ?string, nature: string, rate: ?float}>, message?: string}
+     */
+    public function fetchEwtAtcSheet(array $filters = []): array
+    {
+        try {
+            $period = trim((string) ($filters['period'] ?? ''));
+            if (!$this->periodBounds($period)) {
+                return ['success' => false, 'message' => 'Choose a month.'];
+            }
+            $where = $this->whereSql(['fiscal_yr' => $filters['fiscal_yr'] ?? '', 'period' => $period])
+                . " AND i.type_key = 'EWT' AND i.remit_status = 'READY' AND i.atc_code IS NOT NULL";   // the same lines as fetchTaxLines() scope OPEN, EWT only
+            $codes = App\ExecuteRows(
+                "SELECT ac.atc_code, ac.description, ac.tax_rate FROM {$this->tAtc} ac
+                  WHERE ac.atc_code IN (SELECT i.atc_code FROM ({$this->itemsSql()}) i WHERE {$where})
+                  ORDER BY substring(ac.atc_code FROM 3), CASE substring(ac.atc_code FROM 1 FOR 2) WHEN 'WI' THEN 1 WHEN 'WC' THEN 2 ELSE 3 END, ac.atc_code",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $this->atcSheetRows($codes)];
+        } catch (\Exception $e) {
+            App\LogError('RemittanceListService::fetchEwtAtcSheet ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the ATC codes.'];
+        }
+    }
+
+    /**
+     * ATC codes (atc_code, description, tax_rate — in code order) → the form's rows. The table has no payee-type column, so the prefix says it: WI… is an
+     * individual payee's code, WC… a non-individual's. The two codes of a row are matched by their description (the same wording once the payee word is
+     * dropped — atcNature()) and rate, e.g. WI100 / WC100 "Rentals on real/personal property" 5%; a code with no match gets a row of its own with a dash on
+     * the other side (WI010 5% and WC010 10% differ in rate and income bracket, so they stay apart). A code that is neither WI… nor WC… (the creditable
+     * percentage-tax codes WB080 / WB082) names no payee type — it applies to either, so it fills both sides.
+     */
+    private function atcSheetRows(array $codes): array
+    {
+        $rows = [];
+        $open = [];   // matching key => index of the row still waiting for its other side
+        foreach ($codes as $c) {
+            $code   = (string) $c['atc_code'];
+            $rate   = $c['tax_rate'] !== null && $c['tax_rate'] !== '' ? (float) $c['tax_rate'] : null;
+            $nature = $this->atcNature((string) $c['description']);
+            $side   = str_starts_with($code, 'WI') ? 'individual' : (str_starts_with($code, 'WC') ? 'non_individual' : null);
+            if ($side === null) {
+                $rows[] = ['individual' => $code, 'non_individual' => $code, 'nature' => $nature, 'rate' => $rate];
+                continue;
+            }
+            $key = mb_strtolower($nature) . '|' . ($rate ?? '');
+            if (isset($open[$key]) && $rows[$open[$key]][$side] === null) {
+                $rows[$open[$key]][$side] = $code;
+                continue;
+            }
+            $row        = ['individual' => null, 'non_individual' => null, 'nature' => $nature, 'rate' => $rate];
+            $row[$side] = $code;
+            $rows[]     = $row;
+            $open[$key] = array_key_last($rows);
+        }
+
+        return $rows;
+    }
+
+    /** An ATC code's nature of payment: its description without the payee-type wording, so an individual's code and a non-individual's can share a row. */
+    private function atcNature(string $description): string
+    {
+        $n = preg_replace('/\s+(?:-|–)\s+(?:individual|corporation)s?\b/i', '', $description);   // "Rentals … - individual" / "… - corporation (gross income …)"
+        $n = preg_replace('/\bresident (?:individuals|corporations)\b/i', 'residents', (string) $n);   // "… to resident individuals" / "… resident corporations"
+        $n = preg_replace('/\s+(?:-|–)\s+(?=\d)/', ' ', (string) $n);                                  // "Sale of Real Property (Ordinary Asset) - 1.50%"
+        return trim((string) preg_replace('/\s+/', ' ', (string) $n));
     }
 
     // ═══ Remittance DV (DV module: Voucher?remit_period=YYYY-MM, DisbursementVoucherService hooks) ═════
@@ -643,8 +772,8 @@ class RemittanceListService
 
     /**
      * What a set of lines adds up to: the total, the breakdown by tax and rate (the paper form's "1% Withholding Tax … 15%" rows — for EWT the
-     * rates in RATE_ROWS are always listed — each with the vendors it was withheld from and their amounts), the per-tax totals, the accounts to
-     * debit and the voucher-by-voucher schedule (one entry per line).
+     * rates in RATE_ROWS are always listed — each with the vendors it was withheld from, their amounts and the DV numbers of the vouchers it was
+     * withheld on), the per-tax totals, the accounts to debit and the voucher-by-voucher schedule (one entry per line).
      *
      * @return array{total: float, vouchers: int, breakdown: array, taxes: array, accounts: array, schedule: array}
      */
@@ -667,6 +796,7 @@ class RemittanceListService
             $byRate[$type][$rate] ??= ['amount' => 0.0, 'vendors' => []];
             $byRate[$type][$rate]['amount'] += $amt;
             $byRate[$type][$rate]['vendors'][$vendor] = ($byRate[$type][$rate]['vendors'][$vendor] ?? 0.0) + $amt;   // who the rate's amount was withheld from
+            $byRate[$type][$rate]['dvs'][$vendor][(string) $l['dv_no']] = true;   // and on which vouchers (DV numbers)
             $acct = trim((string) $l['account_code']) !== '' ? $l['account_code'] : self::DUE_ACCOUNT[$type];
             $accounts[$acct] = ($accounts[$acct] ?? 0.0) + $amt;
             $vouchers[(int) $l['dv_id']] = true;
@@ -688,7 +818,9 @@ class RemittanceListService
                 uksort($list, fn ($a, $b) => $list[$b] <=> $list[$a] ?: strcasecmp($a, $b)); // biggest first
                 $vendors = [];
                 foreach ($list as $name => $vAmt) {
-                    $vendors[] = ['vendor' => (string) $name, 'amount' => round($vAmt, 2)];
+                    $dvNos = array_map('strval', array_keys($row['dvs'][$name] ?? []));
+                    natcasesort($dvNos);
+                    $vendors[] = ['vendor' => (string) $name, 'amount' => round($vAmt, 2), 'dv_nos' => array_values($dvNos)];
                 }
                 $rateVal     = $rate === '' ? null : (float) $rate;
                 $breakdown[] = ['type_key' => $type, 'type_name' => $this->taxName($type), 'rate' => $rateVal, 'amount' => round($row['amount'], 2),
@@ -736,8 +868,8 @@ class RemittanceListService
     /**
      * What the new-DV form fills for a month's Remittance DV: claimant = BIR, the particulars ("Remittance of Withholding Taxes withheld for the
      * month of …" with the breakdown by tax and rate), the amount, no deductions, and the entry — Dr the liability account(s) the withholding was
-     * credited to (Due to BIR / Value Added Tax Payable), Cr Cash in Bank. No RFA: the vouchers already obligated it. `breakdown` and `schedule`
-     * are what the form lists under the claimant (the rate rows and the voucher-by-voucher detail).
+     * credited to (Due to BIR / Value Added Tax Payable), Cr Cash in Bank. No RFA: the vouchers already obligated it. `tax_rows` is what the form's
+     * "Amount to Remit" lists (per tax, its total and ATC rows); `breakdown` (the particulars' rate rows) and `schedule` (voucher by voucher) are the detail behind it.
      */
     public function dvData(string $period): array
     {
@@ -775,6 +907,68 @@ class RemittanceListService
         } catch (\Throwable $e) {
             return [];
         }
+    }
+
+    /** ATC code => its description in fims.atc_codes (an unknown code, or a table that can't be read, just has no entry). */
+    private function atcDescriptions(array $codes): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map(fn ($c) => trim((string) $c), $codes))));
+        if (!$codes) {
+            return [];
+        }
+        try {
+            $in  = implode(',', array_map(fn ($c) => $this->str($c), $codes));
+            $out = [];
+            foreach (App\ExecuteRows("SELECT atc_code, description FROM {$this->tAtc} WHERE atc_code IN ({$in})", 'DB') ?: [] as $r) {
+                $out[(string) $r['atc_code']] = (string) $r['description'];
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * The DV form's "Amount to Remit", shaped like the page's summary of taxes withheld: per tax that has lines (EWT · VAT · Penalty Tax) its short name and
+     * total, and under it one row per ATC code and rate — ATC, Nature of Payment (the ATC's description in fims.atc_codes), Rate, Amount (every vendor and voucher
+     * added together). A line with no ATC code (Penalty Tax, Withholding VAT, an EWT deduction line) has no description to use: its ATC is blank and its Nature of
+     * Payment is the tax's own name.
+     *
+     * @return array<int, array{type_key: string, label: string, type_name: string, amount: float, rows: array<int, array{atc_code: ?string, nature: string, rate: ?float, amount: float}>}>
+     */
+    private function taxRows(array $lines): array
+    {
+        $desc = $this->atcDescriptions(array_column($lines, 'atc_code'));
+        $by   = [];
+        foreach ($lines as $l) {
+            $type = (string) $l['type_key'];
+            if (!isset(self::REMIT_TYPES[$type])) {
+                continue;
+            }
+            $atc  = trim((string) ($l['atc_code'] ?? ''));
+            $rate = $l['rate'] !== null && $l['rate'] !== '' ? (float) $l['rate'] : null;
+            $key  = $atc . '|' . ($rate ?? '');
+            $by[$type][$key] ??= ['atc_code' => $atc !== '' ? $atc : null, 'nature' => $atc !== '' ? ($desc[$atc] ?? $atc) : self::REMIT_TYPES[$type], 'rate' => $rate, 'amount' => 0.0];
+            $by[$type][$key]['amount'] += (float) $l['amount'];
+        }
+
+        $out = [];
+        foreach (self::REMIT_TYPES as $type => $name) {
+            if (empty($by[$type])) {
+                continue;
+            }
+            $rows = array_values($by[$type]);
+            usort($rows, fn ($a, $b) => [$a['atc_code'] === null, (string) $a['atc_code'], (float) $a['rate']] <=> [$b['atc_code'] === null, (string) $b['atc_code'], (float) $b['rate']]);   // coded rows by ATC, the uncoded one last
+            foreach ($rows as &$r) {
+                $r['amount'] = round($r['amount'], 2);
+            }
+            unset($r);
+            $out[] = ['type_key' => $type, 'label' => self::REMIT_LABELS[$type], 'type_name' => $name,
+                      'amount' => round(array_sum(array_column($rows, 'amount')), 2), 'rows' => $rows];
+        }
+
+        return $out;
     }
 
     /** The form-fill / view data of a month's Remittance DV for the given lines (see dvData()). */
@@ -823,6 +1017,7 @@ class RemittanceListService
             'lines'         => $entry,
             'breakdown'     => $s['breakdown'],
             'taxes'         => $s['taxes'],
+            'tax_rows'      => $this->taxRows($lines),   // what the form's "Amount to Remit" lists: per tax, its ATC rows
             'schedule'      => $s['schedule'],
         ];
     }

@@ -22,7 +22,9 @@ use PHPMaker2024\FIMS\Service\GlobalService;
  *                                    split_coe=1 cuts the tree into a CO node and a COE node (PS / MOOE > office > request) — see CobService.
  *   GET /cob/read/{budget_reference_number}   one approved request in full, attachments included
  *   GET /cob/report                  the Generate Report dialog: layout_by, depth (0-4), unit (full|thousand|million|billion), format =
- *                                    json (the model + both previews) | pdf | xlsx (the file: { filename, mime, data: base64 }) — CobReportService
+ *                                    json (the model + both previews) | pdf | xlsx (the file: { filename, mime, data: base64 }) — CobReportService.
+ *                                    extra = the DBM Submission's sheet (layout_by=dbm only: dbm_component | dbm_region | dbm_program — CobReportService::EXTRAS; the first when missing or wrong).
+ *                                    On any other layout_by it is ignored.
  *
  * Filters (all optional, same on summary / rollup / report): fiscal_yr, type_of_fund_id, component_id, program_code,
  * project_code, account_id, region_id ('central' = the central offices), search.

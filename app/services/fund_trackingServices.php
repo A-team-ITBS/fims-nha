@@ -23,7 +23,8 @@ use PHPMaker2024\FIMS as App;
 //  * user_id is the verified (JWT) user, passed in by the route — never read from
 //    the request body. created_at / updated_at / deleted_at are never writable.
 //  * `unreleased` (NUMERIC 18,2) and `sub_program` (VARCHAR 225, free text) were dropped ("03 - alter_table/41") and are back
-//    ("03 - alter_table/47" and "45"). `sub_program` is a plain column. `unreleased` is returned but never written by a request: it is the
+//    ("03 - alter_table/47" and "45"). `sub_program` is a plain column (the sub-program CODE of the SARO's project). `project_code`
+//    ("03 - alter_table/85") is the project the SARO is for, a soft reference to fims.project checked in validateReferences(). `unreleased` is returned but never written by a request: it is the
 //    balance of a SARO — its amount less its NCAs — kept up to date by refreshSaroUnreleased(), and only SAROs have one. `date` is entered on
 //    the SARO / NCA / Supplemental form and accepted on add and update (YYYY-MM-DD); a request that sends none — the Trust Fund and
 //    OR forms have no Date field — is dated the day it is created (CURRENT_DATE), and so are the children saved with a SARO / Trust
@@ -42,6 +43,7 @@ class FundTrackingServices
     private string $tableSettingsStatus = 'fims.settings_status';
     private string $tableSupplementalDetails = 'fmd.supplemental_fund_details';
     private string $tableBankAccounts = 'fims.bank_accounts';
+    private string $tableProject = 'fims.project';
     private string $viewRegions = 'shared.v_rc_regions';
 
     // Condition every read of fund_tracking (alias ft_rec) starts from.
@@ -79,8 +81,9 @@ class FundTrackingServices
         'saro_id',
         'nature_of_fund_id',
         'description',
-        'sub_program',         // free text, VARCHAR(225)
-        'date',                // the date the form enters; a request that sends none is dated the day it is created (create())
+        'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
+        'project_code',        // fims.project.project_code the SARO is for (soft reference, see "03 - alter_table/85"); checked in validateReferences()
+        'date',               // the date the form enters; a request that sends none is dated the day it is created (create())
         'amount',
         'bank_account_no',
         'bank_account_id',       // fims.bank_accounts.bank_account_id this SARO's bank account resolves to, if picked from the list (soft reference, see "03 - alter_table/61")
@@ -116,6 +119,7 @@ class FundTrackingServices
                     ft_rec.nature_of_fund_id,
                     ft_rec.description,
                     ft_rec.sub_program,
+                    ft_rec.project_code,
                     ft_rec.unreleased,
                     ft_rec.date,
                     ft_rec.amount,
@@ -594,6 +598,13 @@ class FundTrackingServices
             }
         }
 
+        if ($filled('project_code')) {
+            $projectCode = $this->qs(trim((string) $fields['project_code']));
+            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableProject} WHERE project_code = {$projectCode}", 'DB') === 0) {
+                return 'project_code does not match any project.';
+            }
+        }
+
         if ($filled('parent_id')) {
             $parentId = is_numeric($fields['parent_id']) ? (int) $fields['parent_id'] : 0;
             $exists = $parentId > 0 ? (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} WHERE id = {$parentId} AND deleted_at IS NULL", 'DB') : 0;
@@ -944,6 +955,7 @@ class FundTrackingServices
             ));
             $nested = $this->attachChildren($nested, $typeIds, $childCond);
             $nested = $this->attachSupplementalStatus($nested);
+            $nested = $this->attachSaroLedger($nested);
 
             return [
                 'success' => true,
@@ -1124,6 +1136,38 @@ class FundTrackingServices
     }
 
     // -----------------------------------------------------------------------
+    // The SARO ledger on a SARO row — fims.saro_transaction (SaroTransactionService)
+    //
+    // What the RFAs charged to a SARO have taken off it is NOT written onto the SARO: fund_tracking.amount stays the original allotment, and the figures are worked out
+    // from the ledger each time —
+    //   rfa_charged   the total the RFAs attached to the SARO have taken off it (positive)
+    //   saro_balance  amount − rfa_charged
+    // Only SARO rows get them (an NCA, a Trust Fund or an OR has none: the keys are absent). A failed lookup never blocks the list.
+    //
+    // @param list<array<string,mixed>> $rows nested rows (nestRow())
+    // @return list<array<string,mixed>>
+    // -----------------------------------------------------------------------
+    private function attachSaroLedger(array $rows): array
+    {
+        try {
+            $isSaro = static fn (array $r): bool => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? ''))) === 'SARO';
+            $charged = (new SaroTransactionService())->chargedBySaro(array_column(array_filter($rows, $isSaro), 'id'));
+            foreach ($rows as &$row) {
+                if ($isSaro($row)) {
+                    $took = $charged[(int) $row['id']] ?? 0.0;
+                    $row['rfa_charged'] = $took;
+                    $row['saro_balance'] = round((float) ($row['amount'] ?? 0) - $took, 2);
+                }
+            }
+            unset($row);
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::attachSaroLedger '.$e->getMessage());
+        }
+
+        return $rows;
+    }
+
+    // -----------------------------------------------------------------------
     // Fetch one by ID — /fund_tracking/read/{id}
     // -----------------------------------------------------------------------
     public function fetchById(int|string $id): array
@@ -1160,6 +1204,17 @@ class FundTrackingServices
 
             // Supplemental Fund details (fmd.supplemental_fund_details), or null
             $nested['supplemental'] = $this->fetchSupplementalDetails($id);
+
+            // A SARO also carries its ledger: what RFAs charged to it have taken off (rfa_charged, saro_balance) and the movements themselves (rfa_transactions)
+            [$nested] = $this->attachSaroLedger([$nested]);
+            if (array_key_exists('saro_balance', $nested)) {
+                try {
+                    $nested['rfa_transactions'] = (new SaroTransactionService())->forSaro($id, (float) ($nested['amount'] ?? 0));
+                } catch (\Throwable $e) {
+                    App\LogError('FundTrackingServices::fetchById (saro ledger) '.$e->getMessage());
+                    $nested['rfa_transactions'] = [];
+                }
+            }
 
             return ['success' => true, 'data' => $nested];
         } catch (\Exception $e) {

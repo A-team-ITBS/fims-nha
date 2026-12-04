@@ -62,6 +62,23 @@ html.afims-dark[data-bs-theme="dark"] .wip-menu-trigger { color:#FFFFFF;backgrou
 .wip-tr-msg.ok { color:#166534; background:#E7F6EC; border-color:#BBE5C8; }
 .wip-tr-done { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#166534; background:#E7F6EC; border:1px solid #BBE5C8; }
 /* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
+/* the project of the MOA/Transfer notification */
+#wip-root .nha-tbl tr.wip-hl > td { background:color-mix(in srgb, var(--afims-warning, #FCD20F) 24%, transparent) !important; }
+#wip-root .nha-tbl tr.wip-hl > td:first-child { box-shadow:inset 4px 0 0 var(--afims-warning, #FCD20F); }
+/* Transfer window: the MOA at the left, the pro-forma JEV at the right */
+.wip-tr-ref { display:flex; gap:8px; margin:2px 0 6px; align-items:center; }
+.wip-tr-ref .wip-pf-input { flex:1; font-weight:600; }
+#wip-tr-overlay .nha-modal { width:min(1500px, 96vw); max-width:min(1500px, 96vw); }
+#wip-tr-body { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; align-items:start; }
+.wip-tr-left { position:sticky; top:0; }
+.wip-tr-doc { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin-bottom:6px; border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; font-size:13px; }
+.wip-tr-doc a { color:var(--afims-primary, #0035A9); font-weight:600; text-decoration:none; }
+.wip-tr-pv { border:0; background:none; padding:0; margin-right:10px; cursor:pointer; color:var(--afims-primary, #0035A9); font-weight:600; font-size:13px; }
+.wip-tr-preview { display:flex; align-items:center; justify-content:center; min-height:300px; height:52vh; border:1px dashed var(--afims-border-strong, #C9D3DE); border-radius:10px; background:var(--afims-surface, #fff); overflow:hidden; text-align:center; font-size:13px; color:var(--afims-text-muted, #62657E); }
+.wip-tr-preview img { max-width:100%; max-height:100%; object-fit:contain; }
+.wip-tr-preview iframe { width:100%; height:100%; border:0; }
+.wip-tr-preview .wip-pv-msg { padding:20px; }
+@media (max-width:1000px) { #wip-tr-body { grid-template-columns:minmax(0, 1fr); } .wip-tr-left { position:static; } }
 .wip-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
 .wip-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
 .wip-pf-lbl .req { color:#DC3545; } .wip-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
@@ -69,6 +86,8 @@ html.afims-dark[data-bs-theme="dark"] .wip-menu-trigger { color:#FFFFFF;backgrou
     background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
 .wip-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
 .wip-pf-input[readonly], .wip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
+.wip-pf-input.wip-need, .wip-pf-input.wip-need[readonly] { background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); border-color:var(--afims-primary, #0035A9); cursor:pointer; }   /* the account to choose (Debit): white, outlined — it needs an input */
+.wip-pf-input.wip-need::placeholder { color:var(--afims-text-secondary, #5B5E73); opacity:1; }
 .wip-pf-field { margin-bottom:16px; }
 .wip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
 .wip-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
@@ -354,8 +373,19 @@ async function wip_loadTabs() {
         const tabs = json.success ? (json.data || []) : [];
         wip_$('wip-tabs').innerHTML = tabs.map(t => `<button type="button" class="nha-tab" data-code="${wip_esc(t.account_code)}" data-title="${wip_esc(t.account_title)}">${wip_esc(t.account_title)}</button>`).join('');
         wip_$('wip-tabs').querySelectorAll('.nha-tab').forEach(b => b.addEventListener('click', () => wip_selectTab(b.dataset.code)));
-        if (tabs.length) wip_selectTab(tabs[0].account_code, true);
-    } catch (e) { /* no tabs: the page then lists nothing */ }
+        const want = new URLSearchParams(window.location.search).get('tab');          // ?tab= (the MOA/Transfer notification): open that category
+        if (tabs.length) wip_selectTab((tabs.find(t => t.account_code === want) || tabs[0]).account_code, true);
+        else wip_noData(json.success ? '' : (json.message || ''));
+    } catch (e) { wip_noData(e.message); }
+}
+/* no category tab (none set up, or the categories could not be loaded): an empty list that says so, instead of staying on "Loading…" */
+function wip_noData(reason) {
+    wip_rows = [];
+    ['wip-card-ongoing', 'wip-card-transfer', 'wip-card-completed'].forEach(id => { wip_$(id).textContent = '0'; });
+    wip_$('wip-tbody').innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span>'
+        + '<div class="nha-empty-text">' + wip_esc(reason ? 'The Work-in-Process categories could not be loaded: ' + reason + ' Press Refresh to try again.'
+                                                         : 'No Work-in-Process category (sub-ledger of 1-04-03-020) is set up yet.') + '</div></div></td></tr>';
+    wip_pagination({});
 }
 /* the three cards are buttons: clicking one filters the list to those projects (On Going Projects is the default; transferred projects show only under Completed Project) */
 function wip_markCard() {
@@ -369,6 +399,7 @@ function wip_selectStatus(status) {
     wip_load();
 }
 
+let wip_initStatus = (s => ['ongoing', 'transfer', 'completed'].includes(s) ? s : '')(new URLSearchParams(window.location.search).get('status') || '');   // ?status= (the MOA/Transfer notification): the For Transfer card
 function wip_selectTab(code, force) {
     if (!force && code === wip_tab) return;
     wip_tab = code;
@@ -377,7 +408,8 @@ function wip_selectTab(code, force) {
         b.classList.toggle('active', on);
         if (on) wip_tabTitle = b.dataset.title;
     });
-    wip_status = 'ongoing';                                     // a new tab starts on its On Going Projects
+        wip_status = (force && wip_initStatus) ? wip_initStatus : 'ongoing';   // a new tab starts on its On Going Projects — except the first one opened by a link (?status=)
+    wip_initStatus = '';
     wip_markCard();
     wip_page = 1;
     wip_load();
@@ -405,11 +437,31 @@ async function wip_load() {
     }
 }
 
+const wip_hl = (u => (u.get('q') && u.get('status')) ? u.get('q') : '')(new URLSearchParams(window.location.search));   // the project of the MOA/Transfer notification link (?q= with ?status=)
+let wip_hlScrolled = false, wip_trOpened = false;
+const wip_openTr = new URLSearchParams(window.location.search).get('open') === 'transfer';   // ?open=transfer (the notification): the transfer window opens by itself
 function wip_render(rows, error) {
+    wip_render0(rows, error);
+    if (!wip_hl || !rows || !rows.length) return;
+    const tb = wip_$('wip-tbody');
+    rows.forEach((r, i) => { if (r.swa_number === wip_hl && tb.rows[i]) tb.rows[i].classList.add('wip-hl'); });
+    const hit = tb.querySelector('.wip-hl');
+    if (hit && !wip_hlScrolled) { wip_hlScrolled = true; hit.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    if (hit && wip_openTr && !wip_trOpened) {   // the transfer window of that project
+        wip_trOpened = true;
+        const idx = rows.findIndex(r => r.swa_number === wip_hl);
+        if (idx >= 0) wip_transfer(idx);
+    }
+}
+function wip_render0(rows, error) {
     const tbody = wip_$('wip-tbody');
     wip_rows = rows;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + wip_esc(error || (wip_status === 'completed' ? 'No completed ' + wip_tabTitle + ' projects yet. A project shows here once it is transferred or paid 100%.' : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (90% or more of completion).' : 'No ' + wip_tabTitle + ' work in process found. A project shows here once its pro-forma JEV was submitted.')) + '</span></div></td></tr>';
+        const why = error ? 'The list could not be loaded: ' + error + ' Press Refresh to try again.'
+            : wip_status === 'completed' ? 'No completed ' + wip_tabTitle + ' projects yet. A project shows here once it is transferred or paid 100%.'
+            : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (90% or more of completion).'
+            : 'No ' + wip_tabTitle + ' work in process found. A project shows here once its pro-forma JEV was submitted.';
+        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span><div class="nha-empty-text">' + wip_esc(why) + '</div></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map((r, i) => `<tr>
@@ -437,7 +489,7 @@ function wip_render(rows, error) {
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    ${Number(r.percent_completion) >= 90 || r.transfer_jev_no ? `<div class="wip-menu-divider"></div>
+                    ${(Number(r.percent_completion) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="wip-menu-divider"></div>
                     <button type="button" class="wip-menu-item" onclick="wip_closeMenus();wip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + wip_esc(r.transfer_jev_no) : 'Percentage of Completion reached 90%'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + wip_esc(r.transfer_jev_no) : 'Transfer to MI/PED'}
@@ -494,7 +546,7 @@ function wip_view(i) {
         <div class="wip-card"><h4>Project</h4><div class="wip-grid">
             ${kv('RFA No.', wip_dash(r.rfa_number))}${kv('SWA No.', wip_dash(r.swa_number))}
             ${kv('Book of Accounts', wip_dash(r.book_name))}${kv('Regional Office / District Office', wip_dash(r.requesting_office))}
-            ${kv('Project Code', wip_dash(r.project_code))}${kv('Name of Project', wip_dash(r.project_name))}
+            ${kv('Project Code', wip_dash(r.reference_number))}${kv('Name of Project', wip_dash(r.project_name))}
             ${kv('Program', wip_dash(r.program_name))}${kv('Location', wip_dash(r.location))}
             ${kv('Contractor', wip_dash(r.contractor))}${kv('Contract', wip_dash(r.contract))}
             ${kv('Area in SQM / Units', (v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area))}${kv('TCT Number', wip_dash(r.tct_number))}
@@ -577,6 +629,63 @@ async function wip_transfer(i) {
         window.PagePreloader?.hide();
     }
 }
+/* the MOA / transfer uploaded in the Infrastructure tab, at the LEFT of the transfer window: its Reference Number, its documents and a preview (like the documents of a donation) */
+const wip_ext = u => (String(u || '').split('?')[0].split('#')[0].match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+/* a Google Drive / Docs link → its embeddable /preview address ('' when it is not one, or is a folder) */
+function wip_driveEmbed(u) {
+    const m = String(u || '').match(/^https?:\/\/(drive|docs)\.google\.com\/(?:file\/d\/|document\/d\/|spreadsheets\/d\/|presentation\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]+)/i);
+    if (!m) return '';
+    if (m[1].toLowerCase() === 'drive') return 'https://drive.google.com/file/d/' + m[2] + '/preview';
+    const kind = /\/spreadsheets\//i.test(u) ? 'spreadsheets' : /\/presentation\//i.test(u) ? 'presentation' : 'document';
+    return 'https://docs.google.com/' + kind + '/d/' + m[2] + '/preview';
+}
+function wip_preview(url, name, ext) {
+    const box = wip_$('wip-tr-preview');
+    ext = (ext || wip_ext(url) || '').toLowerCase();
+    if (!url) { box.innerHTML = '<div class="wip-pv-msg">Choose a document to preview it here.</div>'; return; }
+    const drive = wip_driveEmbed(url);
+    if (drive) { box.innerHTML = '<iframe title="' + wip_esc(name || 'Document') + '" src="' + wip_esc(drive) + '" allow="autoplay"></iframe>'; return; }
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) box.innerHTML = '<img alt="' + wip_esc(name || 'Document') + '" src="' + wip_esc(url) + '">';
+    else if (ext === 'pdf') box.innerHTML = '<iframe title="' + wip_esc(name || 'Document') + '" src="' + wip_esc(url) + '"></iframe>';
+    else box.innerHTML = '<div class="wip-pv-msg">' + wip_esc(name || 'Document') + '<br><br>' + (/^https?:/i.test(url) ? '<a href="' + wip_esc(url) + '" target="_blank" rel="noopener">Open the document</a>' : 'No preview for this file type — it is uploaded when you save.') + '</div>';
+}
+
+
+/* edits the Project Reference of the project (POST /infra-iar/reference-save); true when it is saved */
+async function wip_trSaveRef(d) {
+    const el = wip_$('wip-tr-ref'), msg = wip_$('wip-tr-ref-msg');
+    if (!el) return true;
+    const v = el.value.trim();
+    if (v === String(d.reference_number || '')) return true;
+    if (!v) { msg.textContent = 'Enter the reference number.'; msg.style.color = '#B42318'; return false; }
+    try {
+        const res  = await fetch(`${WIP_API}/reference-save?id=${encodeURIComponent(d.id)}`, { method: 'POST', credentials: 'same-origin', headers: wip_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ reference_number: v }) });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to save.');
+        d.reference_number = v;
+        msg.textContent = 'Saved.'; msg.style.color = '#166534';
+        wip_load();
+        return true;
+    } catch (e) {
+        msg.textContent = e.message; msg.style.color = '#B42318';
+        return false;
+    }
+}
+function wip_trMoa(d) {
+    const docs = d.moa_documents || [];
+    const left = document.createElement('div');
+    left.className = 'wip-tr-left';
+    left.innerHTML = '<div class="wip-card"><h4>MOA / Transfer</h4>'
+        + '<div class="wip-k">Reference Number (Project Code)</div><div class="wip-tr-ref"><input type="text" id="wip-tr-ref" class="wip-pf-input" maxlength="100" value="' + wip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="wip-tr-ref-save">Save</button>') + '</div><div id="wip-tr-ref-msg" class="wip-k" style="text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px;"></div>'
+        + '<div class="wip-k" style="margin-bottom:6px;">Documents</div>'
+        + (docs.length ? docs.map((a, k) => { const m = a.file_meta || {}, url = m.view_url || m.link || ''; return '<div class="wip-tr-doc"><span>' + wip_esc(m.document_name || 'Document') + '</span><span>' + (url ? '<button type="button" class="wip-tr-pv" data-k="' + k + '">Preview</button><a href="' + wip_esc(url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</span></div>'; }).join('')
+                       : '<div class="wip-v">No document uploaded.</div>')
+        + '</div><div id="wip-tr-preview" class="wip-tr-preview"><div class="wip-pv-msg">Choose a document to preview it here.</div></div>';
+    const refSave = left.querySelector('#wip-tr-ref-save');
+    if (refSave) refSave.addEventListener('click', () => wip_trSaveRef(d));
+    left.querySelectorAll('.wip-tr-pv').forEach(b => b.addEventListener('click', () => { const m = (docs[Number(b.dataset.k)] || {}).file_meta || {}; wip_preview(m.view_url || m.link, m.document_name, wip_ext(m.link) || wip_ext(m.view_url)); }));
+    return { left, first: (docs[0] || {}).file_meta };
+}
 function wip_trOpen(d) {
     wip_tr = { data: d, edited: false, code: d.transfer ? d.transfer.account_code : '' };
     const done = !!d.transfer, f = wip_money;
@@ -617,9 +726,17 @@ function wip_trOpen(d) {
                 <button type="button" class="wip-pf-btn" id="wip-tr-save">Submit</button>
             </div>
         </div>`;
-    wip_$('wip-tr-print').addEventListener('click', wip_trPrint);
+        {   // the MOA at the left, the pro-forma at the right
+        const body = wip_$('wip-tr-body'), right = document.createElement('div'), moa = wip_trMoa(d);
+        right.className = 'wip-tr-right';
+        while (body.firstChild) right.appendChild(body.firstChild);
+        body.appendChild(moa.left); body.appendChild(right);
+        if (moa.first) wip_preview(moa.first.view_url || moa.first.link, moa.first.document_name, wip_ext(moa.first.link) || wip_ext(moa.first.view_url));
+    }
+wip_$('wip-tr-print').addEventListener('click', wip_trPrint);
     wip_$('wip-tr-save').addEventListener('click', wip_trSubmit);
     const combo = wip_$('wip-tr-combo'), dbt = wip_$('wip-tr-debit'), amt = wip_$('wip-tr-amount'), part = wip_$('wip-tr-part'), save = wip_$('wip-tr-save');
+    dbt.classList.toggle('wip-need', !done);                 // white while the account still has to be chosen
     const titleOf = c => { const a = d.debit_accounts.find(x => x.account_code === c); return a ? a.account_code + ' - ' + a.account_title : ''; };
     const sync = () => {
         const n = wip_trAmt();
@@ -657,6 +774,7 @@ function wip_trMsg(text, ok) {
 async function wip_trSubmit() {
     const d = wip_tr.data, btn = wip_$('wip-tr-save');
     btn.disabled = true;
+    if (!(await wip_trSaveRef(d))) { btn.disabled = false; return; }   // a changed reference number is saved first
     window.PagePreloader?.show();
     try {
         const res  = await fetch(`${WIP_API}/transfer-submit`, {
@@ -702,7 +820,7 @@ function wip_trPrint() {
 /* ── wiring ── */
 (function () {
     const run = () => {
-        wip_$('wip-refresh').addEventListener('click', () => { wip_load(); wip_loadCards(); });
+        wip_$('wip-refresh').addEventListener('click', () => { if (wip_tab) { wip_load(); wip_loadCards(); } else wip_loadTabs(); });   // no tab yet: try the categories again
         const search = wip_$('wip-filter-search'), clear = wip_$('wip-search-clear');
         search.addEventListener('input', () => {
             clear.hidden = !search.value;
@@ -721,6 +839,8 @@ function wip_trPrint() {
         wip_markCard();
         wip_fcBuild();
         wip_loadFilterOptions();
+        const q0 = new URLSearchParams(window.location.search).get('q');                       // ?q= (the MOA/Transfer notification): the project
+        if (q0) { wip_$('wip-filter-search').value = q0; wip_$('wip-search-clear').hidden = false; }
         wip_loadTabs();                                      // opens the first tab, which loads the list
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();

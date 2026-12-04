@@ -1,4 +1,4 @@
-<ew-language date="2026/12/1" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/4" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -7,6 +7,9 @@
     </menu>
     <menu id="9">
       <phrase id="menutext" value="Dashboard" />
+    </menu>
+    <menu id="982">
+      <phrase id="menutext" value="COE Budget Allocation" />
     </menu>
     <menu id="541">
       <phrase id="menutext" value="COB Preparation" />
@@ -53,6 +56,9 @@
     <menu id="758">
       <phrase id="menutext" value="Disbursement Preparation" />
     </menu>
+    <menu id="974">
+      <phrase id="menutext" value="Administration Fees" />
+    </menu>
     <menu id="390">
       <phrase id="menutext" value="Inventory" />
     </menu>
@@ -61,6 +67,9 @@
     </menu>
     <menu id="333">
       <phrase id="menutext" value="Property Record" />
+    </menu>
+    <menu id="984">
+      <phrase id="menutext" value="Asset Disposal" />
     </menu>
     <menu id="766">
       <phrase id="menutext" value="Work-In-Process" />
@@ -92,6 +101,9 @@
     <menu id="331">
       <phrase id="menutext" value="Cash Position" />
     </menu>
+    <menu id="978">
+      <phrase id="menutext" value="Project Costing" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -100,6 +112,9 @@
     </menu>
     <menu id="757">
       <phrase id="menutext" value="Collections and Deposits" />
+    </menu>
+    <menu id="981">
+      <phrase id="menutext" value="Cross Access and Reversion" />
     </menu>
     <menu id="551">
       <phrase id="menutext" value="Registry" />
@@ -121,6 +136,12 @@
     </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
+    </menu>
+    <menu id="979">
+      <phrase id="menutext" value="Cash in Bank Register" />
+    </menu>
+    <menu id="986">
+      <phrase id="menutext" value="NDRRMC Registry" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -161,6 +182,30 @@
     <menu id="973">
       <phrase id="menutext" value="SOA Generator (For Testing)" />
     </menu>
+    <menu id="977">
+      <phrase id="menutext" value="Financial Schedules" />
+    </menu>
+    <menu id="980">
+      <phrase id="menutext" value="Treasury Reports" />
+    </menu>
+    <menu id="985">
+      <phrase id="menutext" value="FAR Report" />
+    </menu>
+    <menu id="987">
+      <phrase id="menutext" value="FAR 1 Reports" />
+    </menu>
+    <menu id="988">
+      <phrase id="menutext" value="FAR 2 Reports" />
+    </menu>
+    <menu id="989">
+      <phrase id="menutext" value="FAR 3 Reports" />
+    </menu>
+    <menu id="990">
+      <phrase id="menutext" value="FAR 4 Reports" />
+    </menu>
+    <menu id="991">
+      <phrase id="menutext" value="FAR 5 Reports" />
+    </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
     </menu>
@@ -172,6 +217,9 @@
     </menu>
     <menu id="396">
       <phrase id="menutext" value="Journals" />
+    </menu>
+    <menu id="983">
+      <phrase id="menutext" value="Ledger Per Project" />
     </menu>
     <menu id="651">
       <phrase id="menutext" value="Accounts Set-up" />
@@ -189,7 +237,7 @@
       <phrase id="menutext" value="Responsibilty Center" />
     </menu>
     <menu id="332">
-      <phrase id="menutext" value="Banks Accounts" />
+      <phrase id="menutext" value="Bank Accounts" />
     </menu>
     <menu id="391">
       <phrase id="menutext" value="Vendors" />
@@ -214,9 +262,6 @@
     </menu>
     <menu id="769">
       <phrase id="menutext" value="Closing Balance" />
-    </menu>
-    <menu id="974">
-      <phrase id="menutext" value="Administration Fees" />
     </menu>
     <menu id="975">
       <phrase id="menutext" value="Administration Fee Rate" />
@@ -1903,6 +1948,51 @@
     </table>
     <table id="investment_property_page">
       <phrase id="tblcaption" value="Investment Property" />
+    </table>
+    <table id="financial_schedules_page">
+      <phrase id="tblcaption" value="Financial Schedules" />
+    </table>
+    <table id="project_costing_page">
+      <phrase id="tblcaption" value="Project Costing" />
+    </table>
+    <table id="cibr_page">
+      <phrase id="tblcaption" value="Cash in Bank Register" />
+    </table>
+    <table id="treasury_reports_page">
+      <phrase id="tblcaption" value="Treasury Reports" />
+    </table>
+    <table id="cross_access_and_reversion_page">
+      <phrase id="tblcaption" value="Cross Access and Reversion" />
+    </table>
+    <table id="coe_budget_allocation_dashboard_page">
+      <phrase id="tblcaption" value="COE Budget Allocation" />
+    </table>
+    <table id="project_ledger_page">
+      <phrase id="tblcaption" value="Project Ledger" />
+    </table>
+    <table id="asset_disposal_page">
+      <phrase id="tblcaption" value="Asset Disposal" />
+    </table>
+    <table id="far_reports_page">
+      <phrase id="tblcaption" value="FAR Report" />
+    </table>
+    <table id="ndrrmc_registry_page">
+      <phrase id="tblcaption" value="NDRRMC Registry" />
+    </table>
+    <table id="far1_reports_page">
+      <phrase id="tblcaption" value="FAR 1 Reports" />
+    </table>
+    <table id="far2_reports_page">
+      <phrase id="tblcaption" value="FAR 2 Reports" />
+    </table>
+    <table id="far3_reports_page">
+      <phrase id="tblcaption" value="FAR 3 Reports" />
+    </table>
+    <table id="far4_reportspage">
+      <phrase id="tblcaption" value="FAR 4 Reports" />
+    </table>
+    <table id="far5_reportspage">
+      <phrase id="tblcaption" value="FAR 5 Reports" />
     </table>
   </project>
 </ew-language>

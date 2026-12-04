@@ -283,8 +283,8 @@ $app->map(['PUT', 'POST'], '/budget_req/coe/update/{budget_reference_number}', f
     }
 })->add($jwtMiddleware);
 
-// Transition a Draft OR Returned budget request to "For Review" — locks it
-// from further program additions/edits.
+// Submits whichever side (CO/Program, COE, or both) has new content into "For Review" —
+// see BudgetReqService::submitForReview()'s own doc comment for the per-side lock columns.
 $app->put('/budget_req/submit-for-review/{id}', function ($request, $response, $args) use ($BudgetReqService) {
     try {
         $result = $BudgetReqService->submitForReview($args['id'], (int) $request->getAttribute('user_id'));

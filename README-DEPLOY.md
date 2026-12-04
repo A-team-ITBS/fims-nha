@@ -99,6 +99,14 @@ docker compose exec php node install_system.js --sql-only
 This runs the ~49 files under `_assets/sql/` in folder order. There is no pre-baked `schema.sql`
 mounted into `/docker-entrypoint-initdb.d` — the installer above is the supported path.
 
+Also first-time (and again after any `git pull` that changes `package.json`), install the Node packages —
+the printed forms' **DOCX** downloads need the `docx` package, which is not in the image or in git
+(`node_modules/` is ignored); without it a DOCX download fails with `Cannot find module 'docx'` in the log:
+
+```bash
+docker compose exec php npm install
+```
+
 If you have a real DB dump from staging/prod, restore that instead:
 
 ```bash

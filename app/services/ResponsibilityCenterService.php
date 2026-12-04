@@ -18,7 +18,8 @@ class ResponsibilityCenterService
         int $limit = 10,
         string $search = '',
         string $officeType = '',
-        string $status = ''
+        string $status = '',
+        string $excludeHasProgramFiscalYr = ''
     ): array {
         try {
             $where = ['1=1'];
@@ -32,6 +33,23 @@ class ResponsibilityCenterService
             }
             if ($status !== '') {
                 $where[] = 'c.status = ' . App\QuotedValue($status, App\DataType::STRING, 'DB');
+            }
+            // Budget Requirements' own "+ Add Budget Request" (form/budget-req-form.php's Region picker):
+            // a region that already has at least one CO/Program for this fiscal year — in ANY status,
+            // Draft included, not just already-submitted — is excluded here, so "Add Budget Request" is
+            // never the way to reach a region's existing header; "Edit Program" (or adding another
+            // Program from the flat list) is. Deliberately NOT scoped to budget_req.program_submitted_at
+            // (unlike BudgetReqService::addProgram()'s own guard, which only blocks ADDING once the CO
+            // side is actually submitted) — a Draft Program is still excluded here, by design.
+            // A header that exists ONLY because of COE line items (no Program at all yet) is NOT excluded
+            // — that region can still be picked to add its first CO Program.
+            if ($excludeHasProgramFiscalYr !== '') {
+                $fy      = App\QuotedValue($excludeHasProgramFiscalYr, App\DataType::NUMBER, 'DB');
+                $where[] = "NOT EXISTS (
+                    SELECT 1 FROM fims.budget_req br
+                    JOIN fims.budget_req_program brp ON brp.budget_reference_number = br.budget_reference_number
+                    WHERE br.rc_id = c.rc_id AND br.fiscal_yr = {$fy}
+                )";
             }
             $whereSql = implode(' AND ', $where);
 

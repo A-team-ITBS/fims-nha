@@ -56,38 +56,58 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
         </div>
     </div>
 
-    <!-- KPI Cards -->
-    <div class="nha-kpi-grid nha-kpi-grid-4">
-        <a href="#" class="nha-kpi-card nha-kpi-gray" id="kpi-draft" data-filter="DRAFT">
-            <span class="rg-kpi-ico"><i class="fas fa-file-pen"></i></span>
-            <div class="nha-sc-top"><span class="nha-kpi-label">Draft</span><span class="nha-dot"></span></div>
-            <div class="nha-kpi-val">—</div>
-            <div class="nha-kpi-sub">Pending preparation</div>
+    <!-- Sub-tabs: the FTLA bank-letter register vs. the FTLA Request Memos (the memo-to-Treasury documents
+         saved via "FTLA Request" above / Submit to Treasury — FtlaService::getMemoList(), GET ftla/memo/list) -->
+    <div class="nha-tabs no-print" id="ftla-tabs" role="tablist">
+        <button type="button" class="nha-tab active" data-tab="list" role="tab">
+            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M2 10h20M7 15h2M11 15h4"/></svg>
+            FTLA
+        </button>
+        <button type="button" class="nha-tab" data-tab="requests" role="tab">
+            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
+            FTLA Requests
+        </button>
+    </div>
+
+    <div class="nha-panel active" id="ftla-tabpanel-list">
+
+    <!-- KPI Cards — same blue-outline fims-stat-card family used by Collections, Check Registry, Cash Position, and Bank Management -->
+    <div class="fims-stat-grid" id="ftla-kpis" style="grid-template-columns:repeat(4,1fr)">
+        <a href="#" class="fims-stat-card fims-card-gray" id="kpi-draft" data-filter="DRAFT">
+            <div class="fims-stat-top">
+                <span class="fims-stat-label">Draft</span>
+                <span class="fims-stat-icon"><i class="fas fa-file-pen"></i></span>
+            </div>
+            <div class="fims-stat-value">—</div>
+            <div class="fims-stat-sub">Pending preparation</div>
         </a>
-        <a href="#" class="nha-kpi-card nha-kpi-amber" id="kpi-review" data-filter="FOR_REVIEW">
-            <span class="rg-kpi-ico"><i class="fas fa-eye"></i></span>
-            <div class="nha-sc-top"><span class="nha-kpi-label">For Review</span><span class="nha-dot"></span></div>
-            <div class="nha-kpi-val">—</div>
-            <div class="nha-kpi-sub">Awaiting review</div>
+        <a href="#" class="fims-stat-card fims-card-amber" id="kpi-review" data-filter="FOR_REVIEW">
+            <div class="fims-stat-top">
+                <span class="fims-stat-label">For Review</span>
+                <span class="fims-stat-icon"><i class="fas fa-eye"></i></span>
+            </div>
+            <div class="fims-stat-value">—</div>
+            <div class="fims-stat-sub">Awaiting review</div>
         </a>
-        <a href="#" class="nha-kpi-card nha-kpi-indigo" id="kpi-approval" data-filter="FOR_APPROVAL">
-            <span class="rg-kpi-ico"><i class="fas fa-stamp"></i></span>
-            <div class="nha-sc-top"><span class="nha-kpi-label">For Approval</span><span class="nha-dot"></span></div>
-            <div class="nha-kpi-val">—</div>
-            <div class="nha-kpi-sub">Pending approval</div>
+        <a href="#" class="fims-stat-card fims-card-indigo" id="kpi-approval" data-filter="FOR_APPROVAL">
+            <div class="fims-stat-top">
+                <span class="fims-stat-label">For Approval</span>
+                <span class="fims-stat-icon"><i class="fas fa-stamp"></i></span>
+            </div>
+            <div class="fims-stat-value">—</div>
+            <div class="fims-stat-sub">Pending approval</div>
         </a>
 
-
-        <div class="nha-kpi-card nha-kpi-orange nha-kpi-static" id="kpi-total">
-            <div class="nha-sc-top">
-                <span class="nha-kpi-label">Total Amount</span>
-                <span class="nha-sc-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+        <div class="fims-stat-card fims-card-orange" id="kpi-total" style="cursor:default">
+            <div class="fims-stat-top">
+                <span class="fims-stat-label">Total Amount</span>
+                <span class="fims-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
                         <line x1="12" y1="1" x2="12" y2="23" />
                         <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
                     </svg></span>
             </div>
-            <div class="nha-kpi-val nha-kpi-val-md">—</div>
-            <div class="nha-kpi-sub">Philippine Peso</div>
+            <div class="fims-stat-value">—</div>
+            <div class="fims-stat-sub">Philippine Peso</div>
         </div>
     </div>
 
@@ -140,6 +160,9 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
                     <button class="nha-filter-clear-btn" id="ftla-search-clear" hidden type="button">×</button>
                 </div>
             </div>
+            <div class="nha-filter-group nha-filter-group-actions">
+                <button type="button" class="nha-btn nha-btn-outline" id="ftla-filters-reset" title="Clear all filters">Reset</button>
+            </div>
         </div>
     </div>
 
@@ -172,6 +195,70 @@ $fileBaseUrl      = json_encode(rtrim(BasePath(), '/'));
             <div class="nha-pag-btns" id="pagination-controls"></div>
         </div>
     </div>
+
+    </div><!-- /#ftla-tabpanel-list -->
+
+    <!-- FTLA Requests — the memo-to-Treasury documents (fund_transfers rows with memo_status DRAFT/SUBMITTED),
+         FtlaService::getMemoList()/getMemo(), GET ftla/memo/list and ftla/memo/{id}. A memo is editable while
+         its memo_status is DRAFT; once Submitted it is locked (print/view only) — same rule the modal already
+         enforces via ftlreq_setMemoState(). -->
+    <div class="nha-panel" id="ftla-tabpanel-requests">
+
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Memo Status</label>
+                    <select id="ftlreq-filter-status" class="nha-filter-select">
+                        <option value="">All</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="SUBMITTED">Submitted</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-search">
+                    <label class="nha-filter-label">Search</label>
+                    <div class="nha-filter-search-wrap">
+                        <svg class="nha-filter-search-icon" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"/>
+                        </svg>
+                        <input type="text" id="ftlreq-filter-search" class="nha-filter-input"
+                               placeholder="Search FTLA # / Subject / Particulars / RFA…">
+                        <button class="nha-filter-clear-btn" id="ftlreq-search-clear" hidden type="button">×</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl" id="ftlreq-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>FTLA No.</th>
+                            <th>FOR</th>
+                            <th>Subject / Particulars</th>
+                            <th class="text-right">Amount (PHP)</th>
+                            <th class="text-center">Memo Status</th>
+                            <th class="text-center">FTLA Status</th>
+                            <th>Submitted</th>
+                            <th class="text-center nha-th-actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ftlreq-tbody">
+                        <tr>
+                            <td colspan="9" class="nha-empty">Loading…</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span id="ftlreq-pagination-info">Showing 0 records</span>
+                <div class="nha-pag-btns" id="ftlreq-pagination-controls"></div>
+            </div>
+        </div>
+
+    </div><!-- /#ftla-tabpanel-requests -->
 
 <!-- FTLA form modal is in form/ftla-form.php (included at bottom of file) -->
 
@@ -706,6 +793,52 @@ async function ftlreq_open(prefill = null) {
     if (prefill?.rfa) ftlreq_selectRfa(prefill.rfa);
 }
 
+/**
+ * Opens an already-saved FTLA Request Memo from the FTLA Requests tab, for editing (still DRAFT) or
+ * viewing (SUBMITTED — fields come up disabled, same as ftlreq_setMemoState() already enforces).
+ * GET ftla/memo/{id} — FtlaService::getMemo(), whose field names already match this form's ids 1:1.
+ */
+async function ftlreq_openExisting(id) {
+    ftlreq_hideError();
+    window.PagePreloader?.show();
+    try {
+        const res = await ftlreq_fetch(`ftla/memo/${id}`);
+        const d = res.data || {};
+        if (!ftlreq_banksLoaded) { ftlreq_banksLoaded = true; ftlreq_banksReady = ftlreq_loadBankAccounts(); }
+        if (!ftlreq_allocLoaded) { ftlreq_allocLoaded = true; ftlreq_allocReady = ftlreq_loadAllocationOptions(); }
+        await Promise.all([ftlreq_banksReady, ftlreq_allocReady]);
+
+        const set = (id2, val) => { const el = ftlreq$(id2); if (el) el.value = val ?? ''; };
+        set('ftlreq_date', d.date);
+        set('ftlreq_transfer_type', d.transfer_type);
+        set('ftlreq_for_name', d.for_name);
+        set('ftlreq_for_title', d.for_title);
+        set('ftlreq_thru_name', d.thru_name);
+        set('ftlreq_thru_title', d.thru_title);
+        set('ftlreq_subject', d.subject);
+        set('ftlreq_particulars', d.particulars);
+        set('ftlreq_bank_account_id', d.to_bank_account_id);
+        set('ftlreq_laa_number', d.laa_number);
+        set('ftlreq_laa_fiscal_year', d.laa_fiscal_year);
+        set('ftlreq_rfa_number', d.rfa_number);
+        set('ftlreq_rfa_search', d.rfa_number);
+        set('ftlreq_rfa_date', d.rfa_date);
+        set('ftlreq_sig_name', d.sig_name);
+        set('ftlreq_sig_title', d.sig_title);
+        const amtEl = ftlreq$('ftlreq_amount');
+        if (amtEl) { amtEl.value = String(d.amount ?? ''); ftlm_formatAmount(amtEl); }
+        ftlreq_adminFeeIds = [];
+
+        ftlreq_setMemoState(d, !d.is_editable);
+        window._ftlaApp?._openModal('modal-ftla-request');
+        ftlreq_updatePreview();
+    } catch (e) {
+        nha_toast('Failed to load the FTLA Request Memo: ' + e.message, 'error');
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
 /* ── Submit to Treasury — the memo is saved as a Draft FTLA and locked in one step, see FtlaService::saveMemo() ── */
 
 // Which memo the form holds: id null = new; locked = submitted to Treasury (read-only, print only).
@@ -766,6 +899,7 @@ async function ftlreq_save(submit) {
         nha_toast(res.message, 'success');
         window._ftlaApp?._loadTable?.();   // the memo is a Draft FTLA in the FTLA list
         window._ftlaApp?._loadKPIs?.();
+        if (window._ftlaApp?.reqLoaded) window._ftlaApp._loadRequestsTable();
     } catch (e) {
         ftlreq_showError(e.message);
     } finally {
@@ -1032,6 +1166,13 @@ document.addEventListener('DOMContentLoaded', () => {
             this.attachments = [];
             this._currentStep = 0;
 
+            // FTLA Requests tab (memo list) — its own page/records, independent of the FTLA table above
+            this.reqPage = 1;
+            this.reqPageSize = 15;
+            this.reqTotal = 0;
+            this.reqRecords = [];
+            this.reqLoaded = false;
+
             this._bindEvents();
             this._populateSelects(); // async — bank accounts load in background
             this._initDvNumbers();
@@ -1164,6 +1305,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 this.page = 1;
                 this._loadTable();
             });
+            on('ftla-filters-reset', 'click', () => {
+                ['filter-status', 'filter-bank', 'filter-month', 'filter-date-from', 'filter-date-to', 'filter-search']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                const clr = document.getElementById('ftla-search-clear');
+                if (clr) clr.hidden = true;
+                this.page = 1;
+                this._loadTable();
+            });
 
             document.querySelectorAll('[data-filter]').forEach(el =>
                 el.addEventListener('click', e => {
@@ -1173,6 +1322,35 @@ document.addEventListener('DOMContentLoaded', () => {
                     this.page = 1;
                     this._loadTable();
                 }));
+
+            // ── Sub-tabs: FTLA (the register above) vs. FTLA Requests (memo list) ──
+            document.getElementById('ftla-tabs')?.addEventListener('click', e => {
+                const btn = e.target.closest('.nha-tab');
+                if (!btn) return;
+                const tab = btn.dataset.tab;
+                document.querySelectorAll('#ftla-tabs .nha-tab').forEach(b => b.classList.toggle('active', b === btn));
+                document.getElementById('ftla-tabpanel-list')?.classList.toggle('active', tab === 'list');
+                document.getElementById('ftla-tabpanel-requests')?.classList.toggle('active', tab === 'requests');
+                if (tab === 'requests' && !this.reqLoaded) { this.reqLoaded = true; this._loadRequestsTable(); }
+            });
+
+            // ── FTLA Requests tab: its own filters, independent of the FTLA table's ──
+            on('ftlreq-filter-status', 'change', () => { this.reqPage = 1; this._loadRequestsTable(); });
+            on('ftlreq-filter-search', 'input', () => {
+                const clr = document.getElementById('ftlreq-search-clear');
+                const inp = document.getElementById('ftlreq-filter-search');
+                if (clr && inp) clr.hidden = !inp.value;
+                this.reqPage = 1;
+                this._loadRequestsTable();
+            });
+            on('ftlreq-search-clear', 'click', () => {
+                const inp = document.getElementById('ftlreq-filter-search');
+                const clr = document.getElementById('ftlreq-search-clear');
+                if (inp) inp.value = '';
+                if (clr) clr.hidden = true;
+                this.reqPage = 1;
+                this._loadRequestsTable();
+            });
 
             // Stepper navigation
             on('ftla-btn-next', 'click', () => this._nextStep());
@@ -1303,7 +1481,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await this.fetchApi('ftla/kpis');
                 const d = res.data || {};
                 const upd = (id, val) => {
-                    const el = document.querySelector(`#${id} .nha-kpi-val`);
+                    const el = document.querySelector(`#${id} .fims-stat-value`);
                     if (el) el.textContent = val;
                 };
                 upd('kpi-draft', this._fmt(d.draft || 0));
@@ -1414,6 +1592,89 @@ document.addEventListener('DOMContentLoaded', () => {
                     b.addEventListener('click', () => {
                         this.page = parseInt(b.dataset.p, 10);
                         this._loadTable();
+                    }));
+            }
+        }
+
+        /* ══════════════════════════════════════════════════
+           FTLA REQUESTS TAB (memo list) — FtlaService::getMemoList(), GET ftla/memo/list
+        ══════════════════════════════════════════════════ */
+
+        async _loadRequestsTable() {
+            window.PagePreloader?.show();
+            const p = new URLSearchParams({
+                page: this.reqPage,
+                page_size: this.reqPageSize,
+                memo_status: document.getElementById('ftlreq-filter-status')?.value || '',
+                search: document.getElementById('ftlreq-filter-search')?.value || '',
+            });
+            const tbody = document.getElementById('ftlreq-tbody');
+            try {
+                const res = await this.fetchApi(`ftla/memo/list?${p}`);
+                this.reqRecords = res.data || [];
+                this.reqTotal = res.total || 0;
+                this._renderRequestsTable();
+                this._renderRequestsPagination();
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="9" class="nha-empty" style="color:var(--red)">Failed to load: ${this._esc(err.message)}</td></tr>`;
+                nha_toast('Could not load FTLA Requests: ' + err.message, 'error');
+            } finally {
+                window.PagePreloader?.hide();
+            }
+        }
+
+        _memoStatusBadge(status) {
+            return status === 'SUBMITTED'
+                ? '<span class="nha-bdg nha-bdg-blue">Submitted</span>'
+                : '<span class="nha-bdg nha-bdg-gray">Draft</span>';
+        }
+
+        _renderRequestsTable() {
+            const tbody = document.getElementById('ftlreq-tbody');
+            const offset = (this.reqPage - 1) * this.reqPageSize;
+            if (!this.reqRecords.length) {
+                tbody.innerHTML = `<tr><td colspan="9" class="nha-empty">No FTLA Request Memos found.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = this.reqRecords.map((r, i) => `
+            <tr data-id="${r.fund_transfer_id}">
+                <td class="nha-td-seq">${offset + i + 1}</td>
+                <td><a href="javascript:void(0);" onclick="ftlreq_openExisting(${r.fund_transfer_id})" class="nha-tbl-link nha-mono">${this._esc(r.ftla_number || '—')}</a></td>
+                <td>${this._esc(r.for_name || '—')}</td>
+                <td class="fims-col-truncate" title="${this._esc(r.subject || r.purpose || '')}">${this._esc(r.subject || r.purpose || '—')}</td>
+                <td class="text-right nha-amt">${this._money(r.transfer_amount)}</td>
+                <td class="text-center">${this._memoStatusBadge(r.memo_status)}</td>
+                <td class="text-center">${this._statusBadge(r.status)}</td>
+                <td>${r.memo_submitted_at ? this._date(r.memo_submitted_at) : '—'}</td>
+                <td class="text-center">
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" onclick="ftlreq_openExisting(${r.fund_transfer_id})">
+                        ${r.memo_status === 'DRAFT' ? 'Edit' : 'View'}
+                    </button>
+                </td>
+            </tr>`).join('');
+        }
+
+        _renderRequestsPagination() {
+            const info = document.getElementById('ftlreq-pagination-info');
+            const ctrl = document.getElementById('ftlreq-pagination-controls');
+            const from = this.reqTotal ? (this.reqPage - 1) * this.reqPageSize + 1 : 0;
+            const to = Math.min(this.reqPage * this.reqPageSize, this.reqTotal);
+            if (info) info.textContent = this.reqTotal ? `Showing ${from}–${to} of ${this.reqTotal} records` : '';
+            const pages = Math.ceil(this.reqTotal / this.reqPageSize) || 1;
+            let html = '';
+            for (let p = 1; p <= pages; p++) {
+                if (pages > 7 && Math.abs(p - this.reqPage) > 2 && p !== 1 && p !== pages) {
+                    if (p === 2 || p === pages - 1) html += `<span class="nha-pag-ellipsis">…</span>`;
+                    continue;
+                }
+                html += `<button class="nha-pag-btn${p === this.reqPage ? ' active' : ''}" data-p="${p}">${p}</button>`;
+            }
+            if (ctrl) {
+                ctrl.innerHTML = html;
+                ctrl.querySelectorAll('[data-p]').forEach(b =>
+                    b.addEventListener('click', () => {
+                        this.reqPage = parseInt(b.dataset.p, 10);
+                        this._loadRequestsTable();
                     }));
             }
         }

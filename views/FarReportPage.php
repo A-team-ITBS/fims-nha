@@ -8,5 +8,5 @@ $FarReportPage = &$Page;
 <?php
 $Page->showMessage();
 ?>
-<?php include(dirname(__DIR__, 1) . "/app/pages/far-report-page.php"); ?>
+<?php include(dirname(__DIR__, 1) . "/app/pages/far-reports-page.php"); ?>
 <?= GetDebugMessage() ?>

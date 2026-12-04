@@ -10,12 +10,16 @@ $ResponsibilityCenterService = new ResponsibilityCenterService();
 $app->get('/responsibility-center/all', function ($request, $response, $args) use ($ResponsibilityCenterService) {
     try {
         $params = $request->getQueryParams();
+        // ?year= (budget-req-form.php's Region picker): excludes a region that already has a CO/Program
+        // for that fiscal year in ANY status (Draft included) — see
+        // ResponsibilityCenterService::fetchAlls()'s own doc comment on $excludeHasProgramFiscalYr.
         $result = $ResponsibilityCenterService->fetchAlls(
             null,
             10,
             $params['search'] ?? '',
             $params['office_type'] ?? '',
-            $params['status'] ?? ''
+            $params['status'] ?? '',
+            $params['year'] ?? ''
         );
 
         return $response->withJson($result);

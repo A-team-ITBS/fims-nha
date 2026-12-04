@@ -9,7 +9,9 @@ $BudgetAllocationService = new BudgetAllocationService();
 
 /**
  * Query-string filters shared by /all and /list.
- * search, fiscal_year, status_id, status (a status name, e.g. Approved), allocation_type, exclude_id.
+ * search, fiscal_year, status_id, status (a status name, e.g. Approved), allocation_type, exclude_id,
+ * document_type (CO / COE / CO,COE), class_totals (1: each row also carries ps_total / mooe_total / equipment_total), category_id, requesting_rc_id / requesting_district_id (narrow to one requesting office / district —
+ * on top of the office scope below, so they never widen it), sort_by / sort_dir (list only: see BudgetAllocationService::orderSql()).
  */
 $budgetAllocationFilters = static function (array $p): array {
     return [
@@ -19,6 +21,13 @@ $budgetAllocationFilters = static function (array $p): array {
         'status' => (string) ($p['status'] ?? ''),
         'allocation_type' => (string) ($p['allocation_type'] ?? ''),
         'exclude_id' => $p['exclude_id'] ?? null,
+        'document_type' => (string) ($p['document_type'] ?? ''),
+        'class_totals' => $p['class_totals'] ?? null,
+        'category_id' => $p['category_id'] ?? null,
+        'requesting_rc_id' => (string) ($p['requesting_rc_id'] ?? ''),
+        'requesting_district_id' => $p['requesting_district_id'] ?? null,
+        'sort_by' => (string) ($p['sort_by'] ?? ''),
+        'sort_dir' => (string) ($p['sort_dir'] ?? ''),
     ];
 };
 
@@ -156,7 +165,8 @@ $app->post('/budget_allocation/add', function ($request, $response, $args) use (
 // Update (PATCH — only the fields sent are changed)
 $app->patch('/budget_allocation/update/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
-        $result = $BudgetAllocationService->update($args['id'], $request->getParsedBody() ?: []);
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $BudgetAllocationService->update($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
@@ -191,7 +201,8 @@ $app->patch('/budget_allocation/process/{id}', function ($request, $response, $a
 
 $app->delete('/budget_allocation/delete/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
-        $result = $BudgetAllocationService->delete($args['id']);
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $BudgetAllocationService->delete($args['id'], $userId > 0 ? $userId : null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {

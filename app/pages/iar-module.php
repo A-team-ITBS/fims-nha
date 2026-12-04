@@ -63,6 +63,10 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 <span id="amp-add-label">Add PO Record</span>
             </button>
+            <button id="amp-add-donated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Add a donated asset (not based on an RFA)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
+                Add Donated Asset
+            </button>
         </div>
     </div>
 
@@ -187,6 +191,26 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
     <!-- ═════════ TAB 2: INFRASTRUCTURE ═════════ -->
     <div id="amp-pane-infrastructure" hidden>
         <!-- approved Infrastructure RFAs without a PO → fims.statement_work_accomplishments (form/infra-iar-form.php) -->
+        <div class="dna-switch no-print">
+            <button type="button" class="dna-sw active" id="dna-sw-ifr" onclick="dna_showView('ifr')">Infrastructure Records</button>
+            <button type="button" class="dna-sw" id="dna-sw-dna" onclick="dna_showView('dna')">Donated Assets</button>
+        </div>
+        <div id="ifr-main">
+        <!-- ── CARDS (GET /infra-iar/summary), by PHYSICAL accomplishment, like Construction in Progress; clicking one filters the list ── -->
+        <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+            <div class="nha-sc nha-sc-navy ifr-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">On Going Projects</div><div class="nha-sc-val" id="ifr-card-ongoing">—</div></div></div>
+                <p class="nha-kpi-sub">Under 100% physical accomplishment</p>
+            </div>
+            <div class="nha-sc nha-sc-amber ifr-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">For Transfer</div><div class="nha-sc-val" id="ifr-card-transfer">—</div></div></div>
+                <p class="nha-kpi-sub">90% or more physical accomplishment</p>
+            </div>
+            <div class="nha-sc nha-sc-green ifr-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
+                <div class="nha-sc-top"><div><div class="nha-sc-label">Completed Project</div><div class="nha-sc-val" id="ifr-card-completed">—</div></div></div>
+                <p class="nha-kpi-sub">100% physical accomplishment</p>
+            </div>
+        </div>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
                 <div class="nha-filter-group nha-filter-group-search">
@@ -237,10 +261,57 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <div id="ifr-pagination" class="nha-pag-btns"></div>
             </div>
         </div>
+        </div><!-- /#ifr-main -->
+
+        <!-- donated assets (not based on an RFA): form/donated-asset-form.php -->
+        <div id="dna-pane" hidden>
+            <div class="nha-filters no-print">
+                <div class="nha-filter-row">
+                    <div class="nha-filter-group nha-filter-group-search">
+                        <label class="nha-filter-label">Search</label>
+                        <div class="nha-filter-search-wrap">
+                            <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                            </svg>
+                            <input type="text" id="dna-filter-search" class="nha-filter-input" placeholder="Search donation no., description, contractor (donor), location, TCT…">
+                            <button class="nha-filter-clear-btn" id="dna-search-clear" hidden type="button">×</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="nha-table-wrap">
+                <div class="nha-tbl-scroll">
+                    <table class="nha-tbl">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Donation Number</th>
+                                <th>Description</th>
+                                <th>Contractor</th>
+                                <th>Regional Office/District Office</th>
+                                <th>Location</th>
+                                <th>Donated Date</th>
+                                <th style="text-align:right;">Acquisition Cost</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dna-tbody">
+                            <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="nha-pag-wrap">
+                    <span class="nha-pag-info">Showing <strong><span id="dna-from">0</span>–<span id="dna-to">0</span></strong> of <strong><span id="dna-total">0</span></strong></span>
+                    <div id="dna-pagination" class="nha-pag-btns"></div>
+                </div>
+            </div>
+        </div><!-- /#dna-pane -->
     </div><!-- /#amp-pane-infrastructure -->
 
 <?php include __DIR__ . '/form/dr-module-form.php'; ?>
 <?php include __DIR__ . '/form/infra-iar-form.php'; ?>
+<?php include __DIR__ . '/form/donated-asset-form.php'; ?>
+<?php include __DIR__ . '/form/infra-moa-form.php'; ?>
 
 </div><!-- /#amp-root -->
 
@@ -273,9 +344,13 @@ function amp_syncTab() {
     if (label) label.textContent = infra ? 'Add Infrastructure Record' : 'Add PO Record';
     const add = $amp('amp-add');
     if (add) add.title = infra ? 'Add an Infrastructure record' : 'Add a PO record';
+    const don = $amp('amp-add-donated');                           // Add Donated Asset: Infrastructure tab only
+    if (don) don.style.display = infra ? '' : 'none';
     if (infra && typeof ifr_load === 'function' && !ifr_loaded) ifr_load();   // the Infrastructure list loads the first time its tab opens
     const url = new URL(window.location.href);
     url.searchParams.set('tab', amp_activeTab);
+    if (!infra) url.searchParams.delete('sub');                      // ?sub=donated belongs to the Infrastructure tab
+    else if (typeof dna_view !== 'undefined' && dna_view === 'dna') url.searchParams.set('sub', 'donated');
     window.history.replaceState(window.history.state, '', url);
 }
 
@@ -372,10 +447,14 @@ if (document.readyState === 'loading') {
 
 function amp_bindEvents() {
     $amp('amp-refresh')?.addEventListener('click', () => {
-        if (amp_activeTab === 'infrastructure') { ifr_page = 1; ifr_load(); return; }
+        if (amp_activeTab === 'infrastructure') {
+            if (typeof dna_view !== 'undefined' && dna_view === 'dna') { dna_page = 1; dna_load(); return; }
+            ifr_page = 1; ifr_load(); return;
+        }
         amp_page = 1; amp_load();
     });
     $amp('amp-add')?.addEventListener('click', () => amp_activeTab === 'infrastructure' ? ifr_openModal('add') : amp_openModal('add'));
+    $amp('amp-add-donated')?.addEventListener('click', () => dna_openModal('add'));
     $amp('amp-modal-close')?.addEventListener('click', amp_closeModal);
     $amp('amp-cancel')?.addEventListener('click', amp_closeModal);
     $amp('amp-form')?.addEventListener('submit', amp_save);

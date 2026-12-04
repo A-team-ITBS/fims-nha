@@ -223,6 +223,13 @@ class GeneralLedgerService
             'DB'
         );
 
+        // A bank reconciliation's adjusting JEV: mark its Cash in Bank line cleared. Never lets this fail the post.
+        try {
+            (new BankReconciliationService())->onJevPosted($jevId, (int) $userId);
+        } catch (\Throwable $e) {
+            App\LogError('GeneralLedgerService::postJev -> BankReconciliationService::onJevPosted ' . $e->getMessage());
+        }
+
         return ['success' => true, 'message' => "Journal Entry Voucher {$jev['jev_no']} posted to the General Ledger.", 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
     }
 
@@ -702,10 +709,10 @@ class GeneralLedgerService
                         COALESCE(p.total_debit, 0) - COALESCE(p.total_credit, 0) AS balance
                  FROM {$this->tableCoa} gl
                  LEFT JOIN posted p ON p.gl_account_id = gl.account_id
-                 WHERE p.gl_account_id IS NOT NULL
-                    OR (gl.posting_allowed = TRUE
-                        AND gl.status = 'Active'
-                        AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id))
+                 WHERE gl.posting_allowed = TRUE
+                   AND (p.gl_account_id IS NOT NULL
+                        OR (gl.status = 'Active'
+                            AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)))
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];
@@ -785,7 +792,7 @@ class GeneralLedgerService
      * $accountCode omitted/blank: every posted account's ledger card at once (see
      * fetchAllGeneralLedgers()) — the page's default view before one account is picked.
      */
-    public function fetchGeneralLedger(?string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
+    public function fetchGeneralLedger(?string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null, ?string $asOf = null): array
     {
         try {
             if ($accountCode === null || trim($accountCode) === '') {
@@ -813,11 +820,12 @@ class GeneralLedgerService
                 $where[] = 'v.book_id = ' . (int) $bookId;
             }
             $signV = $debitNormal ? '(v.debit - v.credit)' : '(v.credit - v.debit)';
-            $where[] = '1 = 1' . $this->periodFundSql($month, $fund, 'v.');
+            $where[] = '1 = 1' . $this->periodFundSql($month, $fund, 'v.') . $this->asOfSql($asOf, 'v.');
             $data = App\ExecuteRows(
                 $this->glRollupCte() . "
-                 SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, v.sl_code, v.sl_name, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
+                 SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, v.sl_code, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
                         CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                        CASE WHEN v.account_code <> g.account_code THEN lc.account_title END AS sl_name,
                         SUM({$signV}) OVER (ORDER BY v.posting_date, v.gl_id) AS running_balance
                  FROM {$this->tableViewJournals} v
                  JOIN {$this->tableCoa} lc ON lc.account_code = v.account_code
@@ -886,7 +894,7 @@ class GeneralLedgerService
      * children (e.g. an account with no sub-ledgers) simply returns an empty `sub_ledgers`.
      * Used by the General Ledger page's "click a GL code" popup.
      */
-    public function fetchGlSubLedgers(string $accountCode, ?int $fiscalYr = null, ?int $bookId = null): array
+    public function fetchGlSubLedgers(string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?string $asOf = null): array
     {
         try {
             $account = App\ExecuteRow(
@@ -925,6 +933,7 @@ class GeneralLedgerService
                 if ($bookId !== null) {
                     $where .= ' AND v.book_id = ' . (int) $bookId;
                 }
+                $where .= $this->asOfSql($asOf, 'v.');
                 $codeList = implode(',', array_map(fn ($code) => $this->str($code), array_keys($subLedgers)));
                 $sign     = $debitNormal ? '(v.debit - v.credit)' : '(v.credit - v.debit)';
                 $rows     = App\ExecuteRows(
@@ -962,6 +971,7 @@ class GeneralLedgerService
             if ($bookId !== null) {
                 $directWhere .= ' AND book_id = ' . (int) $bookId;
             }
+            $directWhere .= $this->asOfSql($asOf);
             $directSign = $debitNormal ? '(debit - credit)' : '(credit - debit)';
             $directRows = App\ExecuteRows(
                 "SELECT gl_id, posting_date, jev_no, dv_no, doc_ref_no, debit, credit, reference_no, description, reversed_gl_id,
@@ -1195,6 +1205,17 @@ class GeneralLedgerService
         return $sql;
     }
 
+    /** "As of" cutoff of the General Ledger page: ` AND posting_date <= date` ($a = column prefix); '' when not a valid YYYY-MM-DD. */
+    private function asOfSql(?string $asOf, string $a = ''): string
+    {
+        $asOf = trim((string) $asOf);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $asOf)) {
+            return '';
+        }
+
+        return " AND {$a}posting_date <= " . $this->str($asOf) . '::date';
+    }
+
     /** Distinct DV fund sources — the General Ledger page's Fund filter. */
     public function fetchFunds(): array
     {
@@ -1218,7 +1239,7 @@ class GeneralLedgerService
      * Every node carries rolled-up debit/credit of its whole subtree and `own_count` (postings made straight to it).
      * Transactions are fetched lazily per account — see fetchAccountPostings().
      */
-    public function fetchLedgerTree(?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
+    public function fetchLedgerTree(?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null, ?string $asOf = null): array
     {
         try {
             $where = '';
@@ -1228,7 +1249,7 @@ class GeneralLedgerService
             if ($bookId !== null) {
                 $where .= ' AND book_id = ' . (int) $bookId;
             }
-            $where .= $this->periodFundSql($month, $fund);
+            $where .= $this->periodFundSql($month, $fund) . $this->asOfSql($asOf);
             $coa = App\ExecuteRows(
                 "SELECT account_id, account_code, account_title, account_type, parent_account_id, posting_allowed
                  FROM {$this->tableCoa} ORDER BY account_code",
@@ -1371,7 +1392,7 @@ class GeneralLedgerService
      * Postings made straight to ONE account (not its sub-accounts), oldest first, with a running balance signed by the
      * account's normal side. Same line shape as fetchGeneralLedger()'s `data`. Used by the tree's lazy transaction rows.
      */
-    public function fetchAccountPostings(string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null): array
+    public function fetchAccountPostings(string $accountCode, ?int $fiscalYr = null, ?int $bookId = null, ?int $month = null, ?string $fund = null, ?string $asOf = null): array
     {
         try {
             $account = App\ExecuteRow(
@@ -1390,7 +1411,7 @@ class GeneralLedgerService
             if ($bookId !== null) {
                 $where .= ' AND book_id = ' . (int) $bookId;
             }
-            $where .= $this->periodFundSql($month, $fund);
+            $where .= $this->periodFundSql($month, $fund) . $this->asOfSql($asOf);
             $rows = App\ExecuteRows(
                 "SELECT gl_id, posting_date, jev_no, dv_no, doc_ref_no, debit, credit, reference_no, description, reversed_gl_id,
                         SUM({$sign}) OVER (ORDER BY posting_date, gl_id) AS running_balance
@@ -1425,8 +1446,9 @@ class GeneralLedgerService
         $rows  = App\ExecuteRows(
             $this->glRollupCte() . "
              SELECT v.gl_id, v.posting_date, v.jev_no, v.dv_no, v.doc_ref_no, g.account_code, g.account_title, g.account_type,
-                    v.sl_code, v.sl_name, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
+                    v.sl_code, v.debit, v.credit, v.reference_no, v.description, v.reversed_gl_id,
                     CASE WHEN v.account_code <> g.account_code THEN v.account_code END AS sl_account_code,
+                    CASE WHEN v.account_code <> g.account_code THEN lc.account_title END AS sl_name,
                     SUM(CASE WHEN g.account_type IN ('Asset', 'Expense') THEN (v.debit - v.credit) ELSE (v.credit - v.debit) END)
                         OVER (PARTITION BY g.account_code ORDER BY v.posting_date, v.gl_id) AS running_balance
              FROM {$this->tableViewJournals} v

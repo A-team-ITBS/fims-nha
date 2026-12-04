@@ -2,7 +2,7 @@
 
 **Step-by-step walkthrough, from set-up to the posted ledgers — for SQA testing and CPA review**
 
-> **Status:** written 2026-11-17, updated 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
+> **Status:** written 2026-11-17, updated 2026-12-02 (Section 11 step 6: Project Costing, no Financial % column; 8C step 1c: "No data available."; 8C: Admin Fee DV amount editable — saving updates the billing's fee — and deductions allowed, e.g. "Other" on 4-02-02-340 / 5-02-14-990; new 8C Administration Fee — rate, FMD approval, Admin Fee DV with the CPA-approved entry Dr the billing's account / Cr AP – NHA Corporate Fund SL in the billing's book, vendor V-SB-005, FTLA memo path; Section 1 step 12; Section 9 step 6d; Section 12 limitations), 2026-12-01 (FTLA Request Memo saved as a Draft FTLA with Submit to Treasury, Type by RC, RFA search picker; FTLA as the FTLA Preparation tab of Disbursement Preparation), 2026-11-25 (BIR 2307 from a DV with withholding tax; payroll Tax Annualization + BIR 2316; FTLA fund-sweeping settlement JEV; financial statements Print / Excel; DV: optional SARO, PO→IAR warning, "Return" label, DV print in GL codes with RFA obligation / TOTAL / up to 18 rows, payroll deductions amount-only; RFA / LAA printing resumed; payroll DV checked against its RFA: gross + employer share, Approved RFA, same fiscal year, Personnel Services line; Budget Amendment, CBA / RFA / LAA printing for FMD only, GL and SL prints, one Budget Proposal page for offices and FMD, Payroll sidebar group, FTLA release, Collections journalizing, GL roll-up; earlier: per-agency remittance DVs, automatic payment JEV, Payroll
 > Management YTD / File Template, print notes) from the current code (`app/`) and the status chains in its services. Follows the
 > sidebar modules (`views/menu.php`). Tables behind each step: `system_docs/ERD/README.md`.
 > PDF version: `system_docs/process-flow/PROCESS-FLOW.pdf` — the flowcharts of this file, one process per page in
@@ -39,8 +39,8 @@ account needs both set correctly (Section 1, step 2).
 | FMD Section Chief | FMD (RC 013) | 5, 6 |
 | FMD Division Manager | FMD (RC 013) | 5, 6 |
 | FMD Department Manager | FMD (RC 013) | 5, 6 |
-| FMD user (Fund Sourcing) | FMD (RC 013) | 2, 8 (FMD review of the DV) |
-| Accounting Section Chief | Accounting Department (RC 012) | 8, 8B, 10 |
+| FMD user (Fund Sourcing) | FMD (RC 013) | 2, 8 (FMD review of the DV), 8C (approve the admin fee billings) |
+| Accounting Section Chief | Accounting Department (RC 012) | 1 (Admin Fee Rate), 8, 8B, 8C, 10 |
 | Accounting Division Manager | Accounting Department (RC 012) — a different account from the Section Chief | 8, 10 |
 | Accounting Department Manager | Accounting Department (RC 012) — a different account from the two above | 8, 10 |
 | Treasury Officer | Treasury Department (RC 014) | 8B, 9 |
@@ -60,6 +60,7 @@ account needs both set correctly (Section 1, step 2).
 8. [Disbursement Voucher](#8-disbursement-voucher)
 8A. [Payroll — import and payroll DV](#8a-payroll--import-and-payroll-dv)
 8B. [Payroll deductions — remittance](#8b-payroll-deductions--remittance)
+8C. [Administration Fee](#8c-administration-fee)
 9. [Check release and payment entry](#9-check-release-and-payment-entry)
 10. [Adjusting entries (Journal Entry Voucher)](#10-adjusting-entries-journal-entry-voucher)
 11. [Verification — ledgers and monitoring](#11-verification--ledgers-and-monitoring)
@@ -83,6 +84,8 @@ flowchart TD
     PR -.-> RM["8B — REMITTANCE<br/>Accounting → FMD → Treasury<br/>• Deductions per agency<br/>• Remittance DV per agency, check, receipt"]
     IAR --> E["8 — DISBURSEMENT VOUCHER<br/>FMD → Accounting → Treasury<br/>• Voucher, journal entry, approvals<br/>• FOR_TREASURY posts the entry to the GL"]
     E --> F["9 — CHECK RELEASE AND PAYMENT ENTRY<br/>Treasury<br/>• Check prepared and released, or FTLA bank transfer<br/>• Payment JEV posted automatically"]
+    F -.->|"released project billings"| AF["8C — ADMINISTRATION FEE<br/>Accounting → FMD → Accounting<br/>• 3% fee per released billing<br/>• Admin Fee DV to the NHA Corporate Fund,<br/>or an FTLA Request Memo"]
+    AF -.->|"Admin Fee DV"| E
     F --> J["10 — ADJUSTING ENTRIES<br/>Accounting<br/>• Journal Entry Vouchers without a DV"]
     J --> V["11 — VERIFICATION<br/>Any user<br/>• General / Subsidiary Ledger, Journals,<br/>Trial Balance, COB Monitoring"]
     V --> END(["Cycle complete"])
@@ -105,6 +108,9 @@ flowchart TD
 | 9 | System Administrator | Accounts Set-up → Vendors | Add a vendor with its assigned Chart of Accounts account | Vendor is ACTIVE and can be picked in an RFA |
 | 10 | Payroll officer | Accounts Set-up → Payroll Setup | Add one payroll item per amount column of the payroll import form: item code = the column name (e.g. BASIC_SALARY), category (Earning / Deduction / Refund / Employer Share) and its account | Items ACTIVE; Payroll Management → File Template shows those columns as set up |
 | 11 | Each new user | Change Password | Change the initial password | Password updated |
+| 12 | Accounting Section Chief (RC 012) | Accounts Set-up → Administration Fee Rate | Add the admin fee rate (default 3%, MC 2016-050) and set it **Active** | Exactly one rate is Active (saving another as Active makes the others Inactive); Administration Fees shows "Admin fee rate: 3%" |
+| 12a | System Administrator | Accounts Set-up → Vendors | Check the payee vendor **V-SB-005 NHA Corporate Fund** is ACTIVE, with its GL 2-01-01-010 and SL 2-01-01-010-05 (and its TIN) | The Admin Fee DV's vendor and its AP SL line come from it (setting `admin_fee_payee_vendor_code`) |
+| 12b | Non-Accounting user (alternative) | Administration Fee Rate | Add or change a rate | Refused — "Only Accounting Department staff can maintain the rates" |
 
 ```mermaid
 flowchart TD
@@ -116,6 +122,7 @@ flowchart TD
     S5 --> S6["STEP 6 — OFFICES, BANKS, VENDORS<br/>Accounts Set-up<br/>• Responsibility Centers<br/>• Bank accounts (ACTIVE)<br/>• Vendors with their COA account"]
     S6 --> SP["STEP 7 — PAYROLL ITEMS<br/>Payroll officer — Payroll Setup<br/>• One item per payroll column:<br/>code, category, account"]
     SP --> S7["STEP 8 — FIRST SIGN-IN<br/>Each user — Change Password"]
+    S6 -.-> AFR["STEP 12 — ADMIN FEE RATE<br/>Accounting — Administration Fee Rate<br/>• One Active rate (3%)<br/>• Payee vendor V-SB-005 NHA Corporate Fund"]
     S7 --> END(["Ready — go to Section 2"])
 ```
 
@@ -215,7 +222,7 @@ flowchart TD
 **Sidebar:** COB Preparation → Budget Amendment → the **Supplemental** tab. **Statuses:** Saved → Submitted → Approved (or Declined), the same as above.
 
 A supplemental request is for a project that is **not in the approved COB**. There is no payee and no budget line to pick: you pick the Program (and Sub-Program), the SARO, name the project and enter its line items.
-The **Project Code is not on the form** — it is generated when the request is approved.
+The form follows the Budget Request form: **Fiscal Year** (read-only — the SARO's) · **Region** (one for the whole request, required before a project can be typed) · **Grand Total**, then a Program block with a card per project. The card's **Project Code** is read-only — an existing project's own, or a **preview** of the code a new project is given when the request is approved (it carries the Region, like a Budget Request's; nothing is reserved, so the real code can differ if another project is created in between). An existing project also shows its remaining balance from the preceding fiscal year, as a reference only. **Component** and **Sub-Component** work as on the Budget Request form: Component does not offer COE, and Sub-Component stays disabled until a Component is picked, then lists only that Component's own entries.
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
@@ -478,6 +485,77 @@ flowchart TD
     S6 --> END(["Remittance complete"])
 ```
 
+## 8C. Administration Fee
+
+**Needs:** Section 1, step 12 (an Active admin fee rate; payee vendor V-SB-005 NHA Corporate Fund) and a **released
+project billing DV** — a DV RELEASED in Section 9 that draws from an RFA with project blocks and whose particulars
+contain "billing". **Sidebar:** Accounts Set-up → Administration Fees (the billings), Administration Fee Rate; DV
+Processing → Disbursement Voucher, Disbursement Preparation (FTLA Preparation tab).
+**Billing status:** Draft → For FMD Approval → Approved / Disapproved → In DV / In FTLA → Collected.
+NHA charges an administration fee (rate × billing amount) on each released project billing; it is paid **from the
+project's fund to the NHA Corporate Fund** through an **Admin Fee DV** — one DV per billing, on the billing's RFA
+(locked; the fee does **not** use the RFA's balance) — or requested from Treasury with an **FTLA Request Memo**.
+
+**The Admin Fee DV entry** (CPA-approved; built once and saved as the DV's SETUP JEV — the New DV form, the DV view,
+Accounting's step, the print and the GL posting all show this same entry), in the **billing DV's fund book**:
+
+| Account | Debit | Credit |
+|---|---|---|
+| The billing DV's project cost account (e.g. 1-04-03-020 Work-in-Process Inventory) | the DV amount | |
+| Each deduction's account, if any (e.g. "Other" on 4-02-02-340 Management Fees or 5-02-14-990 Assistance/Subsidies/Contribution-Others) | | the deduction |
+| 2-01-01-010 Accounts Payable — SL 2-01-01-010-05 NHA Corporate Fund | | the net (amount − deductions) |
+
+The DV amount starts at the billing's fee and can be changed; saving the DV sets the billing's fee to the DV amount
+(the trust / subsidy split is kept in proportion), replacing the FMD-approved figure.
+
+On release (Section 9) the normal payment JEV posts: Dr Accounts Payable – NHA Corporate Fund / Cr Cash in Bank. The
+Management Fees income (4-02-02-340) is on this DV only if Accounting adds it as a deduction — see Section 12. The accounts and the payee are settings
+(`fims.app_settings`: `admin_fee_debit_account` = BILLING, `admin_fee_credit_account` = 2-01-01-010,
+`admin_fee_payee_vendor_code` = V-SB-005).
+
+| Step | Log in as | Where (sidebar → page) | Do this | Expected result |
+|---|---|---|---|---|
+| 1 | Accounting Section Chief (RC 012) | Accounts Set-up → Administration Fees → **Select Billing DVs** | Filter (program, released dates, search); tick one or more released billing DVs; **Add to Draft** | One **Draft** row per DV; fee = billing amount × the Active rate (shown per row with the rate); the DVs leave the Select list |
+| 1a | Accounting (alternative) | Select Billing DVs | No Active rate | Refused — "There is no Active admin fee rate — set one on the Admin Fee Rates page first" |
+| 1b | Accounting (alternative) | Administration Fees → **Remove** on a Draft row | Remove it | Row deleted; its DV can be picked again |
+| 1c | Any user (alternative) | Administration Fees | Open the page with no billings, filter to nothing, or the list cannot be loaded | The table says **"No data available."** ("… for the selected filters"; when loading fails, the reason and "Press Refresh to try again" — no action buttons) |
+| 2 | Accounting Section Chief | Administration Fees → **Submit all to FMD** | Confirm | Every Draft row → **For FMD Approval** (it can no longer be removed). "Submit all" acts on every Draft row, not only yours |
+| 3 | FMD user (RC 013) | Administration Fees | **Approve** or **Disapprove** each row (Disapprove needs remarks; **Undo** until sent) | The row shows "✓ Approved / ✗ Disapproved — not yet submitted" |
+| 3a | FMD (alternative) | Administration Fees → **Submit all to Accounting** | Submit while a row is undecided | Refused — "decide every row first" |
+| 4 | FMD user | Administration Fees → **Submit all to Accounting** | Confirm | Rows → **Approved** / **Disapproved**; the remarks show under the status |
+| 4a | Accounting (alternative) | Administration Fees → **Remove** on a Disapproved row | Remove it | Row deleted; its DV can be picked again |
+| 5 | Accounting Section Chief | Administration Fees → **Collect Admin Fee** → tick **one** billing → **Create Admin Fee DV** | The New DV opens filled: vendor **V-SB-005 NHA Corporate Fund** (locked) with its address / TIN; particulars naming the billing DV and RFA; **Book** = the billing DV's book; section B = **one account line** (the billing's account, on the billing's RFA, marked Locked, amount = the fee, **editable**); deductions can be added (e.g. "Other" on 4-02-02-340 / 5-02-14-990); section C = Dr the billing's account / Cr each deduction / Cr 2-01-01-010-05 = net, balanced. Save / Save & Submit | DV DRAFT (or FOR_FMD_REVIEW); the billing shows **In DV** with the DV no. and leaves the Collect list |
+| 5a | Accounting (alternative) | Collect Admin Fee | Tick **two** billings → Create Admin Fee DV | Refused — "Select only one billing" (one DV per billing, so it matches its RFA) |
+| 5b | Accounting (alternative) | Disbursement Voucher | Change the amount, the RFA or the vendor / entry of an Admin Fee DV | Amount: saved, and the billing's fee becomes that amount; RFA: locked; vendor and entry: always saved as the Corporate Fund and the entry above (deductions included) |
+| 6 | (Section 8) | Disbursement Voucher | FMD → **Accounting Section Chief** (the entry shows Dr the billing's account / Cr AP – NHA Corporate Fund, balanced — no extra AP line) → Division Manager → Department Manager | FOR_TREASURY; the entry posts to the GL in the billing's book |
+| 6a | Office holding the DV (alternative) | Disbursement Voucher | **Cancel** (or delete) the Admin Fee DV | The billing goes back to **Approved — not collected** and is offered in Collect Admin Fee again |
+| 7 | Treasury Officer (RC 014) | Disbursement Preparation | Release by check (or FTLA) — Section 9 | DV RELEASED; payment JEV Dr AP – NHA Corporate Fund / Cr Cash; the billing shows **Collected** |
+| 8 | Accounting Section Chief (alternative path) | Administration Fees → Collect Admin Fee → tick one or more → **Create FTLA Request Memo** | The memo opens on Disbursement Preparation → FTLA Preparation, filled: amount = total fee, Type Admin Fee Fund Transfer, FOR Treasury Department Manager, THRU Accounting Division Manager, Signatory Accounting Section Chief; type the names; **Submit to Treasury** (Section 9, step 6b) | Saved as a Draft FTLA; the ticked billings show **In FTLA** (FTLA no. · status) and leave the Collect list; **Collected** once the FTLA is COMPLETED |
+| 8a | Treasury (alternative) | FTLA Preparation | **Cancel** the memo's FTLA | Its billings go back to **Approved — not collected** |
+| 8b | Accounting (alternative) | Collect Admin Fee | Create an Admin Fee DV for a billing that is In FTLA (or a second memo) | Refused — "already requested … by FTLA Request Memo …" |
+
+```mermaid
+flowchart TD
+    START(["Released project billing DV<br/>+ Active admin fee rate"]) --> S1["STEP 1 — SELECT BILLING DVs<br/>Accounting (RC 012) — Administration Fees<br/>• Draft row per DV<br/>• Fee = billing × rate"]
+    S1 --> S2["STEP 2 — SUBMIT ALL TO FMD<br/>Accounting<br/>• Draft → For FMD Approval"]
+    S2 --> S3["STEP 3–4 — FMD DECISION<br/>FMD (RC 013) — Administration Fees<br/>• Approve / Disapprove each row<br/>• Submit all to Accounting"]
+    S3 --> D1{"Approved?"}
+    D1 -->|"No"| X1["DISAPPROVED<br/>• Accounting may Remove it<br/>• the DV can be picked again"]
+    D1 -->|"Yes"| D2{"Collect how?"}
+    D2 -->|"Admin Fee DV<br/>(one billing)"| S5["STEP 5 — ADMIN FEE DV<br/>Accounting — Collect Admin Fee<br/>• Vendor V-SB-005 NHA Corporate Fund<br/>• One line on the billing's RFA (locked)<br/>• Amount = fee, editable (updates the billing)<br/>• Deductions allowed<br/>• Dr billing's account / Cr deductions / Cr AP – Corporate Fund SL (net)<br/>• Billing: In DV"]
+    S5 --> S6["STEP 6 — DV CHAIN (Section 8)<br/>FMD → Accounting ×3<br/>• Same entry, balanced<br/>• FOR_TREASURY: posted in the billing's book"]
+    S6 --> D3{"DV cancelled?"}
+    D3 -->|"Yes"| X2["Billing back to<br/>Approved — not collected"]
+    X2 --> D2
+    D3 -->|"No"| S7["STEP 7 — RELEASE (Section 9)<br/>Treasury<br/>• Payment JEV Dr AP / Cr Cash<br/>• Billing: Collected"]
+    D2 -->|"FTLA Request Memo<br/>(one or more)"| S8["STEP 8 — FTLA REQUEST MEMO<br/>Accounting — FTLA Preparation<br/>• Submit to Treasury: Draft FTLA<br/>• Billings: In FTLA"]
+    S8 --> D4{"FTLA cancelled?"}
+    D4 -->|"Yes"| X2
+    D4 -->|"No"| S9["FTLA chain (Section 9, steps 6–8)<br/>Treasury<br/>• Billings: Collected when COMPLETED"]
+    S7 --> END(["Admin fee collected"])
+    S9 --> END
+```
+
 ## 9. Check release and payment entry
 
 **Needs:** a DV at FOR_TREASURY (Section 8). **Sidebar:** DV Processing → Disbursement Preparation (Treasury),
@@ -499,6 +577,7 @@ OUTSTANDING → STALE, or CANCELLED / VOIDED. **Release:** PENDING → NOTIFIED 
 | 6a | Treasury Officer (alternative) | FTLA / Prepare Check | Use a DV already on an FTLA for a check, or the reverse | Not offered / refused — one release per DV |
 | 6b | Accounting (RC 012) or a regional office | Disbursement Preparation → FTLA Preparation → **FTLA Request** (or Administration Fee → Collect Admin Fee → Create FTLA Request Memo) | Fill the memo to Treasury: Type (Accounting defaults to Admin Fee Fund Transfer, others to Regional Fund Transfer), FOR name / title (required), Particulars (required), Amount, Credit Account, RFA Number (search; only RFAs with a balance), signatory; **Submit to Treasury** (confirm) | Saved as a **DRAFT FTLA** in the FTLA list with that Type; the memo is locked at once (read-only, print only). Treasury opens the Draft FTLA with Edit, adds the debit account and DVs, and continues with steps 6–8 |
 | 6c | Any user (negative) | FTLA Request | Submit to Treasury with FOR — Name, FOR — Title or Particulars blank, or amount 0 | Refused — "… is required." / "Amount must be greater than zero." |
+| 6d | Accounting (RC 012) | Accounts Set-up → Administration Fees → Collect Admin Fee → **Create FTLA Request Memo** (Section 8C, step 8) | The memo opens here filled for the ticked admin fee billings (amount, Type Admin Fee Fund Transfer, titles); type the names; **Submit to Treasury** | The billings show **In FTLA** on Administration Fees and leave Collect Admin Fee; **Collected** once this FTLA is COMPLETED; cancelling the FTLA frees them |
 | 7 | Treasury | FTLA | Move it through For RM Approval → For Review → For Approval → Approved → Transmitted to Bank → Validated (bank confirmed) | Status Validated |
 | 8 | Treasury | FTLA | Submit to Accounting | **One combined payment JEV posted** for every DV on the FTLA (Dr Accounts Payable per DV / Cr Cash); every listed DV becomes RELEASED; the JEV print shows **ADADJ** |
 | 8a | Treasury | FTLA (Settlement to Main Depository — fund sweeping) | Submit to Accounting | **Settlement JEV posted** (Dr the Main Depository bank, Cr each swept bank — each bank's own Cash SL when tagged, else its GL); no DV is involved |
@@ -564,6 +643,7 @@ every approved amount from the earlier sections shows up correctly.
 | 4 | Any user | Ledgers → Trial Balance | Pick the fiscal year and book | Total debits = total credits; the figures include the year's Opening Balances |
 | 4a | Any user | Reports → Trial Balance, Balance Sheet, Income Statement, Statement of Changes in Net Assets / Equity, Cash Flow | Pick the fiscal year / book; **Print** or **Export to Excel** (header buttons) | The statements agree with the Trial Balance; the print and the Excel file show the same figures |
 | 5 | Any user | Monitoring → COB Monitoring | Open the office and fiscal year from Section 3 | Approved, Revision, CBA, RFA, LAA, Available and Remaining agree with Sections 3–6; PDF and Excel reports download |
+| 6 | Any user | Monitoring → **Project Costing** | Pick the fiscal year (and a program / region, or search a project); expand Program › Sub-Program › Region › Project; click a project | Per project: Approved Budget (Section 3), RFA / LAA (Section 6), Disbursed — Released / In Process (Sections 8–9; a DV over several projects is split between them; Admin Fee DVs not counted), JEV / GL Cost (posted cost accounts, Sections 8–10), % Accomplishment (latest IAR Infrastructure statement, Section 7). Each level totals its projects. The project window has tabs RFA / LAA, DV Billings, JEVs (click for the lines) and Accomplishment |
 
 ```mermaid
 flowchart TD
@@ -578,6 +658,8 @@ flowchart TD
     FS --> END(["Verification complete"])
     MON --> FMRS["STEP 5A — FMR<br/>Any user — Reports, FMR<br/>• Seven reports from the approved COB<br/>• Preview, print, PDF / Excel"]
     FMRS --> END
+    MON --> PCS["STEP 6 — PROJECT COSTING<br/>Any user — Monitoring, Project Costing<br/>• Program › Sub-Program › Region › Project<br/>• Budget, RFA / LAA, DVs, GL cost<br/>• % Accomplishment"]
+    PCS --> END
 ```
 
 ## 12. Not built yet and known limitations
@@ -610,6 +692,16 @@ flowchart TD
   line on the attachment page. FPA and
   OBJECT CODE are not filled yet.
 - **DV / JEV print signatories** (prepared / reviewed / approved by) are not filled in yet.
+- **Administration Fee — Corporate Fund side** (Section 8C): the Admin Fee DV records only the project side (Dr the
+  billing's account / Cr any deductions / Cr Accounts Payable – NHA Corporate Fund, then the payment). An "Other"
+  deduction on 4-02-02-340 only credits it on the DV. The **receipt entry in the NHA
+  Corporate Fund's books** (Dr Cash / Cr 4-02-02-340 Management Fees) is **not built** — record it by hand
+  (Journal Entry Voucher, Section 10) until it is. The Administration Fees dashboard / report per year, program,
+  region and project (Accounting SRS §2.1.2.7) is not built either. Changing the Admin Fee DV amount overwrites the
+  billing's FMD-approved fee (no history of the original figure is kept). V-SB-005 NHA Corporate Fund has no TIN on file —
+  the Admin Fee DV's TIN stays blank until it is added in Vendors.
+- **Administration Fee via FTLA memo**: a billing shows **Collected** only once its memo's FTLA is COMPLETED; an FTLA
+  that pays no DV cannot pass Submit to Accounting, so the transfer itself still goes through an Admin Fee DV.
 - **Remittance List (Deductions)** report for the agencies is not built; the Remittance page and the YTD CSV are the
   current sources.
 - **Payroll DV deductions** show as one "Other" line until the payroll deduction types are seeded

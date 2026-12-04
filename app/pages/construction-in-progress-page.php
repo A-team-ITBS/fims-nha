@@ -82,6 +82,23 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
 .cip-tr-msg.ok { color:#166534; background:#E7F6EC; border-color:#BBE5C8; }
 .cip-tr-done { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#166534; background:#E7F6EC; border:1px solid #BBE5C8; }
 /* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
+/* the project of the MOA/Transfer notification */
+#cip-root .nha-tbl tr.cip-hl > td { background:color-mix(in srgb, var(--afims-warning, #FCD20F) 24%, transparent) !important; }
+#cip-root .nha-tbl tr.cip-hl > td:first-child { box-shadow:inset 4px 0 0 var(--afims-warning, #FCD20F); }
+/* Transfer window: the MOA at the left, the pro-forma JEV at the right */
+.cip-tr-ref { display:flex; gap:8px; margin:2px 0 6px; align-items:center; }
+.cip-tr-ref .cip-pf-input { flex:1; font-weight:600; }
+#cip-tr-overlay .nha-modal { width:min(1500px, 96vw); max-width:min(1500px, 96vw); }
+#cip-tr-body { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; align-items:start; }
+.cip-tr-left { position:sticky; top:0; }
+.cip-tr-doc { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin-bottom:6px; border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; font-size:13px; }
+.cip-tr-doc a { color:var(--afims-primary, #0035A9); font-weight:600; text-decoration:none; }
+.cip-tr-pv { border:0; background:none; padding:0; margin-right:10px; cursor:pointer; color:var(--afims-primary, #0035A9); font-weight:600; font-size:13px; }
+.cip-tr-preview { display:flex; align-items:center; justify-content:center; min-height:300px; height:52vh; border:1px dashed var(--afims-border-strong, #C9D3DE); border-radius:10px; background:var(--afims-surface, #fff); overflow:hidden; text-align:center; font-size:13px; color:var(--afims-text-muted, #62657E); }
+.cip-tr-preview img { max-width:100%; max-height:100%; object-fit:contain; }
+.cip-tr-preview iframe { width:100%; height:100%; border:0; }
+.cip-tr-preview .cip-pv-msg { padding:20px; }
+@media (max-width:1000px) { #cip-tr-body { grid-template-columns:minmax(0, 1fr); } .cip-tr-left { position:static; } }
 .cip-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
 .cip-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
 .cip-pf-lbl .req { color:#DC3545; } .cip-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
@@ -89,6 +106,8 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
     background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
 .cip-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
 .cip-pf-input[readonly], .cip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
+.cip-pf-input.cip-need, .cip-pf-input.cip-need[readonly] { background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); border-color:var(--afims-primary, #0035A9); cursor:pointer; }   /* the account to choose (Debit): white, outlined — it needs an input */
+.cip-pf-input.cip-need::placeholder { color:var(--afims-text-secondary, #5B5E73); opacity:1; }
 .cip-pf-field { margin-bottom:16px; }
 .cip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
 .cip-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
@@ -342,7 +361,8 @@ async function cip_loadTabs() {
         const tabs = json.success ? (json.data || []) : [];
         cip_$('cip-tabs').innerHTML = tabs.map(t => `<button type="button" class="nha-tab" data-code="${cip_esc(t.account_code)}" data-title="${cip_esc(t.account_title)}">${cip_esc(t.account_title)}</button>`).join('');
         cip_$('cip-tabs').querySelectorAll('.nha-tab').forEach(b => b.addEventListener('click', () => cip_selectTab(b.dataset.code)));
-        if (tabs.length) cip_selectTab(tabs[0].account_code, true);
+        const want = new URLSearchParams(window.location.search).get('tab');          // ?tab= (the MOA/Transfer notification): open that category
+        if (tabs.length) cip_selectTab((tabs.find(t => t.account_code === want) || tabs[0]).account_code, true);
     } catch (e) { /* no tabs: the page then lists nothing */ }
 }
 /* the three cards: On Going Projects / For Transfer / Completed Project of the selected category, by PHYSICAL accomplishment */
@@ -368,6 +388,7 @@ function cip_selectStatus(status) {
     cip_load();
 }
 
+let cip_initStatus = (s => ['ongoing', 'transfer', 'completed'].includes(s) ? s : '')(new URLSearchParams(window.location.search).get('status') || '');   // ?status= (the MOA/Transfer notification): the For Transfer card
 function cip_selectTab(code, force) {
     if (!force && code === cip_tab) return;
     cip_tab = code;
@@ -376,7 +397,8 @@ function cip_selectTab(code, force) {
         b.classList.toggle('active', on);
         if (on) cip_tabTitle = b.dataset.title;
     });
-    cip_status = 'ongoing';                                  // a new tab starts on its On Going Projects
+        cip_status = (force && cip_initStatus) ? cip_initStatus : 'ongoing';   // a new tab starts on its On Going Projects — except the first one opened by a link (?status=)
+    cip_initStatus = '';
     cip_markCard();
     cip_page = 1;
     cip_load();
@@ -404,7 +426,23 @@ async function cip_load() {
     }
 }
 
+const cip_hl = (u => (u.get('q') && u.get('status')) ? u.get('q') : '')(new URLSearchParams(window.location.search));   // the project of the MOA/Transfer notification link (?q= with ?status=)
+let cip_hlScrolled = false, cip_trOpened = false;
+const cip_openTr = new URLSearchParams(window.location.search).get('open') === 'transfer';   // ?open=transfer (the notification): the transfer window opens by itself
 function cip_render(rows, error) {
+    cip_render0(rows, error);
+    if (!cip_hl || !rows || !rows.length) return;
+    const tb = cip_$('cip-tbody');
+    rows.forEach((r, i) => { if (r.swa_number === cip_hl && tb.rows[i]) tb.rows[i].classList.add('cip-hl'); });
+    const hit = tb.querySelector('.cip-hl');
+    if (hit && !cip_hlScrolled) { cip_hlScrolled = true; hit.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    if (hit && cip_openTr && !cip_trOpened) {   // the transfer window of that project
+        cip_trOpened = true;
+        const idx = rows.findIndex(r => r.swa_number === cip_hl);
+        if (idx >= 0) cip_transfer(idx);
+    }
+}
+function cip_render0(rows, error) {
     const tbody = cip_$('cip-tbody');
     cip_rows = rows;
     if (!rows.length) {
@@ -436,7 +474,7 @@ function cip_render(rows, error) {
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    ${Number(r.accomplishment) >= 90 || r.transfer_jev_no ? `<div class="cip-menu-divider"></div>
+                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="cip-menu-divider"></div>
                     <button type="button" class="cip-menu-item" onclick="cip_closeMenus();cip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + cip_esc(r.transfer_jev_no) : 'Physical accomplishment reached 90%'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + cip_esc(r.transfer_jev_no) : 'Transfer to Fixed Assets'}
@@ -493,7 +531,7 @@ function cip_view(i) {
         <div class="cip-card"><h4>Project</h4><div class="cip-grid">
             ${kv('RFA No.', cip_dash(r.rfa_number))}${kv('SWA No.', cip_dash(r.swa_number))}
             ${kv('Book of Accounts', cip_dash(r.book_name))}${kv('Regional Office / District Office', cip_dash(r.requesting_office))}
-            ${kv('Project Code', cip_dash(r.project_code))}${kv('Name of Project', cip_dash(r.project_name))}
+            ${kv('Project Code', cip_dash(r.reference_number))}${kv('Name of Project', cip_dash(r.project_name))}
             ${kv('Program', cip_dash(r.program_name))}${kv('Location', cip_dash(r.location))}
             ${kv('Contractor', cip_dash(r.contractor))}${kv('Contract', cip_dash(r.contract))}
             ${kv('Area in SQM / Units', (v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area))}${kv('TCT Number', cip_dash(r.tct_number))}
@@ -582,6 +620,63 @@ async function cip_transfer(i) {
         window.PagePreloader?.hide();
     }
 }
+/* the MOA / transfer uploaded in the Infrastructure tab, at the LEFT of the transfer window: its Reference Number, its documents and a preview (like the documents of a donation) */
+const cip_ext = u => (String(u || '').split('?')[0].split('#')[0].match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+/* a Google Drive / Docs link → its embeddable /preview address ('' when it is not one, or is a folder) */
+function cip_driveEmbed(u) {
+    const m = String(u || '').match(/^https?:\/\/(drive|docs)\.google\.com\/(?:file\/d\/|document\/d\/|spreadsheets\/d\/|presentation\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]+)/i);
+    if (!m) return '';
+    if (m[1].toLowerCase() === 'drive') return 'https://drive.google.com/file/d/' + m[2] + '/preview';
+    const kind = /\/spreadsheets\//i.test(u) ? 'spreadsheets' : /\/presentation\//i.test(u) ? 'presentation' : 'document';
+    return 'https://docs.google.com/' + kind + '/d/' + m[2] + '/preview';
+}
+function cip_preview(url, name, ext) {
+    const box = cip_$('cip-tr-preview');
+    ext = (ext || cip_ext(url) || '').toLowerCase();
+    if (!url) { box.innerHTML = '<div class="cip-pv-msg">Choose a document to preview it here.</div>'; return; }
+    const drive = cip_driveEmbed(url);
+    if (drive) { box.innerHTML = '<iframe title="' + cip_esc(name || 'Document') + '" src="' + cip_esc(drive) + '" allow="autoplay"></iframe>'; return; }
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) box.innerHTML = '<img alt="' + cip_esc(name || 'Document') + '" src="' + cip_esc(url) + '">';
+    else if (ext === 'pdf') box.innerHTML = '<iframe title="' + cip_esc(name || 'Document') + '" src="' + cip_esc(url) + '"></iframe>';
+    else box.innerHTML = '<div class="cip-pv-msg">' + cip_esc(name || 'Document') + '<br><br>' + (/^https?:/i.test(url) ? '<a href="' + cip_esc(url) + '" target="_blank" rel="noopener">Open the document</a>' : 'No preview for this file type — it is uploaded when you save.') + '</div>';
+}
+
+
+/* edits the Project Reference of the project (POST /infra-iar/reference-save); true when it is saved */
+async function cip_trSaveRef(d) {
+    const el = cip_$('cip-tr-ref'), msg = cip_$('cip-tr-ref-msg');
+    if (!el) return true;
+    const v = el.value.trim();
+    if (v === String(d.reference_number || '')) return true;
+    if (!v) { msg.textContent = 'Enter the reference number.'; msg.style.color = '#B42318'; return false; }
+    try {
+        const res  = await fetch(`${CIP_API}/reference-save?id=${encodeURIComponent(d.id)}`, { method: 'POST', credentials: 'same-origin', headers: cip_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ reference_number: v }) });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to save.');
+        d.reference_number = v;
+        msg.textContent = 'Saved.'; msg.style.color = '#166534';
+        cip_load();
+        return true;
+    } catch (e) {
+        msg.textContent = e.message; msg.style.color = '#B42318';
+        return false;
+    }
+}
+function cip_trMoa(d) {
+    const docs = d.moa_documents || [];
+    const left = document.createElement('div');
+    left.className = 'cip-tr-left';
+    left.innerHTML = '<div class="cip-card"><h4>MOA / Transfer</h4>'
+        + '<div class="cip-k">Reference Number (Project Code)</div><div class="cip-tr-ref"><input type="text" id="cip-tr-ref" class="cip-pf-input" maxlength="100" value="' + cip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="cip-tr-ref-save">Save</button>') + '</div><div id="cip-tr-ref-msg" class="cip-k" style="text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px;"></div>'
+        + '<div class="cip-k" style="margin-bottom:6px;">Documents</div>'
+        + (docs.length ? docs.map((a, k) => { const m = a.file_meta || {}, url = m.view_url || m.link || ''; return '<div class="cip-tr-doc"><span>' + cip_esc(m.document_name || 'Document') + '</span><span>' + (url ? '<button type="button" class="cip-tr-pv" data-k="' + k + '">Preview</button><a href="' + cip_esc(url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</span></div>'; }).join('')
+                       : '<div class="cip-v">No document uploaded.</div>')
+        + '</div><div id="cip-tr-preview" class="cip-tr-preview"><div class="cip-pv-msg">Choose a document to preview it here.</div></div>';
+    const refSave = left.querySelector('#cip-tr-ref-save');
+    if (refSave) refSave.addEventListener('click', () => cip_trSaveRef(d));
+    left.querySelectorAll('.cip-tr-pv').forEach(b => b.addEventListener('click', () => { const m = (docs[Number(b.dataset.k)] || {}).file_meta || {}; cip_preview(m.view_url || m.link, m.document_name, cip_ext(m.link) || cip_ext(m.view_url)); }));
+    return { left, first: (docs[0] || {}).file_meta };
+}
 function cip_trOpen(d) {
     cip_tr = { data: d, edited: false, code: d.transfer ? d.transfer.account_code : '' };
     const done = !!d.transfer, f = cip_money;
@@ -623,9 +718,17 @@ function cip_trOpen(d) {
                 <button type="button" class="cip-pf-btn" id="cip-tr-save">Submit</button>
             </div>
         </div>`;
-    cip_$('cip-tr-print').addEventListener('click', cip_trPrint);
+        {   // the MOA at the left, the pro-forma at the right
+        const body = cip_$('cip-tr-body'), right = document.createElement('div'), moa = cip_trMoa(d);
+        right.className = 'cip-tr-right';
+        while (body.firstChild) right.appendChild(body.firstChild);
+        body.appendChild(moa.left); body.appendChild(right);
+        if (moa.first) cip_preview(moa.first.view_url || moa.first.link, moa.first.document_name, cip_ext(moa.first.link) || cip_ext(moa.first.view_url));
+    }
+cip_$('cip-tr-print').addEventListener('click', cip_trPrint);
     cip_$('cip-tr-save').addEventListener('click', cip_trSubmit);
     const combo = cip_$('cip-tr-combo'), dbt = cip_$('cip-tr-debit'), amt = cip_$('cip-tr-amount'), part = cip_$('cip-tr-part'), save = cip_$('cip-tr-save');
+    dbt.classList.toggle('cip-need', !done);                 // white while the account still has to be chosen
     const titleOf = c => { const a = d.debit_accounts.find(x => x.account_code === c); return a ? a.account_code + ' - ' + a.account_title : ''; };
     const sync = () => {
         const n = cip_trAmt();
@@ -663,6 +766,7 @@ function cip_trMsg(text, ok) {
 async function cip_trSubmit() {
     const d = cip_tr.data, btn = cip_$('cip-tr-save');
     btn.disabled = true;
+    if (!(await cip_trSaveRef(d))) { btn.disabled = false; return; }   // a changed reference number is saved first
     window.PagePreloader?.show();
     try {
         const res  = await fetch(`${CIP_API}/transfer-submit`, {
@@ -726,6 +830,8 @@ function cip_trPrint() {
         cip_markCard();
         cip_fcBuild();
         cip_loadFilterOptions();
+        const q0 = new URLSearchParams(window.location.search).get('q');                       // ?q= (the MOA/Transfer notification): the project
+        if (q0) { cip_$('cip-filter-search').value = q0; cip_$('cip-search-clear').hidden = false; }
         cip_loadTabs();                                      // opens the first tab, which loads the list
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();

@@ -247,6 +247,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <div class="nha-filter-group nha-filter-group-actions">
                     <button type="button" id="pr-a-run" class="nha-btn nha-btn-primary">Annualize</button>
                     <button type="button" id="pr-a-export" class="nha-btn nha-btn-outline" disabled>Export CSV</button>
+                    <button type="button" id="pr-a-1604c" class="nha-btn nha-btn-outline" title="BIR Form 1604-C — the year's annual return of taxes withheld on compensation, with the alphalist of employees (Schedule 1, from this annualization)">BIR 1604-C</button>
                 </div>
             </div>
             <p class="pr-hint" id="pr-a-note" style="margin:6px 0 0;">Annualize computes each employee's tax on the year's compensation (TRAIN table) from the imported payroll and compares it with the tax withheld. Run it again after importing or correcting a month.</p>
@@ -352,7 +353,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <li>Fill employees from row 2. A row of account codes just under the column names is allowed.</li>
                 <li>Don't add Gross or Net Pay columns: they are computed from the amounts.</li>
                 <li>A column marked <strong>Not set up</strong> can stay blank. If it has amounts, the import stops until it is added in Payroll Setup.</li>
-                <li><strong>Inactive</strong> columns are skipped when importing.</li>
+                <li>An <strong>Inactive</strong> column can stay blank. If it has amounts, the import stops until the item is set back to Active in Payroll Setup.</li>
             </ul>
         </details>
     </div>
@@ -361,11 +362,26 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
     <div id="pr-overlay" class="nha-overlay">
         <div class="nha-modal pr-modal u-modal-md" role="dialog" aria-modal="true" aria-labelledby="pr-modal-title">
             <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="pr-modal-title">Import Monthly Payroll</h3>
+                <h3 class="nha-modal-title" id="pr-modal-title">Import Payroll</h3>
                 <button type="button" class="nha-modal-close" id="pr-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
                 <div class="pr-form">
+                    <div class="pr-full">
+                        <label for="pr-type">Payroll Type <span class="nha-req">*</span></label>
+                        <select id="pr-type">
+                            <option value="REGULAR">Regular Payroll (monthly)</option>
+                            <option value="SPECIAL">Special Payroll (off-cycle)</option>
+                            <option value="COSW">CoSW Payroll (Contract of Service Workers)</option>
+                        </select>
+                        <div class="pr-hint" id="pr-type-hint">Regular and Special use the FIMS MONTHLY PAYROLL template. A Special payroll (PBB, Mid-Year Bonus, Terminal Leave, …) is its own import with its own RFA and DV; its accounts come from the Payroll Setup items of its columns.</div>
+                    </div>
+                    <div class="pr-full" id="pr-special-wrap" hidden>
+                        <label for="pr-special"><span id="pr-special-label">Special Payroll Name</span> <span class="nha-req">*</span></label>
+                        <input type="text" id="pr-special" maxlength="100" list="pr-special-list" placeholder="e.g. PBB 2025, Mid-Year Bonus, Terminal Leave" style="width:100%;">
+                        <datalist id="pr-special-list"></datalist>
+                        <div class="pr-hint">Use the same name to replace that import; a new name is a separate payroll of the month.</div>
+                    </div>
                     <div>
                         <label for="pr-month">Payroll Month <span class="nha-req">*</span></label>
                         <select id="pr-month"></select>
@@ -377,7 +393,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                     <div class="pr-full">
                         <label for="pr-file">Payroll File (.xlsx) <span class="nha-req">*</span></label>
                         <input type="file" id="pr-file" accept=".xlsx">
-                        <div class="pr-hint">The Regular FIMS MONTHLY PAYROLL template: column headers on row 1 (account codes on row 2 are optional). Each amount column must be a payroll item in Payroll Setup with the same item code.</div>
+                        <div class="pr-hint" id="pr-file-hint">The Regular FIMS MONTHLY PAYROLL template: column headers on row 1 (account codes on row 2 are optional). Each amount column must be a payroll item in Payroll Setup with the same item code.</div>
                     </div>
                 </div>
                 <div class="pr-preview" id="pr-preview">
@@ -409,6 +425,7 @@ const PR_API = <?= json_encode($_pr_api) ?>;
 const PR_VOUCHER_URL = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher (Create DV / View DV)
 let pr_rowsById = {}; // payroll_period_id -> summary row of the list
 const PR_SETUP_URL = <?= json_encode(GetUrl('PayrollSetupPage')) ?>; // Accounts Set-up → Payroll Setup: the items / accounts the import maps columns to
+const PR_RFA_URL = <?= json_encode(GetUrl('RfaLaaMemoRequestPage')) ?>; // RFA/LAA Memo Request: where the RFA is edited, submitted and approved
 const PR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const $pr = id => document.getElementById(id);
 let pr_previewed = false;   // the file / month currently in the form was previewed successfully
@@ -438,6 +455,7 @@ async function pr_load() {
         const json = await pr_json(await pr_authFetch('payroll-management/list?' + params));
         if (!json.success) throw new Error(json.message || 'Failed to load.');
         pr_fillYears();
+        $pr('pr-special-list').innerHTML = (json.special_names || []).map(n => `<option value="${pr_esc(n)}"></option>`).join('');
         // YTD follows the latest imported year only when it is one of its two years (current / upcoming), until the user picks one
         if (!pr_ytdYearTouched && json.years?.length) {
             const yy = String(json.years[0]), ySel = $pr('pr-y-year');
@@ -473,8 +491,8 @@ async function pr_load() {
             const rfa = r.rfa_id
                 ? `<span class="nha-mono">${pr_esc(r.rfa_no || '')}</span> <span class="nha-bdg ${r.rfa_status === 'Approved' ? 'nha-bdg-green' : 'nha-bdg-gray'}">${pr_esc(r.rfa_status || '')}</span>`
                 : '<span class="nha-text-muted">—</span>';
-            // one action, in order: Create RFA (the import's accounts and amounts) → Open RFA while it can still be edited and
-            // submitted → Create DV once it is Approved (the DV must use that RFA) → View DV
+            // one action, in order: Create RFA (the import's accounts and amounts; while that RFA is still Draft/Returned the same
+            // "Create RFA" button reopens it — never a second RFA) → Create DV once it is Approved (the DV must use that RFA) → View DV
             const green = 'style="background:var(--afims-success, #11A752);color:#fff;border-color:transparent;"';
             const action = r.dv_id
                 ? `<button type="button" class="nha-btn-act" title="Open DV ${pr_esc(r.dv_nos || '')}" onclick="pr_goDv('dv', ${Number(r.dv_id)})">View DV</button>`
@@ -483,10 +501,10 @@ async function pr_load() {
                 : r.rfa_status === 'Approved'
                 ? `<button type="button" class="nha-btn-act" ${green} title="Prepare the payroll Disbursement Voucher, charged to RFA ${pr_esc(r.rfa_no || '')}" onclick="pr_goDv('payroll', ${Number(r.payroll_period_id)})">Create DV</button>`
                 : PR_RFA_EDITABLE.includes(r.rfa_status)
-                ? `<button type="button" class="nha-btn-act" title="Review the RFA and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Open RFA</button>`
+                ? `<button type="button" class="nha-btn-act" ${green} title="Continue this month's RFA ${pr_esc(r.rfa_no || '')} and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Create RFA</button>`
                 : `<span class="nha-text-muted" title="The RFA is being reviewed (Memo Request → RFA/LAA). Create DV appears once it is Approved.">Awaiting approval</span>`;
             return `<tr>
-                <td><strong>${pr_esc(r.month_name)}</strong></td>
+                <td><strong>${pr_esc(r.month_name)}</strong>${r.payroll_type !== 'REGULAR' ? `<div class="pr-hint">${r.payroll_type === 'COSW' ? 'CoSW' : 'Special'}: ${pr_esc(r.special_name || '')}</div>` : ''}</td>
                 <td>${pr_esc(r.fiscal_yr)}</td>
                 <td>${pr_esc(pr_date(r.imported_at))}${r.imported_by_name ? `<div class="pr-hint">by ${pr_esc(r.imported_by_name)}</div>` : ''}</td>
                 <td>${status}</td>
@@ -536,7 +554,7 @@ function pr_listMsg(kind, html) {
 }
 
 /** Create RFA: the API builds the month's RFA (Draft, direct COE draw — one line per imported account, the imported amounts),
-    then the memo request form opens on it to review and submit for approval. */
+    then the RFA/LAA Memo Request page opens, where it is reviewed, submitted and approved. */
 async function pr_createRfa(periodId, btn) {
     pr_listMsg('', '');
     if (btn) btn.disabled = true;
@@ -549,8 +567,6 @@ async function pr_createRfa(periodId, btn) {
             if (json.data?.allocation_id) pr_load(); // it already had one: show it
             return;
         }
-        pr_listMsg('', '');
-        await pr_load();
         pr_openRfa(json.data.allocation_id);
     } catch (e) {
         pr_listMsg('err', pr_esc(e.message));
@@ -560,24 +576,39 @@ async function pr_createRfa(periodId, btn) {
     }
 }
 
-/** The memo request form (form/budget-allocation-form.php, included below as a modal) opened on the payroll RFA. */
+/** The payroll RFA is processed on its own page (RFA/LAA Memo Request), which opens its form on arrival (?open=id). */
 function pr_openRfa(allocationId) {
-    if (!window.cbaModal) {
-        pr_listMsg('err', 'The RFA form could not be loaded. Please refresh the page.');
-        return;
-    }
-    window.cbaModal.open(allocationId);
+    window.location.href = PR_RFA_URL + '?open=' + encodeURIComponent(allocationId);
 }
-// the memo request form calls window.mrq_load() after a save (its host page's list): here, refresh the payroll list
-if (typeof window.mrq_load !== 'function') window.mrq_load = () => pr_load();
 
 /* ── Import modal ───────────────────────────────────────────── */
+// Payroll Type: Regular, or Special with its name (the names used before are suggested — pr-special-list, from the list)
+// A CoSW payroll: the CoSW payroll template (ID NO., TIN, SALARY, EWT …), one import per cut-off — named like a Special one.
+const PR_TYPE_HINT = {
+    REGULAR: 'The FIMS MONTHLY PAYROLL template: the Regular payroll of the month — one per month.',
+    SPECIAL: 'Same template as the Regular payroll. A Special payroll (PBB, Mid-Year Bonus, Terminal Leave, …) is its own import with its own RFA and DV; its accounts come from the Payroll Setup items of its columns.',
+    COSW:    'The CoSW payroll template (ID NO., TIN, SALARY, EWT 10/5/2%, PT 3% …). Paid as Other Professional Services (5-02-11-990, MOOE) — budget it there. No government share; not in the Annualization / BIR 2316. Its withholding tax is remitted through the Remittance List (DV Processing), per worker and ATC.',
+};
+function pr_typeNote() {
+    const type = $pr('pr-type').value, named = type !== 'REGULAR';
+    $pr('pr-special-wrap').hidden = !named;
+    $pr('pr-type-hint').textContent = PR_TYPE_HINT[type] || '';
+    $pr('pr-special-label').textContent = type === 'COSW' ? 'CoSW Cut-off' : 'Special Payroll Name';
+    $pr('pr-file-hint').textContent = (type === 'COSW' ? 'The CoSW payroll template' : 'The Regular FIMS MONTHLY PAYROLL template')
+        + ': column headers on row 1 (account codes on row 2 are optional). Each amount column must be a payroll item in Payroll Setup with the same item code.';
+    $pr('pr-special').placeholder = type === 'COSW' ? 'e.g. 1st Half, 2nd Half' : 'e.g. PBB 2025, Mid-Year Bonus, Terminal Leave';
+    if (named) $pr('pr-special').focus();
+}
+
 function pr_open() {
     const now = new Date();
     $pr('pr-month').innerHTML = PR_MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
     $pr('pr-month').value = String(now.getMonth() + 1);
     pr_yearOptions($pr('pr-year'), false);   // current / next fiscal year
     $pr('pr-year').value = String(now.getFullYear());
+    $pr('pr-type').value = 'REGULAR';
+    $pr('pr-special').value = '';
+    pr_typeNote();
     $pr('pr-file').value = '';
     pr_resetPreview();
     $pr('pr-overlay').classList.add('open');
@@ -601,6 +632,8 @@ function pr_formData(replace) {
     fd.append('payroll_file', $pr('pr-file').files[0]);
     fd.append('payroll_month', $pr('pr-month').value);
     fd.append('payroll_year', $pr('pr-year').value);
+    fd.append('payroll_type', $pr('pr-type').value);
+    if ($pr('pr-type').value !== 'REGULAR') fd.append('special_name', $pr('pr-special').value.trim());
     if (replace) fd.append('replace', '1');
     return fd;
 }
@@ -1044,6 +1077,10 @@ function pr_boot() {
     $pr('pr-a-search').addEventListener('input', pr_renderAnnual);
     $pr('pr-a-run').addEventListener('click', pr_runAnnual);
     $pr('pr-a-export').addEventListener('click', pr_exportAnnual);
+    // BIR 1604-C of the selected year (its alphalist comes from this annualization) — the shared print preview
+    $pr('pr-a-1604c').addEventListener('click', () => {
+        if (typeof prp_open === 'function') prp_open({ fiscal_yr: Number($pr('pr-a-year').value) }, { type: 'BIR1604C' });
+    });
     $pr('pr-y-year').addEventListener('change', () => { pr_ytdYearTouched = true; pr_loadYtd(); });
     $pr('pr-y-month').addEventListener('change', pr_loadYtd);
     $pr('pr-y-export').addEventListener('click', pr_exportYtd);
@@ -1060,7 +1097,8 @@ function pr_boot() {
     $pr('pr-cancel').addEventListener('click', pr_close);
     $pr('pr-save').addEventListener('click', pr_import);
     // choosing the file / month / year previews right away (when a file is chosen) — no Preview button needed
-    ['pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
+    ['pr-type', 'pr-special', 'pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
+        if (id === 'pr-type') pr_typeNote();
         pr_resetPreview();
         if ($pr('pr-file').files.length) pr_preview();
     }));
@@ -1077,10 +1115,4 @@ else pr_boot();
 <?php
 // Annualization → each employee's BIR 2316 through the shared print preview (prp_open({ fiscal_yr, employee_id }, { type: 'BIR2316' })).
 include_once __DIR__ . '/readone/print-preview-readone.php';
-
-// Create RFA / Open RFA → the memo request form as a modal (window.cbaModal.open(id)), RFA only — the same form the
-// RFA/LAA Memo Request page uses (pr_openRfa()).
-$cbaAsModal = true;
-$cbaAllowedTypes = ['RFA'];
-include __DIR__ . '/form/budget-allocation-form.php';
 ?>

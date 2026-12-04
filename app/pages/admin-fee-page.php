@@ -180,7 +180,7 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
                 <button type="button" class="nha-modal-close" id="af-d-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee from the <b>NHA Corporate Fund</b>:<br>
+                <p class="u-text-sm u-text-muted" style="margin:0 0 12px;">Tick the approved billings, then choose how to collect their admin fee for the <b>NHA Corporate Fund</b> (paid from the project's fund):<br>
                     <b>Create Admin Fee DV</b> — tick <b>one</b> billing (one DV per billing, so it matches its RFA): opens the Disbursement Voucher page with the new DV filled in, on the billing's RFA (the fee does not use its balance), for you to check and save.<br>
                     <b>Create FTLA Request Memo</b> — tick one or more: opens the FTLA page with the memo asking Treasury for the fund transfer, filled in for you to submit to Treasury and print.</p>
                 <div class="nha-tbl-scroll">
@@ -304,7 +304,13 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 /* ── the table ── */
 async function af_load() {
     await af_busy(async () => {
-        const r = await af_req('GET', '/billings');
+        let r;
+        try {
+            r = await af_req('GET', '/billings');
+        } catch (e) {
+            af_showNoData(e.message);   // never leave the table on "Loading…"
+            throw e;                    // af_busy shows the error as a toast
+        }
         af.rows = r.data; af.perms = r.permissions || {}; af.rate = r.rate;
         $af('af-pick').hidden = !af.perms.accounting;
         const drafts = af.rows.filter(x => x.status === 'DRAFT');
@@ -322,6 +328,16 @@ async function af_load() {
         af_fillFilters();
         af_render();
     });
+}
+
+// The billings could not be loaded: an empty table that says so (and why), no action buttons.
+function af_showNoData(reason) {
+    af.rows = []; af.perms = {}; af.rate = null;
+    ['af-pick', 'af-submit', 'af-return', 'af-dv'].forEach(id => { $af(id).hidden = true; });
+    $af('af-rate').innerHTML = '<span class="u-text-muted">Admin fee rate: not available.</span>';
+    af_renderPagination(0);
+    $af('af-tbody').innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span>
+        <div class="nha-empty-text">${af_esc(reason ? `The billings could not be loaded: ${reason}` : 'The billings could not be loaded.')} Press Refresh to try again.</div></div></td></tr>`;
 }
 
 /* ── filters: Status / Program / Responsibility Center, applied to the loaded rows ── */
@@ -378,14 +394,14 @@ function af_render() {
     const tb = $af('af-tbody');
     if (!af.rows.length) {
         af_renderPagination(0);
-        tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billings yet.</span>
+        tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span>
             <div class="nha-empty-text">${af.perms.accounting ? 'Use “Select Billing DVs” to pick the released project billings.' : 'Accounting has not picked any billings yet.'}</div></div></td></tr>`;
         return;
     }
     const rows = af_filtered();
     af_renderPagination(rows.length);
     if (!rows.length) {
-        tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billings match the filters.</span>
+        tb.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available for the selected filters.</span>
             <div class="nha-empty-text">Change the Fiscal Year, Status, Program or Responsibility Center, or press Reset.</div></div></td></tr>`;
         return;
     }

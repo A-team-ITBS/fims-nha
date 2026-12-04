@@ -112,11 +112,11 @@ $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use 
 // Body (JSON): tracking_type_id (required), fiscal_year, saro_id
 //              (required unless the nature of fund is GAAAO, which generates
 //              it when none is sent — one that is sent is kept, so it is optional
-//              there and can be edited), nature_of_fund_id, description, sub_program, amount, bank_account_no,
+//              there and can be edited), nature_of_fund_id, description, sub_program, project_code, amount, bank_account_no,
 //              agency_name (the agency's name as text), remarks, purpose,
 //              multiple_node_id, status_id, parent_id, and optionally
 //              `supplemental` {…}, and `date` (YYYY-MM-DD, entered on the form — a request without one is dated today); a
-//              `sub_program_code` and `unreleased` in the body are ignored (`unreleased` is worked out by the API; `sub_program` — up to 225 characters, the SARO form sends a fims.sub_program code — is accepted).
+//              `sub_program_code` and `unreleased` in the body are ignored (`unreleased` is worked out by the API; `sub_program` — up to 225 characters, the SARO form sends the sub-program code of its project — is accepted; `project_code` is the fims.project the SARO is for and must exist).
 //              And, for a SARO only, optionally `ncas`: [{ saro_id
 //              (required), description, amount, bank_account_no, fiscal_year,
 //              nature_of_fund_id }, …]

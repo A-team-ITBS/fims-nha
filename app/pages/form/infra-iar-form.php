@@ -110,6 +110,9 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         .ifr-itm .c-cost, .ifr-itm .c-pct { flex:1 1 40%; } .ifr-itm-head { display:none; } }
 
     /* progress bar of the list / view */
+    .ifr-card-btn { cursor:pointer; user-select:none; }
+    .ifr-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
+    .ifr-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
     .ifr-bar { display:inline-block;vertical-align:middle;width:84px;height:8px;margin-right:8px;border-radius:4px;overflow:hidden;background:var(--afims-border, #E4ECF2); }
     .ifr-bar > i { display:block;height:100%;background:var(--afims-primary, #0035A9); }
     .ifr-bar.done > i { background:#16A34A; }
@@ -290,6 +293,7 @@ $_ifr_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 const IFR_API = '<?php echo $_ifr_api; ?>' + '/infra-iar';
 const IFR_PAGE_SIZE = 15;
 let ifr_page = 1, ifr_rows = [], ifr_loaded = false;
+let ifr_status = 'ongoing';                  // the card selected: ongoing (default) | transfer | completed — all by physical accomplishment
 const ifr_$ = id => document.getElementById(id);
 const ifr_money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ifr_pct = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
@@ -352,12 +356,32 @@ async function ifr_loadFilterOptions() {
     } catch (e) { /* the filters just stay empty */ }
 }
 
+/* ── Cards: On Going Projects / For Transfer / Completed Project (GET /infra-iar/summary); clicking one filters the list ── */
+async function ifr_loadCards() {
+    try {
+        const res  = await fetch(`${IFR_API}/summary`, { credentials: 'same-origin', cache: 'no-store', headers: amp_authHeaders() });
+        const json = await res.json();
+        if (!json.success) return;
+        ifr_$('ifr-card-ongoing').textContent   = json.data.ongoing;
+        ifr_$('ifr-card-transfer').textContent  = json.data.for_transfer;
+        ifr_$('ifr-card-completed').textContent = json.data.completed;
+    } catch (e) { /* the cards just stay empty */ }
+}
+function ifr_markCard() { document.querySelectorAll('.ifr-card-btn').forEach(c => c.classList.toggle('selected', c.dataset.status === ifr_status)); }
+function ifr_selectStatus(status) {
+    if (status === ifr_status) return;
+    ifr_status = status;
+    ifr_markCard();
+    ifr_page = 1;
+    ifr_load();
+}
+
 /* ── List ──────────────────────────────────────────────────── */
 async function ifr_load() {
     ifr_loaded = true;
     window.PagePreloader?.show();
     try {
-        const params = new URLSearchParams({ search: ifr_$('ifr-filter-search')?.value || '', page: ifr_page, limit: IFR_PAGE_SIZE });
+        const params = new URLSearchParams({ search: ifr_$('ifr-filter-search')?.value || '', page: ifr_page, limit: IFR_PAGE_SIZE, status: ifr_status });
         if (ifr_fcSel.rc_id)     params.set('rc_id', ifr_fcSel.rc_id);              // Regional Office/District Office filter
         if (ifr_fcSel.vendor_id) params.set('vendor_id', ifr_fcSel.vendor_id);      // Contractor filter
         const res  = await fetch(`${IFR_API}/list?${params}`, { credentials: 'same-origin', headers: amp_authHeaders() });
@@ -421,6 +445,10 @@ function ifr_renderTable(rows) {
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                         Add Accomplishment
                     </button>
+                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();moa_open(${i})" title="${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}">
+                        <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${r.reference_number ? '<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>' : '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>'}</svg>
+                        ${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}
+                    </button>
                 </div>
             </div>
         </td>
@@ -455,6 +483,12 @@ function ifr_goTo(p) { if (p < 1) return; ifr_page = p; ifr_load(); }
         clear?.addEventListener('click', () => { search.value = ''; search.focus(); clear.hidden = true; ifr_page = 1; ifr_load(); });
         ifr_fcBuild();
         ifr_loadFilterOptions();
+        document.querySelectorAll('.ifr-card-btn').forEach(c => {          // the cards filter the list
+            c.addEventListener('click', () => ifr_selectStatus(c.dataset.status));
+            c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ifr_selectStatus(c.dataset.status); } });
+        });
+        ifr_markCard();
+        ifr_loadCards();
         ifr_$('ifr-modal-close')?.addEventListener('click', ifr_closeModal);
         ifr_$('ifr-cancel')?.addEventListener('click', ifr_closeModal);
         ifr_$('ifr-form')?.addEventListener('submit', ifr_save);
@@ -487,6 +521,7 @@ function ifr_view(i) {
                       vrow('Regional Office/District Office', ifr_dash(r.requesting_office)), vrow('Contractor', ifr_dash(r.contractor)))}
         </div>
         <div class="amp-vw-card"><h4 class="amp-vw-card-title">Project</h4>
+            ${vrow('Project Reference', r.reference_number ? '<strong>' + amp_esc(r.reference_number) + '</strong>' : ifr_dash(null))}
             ${vrow('Project Code', r.project_code ? '<span class="amp-vw-code">' + amp_esc(r.project_code) + '</span>' : ifr_dash(null))}
             ${vrow('Project Name', ifr_dash(r.project_name))}
             ${grid(2, vrow('Location', ifr_dash(r.location)), vrow('Program', ifr_dash(r.program_name)),
@@ -608,7 +643,7 @@ async function ifr_aaSave(ev) {
         if (!json.success) throw new Error(json.message || 'Failed to add the accomplishment.');
         ifr_aaClose();
         amp_toast(json.message || 'Accomplishment added.', 'success');
-        ifr_load();
+        ifr_load(); ifr_loadCards();
     } catch (e) {
         ifr_aaShowErr(e.message);
         btn.disabled = false;
@@ -931,8 +966,8 @@ function ifr_openNextPick() {
     input.focus();                                            // the combo opens (and loads the group's accounts) on focus
 }
 
-const IFR_CIPWIP = ['1-06-99-010', '1-06-99-020', '1-06-99-030', '1-06-99-020-01', '1-06-99-020-02', '1-06-99-020-03', '1-06-99-020-04',
-                    '1-04-03-020', '1-04-03-020-01', '1-04-03-020-02', '1-04-03-020-03', '1-04-03-020-04', '1-04-03-020-05'];
+const IFR_CIPWIP = ['1-06-99-010', '1-06-99-030', '1-06-99-020-01', '1-06-99-020-02', '1-06-99-020-03', '1-06-99-020-04',
+                    '1-04-03-020-01', '1-04-03-020-02', '1-04-03-020-03', '1-04-03-020-04', '1-04-03-020-05'];
 
 function ifr_addEntry(en = {}) {
     const el  = document.createElement('div');
@@ -1182,7 +1217,7 @@ async function ifr_save(ev) {
         amp_toast(json.message || 'Saved.', 'success');
         ifr_closeModal();
         if (!edit) ifr_page = 1;
-        ifr_load();
+        ifr_load(); ifr_loadCards();
     } catch (e) {
         ifr_showErr(e.message);
         ifr_refresh();

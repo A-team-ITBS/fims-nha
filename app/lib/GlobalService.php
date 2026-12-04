@@ -539,10 +539,52 @@ class GlobalService
         }
     }
 
-    /** Who may print the memo request forms — CBA, RFA and LAA (routes/print.php): a user of the FMD, or a superadmin. */
+    /** Who may print the CBA and LAA forms and the CAF (routes/print.php): a user of the FMD, or a superadmin. The RFA is wider — see canPrintRfa(). */
     public static function canPrintAllocationForm(?int $userId): bool
     {
         return self::isFmdUser($userId) || self::isSuperAdminUser($userId);
+    }
+
+    /**
+     * Who may print an RFA (routes/print.php, PrintPayloadService): everyone canPrintAllocationForm() lets through (FMD, a
+     * superadmin) PLUS the offices that raise RFAs — a user with an office (uac.users.rc_id) may print an RFA of their own office
+     * (its ORIGINATING office) or of an office under theirs (a REGION prints its district offices' RFAs). That is the scope the
+     * memo request list already shows a user (getRcIdsInScope: the user's RC and every descendant), so a user can print what they
+     * can see and nothing else.
+     *
+     * $requestingRcId = the RFA's requesting_rc_id, checked against that scope. null = no record to check (POST /print/rfa renders
+     * a payload the caller supplies and names no record; the memo form's Print Preview of a request not saved yet): any user with
+     * an office passes — the record-level check is on GET /print/payload/allocation/{id}, which passes the record's office. A
+     * record with no requesting office ('') is FMD / superadmin only.
+     *
+     * FAILS CLOSED like canPrintAllocationForm(): no user, no office or a lookup failure is "no".
+     */
+    public static function canPrintRfa(?int $userId, ?string $requestingRcId = null): bool
+    {
+        if (self::canPrintAllocationForm($userId)) {
+            return true;
+        }
+
+        try {
+            $userId = (int) $userId;
+            if ($userId <= 0) {
+                return false;
+            }
+            $userRcId = self::getUserRcId($userId);
+            if ($userRcId === null) {
+                return false;
+            }
+            if ($requestingRcId === null) {
+                return true;
+            }
+            $requestingRcId = trim($requestingRcId);
+
+            return $requestingRcId !== '' && in_array($requestingRcId, self::getRcIdsInScope($userRcId), true);
+        } catch (\Throwable $e) {
+            App\LogError('GlobalService::canPrintRfa ' . $e->getMessage());
+
+            return false;
+        }
     }
 
     /**

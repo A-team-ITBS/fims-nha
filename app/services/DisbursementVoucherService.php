@@ -38,7 +38,7 @@ use PHPMaker2024\FIMS as App;
  *   FOR_DIVISION_MANAGER    -> FOR_DEPARTMENT_MANAGER | REJECTED | CANCELLED    (Division Manager reviews)
  *   FOR_DEPARTMENT_MANAGER  -> FOR_TREASURY | REJECTED | CANCELLED              (Department Manager approves)
  *   FOR_TREASURY            -> RELEASED | CANCELLED                             (Treasury releases payment)
- *   REJECTED                -> CANCELLED           (or edited + re-saved via update())
+ *   REJECTED                -> CANCELLED           (or edited + re-saved via update(); a Remittance DV may also go straight back to FOR_ACCOUNTING)
  *   RELEASED / CANCELLED are terminal.
  * The monthly Remittance DV (Remittance List page) skips FMD — DRAFT -> FOR_ACCOUNTING — see transitionsFor().
  *
@@ -101,6 +101,10 @@ class DisbursementVoucherService
     // Deduction types a voucher may carry only once (fims.deduction_types.code) — see prepareDeductions().
     private const SINGLE_DEDUCTION_TYPES = ['RETENTION', 'RECOUPMENT', 'PENALTY_TAX', 'VAT'];
 
+    // BIR EWT convention: gross_amount is VAT-inclusive, so ATC withholding tax is computed net of the
+    // standard 12% VAT — see vatExclusiveBase()/prepareAtcLines().
+    private const VAT_FACTOR = 1.12;
+
     private const EDITABLE      = ['DRAFT', 'REJECTED'];
     private const DELETABLE     = ['DRAFT', 'CANCELLED'];
     private const SAVE_STATUSES = ['DRAFT', 'FOR_FMD_REVIEW'];
@@ -123,7 +127,9 @@ class DisbursementVoucherService
      */
     private function transitionsFor(string $status, bool $isRemittance = false): array
     {
-        if ($isRemittance && $status === 'DRAFT') {
+        if ($isRemittance && in_array($status, ['DRAFT', 'REJECTED'], true)) {
+            // A Returned Remittance DV can go straight back to Accounting, no edit needed: it keeps its tax lines (fims.dv_deduction_remittances, unique per
+            // voucher + tax) and has no RFA that someone else could have taken meanwhile — the reason a regular Returned DV must be re-saved through update().
             return ['FOR_ACCOUNTING', 'CANCELLED'];
         }
 
@@ -194,6 +200,24 @@ class DisbursementVoucherService
         $v = trim((string) ($v ?? ''));
 
         return $v === '' ? 'NULL' : $this->str($v);
+    }
+
+    /**
+     * A DV's particulars as SQL. Every DV keeps the shared quoting (strOrNull()) exactly as before — EXCEPT the monthly Remittance DV (Remittance List page,
+     * `_dvRemit`): its particulars is one line per tax, and the shared App\QuotedValue(STRING)'s AdjustSql() escapes "\n" / "\r" / "\t" the MySQL way (backslash +
+     * letter), which Postgres (standard_conforming_strings, on by default) stores as those two literal characters — every line break came back as a visible "\n".
+     * So for that DV alone the text is quoted as a plain Postgres '...' literal (only a single quote doubled; newlines stored as given — the same fix as
+     * FtlaService::str()). Other DVs' multi-line particulars still behave as they always did; that is deliberately left alone here. A remittance DV saved before this
+     * still has the literal "\n" until it is saved again.
+     */
+    private function particularsSql(array $f): string
+    {
+        if (empty($f['_dvRemit'])) {
+            return $this->strOrNull($f['particulars']);
+        }
+        $v = trim((string) ($f['particulars'] ?? ''));
+
+        return $v === '' ? 'NULL' : "'" . str_replace("'", "''", $v) . "'";
     }
 
     private function numOrNull(mixed $v): string
@@ -392,6 +416,13 @@ class DisbursementVoucherService
         // the claimant record always matches the vendor on file), or free text otherwise.
         $vendor   = null;
         $vendorId = $body['vendor_id'] ?? '';
+        // An Admin Fee DV's payee is always the NHA Corporate Fund vendor (AdminFeeService::payee(), setting admin_fee_payee_vendor_code),
+        // never the billing's contractor — so its AP line lands in the Corporate Fund's SL.
+        if ($fields['_adminFeeId']) {
+            $afee      = new AdminFeeService();
+            $payeeId   = $afee->payee()['vendor_id'] ?? null;
+            $vendorId  = $payeeId ? (string) $payeeId : $vendorId;
+        }
         if ($vendorId !== '' && $vendorId !== null) {
             if (!ctype_digit((string) $vendorId)) {
                 $errors[] = 'vendor_id must be numeric.';
@@ -436,7 +467,7 @@ class DisbursementVoucherService
         [$deductionErrors, $deductionLines] = $this->prepareDeductions($body['deductions'] ?? [], $gross);
         $errors            = array_merge($errors, $deductionErrors);
         $fields['deductions'] = $deductionLines;
-        $totalDeductions   = array_sum(array_column($deductionLines, 'deduction_amount'));
+        $totalDeductions   = $this->netAmountDeductions($deductionLines, $gross);
         $fields['net_amount'] = round($gross - $totalDeductions, 2);
         if ($gross > 0 && $fields['net_amount'] < 0) {
             $errors[] = 'Total deductions (' . number_format($totalDeductions, 2) . ') cannot exceed the Amount (' . number_format($gross, 2) . ').';
@@ -455,6 +486,18 @@ class DisbursementVoucherService
         // point of use" split as `deductions` above).
         $fields['atc_lines'] = is_array($body['atc_lines'] ?? null) ? $body['atc_lines'] : [];
         $fields['lines']     = is_array($body['lines'] ?? null) ? $body['lines'] : [];
+        // An Admin Fee DV's entry is not taken from the client: it is THE entry AdminFeeService::entryFor() builds from the DV's amount and
+        // deductions (Dr the billing's account = gross / Cr each deduction's account / Cr AP – the payee's SL = net), in the billing's fund
+        // book unless one was picked — saved as the SETUP JEV that the DV view, Accounting, the print and the GL posting all read.
+        // Accounting can still change it at FOR_ACCOUNTING (saveJournalEntry()).
+        $afeeEntry = $fields['_adminFeeId'] ? (new AdminFeeService())->entryFor($fields['_adminFeeId'], $gross, $deductionLines) : null;
+        if ($afeeEntry && $afeeEntry['lines']) {
+            $fields['lines']        = $afeeEntry['lines'];
+            $fields['account_code'] = $afeeEntry['account_code'];
+            if (empty($fields['book_id']) && $afeeEntry['book_id']) {
+                $fields['book_id'] = $afeeEntry['book_id'];
+            }
+        }
 
         // Supporting Documents (optional) — a batch already uploaded client-side via
         // POST /upload/multi-upload (same fims.file_attachments convention as
@@ -556,6 +599,11 @@ class DisbursementVoucherService
                 $errors[] = "Deduction line {$n}: deduction type #{$typeId} does not exist or is inactive.";
                 continue;
             }
+            // An empty "Other" row (no rate, amount 0 / blank) deducts nothing: drop it instead of saving a 0.00 line
+            // (a saved DV's existing ones go on its next save, since the deduction set is replaced; migration 71 cleans the Admin Fee DVs).
+            if ($type['code'] === 'OTHER' && !is_numeric($row['rate'] ?? null) && round((float) ($row['deduction_amount'] ?? 0), 2) <= 0) {
+                continue;
+            }
             // Retention, recoupment, penalty and VAT are a single figure per voucher; a second line of the same type is
             // almost always a double click that deducts the amount twice. "Other" (and the payroll types) can repeat.
             if (in_array($type['code'], self::SINGLE_DEDUCTION_TYPES, true)) {
@@ -606,6 +654,7 @@ class DisbursementVoucherService
 
             $out[] = [
                 'deduction_type_id' => (int) $typeId,
+                'code'              => $type['code'],
                 'rate'              => $rate,
                 'gross_amount'      => $gross,
                 'deduction_amount'  => $amount,
@@ -614,6 +663,51 @@ class DisbursementVoucherService
         }
 
         return [$errors, $out];
+    }
+
+    /**
+     * The base ATC withholding tax is computed on. A 'VAT' deduction line's own gross_amount already
+     * IS this base — the frontend (vf_syncVat()/vf_vatSplit()) stores Gross / 1.12 there for Inclusive,
+     * or Gross unchanged for Exclusive (VAT is added on top there, not backed out) — so this just reads
+     * whichever one was saved, rather than assuming Inclusive by re-deriving Gross / 1.12 itself. Falls
+     * back to the Inclusive default (Gross / 1.12) when there's no VAT line at all.
+     */
+    private function vatExclusiveBase(array $deductionRows, float $dvGross): float
+    {
+        foreach ($deductionRows as $d) {
+            if (($d['code'] ?? null) === 'VAT') {
+                $base = (float) ($d['gross_amount'] ?? 0);
+                if ($base > 0) {
+                    return $base;
+                }
+                break;
+            }
+        }
+
+        return round($dvGross / self::VAT_FACTOR, 2);
+    }
+
+    /**
+     * Net Amount = Gross − deductions, except an Exclusive VAT line: it represents VAT added ON TOP of
+     * Gross (the typed Amount is the pre-VAT base, e.g. an invoice's VAT-exclusive price), not VAT
+     * withheld FROM Gross — so it's added back (ADDS to Net) instead of subtracted, the opposite of
+     * every other deduction. Inclusive VAT is already folded into Gross, so it's subtracted normally
+     * like any other deduction (same inferral as vatExclusiveBase(): Exclusive leaves the VAT line's own
+     * gross_amount equal to the DV's gross; Inclusive backs it out, so it's always less).
+     */
+    private function netAmountDeductions(array $deductionRows, float $dvGross): float
+    {
+        $total = 0.0;
+        foreach ($deductionRows as $d) {
+            $amount = (float) ($d['deduction_amount'] ?? 0);
+            if (($d['code'] ?? null) === 'VAT' && (float) ($d['gross_amount'] ?? 0) >= $dvGross - 0.005) {
+                $total -= $amount;
+            } else {
+                $total += $amount;
+            }
+        }
+
+        return round($total, 2);
     }
 
     /** Full replace of a DV's deduction lines — same upsert shape as the JEV lines. */
@@ -1150,16 +1244,14 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
         ) ?: [];
         if ($payrollRfas) {
-            $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . ($months[(int) $r['payroll_month']] ?? '') . " {$r['fiscal_yr']} payroll RFA — "
-                . 'only that month\'s payroll DV can use it.', $payrollRfas), null];
+            return [array_map(fn ($r) => "RFA {$r['rfa_no']} is the " . PayrollManagementService::periodLabel($r) . ' payroll RFA — '
+                . 'only that payroll\'s DV can use it.', $payrollRfas), null];
         }
         $budget = 0.0;
         $remaining = 0.0;
@@ -1212,19 +1304,18 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name",
             'DB'
         );
         if (!$payroll) {
             return [[], null];   // validateDvLink() reports a missing month
         }
-        $months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        $label  = ($months[(int) $payroll['payroll_month']] ?? 'Month ' . $payroll['payroll_month']) . ' ' . $payroll['fiscal_yr'];
+        $label  = PayrollManagementService::periodLabel($payroll);
 
         // The month's own RFA (Payroll Management → Create RFA) is the only one its DV may use. A DV saved before payroll RFAs
         // existed (being edited, the month has none) keeps the older rules below.
@@ -1252,15 +1343,19 @@ class DisbursementVoucherService
             if (!$detail['success']) {
                 continue;
             }
-            $hasPs = false;
+            // a CoSW payroll is paid as Other Professional Services (MOOE, 5-02-11-…), every other payroll as Personnel Services (5-01-…)
+            $cosw   = ($payroll['payroll_type'] ?? '') === PayrollManagementService::COSW;
+            $prefix = $cosw ? '5-02-11-' : '5-01-';
+            $hasPs  = false;
             foreach ($detail['data']['lines'] ?? [] as $line) {
-                if (str_starts_with((string) ($line['account_code'] ?? ''), '5-01-')) {
+                if (str_starts_with((string) ($line['account_code'] ?? ''), $prefix)) {
                     $hasPs = true;
                     break;
                 }
             }
             if (!$hasPs) {
-                $errors[] = "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
+                $errors[] = $cosw ? "RFA {$rfaLabel} has no Professional Services line (account 5-02-11-…) — a CoSW payroll can't be charged to it."
+                    : "RFA {$rfaLabel} has no Personnel Services line (account 5-01-…) — a payroll can't be charged to it.";
             }
             $budget    += (float) $detail['data']['budget_amount'];
             $remaining += (float) $detail['data']['remaining_balance'];
@@ -1513,6 +1608,19 @@ class DisbursementVoucherService
             // Supporting Documents attached to this voucher, if any (same attachment convention as
             // fims.budget_allocation — see FileUploadServices::attachmentsFor()).
             $row['file_attachments'] = (new FileUploadServices())->attachmentsFor($row['multiple_node_id'] ?? null);
+
+            // Review history (who moved it to which status, when, with what remarks — a Return's reason included), oldest first.
+            // Written by changeStatus() / create() / update() via GlobalService::logStatusChange(); vouchers that moved before the
+            // log existed simply have none. changed_at is formatted here so the page doesn't parse a timestamptz offset.
+            $row['status_history'] = App\ExecuteRows(
+                "SELECT l.status, l.remarks, to_char(l.changed_at, 'YYYY-MM-DD HH24:MI:SS') AS changed_at,
+                        TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS actor_name
+                 FROM fims.status_change_log l
+                 LEFT JOIN {$this->tableUsers} u ON u.user_id = l.changed_by
+                 WHERE l.status_for = " . $this->str(self::STATUS_FOR) . " AND l.record_id = '{$dvId}'
+                 ORDER BY l.changed_at ASC, l.status_change_log_id ASC",
+                'DB'
+            ) ?: [];
 
             // account_title/account_posting_allowed let the view show the account's name (same
             // Chart of Accounts lookup the searchable-select pickers use elsewhere) and flag it if
@@ -1777,16 +1885,18 @@ class DisbursementVoucherService
 
     /**
      * Validates the `atc_lines` array from saveJournalEntry()'s body — withholding tax is optional
-     * (0 or more classifications; a DV can withhold under more than one ATC at once).
+     * (0 or more classifications; a DV can withhold under more than one ATC at once — e.g. Final
+     * Withholding VAT (WV010) and an EWT code (e.g. WC157) are two DIFFERENT taxes on the SAME
+     * VAT-exclusive amount, not a split of one pool between them, so every line gets the full base).
      * withholding_tax is always server-computed from tax_base/rate, never trusted from the client,
-     * same convention as deduction_amount. Returns [errors[], rows[], totalWithholding].
+     * same convention as deduction_amount; tax_base is likewise always server-computed now (Gross /
+     * 1.12), never trusted from the client. Returns [errors[], rows[], totalWithholding].
      */
-    private function prepareAtcLines(mixed $rows, ?float $dvGross = null): array
+    private function prepareAtcLines(mixed $rows, float $vatExclusiveBase): array
     {
-        $errors    = [];
-        $out       = [];
-        $total     = 0.0;
-        $baseTotal = 0.0;
+        $errors = [];
+        $out    = [];
+        $total  = 0.0;
         if (!is_array($rows)) {
             return [$errors, $out, $total];
         }
@@ -1798,39 +1908,26 @@ class DisbursementVoucherService
             $n          = $i + 1;
             $atcCode    = trim((string) ($row['atc_code'] ?? ''));
             $rate       = is_numeric($row['rate'] ?? null) ? (float) $row['rate'] : 0.0;
-            $taxBase    = is_numeric($row['tax_base'] ?? null) ? (float) $row['tax_base'] : 0.0;
             $chargeability = trim((string) ($row['chargeability'] ?? ''));
-            if ($atcCode === '' && $taxBase <= 0) {
+            if ($atcCode === '') {
                 continue; // a fully blank trailing row
             }
-            if ($atcCode === '') {
-                $errors[] = "ATC line {$n}: ATC code is required.";
-            } elseif ((int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableAtc . ' WHERE atc_code = ' . $this->str($atcCode) . ' AND is_active = TRUE', 'DB') === 0) {
+            if ((int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableAtc . ' WHERE atc_code = ' . $this->str($atcCode) . ' AND is_active = TRUE', 'DB') === 0) {
                 $errors[] = "ATC line {$n}: ATC code '{$atcCode}' does not exist or is inactive.";
-            }
-            if ($taxBase <= 0) {
-                $errors[] = "ATC line {$n}: tax base must be greater than zero.";
             }
             if ($chargeability !== '' && (int) App\ExecuteScalar('SELECT COUNT(*) FROM ' . $this->tableRc . ' WHERE rc_id = ' . $this->str($chargeability), 'DB') === 0) {
                 $errors[] = "ATC line {$n}: chargeability '{$chargeability}' is not a known Responsibility Center.";
             }
 
-            $withholdingTax = round($taxBase * $rate / 100, 2);
+            $withholdingTax = round($vatExclusiveBase * $rate / 100, 2);
             $total += $withholdingTax;
-            $baseTotal += $taxBase;
             $out[] = [
                 'atc_code'        => $atcCode,
                 'rate'            => $rate,
-                'tax_base'        => $taxBase,
+                'tax_base'        => $vatExclusiveBase,
                 'withholding_tax' => $withholdingTax,
                 'chargeability'   => $chargeability !== '' ? $chargeability : null,
             ];
-        }
-
-        // The ATC lines split ONE base between them (e.g. 60k at 2% + 40k at 5%): their Tax Bases adding up to more
-        // than the DV's Amount means the same money is being withheld on twice (a second line left at the whole base).
-        if ($dvGross !== null && round($baseTotal, 2) - round($dvGross, 2) > 0.005) {
-            $errors[] = 'ATC tax bases total ' . number_format($baseTotal, 2) . ', which is more than the Amount (' . number_format($dvGross, 2) . ') — split the base between the ATC lines.';
         }
 
         return [$errors, $out, round($total, 2)];
@@ -2007,8 +2104,12 @@ class DisbursementVoucherService
             [$dedErrors, $cleanDeductions] = $this->prepareDeductions($deductions, (float) $dv['gross_amount']);
             $errors = array_merge($errors, $dedErrors);
         }
+        // $deductions is null on the create()/update() pre-fill path — its own deduction lines (including
+        // any VAT line) are already persisted by the time persistJournalEntry() runs there, so fall back
+        // to what's on file for this DV instead of re-validating a body that was never passed in.
+        $vatExclusiveBase = $this->vatExclusiveBase($cleanDeductions ?? $this->fetchDeductions($dvId), (float) $dv['gross_amount']);
 
-        [$atcErrors, $cleanAtc, $totalWithholding] = $this->prepareAtcLines($atcLines, (float) $dv['gross_amount']);
+        [$atcErrors, $cleanAtc, $totalWithholding] = $this->prepareAtcLines($atcLines, $vatExclusiveBase);
         $errors = array_merge($errors, $atcErrors);
 
         [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines($lines);
@@ -2030,7 +2131,7 @@ class DisbursementVoucherService
             $this->replaceDeductions($dvId, $cleanDeductions);
         }
 
-        $totalDeductions = (float) (App\ExecuteScalar("SELECT COALESCE(SUM(deduction_amount), 0) FROM {$this->tableDvDeductions} WHERE dv_id = {$dvId}", 'DB') ?? 0);
+        $totalDeductions = $this->netAmountDeductions($this->fetchDeductions($dvId), (float) $dv['gross_amount']);
         $netAmount       = round((float) $dv['gross_amount'] - $totalDeductions - $totalWithholding, 2);
         if ($netAmount < 0) {
             return ['success' => false, 'message' => 'Validation failed.', 'errors' => ['Deductions (' . number_format($totalDeductions, 2) . ') plus withholding tax (' . number_format($totalWithholding, 2) . ') cannot exceed the Amount (' . number_format((float) $dv['gross_amount'], 2) . ').']];
@@ -2689,7 +2790,7 @@ class DisbursementVoucherService
                     . $this->intOrNull($f['vendor_id']) . ', '
                     . $this->strOrNull($f['claimant_name']) . ', ' . $this->strOrNull($f['claimant_address']) . ', '
                     . $this->strOrNull($f['employee_no_tin']) . ', '
-                    . $this->strOrNull($f['particulars']) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
+                    . $this->particularsSql($f) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
                     . $this->strOrNull($f['po_number']) . ', ' . $this->numOrNull($f['po_amount']) . ', '
                     . $this->strOrNull($f['account_code']) . ', ' . (float) $f['budget_amount'] . ', ' . (float) $f['obligation_amount'] . ', '
                     . (float) $paymentsPrior . ', ' . (float) $balance . ', '
@@ -2708,7 +2809,7 @@ class DisbursementVoucherService
                     (new DeductionRemittanceService())->syncDvLink((int) $row['dv_id'], $f['_remittanceId']);
                 }
                 if ($f['_adminFeeId']) {
-                    (new AdminFeeService())->syncDvLink((int) $row['dv_id'], $f['_adminFeeId']);
+                    (new AdminFeeService())->syncDvLink((int) $row['dv_id'], $f['_adminFeeId'], (float) $f['gross_amount']);
                 }
                 if ($f['_dvRemit']) {
                     (new RemittanceListService())->syncLink((int) $row['dv_id'], $f['_dvRemit']['period'], $userId);
@@ -2743,6 +2844,10 @@ class DisbursementVoucherService
             } catch (\Exception $e) {
                 App\Execute('ROLLBACK', 'DB');
                 throw $e;
+            }
+
+            if ($submitted) {
+                GlobalService::logStatusChange(self::STATUS_FOR, (int) $row['dv_id'], $f['status'], $userId); // created straight as submitted — see changeStatus()
             }
 
             return [
@@ -2829,7 +2934,7 @@ class DisbursementVoucherService
                         claimant_name = ' . $this->strOrNull($f['claimant_name']) . ',
                         claimant_address = ' . $this->strOrNull($f['claimant_address']) . ',
                         employee_no_tin = ' . $this->strOrNull($f['employee_no_tin']) . ',
-                        particulars = ' . $this->strOrNull($f['particulars']) . ',
+                        particulars = ' . $this->particularsSql($f) . ',
                         gross_amount = ' . (float) $f['gross_amount'] . ',
                         net_amount = ' . (float) $f['net_amount'] . ',
                         po_number = ' . $this->strOrNull($f['po_number']) . ',
@@ -2855,7 +2960,7 @@ class DisbursementVoucherService
                 (new PayrollManagementService())->syncDvLink($dvId, $f['_payrollPeriodId']); // also releases a month no longer picked
                 (new DeductionRemittanceService())->syncDvLink($dvId, $f['_remittanceId']);
                 if ($f['_adminFeeId'] || (new AdminFeeService())->forDv($dvId)) {
-                    (new AdminFeeService())->syncDvLink($dvId, $f['_adminFeeId']); // also frees a billing no longer linked
+                    (new AdminFeeService())->syncDvLink($dvId, $f['_adminFeeId'], (float) $f['gross_amount']); // also frees a billing no longer linked
                 }
                 (new RemittanceListService())->syncLink($dvId, $f['_dvRemit']['period'] ?? null, $userId);
 
@@ -2893,6 +2998,11 @@ class DisbursementVoucherService
             } catch (\Exception $e) {
                 App\Execute('ROLLBACK', 'DB');
                 throw $e;
+            }
+
+            if ($submitted) {
+                // A Returned voucher corrected and re-submitted (or a Draft submitted from the edit form) — keeps the history's "Returned → Submitted" sequence readable.
+                GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $f['status'], $userId);
             }
 
             return ['success' => true, 'message' => 'Disbursement Voucher updated successfully.', 'data' => ['dv_id' => $dvId, 'status' => $f['status']]];
@@ -3060,8 +3170,8 @@ class DisbursementVoucherService
 
             $uid = $userId > 0 ? (string) $userId : 'NULL';
             $set = ["status_id = {$newId}", 'updated_at = CURRENT_TIMESTAMP', "updated_by = {$uid}"];
-            if ($new === 'FOR_FMD_REVIEW' || ($new === 'FOR_ACCOUNTING' && $cur['status'] === 'DRAFT')) {
-                // submitted (a Remittance DV submits straight to Accounting — no FMD approval is recorded for it)
+            if ($new === 'FOR_FMD_REVIEW' || ($new === 'FOR_ACCOUNTING' && in_array($cur['status'], ['DRAFT', 'REJECTED'], true))) {
+                // submitted (a Remittance DV submits straight to Accounting — no FMD approval is recorded for it — also when it is re-submitted after a Return)
                 $set[] = "submitted_at = CURRENT_TIMESTAMP, submitted_by = {$uid}";
                 $set[] = 'rejected_at = NULL, rejected_by = NULL, rejection_reason = NULL';
             } elseif ($new === 'FOR_ACCOUNTING') {
@@ -3124,7 +3234,16 @@ class DisbursementVoucherService
                 throw $e;
             }
 
-            return ['success' => true, 'message' => "Disbursement Voucher is now {$new}.", 'data' => ['dv_id' => $dvId, 'status' => $new]];
+            // Review history — one row per move with its remarks (a Return's reason is the remark), shown as "Review History &
+            // Remarks" in the view modal (see fetchById()). Same shared log changeJevStatus() writes to; rejection_reason above is
+            // only the LATEST reason and is cleared when the originator re-submits, the log keeps every one.
+            GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $new, $userId, $notes);
+
+            return [
+                'success' => true,
+                'message' => $new === 'REJECTED' ? 'Disbursement Voucher returned to the originator for correction.' : "Disbursement Voucher is now {$new}.",
+                'data'    => ['dv_id' => $dvId, 'status' => $new],
+            ];
         } catch (\Exception $e) {
             App\LogError('DisbursementVoucherService::changeStatus ' . $e->getMessage());
 
