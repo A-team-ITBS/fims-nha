@@ -655,6 +655,13 @@ class FtlaService
 
     /** The types a memo can be saved as (the memo form's "Type"); the default follows the user's RC — memoDefaults(). */
     private const MEMO_TRANSFER_TYPES = ['REGIONAL_FUND_TRANSFER', 'ADMIN_FEE_FUND_TRANSFER'];
+    /**
+     * Pure bank-to-bank cash transfers with no DV behind them (Fund Sweeping's Settlement, and
+     * every Cross Access & Reversion type — CrossAccessService's Cash Movements tab + Pool
+     * Movement) — submitPaymentJev()'s "no DV linked" check would otherwise block all of these
+     * from ever reaching Accounting, so they're routed through submitSettlementJev() instead.
+     */
+    private const NO_DV_TRANSFER_TYPES = ['SETTLEMENT_TO_MAIN', 'CROSS_ACCESS', 'INTER_ACCOUNT', 'POOL_MOVEMENT', 'REVERSION'];
     private const RC_ACCOUNTING = '012';   // Accounting Department (same as AdminFeeService::RC_ACCOUNTING)
 
     /** The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee Fund Transfer, else Regional. */
@@ -1308,10 +1315,20 @@ class FtlaService
         $jevNo       = $this->nextPaymentJevNumber();
         $uid         = $userId > 0 ? (string) $userId : 'NULL';
         $fiscalYr    = (int) substr((string) ($cur['transfer_date'] ?: date('Y-m-d')), 0, 4);
-        $particulars = 'Settlement to Main Depository via ' . $cur['ftla_number'];
-        // Bank accounts carry no book, and the destination is the Main Depository, so book the
-        // entry to the Main Office book (fims.books code MAIN-OFFICE); NULL only if it's missing.
-        $bookId = App\ExecuteScalar("SELECT book_id FROM fims.books WHERE code = 'MAIN-OFFICE'", 'DB');
+        // Every transfer_type this method handles (SETTLEMENT_TO_MAIN plus every Cross Access &
+        // Reversion type below) moves cash between two of THIS office's own bank accounts with no
+        // DV behind it; only a real Settlement's destination is guaranteed to BE the Main
+        // Depository, so the label/booking stays settlement-specific and everything else just
+        // uses its own TRANSFER_TYPES label.
+        $transferType   = $cur['transfer_type'] ?? '';
+        $isSettlement   = $transferType === 'SETTLEMENT_TO_MAIN';
+        $label          = $isSettlement ? 'Settlement' : (self::TRANSFER_TYPES[$transferType] ?? 'Transfer');
+        $particulars    = ($isSettlement ? 'Settlement to Main Depository' : $label) . ' via ' . $cur['ftla_number'];
+        // Bank accounts carry no book; a Settlement always lands at the Main Depository, so it
+        // books to the Main Office book (fims.books code MAIN-OFFICE) — none of the other types
+        // here guarantee that same destination, so they're left unbooked (NULL), same as every
+        // other book-less FTLA already going through submitPaymentJev().
+        $bookId = $isSettlement ? App\ExecuteScalar("SELECT book_id FROM fims.books WHERE code = 'MAIN-OFFICE'", 'DB') : null;
 
         App\Execute('BEGIN', 'DB');
         try {
@@ -1333,9 +1350,11 @@ class FtlaService
                     'DB'
                 );
             };
-            $ins($codes[$toId], $total, 0, "Settlement via {$cur['ftla_number']} — to Main Depository");
+            $toDesc   = $isSettlement ? 'Main Depository' : 'destination account';
+            $fromDesc = $isSettlement ? 'swept account' : 'source account';
+            $ins($codes[$toId], $total, 0, "{$label} via {$cur['ftla_number']} — to {$toDesc}");
             foreach ($from as $f) {
-                $ins($codes[(int) $f['bank_account_id']], 0, (float) $f['amount'], "Settlement via {$cur['ftla_number']} — from swept account");
+                $ins($codes[(int) $f['bank_account_id']], 0, (float) $f['amount'], "{$label} via {$cur['ftla_number']} — from {$fromDesc}");
             }
 
             $posted = (new GeneralLedgerService())->postJev($jevId, $userId);
@@ -1399,7 +1418,7 @@ class FtlaService
                 $results[] = $item + ['result' => 'would post'];
                 continue;
             }
-            $r = ($cur['transfer_type'] ?? '') === 'SETTLEMENT_TO_MAIN'
+            $r = in_array($cur['transfer_type'] ?? '', self::NO_DV_TRANSFER_TYPES, true)
                 ? $this->submitSettlementJev($cur, $userId)
                 : $this->submitPaymentJev($cur, $userId);
             if (!$r['success']) {
@@ -1652,14 +1671,17 @@ class FtlaService
                 $jevResult   = ['success' => true, 'jev_id' => null];
                 $postsJev    = $this->statusTriggersJev($newStatus) && empty($cur['jev_id']);
                 if ($postsJev) {
-                    // A Settlement FTLA (Fund Sweeping — see BankManagementService::processFundSweep())
-                    // moves money between two of THIS office's own bank accounts, not against any DV's
-                    // Accounts Payable — it has no dv_numbers at all by design, so submitPaymentJev()'s
-                    // "no DV linked" check would otherwise block it from ever reaching Accounting.
+                    // A Settlement FTLA (Fund Sweeping — see BankManagementService::processFundSweep()),
+                    // a Pool Movement, or any other Cross Access & Reversion type (CROSS_ACCESS/
+                    // INTER_ACCOUNT/REVERSION — CrossAccessService / app/pages/cross-access-and-
+                    // reversion-page.php's Cash Movements tab) moves money between two of THIS
+                    // office's own bank accounts, not against any DV's Accounts Payable — none of
+                    // them have dv_numbers at all by design, so submitPaymentJev()'s "no DV linked"
+                    // check would otherwise block all of them from ever reaching Accounting.
                     // Skipped entirely rather than relaxed: there's nothing to settle or release here.
-                    if (($cur['transfer_type'] ?? '') === 'SETTLEMENT_TO_MAIN') {
+                    if (in_array($cur['transfer_type'] ?? '', self::NO_DV_TRANSFER_TYPES, true)) {
                         // No DV to settle, but the transfer still moves cash between two bank
-                        // accounts' GL/SL, so it books its own JEV (Dr Main Depository / Cr swept account).
+                        // accounts' GL/SL, so it books its own JEV (Dr To account / Cr From account).
                         $jevResult = $this->submitSettlementJev($cur, $userId);
                         if (!$jevResult['success']) {
                             return $jevResult;
