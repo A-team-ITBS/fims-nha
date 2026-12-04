@@ -56,6 +56,9 @@
     <menu id="758">
       <phrase id="menutext" value="Disbursement Preparation" />
     </menu>
+    <menu id="974">
+      <phrase id="menutext" value="Administration Fees" />
+    </menu>
     <menu id="390">
       <phrase id="menutext" value="Inventory" />
     </menu>
@@ -259,9 +262,6 @@
     </menu>
     <menu id="769">
       <phrase id="menutext" value="Closing Balance" />
-    </menu>
-    <menu id="974">
-      <phrase id="menutext" value="Administration Fees" />
     </menu>
     <menu id="975">
       <phrase id="menutext" value="Administration Fee Rate" />
