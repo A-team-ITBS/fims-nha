@@ -164,6 +164,7 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 
 <?php
 include __DIR__ . '/voucher/form.php';   // the DV form modal — "Create DV" opens it filled in (vf_openForDvRemit); it calls window.vf_onSaved after saving.
+include_once __DIR__ . '/readone/print-preview-readone.php';   // the shared print preview — the month's BIR 0619-E (rl_birFormBtn())
                                           // Besides it and the BIR form preview above, no other modal: "View" (and a DV number) goes to the Voucher page, which opens that DV on its own
                                           // (?dv=<id>) — where the DV is submitted, forwarded, returned or released.
 ?>
@@ -369,12 +370,26 @@ function rl_renderSummary() {
         <div><div class="rl-lbl">${total > 0 ? 'To remit to BIR' : 'Nothing to remit'} — ${rl_esc(s.period_label)}</div>
             <div class="rl-sum-amt${total > 0 ? '' : ' none'}">${rl_peso(total)}</div>
             ${subs.map(t => `<div class="rl-sub">${rl_esc(t)}</div>`).join('')}</div>
-        <div class="rl-sum-act no-print">${act}</div></div>`;
+        <div class="rl-sum-act no-print">${act}${rl_birFormBtn()}</div></div>`;
 
     const wait = Number(s.withheld) > 0
         ? `<div class="rl-wait">${rl_peso(s.withheld)} from ${nw} voucher${nw === 1 ? ' is' : 's are'} not released yet, so ${nw === 1 ? 'it is' : 'they are'} not in ${dvs.length ? 'the' : 'this'} DV.${dvs.length ? '' : ` A follow-up DV can pay ${nw === 1 ? 'it' : 'them'} once released.`}</div>` : '';
 
     box.innerHTML = top + wait;
+}
+
+/* The month's official BIR returns (the shared print preview — Edit Form, then Download PDF; print-preview-readone.php, included below):
+   0619-E for the EWT of the 1st / 2nd month of a quarter (the 3rd month's EWT goes on the quarterly 1601-EQ) — shown when the month has EWT;
+   1600-PT for the percentage tax (a WB… ATC line, e.g. CoSW WB080) — shown when the month has one. */
+function rl_birFormBtn() {
+    const [y, m] = String(rl_period).split('-').map(Number);
+    if (!y || !m || typeof prp_open !== 'function') return '';
+    const btn = (type, label, title) => `<button type="button" class="nha-btn nha-btn-outline" style="margin-left:8px;" onclick="prp_open({ fiscal_yr: ${y}, month: ${m} }, { type: '${type}' })"
+        title="${rl_esc(title)} — ${rl_esc(rl_sum.period_label)}">${label}</button>`;
+    const ewt = Number((rl_sum.taxes || []).find(t => t.type_key === 'EWT')?.total) || 0;
+    const pt  = (rl_lines || []).some(l => String(l.atc_code || '').startsWith('WB'));
+    return (ewt > 0 && m % 3 !== 0 ? btn('BIR0619E', 'BIR 0619-E', 'BIR Form 0619-E — the monthly remittance form of the EWT withheld') : '')
+         + (pt ? btn('BIR1600PT', 'BIR 1600-PT', 'BIR Form 1600-PT — the monthly return of the percentage tax withheld') : '');
 }
 
 /* ── 2. The lists ──────────────────────────────────────────── */
