@@ -779,8 +779,10 @@ function mrq_onCafCreated(allocationId) {
 let mrq_printing = false;   // a print is being prepared: a second click is ignored
 
 // An RFA opens with the preview's Full RFA | Part II only switch for an FMD user / superadmin (it is ONE Print item for everybody:
-// FMD picks which of its two prints inside the preview — readone/print-preview-readone.php).
-async function mrq_openPrint(url) {
+// FMD picks which of its two prints inside the preview — readone/print-preview-readone.php). opts.part2: open straight onto
+// "Part II only" instead of the default Full RFA — readone/memo-process-readone.php's own "Print Part II (FMD)" footer button
+// (mrq_printAllocationPart2()); the switch is still right there to flip back to the Full RFA.
+async function mrq_openPrint(url, opts = {}) {
     if (mrq_printing) return;
     if (typeof prp_open !== 'function') {
         mrq_toast('The print preview could not be loaded. Please refresh the page.', 'error');
@@ -791,10 +793,9 @@ async function mrq_openPrint(url) {
     try {
         const json = await mrq_request(url);            // { success, doc, payload }
         window.PagePreloader?.hide();                   // the preview shows its own "generating" state
-        await prp_open(json.payload, {
-            type: json.doc,
-            partTwoChoice: json.doc === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN),
-        });
+        const partTwoChoice = json.doc === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN);
+        await prp_open(json.payload, { type: json.doc, partTwoChoice });
+        if (opts.part2 && partTwoChoice && typeof prp_setMode === 'function') await prp_setMode(true);
     } catch (e) {
         mrq_toast(e.message, 'error');
     } finally {
@@ -806,8 +807,17 @@ async function mrq_openPrint(url) {
 // A memo request: CBA / RFA / LAA, by its allocation type.
 function mrq_printAllocation(id) { return mrq_openPrint(`${MRQ_BASE}/print/payload/allocation/${encodeURIComponent(id)}`); }
 
+// Same, but an RFA opens straight onto "Part II only" (FMD's footer shortcut) instead of the default Full RFA.
+function mrq_printAllocationPart2(id) { return mrq_openPrint(`${MRQ_BASE}/print/payload/allocation/${encodeURIComponent(id)}`, { part2: true }); }
+
 // A CAF, by its own id (fims.caf.id).
 function mrq_printCaf(cafId)     { return mrq_openPrint(`${MRQ_BASE}/print/payload/caf/${encodeURIComponent(cafId)}`); }
+
+// A CAF PREVIEW — an RFA that has no fims.caf row yet (still under review: readone/memo-process-readone.php's
+// "Print CAF (Preview)" footer button, Budget Officer step onward), by its own allocation_id. Built straight from
+// the RFA (PrintPayloadService::forCafPreview()); the printed page itself says so, so it can't be mistaken for a
+// real, signed CAF once one exists.
+function mrq_printCafPreview(allocationId) { return mrq_openPrint(`${MRQ_BASE}/print/payload/caf-preview/${encodeURIComponent(allocationId)}`); }
 
 // "Print CAF" on an RFA row. The row does not know its CAFs, so they are looked up first: none -> say so; one -> print it;
 // several -> print the latest (the request details' Print menu lists each CAF).

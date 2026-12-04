@@ -13,9 +13,12 @@ use PHPMaker2024\FIMS as App;
  *
  *   forAllocation($id)  a memo request: CBA -> CBA, RFA -> RFA, LAA -> LAA (the allocation_type picks the form)
  *   forCaf($id)         a CAF (fims.caf): the CAF form, from the CAF and the RFA it certifies
+ *   forCafPreview($id)  a CAF PREVIEW: an RFA ($id = allocation_id) that has no fims.caf row yet — built straight
+ *                       from the RFA, with the printed page itself marked as a preview (see cafPreviewPayload())
  *
- * Both answer { success, doc, payload } — `doc` is the PrintService::DOCS key to print with — or { success: false, message }.
- * The mapping itself is in the two static builders (allocationPayload / cafPayload), which touch no database.
+ * All three answer { success, doc, payload } — `doc` is the PrintService::DOCS key to print with — or { success: false,
+ * message }. The mapping itself is in the static builders (allocationPayload / cafPayload / cafPreviewPayload), which
+ * touch no database.
  *
  * What is NOT in a payload: the signatories (the FMD Department Manager is filled in by the print service when blank), the
  * letterhead (the preview loads it) and, for a request that has not been approved yet, its allocation number — that is only
@@ -65,14 +68,46 @@ class PrintPayloadService
                 if (!GlobalService::canPrintRfa($userId, (string) ($a['requesting_rc_id'] ?? ''))) {
                     return ['success' => false, 'httpCode' => 403, 'message' => self::RFA_PRINT_DENIED];
                 }
+                // fims.budget_allocation.fund_tracking_id (read by BudgetAllocationService::attachSaro(), above,
+                // into $a['saro']) is only EVER synced to whichever SARO / Trust Fund is tagged to this RFA's own
+                // project at the moment a decision (Endorse / Approve / Return) is made on it — readone/memo-
+                // process-readone.php's mpr_decide(). A request that has not had one yet since its project was
+                // tagged (fund_tracking_id still unset) would otherwise print blank here while the Process modal's
+                // own "SARO or TRUST FUND Details" card, right next to this same preview, already shows it live
+                // (BudgetAllocationService::fetchSaros($projectCode)) — so fall back to that SAME live lookup, the
+                // same way mpr_saroPicked does. Once any decision has synced fund_tracking_id, $a['saro'] (the
+                // frozen one) is used instead, exactly as everywhere else that reads it: an Approved RFA's print
+                // does not drift if the project is re-tagged to a different fund afterwards.
+                if (empty($a['fund_tracking_id']) && trim((string) ($a['project_code'] ?? '')) !== '') {
+                    $live = (new BudgetAllocationService())->fetchSaros((string) $a['project_code']);
+                    if (!empty($live['success']) && !empty($live['data'][0])) {
+                        $s = $live['data'][0];
+                        $a['saro'] = $s;
+                        $a['saro_no'] = $s['saro_id'] ?? '';
+                        $a['saro_date'] = $s['date'] ?? null;
+                    }
+                }
             } elseif (!GlobalService::canPrintAllocationForm($userId)) {
                 return ['success' => false, 'httpCode' => 403, 'message' => self::PRINT_DENIED];
+            }
+
+            $payload = self::allocationPayload($a, $this->categoryName($a['category_id'] ?? null));
+            // "Computed by FIMS" (readone/memo-process-readone.php's own card, next to Budget Allocation Lines) —
+            // the Part II figures, FMD only, same gate the printed form's own show_part2_amounts flag uses
+            // (routes/print.php). Added here, not inside allocationPayload() itself, because that builder is
+            // deliberately pure (no database, no user) — this is the one place forAllocation() already has both
+            // $userId and the fetched record to check against.
+            if ($type === 'RFA' && GlobalService::canPrintAllocationForm($userId)) {
+                $payload['computed_by_fims'] = RfaPrintService::computedByFims(
+                    $payload['cob_line_item_ids'] ?? [],
+                    (float) ($payload['requested_amount_raw'] ?? 0)
+                );
             }
 
             return [
                 'success' => true,
                 'doc' => self::ALLOCATION_DOCS[$type],
-                'payload' => self::allocationPayload($a, $this->categoryName($a['category_id'] ?? null)),
+                'payload' => $payload,
             ];
         } catch (\Throwable $e) {
             App\LogError('PrintPayloadService::forAllocation ' . $e->getMessage());
@@ -112,6 +147,40 @@ class PrintPayloadService
             App\LogError('PrintPayloadService::forCaf ' . $e->getMessage());
 
             return ['success' => false, 'httpCode' => 500, 'message' => 'Failed to prepare the print.'];
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // A CAF PREVIEW — GET /print/payload/caf-preview/{allocationId}: an RFA that has not reached final approval yet
+    // has no fims.caf row (CafService::create() refuses one before then — memo-req-page.php's own canCreateCaf), but
+    // FMD still wants to see what its CAF would read while the RFA is still under review (readone/memo-process-
+    // readone.php's "Print CAF (Preview)" footer button, shown from the Budget Officer step onward). Built straight
+    // from the RFA itself — no fims.caf row is read, and none is created — reusing its own current requested
+    // amount / fund / purpose / payee (cafPreviewPayload()), with a reminder on the printed page itself marking it
+    // as not yet certified, so it can never be mistaken for the real, signed one once one exists.
+    // $userId = the logged-in user: FMD / admin only, same gate as forCaf().
+    // -----------------------------------------------------------------------
+    public function forCafPreview(int|string $allocationId, ?int $userId = null): array
+    {
+        try {
+            if (!GlobalService::canPrintAllocationForm($userId)) {
+                return ['success' => false, 'httpCode' => 403, 'message' => self::PRINT_DENIED];
+            }
+
+            $res = (new BudgetAllocationService())->fetchById($allocationId);
+            if (!$res['success']) {
+                return $res + ['httpCode' => 404];
+            }
+            $rfa = $res['data'];
+            if (strtoupper(trim((string) ($rfa['allocation_type'] ?? ''))) !== 'RFA') {
+                return ['success' => false, 'httpCode' => 400, 'message' => 'Only an RFA has a CAF to preview.'];
+            }
+
+            return ['success' => true, 'doc' => 'CAF', 'payload' => self::cafPreviewPayload($rfa, $this->vendorAddress($rfa['vendor_id'] ?? null))];
+        } catch (\Throwable $e) {
+            App\LogError('PrintPayloadService::forCafPreview ' . $e->getMessage());
+
+            return ['success' => false, 'httpCode' => 500, 'message' => 'Failed to prepare the preview.'];
         }
     }
 
@@ -180,6 +249,7 @@ class PrintPayloadService
             'project_name' => (string) ($a['project_name'] ?? ''),
             'project_description' => $description,
             'requested_amount' => $requestedStr,
+            'requested_amount_raw' => $requested, // the unformatted number behind requested_amount — forAllocation() needs it for computedByFims(), not sensitive on its own (same figure, just unformatted)
             'allocated_amount' => $allocatedStr,
             'remarks' => (string) ($a['remarks'] ?? ''),
             // the CO certificate's validity wording: for bidding purposes / for whatever legal purpose it may serve
@@ -225,15 +295,36 @@ class PrintPayloadService
             // draws on, across ALL its project blocks: their ids go in, the print service reads each COB's current balance, Account
             // Payable and Disbursement itself (this builder touches no database).
             $payload['cob_line_item_ids'] = self::lineItemIds($lines);
-            // C. Funding Source: a COB has no SARO / OR reference of its own, but the RFA itself is charged to a SARO when one was picked on its form
-            // (budget_allocation.fund_tracking_id — BudgetAllocationService::attachSaro() puts its number and date on the row). Without one the SARO lines print blank,
-            // and the OR lines always do: the form has no OR field.
+            // C. Funding Source: a COB has no SARO / OR reference of its own, but the RFA itself is charged to a SARO
+            // or a Trust Fund when one was tagged to its project (budget_allocation.fund_tracking_id —
+            // BudgetAllocationService::attachSaro() puts it, and whatever it carries, on $a['saro']). Without one
+            // every one of these prints blank. Trust Fund vs SARO follows $a['saro']['funding_source']
+            // (fims.fund_tracking_type.fund_tracking_code) exactly as readone/memo-process-readone.php's own SARO
+            // card does: a Trust Fund shows Name of Agency + the OR raised against it instead of a SARO No. — a
+            // Trust Fund's own number is never printed mislabeled as one.
+            $saro = is_array($a['saro'] ?? null) ? $a['saro'] : [];
+            $isTrustFund = strtoupper(trim((string) ($saro['funding_source'] ?? ''))) === 'TRUST FUND';
+            // NG Support / Corporate Receipt follow the request's own Type of Fund (self::fundSource() above reads
+            // the same first line, just already relabelled "NG Subsidy" for display — this wants the raw name).
+            $typeOfFundRaw = '';
+            foreach ($lines as $l) {
+                $t = trim((string) ($l['type_of_fund'] ?? ''));
+                if ($t !== '') {
+                    $typeOfFundRaw = $t;
+                    break;
+                }
+            }
             $payload['funding_source'] = [
-                'saro_no' => (string) ($a['saro_no'] ?? ''),
-                'saro_date' => self::longDate($a['saro_date'] ?? null, 'F d, Y') ?? '',
-                'or_no' => '', 'or_date' => '',
-                'corporate_receipts' => false, 'ng_support' => false, 'subsidy' => false, 'equity' => false,
-                'agency_name' => '',
+                'saro_no' => !$isTrustFund ? (string) ($a['saro_no'] ?? '') : '',
+                'saro_date' => !$isTrustFund ? (self::longDate($a['saro_date'] ?? null, 'F d, Y') ?? '') : '',
+                'or_no' => $isTrustFund ? (string) ($saro['or_no'] ?? '') : '',
+                'or_date' => $isTrustFund ? (self::longDate($saro['or_date'] ?? null, 'F d, Y') ?? '') : '',
+                'corporate_receipts' => stripos($typeOfFundRaw, 'corporate receipt') === 0,
+                'ng_support' => stripos($typeOfFundRaw, 'ng support') === 0,
+                // No Subsidy / Equity data exists anywhere in the system (fims.type_of_fund has no such values) —
+                // these print unchecked, same as before, until there is something to check them from.
+                'subsidy' => false, 'equity' => false,
+                'agency_name' => $isTrustFund ? (string) ($saro['agency_name'] ?? '') : '',
             ];
         }
 
@@ -281,6 +372,51 @@ class PrintPayloadService
             'date' => self::isoDate($caf['created_at'] ?? null),
             'payee_name' => $vendor,
             'payee_office_address' => $vendor !== '' ? $address : '',
+        ];
+
+        if (in_array($dept, ['REGIONAL', 'DISTRICT'], true)) {
+            $payload['issuing_office'] = 'REGIONAL';
+            $payload['ref_type'] = 'RFA';
+            if ($vendor !== '') {
+                $payload['body_variant'] = 'entered_into_with';
+            } else {
+                $payload['body_variant'] = 'in_favor_of';
+                $payload['payee_name'] = $office;
+            }
+        }
+
+        return $payload;
+    }
+
+    /**
+     * An RFA (BudgetAllocationService::fetchById row) -> a CAF print payload BEFORE any fims.caf row exists for it
+     * yet — same shape as cafPayload(), but the amount and fund come straight from the RFA's OWN lines (every
+     * project block, linesOfAllocation() — same total forAllocation()'s own "requested" figure uses), since there
+     * are no CAF lines yet. caf_number and allocation_number stay blank (CafPrintService::model() already prints
+     * "CAF" / leaves the "per RFA# …" footnote out when they are) — and `reminders` marks the certificate as a
+     * preview, printed on the page itself, so it is never mistaken for the real, signed one.
+     */
+    public static function cafPreviewPayload(array $rfa, string $vendorAddress = ''): array
+    {
+        $lines = self::linesOfAllocation($rfa);
+        $amount = array_sum(array_map(fn ($l) => self::num($l['requested_amount'] ?? 0), $lines));
+        $fund = self::fundSource($lines);
+        $dept = self::deptType($rfa['requesting_rc_office_type'] ?? '');
+        $vendor = trim((string) ($rfa['vendor_name'] ?? '')) ?: trim((string) ($rfa['payee_name'] ?? ''));
+        $office = trim((string) ($rfa['requesting_rc_name'] ?? ''));
+        $address = trim($vendorAddress);
+
+        $payload = [
+            'caf_number' => '',
+            'allocation_number' => (string) ($rfa['allocation_number'] ?? ''),
+            'caf_amount' => self::money($amount),
+            'purpose' => (string) ($rfa['description'] ?? ''),
+            'fund_source_name' => $fund,
+            'payee_name' => $vendor,
+            'payee_office_address' => $vendor !== '' ? $address : '',
+            'reminders' => ['heading' => 'PREVIEW — NOT YET CERTIFIED', 'items' => [
+                'This RFA has not reached its final approval yet; its amount, payee and fund source may still change before the real CAF is created.',
+            ]],
         ];
 
         if (in_array($dept, ['REGIONAL', 'DISTRICT'], true)) {

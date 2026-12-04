@@ -1424,7 +1424,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 					</label>
 					<div class="select-loading-wrapper is-loading" id="vendor_wrapper" style="overflow:visible;">
 						<div style="position:relative;overflow:visible;">
-							<input type="text" id="vendor_search" class="form-input" placeholder="Search payee&hellip;"
+							<input type="text" id="vendor_search" class="form-input" placeholder="Search and Type the name of the Payee"
 								maxlength="500" autocomplete="off" disabled required>
 							<div id="vendor_dropdown" class="pc-dropdown"></div>
 						</div>
@@ -1494,27 +1494,25 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 		</div>
 
 		<!-- ── SARO (RFA only, FMD/admin only) ─────────────────────────────────────────── -->
-		<!-- The SARO this RFA is charged to — GET /budget_allocation/saros (dropdown pick only, see sarSetupSearch()); saved as
-		     fund_tracking_id ("03 - alter_table/68"). Optional. It prints in the RFA's "C. Funding Source" block (SARO No. / Date) and is
-		     what Status of Funds lists the RFA under. Shown for an RFA only, AND only to FMD / a superadmin
-		     (CBA_CAN_PRINT_FORM) — it's FMD's own call which SARO an RFA is charged to, not the requesting
-		     office's. sarApplyMode() hides it (and clears it) otherwise; an existing value survives that for a
-		     non-FMD user re-opening a saved RFA regardless — sarSelectFromRecord() restores it from the loaded
-		     record right after, unconditionally. -->
+		<!-- The SARO this RFA is charged to — READ-ONLY: not picked here any more. It is whichever SARO is already
+		     tagged to this RFA's own project (fims.fund_tracking.project_code — "02 - alter_table/91" — set on the
+		     SARO's own form, not on the RFA), found by GET /budget_allocation/saros?project_code=<code> and shown
+		     here purely for confirmation (sarAutoResolveFromProject()). Saved as fund_tracking_id ("03 -
+		     alter_table/68") exactly as before — only HOW it is chosen changed, not what is sent. It prints in the
+		     RFA's "C. Funding Source" block (SARO No. / Date) and is what Status of Funds lists the RFA under.
+		     Shown for an RFA only, AND only to FMD / a superadmin (CBA_CAN_PRINT_FORM) — same population as
+		     before. sarApplyMode() hides it (and clears it) otherwise. -->
 		<div class="form-section" id="saro_section" style="display:none;">
 			<h2 class="section-header">SARO</h2>
 
 			<div class="form-row">
 				<div class="form-group form-group-wide" id="saro_group">
-					<label for="saro_search" class="form-label">SARO <span class="input-hint" style="display:inline;">(Optional)</span></label>
-					<div class="select-loading-wrapper is-loading" id="saro_wrapper" style="overflow:visible;">
-						<div style="position:relative;overflow:visible;">
-							<input type="text" id="saro_search" class="form-input" placeholder="Search SARO number or description&hellip;"
-								maxlength="500" autocomplete="off" disabled>
-							<div id="saro_dropdown" class="pc-dropdown"></div>
-						</div>
-						<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
+					<label for="saro_display" class="form-label">SARO</label>
+					<div class="request-date-wrap">
+						<input type="text" id="saro_display" class="form-input" readonly tabindex="-1">
+						<span class="request-date-lock" aria-hidden="true">&#128274;</span>
 					</div>
+					<input type="hidden" id="fund_tracking_id" name="fund_tracking_id" value="">
 					<div class="saro-balance" id="saro_balance" hidden>
 						<div class="saro-bal-cell">
 							<span class="saro-bal-label">Current balance</span>
@@ -1530,8 +1528,8 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 						</div>
 					</div>
 					<p class="saro-bal-alert" id="saro_bal_alert" role="alert" hidden></p>
-					<div class="error-box" id="saro_error">Failed to load SAROs. Please refresh the page.</div>
-					<p class="input-hint" id="saro_hint">The SARO this RFA is charged to — its current balance shows once one is picked. The RFA's amount is taken off the SARO's balance only once the RFA gets its final approval (recorded in the SARO's transactions), but an RFA that is more than what is left on the SARO cannot be submitted or approved. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
+					<div class="error-box" id="saro_error">Failed to look up the project's SARO. Please refresh the page.</div>
+					<p class="input-hint" id="saro_hint">The SARO already tagged to this RFA's project — fixed, cannot be picked here. Its current balance shows once one is found. The RFA's amount is taken off the SARO's balance only once the RFA gets its final approval (recorded in the SARO's transactions), but an RFA that is more than what is left on the SARO cannot be submitted or approved. It prints in the RFA's Funding Source, and the RFA is listed under it in Status of Funds.</p>
 				</div>
 			</div>
 		</div>
@@ -2672,14 +2670,14 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// Run all dropdown loaders; after they settle, apply CBA autofill if requested.
 		// The app's shared preloader covers the screen meanwhile (cbaHideLoader() takes it down).
 		// NOTE: the COB lists are not loaded here — each line loads its own, from the Program / Sub-Program /
-		// Project chosen above (see cobLoad).
+		// Project chosen above (see cobLoad). The SARO is not a dropdown list any more either — it is resolved
+		// per-project, reactively, once one is picked (sarAutoResolveFromProject()), not preloaded here.
 		window.PagePreloader?.show();
 		var _dropdownLoaders = Promise.allSettled([
 			loadPrograms(),
 			refreshAllocationCount(),
 			loadCategories(),
 			loadVendors(),
-			loadSaros(),
 		]);
 
 		// Take the preloader down once all dropdowns have settled. In edit mode the saved record is still to be
@@ -3861,7 +3859,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 
 			VEND_ALL_DATA = json.data;
 			searchEl.disabled = false;
-			searchEl.placeholder = 'Search payee…';
+			searchEl.placeholder = 'Search and Type the name of the Payee';
 			vendSetupSearch();
 		} catch (err) {
 			console.error('[loadVendors]', err);
@@ -4041,19 +4039,22 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		});
 	}
 
-	// ── SARO (RFA only; a searchable, pick-only combobox) ────────────────────────
-	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date, charged, balance }]: every live SARO (balance = what is left after the RFAs charged to it — its ledger). The picked
-	// fims.fund_tracking.id lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id. It is optional.
-	// What it is for: the RFA print writes the SARO's number and date in its "C. Funding Source" block, and Status of Funds lists the
-	// RFA under that SARO. Typing in the box withdraws the pick (nothing is kept from typed text until a SARO is chosen); typing a SARO
-	// number in full counts as picking it. The whole section shows for an RFA only — sarApplyMode().
-	var SARO_ALL_DATA = [];
-	var SARO_PICKED = null;    // the SARO row picked now — its number and date go into the print preview
-	var SARO_ORIGINAL = '';    // the SARO this record was opened with: taking it OFF an existing RFA has to be said (null) on save, not just left out
-	var SARO_OWN_CHARGE = 0;   // the amount this record already charges that SARO — its saved total, but ONLY once the RFA is Approved (the ledger holds nothing for it before that); inside the SARO's `charged`, given back when checking what is left
-	var SARO_DEBOUNCE = null;
-	var SARO_LIST_MAX = 50;    // rows rendered at once; typing narrows the rest
-	var SARO_HINT = 'The SARO this RFA is charged to — its current balance shows once one is picked. The RFA’s amount is taken off the SARO’s balance only once the RFA gets its final approval (recorded in the SARO’s transactions), but an RFA that is more than what is left on the SARO cannot be submitted or approved. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
+	// ── SARO (RFA only; READ-ONLY — auto-resolved from the project's own tag) ────
+	// GET /budget_allocation/saros?project_code=<code> → the SARO(s) tagged to that project (fims.fund_tracking
+	// .project_code, set on the SARO's OWN form, never here — "02 - alter_table/91"). The RFA no longer picks a
+	// SARO itself: it just shows whichever one is already tagged to its own project, read-only
+	// (sarAutoResolveFromProject(), called from blockProjSelect() / blockProjClearSelection() — the one choke
+	// point every path that sets a block's project runs through, create and edit alike). fims.fund_tracking.id
+	// still lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id exactly as
+	// before — only HOW it gets there changed. What it is for: the RFA print writes the SARO's number and date in
+	// its "C. Funding Source" block, and Status of Funds lists the RFA under that SARO. The whole section shows
+	// for an RFA only — sarApplyMode().
+	var SARO_PICKED = null;       // the SARO currently shown — its number and date go into the print preview
+	var SARO_ORIGINAL = '';       // the SARO this record was SAVED with (edit mode): taking it OFF has to be said (null) on save, not just left out
+	var SARO_OWN_CHARGE = 0;      // this record's own charge against SARO_ORIGINAL, but ONLY once Approved (the ledger holds nothing before that) — given back when checking what is left
+	var SARO_PROJECT_CODE = null; // the project code last resolved — a repeat resolve for the same code is skipped
+	var SARO_LOOKUP_SEQ = 0;      // a stale lookup (the project changed again before the first one answered) must not clobber a newer one
+	var SARO_HINT = 'The SARO already tagged to this RFA’s project — fixed, cannot be picked here. Its current balance shows once one is found. The RFA’s amount is taken off the SARO’s balance only once the RFA gets its final approval (recorded in the SARO’s transactions), but an RFA that is more than what is left on the SARO cannot be submitted or approved. It prints in the RFA’s Funding Source, and the RFA is listed under it in Status of Funds.';
 
 	function sarEl(id) {
 		return document.getElementById(id);
@@ -4136,165 +4137,104 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		sarRenderBalance();
 	}
 
-	async function loadSaros() {
-		var searchEl = sarEl('saro_search');
-		var wrapper = sarEl('saro_wrapper');
-		try {
-			var json = await cba_apiFetch(API_BASE + '/budget_allocation/saros');
-			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Unexpected response format');
-
-			SARO_ALL_DATA = json.data;
-			searchEl.disabled = false;
-			sarSetupSearch();
-		} catch (err) {
-			console.error('[loadSaros]', err);
-			showError('saro_error');
-		} finally {
-			if (wrapper) wrapper.classList.remove('is-loading');
-		}
-	}
-
-	function sarFilter(q) {
-		if (!q) return SARO_ALL_DATA;
-		return SARO_ALL_DATA.filter(function(s) {
-			return String(s.saro_id || '').toLowerCase().includes(q) ||
-				String(s.description || '').toLowerCase().includes(q) ||
-				String(s.fiscal_year || '').includes(q);
-		});
-	}
-
-	function sarRenderDropdown(rows) {
-		var dd = sarEl('saro_dropdown');
-		if (!rows.length) {
-			dd.innerHTML = '<div style="padding:10px 14px;color:var(--afims-text-muted, #62657E);font-size:13px;">No matching SARO</div>';
-			dd.style.display = 'block';
-			return;
-		}
-		var shown = rows.slice(0, SARO_LIST_MAX);
-		dd.innerHTML = shown.map(function(s) {
-			var desc = String(s.description || '');
-			return '<div class="bv-item" data-id="' + pcEsc(s.id) + '">' +
-				'<div class="bv-item-name">' + pcEsc(s.saro_id || ('#' + s.id)) + '</div>' +
-				'<div class="bv-item-sub">' + pcEsc(sarSub(s)) + '</div>' +
-				(desc ? '<div class="bv-item-sub">' + pcEsc(desc.length > 90 ? desc.slice(0, 89) + '…' : desc) + '</div>' : '') +
-				'</div>';
-		}).join('') + (rows.length > shown.length ?
-			'<div style="padding:8px 14px;color:var(--afims-text-muted, #62657E);font-size:11px;">Showing the first ' +
-			shown.length + ' of ' + rows.length + ' — type to narrow the list</div>' : '');
-		dd.style.display = 'block';
-
-		dd.querySelectorAll('.bv-item').forEach(function(item) {
-			item.addEventListener('mousedown', function(e) {
-				e.preventDefault();
-				var s = SARO_ALL_DATA.find(function(x) {
-					return String(x.id) === item.dataset.id;
-				});
-				if (s) sarSelect(s);
-			});
-		});
-	}
-
-	function sarSelect(s) {
+	// Shows a found SARO, read-only.
+	function sarDisplaySet(s) {
 		SARO_PICKED = s;
 		var hidden = sarEl('fund_tracking_id');
-		hidden.value = s.id;
-		hidden.dataset.label = s.saro_id || '';
-
-		sarEl('saro_search').value = s.saro_id || ('#' + s.id);
-		sarEl('saro_dropdown').style.display = 'none';
-		sarEl('saro_hint').textContent = sarNote(s);
+		if (hidden) hidden.value = s.id;
+		var display = sarEl('saro_display');
+		if (display) display.value = s.saro_id || ('#' + s.id);
+		var hint = sarEl('saro_hint');
+		if (hint) hint.textContent = sarNote(s);
 		sarRenderBalance();
 	}
 
-	// The text in the box was edited: whatever was picked is withdrawn.
-	function sarWithdraw() {
+	// No project picked yet, or no SARO tagged to it — the box stays empty, placeholder explaining why.
+	function sarDisplayNone(placeholder) {
 		SARO_PICKED = null;
 		var hidden = sarEl('fund_tracking_id');
 		if (hidden) hidden.value = '';
+		var display = sarEl('saro_display');
+		if (display) { display.value = ''; display.placeholder = placeholder || ''; }
 		var hint = sarEl('saro_hint');
 		if (hint) { hint.textContent = SARO_HINT; hint.style.color = ''; }
 		sarRenderBalance();
 	}
 
-	function sarClear() {
-		sarWithdraw();
-		var searchEl = sarEl('saro_search');
-		if (searchEl) searchEl.value = '';
+	// The project this RFA actually draws from, for the SARO lookup — the FIRST project block's own resolved
+	// project (same "first block represents the whole record" convention cbaAutofillHeaderFromParent() already
+	// uses for Fiscal Year / Document Type / Purpose): a multi-CBA RFA can draw from several projects, but only
+	// one SARO is shown here.
+	function sarCurrentProjectCode() {
+		return (typeof PROJECT_BLOCKS !== 'undefined' && PROJECT_BLOCKS[0]) ? (PROJECT_BLOCKS[0].projectCode || null) : null;
 	}
 
-	// A SARO number typed in full (case-insensitive) counts as picking it. Anything else stays unpicked — the same as no SARO.
-	function sarResolveTyped() {
-		var text = sarEl('saro_search').value.trim().toLowerCase();
-		if (!text || SARO_PICKED) return;
-		var exact = SARO_ALL_DATA.filter(function(s) {
-			return String(s.saro_id || '').trim().toLowerCase() === text;
-		});
-		if (exact.length === 1) sarSelect(exact[0]);   // two SAROs of one number: ambiguous, so it has to be picked from the list
+	// Looks up, and shows read-only, whichever SARO is tagged to the project this RFA draws from
+	// (GET /budget_allocation/saros?project_code=). Called from blockProjSelect() / blockProjClearSelection() —
+	// the one choke point every path that sets or clears a block's project runs through — so it fires whenever
+	// that project resolves or changes, for a brand-new request and an edit-mode restore alike. A no-op outside
+	// RFA (the section is hidden then anyway — sarApplyMode()), and when it is already resolved for this exact
+	// project code (every OTHER block's own project change calls this too, harmlessly, since only block 0 matters
+	// here).
+	async function sarAutoResolveFromProject() {
+		if (document.getElementById('allocation_type').value !== 'RFA') return;
+		var code = sarCurrentProjectCode();
+		if (!code) {
+			SARO_PROJECT_CODE = null;
+			sarDisplayNone('No project picked yet.');
+			return;
+		}
+		if (code === SARO_PROJECT_CODE) return;
+		SARO_PROJECT_CODE = code;
+		var seq = ++SARO_LOOKUP_SEQ;
+		try {
+			var json = await cba_apiFetch(API_BASE + '/budget_allocation/saros?project_code=' + encodeURIComponent(code));
+			if (seq !== SARO_LOOKUP_SEQ) return; // a newer lookup has already landed — this answer is stale
+			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Unexpected response format');
+			if (json.data.length) {
+				sarDisplaySet(json.data[0]);
+			} else {
+				sarDisplayNone('No SARO is tagged to this project yet.');
+			}
+		} catch (err) {
+			console.error('[sarAutoResolveFromProject]', err);
+			if (seq === SARO_LOOKUP_SEQ) showError('saro_error');
+		}
 	}
 
-	// Called by postToApi before the RFA is saved — so clicking straight to Save after typing a full SARO number still works.
-	function sarEnsure() {
-		sarResolveTyped();
-	}
+	// Nothing is typed any more, so there is nothing left to settle — kept as a harmless no-op so its existing
+	// call sites (postToApi / the print-preview builders) need no change.
+	function sarEnsure() {}
 
-	// Edit mode: the saved RFA's SARO. The read answer carries it as `saro` (a SARO deleted since still shows), the list's own copy is preferred.
+	// Edit mode: the saved RFA's own SARO — bookkeeping only (SARO_ORIGINAL / SARO_OWN_CHARGE feed sarFigures()'s
+	// balance math). Shown immediately, synchronously, from the loaded record so the balance panel has something
+	// to work with right away; sarAutoResolveFromProject() (fired moments later, once restoreProjectBlocksFromSaved()
+	// resolves the saved project via blockProjSelectById() -> blockProjSelect()) then confirms it against whatever
+	// the project is CURRENTLY tagged to — normally the very same SARO, since that tag is what put it on this
+	// record to begin with.
 	function sarSelectFromRecord(a) {
 		SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
 		// what this RFA already takes from its SARO: the ledger holds its amount only after the final approval, so a Draft / under-review RFA has nothing inside the SARO's `charged` to give back
 		var sarApproved = String((a && a.status_name) || '').trim().toLowerCase() === 'approved';
 		SARO_OWN_CHARGE = SARO_ORIGINAL && sarApproved ? (Number(a.requested_total) || 0) : 0;
-		if (!SARO_ORIGINAL) return;
-		var s = SARO_ALL_DATA.find(function(x) {
-			return String(x.id) === SARO_ORIGINAL;
-		}) || a.saro;
-		if (s) sarSelect(s);
+		if (SARO_ORIGINAL && a.saro) sarDisplaySet(a.saro);
 	}
 
-	// The section shows for an RFA only; for any other type it is hidden and whatever was picked is dropped.
-	// SARO is for FMD (and a superadmin) to assign, not the requesting office that originates the RFA —
-	// CBA_CAN_PRINT_FORM is the same FMD-or-admin population already computed server-side for the Print
-	// Preview button ($cbaCanPrintForm), reused here since it's exactly the population this needs too.
+	// The section shows for an RFA only; for any other type it is hidden and whatever was shown is dropped.
+	// SARO is FMD's own concern (and a superadmin's), not the requesting office's — CBA_CAN_PRINT_FORM is the same
+	// FMD-or-admin population already computed server-side for the Print Preview button ($cbaCanPrintForm),
+	// reused here since it's exactly the population this needs too.
 	function sarApplyMode() {
 		var isRfa = document.getElementById('allocation_type').value === 'RFA';
 		var show = isRfa && CBA_CAN_PRINT_FORM;
 		var section = sarEl('saro_section');
 		if (section) section.style.display = show ? '' : 'none';
-		if (!show) sarClear();
-	}
-
-	function sarSetupSearch() {
-		var searchEl = sarEl('saro_search');
-		var dd = sarEl('saro_dropdown');
-
-		searchEl.addEventListener('input', function() {
-			var q = this.value.trim().toLowerCase();
-			sarWithdraw();
-			clearTimeout(SARO_DEBOUNCE);
-
-			if (!q) {
-				sarRenderDropdown(sarFilter(''));
-				return;
-			}
-
-			SARO_DEBOUNCE = setTimeout(function() {
-				if (SARO_PICKED) return;
-				sarRenderDropdown(sarFilter(q));
-			}, 150);
-		});
-
-		searchEl.addEventListener('focus', function() {
-			if (!sarEl('fund_tracking_id').value && !this.value.trim()) {
-				sarRenderDropdown(sarFilter(''));
-			}
-		});
-
-		searchEl.addEventListener('blur', function() {
-			clearTimeout(SARO_DEBOUNCE); // a pending search must not reopen the list after the user has left
-			setTimeout(function() {
-				dd.style.display = 'none';
-			}, 150);
-			sarResolveTyped();
-		});
+		if (!show) {
+			SARO_PROJECT_CODE = null;
+			sarDisplayNone('');
+		} else {
+			sarAutoResolveFromProject();
+		}
 	}
 
 	// ── Purchase Request / Purchase Order ────────────────────────────────────────
@@ -4742,6 +4682,12 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		// Fiscal year is still one record-level field — derived from the first block's project, same as the
 		// single-chain flow already did for CBA / RFA / LAA before this.
 		if (PROJECT_BLOCKS[0] && PROJECT_BLOCKS[0].id === blockId) pcDeriveFiscalYearFromProject(proj.project_code);
+		// RFA only: the SARO section follows the FIRST block's own project — this is the one choke point every
+		// path that sets a block's project runs through (the CBA type's own direct pick, RFA/LAA's Parent-CBA
+		// resolution via blockProjSelectById(), and the edit-mode restore, also via blockProjSelectById()), so
+		// one call here covers all of them. A no-op whenever this isn't block 0, or isn't an RFA at all
+		// (sarAutoResolveFromProject() checks both).
+		sarAutoResolveFromProject();
 
 		cobChainChangedForBlock(blockId).then(function() {
 			return autoExpandBlockCobLines(blockId);
@@ -4757,6 +4703,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		}
 		var hidden = document.getElementById('project_code_' + blockId);
 		if (hidden) hidden.value = '';
+		sarAutoResolveFromProject(); // same choke point as blockProjSelect() above — the block may have been block 0
 	}
 
 	// PROJ_MINE_DATA (the logged-in user's own-RC projects — see loadMyProjects()) minus whatever project
@@ -7664,8 +7611,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		clearTimeout(VEND_DEBOUNCE); VEND_DEBOUNCE = null; VEND_SEQ++;
 		VEND_ALL_DATA = [];
 		VEND_MODE = 'none';
-		clearTimeout(SARO_DEBOUNCE); SARO_DEBOUNCE = null;
-		SARO_ALL_DATA = []; SARO_PICKED = null; SARO_ORIGINAL = ''; SARO_OWN_CHARGE = 0;
+		SARO_PICKED = null; SARO_ORIGINAL = ''; SARO_OWN_CHARGE = 0; SARO_PROJECT_CODE = null; SARO_LOOKUP_SEQ++;
 		if (typeof sarRenderBalance === 'function') sarRenderBalance();   // hides the balance panel
 		BAA_ROWS = []; BAA_ROW_SEQ = -1; BAA_ROW_BLOCK = {};
 		BAA_REMOVED = {};

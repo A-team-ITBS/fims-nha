@@ -111,10 +111,20 @@ class BurService
         return 'br.rc_id IN ('.implode(', ', array_map(fn ($id) => $this->str((string) $id), $ids)).')';
     }
 
-    /** @return string[] */
-    private function conditions(?int $fiscalYr, string $scopeRcId, ?string $budgetReferenceNumber = null): array
+    /** "coa.account_code LIKE '...'" scoped to one of PS ('5-01') / MOOE ('5-02'), or either when $type is neither. */
+    private function typeSql(?string $type): string
     {
-        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'", "(coa.account_code LIKE '5-01%' OR coa.account_code LIKE '5-02%')"];
+        return match (strtoupper((string) $type)) {
+            'PS' => "coa.account_code LIKE '5-01%'",
+            'MOOE' => "coa.account_code LIKE '5-02%'",
+            default => "(coa.account_code LIKE '5-01%' OR coa.account_code LIKE '5-02%')",
+        };
+    }
+
+    /** @return string[] */
+    private function conditions(?int $fiscalYr, string $scopeRcId, ?string $budgetReferenceNumber = null, ?string $type = null): array
+    {
+        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'", $this->typeSql($type)];
         if (($scope = $this->rcInSql($scopeRcId)) !== null) {
             $where[] = $scope;
         }
@@ -266,16 +276,17 @@ class BurService
      * The report: one row per chart-of-accounts code that carries approved PS / MOOE budget (directly or through a
      * descendant), each with the seven amount columns (see the class doc) and the same account_id / account_code /
      * account_title / parent_account_id shape chart-of-accounts-page.php's tree already uses. Also the grand totals
-     * (the two roots' figures added together — the KPI cards).
+     * (the two roots' figures added together — the KPI cards). $type ('PS' | 'MOOE') scopes the tree to that one
+     * root only; anything else (null included) returns both.
      */
-    public function fetchRollup(?int $fiscalYr, string $scopeRcId = ''): array
+    public function fetchRollup(?int $fiscalYr, string $scopeRcId = '', ?string $type = null): array
     {
         try {
             $leafRows = App\ExecuteRows(
                 'SELECT coa.account_id, coa.account_code, coa.account_title, coa.parent_account_id,
                         '.$this->sumsSql().'
                  '.$this->fromSql().'
-                 WHERE '.implode(' AND ', $this->conditions($fiscalYr, $scopeRcId)).'
+                 WHERE '.implode(' AND ', $this->conditions($fiscalYr, $scopeRcId, null, $type)).'
                  GROUP BY coa.account_id, coa.account_code, coa.account_title, coa.parent_account_id',
                 'DB'
             ) ?: [];

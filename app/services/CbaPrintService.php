@@ -54,18 +54,24 @@ class CbaPrintService
     }
 
     /**
-     * " necessary to cover the <description>" for the certify sentence. The description is the memo request's as typed
+     * " necessary to cover the <description>" for the certify sentence, as a couple of extra $body runs (append
+     * with ...self::coverPhraseRuns(...)) — [] when there is none. The description is the memo request's as typed
      * (with or without a leading "the"), so "the" is added only when missing — never "the the"; a blank description
      * leaves the phrase out ("funds in the amount of …"), never "to cover the in the amount". Same rule as the LAA.
+     * The description itself is its own run, flagged 'fill' (html() renders that blue — it's the RFA's own typed
+     * content, not the certificate's fixed wording).
      */
-    private static function coverPhrase(string $desc): string
+    private static function coverPhraseRuns(string $desc): array
     {
         $desc = trim($desc);
         if ($desc === '') {
-            return '';
+            return [];
         }
 
-        return ' necessary to cover ' . (preg_match('/^the\s/i', $desc) ? '' : 'the ') . $desc;
+        return [
+            ['text' => ' necessary to cover ' . (preg_match('/^the\s/i', $desc) ? '' : 'the '), 'bold' => false],
+            ['text' => $desc, 'bold' => false, 'fill' => true],
+        ];
     }
 
     /**
@@ -95,16 +101,23 @@ class CbaPrintService
             $fiscalYear = preg_replace('/\D/', '', (string) ($p['fiscal_year'] ?? '')) ?: date('Y');
         }
 
-        // ── Certify paragraph: amount phrases bold ──────────────────────────
-        $body = [
-            ['text' => 'This is to certify that funds' . self::coverPhrase($projectDesc) . ' in the amount of ', 'bold' => false],
-            ['text' => strtoupper(PrintService::amountInWords($primary)) . ' (P' . PrintService::money($primary) . ')', 'bold' => true],
-        ];
+        // ── Certify paragraph: amount phrases bold, every typed/computed figure flagged 'fill' (html() renders those
+        // blue — the RFA's own data, not the certificate's fixed wording) ──────────────────────
+        $body = array_merge(
+            [['text' => 'This is to certify that funds', 'bold' => false]],
+            self::coverPhraseRuns($projectDesc),
+            [
+                ['text' => ' in the amount of ', 'bold' => false],
+                ['text' => strtoupper(PrintService::amountInWords($primary)) . ' (P' . PrintService::money($primary) . ')', 'bold' => true, 'fill' => true],
+            ]
+        );
         if ($cash > 0) {
             $body[] = ['text' => ' with a Cash Requirement in the amount of ', 'bold' => false];
-            $body[] = ['text' => strtoupper(PrintService::amountInWords($cash)) . ' (P' . PrintService::money($cash) . ')', 'bold' => true];
+            $body[] = ['text' => strtoupper(PrintService::amountInWords($cash)) . ' (P' . PrintService::money($cash) . ')', 'bold' => true, 'fill' => true];
         }
-        $body[] = ['text' => ' are provided for in the Approved Corporate Operating Budget for CY ' . $fiscalYear . '.', 'bold' => false];
+        $body[] = ['text' => ' are provided for in the Approved Corporate Operating Budget for CY ', 'bold' => false];
+        $body[] = ['text' => $fiscalYear, 'bold' => false, 'fill' => true];
+        $body[] = ['text' => '.', 'bold' => false];
 
         // ── Validity: CO depends on purpose (the Memo Request form's free-text Purpose pick — "Bidding Purpose"
         // by default, but matched on the word rather than an exact string so any future purpose that is itself
@@ -186,12 +199,22 @@ class CbaPrintService
         $words = preg_replace('/\s+Pesos$/', '', PrintService::amountInWords((float) intdiv($cents, 100)))
             . ($cents % 100 > 0 ? sprintf(' and %02d/100', $cents % 100) : '') . ' Pesos';
 
-        // The amount (in words + figure) is bold, as on the main-office CBA.
-        $body = [
-            ['text' => 'This is to certify that budgetary requirement' . self::coverPhrase($desc) . ' in the amount of ', 'bold' => false],
-            ['text' => $words . ' (P' . PrintService::money($amount) . ')', 'bold' => true],
-            ['text' => ' is provided for in the Approved Corporate Operating Budget' . ($year !== '' ? ' for CY ' . $year : '') . '.', 'bold' => false],
-        ];
+        // The amount (in words + figure) is bold, as on the main-office CBA; every typed/computed figure is also
+        // flagged 'fill' (html() renders those blue), same as there.
+        $body = array_merge(
+            [['text' => 'This is to certify that budgetary requirement', 'bold' => false]],
+            self::coverPhraseRuns($desc),
+            [
+                ['text' => ' in the amount of ', 'bold' => false],
+                ['text' => $words . ' (P' . PrintService::money($amount) . ')', 'bold' => true, 'fill' => true],
+                ['text' => ' is provided for in the Approved Corporate Operating Budget', 'bold' => false],
+            ]
+        );
+        if ($year !== '') {
+            $body[] = ['text' => ' for CY ', 'bold' => false];
+            $body[] = ['text' => $year, 'bold' => false, 'fill' => true];
+        }
+        $body[] = ['text' => '.', 'bold' => false];
 
         $signatory = [
             'name'        => PrintService::text($p['signatory_name'] ?? $p['approved_by_name'] ?? ''),
@@ -251,6 +274,12 @@ class CbaPrintService
         $body = '';
         foreach ($m['body'] as $run) {
             $text  = !empty($run['sup']) ? '<sup>' . $e($run['text']) . '</sup>' : $e($run['text']);
+            // 'fill': the RFA's own typed/computed content (description, amounts, fiscal year — see model() /
+            // coverPhraseRuns()), not the certificate's fixed wording — blue, screen preview only (.fill's own rule
+            // further down is left out entirely for the PDF / DOCX, same as RfaPrintService::html()).
+            if (!empty($run['fill'])) {
+                $text = '<span class="fill">' . $text . '</span>';
+            }
             $body .= $run['bold'] ? '<b>' . $text . '</b>' : $text;
         }
 
@@ -299,11 +328,13 @@ class CbaPrintService
 
         $foot = '';
         if ($m['allocation_number'] !== '') {
-            $foot .= '<div class="allocnum">' . $e($m['allocation_number']) . '</div>';
+            $foot .= '<div class="allocnum fill">' . $e($m['allocation_number']) . '</div>';
         }
         foreach ($m['footnote'] as $line) {
             $label = $e($line['label']);
-            $value = $e($line['value']);
+            // The label ("Source of Funds:", "Program:") is the certificate's own fixed wording; the value is the
+            // request's own data, so it's the one that gets .fill (blue).
+            $value = '<span class="fill">' . $e($line['value']) . '</span>';
             $foot .= '<div>' . ($s['foot_bold'] === 'label' ? '<b>' . $label . '</b>' : $label)
                 . ($s['foot_bold'] === 'value' ? '<b>' . $value . '</b>' : $value) . '</div>';
         }
@@ -354,21 +385,27 @@ class CbaPrintService
             . '.rem table{border-collapse:collapse;width:100%;font-size:10pt;}'
             . '.rem-no{width:18pt;vertical-align:top;font-style:italic;padding:0 0 6pt;}'
             . '.rem-text{text-align:justify;font-style:italic;vertical-align:top;padding:0 0 6pt;}'
+            // Every filled-in / typed detail (the request's own data — description, amounts, fiscal year, Source of
+            // Funds, date, signatory name) prints in this blue instead of black; the certificate's own fixed
+            // wording (including the CAF, same html()) stays black. Screen preview only, same as RfaPrintService —
+            // the actual PDF (Dompdf, $media 'print') and the DOCX (scripts/gen_cba_docx.js) keep the plain black
+            // these have always printed.
+            . ($media !== 'print' ? '.fill{color:#0035A9;}' : '')
             . $styleCss
             . '</style></head>'
             . PrintService::bodyOpen($media, 'sheet', '<div class="hdr">' . $header . '</div>', '<div class="ftr">' . $footer . '</div>')
             . $blankTop
-            . '<p class="date">' . $e($m['date']) . '</p>'
+            . '<p class="date fill">' . $e($m['date']) . '</p>'
             . $blankDate
             . '<p class="title">' . $title . '</p>'
             . $blankTitle
             . $certs
             . ($s['sig_layout'] === 'certified'
-                ? '<p class="sig-lbl">Certified:</p><table class="sig-c"><tr><td class="n">' . $e($m['signatory']['name']) . '</td>'
+                ? '<p class="sig-lbl">Certified:</p><table class="sig-c"><tr><td class="n fill">' . $e($m['signatory']['name']) . '</td>'
                   . '<td class="t">' . $e($m['signatory']['title_lines'][0] ?? '') . '</td></tr>'
                   . (isset($m['signatory']['title_lines'][1]) ? '<tr><td class="t" colspan="2">' . $e($m['signatory']['title_lines'][1]) . '</td></tr>' : '')
                   . '</table>'
-                : '<table class="sig"><tr><td></td><td><div class="sig-name">' . $e($m['signatory']['name']) . '</div>' . $sigTitle . '</td></tr></table>')
+                : '<table class="sig"><tr><td></td><td><div class="sig-name fill">' . $e($m['signatory']['name']) . '</div>' . $sigTitle . '</td></tr></table>')
             . '<div class="foot">' . $foot . '</div>'
             . $reminders
             . PrintService::bodyClose($media, '<div class="ftr">' . $footer . '</div>');

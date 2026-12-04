@@ -735,22 +735,34 @@ class BudgetAllocationService
      * charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount − charged) }. An RFA being edited is already inside
      * `charged` of the SARO it is attached to.
      */
-    public function fetchSaros(): array
+    // $projectCode: when given, narrows to the SARO(s) tagged to that project (fims.fund_tracking.project_code —
+    // "02 - alter_table/91" — set on the SARO's own form, a soft reference to fims.project.project_code, no FK).
+    // An RFA/LAA charges whichever SARO its own project is tagged to (budget-allocation-form.php's SARO section is
+    // read-only for this reason: the tagging happens on the SARO, not here) rather than picking one freely.
+    public function fetchSaros(?string $projectCode = null): array
     {
         try {
+            $projectCode = trim((string) $projectCode);
+            $where = "ft.deleted_at IS NULL";
+            if ($projectCode !== '') {
+                $where .= ' AND ft.project_code = '.App\QuotedValue($projectCode, DataType::STRING, 'DB');
+            }
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, ft.project_code,
+                        ft.agency_name, tt.fund_tracking_code
                  FROM {$this->tableFundTracking} ft
                  {$this->saroJoinSql()}
-                 WHERE ft.deleted_at IS NULL
+                 WHERE {$where}
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
             $charged = (new SaroTransactionService())->chargedBySaro(array_column($rows, 'id'));
+            $ors = $this->latestOrsByParent(array_column($rows, 'id'));
 
-            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged): array {
+            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $ors): array {
                 $amount = round((float) $r['amount'], 2);
                 $took = $charged[(int) $r['id']] ?? 0.0;
+                $or = $ors[(int) $r['id']] ?? null;
 
                 return [
                     'id' => (int) $r['id'],
@@ -759,6 +771,13 @@ class BudgetAllocationService
                     'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
                     'amount' => $amount,
                     'date' => $r['date'] ?? null,
+                    'project_code' => trim((string) ($r['project_code'] ?? '')) ?: null,
+                    'funding_source' => trim((string) ($r['fund_tracking_code'] ?? '')) ?: null,
+                    // Trust Fund only — the OR's own number/date (parent_id → this record), "if any": null when
+                    // the Trust Fund has no OR raised against it yet (latestOrsByParent()).
+                    'agency_name' => trim((string) ($r['agency_name'] ?? '')) ?: null,
+                    'or_no' => $or['saro_id'] ?? null,
+                    'or_date' => $or['date'] ?? null,
                     'charged' => $took,
                     'balance' => round($amount - $took, 2),
                 ];
@@ -770,11 +789,45 @@ class BudgetAllocationService
         }
     }
 
-    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    /** The join that keeps a fund_tracking row to SAROs or Trust Funds (its tracking type's code is SARO / TRUST FUND) — a project can be tagged to either. Alias `ft` is the fund_tracking row. */
     private function saroJoinSql(): string
     {
         return "JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) IN ('SARO', 'TRUST FUND')";
+    }
+
+    /**
+     * For each given fund_tracking id (a SARO or Trust Fund), the most recent live OR (fund_tracking_code = 'OR')
+     * raised against it (parent_id = that id) — { saro_id, date } or absent when it has none yet. Only a Trust
+     * Fund's OR is ever shown (memo-process-readone.php's SARO card), but this works the same for either.
+     *
+     * @param array<int,int|string> $parentIds
+     * @return array<int,array{saro_id:?string,date:?string}>
+     */
+    private function latestOrsByParent(array $parentIds): array
+    {
+        $parentIds = array_values(array_unique(array_filter(array_map('intval', $parentIds))));
+        if (!$parentIds) {
+            return [];
+        }
+        $rows = App\ExecuteRows(
+            "SELECT DISTINCT ON (ft.parent_id) ft.parent_id, ft.saro_id, ft.date
+             FROM {$this->tableFundTracking} ft
+             JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                 AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'OR'
+             WHERE ft.deleted_at IS NULL AND ft.parent_id IN (".implode(', ', $parentIds).')
+             ORDER BY ft.parent_id, ft.id DESC',
+            'DB'
+        ) ?: [];
+        $byParent = [];
+        foreach ($rows as $r) {
+            $byParent[(int) $r['parent_id']] = [
+                'saro_id' => trim((string) ($r['saro_id'] ?? '')) ?: null,
+                'date' => $r['date'] ?? null,
+            ];
+        }
+
+        return $byParent;
     }
 
     /** Whether this is the id of a live SARO (a fund_tracking record of type SARO, not deleted). */
@@ -803,11 +856,21 @@ class BudgetAllocationService
         }
         $byId = [];
         if ($ids) {
+            // tt.fund_tracking_code (fims.fund_tracking_type — SARO / NCA / TRUST FUND / OR) is this record's
+            // "Funding Source": copied onto the RFA alongside its SARO No. and Date, same as those two already
+            // were, so the Process/View modal's own card can show all three (readone/memo-process-readone.php,
+            // mpr_saroReadHtml()/mpr_saroPickerHtml()). A TRUST FUND record also carries agency_name, and (via
+            // latestOrsByParent()) whichever OR was raised against it — that card shows those instead of SARO No.
+            $ors = $this->latestOrsByParent(array_keys($ids));
             foreach (App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
-                 FROM {$this->tableFundTracking} ft WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
+                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+                        ft.agency_name, tt.fund_tracking_code
+                 FROM {$this->tableFundTracking} ft
+                 LEFT JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                 WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
                 'DB'
             ) ?: [] as $s) {
+                $or = $ors[(int) $s['id']] ?? null;
                 $byId[(int) $s['id']] = [
                     'id' => (int) $s['id'],
                     'saro_id' => trim((string) ($s['saro_id'] ?? '')),
@@ -815,6 +878,10 @@ class BudgetAllocationService
                     'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
                     'amount' => round((float) $s['amount'], 2),
                     'date' => $s['date'] ?? null,
+                    'funding_source' => trim((string) ($s['fund_tracking_code'] ?? '')) ?: null,
+                    'agency_name' => trim((string) ($s['agency_name'] ?? '')) ?: null,
+                    'or_no' => $or['saro_id'] ?? null,
+                    'or_date' => $or['date'] ?? null,
                 ];
             }
         }

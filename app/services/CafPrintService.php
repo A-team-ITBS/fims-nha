@@ -140,7 +140,11 @@ class CafPrintService
             'validity'          => '',
             'signatory'         => $signatory,
             'footnote'          => $fund !== '' ? [['label' => 'Source of Fund: ', 'value' => $fund]] : [],   // footnote line 2
-            'reminders'         => ['heading' => '', 'items' => []],
+            // A real CAF (PrintPayloadService::cafPayload()) never sends this, so it stays empty as it always has; a
+            // PREVIEW built straight from an RFA that has no CAF yet (PrintPayloadService::cafPreviewPayload()) sends
+            // one, so the printed page itself says so — not just the preview pane's title — and is never mistaken
+            // for the real, signed certificate.
+            'reminders'         => isset($p['reminders']) && is_array($p['reminders']) ? $p['reminders'] : ['heading' => '', 'items' => []],
             'footer_text'       => LetterheadLayoutService::DEFAULT_FOOTER_TEXT,
             'header_parts'      => null,
             'file_base'         => preg_match('/^CAF/i', $cafNumber)

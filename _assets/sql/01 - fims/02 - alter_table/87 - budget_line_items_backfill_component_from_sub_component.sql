@@ -18,8 +18,7 @@
 -- ============================================================
 
 UPDATE fims.budget_line_items li
-SET component_id = ct.component_type_id,
-    updated_at = CURRENT_TIMESTAMP
+SET component_id = ct.component_type_id
 FROM fims.sub_component_type sct
 JOIN fims.component_type ct
      ON ct.deleted_at IS NULL

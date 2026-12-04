@@ -43,6 +43,20 @@ $app->get('/print/payload/caf/{id:[0-9]+}', function ($request, $response, $args
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// GET /print/payload/caf-preview/{allocationId} — an RFA that has no fims.caf row yet (still under review): what its CAF would
+// read, built straight from the RFA itself. Same FMD/admin gate as the real GET /print/payload/caf/{id} above.
+$app->get('/print/payload/caf-preview/{allocationId:[0-9]+}', function ($request, $response, $args) use ($PrintPayloadService) {
+    try {
+        $result = $PrintPayloadService->forCafPreview($args['allocationId'], (int) $request->getAttribute('user_id'));
+
+        return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
+    } catch (\Throwable $e) {
+        LogError('GET /print/payload/caf-preview ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Print a form from a payload. {doc} = cba | caf | rfa | laa
 // Body: { format: html|pdf|docx, ...payload } — payload fields are documented on each
 // form's model() (CbaPrintService, CafPrintService, RfaPrintService, LaaPrintService); `letterhead`

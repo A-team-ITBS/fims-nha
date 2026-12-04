@@ -97,6 +97,24 @@ $app->get('/budget_line_item/{id}/earmarks', function ($request, $response, $arg
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// The SAME live fields /budget_line_item/approved shows (Component, Sub-Component, Source of Fund, Program
+// Source, Available Amount), by budget_line_item_id instead of "approved for this project" — for the Memo
+// Request Process modal's own "Budget Details" card (memo-process-readone.php), which already knows which
+// line(s) a request references (budget_allocation.line_transaction) but never fetched their live details.
+// ?ids=1,2,3 (comma-separated budget_line_item_id values); unknown/deleted ids are silently dropped.
+$app->get('/budget_line_item/by_ids', function ($request, $response, $args) use ($BudgetLineItemService) {
+    try {
+        $ids = array_filter(explode(',', (string) ($request->getQueryParams()['ids'] ?? '')), fn ($v) => trim($v) !== '');
+        $result = $BudgetLineItemService->fetchByIds($ids);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /budget_line_item/by_ids ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Read one
 $app->get('/budget_line_item/read/{id}', function ($request, $response, $args) use ($BudgetLineItemService) {
     try {
