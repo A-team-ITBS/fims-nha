@@ -10,80 +10,58 @@ use PHPMaker2024\FIMS\DataType;
  * LEFT JOINs (no SQL views, nothing written). Routes: app/routes/far_report.php. Diagram: FAR-ERD.md (repo root).
  *
  *   FAR 1   fetchFar1()   Appropriations, Allotments, Obligations, Disbursements and Balances — per Program / Project
- *   FAR 1-A fetchFar1a()  the same figures per Object of Expenditure (PS / MOOE / CO / Others) and account code
+ *   FAR 1-A fetchFar1a()  the same figures as FAR 1 per Object of Expenditure (PS / MOOE / CO / Others) and account code
  *   FAR 3   fetchFar3()   Aging of Due and Demandable (approved but unpaid) Obligations, as of a date
  *   FAR 4   fetchFar4()   Monthly Report of Disbursements — checks + ADA per bank account, against the NCAs received
  *   FAR 5   fetchFar5()   Quarterly Report of Revenues and Other Receipts — Official Receipts per revenue account
  *
- * Where the numbers come from:
- *   Appropriation  Approved budget requests: budget_req -> budget_req_program -> budget_req_project -> budget_line_items
- *                  (suggested_amount, else proposed_amount)
- *   Allotment      Approved LAAs (budget_allocation, allocation_type LAA); SAROs (fund_tracking type 1) as a total
- *   (RFA / LAA program, project and line_transaction live in budget_allocation_project — one row per project block.)
- *   Obligation     Approved RFAs (budget_allocation, allocation_type RFA) — the sum of their line_transaction
- *                  "requested_amount"s. Obligation date = when it was Approved (status_change_log), else updated_at.
- *   Disbursement   An obligation is disbursed when the DV it is drawn into (budget_allocation.dv_id) is released by
- *                  Treasury (disbursement_vouchers.treasury_released_at). One DV can cover several RFAs, so the RFA's
- *                  own amount is used, not the DV's.
+ * Where the numbers come from (FAR 1 and FAR 1-A follow the budget process COB -> CBA -> RFA / LAA -> DV; see far1Figures()):
+ *   Appropriation  Approved budget requests' line items: budget_line_items.revised_amount (= suggested_amount + the revision /
+ *                  realignment / supplemental ledger), the COB's Revised Amount. Lines with no project (COE) are included.
+ *   Allotment      What is reserved on the lines: CBA / CFA earmarks still 'active' + what RFAs / LAAs have drawn ('converted')
+ *                  (budget_line_item_earmark), the COB's "CBA Requested". SAROs (fund_tracking type 1) are shown as a total only.
+ *   Obligation     Approved RFAs AND LAAs: their 'converted' earmark rows (the same draw that raises budget_line_items.obligation).
+ *                  Obligation date = when it was Approved (status_change_log), else the earmark's released_at.
+ *   Disbursement   The DV an RFA / LAA is drawn into (budget_allocation.dv_id), once RELEASED by Treasury: the voucher's gross_amount
+ *                  spread over the RFAs / LAAs that point at it, in proportion to what each drew. Date = treasury_released_at.
+ *   FAR 1 groups these figures by the budget line's Program / Project, FAR 1-A by its chart-of-accounts account (budget_line_items.account_id).
+ *   FAR 3 uses the same obligation and DV definitions, per RFA / LAA, as of a date: unpaid = what the RFA / LAA drew less its DV's share once that DV
+ *   was RELEASED by Treasury; due date = the PO's Delivery Acceptance date (inspection_acceptance_report), else its IAR date, else the obligation date.
  *   FAR 4          checks (check_date) + ada_releases (ada_date), NCAs = fund_tracking type 2 by bank account number.
  *   FAR 5          official_receipts + official_receipt_lines (the credited / revenue accounts).
  *
- * Object of Expenditure (FAR 1-A, FAR 4) comes from the account code: 5-01 PS, 5-02 / 5-03 MOOE, 1-06 / 1-07 CO.
+ * Object of Expenditure of a budget line (FAR 1-A) is the COB's rule (CobService::expenseClassSql): 5-01 PS, 5-02 MOOE, any 1-… account CO, else
+ * Others. FAR 4 classifies a paid DV line by its account instead: 5-01 PS, 5-02 / 5-03 MOOE, 1-06 / 1-07 CO.
  * RC scope (FAR 1, 1-A, 3): the route passes rc_id; that RC and the RCs under it. FAR 4 / 5 are agency-wide.
  */
 class FarReportService
 {
     private const TT_SARO = 1;
     private const TT_NCA = 2;
+    private const NO_PROGRAM = 'No program (COE and unassigned lines)';
 
     /* ═════════════════════════════ FAR 1 ═════════════════════════════ */
 
-    /** Filters: fiscal_year (default this year), rc_id (from the route). One row per Program / Project + totals. */
+    /**
+     * Filters: fiscal_year (default this year), rc_id (from the route). One row per Program / Project + totals.
+     *
+     * Follows the budget process (system_docs/process-flow, BudgetLineBalanceSql), per budget line, grouped by the line's own Program / Project
+     * (see far1Figures()):
+     *   Appropriation = revised_amount of the Approved budget requests' lines (COB "Revised Amount")
+     *   Allotment     = reserved by CBA / CFA ('active' earmarks) + drawn by RFAs / LAAs ('converted') (COB "CBA Requested")
+     *   Obligation    = drawn by approved RFAs and LAAs, by the quarter they were approved
+     *   Disbursement  = released DVs' gross, shared out over the RFAs / LAAs they pay, by the quarter Treasury released them
+     *   Not yet released = Appropriation - Allotment (COB "Remaining Balance") · Not yet obligated = Allotment - Obligation (still held by CBAs)
+     *   · Not yet paid = Obligation - Disbursement (RFA / LAA Monitoring "Account Payable")
+     */
     public function fetchFar1(array $filters = []): array
     {
         try {
             $fy = $this->fiscalYear($filters);
-            $rows = [];
-            $key = fn ($r) => ($r['program_code'] ?? '') . '|' . ($r['project_code'] ?? '');
-            $blank = fn ($r) => [
-                'program_code' => $r['program_code'] ?? null, 'program_name' => $r['program_name'] ?? null,
-                'project_code' => $r['project_code'] ?? null, 'project_name' => $r['project_name'] ?? null,
-                'appropriation' => 0.0, 'allotment' => 0.0,
-                'obligation_q1' => 0.0, 'obligation_q2' => 0.0, 'obligation_q3' => 0.0, 'obligation_q4' => 0.0, 'obligation' => 0.0,
-                'disbursement_q1' => 0.0, 'disbursement_q2' => 0.0, 'disbursement_q3' => 0.0, 'disbursement_q4' => 0.0, 'disbursement' => 0.0,
-            ];
-
-            // 1. Appropriations
-            foreach ($this->appropriationRows($fy, $filters, 'brp.program_code, brj.project_code') as $r) {
-                $rows[$key($r)] ??= $blank($r);
-                $rows[$key($r)]['appropriation'] += (float) $r['amount'];
-            }
-
-            // 2. Allotments (approved LAAs)
-            foreach ($this->allocationRows('LAA', $fy, $filters) as $r) {
-                $rows[$key($r)] ??= $blank($r);
-                $rows[$key($r)]['allotment'] += (float) $r['amount'];
-            }
-
-            // 3. Obligations and disbursements (approved RFAs), by quarter
-            foreach ($this->allocationRows('RFA', $fy, $filters) as $r) {
-                $k = $key($r);
-                $rows[$k] ??= $blank($r);
-                $amt = (float) $r['amount'];
-                $q = $this->quarterOf($r['obligated_at'], $fy);
-                if ($q) {
-                    $rows[$k]["obligation_q{$q}"] += $amt;
-                    $rows[$k]['obligation'] += $amt;
-                }
-                $dq = $this->quarterOf($r['disbursed_at'], $fy);
-                if ($dq) {
-                    $rows[$k]["disbursement_q{$dq}"] += $amt;
-                    $rows[$k]['disbursement'] += $amt;
-                }
-            }
-
-            $rows = array_values(array_map([$this, 'withBalances'], $rows));
-            usort($rows, fn ($a, $b) => strcmp($a['program_code'] . '|' . $a['project_code'], $b['program_code'] . '|' . $b['project_code']));
+            $rows = array_values(array_map([$this, 'withBalances'], $this->far1Figures($fy, $filters, 'project')));
+            // Program / Project order; the lines with no program (COE) last
+            $order = fn ($r) => ($r['program_code'] === null || $r['program_code'] === '' ? '~' : $r['program_code']) . '|' . ($r['project_code'] ?? '');
+            usort($rows, fn ($a, $b) => strcmp($order($a), $order($b)));
 
             $totals = $this->sumColumns($rows);
             $totals['saro_allotment'] = $this->saroTotal($fy);
@@ -98,44 +76,22 @@ class FarReportService
 
     /* ═════════════════════════════ FAR 1-A ═════════════════════════════ */
 
-    /** Filters: fiscal_year, rc_id. One row per account, grouped by object class (PS / MOOE / CO / Others) + totals. */
+    /**
+     * Filters: fiscal_year, rc_id. FAR 1's Appropriation / Allotment / Obligation / Disbursement and balances (same definitions, same total), per account
+     * of the budget line (budget_line_items.account_id -> chart_of_accounts), grouped by object class (PS / MOOE / CO / Others) + totals. The year's
+     * totals are shown, not the quarters.
+     */
     public function fetchFar1a(array $filters = []): array
     {
         try {
             $fy = $this->fiscalYear($filters);
-            $rows = [];
-            $blank = fn ($code, $title) => [
-                'object_class' => $this->objectClass($code), 'account_code' => $code, 'account_title' => $title,
-                'appropriation' => 0.0, 'allotment' => 0.0, 'obligation' => 0.0, 'disbursement' => 0.0,
-            ];
-
-            foreach ($this->appropriationRows($fy, $filters, 'coa.account_code, coa.account_title') as $r) {
-                $code = $r['account_code'] ?? '';
-                $rows[$code] ??= $blank($code, $r['account_title']);
-                $rows[$code]['appropriation'] += (float) $r['amount'];
-            }
-
-            // Allotments, obligations and disbursements: one row per line of each approved LAA / RFA
-            foreach (['LAA', 'RFA'] as $type) {
-                foreach ($this->allocationLineRows($type, $fy, $filters) as $r) {
-                    $code = $r['account_code'] ?? '';
-                    $rows[$code] ??= $blank($code, $r['account_title']);
-                    $amt = (float) $r['amount'];
-                    if ($type === 'LAA') {
-                        $rows[$code]['allotment'] += $amt;
-                        continue;
-                    }
-                    if ($this->quarterOf($r['obligated_at'], $fy)) {
-                        $rows[$code]['obligation'] += $amt;
-                    }
-                    if ($this->quarterOf($r['disbursed_at'], $fy)) {
-                        $rows[$code]['disbursement'] += $amt;
-                    }
-                }
-            }
+            $quarters = array_flip(['obligation_q1', 'obligation_q2', 'obligation_q3', 'obligation_q4', 'disbursement_q1', 'disbursement_q2', 'disbursement_q3', 'disbursement_q4']);
+            $rows = array_values(array_map(
+                fn ($r) => $this->withBalances(array_diff_key($r, $quarters)),
+                $this->far1Figures($fy, $filters, 'account')
+            ));
 
             $order = ['PS' => 1, 'MOOE' => 2, 'CO' => 3, 'Others' => 4];
-            $rows = array_values(array_map([$this, 'withBalances'], $rows));
             usort($rows, fn ($a, $b) => [$order[$a['object_class']], $a['account_code']] <=> [$order[$b['object_class']], $b['account_code']]);
 
             // Subtotal per object class
@@ -156,12 +112,88 @@ class FarReportService
         }
     }
 
+    /**
+     * The figures behind FAR 1 and FAR 1-A, one row per $by = 'project' (Program / Project) or 'account' (chart-of-accounts account), before the balance
+     * columns. Appropriation is read from the budget lines (far1AppropriationRows()); allotment, obligation and disbursement from the earmarks of the
+     * CBAs / CFAs / RFAs / LAAs drawn on those lines (far1EarmarkRows()), so both reports add up to the same totals.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function far1Figures(int $fy, array $filters, string $by): array
+    {
+        $byAccount = $by === 'account';
+        $amounts = [
+            'appropriation' => 0.0, 'allotment' => 0.0,
+            'obligation_q1' => 0.0, 'obligation_q2' => 0.0, 'obligation_q3' => 0.0, 'obligation_q4' => 0.0, 'obligation' => 0.0,
+            'disbursement_q1' => 0.0, 'disbursement_q2' => 0.0, 'disbursement_q3' => 0.0, 'disbursement_q4' => 0.0, 'disbursement' => 0.0,
+        ];
+        $key = $byAccount
+            ? fn ($r) => (string) ($r['account_code'] ?? '')
+            : fn ($r) => ($r['program_code'] ?? '') . '|' . ($r['project_code'] ?? '');
+        $blank = $byAccount
+            ? fn ($r) => [
+                'object_class' => $this->budgetObjectClass($r['account_code'] ?? null),
+                'account_code' => (string) ($r['account_code'] ?? ''),
+                'account_title' => ($r['account_code'] ?? '') === '' ? '(No account)' : ($r['account_title'] ?? null),
+            ] + $amounts
+            : fn ($r) => [
+                'program_code' => $r['program_code'] ?? null,
+                'program_name' => ($r['program_code'] ?? '') === '' ? self::NO_PROGRAM : ($r['program_name'] ?? null),
+                'project_code' => $r['project_code'] ?? null, 'project_name' => $r['project_name'] ?? null,
+            ] + $amounts;
+
+        $rows = [];
+
+        // 1. Appropriations: the revised amount of every line of the year's Approved budget requests
+        foreach ($this->far1AppropriationRows($fy, $filters, $byAccount) as $r) {
+            $rows[$key($r)] ??= $blank($r);
+            $rows[$key($r)]['appropriation'] += (float) $r['amount'];
+        }
+
+        // 2-4. Allotments, obligations and disbursements: one row per earmark of a not-deleted CBA / CFA / RFA / LAA
+        foreach ($this->far1EarmarkRows($fy, $filters) as $r) {
+            $drawn = $r['status'] === 'converted' && in_array($r['allocation_type'], ['RFA', 'LAA'], true);   // an RFA / LAA's draw
+            if ($r['status'] !== 'active' && !$drawn) {   // a CBA row that was already drawn down holds nothing any more
+                continue;
+            }
+            $k = $key($r);
+            $rows[$k] ??= $blank($r);
+            $amt = (float) $r['amount'];
+            $rows[$k]['allotment'] += $amt;   // reserved by a CBA / CFA, or already drawn from one
+            if (!$drawn) {
+                continue;
+            }
+
+            $q = $this->quarterOfYear($r['obligated_at'], $fy);
+            if ($q) {
+                $rows[$k]["obligation_q{$q}"] += $amt;
+                $rows[$k]['obligation'] += $amt;
+            }
+
+            // the voucher's gross, in proportion to what this RFA / LAA drew of everything its voucher pays
+            if ($r['dv_status'] === 'RELEASED' && (float) $r['dv_total'] > 0) {
+                $dq = $this->quarterOf($r['disbursed_at'], $fy);
+                if ($dq) {
+                    $share = (float) $r['dv_gross'] * $amt / (float) $r['dv_total'];
+                    $rows[$k]["disbursement_q{$dq}"] += $share;
+                    $rows[$k]['disbursement'] += $share;
+                }
+            }
+        }
+
+        return $rows;
+    }
+
     /* ═════════════════════════════ FAR 3 ═════════════════════════════ */
 
     /**
-     * Filters: as_of (YYYY-MM-DD, default today), rc_id — no fiscal year: every approved RFA of ANY year not yet paid on as_of
-     * (no DV, or its DV not released by Treasury by then), aged from the due date: the IAR date of the RFA's
-     * PO (goods accepted), else the obligation date.
+     * Filters: as_of (YYYY-MM-DD, default today), rc_id. No fiscal year: every approved RFA and LAA of ANY year that is obligated on as_of and not
+     * fully paid by then, aged from its due date. Same definitions as FAR 1 (see far1Figures()):
+     *   obligated = what the RFA / LAA drew from its CBA (the 'converted' earmarks), from the date it was Approved;
+     *   paid      = its DV's gross, shared over what that DV's RFAs / LAAs drew, once the DV is RELEASED by Treasury on or before as_of;
+     *   unpaid    = obligated - paid (a part-paid or cancelled / unreleased DV leaves it unpaid). 'amount' is the unpaid amount.
+     * Due date = the day the PO's delivery was accepted (Delivery Acceptance), else the day its IAR was opened, else the obligation date (an RFA / LAA
+     * with no PO, or no delivery yet, has no due date of its own); only dates on or before as_of count.
      */
     public function fetchFar3(array $filters = []): array
     {
@@ -170,23 +202,35 @@ class FarReportService
 
             $rows = [];
             $buckets = ['0_30' => 0.0, '31_90' => 0.0, '91_365' => 0.0, 'over_365' => 0.0];
-            foreach ($this->allocationRows('RFA', null, $filters, true) as $r) {
+            foreach ($this->far3Rows($filters) as $r) {
                 $obligated = substr((string) $r['obligated_at'], 0, 10);
                 if ($obligated === '' || $obligated > $asOf) {
                     continue;   // not yet obligated on the as-of date
                 }
-                $paid = substr((string) $r['disbursed_at'], 0, 10);
-                if ($paid !== '' && $paid <= $asOf) {
-                    continue;   // already paid
+                $amount = (float) $r['amount'];
+
+                // paid on the as-of date: the DV's share, once Treasury has released it
+                $released = substr((string) $r['dv_released_at'], 0, 10);
+                $dvReleased = $r['dv_status'] === 'RELEASED' && $released !== '' && $released <= $asOf;
+                $paid = $dvReleased && (float) $r['dv_total'] > 0 ? min($amount, (float) $r['dv_gross'] * $amount / (float) $r['dv_total']) : 0.0;
+                $unpaid = round($amount - $paid, 2);
+                if ($unpaid <= 0.004) {
+                    continue;   // fully paid
                 }
-                $due = substr((string) ($r['iar_date'] ?: $obligated), 0, 10);
-                $days = max(0, (int) ((strtotime($asOf) - strtotime($due)) / 86400));
+
+                $accepted = substr((string) $r['accepted_at'], 0, 10);
+                $iar = substr((string) $r['iar_opened_at'], 0, 10);
+                $due = $accepted !== '' && $accepted <= $asOf ? $accepted : ($iar !== '' && $iar <= $asOf ? $iar : $obligated);
+                $days = max(0, (int) round((strtotime($asOf) - strtotime($due)) / 86400));
                 $bucket = $days <= 30 ? '0_30' : ($days <= 90 ? '31_90' : ($days <= 365 ? '91_365' : 'over_365'));
-                $amt = round((float) $r['amount'], 2);
-                $buckets[$bucket] += $amt;
+                $buckets[$bucket] += $unpaid;
+
+                // where its voucher stands ON the as-of date (a voucher released later was still in process then)
+                $dvState = $r['dv_no'] === null ? null : ($r['dv_status'] === 'RELEASED' ? ($dvReleased ? 'RELEASED' : 'IN PROCESS') : $r['dv_status']);
 
                 $rows[] = [
                     'allocation_id' => (int) $r['allocation_id'],
+                    'allocation_type' => $r['allocation_type'],
                     'allocation_number' => $r['allocation_number'],
                     'request_referrence_no' => $r['request_referrence_no'],
                     'payee' => $r['vendor_name'],
@@ -195,14 +239,17 @@ class FarReportService
                     'project_code' => $r['project_code'],
                     'po_number' => $r['po_number'],
                     'dv_no' => $r['dv_no'],
+                    'dv_status' => $dvState,
                     'obligated_date' => $obligated,
                     'due_date' => $due,
                     'days_outstanding' => $days,
                     'age_bucket' => $bucket,
-                    'amount' => $amt,
+                    'obligated_amount' => round($amount, 2),
+                    'paid_amount' => round($paid, 2),
+                    'amount' => $unpaid,
                 ];
             }
-            usort($rows, fn ($a, $b) => $b['days_outstanding'] <=> $a['days_outstanding']);
+            usort($rows, fn ($a, $b) => $b['days_outstanding'] <=> $a['days_outstanding'] ?: strcmp((string) $a['allocation_number'], (string) $b['allocation_number']));
 
             $buckets = array_map(fn ($v) => round($v, 2), $buckets);
 
@@ -373,110 +420,141 @@ class FarReportService
 
     /* ═════════════════════════════ Queries ═════════════════════════════ */
 
-    /** Approved budget requests' line items for the year, grouped by $groupBy (columns from brp / brj / coa). */
-    private function appropriationRows(int $fy, array $filters, string $groupBy): array
+    /**
+     * FAR 1 / FAR 1-A appropriation: the revised amount (suggested_amount + the revision ledger, the COB's Revised Amount) of every budget line of the
+     * year's Approved budget requests, per Program / Project or ($byAccount) per account. The line items are read straight from the request
+     * (budget_reference_number), so a COE line, which has no project, is counted too, under no program.
+     */
+    private function far1AppropriationRows(int $fy, array $filters, bool $byAccount = false): array
     {
         $where = ["br.fiscal_yr = {$fy}", "st.name = 'Approved'"];
         if ($rc = $this->rcWhere($filters, 'br.rc_id')) {
             $where[] = $rc;
         }
-        $names = str_contains($groupBy, 'program_code')
-            ? ', MAX(pg.program_name) AS program_name, MAX(pj.project_name) AS project_name'
-            : '';
+        $select = $byAccount
+            ? 'coa.account_code, MAX(coa.account_title) AS account_title'
+            : 'brp.program_code, brj.project_code, MAX(pg.program_name) AS program_name, MAX(pj.project_name) AS project_name';
+        $group = $byAccount ? 'coa.account_code' : 'brp.program_code, brj.project_code';
 
         return App\ExecuteRows(
-            "SELECT {$groupBy}{$names}, SUM(COALESCE(li.suggested_amount, li.proposed_amount, 0)) AS amount
-             FROM fims.budget_req br
-             LEFT JOIN fims.settings_status st     ON st.id = br.status_id
-             LEFT JOIN fims.budget_req_program brp ON brp.budget_reference_number = br.budget_reference_number
-             LEFT JOIN fims.budget_req_project brj ON brj.budget_req_program_id = brp.budget_req_program_id
-             LEFT JOIN fims.budget_line_items li   ON li.budget_req_project_id = brj.budget_req_project_id
-             LEFT JOIN fims.chart_of_accounts coa  ON coa.account_id = li.account_id
-             LEFT JOIN fims.program pg             ON pg.program_code = brp.program_code
-             LEFT JOIN fims.project pj             ON pj.project_code = brj.project_code
+            "SELECT {$select}, SUM(COALESCE(li.revised_amount, 0)) AS amount
+             FROM fims.budget_line_items li
+             JOIN fims.budget_req br                ON br.budget_reference_number = li.budget_reference_number
+             JOIN fims.settings_status st           ON st.id = br.status_id
+             LEFT JOIN fims.budget_req_project brj  ON brj.budget_req_project_id = li.budget_req_project_id
+             LEFT JOIN fims.budget_req_program brp  ON brp.budget_req_program_id = brj.budget_req_program_id
+             LEFT JOIN fims.program pg              ON pg.program_code = brp.program_code
+             LEFT JOIN fims.project pj              ON pj.project_code = brj.project_code
+             LEFT JOIN fims.chart_of_accounts coa   ON coa.account_id = li.account_id
              WHERE " . implode(' AND ', $where) . "
-             GROUP BY {$groupBy}",
+             GROUP BY {$group}",
             'DB'
         ) ?: [];
     }
 
     /**
-     * Approved RFAs / LAAs of the year, one row each: amount, obligation date, Treasury release date of its DV.
-     * $withDetails adds the payee, RC, DV number and IAR date (FAR 3).
+     * FAR 1 / FAR 1-A allotment / obligation / disbursement: one row per earmark (budget_line_item_earmark) of a not-deleted allocation, on a line of
+     * the year's Approved budget requests, with the line's Program / Project and account. 'active' = still reserved by a CBA / CFA; 'converted' of an
+     * RFA / LAA = drawn by it. obligated_at = when the RFA / LAA was Approved (status_change_log), else when its earmark was released (written at
+     * approval). dv_* = the voucher the allocation is drawn into and dv_total = everything the RFAs / LAAs of that voucher drew, to share its gross out.
      */
-    private function allocationRows(string $type, ?int $fy, array $filters, bool $withDetails = false): array
+    private function far1EarmarkRows(int $fy, array $filters): array
     {
-        $details = $withDetails
-            ? ', a.allocation_number, a.request_referrence_no, a.po_number, v.vendor_name, rc.rc_name, dv.dv_no, iar.iar_date'
-            : '';
+        $where = ["br.fiscal_yr = {$fy}", "bst.name = 'Approved'", "e.status IN ('active', 'converted')"];
+        if ($rc = $this->rcWhere($filters, 'a.requesting_rc_id')) {
+            $where[] = $rc;
+        }
 
         return App\ExecuteRows(
-            "SELECT a.allocation_id, bap.program_code, bap.project_code, pg.program_name, pj.project_name,
-                    {$this->amountSql('bap')} AS amount,
-                    COALESCE(ok.changed_at, a.updated_at, a.created_at) AS obligated_at,
-                    dv.treasury_released_at AS disbursed_at{$details}
-             FROM fims.budget_allocation a
-             {$this->allocationJoins()}
-             WHERE {$this->allocationWhere($type, $fy, $filters)}
-             ORDER BY a.allocation_id, bap.sort_order",
-            'DB'
-        ) ?: [];
-    }
-
-    /** Approved RFAs / LAAs of the year, one row per line_transaction line, with its account (FAR 1-A). */
-    private function allocationLineRows(string $type, int $fy, array $filters): array
-    {
-        return App\ExecuteRows(
-            "SELECT ln.value->>'account_code' AS account_code,
-                    COALESCE(coa.account_title, ln.value->>'account_title') AS account_title,
-                    {$this->numericSql("ln.value->'requested_amount'")} AS amount,
-                    COALESCE(ok.changed_at, a.updated_at, a.created_at) AS obligated_at,
-                    dv.treasury_released_at AS disbursed_at
-             FROM fims.budget_allocation a
-             {$this->allocationJoins()}
-             CROSS JOIN LATERAL jsonb_array_elements({$this->linesSql('bap')}) AS ln(value)
-             LEFT JOIN fims.chart_of_accounts coa ON coa.account_code = ln.value->>'account_code'
-             WHERE {$this->allocationWhere($type, $fy, $filters)} AND jsonb_typeof(ln.value) = 'object'",
-            'DB'
-        ) ?: [];
-    }
-
-    /** The LEFT JOINs every allocation query shares. */
-    private function allocationJoins(): string
-    {
-        // the RFA / LAA project blocks (program, project and line_transaction moved there from budget_allocation)
-        return "LEFT JOIN fims.settings_status st      ON st.id = a.status_id
-             LEFT JOIN fims.budget_allocation_project bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
-             LEFT JOIN fims.program pg               ON pg.program_code = bap.program_code
-             LEFT JOIN fims.project pj               ON pj.project_code = bap.project_code
-             LEFT JOIN fims.vendors v                ON v.vendor_id = a.vendor_id
-             LEFT JOIN fims.responsibility_code rc   ON rc.rc_id = a.requesting_rc_id
+            "SELECT brp.program_code, brj.project_code, pg.program_name, pj.project_name, coa.account_code, coa.account_title,
+                    e.amount, e.status, UPPER(a.allocation_type) AS allocation_type,
+                    COALESCE(ok.changed_at, e.released_at, a.updated_at, a.created_at) AS obligated_at,
+                    UPPER(ds.name) AS dv_status, dv.gross_amount AS dv_gross,
+                    COALESCE(dv.treasury_released_at, dv.updated_at) AS disbursed_at, dvt.total AS dv_total
+             FROM fims.budget_line_item_earmark e
+             JOIN fims.budget_allocation a          ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL
+             JOIN fims.budget_line_items li         ON li.budget_line_item_id = e.budget_line_item_id
+             JOIN fims.budget_req br                ON br.budget_reference_number = li.budget_reference_number
+             JOIN fims.settings_status bst          ON bst.id = br.status_id
+             LEFT JOIN fims.budget_req_project brj  ON brj.budget_req_project_id = li.budget_req_project_id
+             LEFT JOIN fims.budget_req_program brp  ON brp.budget_req_program_id = brj.budget_req_program_id
+             LEFT JOIN fims.program pg              ON pg.program_code = brp.program_code
+             LEFT JOIN fims.project pj              ON pj.project_code = brj.project_code
+             LEFT JOIN fims.chart_of_accounts coa   ON coa.account_id = li.account_id
              LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = a.dv_id
+             LEFT JOIN fims.settings_status ds      ON ds.id = dv.status_id
              LEFT JOIN LATERAL (
                  SELECT MAX(l.changed_at) AS changed_at FROM fims.status_change_log l
                  WHERE l.status_for = 'budget_allocation' AND l.record_id = a.allocation_id::text AND l.status = 'Approved'
              ) ok ON TRUE
              LEFT JOIN LATERAL (
-                 SELECT MIN(i.created_at) AS iar_date FROM fims.inspection_acceptance_report i
-                 WHERE a.po_number IS NOT NULL AND i.po_number = a.po_number
-             ) iar ON TRUE";
+                 SELECT SUM(e2.amount) AS total
+                 FROM fims.budget_line_item_earmark e2
+                 JOIN fims.budget_allocation a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL
+                                               AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
+                 WHERE e2.status = 'converted' AND a2.dv_id = a.dv_id
+             ) dvt ON TRUE
+             WHERE " . implode(' AND ', $where),
+            'DB'
+        ) ?: [];
     }
 
-    private function allocationWhere(string $type, ?int $fy, array $filters): string
+    /**
+     * FAR 3: one row per approved, not-deleted RFA / LAA that has drawn from a CBA (its 'converted' earmarks, on lines of an Approved budget request, any
+     * year), with what it drew in all (amount), when it was Approved (status_change_log, else its earmarks' released_at), the payee, office, PO, the DV it
+     * is drawn into (number, status, gross, release date, and dv_total = everything that DV's RFAs / LAAs drew, to share its gross out) and the PO's
+     * delivery: accepted_at = Delivery Acceptance (inspection_acceptance_report.delivery_accepted_at), iar_opened_at = when its IAR was opened.
+     */
+    private function far3Rows(array $filters): array
     {
-        $where = [
-            'a.deleted_at IS NULL',
-            'UPPER(a.allocation_type) = ' . $this->q($type),
-            "st.name = 'Approved'",
-        ];
-        if ($fy !== null) {   // null = every year (FAR 3)
-            $where[] = "a.fiscal_year = {$fy}";
-        }
+        $where = ["e.status = 'converted'", "bst.name = 'Approved'"];
         if ($rc = $this->rcWhere($filters, 'a.requesting_rc_id')) {
             $where[] = $rc;
         }
 
-        return implode(' AND ', $where);
+        return App\ExecuteRows(
+            "SELECT a.allocation_id, UPPER(a.allocation_type) AS allocation_type, a.allocation_number, a.request_referrence_no, a.po_number,
+                    v.vendor_name, rc.rc_name,
+                    MIN(brp.program_code) AS program_code, STRING_AGG(DISTINCT brj.project_code, ', ') AS project_code,
+                    SUM(e.amount) AS amount,
+                    COALESCE(ok.changed_at, MAX(e.released_at), a.updated_at, a.created_at) AS obligated_at,
+                    dv.dv_no, UPPER(ds.name) AS dv_status, dv.gross_amount AS dv_gross,
+                    COALESCE(dv.treasury_released_at, dv.updated_at) AS dv_released_at, dvt.total AS dv_total,
+                    iar.accepted_at, iar.iar_opened_at
+             FROM fims.budget_line_item_earmark e
+             JOIN fims.budget_allocation a          ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL
+                                                   AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
+             JOIN fims.budget_line_items li         ON li.budget_line_item_id = e.budget_line_item_id
+             JOIN fims.budget_req br                ON br.budget_reference_number = li.budget_reference_number
+             JOIN fims.settings_status bst          ON bst.id = br.status_id
+             LEFT JOIN fims.budget_req_project brj  ON brj.budget_req_project_id = li.budget_req_project_id
+             LEFT JOIN fims.budget_req_program brp  ON brp.budget_req_program_id = brj.budget_req_program_id
+             LEFT JOIN fims.vendors v               ON v.vendor_id = a.vendor_id
+             LEFT JOIN fims.responsibility_code rc  ON rc.rc_id = a.requesting_rc_id
+             LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = a.dv_id
+             LEFT JOIN fims.settings_status ds      ON ds.id = dv.status_id
+             LEFT JOIN LATERAL (
+                 SELECT MAX(l.changed_at) AS changed_at FROM fims.status_change_log l
+                 WHERE l.status_for = 'budget_allocation' AND l.record_id = a.allocation_id::text AND l.status = 'Approved'
+             ) ok ON TRUE
+             LEFT JOIN LATERAL (
+                 SELECT SUM(e2.amount) AS total
+                 FROM fims.budget_line_item_earmark e2
+                 JOIN fims.budget_allocation a2 ON a2.allocation_id = e2.allocation_id AND a2.deleted_at IS NULL
+                                               AND UPPER(a2.allocation_type) IN ('RFA', 'LAA')
+                 WHERE e2.status = 'converted' AND a2.dv_id = a.dv_id
+             ) dvt ON TRUE
+             LEFT JOIN LATERAL (
+                 SELECT MIN(i.delivery_accepted_at) FILTER (WHERE i.delivery_accepted) AS accepted_at, MIN(i.created_at) AS iar_opened_at
+                 FROM fims.inspection_acceptance_report i
+                 WHERE a.po_number IS NOT NULL AND i.po_number = a.po_number
+             ) iar ON TRUE
+             WHERE " . implode(' AND ', $where) . '
+             GROUP BY a.allocation_id, a.allocation_type, a.allocation_number, a.request_referrence_no, a.po_number, a.updated_at, a.created_at,
+                      v.vendor_name, rc.rc_name, ok.changed_at, dv.dv_no, ds.name, dv.gross_amount, dv.treasury_released_at, dv.updated_at,
+                      dvt.total, iar.accepted_at, iar.iar_opened_at',
+            'DB'
+        ) ?: [];
     }
 
     /** Total of the year's SAROs (fund_tracking type 1). */
@@ -490,32 +568,6 @@ class FarReportService
 
     /* ═════════════════════════════ Helpers ═════════════════════════════ */
 
-    /** line_transaction as a JSON array (an object becomes a one-item array, anything else an empty one). */
-    private function linesSql(string $alias): string
-    {
-        return "CASE jsonb_typeof({$alias}.line_transaction)
-                    WHEN 'array'  THEN {$alias}.line_transaction
-                    WHEN 'object' THEN jsonb_build_array({$alias}.line_transaction)
-                    ELSE '[]'::jsonb END";
-    }
-
-    /** A JSON number or numeric string as numeric (commas ignored), else 0. */
-    private function numericSql(string $json): string
-    {
-        return "CASE WHEN jsonb_typeof({$json}) = 'number' THEN ({$json})::text::numeric
-                     WHEN jsonb_typeof({$json}) = 'string' AND REPLACE({$json} #>> '{}', ',', '') ~ '^-?[0-9]+([.][0-9]+)?$'
-                       THEN REPLACE({$json} #>> '{}', ',', '')::numeric
-                     ELSE 0 END";
-    }
-
-    /** Sum of the line_transaction "requested_amount"s of the allocation aliased $alias. */
-    private function amountSql(string $alias): string
-    {
-        return "COALESCE((SELECT SUM({$this->numericSql("ln.value->'requested_amount'")})
-                          FROM jsonb_array_elements({$this->linesSql($alias)}) AS ln(value)
-                          WHERE jsonb_typeof(ln.value) = 'object'), 0)";
-    }
-
     /** PS / MOOE / CO / Others from an account code (e.g. 5-01-01-010 = PS). */
     private function objectClass(?string $code): string
     {
@@ -525,6 +577,22 @@ class FarReportService
             str_starts_with($code, '5-01') => 'PS',
             str_starts_with($code, '5-02'), str_starts_with($code, '5-03') => 'MOOE',
             str_starts_with($code, '1-06'), str_starts_with($code, '1-07') => 'CO',
+            default => 'Others',
+        };
+    }
+
+    /**
+     * PS / MOOE / CO / Others of a BUDGET line's account — the COB's rule (CobService::expenseClassSql(), also the Budget Proposal "View as COB"):
+     * 5-01 PS, 5-02 MOOE, any 1-… account CO (a project's lines are asset accounts, e.g. 1-04-03-020 Work-in-Process Inventory), anything else Others.
+     */
+    private function budgetObjectClass(?string $code): string
+    {
+        $code = (string) $code;
+
+        return match (true) {
+            str_starts_with($code, '5-01') => 'PS',
+            str_starts_with($code, '5-02') => 'MOOE',
+            str_starts_with($code, '1-') => 'CO',
             default => 'Others',
         };
     }
@@ -587,6 +655,20 @@ class FarReportService
         }
 
         return (int) ceil((int) substr($date, 5, 2) / 3);
+    }
+
+    /**
+     * Quarter (1-4) of a date for an obligation: a date in fiscal year $fy gives its quarter; one before the year counts in Q1 and one after it in
+     * Q4, so an RFA / LAA approved just outside the year still lands in the obligation total (the line it draws is that year's). 0 only without a date.
+     */
+    private function quarterOfYear(?string $date, int $fy): int
+    {
+        if (!$date) {
+            return 0;
+        }
+        $year = (int) substr($date, 0, 4);
+
+        return $year < $fy ? 1 : ($year > $fy ? 4 : (int) ceil((int) substr($date, 5, 2) / 3));
     }
 
     private function fiscalYear(array $filters): int
