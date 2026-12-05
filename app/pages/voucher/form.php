@@ -1092,7 +1092,7 @@ async function vf_loadSaroOptions() {
         const json = await vf_getJson(`voucher/saro/all${qs}`);
         const rows = json.data ?? [];
         sel.innerHTML = '<option value="">— None —</option>' + rows.map(r =>
-            `<option value="${vf_esc(r.id)}">${vf_esc(r.saro_id || '#' + r.id)}${r.account_number ? ' — ' + vf_esc(r.account_number) : ''}${r.bank_name ? ' (' + vf_esc(r.bank_name) + ')' : ''}</option>`).join('');
+            `<option value="${vf_esc(r.id)}">${vf_esc(r.reference_id || '#' + r.id)}${r.account_number ? ' — ' + vf_esc(r.account_number) : ''}${r.bank_name ? ' (' + vf_esc(r.bank_name) + ')' : ''}</option>`).join('');
         if (picked && rows.some(r => String(r.id) === picked)) sel.value = picked; // keep the in-progress pick across a reload
     } catch (e) {
         sel.innerHTML = '<option value="">Could not load SAROs</option>';

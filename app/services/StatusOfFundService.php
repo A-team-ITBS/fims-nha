@@ -224,7 +224,7 @@ class StatusOfFundService
             : '';
 
         return App\ExecuteRows(
-            "SELECT ft.id, ft.parent_id, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.saro_id AS reference, ft.description,
+            "SELECT ft.id, ft.parent_id, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.reference_id AS reference, ft.description,
                     UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) AS type_code,
                     sp.program_code, pr.program_name,
                     {$dvCol}
@@ -522,7 +522,7 @@ class StatusOfFundService
             // `connected` = how many RFAs / LAAs are charged to the SARO (picked on the RFA form) — the picker says so
             $link = $this->hasSaroLink();
             $rows = App\ExecuteRows(
-                'SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, sp.program_code, pr.program_name, '
+                'SELECT ft.id, ft.reference_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, sp.program_code, pr.program_name, '
                 .($link ? 'COALESCE(lk.n, 0)' : '0')." AS connected
                  FROM {$this->tableFt} ft
                  JOIN {$this->tableType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'
@@ -710,7 +710,7 @@ class StatusOfFundService
     {
         try {
             $saro = App\ExecuteRow(
-                "SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+                "SELECT ft.id, ft.reference_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
                         ft.sub_program AS sub_program_code, sp.sub_program_name, sp.program_code, pr.program_name,
                         UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) AS type_code
                  FROM {$this->tableFt} ft
@@ -727,7 +727,7 @@ class StatusOfFundService
             $sub = trim((string) ($saro['sub_program_code'] ?? ''));
 
             $ncas = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id AS reference, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.reference_id AS reference, COALESCE(ft.amount, 0) AS amount, ft.date
                  FROM {$this->tableFt} ft
                  JOIN {$this->tableType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'NCA'
                  WHERE ft.parent_id = ".(int) $saroId.' AND ft.deleted_at IS NULL

@@ -7,15 +7,15 @@
 -- No FOREIGN KEY constraints are declared here (none were specified); add them
 -- in a later "alter_table" file if wanted.
 -- unreleased (dropped by "03 - alter_table/41") is back, from "03 - alter_table/47" in an existing database.
--- saro_id (was reference_number), description (was name) and sub_program (dropped by 41, brought back) come from "03 - alter_table/45"
--- in an existing database; a new database gets them here.
+-- reference_id (was saro_id, before that reference_number — "03 - alter_table/45" then "89"), description (was name) and sub_program (dropped by 41, brought back,
+-- "45") come from those files in an existing database; a new database gets them here.
 -- project_code (the SARO's Project; soft reference to fims.project) comes from "03 - alter_table/85" in an existing database.
 -- Soft-deleted via deleted_at.
 CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     id SERIAL PRIMARY KEY,
     fiscal_year INT4,
     tracking_type_id INT4,
-    saro_id VARCHAR(225),             -- the SARO ID / NCA No. / Trust Fund No. / OR No. of the record (was reference_number)
+    reference_id VARCHAR(225),        -- the SARO ID / NCA No. / Trust Fund No. / OR No. / NDRRMC ID of the record (was saro_id, was reference_number)
     nature_of_fund_id INT4,
     description TEXT,                  -- was name (VARCHAR 225); long text since "03 - alter_table/46"
     sub_program VARCHAR(225),

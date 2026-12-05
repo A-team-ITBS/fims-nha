@@ -715,7 +715,7 @@ class BudgetAllocationService
 
     /**
      * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
-     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
+     * Each is { id (fims.fund_tracking.id — what the RFA saves), reference_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
      * charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount − charged) }. An RFA being edited is already inside
      * `charged` of the SARO it is attached to.
      */
@@ -723,7 +723,7 @@ class BudgetAllocationService
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
                  FROM {$this->tableFundTracking} ft
                  {$this->saroJoinSql()}
                  WHERE ft.deleted_at IS NULL
@@ -738,7 +738,7 @@ class BudgetAllocationService
 
                 return [
                     'id' => (int) $r['id'],
-                    'saro_id' => trim((string) ($r['saro_id'] ?? '')),
+                    'reference_id' => trim((string) ($r['reference_id'] ?? '')),
                     'description' => trim((string) ($r['description'] ?? '')),
                     'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
                     'amount' => $amount,
@@ -771,7 +771,7 @@ class BudgetAllocationService
     }
 
     /**
-     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, saro_id, description, fiscal_year, amount, date } or null,
+     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, reference_id, description, fiscal_year, amount, date } or null,
      * with `saro_no` and `saro_date` (YYYY-MM-DD) mirrored onto the row for the RFA print, which reads exactly those two. A SARO that has since been deleted still shows —
      * what the RFA was charged to does not disappear with the record. A row with no fund_tracking_id (every request made before "03 - alter_table/68") gets null / ''.
      *
@@ -788,13 +788,13 @@ class BudgetAllocationService
         $byId = [];
         if ($ids) {
             foreach (App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
                  FROM {$this->tableFundTracking} ft WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
                 'DB'
             ) ?: [] as $s) {
                 $byId[(int) $s['id']] = [
                     'id' => (int) $s['id'],
-                    'saro_id' => trim((string) ($s['saro_id'] ?? '')),
+                    'reference_id' => trim((string) ($s['reference_id'] ?? '')),
                     'description' => trim((string) ($s['description'] ?? '')),
                     'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
                     'amount' => round((float) $s['amount'], 2),
@@ -805,7 +805,7 @@ class BudgetAllocationService
         foreach ($rows as &$r) {
             $saro = !empty($r['fund_tracking_id']) ? ($byId[(int) $r['fund_tracking_id']] ?? null) : null;
             $r['saro'] = $saro;
-            $r['saro_no'] = $saro['saro_id'] ?? '';
+            $r['saro_no'] = $saro['reference_id'] ?? '';
             $r['saro_date'] = $saro !== null && $saro['date'] !== null ? substr((string) $saro['date'], 0, 10) : '';
         }
         unset($r);
@@ -866,7 +866,7 @@ class BudgetAllocationService
         $required = round((float) $row['total'], 2);
         $saroId = (int) $row['fund_tracking_id'];
         $saro = $required > 0
-            ? App\ExecuteRow("SELECT ft.saro_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
+            ? App\ExecuteRow("SELECT ft.reference_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
             : null;
         if (!$saro) {
             return '';
@@ -879,7 +879,7 @@ class BudgetAllocationService
         }
 
         $money = static fn (float $v): string => '₱'.number_format($v, 2);
-        $no = trim((string) ($saro['saro_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['saro_id']) : 'the SARO';
+        $no = trim((string) ($saro['reference_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['reference_id']) : 'the SARO';
         $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this RFA is '.$money($required).' ('.$money($short).' short)';
 
         return $action === 'approve'

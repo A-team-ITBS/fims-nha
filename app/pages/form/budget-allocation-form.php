@@ -3973,7 +3973,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	}
 
 	// ── SARO (RFA only; a searchable, pick-only combobox) ────────────────────────
-	// GET /budget_allocation/saros  →  [{ id, saro_id, description, fiscal_year, amount, date, charged, balance }]: every live SARO (balance = what is left after the RFAs charged to it — its ledger). The picked
+	// GET /budget_allocation/saros  →  [{ id, reference_id, description, fiscal_year, amount, date, charged, balance }]: every live SARO (balance = what is left after the RFAs charged to it — its ledger). The picked
 	// fims.fund_tracking.id lives in the hidden #fund_tracking_id and is saved as budget_allocation.fund_tracking_id. It is optional.
 	// What it is for: the RFA print writes the SARO's number and date in its "C. Funding Source" block, and Status of Funds lists the
 	// RFA under that SARO. Typing in the box withdraws the pick (nothing is kept from typed text until a SARO is chosen); typing a SARO
@@ -4034,7 +4034,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	function sarShortMessage() {
 		var f = sarFigures();
 		if (!f || !f.short) return '';
-		return 'SARO ' + (SARO_PICKED.saro_id || ('#' + SARO_PICKED.id)) + ' has only ' + sarMoney(Math.max(0, f.left)) + ' left and this RFA is ' +
+		return 'SARO ' + (SARO_PICKED.reference_id || ('#' + SARO_PICKED.id)) + ' has only ' + sarMoney(Math.max(0, f.left)) + ' left and this RFA is ' +
 			sarMoney(f.requested) + ' (' + sarMoney(f.short) + ' short).';
 	}
 
@@ -4088,7 +4088,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	function sarFilter(q) {
 		if (!q) return SARO_ALL_DATA;
 		return SARO_ALL_DATA.filter(function(s) {
-			return String(s.saro_id || '').toLowerCase().includes(q) ||
+			return String(s.reference_id || '').toLowerCase().includes(q) ||
 				String(s.description || '').toLowerCase().includes(q) ||
 				String(s.fiscal_year || '').includes(q);
 		});
@@ -4105,7 +4105,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		dd.innerHTML = shown.map(function(s) {
 			var desc = String(s.description || '');
 			return '<div class="bv-item" data-id="' + pcEsc(s.id) + '">' +
-				'<div class="bv-item-name">' + pcEsc(s.saro_id || ('#' + s.id)) + '</div>' +
+				'<div class="bv-item-name">' + pcEsc(s.reference_id || ('#' + s.id)) + '</div>' +
 				'<div class="bv-item-sub">' + pcEsc(sarSub(s)) + '</div>' +
 				(desc ? '<div class="bv-item-sub">' + pcEsc(desc.length > 90 ? desc.slice(0, 89) + '…' : desc) + '</div>' : '') +
 				'</div>';
@@ -4129,9 +4129,9 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		SARO_PICKED = s;
 		var hidden = sarEl('fund_tracking_id');
 		hidden.value = s.id;
-		hidden.dataset.label = s.saro_id || '';
+		hidden.dataset.label = s.reference_id || '';
 
-		sarEl('saro_search').value = s.saro_id || ('#' + s.id);
+		sarEl('saro_search').value = s.reference_id || ('#' + s.id);
 		sarEl('saro_dropdown').style.display = 'none';
 		sarEl('saro_hint').textContent = sarNote(s);
 		sarRenderBalance();
@@ -4158,7 +4158,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		var text = sarEl('saro_search').value.trim().toLowerCase();
 		if (!text || SARO_PICKED) return;
 		var exact = SARO_ALL_DATA.filter(function(s) {
-			return String(s.saro_id || '').trim().toLowerCase() === text;
+			return String(s.reference_id || '').trim().toLowerCase() === text;
 		});
 		if (exact.length === 1) sarSelect(exact[0]);   // two SAROs of one number: ambiguous, so it has to be picked from the list
 	}
@@ -7420,7 +7420,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				// A COB is an approved budget line item: it has no SARO reference of its own — the SARO is the one picked on this
 				// RFA (the SARO section), the same number and date a saved RFA prints (PrintPayloadService). Blank when none is picked.
 				sarEnsure();
-				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.saro_id || '') : '';
+				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.reference_id || '') : '';
 				var rfaSaroDate = SARO_PICKED ? sarDate(SARO_PICKED.date) : '';
 
 				// Part II's money (a, b, c, g — and h, j = the amount) is worked out by RfaPrintService from the COB lines this

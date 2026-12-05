@@ -490,7 +490,7 @@ $apiBase = Config('API.FIMS_URL');
 
     function populate(r) {
         $('tf-year').value = r.fiscal_year != null ? String(r.fiscal_year) : '';
-        $('tf-ref').value = r.saro_id || '';
+        $('tf-ref').value = r.reference_id || '';
 
         const agency = r.agency_name || (r.agency && r.agency.name) || '';
         S.origAgency = agency;                              // saved as it is unless the user changes it — never "created" afresh
@@ -559,7 +559,7 @@ $apiBase = Config('API.FIMS_URL');
         const yr = Number($('tf-year').value);
         need('tf-year', 'Fiscal Year (a 4-digit year)', !/^\d{4}$/.test($('tf-year').value) || yr < 1900 || yr > 2200);
         need('tf-amount', 'Trust Fund Amount', !(parseMoney(v('tf-amount')) > 0));
-        if (missing.length) return showErr('Please fill in the required fields: ' + missing.join(', ') + '.');
+        if (missing.length) return showErr('Please fill in the required fields: ' + missing.join(', ').replace(/\.$/, '') + '.');   // a label that ends in a period ("Reference No.") is not doubled
         if (!S.typeId) return showErr('There is no "Trust Fund" tracking type, so a trust fund cannot be saved yet. Add it under Fund Tracking Types first.');
 
         const btn = $('tf-save');
@@ -582,7 +582,7 @@ $apiBase = Config('API.FIMS_URL');
                 tracking_type_id: S.typeId,
                 fiscal_year: yr,
                 agency_name: agency.name,
-                saro_id: v('tf-ref'),
+                reference_id: v('tf-ref'),
                 amount: parseMoney(v('tf-amount')),
                 remarks: v('tf-remarks'),
             };

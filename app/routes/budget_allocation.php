@@ -74,7 +74,7 @@ $app->get('/budget_allocation/statuses', function ($request, $response, $args) u
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 // The SAROs an RFA can be charged to (the RFA form's SARO field): every live SARO, newest fiscal year first —
-// [{ id, saro_id (the SARO number), description, fiscal_year, amount, date }]
+// [{ id, reference_id (the SARO number), description, fiscal_year, amount, date }]
 $app->get('/budget_allocation/saros', function ($request, $response, $args) use ($BudgetAllocationService) {
     try {
         $result = $BudgetAllocationService->fetchSaros();

@@ -515,7 +515,7 @@ function mpr_saroRenderBalance() {
     const box = mpr_$('mpr-saro-bal'), alertEl = mpr_$('mpr-saro-alert');
     const f = mpr_saroFigures();
     mpr_saroShort = f && f.short > 0
-        ? `SARO ${f.saro.saro_id || ('#' + f.saro.id)} has only ${mrq_money(Math.max(0, f.left))} left and this RFA is ${mrq_money(f.requested)} (${mrq_money(f.short)} short).`
+        ? `SARO ${f.saro.reference_id || ('#' + f.saro.id)} has only ${mrq_money(Math.max(0, f.left))} left and this RFA is ${mrq_money(f.requested)} (${mrq_money(f.short)} short).`
         : '';
     if (box) {
         box.hidden = !f;
@@ -536,13 +536,13 @@ function mpr_saroRenderBalance() {
 // View mode: a plain read-out, nothing to pick.
 function mpr_saroReadHtml(s) {
     if (!s) return '<div class="mpr-empty">No SARO charged.</div>';
-    return `<div>${mpr_chip(s.saro_id || ('#' + s.id))}<div class="mpr-sub">${mrq_esc(mpr_saroSub(s))}</div></div>`;
+    return `<div>${mpr_chip(s.reference_id || ('#' + s.id))}<div class="mpr-sub">${mrq_esc(mpr_saroSub(s))}</div></div>`;
 }
 
 // Process mode: a type-to-search, pick-only combobox — same idea as the create form's own SARO field
 // (form/budget-allocation-form.php, sar*), rebuilt here since this modal is self-contained (no shared JS).
 function mpr_saroPickerHtml(s) {
-    const label = s ? (s.saro_id || ('#' + s.id)) : '';
+    const label = s ? (s.reference_id || ('#' + s.id)) : '';
     return `<div class="mpr-saro-wrap">
             <input type="text" id="mpr-saro-search" class="mpr-saro-input" placeholder="Search SARO number or description…" value="${mrq_esc(label)}" autocomplete="off">
             <input type="hidden" id="mpr-saro-id" value="${s ? mrq_esc(s.id) : ''}">
@@ -555,7 +555,7 @@ function mpr_saroPickerHtml(s) {
 
 function mpr_saroFilter(q) {
     if (!q) return mpr_saros;
-    return mpr_saros.filter(s => String(s.saro_id || '').toLowerCase().includes(q) || String(s.description || '').toLowerCase().includes(q));
+    return mpr_saros.filter(s => String(s.reference_id || '').toLowerCase().includes(q) || String(s.description || '').toLowerCase().includes(q));
 }
 
 function mpr_saroRenderDropdown(rows) {
@@ -567,7 +567,7 @@ function mpr_saroRenderDropdown(rows) {
         return;
     }
     dd.innerHTML = rows.map(s => `<div class="mpr-saro-item" data-id="${mrq_esc(s.id)}">
-            <div>${mrq_esc(s.saro_id || ('#' + s.id))}</div>
+            <div>${mrq_esc(s.reference_id || ('#' + s.id))}</div>
             <div class="mpr-sub">${mrq_esc(mpr_saroSub(s))}</div>
         </div>`).join('');
     dd.classList.add('open');
@@ -584,7 +584,7 @@ function mpr_saroSelect(s) {
     mpr_saroPicked = s;
     const idEl = mpr_$('mpr-saro-id'), searchEl = mpr_$('mpr-saro-search'), hint = mpr_$('mpr-saro-hint'), dd = mpr_$('mpr-saro-dd');
     if (idEl) idEl.value = s.id;
-    if (searchEl) searchEl.value = s.saro_id || ('#' + s.id);
+    if (searchEl) searchEl.value = s.reference_id || ('#' + s.id);
     if (hint) hint.textContent = mpr_saroSub(s, true);
     if (dd) dd.classList.remove('open');
     mpr_saroRenderBalance();
@@ -606,7 +606,7 @@ function mpr_saroResolveTyped() {
     if (!searchEl) return;
     const text = searchEl.value.trim().toLowerCase();
     if (!text || mpr_saroPicked) return;
-    const exact = mpr_saros.filter(s => String(s.saro_id || '').trim().toLowerCase() === text);
+    const exact = mpr_saros.filter(s => String(s.reference_id || '').trim().toLowerCase() === text);
     if (exact.length === 1) mpr_saroSelect(exact[0]); // two SAROs of one number: ambiguous, left unpicked
 }
 

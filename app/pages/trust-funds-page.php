@@ -591,7 +591,7 @@ function tfl_remarksCell(v) {
 }
 
 const tfl_refLink = r =>
-    `<a href="#" class="nha-tbl-link nha-mono tfl-ref" onclick="event.preventDefault();event.stopPropagation();tfl_view(${Number(r.id)})">${tfl_esc(r.saro_id || '—')}</a>`;
+    `<a href="#" class="nha-tbl-link nha-mono tfl-ref" onclick="event.preventDefault();event.stopPropagation();tfl_view(${Number(r.id)})">${tfl_esc(r.reference_id || '—')}</a>`;
 
 /* ── Rows ────────────────────────────────────────────────────── */
 const TFL_CARET = '<span class="tfl-caret__CLS__" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg></span>';
@@ -605,7 +605,7 @@ const TFL_PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 // NCA Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A trust fund is never "full":
 // an OR is a receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off.
 function tfl_addOrButton(r) {
-    const ref = r.saro_id || '#' + r.id;
+    const ref = r.reference_id || '#' + r.id;
     const title = `Add an OR received under Trust Fund ${ref}`;
     return `<button type="button" class="tfl-add-or" title="${tfl_esc(title)}" aria-label="${tfl_esc(title)}"
         onclick="event.stopPropagation();tfl_addOr(${Number(r.id)})">${TFL_PLUS_ICON}</button>`;
@@ -874,7 +874,7 @@ async function tfl_view(id) {
         const agency = d.agency?.name || d.agency_name;
 
         // title: "Reference No. <ref>" and the record type as a badge
-        $tfl('tfl-view-title').innerHTML = `Reference No. <span class="tflv-ref">${tfl_esc(d.saro_id || '#' + d.id)}</span>`
+        $tfl('tfl-view-title').innerHTML = `Reference No. <span class="tflv-ref">${tfl_esc(d.reference_id || '#' + d.id)}</span>`
             + `<span class="tflv-badge nha-bdg nha-bdg-navy">${type === TFL_OR ? 'OR' : 'TRUST FUND'}</span>`;
 
         let html = `<div class="tflv-stats">${tfl_vstat('Amount', d.amount)}${ors.length ? tfl_vstat('OR Total', tfl_sum(ors)) : ''}</div>`;
@@ -885,7 +885,7 @@ async function tfl_view(id) {
         ];
         if (type === TFL_OR) {
             classification.push(tfl_vrow('Trust Fund', parent
-                ? `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();tfl_view(${Number(parent.id)})">${tfl_esc(parent.saro_id || '#' + parent.id)}</a>`
+                ? `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();tfl_view(${Number(parent.id)})">${tfl_esc(parent.reference_id || '#' + parent.id)}</a>`
                 : '<span class="tflv-muted">None — this OR has no parent Trust Fund</span>'));
         }
         html += tfl_vsec('Classification', `<div class="tflv-info">${classification.join('')}</div>`);
@@ -902,7 +902,7 @@ async function tfl_view(id) {
         // the ORs recorded against this Trust Fund
         if (ors.length) {
             const rows = ors.map(c => `<tr>
-                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();tfl_view(${Number(c.id)})">${tfl_esc(c.saro_id || '#' + c.id)}</a></td>
+                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();tfl_view(${Number(c.id)})">${tfl_esc(c.reference_id || '#' + c.id)}</a></td>
                 <td>${c.fiscal_year ? 'FY ' + tfl_esc(c.fiscal_year) : tfl_dash}</td>
                 <td class="r">${tfl_esc(tfl_peso(c.amount))}</td>
                 <td style="white-space:nowrap;">${tfl_esc(tfl_fmtDate(c.date))}</td>
@@ -981,7 +981,7 @@ function tfl_addOr(id) {
     const tf = tfl_findRecord(id);
     return tfl_openOrForm(null, {
         type: TFL_OR,
-        parent: { id, saro_id: tf ? tf.saro_id : '', agency_name: tf ? (tf.agency?.name || tf.agency_name || '') : '', type: 'TRUST FUND' },
+        parent: { id, reference_id: tf ? tf.reference_id : '', agency_name: tf ? (tf.agency?.name || tf.agency_name || '') : '', type: 'TRUST FUND' },
     });
 }
 
@@ -993,7 +993,7 @@ function tfl_addOr(id) {
 async function tfl_delete(id) {
     id = Number(id);
     const rec = tfl_findRecord(id);
-    const ref = (rec && rec.saro_id) || '#' + id;
+    const ref = (rec && rec.reference_id) || '#' + id;
     if (!confirm(`Delete trust fund ${ref}? This cannot be undone.`)) return;
 
     window.PagePreloader?.show();
@@ -1029,8 +1029,8 @@ const TFL_EXPORT_AMOUNT_COL = 3;
 function tfl_exportRows(records) {
     return records.map(r => [
         r.agency?.name || r.agency_name || '',
-        r.saro_id || '',
-        tfl_orsOf(r).map(c => c.saro_id).filter(Boolean).join(', '),                       // the ORs under this Trust Fund
+        r.reference_id || '',
+        tfl_orsOf(r).map(c => c.reference_id).filter(Boolean).join(', '),                       // the ORs under this Trust Fund
         parseFloat(r.amount) || 0,
         r.date ? tfl_fmtDate(r.date) : '',
         r.remarks || '',

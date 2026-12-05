@@ -35,7 +35,7 @@ namespace PHPMaker2024\FIMS;
  * The register does not list a record's sub_program, so it has no Program filter and no Program / Sub-Program column. Its Unreleased figure is worked
  * out here from a SARO's NCAs — fims.fund_tracking also has an `unreleased` column again ("03 - alter_table/47"), the same balance saved by the API on each SARO, which this page does not read.
  * Its Date is typed in on the entry form (Fiscal Year too — both are manual).
- * The SARO ID and Description columns are fims.fund_tracking.saro_id and .description (renamed from reference_number and name by
+ * The SARO ID and Description columns are fims.fund_tracking.reference_id and .description (renamed from reference_number and name by
  * "03 - alter_table/45").
  *
  * The entry / edit form is the "SARO processing form" modal in form/saro-processing-form.php (included below):
@@ -667,7 +667,7 @@ function sr_balanceCell(r) {
 }
 
 // A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "SARO Reference No." field of the Add / Edit JEV form
-// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.saro_id, matched to this SARO's own SARO ID). /fund_tracking/list and
+// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.reference_id, matched to this SARO's own SARO ID). /fund_tracking/list and
 // /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every SARO row; an API that does not send it (not migrated /
 // not deployed yet) counts as no JEV, so the "+" stays hidden. Any JEV counts, whatever its status.
 const sr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
@@ -678,7 +678,7 @@ const sr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
 // the row, which would expand / collapse it.
 function sr_addNcaButton(r, kids) {
     if (!sr_hasJev(r)) return '';
-    const ref = r.saro_id || '#' + r.id;
+    const ref = r.reference_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - sr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
     return `<button type="button" class="sr-add-nca" title="${sr_esc(title)}" aria-label="${sr_esc(title)}"${off ? ' disabled' : ''}
@@ -686,7 +686,7 @@ function sr_addNcaButton(r, kids) {
 }
 
 const sr_refLink = r =>
-    `<a href="#" class="nha-tbl-link nha-mono sr-ref" onclick="event.preventDefault();event.stopPropagation();sr_view(${Number(r.id)})">${sr_esc(r.saro_id || '—')}</a>`;
+    `<a href="#" class="nha-tbl-link nha-mono sr-ref" onclick="event.preventDefault();event.stopPropagation();sr_view(${Number(r.id)})">${sr_esc(r.reference_id || '—')}</a>`;
 
 /* ── Tree table ──────────────────────────────────────────────────
    GET /fund_tracking/list?type=SARO&type=NCA&roots_only=1 returns only top-level records (no parent), each with a
@@ -763,7 +763,7 @@ function sr_parentTags(r, kids) {
     if (type === 'NCA') {
         const p = sr_parentOf(r);
         return p
-            ? `<span class="sr-tag sr-tag-child">NCA</span><span class="sr-tag sr-tag-none" title="The record this NCA belongs to">${sr_esc(sr_typeCode(p) || 'SARO')} ${sr_esc(p.saro_id || '#' + p.id)}</span>`
+            ? `<span class="sr-tag sr-tag-child">NCA</span><span class="sr-tag sr-tag-none" title="The record this NCA belongs to">${sr_esc(sr_typeCode(p) || 'SARO')} ${sr_esc(p.reference_id || '#' + p.id)}</span>`
             : `<span class="sr-tag sr-tag-child" title="This NCA has no parent SARO">NCA · no SARO</span>`;
     }
     return `<span class="sr-tag sr-tag-parent">${sr_esc(type || 'SARO')}</span>` + (kids.length
@@ -987,7 +987,7 @@ async function sr_view(id) {
         const money = v => (parseFloat(v) ? sr_esc(sr_pesoFull(v)) : sr_dash);
 
         // title: "SARO ID <ref>" ("NCA ID <ref>" for an NCA) and the tracking type as a badge
-        $sr('sr-view-title').innerHTML = `${type === 'NCA' ? 'NCA ID' : 'SARO ID'} <span class="srv-ref">${sr_esc(d.saro_id || '#' + d.id)}</span>`
+        $sr('sr-view-title').innerHTML = `${type === 'NCA' ? 'NCA ID' : 'SARO ID'} <span class="srv-ref">${sr_esc(d.reference_id || '#' + d.id)}</span>`
             + (type ? `<span class="srv-badge nha-bdg nha-bdg-navy">${sr_esc(type)}</span>` : '');
 
         // a SARO with NCAs under it: what it has left once they are deducted
@@ -1003,7 +1003,7 @@ async function sr_view(id) {
             sr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + sr_esc(d.fiscal_year) : sr_dash),
         ];
         if (parent) {
-            classification.push(sr_vrow(type === 'NCA' ? 'SARO' : 'Parent Fund', `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(parent.id)})">${sr_esc(parent.saro_id || '#' + parent.id)}</a> `
+            classification.push(sr_vrow(type === 'NCA' ? 'SARO' : 'Parent Fund', `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(parent.id)})">${sr_esc(parent.reference_id || '#' + parent.id)}</a> `
                 + `<span class="srv-muted">${sr_esc(parent.tracking_type?.fund_tracking_code || '')}</span>`));
         }
         html += sr_vsec('Classification', `<div class="srv-info">${classification.join('')}</div>`);
@@ -1019,7 +1019,7 @@ async function sr_view(id) {
         // the NCAs released under this SARO
         if (kids.length) {
             const rows = kids.map(c => `<tr>
-                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(c.id)})">${sr_esc(c.saro_id || '#' + c.id)}</a></td>
+                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(c.id)})">${sr_esc(c.reference_id || '#' + c.id)}</a></td>
                 <td>${c.fiscal_year ? 'FY ' + sr_esc(c.fiscal_year) : sr_dash}</td>
                 <td class="r">${sr_esc(sr_pesoFull(c.amount))}</td>
                 <td style="white-space:nowrap;">${sr_esc(sr_fmtDate(c.date))}</td>
@@ -1046,7 +1046,7 @@ async function sr_view(id) {
                         <td>${j.particulars ? sr_esc(j.particulars) : sr_dash}</td>
                         <td class="r">${sr_esc(sr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.saro_id || '#' + d.id)}</span>) in the <b>SARO Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
+                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>SARO Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
@@ -1148,7 +1148,7 @@ function sr_addNca(id) {
     const saro = sr_findRecord(id);
     return sr_openForm({
         type: 'NCA',
-        parent: { id, saro_id: saro ? saro.saro_id : '', type: (saro && sr_typeCode(saro)) || 'SARO' },
+        parent: { id, reference_id: saro ? saro.reference_id : '', type: (saro && sr_typeCode(saro)) || 'SARO' },
     });
 }
 
@@ -1170,7 +1170,7 @@ async function sr_delete(id) {
     id = Number(id);
     const rec = sr_findRecord(id);
     const label = (rec && sr_typeCode(rec)) || 'SARO / NCA';
-    const ref = (rec && rec.saro_id) || '#' + id;
+    const ref = (rec && rec.reference_id) || '#' + id;
     if (!confirm(`Delete ${label} record ${ref}? This cannot be undone.`)) return;
 
     window.PagePreloader?.show();
@@ -1231,14 +1231,14 @@ function sr_exportRows(records, unitKey) {
     return records.map(r => {
         const parent = sr_parentOf(r);
         return [
-            r.saro_id || '',
+            r.reference_id || '',
             (r.description || '').trim(),
             sr_typeCode(r),
             r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? sr_fmtDate(r.date) : '',
-            parent ? (parent.saro_id || '') : '',
+            parent ? (parent.reference_id || '') : '',
         ];
     });
 }
