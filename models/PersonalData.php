@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "FundingAuthorityAgreementPageController";
+    public $CurrentPageName = "CobReportController";
 
     // Page headings
     public $Heading = "";
