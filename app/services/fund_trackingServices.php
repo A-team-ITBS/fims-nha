@@ -1189,7 +1189,8 @@ class FundTrackingServices
     // What the RFAs charged to a SARO have taken off it is NOT written onto the SARO: fund_tracking.amount stays the original allotment, and the figures are worked out
     // from the ledger each time —
     //   rfa_charged   the total the RFAs attached to the SARO have taken off it (positive)
-    //   saro_balance  amount − rfa_charged
+    //   authority_adjustment  what approved Fund Adjustments added to (+) / took off (−) the SARO's authority (the AUTHORITY rows of the ledger; 0 when none)
+    //   saro_balance  amount + authority_adjustment − rfa_charged
     // Only SARO rows get them (an NCA, a Trust Fund or an OR has none: the keys are absent). A failed lookup never blocks the list.
     //
     // The same SARO rows also carry the Journal Entry Vouchers for them (fims.journal_entry_vouchers.reference_id — the SARO ID text on the JEV, "03 - alter_table/87"):
@@ -1204,12 +1205,17 @@ class FundTrackingServices
     {
         try {
             $isSaro = static fn (array $r): bool => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? ''))) === 'SARO';
-            $charged = (new SaroTransactionService())->chargedBySaro(array_column(array_filter($rows, $isSaro), 'id'));
+            $ledger = new SaroTransactionService();
+            $saroIds = array_column(array_filter($rows, $isSaro), 'id');
+            $charged = $ledger->chargedBySaro($saroIds);
+            $authority = $ledger->authorityBySaro($saroIds);
             foreach ($rows as &$row) {
                 if ($isSaro($row)) {
                     $took = $charged[(int) $row['id']] ?? 0.0;
+                    $adj = $authority[(int) $row['id']] ?? 0.0;
                     $row['rfa_charged'] = $took;
-                    $row['saro_balance'] = round((float) ($row['amount'] ?? 0) - $took, 2);
+                    $row['authority_adjustment'] = $adj;
+                    $row['saro_balance'] = round((float) ($row['amount'] ?? 0) + $adj - $took, 2);
                 }
             }
             unset($row);

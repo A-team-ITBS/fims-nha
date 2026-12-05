@@ -716,7 +716,7 @@ class BudgetAllocationService
     /**
      * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
      * Each is { id (fims.fund_tracking.id — what the RFA saves), reference_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
-     * charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount − charged) }. An RFA being edited is already inside
+     * authority_adjustment (what approved Fund Adjustments added to / took off its authority — the AUTHORITY rows of the ledger), charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount + authority_adjustment − charged) }. An RFA being edited is already inside
      * `charged` of the SARO it is attached to.
      */
     public function fetchSaros(): array
@@ -730,11 +730,14 @@ class BudgetAllocationService
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
-            $charged = (new SaroTransactionService())->chargedBySaro(array_column($rows, 'id'));
+            $ledger = new SaroTransactionService();
+            $charged = $ledger->chargedBySaro(array_column($rows, 'id'));
+            $authority = $ledger->authorityBySaro(array_column($rows, 'id'));   // what approved Fund Adjustments added to / took off the SARO's authority
 
-            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged): array {
+            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $authority): array {
                 $amount = round((float) $r['amount'], 2);
                 $took = $charged[(int) $r['id']] ?? 0.0;
+                $adj = $authority[(int) $r['id']] ?? 0.0;
 
                 return [
                     'id' => (int) $r['id'],
@@ -743,8 +746,9 @@ class BudgetAllocationService
                     'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
                     'amount' => $amount,
                     'date' => $r['date'] ?? null,
+                    'authority_adjustment' => $adj,
                     'charged' => $took,
-                    'balance' => round($amount - $took, 2),
+                    'balance' => round($amount + $adj - $took, 2),
                 ];
             }, $rows)];
         } catch (\Throwable $e) {

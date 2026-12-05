@@ -1053,7 +1053,7 @@ async function sr_view(id) {
         // SARO's own Amount is never changed — its Balance is that amount plus these rows.
         if (type === 'SARO' && Array.isArray(d.rfa_transactions)) {
             const tx = d.rfa_transactions;
-            const TX_LABEL = { CHARGE: ['Charge', 'nha-bdg-navy'], ADJUSTMENT: ['Adjustment', 'nha-bdg-amber'], REVERSAL: ['Reversal', 'nha-bdg-green'] };
+            const TX_LABEL = { CHARGE: ['Charge', 'nha-bdg-navy'], ADJUSTMENT: ['Adjustment', 'nha-bdg-amber'], REVERSAL: ['Reversal', 'nha-bdg-green'], AUTHORITY: ['Funding Authority', 'nha-bdg-purple'] };
             const signed = v => {
                 const n = parseFloat(v) || 0;
                 return n < 0 ? `<span style="color:var(--afims-danger, #DC3545);">−${sr_esc(sr_pesoFull(-n))}</span>` : `<span style="color:var(--afims-success, #11A752);">+${sr_esc(sr_pesoFull(n))}</span>`;

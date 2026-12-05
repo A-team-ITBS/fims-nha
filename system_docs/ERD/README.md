@@ -1056,8 +1056,8 @@ erDiagram
     saro_transaction {
         serial saro_transaction_id PK
         int fund_tracking_id "soft: the SARO"
-        int allocation_id "soft: the RFA"
-        varchar transaction_type "CHARGE|ADJUSTMENT|REVERSAL"
+        int allocation_id "soft: the RFA (NULL on an AUTHORITY row)"
+        varchar transaction_type "CHARGE|ADJUSTMENT|REVERSAL|AUTHORITY"
         numeric amount "signed: a charge is negative"
         varchar remarks
         int created_by "soft: uac.users"
@@ -1090,6 +1090,16 @@ erDiagram
         timestamp updated_at
     }
 ```
+
+- **Fund Adjustment and Realignment — modify a released funding authority and the fund assignment of its projects, with approval (client spec 12-05)** (`fims.fund_adjustment` / `fund_adjustment_line` / `fund_adjustment_attachment`, `01 - table/62 - fims_fund_adjustment.sql`; `02 - alter_table/90 - saro_transaction_add_authority_type.sql`; service `app/services/FundAdjustmentService.php`; routes `app/routes/fund_adjustment.php`; UI = the **Fund Adjustment & Realignment** tab of `budget-revision-page.php` (`form/fund-adjustment.php`, JS prefix `fad_`) — a tab of the Budget Amendment page because a new PHPMaker menu page cannot be registered from the repo; it is a separate register, and the COB-level Realignment tab of that page is a different thing). It **never touches the COB**: approving writes no `budget_*` row (checked by a before / after signature of the COB tables).
+  - **The request** — Part 1 General Information: Adjustment Ref. No. (`adjustment_no`, generated: `ADJ-<year of the adjustment date>-<NNNN>`, a per-year running number under `pg_advisory_xact_lock(7731202)`, a deleted number is not reused), Adjustment Date, Adjustment Type (`REALIGNMENT` / `INCREASE` / `REDUCTION`), the funding to amend (`fund_tracking_id`, a soft link — a SARO, Trust Fund or NDRRMC record; its fund source and funding agency are read from it), Reason / Justification, Document Reference No., Supporting Documents (`fund_adjustment_attachment`: an uploaded file under `fund-adjustment-attachments/` or a pasted link). Part 2 Current Funding Status is **not stored while the request is open** — it is read live (and snapshotted into `funding_snapshot` JSONB when the request is approved, which is what the details show afterwards). Part 3 Proposed Adjustment = `fund_adjustment_line` rows: a realignment has a `FROM` and a `TO` line (the TO amount equals the FROM amount, server-side), an increase / reduction one `TARGET` line; each line keeps the project, its sub-program, `current_assignment`, `amount`, the signed `delta` and `revised_assignment` (current − / + the amount).
+  - **Status** is a VARCHAR column with a CHECK (`DRAFT` → `FOR_APPROVAL` → `APPROVED`, or `FOR_APPROVAL` → `RETURNED` → `FOR_APPROVAL`), **not** a `settings_status` row; each step is written with `GlobalService::logStatusChange('fund_adjustment', …)` (the History in the details; Return needs remarks). **Approvers = FMD (`GlobalService::isFmdUser`) and a superadmin**; everyone else files and follows. A draft is lenient, **submit and approve are strict** and re-check against the live data inside a transaction with the funding row locked `FOR UPDATE`.
+  - **Eligible fundings** — an Approved SARO (or a legacy one with no flow status), any Trust Fund, any NDRRMC record. A Draft / For Approval / Returned SARO, an NCA and an OR are not.
+  - **Fund assignment of a project under a funding** = its **base** (the SARO's Part 2 rows in `fund_tracking_allocation`; a funding with none but a `project_code` is assigned wholly to that project) + the SUM of `delta` of the **APPROVED** adjustment lines. Nothing original is rewritten, so the assignment history stays.
+  - **Funding authority** = `fund_tracking.amount` + the SUM of the signed `AUTHORITY` rows of `saro_transaction` (written by `SaroTransactionService::addAuthority()` when an increase / reduction is approved). `fund_tracking.amount` is never rewritten. "Charged" (`chargedBySaro()`) excludes the AUTHORITY rows; the registry's Balance, `GET /budget_allocation/saros` and the RFA picker use `amount + authority_adjustment − charged`; `chargedByOthers()` stays net. A realignment does not change the authority.
+  - **Part 2 figures** (`fundingStatus()`): *NCA Issued* = the NCAs under the funding; *Actual Funds Received* = the ORs under a Trust Fund, and for any other funding the NCAs (FIMS keeps no separate receipt of an NCA); *Obligations (RFA)* = what the RFAs charged to the SARO have taken (its ledger — the registry's "RFA Charged"); *Actual Disbursements* = the released vouchers of those RFAs (`StatusOfFundService::fetchStatement()`); *Outstanding AP* = obligations − disbursements (never < 0); *Outstanding CBA Earmarked* = the active earmarks of the CBAs that are parents of the RFAs charged to the SARO; *Funding Balance* = authority − obligations. RFAs charge a SARO only, so for a Trust Fund / NDRRMC record the four RFA-based figures are 0 and `notes[]` says so.
+  - **Guards** — a From / reduction amount ≤ that project's current assignment; a reduction ≤ the funding balance (the authority cannot drop below what is obligated); an increase has no cap. Editing a SARO's Part 2 later does not re-cap against adjusted amounts.
+  - **Run:** `01 - table/62` and `02 - alter_table/90` are new SQL files — the installer has to be run by the user.
 
 ```mermaid
 erDiagram
