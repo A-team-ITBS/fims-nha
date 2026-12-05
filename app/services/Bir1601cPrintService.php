@@ -49,6 +49,7 @@ class Bir1601cPrintService
             'locked'   => [
                 'year' => $year, 'month' => $month, 'month_name' => self::MONTHS[$month],
                 'payrolls' => $fig['payrolls'], 'employees' => $fig['employees'], 'remittances' => $fig['remittances'],
+                'per_employee' => $fig['per_employee'],   // the Edit Form's "Show computation" table — the items' figures per employee
                 'agent_tin' => $set['bir_payor_tin'], 'agent_name' => $set['bir_payor_name'], 'agent_address' => $set['bir_payor_address'],
                 'agent_zip' => $set['bir_payor_zip'],
                 'figures' => self::figures($fig, $ed),

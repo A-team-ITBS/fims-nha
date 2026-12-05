@@ -167,6 +167,49 @@ class BudgetLineItemService
     }
 
     /**
+     * The SAME live fields fetchApproved() shows (Component / Sub-Component / Source of Fund / Program Source /
+     * Available Amount — none of which are saved onto a budget_allocation's own line_transaction snapshot, only
+     * ever looked up live), but by budget_line_item_id instead of "approved for this project" — for a line a
+     * request ALREADY references (memo-process-readone.php's "Budget Details" card), regardless of whether the
+     * line's own originating budget_req is still 'Approved' right now. Unknown/deleted ids are silently dropped,
+     * not an error — the card just shows nothing for that line.
+     *
+     * @param array<int,int|string> $ids budget_line_item_id values
+     */
+    public function fetchByIds(array $ids): array
+    {
+        try {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+            if (!$ids) {
+                return ['success' => true, 'data' => []];
+            }
+            $idList = implode(', ', $ids);
+
+            $sql = 'SELECT li.budget_line_item_id, li.budget_reference_number,
+                           li.type_of_fund_id, tf.name AS type_of_fund, li.source_of_fund,
+                           li.account_id, coa.account_code, coa.account_title,
+                           li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
+                           '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
+                           ct.name AS component_name, sct.name AS sub_component_name, ps.name AS program_source_name
+                    FROM {$this->table} li
+                    LEFT JOIN {$this->tableTypeOfFund} tf ON tf.type_of_fund_id = li.type_of_fund_id
+                    LEFT JOIN {$this->tableChartOfAccounts} coa ON coa.account_id = li.account_id
+                    LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
+                    LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
+                    LEFT JOIN {$this->tableProgramSource} ps ON ps.program_source_id = li.program_source_id
+                    LEFT JOIN (".BudgetLineBalanceSql::earmarkAggregateSql($this->tableEarmark, $this->tableBudgetAllocation).") ear
+                           ON ear.budget_line_item_id = li.budget_line_item_id
+                    WHERE li.budget_line_item_id IN ({$idList})";
+
+            return ['success' => true, 'data' => App\ExecuteRows($sql, 'DB') ?: []];
+        } catch (\Exception $e) {
+            App\LogError('BudgetLineItemService::fetchByIds '.$e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load budget line items.'];
+        }
+    }
+
+    /**
      * WHERE conditions of "an approved line item", narrowed by whichever of the filters are given. Shared by the COB
      * list and by the list of available types of fund, so the two always agree.
      *
@@ -1246,7 +1289,13 @@ class BudgetLineItemService
             }
 
             $fundId = $item['type_of_fund_id'] ?? null;
-            $componentId = $item['component_id'] ?? null;
+            // Same "key absent -> leave unchanged" rule as account_id above: Budget Processing's own form
+            // never sends this key (it's hidden there — see budget-processing-form.php's bpr_collectItems),
+            // so writing component_id = NULL whenever it's merely absent silently wiped out every line
+            // item's Component on every Endorse, even though the Budget Request form requires it at
+            // creation. A caller that DOES send the key (blank or otherwise) still clears/sets it as before.
+            $hasComponentKey = array_key_exists('component_id', $item);
+            $componentId = $hasComponentKey ? $item['component_id'] : null;
 
             if ($fundId !== null && $fundId !== '') {
                 if (!is_numeric($fundId)) {
@@ -1304,8 +1353,10 @@ class BudgetLineItemService
 
             $setParts = [
                 'type_of_fund_id = '.($fundId ?? 'NULL'),
-                'component_id = '.($componentId ?? 'NULL'),
             ];
+            if ($hasComponentKey) {
+                $setParts[] = 'component_id = '.($componentId ?? 'NULL');
+            }
             if ($suggested !== null) {
                 $setParts[] = 'suggested_amount = '.App\QuotedValue($suggested, DataType::NUMBER, 'DB');
                 // revised_amount is NOT written here: the table generates it (suggested_amount + adjustment —

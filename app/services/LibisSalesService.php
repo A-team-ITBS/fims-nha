@@ -623,6 +623,43 @@ class LibisSalesService
     {
         return 'The Project Code ' . implode(', ', $codes) . ' does not exist in the Merchandise Inventory.';
     }
+    /**
+     * The awards cannot take more than the project has: the Area / Units of the project (its Merchandise Inventory record) less what the Sales Register already took (the awards recorded, less the cancellations).
+     * Returns the warning text when the selected awards (their total area) exceed what is left, null when they fit (or the project / its area is unknown).
+     */
+    private function capacityOf(?array $match): ?array
+    {
+        $swa  = (int) ($match[1]['swa_id'] ?? 0);
+        $area = (float) ($match[1]['total_land_area'] ?? 0);
+        if ($swa <= 0 || $area <= 0) {
+            return null;
+        }
+        $recorded = (float) App\ExecuteScalar("SELECT COALESCE(SUM(CASE WHEN type_of_merchandise = 'SR-CANCELLATION' THEN -total_area ELSE total_area END), 0) FROM fims.merchandise_inventory WHERE swa_id = {$swa} AND type_of_merchandise IN ('SR-AWARDED', 'SR-CANCELLATION')", 'DB');
+
+        return ['name' => (string) ($match[1]['project_name'] ?? 'the project'), 'area' => round($area, 2), 'recorded' => round($recorded, 2), 'remaining' => round($area - $recorded, 2),
+                'amount_left' => round((float) ($match[1]['total_amount'] ?? 0), 2), 'cost_per_unit' => round((float) ($match[1]['cost_per_unit'] ?? 0), 2)];   // the Total Amount left (the list's balance) and the cost per sqm
+    }
+
+    private function exceedsCapacity(?array $match, array $t): ?string
+    {
+        $c = $this->capacityOf($match);
+        if (!$c) {
+            return null;
+        }
+        $n = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ','), '0'), '.');
+        $m = fn ($v) => '₱' . number_format((float) $v, 2, '.', ',');
+        if ((float) $t['area_sqm'] > $c['remaining'] + 0.004) {
+            return 'The selected awards (' . $n($t['area_sqm']) . ' sq. m.) exceed the Area / Units left of ' . $c['name'] . ': ' . $n(max(0, $c['remaining'])) . ' of ' . $n($c['area'])
+                . ' (' . $n($c['recorded']) . ' already recorded to the Sales Register). Select fewer awards.';
+        }
+        // the cost taken from the project (area x cost per sqm) cannot be more than the Total Amount it has left
+        $cost = round((float) $t['area_sqm'] * $c['cost_per_unit'], 2);
+        if ($cost > 0 && $cost > $c['amount_left'] + 0.005) {
+            return 'The cost of the selected awards (' . $m($cost) . ' = ' . $n($t['area_sqm']) . ' sq. m. x ' . $m($c['cost_per_unit']) . ') exceeds the Total Amount left of ' . $c['name'] . ': ' . $m($c['amount_left']) . '. Select fewer awards.';
+        }
+
+        return null;
+    }
     /** The Merchandise Inventory record (Completed Development for Sale - Land / Building) of the awards' project, found through its Project Reference: [account, row] or null. */
     private function matchRecord(array $lots): ?array
     {
@@ -675,6 +712,9 @@ class LibisSalesService
             $t       = $this->totalsOf($lots);
             $options = $this->creditOptions();
             $match   = $this->matchRecord($lots);
+            if ($over = $this->exceedsCapacity($match, $t)) {
+                return ['success' => false, 'warning' => true, 'message' => $over, 'data' => ['skipped' => $skipped]];
+            }
             $credit  = $match[0] ?? ($options[0]['account_code'] ?? InfraIarService::MI_ACCOUNTS[0]);
             // the project the awards belong to: its Name / Project Code / Regional Office-District Office / Book of Accounts come from its Merchandise Inventory record (the development land) — read-only on the window;
             // without such a record the project is only what LIBIS says and the book is chosen
@@ -695,7 +735,26 @@ class LibisSalesService
                 'total_amount' => $row ? ($row['total_amount'] ?? null) : null, 'cost_per_unit' => $row ? ($row['cost_per_unit'] ?? null) : null,
             ];
 
+            // the entries: Debit 1-03-01-270 Installment Sales Receivable (the total selling price); Credit the project's Completed Development for Sale account (the area x the Cost Per Sqm / Unit);
+            // Credit 4-02-02-160 Sales Revenue (the difference). The user can change every account and amount.
+            $cost    = round((float) $t['area_sqm'] * (float) ($project['cost_per_unit'] ?? 0), 2);
+            $revenue = round((float) $t['total_selling_price'] - $cost, 2);
+            $titles  = [];
+            foreach (App\ExecuteRows("SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('1-03-01-270', '4-02-02-160')", 'DB') ?: [] as $a) {
+                $titles[$a['account_code']] = $a['account_title'];
+            }
+            $lines = [['account_code' => '1-03-01-270', 'account_title' => $titles['1-03-01-270'] ?? 'Installment Sales Receivable', 'debit' => (float) $t['total_selling_price'], 'credit' => 0]];
+            if ($cost > 0) {
+                $lines[] = ['account_code' => $credit, 'account_title' => (string) (array_column($options, 'account_title', 'account_code')[$credit] ?? ''), 'debit' => 0, 'credit' => $cost];
+            }
+            if ($revenue > 0) {
+                $lines[] = ['account_code' => '4-02-02-160', 'account_title' => $titles['4-02-02-160'] ?? 'Sales Revenue', 'debit' => 0, 'credit' => $revenue];
+            } elseif ($revenue < 0) {
+                $lines[] = ['account_code' => '4-02-02-160', 'account_title' => $titles['4-02-02-160'] ?? 'Sales Revenue', 'debit' => abs($revenue), 'credit' => 0];
+            }
+
             return ['success' => true, 'data' => $t + [
+                'lines' => $lines, 'cost' => $cost, 'revenue' => $revenue,
                 'particulars' => $this->costOfSalesParticulars($t),
                 'credit' => ['account_code' => $credit, 'account_title' => (string) (array_column($options, 'account_title', 'account_code')[$credit] ?? '')],
                 'credit_options' => $options, 'project' => $project,
@@ -734,14 +793,44 @@ class LibisSalesService
             if ($fixed) {
                 $body['credit_account'] = $fixed[0];
             }
-            $t      = $this->totalsOf($lots);
-            $credit = trim((string) ($body['credit_account'] ?? ''));
-            if (!in_array($credit, InfraIarService::MI_ACCOUNTS, true)) {
+            $t       = $this->totalsOf($lots);
+            $credit  = trim((string) ($body['credit_account'] ?? ''));
+            $entries = is_array($body['entries'] ?? null) ? $body['entries'] : null;   // the entries as the user set them: any account and amount, Debit = Credit
+            if ($over = $this->exceedsCapacity($fixed, $t)) {
+                return ['success' => false, 'warning' => true, 'message' => $over];
+            }
+            if ($entries === null && !in_array($credit, InfraIarService::MI_ACCOUNTS, true)) {
                 return ['success' => false, 'message' => 'The Credit must be a Completed Development for Sale account.'];
             }
             $book = (int) ($body['book_id'] ?? 0);
             if ($book <= 0) {
                 return ['success' => false, 'message' => 'Select the Book of Accounts.'];
+            }
+            $lines = [];
+            if ($entries !== null) {
+                $dr = $cr = 0.0;
+                foreach ($entries as $e) {
+                    $code = trim((string) ($e['account_code'] ?? ''));
+                    $deb  = round((float) ($e['debit'] ?? 0), 2);
+                    $crd  = round((float) ($e['credit'] ?? 0), 2);
+                    if ($code === '' && $deb == 0.0 && $crd == 0.0) {
+                        continue;
+                    }
+                    if ($code === '' || $deb < 0 || $crd < 0 || ($deb > 0) === ($crd > 0)) {
+                        return ['success' => false, 'message' => 'Every row needs an account and either a Debit or a Credit amount.'];
+                    }
+                    $lines[] = ['account_code' => $code, 'debit' => $deb, 'credit' => $crd];
+                    $dr += $deb;
+                    $cr += $crd;
+                }
+                if (!$lines || round($dr, 2) <= 0 || abs($dr - $cr) > 0.004) {
+                    return ['success' => false, 'message' => 'The entries must have an amount and Debit and Credit must be equal.'];
+                }
+                $uniq  = array_values(array_unique(array_column($lines, 'account_code')));
+                $valid = App\ExecuteRows('SELECT account_code FROM fims.chart_of_accounts WHERE posting_allowed = TRUE AND status = \'Active\' AND account_code IN (' . implode(',', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), $uniq)) . ')', 'DB') ?: [];
+                if (count($valid) !== count($uniq)) {
+                    return ['success' => false, 'message' => 'Choose an active posting account for every row.'];
+                }
             }
             $debits = [];
             $sum    = 0.0;
@@ -757,17 +846,17 @@ class LibisSalesService
                 $debits[] = ['account_code' => $code, 'debit' => $amt, 'credit' => 0];
                 $sum     += $amt;
             }
-            if (!$debits) {
+            if ($entries === null && !$debits) {
                 return ['success' => false, 'message' => 'Enter the debit account(s).'];
             }
-            if (abs(round($sum, 2) - $t['total_selling_price']) >= 0.005) {
+            if ($entries === null && abs(round($sum, 2) - $t['total_selling_price']) >= 0.005) {
                 return ['success' => false, 'message' => 'The debits (' . number_format($sum, 2) . ') must equal the total selling price (' . number_format($t['total_selling_price'], 2) . ').'];
             }
             $particulars = trim((string) ($body['particulars'] ?? '')) !== '' ? trim((string) $body['particulars']) : $this->costOfSalesParticulars($t);
             $voucher = new DisbursementVoucherService();
             $jev     = $voucher->createStandaloneJev([
                 'jev_date' => date('Y-m-d'), 'book_id' => $book, 'particulars' => $particulars,
-                'lines'    => array_merge($debits, [['account_code' => $credit, 'debit' => 0, 'credit' => $t['total_selling_price']]]),
+                'lines'    => $entries !== null ? $lines : array_merge($debits, [['account_code' => $credit, 'debit' => 0, 'credit' => $t['total_selling_price']]]),
             ], (int) $userId);
             if (empty($jev['success'])) {
                 return $jev;
@@ -790,9 +879,22 @@ class LibisSalesService
             $by    = $userId ? (int) $userId : 'NULL';
             $mrec  = $this->matchRecord($lots);   // the development land / building record they are disposed from (its Ledger Card)
             $codes = array_values(array_map(fn ($l) => (string) $l['common_code'], $lots));
+            // the Ledger Card's Cost of a batch = what the JEV credits to the inventory account (the area x the cost per sqm); without such a line, the total selling price (as before)
+            $ledgerCost = round((float) $t['total_selling_price'], 2);
+            if ($entries !== null) {
+                $inv = 0.0;
+                foreach ($lines as $l) {
+                    if (in_array($l['account_code'], InfraIarService::MI_ACCOUNTS, true)) {
+                        $inv += (float) $l['credit'] - (float) $l['debit'];
+                    }
+                }
+                if ($inv > 0) {
+                    $ledgerCost = round($inv, 2);
+                }
+            }
             App\Execute(
                 'INSERT INTO fims.merchandise_inventory (type_of_merchandise, total_no_accounts, total_area, total_selling_price, common_codes, swa_id, project_code, jev_id, recorded_by) VALUES ('
-                . App\QuotedValue('SR-AWARDED', App\DataType::STRING, 'DB') . ', ' . (int) $t['accounts'] . ', ' . round((float) $t['area_sqm'], 2) . ', ' . round((float) $t['total_selling_price'], 2) . ', '
+                . App\QuotedValue('SR-AWARDED', App\DataType::STRING, 'DB') . ', ' . (int) $t['accounts'] . ', ' . round((float) $t['area_sqm'], 2) . ', ' . $ledgerCost . ', '
                 . App\QuotedValue(json_encode($codes, JSON_UNESCAPED_UNICODE), App\DataType::STRING, 'DB') . '::jsonb, ' . ($mrec && !empty($mrec[1]['swa_id']) ? (int) $mrec[1]['swa_id'] : 'NULL') . ', '
                 . App\QuotedValue((string) ($lots[0]['project_code'] ?? ''), App\DataType::STRING, 'DB') . ", {$jevId}, {$by})",
                 'DB'
@@ -908,6 +1010,8 @@ class LibisSalesService
                 'success' => true, 'source' => 'LIBIS', 'data' => array_slice($lots, ($page - 1) * $limit, $limit),
                 'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => max(1, (int) ceil($total / $limit))],
                 'ready_codes' => $ready,
+                'capacity' => $this->capacityOf($this->matchRecord($lots)),   // what the project has left: the page does not let the awards go past it
+                'lot_areas' => array_column(array_map(fn ($l) => ['k' => (string) $l['common_code'], 'v' => (float) ($l['area_sqm'] ?? 0)], $lots), 'v', 'k'),
                 'totals' => ['lots' => $sum['lots'], 'accounts' => $sum['accounts'], 'area_sqm' => round($sum['area_sqm'], 2), 'total_selling_price' => round($sum['total_selling_price'], 2)],
             ];
         } catch (\Throwable $e) {

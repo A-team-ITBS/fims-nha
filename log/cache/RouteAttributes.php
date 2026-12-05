@@ -153,6 +153,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -257,6 +259,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1572,6 +1584,7 @@
                 '/CibrPage[/{params:.*}]',
                 '/ClosingBalancePage[/{params:.*}]',
                 '/CobPage[/{params:.*}]',
+                '/CobReport[/{params:.*}]',
                 '/CoeBaDashboardPage[/{params:.*}]',
                 '/CoeBudgetAllocationDashboardPage[/{params:.*}]',
                 '/CollectionsPage[/{params:.*}]',
@@ -1625,6 +1638,7 @@
                 '/FundSourcePage[/{params:.*}]',
                 '/FundSourcingDashboardPage[/{params:.*}]',
                 '/FundSweepingPage[/{params:.*}]',
+                '/FundUtilizationMonitoringPage[/{params:.*}]',
                 '/GeneralLedgerPage[/{params:.*}]',
                 '/IarModule[/{params:.*}]',
                 '/IdGenerator[/{params:.*}]',
@@ -1826,6 +1840,7 @@
                 'PHPMaker2024\\FIMS\\CibrPageController:custom',
                 'PHPMaker2024\\FIMS\\ClosingBalancePageController:custom',
                 'PHPMaker2024\\FIMS\\CobPageController:custom',
+                'PHPMaker2024\\FIMS\\CobReportController:custom',
                 'PHPMaker2024\\FIMS\\CoeBaDashboardPageController:custom',
                 'PHPMaker2024\\FIMS\\CoeBudgetAllocationDashboardPageController:custom',
                 'PHPMaker2024\\FIMS\\CollectionsPageController:custom',
@@ -1879,6 +1894,7 @@
                 'PHPMaker2024\\FIMS\\FundSourcePageController:custom',
                 'PHPMaker2024\\FIMS\\FundSourcingDashboardPageController:custom',
                 'PHPMaker2024\\FIMS\\FundSweepingPageController:custom',
+                'PHPMaker2024\\FIMS\\FundUtilizationMonitoringPageController:custom',
                 'PHPMaker2024\\FIMS\\GeneralLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\IarModuleController:custom',
                 'PHPMaker2024\\FIMS\\IdGeneratorController:custom',
@@ -2023,6 +2039,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2836,6 +2858,7 @@
                 'custom.cibr_page',
                 'custom.closing_balance_page',
                 'custom.cob_page',
+                'custom.cob_report',
                 'custom.coe_ba_dashboard_page',
                 'custom.coe_budget_allocation_dashboard_page',
                 'custom.collections_page',
@@ -2889,6 +2912,7 @@
                 'custom.fund_source_page',
                 'custom.fund_sourcing_dashboard_page',
                 'custom.fund_sweeping_page',
+                'custom.fund_utilization_monitoring_page',
                 'custom.general_ledger_page',
                 'custom.IARModule',
                 'custom.IDGenerator',
@@ -3033,6 +3057,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3541,6 +3567,8 @@
         $o[249],
         $o[250],
         $o[251],
+        $o[252],
+        $o[253],
     ],
     []
 );

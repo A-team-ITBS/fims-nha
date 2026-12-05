@@ -545,10 +545,11 @@ let BGR_REGIONS = [];
 // A Project's single line item now picks its own Type of Fund up front too (historically only ever
 // set later, by Budget Processing — see BudgetLineItemService::create()'s own doc comment).
 let BGR_TYPES_OF_FUND = [];
-// Same idea as Type of Fund, but optional — Component stays hidden/not required everywhere else this
-// column is used (budget-processing-form.php, budget-preview-readone.php), so it is here too.
+// Same idea as Type of Fund — required here (validateLineItem()/validateCoeLineItems() reject a blank
+// pick), even though it stays read-only/hidden everywhere this column is only ever displayed afterward
+// (budget-processing-form.php, budget-preview-readone.php, budget-allocation-form.php's cobSelect()).
 let BGR_COMPONENTS = [];
-// A flat classification list, independent of Component (fims.sub_component_type) — also optional.
+// A flat classification list, independent of Component (fims.sub_component_type) — also required.
 let BGR_SUB_COMPONENTS = [];
 // "Program (Source)" — a flat list of specific named source programs/projects (fims.program_source),
 // independent of the Program/Sub-Program fields above (which only hold the two broad categories) —
@@ -775,8 +776,9 @@ async function bgr_loadComponents() {
     }
 }
 
-// Fills one block's Component select — optional, unlike Region/Type of Fund, so the placeholder
-// doubles as a valid "none" choice. `keep` is the component_type_id to preselect (editing an existing
+// Fills one block's Component select — required, same as Region/Type of Fund (the blank placeholder is
+// just that, a placeholder, not a valid final choice — see the required checks in bgr_buildProgramPayload()/
+// BudgetReqService::validateLineItem()). `keep` is the component_type_id to preselect (editing an existing
 // project's own line item; '' for a brand-new block or one with none set). `excludeNames` drops
 // entries that don't belong in THIS mode's own list (case-insensitive, compared against BGR_COMPONENTS'
 // own name) — a regular CO Project's own Component excludes "COE" (that's a separate request type
@@ -806,7 +808,7 @@ function bgr_fillBlockComponents(selectEl, keep = '', excludeNames = []) {
         optionsHtml += `<option value="${bgr_escHtmlAttr(keep)}">${bgr_esc(label)}</option>`;
     }
 
-    selectEl.innerHTML = '<option value="">— None —</option>' + optionsHtml;
+    selectEl.innerHTML = '<option value="">— Select component —</option>' + optionsHtml;
     selectEl.value = keep ? String(keep) : '';
 }
 
@@ -821,7 +823,7 @@ async function bgr_loadSubComponents() {
     }
 }
 
-// Fills one block's Sub-Component select — optional, flat classification list. `keep` is the
+// Fills one block's Sub-Component select — required, flat classification list. `keep` is the
 // sub_component_type_id to preselect (editing an existing project's own line item; '' for a brand-new
 // block or one with none set). `options` narrows WHICH entries are offered — defaults to the full
 // list (COE's own Sub-Component block, #bgr-coe-subcomp-select, always gets this: it has no sibling
@@ -831,7 +833,7 @@ async function bgr_loadSubComponents() {
 function bgr_fillBlockSubComponents(selectEl, keep = '', options = null) {
     if (!selectEl) return;
     const list = options ?? BGR_SUB_COMPONENTS;
-    selectEl.innerHTML = '<option value="">— None —</option>' + list.map(c =>
+    selectEl.innerHTML = '<option value="">— Select —</option>' + list.map(c =>
         `<option value="${bgr_escHtmlAttr(c.sub_component_type_id)}">${bgr_esc(c.name)}</option>`
     ).join('');
     selectEl.value = list.some(c => String(c.sub_component_type_id) === String(keep)) ? String(keep) : '';
@@ -863,7 +865,7 @@ async function bgr_fetchSubComponentsForComponent(componentName) {
 // three-way split doc comment), so showing the full unfiltered 9-entry list instead would just invite
 // picking one that doesn't belong under whatever Component ends up chosen. Fetches and fills normally
 // once a Component IS picked. `keep` is the sub_component_type_id to try to preserve (cleared back to
-// "— None —" automatically if the new Component's own bucket doesn't offer it — see
+// the blank placeholder automatically if the new Component's own bucket doesn't offer it — see
 // bgr_fillBlockSubComponents' own `keep` guard). Shared by the initial render (bgr_addProjectBlock) and
 // bgr_onBlockComponentChange() below.
 //
@@ -1388,12 +1390,12 @@ function bgr_addProjectLineItemRow(block, prefill = {}) {
             <select class="bgr-select bgr-block-type-of-fund"><option value="">— Select type of fund —</option></select>
         </div>
         <div class="bgr-group">
-            <label class="bgr-label">Component</label>
-            <select class="bgr-select bgr-block-component"><option value="">— None —</option></select>
+            <label class="bgr-label">Component <span class="req">*</span></label>
+            <select class="bgr-select bgr-block-component"><option value="">— Select component —</option></select>
         </div>
         <div class="bgr-group">
-            <label class="bgr-label">Sub-Component</label>
-            <select class="bgr-select bgr-block-sub-component"><option value="">— None —</option></select>
+            <label class="bgr-label">Sub-Component <span class="req">*</span></label>
+            <select class="bgr-select bgr-block-sub-component"><option value="">— Select sub-component —</option></select>
         </div>
         <!-- Fixed 3-option list, plain text (fims.budget_line_items.source_of_fund) — no lookup
              table/loader, unlike Type of Fund/Component/Sub-Component above (see
@@ -2420,8 +2422,10 @@ function bgr_buildProgramPayload(pblock, label) {
             const typeOfFundId = row.querySelector('.bgr-block-type-of-fund').value;
             if (!typeOfFundId) return `${liLabel}: select a type of fund.`;
 
-            const componentId = row.querySelector('.bgr-block-component').value; // optional — '' = none
-            const subComponentId = row.querySelector('.bgr-block-sub-component').value; // optional — '' = none
+            const componentId = row.querySelector('.bgr-block-component').value;
+            if (!componentId) return `${liLabel}: select a component.`;
+            const subComponentId = row.querySelector('.bgr-block-sub-component').value;
+            if (!subComponentId) return `${liLabel}: select a sub-component.`;
 
             const sourceOfFund = row.querySelector('.bgr-block-source-of-fund').value;
             if (!sourceOfFund) return `${liLabel}: select a source of fund.`;

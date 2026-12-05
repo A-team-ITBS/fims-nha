@@ -2,6 +2,14 @@
 namespace PHPMaker2024\FIMS;
 @session_start();
 $_prp_api = Config('API.FIMS_URL');
+$_prp_me = ['name' => '', 'position' => ''];
+try {
+    $__uid = (int) CurrentUserID();
+    if ($__uid > 0) {
+        $__u = ExecuteRow("SELECT TRIM(CONCAT_WS(' ', u.first_name, NULLIF(u.middle_name, ''), u.last_name, NULLIF(u.suffix, ''))) AS name, p.position_title FROM uac.users u LEFT JOIN uac.positions p ON p.position_id = u.position_id WHERE u.user_id = {$__uid}", 'DB');
+        $_prp_me = ['name' => (string) ($__u['name'] ?? ''), 'position' => (string) ($__u['position_title'] ?? '')];
+    }
+} catch (Throwable $e) { /* the box is then filled by hand */ }
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -9,6 +17,8 @@ $_prp_api = Config('API.FIMS_URL');
 
 <style>
 
+    .prp-jst { display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#DCF1E3;color:#166534; }
+    .prp-jst.pend { background:#FEF3C7;color:#92400E; }
     /* category cards (one per GL code) */
     .prp-sec-title { margin:6px 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading, #000E3E);display:flex;align-items:center;gap:8px; }
     .prp-sec-title::before { content:'';width:4px;height:15px;border-radius:2px;background:var(--afims-primary, #0035A9); }
@@ -29,6 +39,12 @@ $_prp_api = Config('API.FIMS_URL');
     .nha-root .nha-sc.prp-clickable.active { outline:2px solid var(--afims-primary, #0035A9);outline-offset:-2px; }
 
     table.prp-reg.nha-tbl { min-width:2700px; }
+    table.prp-reg.prp-don.nha-tbl { min-width:1500px;table-layout:fixed; }   /* the donated assets register: the same width for every column on every page; a long text wraps inside its column */
+    table.prp-don th, table.prp-don td { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
+    table.prp-don a.prp-doc { color:var(--afims-primary, #0035A9);font-weight:600;text-decoration:none; }
+    table.prp-don a.prp-doc:hover { text-decoration:underline; }
+    table.prp-don td.prp-desc { text-align:left; }
+    table.prp-don code.nha-code { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
     table.prp-reg.nha-tbl thead th { text-align:center;vertical-align:middle;line-height:1.35; }
     table.prp-reg.nha-tbl thead th .fx { display:block;font-size:10px;font-weight:400;opacity:.8;text-transform:none; }
     table.prp-reg.nha-tbl tfoot td { padding:11px 12px;font-weight:700;font-size:13px;white-space:nowrap;background:var(--afims-surface-subtle, #F4F7FA);border-top:2px solid var(--afims-border, #E4ECF2); }
@@ -107,6 +123,14 @@ $_prp_api = Config('API.FIMS_URL');
 
     .prp-pl { float:left; }                                  /* the peso sign sits at the left of an amount cell */
     /* pro-forma account rows (account | debit | credit | remove) */
+    .prp-dpg { display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:start; }
+    .prp-dpg-l, .prp-dpg-r { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:16px;min-width:0; }
+.prp-zoom { display:inline-flex;align-items:center;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden;background:var(--afims-surface, #fff); }
+    .prp-zoom button { border:0;background:none;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;color:var(--afims-text, #1A1B21); }
+    .prp-zoom button:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+    .prp-zoom #prp-zoom-val { min-width:56px;border-left:1px solid var(--afims-border, #E4ECF2);border-right:1px solid var(--afims-border, #E4ECF2);font-size:12px; }
+    .prp-dp-sch { width:100%;height:calc(100vh - 275px);min-height:420px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }
+    @media (max-width:900px) { .prp-dpg { grid-template-columns:1fr; } }
     .prp-jev { border:1px solid var(--afims-border, #E4ECF2);border-radius:12px;background:var(--afims-surface-subtle, #F4F7FA);font-size:13px; }
     .prp-jev-row { display:grid;grid-template-columns:minmax(0,4fr) minmax(0,1.3fr) minmax(0,1.3fr) 34px;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF); }
     .prp-jev-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text, #1A1B21); }
@@ -115,7 +139,8 @@ $_prp_api = Config('API.FIMS_URL');
     .prp-jev-row .nha-filter-input { width:100%;height:36px; }
     .prp-jev-row input.prp-jev-num { text-align:right; }
     .prp-jev-del { border:0;background:none;color:#DC3545;font-size:18px;cursor:pointer;line-height:1; }
-    .prp-pf-grid { display:grid;grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(0,1fr);gap:14px; }
+    .prp-pf-grid { display:grid;grid-template-columns:minmax(0,1fr);gap:14px; }   /* the Book only: the Quarter and the Year (hidden, still the latest completed quarter) are not shown */
+    .prp-pf-grid .nha-filter-group[hidden] { display:none !important; }
     @media (max-width:760px) { .prp-pf-grid { grid-template-columns:minmax(0,1fr); } }
     /* Pro-forma JEV modal: buttons (close, + Add row, remove row, Print JEV, Submit) */
     #prp-pf-overlay .nha-modal-close { width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:20px;line-height:1;cursor:pointer;
@@ -186,9 +211,25 @@ $_prp_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="prp-pf" type="button" class="nha-btn-hdr" title="Pro-forma JEV: the depreciation of the quarter">
+            <button id="prp-rec-lapsing" type="button" class="nha-btn-hdr" title="Preview the Lapsing Schedule of the property records (one page per category, or the selected category), print for signature">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                Lapsing Schedule
+            </button>
+            <button id="prp-rec-qdep" type="button" class="nha-btn-hdr" title="Preview the Depreciation Schedule of the property records (the donated assets together), print for signature">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Depreciation Schedule
+            </button>
+            <button id="prp-don-lapsing" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Lapsing Schedule of the donated assets (one page per category, or the selected category), print for signature">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                Lapsing Schedule
+            </button>
+            <button id="prp-don-qdep" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Depreciation Schedule of the donated assets, print for signature">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Depreciation Schedule
+            </button>
+            <button id="prp-pf" type="button" class="nha-btn-hdr" title="Create the depreciation JEV of a category for a quarter (the donated and the other property records together)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                Pro-forma JEV
+                Create JEV
             </button>
             <button id="prp-add" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Search a PO number in the Property Inventory System and add its items to the property records">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
@@ -197,10 +238,23 @@ $_prp_api = Config('API.FIMS_URL');
         </div>
     </div>
 
+    <!-- ── TABS: Property Records / Donated Assets (the donated assets only, same details) ── -->
+    <div class="nha-tabs no-print">
+        <button type="button" class="nha-tab active" data-tab="records" onclick="prp_switchTab('records')">Property Records</button>
+        <button type="button" class="nha-tab" data-tab="donated" onclick="prp_switchTab('donated')">Donated Assets</button>
+        <button type="button" class="nha-tab" data-tab="dep" onclick="prp_switchTab('dep')">Depreciation Entries</button>
+    </div>
+
     <div id="prp-error" class="prp-err" style="display:none;"></div>
 
     <!-- ═════════ THE LIST: the rows of fims.property_records (cards, then the table). Nothing here is read from PIS. ═════════ -->
     <div id="prp-view-saved">
+
+        <!-- Property Record Breakdown by Category: one card per property account (click one to filter the list) -->
+        <div id="prp-cats-wrap">
+            <div class="prp-sec-title">Property Record Breakdown by Category</div>
+            <div class="prp-cats" id="prp-cats"></div>
+        </div>
 
         <div id="prp-saved-result" style="display:none;">
 
@@ -239,7 +293,7 @@ $_prp_api = Config('API.FIMS_URL');
                         <thead>
                             <tr>
                                 <th rowspan="2" style="min-width:160px;">Responsibility Area</th>
-                                <th colspan="3">Complete description of item</th>
+                                <th rowspan="2" style="min-width:320px;">Complete description of item</th>
                                 <th rowspan="2" style="min-width:150px;">Location/<br>Department within<br>Responsibility<br>Area</th>
                                 <th rowspan="2" style="min-width:150px;">JEV<br>Reference/Date **</th>
                                 <th colspan="2" style="text-align:left;padding-left:16px;">Basis of the</th>
@@ -260,9 +314,6 @@ $_prp_api = Config('API.FIMS_URL');
                                 <th rowspan="2" style="width:90px;">Actions</th>
                             </tr>
                             <tr>
-                                <th style="width:50px;">Qty</th>
-                                <th style="min-width:110px;">Unit (pc, set, etc.)</th>
-                                <th style="min-width:300px;">Description including serial number and model of item</th>
                                 <th style="min-width:120px;">Particular<br>document ***</th>
                                 <th style="min-width:130px;">Date<br>Acquired/Donated</th>
                             </tr>
@@ -281,6 +332,11 @@ $_prp_api = Config('API.FIMS_URL');
 
     <!-- ═════════ ITEMS FROM THE IAR MODULE: the items entered for the property accounts (click one for its details) ═════════ -->
     <div id="prp-iar-section">
+        <!-- Donated Assets tab: Property Record Breakdown by Category (one card per property account, of the donated assets) -->
+        <div id="prp-don-cats-wrap" style="display:none;">
+            <div class="prp-sec-title">Property Record Breakdown by Category</div>
+            <div class="prp-cats" id="prp-don-cats"></div>
+        </div>
         <div class="nha-summary" id="prp-iar-kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));"></div>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
@@ -304,6 +360,7 @@ $_prp_api = Config('API.FIMS_URL');
                 </div>
             </div>
         </div>
+        <div id="prp-acc-wrap">
         <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
             <button type="button" id="prp-i-expand" class="nha-btn nha-btn-secondary" style="font-size:12px;">Expand All</button>
         </div>
@@ -325,8 +382,138 @@ $_prp_api = Config('API.FIMS_URL');
                 </table>
             </div>
         </div>
+        </div><!-- /#prp-acc-wrap -->
+        <!-- Donated Assets tab: the donated assets as a register -->
+        <div id="prp-don-reg-wrap" style="display:none;">
+            <div class="nha-table-wrap"><div class="nha-tbl-scroll">
+                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:12%"><col style="width:21%"><col style="width:6%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:5%"></colgroup>
+                    <thead><tr>
+                        <th>Responsibility Area</th>
+                        <th>Complete description of item</th>
+                        <th>Department</th>
+                        <th>JEV<br>Reference/Date **</th>
+                        <th>Property Number</th>
+                        <th>Particular<br>document **</th>
+                        <th>Date<br>Acquired/Donated</th>
+                        <th>Total book<br>balance</th>
+                        <th>Accumulated<br>Depreciation</th>
+                        <th>Book Value</th>
+                        <th>Remarks ****</th>
+                    </tr></thead>
+                    <tbody id="prp-don-reg-tbody"></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span class="nha-pag-info">Showing <strong><span id="prp-don-from">0</span>–<span id="prp-don-to">0</span></strong> of <strong><span id="prp-don-total">0</span></strong></span>
+                <div id="prp-don-pagination" class="nha-pag-btns"></div>
+            </div></div>
+        </div>
     </div>
 
+    <!-- ═════════ DEPRECIATION ENTRIES tab: the submitted depreciation JEVs (one per category and quarter) ═════════ -->
+    <div id="prp-dep-pane" style="display:none;">
+        <div class="nha-table-wrap"><div class="nha-tbl-scroll">
+            <table class="nha-tbl">
+                <thead><tr><th style="text-align:center;">Period</th><th style="text-align:center;">JEV No.</th><th style="text-align:center;">Date</th><th>Particulars</th><th style="text-align:center;">Status</th><th style="text-align:center;">Actions</th></tr></thead>
+                <tbody id="prp-dep-tbody"></tbody>
+            </table>
+        </div>
+        <div class="nha-pag-wrap"><span class="nha-pag-info"><strong id="prp-dep-count">0</strong> depreciation entr<span id="prp-dep-count-s">ies</span></span></div></div>
+    </div>
+
+    <!-- ═════════ CREATE JEV, step 1: choose the category, the year and the quarter (like Fixed Assets) — the pro-forma shows after the quarter is chosen ═════════ -->
+    <style>
+        .prp-qtr-picker { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px; }
+        .prp-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:700;font-family:inherit;border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #fff);color:var(--afims-text, #1A1B21); }
+        .prp-qtr-opt small { font-size:10px;font-weight:500;color:var(--afims-text-muted, #62657E); }
+        .prp-qtr-opt:hover { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
+    </style>
+    <div id="prp-dq-overlay" class="nha-overlay">
+        <div class="nha-modal" style="max-width:400px;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Create JEV — Depreciation</h3><button type="button" class="nha-modal-close" id="prp-dq-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body">
+                <div class="nha-filter-group" style="margin-bottom:14px;"><label class="nha-filter-label">Year</label><input type="number" id="prp-dp-year" class="nha-filter-input" min="2000" max="2100" step="1" style="width:100%;"></div>
+                <div class="nha-filter-label" style="margin-bottom:8px;">Choose the quarter</div>
+                <div id="prp-dq-picker" class="prp-qtr-picker">
+                    <button type="button" class="prp-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="3">Q3<small>Jul – Sep</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="4">Q4<small>Oct – Dec</small></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════ EDIT an item of the register: its Location (within the responsibility center), Property Number and Item Description ═════════ -->
+    <div id="prp-ed-overlay" class="nha-overlay">
+        <div class="nha-modal" style="max-width:560px;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Edit Item</h3><button type="button" class="nha-modal-close" id="prp-ed-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body">
+                <div id="prp-ed-err" class="prp-err" style="display:none;margin-bottom:12px;"></div>
+                <div id="prp-ed-ctx" style="font-size:12px;color:var(--afims-text-muted, #62657E);margin-bottom:12px;"></div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Item Description</label><textarea id="prp-ed-desc" class="nha-filter-input" rows="3" style="width:100%;height:auto;padding:8px 10px;"></textarea></div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
+                <div class="nha-filter-group"><label class="nha-filter-label">Property Number</label><div id="prp-ed-pns"></div></div>
+            </div>
+            <div class="nha-modal-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
+                <button type="button" class="nha-btn nha-btn-secondary" id="prp-ed-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="prp-ed-save">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════ SIGNATORIES: asked before a report opens ═════════ -->
+    <div id="prp-sig-overlay" class="nha-overlay">
+        <div class="nha-modal" style="max-width:460px;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Signatories</h3><button type="button" class="nha-modal-close" id="prp-sig-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body">
+                <div class="nha-filter-label" style="margin-bottom:4px;">Prepared by</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="prp-sig-n0" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p0" class="nha-filter-input" placeholder="Position/Title"></div>
+                <div class="nha-filter-label" style="margin-bottom:4px;">Reviewed by</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="prp-sig-n1" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p1" class="nha-filter-input" placeholder="Position/Title"></div>
+                <div class="nha-filter-label" style="margin-bottom:4px;">Certified correct</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><input type="text" id="prp-sig-n2" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p2" class="nha-filter-input" placeholder="Position/Title"></div>
+            </div>
+            <div class="nha-modal-ftr" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
+                <button type="button" class="nha-btn nha-btn-secondary" id="prp-sig-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="prp-sig-ok">Open report</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════ QUARTERLY DEPRECIATION report: choose the year and the quarter ═════════ -->
+    <div id="prp-qd-overlay" class="nha-overlay">
+        <div class="nha-modal" style="max-width:400px;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Depreciation Schedule</h3><button type="button" class="nha-modal-close" id="prp-qd-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body">
+                <div class="nha-filter-group" style="margin-bottom:14px;"><label class="nha-filter-label">Year</label><input type="number" id="prp-qd-year" class="nha-filter-input" min="2000" max="2100" step="1" style="width:100%;"></div>
+                <div class="nha-filter-label" style="margin-bottom:8px;">Choose the quarter</div>
+                <div id="prp-qd-picker" class="prp-qtr-picker">
+                    <button type="button" class="prp-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="3">Q3<small>Jul – Sep</small></button>
+                    <button type="button" class="prp-qtr-opt" data-qtr="4">Q4<small>Oct – Dec</small></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════ CREATE JEV, step 2: the pro-forma of ONE category in ONE quarter (Book, Particulars, Debit expense / Credit accumulated depreciation) ═════════ -->
+    <div id="prp-dp-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-2xl" style="width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important;">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title">Create Depreciation JEV</h3><button type="button" class="nha-modal-close" id="prp-dp-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body"><div id="prp-dp-body"></div></div>
+            <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-close2" style="font-size:12px;">Close</button></div>
+        </div>
+    </div>
+
+    <!-- ═════════ VIEW: a submitted depreciation JEV ═════════ -->
+    <div id="prp-dv-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-lg">
+            <div class="nha-modal-hdr"><h3 class="nha-modal-title" id="prp-dv-title">Depreciation Entry</h3><button type="button" class="nha-modal-close" id="prp-dv-close" aria-label="Close">&times;</button></div>
+            <div class="nha-modal-body" id="prp-dv-body"></div>
+        </div>
+    </div>
     <!-- ═════════ PRO-FORMA JEV: the depreciation of a quarter, by category (Book, Quarter, Particulars, account rows) ═════════ -->
     <div id="prp-pf-overlay" class="nha-overlay">
         <div class="nha-modal u-modal-2xl">
@@ -338,12 +525,12 @@ $_prp_api = Config('API.FIMS_URL');
                 <div class="prp-pf-grid">
                     <div class="nha-filter-group"><label class="nha-filter-label">Book <span style="color:#DC3545;">*</span></label>
                         <select id="prp-pf-book" class="nha-filter-select"><option value="">Select a book…</option></select></div>
-                    <div class="nha-filter-group"><label class="nha-filter-label">Quarter</label>
+                    <div class="nha-filter-group" hidden><label class="nha-filter-label">Quarter</label>
                         <select id="prp-pf-q" class="nha-filter-select">
                             <option value="1">1st Quarter (January - March)</option><option value="2">2nd Quarter (April - June)</option>
                             <option value="3">3rd Quarter (July - September)</option><option value="4">4th Quarter (October - December)</option>
                         </select></div>
-                    <div class="nha-filter-group"><label class="nha-filter-label">Year</label>
+                    <div class="nha-filter-group" hidden><label class="nha-filter-label">Year</label>
                         <input type="number" id="prp-pf-y" class="nha-filter-input" min="2000" max="2100" style="width:100%;"></div>
                 </div>
                 <div class="nha-filter-group" style="margin-top:12px;"><label class="nha-filter-label">Particulars</label>
@@ -499,7 +686,8 @@ const PRP_PAGE_SIZE = 15;
 const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED' };
 
 // saved records
-let prp_items = [];                       // every saved item
+let prp_pis   = [];                       // the items saved from the PIS
+let prp_items = [];                       // every item of the register: the PIS ones + the IAR items
 let prp_cats  = [];
 let prp_view  = [];                       // after the filters
 let prp_page  = 1;
@@ -611,20 +799,10 @@ async function prp_loadSaved() {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load the property records.');
         const d = json.data;
-        prp_items = d.items || [];
-        prp_cats  = (d.summary && d.summary.by_category) || [];
+        prp_pis   = d.items || [];
         prp_flt   = { status: '', rc: '', cat: '', q: '' };
         $prp('prp-f-q').value = ''; $prp('prp-f-clear').hidden = true; $prp('prp-f-status').value = '';
-
-        if (!prp_items.length) {
-            $prp('prp-saved-result').style.display = 'none';
-            return;
-        }
-        $prp('prp-saved-result').style.display = '';
-        // the responsibility-center filter: one entry per center that has saved items
-        const rcs = [...new Map(prp_items.filter(it => it.rc_name).map(it => [it.rc_name, it.rc_name])).keys()].sort();
-        $prp('prp-f-rc').innerHTML = '<option value="">All Centers</option>' + rcs.map(n => '<option value="' + prp_esc(n) + '">' + prp_esc(n) + '</option>').join('');
-        prp_apply();
+        prp_rebuild();
     } catch (e) {
         prp_showErr(e.message);
     } finally {
@@ -649,30 +827,60 @@ function prp_apply() {
     prp_renderTable();
 }
 
+const PRP_CAT_COLORS = ['#0035A9', '#0E9F6E', '#7C3AED', '#D97706', '#DC2626', '#0891B2', '#DB2777', '#4F46E5', '#65A30D', '#EA580C'];   // the left line of each category card
+/* an IAR item as a row of the register (the same columns as an item saved from the PIS): quantity 1, depreciation worked out from its cost and acquired date */
+function prp_iarRow(it, i) {
+    const d = prp_depr(it), cost = Number(it.amount || 0), r2 = v => Math.round(v * 100) / 100, begin = prp_accumAt(it, (Number(prp_asOf.slice(0, 4)) - 1) + '-12-31');
+    return { iar_index: i, row_type: 'PAR', qty: null, unit: '', description: it.description, description_full: it.desc_override || (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''),
+        departments: [], department: '', location: it.location || '', edit_key: it.edit_key || '', iar_number: it.iar_number, jev_no: it.jev_no, jev_date: it.jev_date, dv_no: it.dv_no, saved_po: it.po_number, po_no: it.po_number, donated: false, date_acquired: it.date_acquired,
+        property_nos: it.property_no ? [it.property_no] : [], property_no: it.property_no || '', cost, acq_cost: cost, add_cost: 0, total_cost: cost, life_years: prp_lifeMonths(it.account_code) / 12, salvage: r2(cost * 0.1),
+        accum_begin: begin, depr_year: r2(Math.max(0, d.accum - begin)), monthly_depr: d.monthly, accum_depr: d.accum, book_value: d.nbv, remarks: d.fully ? 'Fully Depreciated' : '',
+        status: '', statuses: [], units: [], gl_code: prp_glOf(it.account_code), category: it.account_title, sub_category: '', rc_name: it.rc_name || '' };
+}
+/* the register = the items saved from the PIS + the IAR items (not the donated assets: they are on their own tab); then the cards and the filters */
+function prp_rebuild() {
+    prp_items = [...prp_pis, ...prp_iar.map((it, i) => [it, i]).filter(([it]) => !it.donated).map(([it, i]) => prp_iarRow(it, i))];
+    prp_cats = PRP_ACCOUNTS.map(([gl, name]) => {
+        const rows = prp_items.filter(r => r.gl_code === gl);
+        return { gl_code: gl, category: name, count: rows.length, total_cost: rows.reduce((t, r) => t + Number(r.total_cost || 0), 0), total_book: rows.reduce((t, r) => t + Number(r.book_value || 0), 0), total_depr: rows.reduce((t, r) => t + Number(r.accum_depr || 0), 0) };
+    });
+    prp_renderCats();
+    if (!prp_items.length) { $prp('prp-saved-result').style.display = 'none'; return; }
+    $prp('prp-saved-result').style.display = '';
+    const rcs = [...new Set(prp_items.map(it => it.rc_name).filter(Boolean))].sort();
+    $prp('prp-f-rc').innerHTML = '<option value="">All Centers</option>' + rcs.map(n => '<option value="' + prp_esc(n) + '">' + prp_esc(n) + '</option>').join('');
+    prp_apply();
+}
+function prp_viewItem(i) { const it = prp_items[i]; if (it && it.iar_index !== undefined) prp_openIar(it.iar_index); else prp_open(i); }
 function prp_pickCat(i) {
     const gl = prp_cats[i] ? prp_cats[i].gl_code : '';
     prp_flt.cat = (prp_flt.cat === gl) ? '' : gl;           // click again to clear
+    prp_iarF.gl = prp_flt.cat;                              // the accounts table follows the card too
+    $prp('prp-i-gl').value = prp_flt.cat ? prp_flt.cat + ' — ' + ((PRP_ACCOUNTS.find(a => a[0] === prp_flt.cat) || ['', ''])[1]) : '';
     prp_apply();
+    prp_renderIar();
 }
 
 function prp_renderCats() {
-    if (!$prp('prp-cats')) return;                          // the register's category cards were replaced by the account cards (IAR items)
-    $prp('prp-cats').innerHTML = prp_cats.map((c, i) => `
-        <div class="prp-cat${prp_flt.cat && prp_flt.cat === c.gl_code ? ' active' : ''}" onclick="prp_pickCat(${i})" title="Click to filter the table by this category">
-            <div class="nm">${prp_esc(c.category || 'Uncategorized')}</div>
+    if (!$prp('prp-cats')) return;
+    $prp('prp-cats').innerHTML = prp_cats.map((c, i) => {
+        const idx = PRP_ACCOUNTS.findIndex(a => a[0] === c.gl_code), col = PRP_CAT_COLORS[(idx < 0 ? i : idx) % PRP_CAT_COLORS.length], on = prp_flt.cat && prp_flt.cat === c.gl_code;
+        return `<div class="prp-cat${on ? ' active' : ''}" onclick="prp_pickCat(${i})" title="Click to filter the list by this category" style="border-left-color:${col};${on ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
+            <div class="nm">${prp_esc(c.category || 'Uncategorized').toUpperCase()}</div>
             <div class="val">${prp_money(c.total_book)}</div>
-            <div class="sub" style="display:flex;justify-content:space-between;gap:8px;">
+            <div class="sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span>Depr: ${prp_money(c.total_depr)}</span>
-                <span style="white-space:nowrap;">${c.count} record${c.count === 1 ? '' : 's'}</span>
+                <span class="nha-bdg" style="background:var(--afims-primary-soft, #E6EBF6);color:var(--afims-primary, #0035A9);white-space:nowrap;">${c.count} record${c.count === 1 ? '' : 's'}</span>
             </div>
-        </div>`).join('');
+        </div>`;
+    }).join('');
 }
 
 function prp_renderTable() {
     const tbody = $prp('prp-tbody');
     const total = prp_view.length;
     if (!total) {
-        tbody.innerHTML = '<tr><td colspan="23"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No items match the filters.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="21"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No items match the filters.</span></div></td></tr>';
         $prp('prp-tfoot').innerHTML = '';
         prp_renderPagination();
         return;
@@ -685,17 +893,17 @@ function prp_renderTable() {
         const stack = (arr, fn) => (arr && arr.length ? arr : ['']).map(v => '<div style="margin:2px 0;">' + fn(v) + '</div>').join('');
         // the register loops per responsibility center: a "{center}:" line, then its items (the first column of the items stays blank)
         const grp = (it.rc_name || '') !== lastRc
-            ? `<tr class="prp-grp"><td colspan="23">${prp_esc(it.rc_name || 'No responsibility center')}:</td></tr>` : '';
+            ? `<tr class="prp-grp"><td colspan="21">${prp_esc(it.rc_name || 'No responsibility center')}:</td></tr>` : '';
         lastRc = it.rc_name || '';
         const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
         return grp + `<tr>
             <td></td>
-            ${mid(it.qty)}
-            ${mid(prp_dash(it.unit))}
             <td style="vertical-align:top;"><div style="font-weight:600;">${prp_dash(it.description_full)}</div></td>
-            ${mid(stack(it.departments, v => prp_dash(v)))}
-            <td style="vertical-align:top;text-align:center;"><div class="prp-sub"><code class="nha-code">${prp_dash(it.iar_number)}</code></div><div class="prp-sub">PO#${prp_esc(it.saved_po)}</div></td>
-            <td></td>
+            ${mid((it.location ? '<div style="margin:2px 0;">' + prp_esc(it.location) + '</div>' : stack(it.departments, v => prp_dash(v))))}
+            <td style="vertical-align:top;text-align:center;">${it.donated
+                ? `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div><div class="prp-sub">${prp_esc(it.saved_po)}</div>`
+                : `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no || it.iar_number)}</code></div>${it.jev_date ? '<div class="prp-sub">' + prp_date(it.jev_date) + '</div>' : ''}${it.dv_no ? '<div class="prp-sub">DV#' + prp_esc(it.dv_no) + '</div>' : ''}<div class="prp-sub">PO#${prp_esc(it.saved_po)}</div>`}</td>
+            <td style="vertical-align:top;text-align:center;">${it.donated ? 'Deed of Donation' : (it.dv_no ? 'Disbursement<br>Voucher' : '')}</td>
             ${mid(prp_date(it.date_acquired), 'white-space:nowrap;')}
             ${mid(stack(it.property_nos, v => '<code class="nha-code">' + prp_dash(v) + '</code>'))}
             <td style="vertical-align:top;" class="prp-money">${prp_money(it.cost)}</td>
@@ -718,9 +926,13 @@ function prp_renderTable() {
                         Actions
                     </button>
                     <div class="prp-menu-drop">
-                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_open(${prp_items.indexOf(it)});">
+                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_viewItem(${prp_items.indexOf(it)});">
                             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                             View
+                        </button>
+                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_editReg(${prp_items.indexOf(it)});">
+                            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                            Edit
                         </button>
                     </div>
                 </div>
@@ -737,7 +949,7 @@ function prp_renderTotal() {
     const m = k => '<td class="prp-money">' + prp_money(sum(k)) + '</td>';
     $prp('prp-tfoot').innerHTML = `<tr>
         <td style="text-align:right;">GRAND TOTAL</td>
-        <td colspan="11"></td>
+        <td colspan="9"></td>
         ${m('total_cost')}
         <td></td>
         ${m('salvage')}${m('accum_begin')}${m('depr_year')}${m('monthly_depr')}${m('accum_depr')}${m('book_value')}
@@ -791,6 +1003,7 @@ async function prp_loadIar() {
     nhaSearchableSelect($prp('prp-i-rc'), [...rcs.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, id]) => ({ value: String(id), label: name })),
         opt => { $prp('prp-i-rc').value = opt ? opt.label : ''; prp_iarF.rc = opt ? opt.label : ''; prp_renderIar(); });
     if (prp_iarF.rc && !rcs.has(prp_iarF.rc)) { prp_iarF.rc = ''; $prp('prp-i-rc').value = ''; }
+    prp_rebuild();
     prp_renderIar();
 }
 /* Depreciation of an item (straight line; the register's convention: whole months used, 10% residual value):
@@ -1095,7 +1308,7 @@ async function prp_pfOpen() {
     prp_pfCheck();                                           // locks it when this quarter was already submitted
 }
 function prp_bindPf() {
-    $prp('prp-pf').addEventListener('click', prp_pfOpen);
+    $prp('prp-pf').addEventListener('click', prp_dpOpen);
     $prp('prp-pf-close').addEventListener('click', () => $prp('prp-pf-overlay').classList.remove('open'));
     $prp('prp-pf-overlay').addEventListener('mousedown', e => { if (e.target === $prp('prp-pf-overlay')) $prp('prp-pf-overlay').classList.remove('open'); });
     // the book only changes the particulars; the quarter / year rebuild the rows from that quarter's depreciation
@@ -1111,6 +1324,34 @@ function prp_bindPf() {
     $prp('prp-pv-done').addEventListener('click', () => $prp('prp-pv-overlay').classList.remove('open'));
     $prp('prp-pv-pdf').addEventListener('click', prp_pfPdf);
 }
+/* the tabs: Property Records (the register + the accounts) / Donated Assets (the accounts table with the donated assets only) */
+let prp_tab = (() => { const t = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase(); return t === 'donated' || t === 'dep' ? t : 'records'; })();
+function prp_syncTab() {
+    document.querySelectorAll('.nha-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === prp_tab));
+    $prp('prp-view-saved').hidden = prp_tab !== 'records';
+    $prp('prp-dep-pane').style.display = prp_tab === 'dep' ? '' : 'none';   // Depreciation Entries: its own list
+    $prp('prp-iar-kpis').style.display = 'none';   // the summary cards are replaced by the Property Record Breakdown by Category cards (both tabs)
+    $prp('prp-don-cats-wrap').style.display = prp_tab === 'donated' ? '' : 'none';
+    $prp('prp-cats-wrap').style.display = '';
+    $prp('prp-acc-wrap').style.display = 'none';          // the donated assets are listed as a register, not by account
+    $prp('prp-don-reg-wrap').style.display = '';
+    $prp('prp-iar-section').style.display = prp_tab === 'donated' ? '' : 'none';   // Property Records tab: the old register; the filters + list of this section are the Donated Assets tab's
+    $prp('prp-don-lapsing').style.display = prp_tab === 'donated' ? '' : 'none';
+    $prp('prp-cats-wrap').style.display = prp_tab === 'records' ? '' : 'none';
+    $prp('prp-rec-lapsing').style.display = prp_tab === 'records' ? '' : 'none';
+    $prp('prp-rec-qdep').style.display = prp_tab === 'records' ? '' : 'none';
+    $prp('prp-don-qdep').style.display = prp_tab === 'donated' ? '' : 'none';
+    $prp('prp-pf').style.display = '';   // Create JEV: on every tab (one depreciation JEV per quarter, the donated and the other property records together)
+    try { const u = new URL(window.location.href); if (prp_tab !== 'records') u.searchParams.set('tab', prp_tab); else u.searchParams.delete('tab'); window.history.replaceState(window.history.state, '', u); } catch (e) { /* not remembered */ }
+}
+function prp_switchTab(t) {
+    if (t === prp_tab) return;
+    prp_tab = t;
+    prp_syncTab();
+    prp_iarOpen.clear();
+    prp_renderIar();
+    if (t === 'dep') prp_depLoad();
+}
 const prp_iarF = { rc: '', gl: '', q: '' };                  // filters of the list: responsibility center, account code, search text
 function prp_bindIar() {
     // Responsibility Center / Account Code: type to filter the list, click one to pick it; emptying the box shows all again
@@ -1120,6 +1361,8 @@ function prp_bindIar() {
         if (!e.target.value.trim() && prp_iarF[key]) { prp_iarF[key] = ''; prp_renderIar(); }
     }));
     $prp('prp-i-expand').addEventListener('click', prp_expandAllIar);
+    $prp('prp-don-lapsing').addEventListener('click', () => prp_sigAsk(prp_donLapsing));
+    $prp('prp-rec-lapsing').addEventListener('click', () => prp_sigAsk(prp_recLapsing));
     let timer;
     $prp('prp-i-q').addEventListener('input', e => {
         $prp('prp-i-clear').hidden = !e.target.value;
@@ -1128,12 +1371,376 @@ function prp_bindIar() {
     });
     $prp('prp-i-clear').addEventListener('click', () => { $prp('prp-i-q').value = ''; $prp('prp-i-clear').hidden = true; prp_iarF.q = ''; prp_renderIar(); });
 }
-function prp_renderIar() {
+/* Donated Assets tab: Property Record Breakdown by Category — a card per property account: the cost of its donated assets, their accumulated depreciation, their number; click one to filter the table to it */
+function prp_renderDonCats() {
+    const box = $prp('prp-don-cats');
+    const don = prp_iar.filter(it => prp_tab === 'donated' ? !!it.donated : !it.donated);   // the items of this tab
+    const colors = PRP_CAT_COLORS;
+    box.innerHTML = PRP_ACCOUNTS.map(([code, title], idx) => {
+        const col = colors[idx % colors.length];
+        const items = don.filter(it => prp_glOf(it.account_code) === code);
+        const cost = items.reduce((s, it) => s + Number(it.amount || 0), 0), depr = items.reduce((s, it) => s + prp_depr(it).accum, 0);
+        return `<div class="prp-cat${prp_iarF.gl === code ? ' active' : ''}" data-gl="${code}" title="${prp_esc(code)}" style="border-left-color:${col};${prp_iarF.gl === code ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
+            <div class="nm">${prp_esc(title).toUpperCase()}</div>
+            <div class="val">${prp_money(cost)}</div>
+            <div class="sub" style="display:flex;justify-content:space-between;align-items:center;"><span>Depr: ${prp_money(depr)}</span><span class="nha-bdg" style="background:var(--afims-primary-soft, #E6EBF6);color:var(--afims-primary, #0035A9);">${items.length} record${items.length === 1 ? '' : 's'}</span></div></div>`;
+    }).join('');
+    box.querySelectorAll('.prp-cat').forEach(c => c.addEventListener('click', () => {
+        const code = c.dataset.gl, same = prp_iarF.gl === code;
+        prp_iarF.gl = same ? '' : code;
+        $prp('prp-i-gl').value = same ? '' : code + ' — ' + (PRP_ACCOUNTS.find(a => a[0] === code) || ['', ''])[1];
+        prp_renderIar();
+    }));
+}
+/* Donated Assets tab: the donated assets as a register — Responsibility Area, Complete description of item, Location, JEV Reference/Date, Property Number, Particular document,
+   Date Acquired/Donated, Total book balance, Accumulated Depreciation, Book Value, Remarks (Fully Depreciated, italic) — grouped by responsibility area, newest first within it */
+let prp_donPage = 1, prp_donMatch = null;
+/* a click on the Particular document opens the document uploaded with the donation (read again, so its link is fresh) */
+async function prp_openDeed(id, i) {
+    const w = window.open('', '_blank');   // opened at once (a popup blocker only allows it inside the click), then pointed at the document
+    try {
+        const res  = await fetch(`${PRP_API}/donated/read?id=${encodeURIComponent(id)}`, { credentials: 'same-origin', headers: prp_authHeaders() });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Could not load the document.');
+        const m = ((json.data.file_attachments || [])[i] || {}).file_meta || {}, url = m.view_url || m.link || '';
+        if (!url || !/^https?:\/\//i.test(url)) throw new Error('This document has no link to open.');
+        if (w) { w.opener = null; w.location.href = url; } else window.open(url, '_blank', 'noopener');
+    } catch (e) {
+        if (w) w.close();
+        prp_toast(e.message, 'error');
+    }
+}
+function prp_donGo(p) { prp_donPage = p; if (prp_donMatch) prp_renderDonReg(prp_donMatch); }
+function prp_renderDonReg(match) {
+    prp_donMatch = match;
+    const body = $prp('prp-don-reg-tbody');
+    const all = prp_iar.filter(it => (prp_tab === 'donated' ? !!it.donated : !it.donated) && match(it)).sort((a, b) => String(a.rc_name || '').localeCompare(String(b.rc_name || '')) || String(b.date_acquired).localeCompare(String(a.date_acquired)));
+    const total = all.length, last = Math.max(1, Math.ceil(total / PRP_PAGE_SIZE));
+    prp_donPage = Math.min(Math.max(1, prp_donPage), last);
+    const items = all.slice((prp_donPage - 1) * PRP_PAGE_SIZE, prp_donPage * PRP_PAGE_SIZE);
+    $prp('prp-don-from').textContent = total ? (prp_donPage - 1) * PRP_PAGE_SIZE + 1 : 0;
+    $prp('prp-don-to').textContent = Math.min(prp_donPage * PRP_PAGE_SIZE, total);
+    $prp('prp-don-total').textContent = total;
+    const pbox = $prp('prp-don-pagination');
+    if (last <= 1) pbox.innerHTML = '';
+    else {
+        const pages = [];
+        for (let i = Math.max(1, prp_donPage - 2); i <= Math.min(last, prp_donPage + 2); i++) pages.push(`<button class="nha-pag-btn${i === prp_donPage ? ' active' : ''}" onclick="prp_donGo(${i})">${i}</button>`);
+        pbox.innerHTML = `<button class="nha-pag-btn${prp_donPage === 1 ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage - 1})">‹</button>` + pages.join('') + `<button class="nha-pag-btn${prp_donPage === last ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage + 1})">›</button>`;
+    }
+    if (!items.length) { body.innerHTML = '<tr><td colspan="11"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + (prp_tab === 'donated' ? 'No donated assets found.' : 'No property records found.') + '</span></div></td></tr>'; return; }
+    const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
+    body.innerHTML = items.map(it => {
+        const d = prp_depr(it), cost = Number(it.amount || 0);
+        const full = it.desc_override ? prp_esc(it.desc_override) : '1 ' + prp_esc(it.description) + (it.serial_no ? '; ' + prp_esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + prp_esc(it.property_no) + ')' : '');
+        return `<tr>
+            <td style="vertical-align:top;">${prp_dash(it.rc_name)}</td>
+            <td class="prp-desc" style="vertical-align:top;"><div style="font-weight:600;">${full}</div></td>
+            ${mid(prp_dash(it.procured_by_dept) + (it.location ? '<div class="prp-sub" style="text-align:center;">' + prp_esc(it.location) + '</div>' : ''))}
+            <td style="vertical-align:top;text-align:center;"><div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div></td>
+            ${mid('<code class="nha-code">' + prp_dash(it.property_no) + '</code>')}
+            ${mid(it.donated ? (it.documents && it.documents.length ? it.documents : ['Deed of Donation']).map((n, i) => `<a href="#" class="prp-doc" title="Open the uploaded document" onclick="prp_openDeed(${it.donation_id}, ${i});return false;">${prp_esc(n)}</a>`).join('<br>') : (it.dr_number ? 'Delivery Receipt<br>' + prp_esc(it.dr_number) : ''), 'white-space:normal;')}
+            ${mid(prp_date(it.date_acquired), 'white-space:nowrap;')}
+            <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(cost)}</strong></td>
+            <td style="vertical-align:top;color:#dc2626;" class="prp-money">${prp_money(d.accum)}</td>
+            <td style="vertical-align:top;color:#16a34a;font-weight:700;" class="prp-money">${prp_money(d.nbv)}</td>
+            <td style="vertical-align:top;font-style:italic;font-size:11px;">${d.fully ? 'Fully Depreciated' : ''}</td></tr>`;
+    }).join('');
+}/* ══════════════════════════════════════════════════════════════
+   EDIT an item (Actions → Edit; the Donated Assets list's Edit): only the Location within the responsibility center, the Property Number and the Item Description.
+   POST /property-record/item-edit { edits: [{ item_key, property_no, item_description, location }] } — the source (IAR module, PIS, donation) is never changed; the edit is read over it.
+   An item saved from the PIS can be a row of several units: the Property Number of each unit is then asked.
+═══════════════════════════════════════════════════════════════ */
+let prp_edUnits = [];
+let prp_edDefault = '';
+function prp_editOpen(ctx, desc, location, units) {
+    prp_edUnits = units;
+    prp_edDefault = desc || '';   // the description as the list shows it: kept as is unless the user types another
+    $prp('prp-ed-err').style.display = 'none';
+    $prp('prp-ed-ctx').innerHTML = ctx;
+    $prp('prp-ed-desc').value = desc || '';
+    $prp('prp-ed-loc').value = location || '';
+    $prp('prp-ed-pns').innerHTML = units.map((u, i) => (units.length > 1 ? '<div style="font-size:11px;color:var(--afims-text-muted, #62657E);margin:6px 0 2px;">' + prp_esc(u.label) + '</div>' : '') + '<input type="text" class="nha-filter-input prp-ed-pn" data-i="' + i + '" style="width:100%;" maxlength="100" value="' + prp_esc(u.property_no || '') + '" placeholder="Property Number">').join('');
+    $prp('prp-ed-overlay').classList.add('open');
+}
+function prp_editIar(i, shown) {
+    const it = prp_iar[i];
+    if (!it || !it.edit_key) { prp_toast('This item cannot be edited.', 'warning'); return; }
+    const full = shown || it.desc_override || ('1 ' + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''));
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, it.location, [{ key: it.edit_key, property_no: it.property_no || '', label: it.description }]);
+}
+function prp_editReg(i) {
+    const it = prp_items[i];
+    if (!it) return;
+    if (it.iar_index !== undefined && it.iar_index !== null) { prp_editIar(it.iar_index, it.description_full); return; }   // an item of the IAR module
+    const units = (it.units || []).filter(u => u.edit_key);
+    if (!units.length) { prp_toast('This item cannot be edited.', 'warning'); return; }
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || ''), it.description_full, it.location || it.department || '', units.map(u => ({ key: u.edit_key, property_no: u.property_no || '', label: [u.serial_no, u.model_no].filter(Boolean).join(' · ') || ('Unit ' + (u.inv_id || '')) })));
+}
+async function prp_editSave() {
+    const err = $prp('prp-ed-err'), btn = $prp('prp-ed-save');
+    const desc = $prp('prp-ed-desc').value.trim(), loc = $prp('prp-ed-loc').value.trim();
+    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, location: loc }));
+    btn.disabled = true;
+    window.PagePreloader?.show();
+    try {
+        const res  = await fetch(PRP_API + '/item-edit', { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ edits }) });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to save the changes.');
+        $prp('prp-ed-overlay').classList.remove('open');
+        prp_toast('Saved.', 'success');
+        await Promise.all([prp_loadSaved(), prp_loadIar()]);
+    } catch (e) {
+        err.textContent = e.message; err.style.display = 'block';
+    } finally {
+        btn.disabled = false;
+        window.PagePreloader?.hide();
+    }
+}
+/* ══════════════════════════════════════════════════════════════
+   PREVIEW REPORT — "Lapsing Schedule - Donated Assets" (Donated Assets tab), print for signature.
+   The layout of the old Property Records lapsing schedule (old_data_for_report/js/property-records.js → _printLapsingForSignature): the register columns, grouped by
+   responsibility area with a SUB-TOTAL, "GRAND TOTAL", the signatories. It lists the donated assets of the tab (the filters / the category card apply).
+═══════════════════════════════════════════════════════════════ */
+const PRP_UAC = {
+    '1-06-05-020': '1-06-05-020/1-06-05-021', '1-06-05-030': '1-06-05-030/1-06-05-031', '1-06-05-070': '1-06-05-070/1-06-05-071', '1-06-05-080': '1-06-05-080/1-06-05-081',
+    '1-06-05-110': '1-06-05-110/1-06-05-111', '1-06-05-130': '1-06-05-130/1-06-05-131', '1-06-05-990': '1-06-05-990/1-06-05-991', '1-06-06-010': '1-06-06-010/1-06-06-011',
+    '1-06-07-010': '1-06-07-010/1-06-07-011', '1-06-99-990': '1-06-99-990/1-06-99-991',
+};
+/* ══════════════════════════════════════════════════════════════
+   PREVIEW REPORT — "Lapsing Schedule" of the PROPERTY RECORDS (Property Records tab), print for signature.
+   The design of the old Property Records lapsing schedule (old_data_for_report/js/property-records.js → _printLapsingForSignature) as it is: Responsibility Area, Qty, Unit,
+   Description, Location, JEV Reference/Date, Basis of the particular document, Date Acquired, Property Number, Unit Cost, Total book balance, Accum. Depreciation January 1,
+   Depreciation for the year, Monthly Depr'n., Accumulated Depreciation, Book Value; grouped by responsibility area with a SUB-TOTAL, "Ending Book Balance*", the signatories.
+   Lists the rows of the register (the filters apply): one page per category, or only the selected category.
+═══════════════════════════════════════════════════════════════ */
+async function prp_recLapsing() {
+    const rows = prp_view;   // the rows of the register as filtered
+    const cats = (prp_flt.cat ? PRP_ACCOUNTS.filter(a => a[0] === prp_flt.cat) : PRP_ACCOUNTS).filter(([code]) => rows.some(r => r.gl_code === code));
+    if (!cats.length) { prp_toast('No property records found for the selected filters.', 'warning'); return; }
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');
+    if (!win) { prp_toast('Pop-up blocked. Allow pop-ups for this site and try again.', 'warning'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Preparing the Lapsing Schedule…</p>');
+    let titles = {};
+    try { const j = await (await fetch(`${PRP_API}/account-titles?codes=${encodeURIComponent(cats.map(c => c[0]).join(','))}`, { credentials: 'same-origin', headers: prp_authHeaders() })).json(); titles = (j && j.data) || {}; } catch (e) { /* the short names are used */ }
+    const money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const esc = prp_esc;
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return raw ? new Date(raw + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''; };
+    const y = Number(prp_asOf.slice(0, 4));
+    const asOfLabel = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();   // the date the report is opened
+    const annotatedHdr = (label, formula) => `<div style="height:100%;display:flex;flex-direction:column;"><div style="flex:1;display:flex;align-items:flex-end;justify-content:center;padding:3px 6px 2px;">${label}</div><div style="border-top:1px solid #000;padding:1px 6px;font-weight:400;text-align:center;">${formula}</div></div>`;
+    const sig = prp_sigHtml();
+    const KEYS = ['acq_cost', 'total_cost', 'accum_begin', 'depr_year', 'monthly_depr', 'accum_depr', 'book_value'];
+    const sum = list => list.reduce((s, r) => { KEYS.forEach(k => { s[k] += Number(r[k] || 0); }); return s; }, Object.fromEntries(KEYS.map(k => [k, 0])));
+    const totalCols = 14;
+    const deprCells = s => `<td class="frp-amt">${money(s.accum_begin)}</td><td class="frp-amt">${money(s.depr_year)}</td><td class="frp-amt">${money(s.monthly_depr)}</td><td class="frp-amt">${money(s.accum_depr)}</td><td class="frp-amt">${money(s.book_value)}</td>`;
+    const widths = [5, 23, 6, 8, 6, 7, 7, 6, 6, 6, 5, 5, 5, 5];   // fixed: the same columns on every page
+    const pages = cats.map(([code, shortName], pi) => {
+        const list = rows.filter(r => r.gl_code === code).sort((a, b) => String(a.rc_name || '').localeCompare(String(b.rc_name || ''), undefined, { numeric: true }));
+        const groups = new Map();
+        list.forEach(r => { const k = r.rc_name || 'N/A'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+        let rowsHtml = '';
+        groups.forEach((items, rc) => {
+            rowsHtml += `<tr class="frp-rc-row"><td>${esc(rc)}:</td>${'<td></td>'.repeat(totalCols - 1)}</tr><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>`;
+            items.forEach(it => {
+                const jev = ((it.jev_no || it.iar_number) ? `<div>${esc(it.jev_no || it.iar_number)}</div>` : '') + (it.jev_date ? `<div>${esc(fmtDate(it.jev_date))}</div>` : '') + (it.dv_no ? `<div>DV#${esc(it.dv_no)}</div>` : '') + (it.saved_po ? `<div>PO#${esc(String(it.saved_po).replace(/^PO-/i, ''))}</div>` : '');
+                const locs = it.location ? `<div>${esc(it.location)}</div>` : (it.departments && it.departments.length ? it.departments : [it.department || '']).map(d => `<div>${esc(d || '')}</div>`).join('');
+                const props = (it.property_nos && it.property_nos.length ? it.property_nos : [it.property_no || '']).map(p => `<div>${esc(p || '')}</div>`).join('');
+                rowsHtml += `<tr><td></td>
+                    <td style="white-space:normal;word-break:break-word;text-align:left;">${esc(it.description_full || it.description || '')}</td>
+                    <td style="text-align:center;">${locs}</td><td style="text-align:center;">${jev}</td><td style="text-align:center;">${it.dv_no ? 'Disbursement<br>Voucher' : ''}</td>
+                    <td style="text-align:center;">${esc(fmtDate(it.date_acquired))}</td><td style="text-align:center;">${props}</td>
+                    <td class="frp-amt">${money(it.acq_cost)}</td><td class="frp-amt">${money(it.total_cost)}</td>${deprCells(it)}</tr>`;
+            });
+            const s = sum(items);
+            rowsHtml += `<tr class="frp-sub-row"><td></td><td>SUB-TOTAL</td><td></td><td></td><td></td><td></td><td></td><td class="frp-amt">${money(s.acq_cost)}</td><td class="frp-amt">${money(s.total_cost)}</td>${deprCells(s)}</tr>`;
+        });
+        const tot = sum(list);
+        return `<div class="frp-wrap frp-lapsing${pi < cats.length - 1 ? ' frp-pagebreak' : ''}">
+            <div class="frp-title"><div>National Housing Authority</div><div>Lapsing Schedule - ${esc(titles[code] || shortName)}</div><div>${esc(PRP_UAC[code] || code)}</div><div>As of ${esc(asOfLabel)}*</div></div>
+            <table class="frp-tbl frp-boxed"><colgroup>${widths.map(w => `<col style="width:${w}%">`).join('')}</colgroup><thead>
+                <tr>
+                    <th rowspan="2">Responsibility Area</th><th rowspan="2">Complete description of item</th>
+                    <th rowspan="2">Location/<br>Department within<br>Responsibility<br>Area</th><th rowspan="2">JEV<br>Reference/Date **</th>
+                    <th colspan="2" style="text-align:left;">Basis of the</th><th rowspan="2">PROPERTY<br>NUMBER</th><th rowspan="2">UNIT COST</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr('Total book balance', 'c = a + b')}</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr('Accum. Depreciation<br>January 1, ' + y, '&nbsp;')}</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr('Depreciation for<br>the year', 'e')}</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr("MONTHLY<br>DEPR'N.", '&nbsp;')}</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr('Accumulated<br>Depreciation', 'f = d + e')}</th>
+                    <th rowspan="2" style="padding:0;height:34px;">${annotatedHdr('Book Value', 'c - f')}</th>
+                </tr>
+                <tr><th>Particular<br>document ***</th><th>Date<br>Acquired/Donated</th></tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>
+                <tr class="frp-total-row"><td style="text-align:left;">Ending Book Balance*</td>${'<td></td>'.repeat(6)}<td class="frp-amt">${money(tot.acq_cost)}</td><td class="frp-amt">${money(tot.total_cost)}</td>${deprCells(tot)}</tr></tfoot>
+            </table>${sig}</div>`;
+    });
+    const doc = win.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lapsing Schedule — Print for Signature</title><style>
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky;top:0;z-index:100;background:#0d47a1;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 4px rgba(0,0,0,.15);font-family:Arial,Helvetica,sans-serif; }
+        .frp-print-hint { flex:1;font-size:.82rem;opacity:.9; }
+        .frp-print-btn { padding:6px 16px;border:1px solid #fff;background:#fff;color:#0d47a1;font-weight:600;border-radius:4px;cursor:pointer;font-size:.85rem; }
+        .frp-print-btn:hover { background:#ffca28;color:#0d47a1;border-color:#ffca28; }
+        .frp-print-btn.secondary { background:transparent;color:#fff; }
+        @media print { .no-print { display:none !important; } .frp-pagebreak { page-break-after:always;break-after:page; } }
+        @page { margin:0; size:landscape; }
+        body { font-family:Arial,Helvetica,sans-serif;font-size:6pt;color:#000;background:#fff; }
+        * { box-sizing:border-box; }
+        .frp-wrap { width:100%;padding:10mm 12mm; }
+        .frp-pagebreak { border-bottom:2px dashed #90caf9; }
+        .frp-title { text-align:center;margin-bottom:10px; }
+        .frp-title div { font-weight:700;font-size:6pt; }
+        .frp-tbl { width:100%;border-collapse:collapse;font-size:6pt;table-layout:fixed; }
+        .frp-tbl th, .frp-tbl td { padding:3px 6px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word; }
+        .frp-tbl thead th { font-weight:700;text-align:center; }
+        .frp-amt { text-align:right; }
+        .frp-boxed th, .frp-boxed td { border:1px solid #000; }
+        .frp-tbl td:last-child, .frp-tbl th:last-child { border-right:1px solid #0f2045 !important; }
+        .frp-rc-row td { font-weight:700;text-align:left; }
+        .frp-rc-spacer td { padding:1px 6px; }
+        .frp-sub-row td { font-weight:700;border-bottom:2px solid #000 !important; }
+        .frp-total-row td { font-weight:700; }
+        .frp-lapsing .frp-total-row td { border-bottom:2px solid #000; }
+        .rpt-sig-tbl { width:100%;border-collapse:collapse;margin-top:24px;table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
+        @media print { .frp-pagebreak { border-bottom:none; } .rpt-sig-tbl input.rpt-sig-input { border:none !important;background:transparent !important;padding:0 !important; } body, .frp-title div, .frp-tbl, .rpt-sig-tbl td, .rpt-sig-tbl input.rpt-sig-input { font-size:4pt !important; } }
+        </style></head><body>
+            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+                <button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>
+            ${pages.join('')}
+        </body></html>`);
+    doc.close();
+}
+async function prp_donLapsing() {
+    const match = prp_donMatch || (() => true);
+    const all = prp_iar.filter(it => it.donated && match(it));
+    // a selected category (a card or the Account Code filter) → that category only; none → one page per category (the ones that have donated assets)
+    const cats = (prp_iarF.gl ? PRP_ACCOUNTS.filter(a => a[0] === prp_iarF.gl) : PRP_ACCOUNTS).filter(([code]) => all.some(it => prp_glOf(it.account_code) === code));
+    if (!cats.length) { prp_toast('No donated assets found for the selected filters.', 'warning'); return; }
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');
+    if (!win) { prp_toast('Pop-up blocked. Allow pop-ups for this site and try again.', 'warning'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Preparing the Lapsing Schedule…</p>');
+    // the full titles of the accounts (the chart of accounts), e.g. "Information and Communication Technology Equipment"
+    let titles = {};
+    try { const j = await (await fetch(`${PRP_API}/account-titles?codes=${encodeURIComponent(cats.map(c => c[0]).join(','))}`, { credentials: 'same-origin', headers: prp_authHeaders() })).json(); titles = (j && j.data) || {}; } catch (e) { /* the short names are used */ }
+
+    const money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const esc = prp_esc, r2 = v => Math.round(v * 100) / 100;
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return raw ? new Date(raw + 'T00:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''; };
+    const y = Number(prp_asOf.slice(0, 4)), janPrev = (y - 1) + '-12-31';
+    const asOfLabel = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();   // the date the report is opened, e.g. DECEMBER 4, 2026
+    const sig = prp_sigHtml();
+    const sum = list => list.reduce((s, r) => ({ cost: s.cost + r.cost, begin: s.begin + r.begin, year: s.year + r.year, monthly: s.monthly + r.monthly, accum: s.accum + r.accum, book: s.book + r.book }), { cost: 0, begin: 0, year: 0, monthly: 0, accum: 0, book: 0 });
+    const totalCols = 11;
+    // the amount columns: Total book balance, Accumulated Depreciation, Book Value, Remarks (Fully Depreciated, italic)
+    const amtCells = (s, remark) => `<td class="frp-amt">${money(s.cost)}</td><td class="frp-amt">${money(s.accum)}</td><td class="frp-amt">${money(s.book)}</td><td style="font-style:italic;">${remark || ''}</td>`;
+
+    // one page per category
+    const pages = cats.map(([code, shortName], pi) => {
+        const items = all.filter(it => prp_glOf(it.account_code) === code).sort((a, b) => String(a.rc_name || '').localeCompare(String(b.rc_name || '')) || String(a.date_acquired).localeCompare(String(b.date_acquired)));
+        const rows = items.map(it => {
+            const cost = Number(it.amount || 0), d = prp_depr(it), begin = prp_accumAt(it, janPrev);
+            return { it, cost, begin, year: r2(Math.max(0, d.accum - begin)), monthly: d.monthly, accum: d.accum, book: d.nbv, fully: d.fully };
+        });
+        const groups = new Map();
+        rows.forEach(r => { const k = r.it.rc_name || 'N/A'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+        let rowsHtml = '';
+        groups.forEach((list, rc) => {
+            rowsHtml += `<tr class="frp-rc-row"><td>${esc(rc)}:</td>${'<td></td>'.repeat(totalCols - 1)}</tr><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>`;
+            list.forEach(r => {
+                const it = r.it;
+                const full = it.desc_override ? esc(it.desc_override) : esc(it.description) + (it.serial_no ? '; ' + esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + esc(it.property_no) + ')' : '');
+                rowsHtml += `<tr><td></td>
+                    <td style="white-space:normal;word-break:break-word;text-align:left;">${full}</td>
+                    <td style="text-align:center;">${esc(it.procured_by_dept || '')}${it.location ? `<div>${esc(it.location)}</div>` : ''}</td>
+                    <td style="text-align:center;">${it.jev_no ? '<div>' + esc(it.jev_no) + '</div>' : ''}${it.jev_date ? '<div>' + esc(fmtDate(it.jev_date)) + '</div>' : ''}</td>
+                    <td style="text-align:center;">${esc(it.property_no || '')}</td>
+                    <td style="text-align:center;white-space:normal;word-break:break-word;width:90px;max-width:90px;">${esc((it.documents || []).join(', '))}</td>
+                    <td style="text-align:center;">${esc(fmtDate(it.date_acquired))}</td>
+                    ${amtCells(r, r.fully ? 'Fully Depreciated' : '')}</tr>`;
+            });
+            const s = sum(list);
+            rowsHtml += `<tr class="frp-sub-row"><td></td><td>SUB-TOTAL</td><td></td><td></td><td></td><td></td><td></td>${amtCells(s)}</tr>`;
+        });
+        const tot = sum(rows);
+        return `<div class="frp-wrap frp-lapsing${pi < cats.length - 1 ? ' frp-pagebreak' : ''}">
+            <div class="frp-title"><div>National Housing Authority</div><div>Lapsing Schedule - ${esc(titles[code] || shortName)}</div><div>${esc(PRP_UAC[code] || code)}</div><div>As of ${esc(asOfLabel)}*</div></div>
+            <table class="frp-tbl frp-boxed"><colgroup><col style="width:6%"><col style="width:24%"><col style="width:7%"><col style="width:9%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:6%"></colgroup><thead>
+                <tr>
+                    <th rowspan="2">Responsibility Area</th><th rowspan="2">Complete description of item</th>
+                    <th rowspan="2">Location/<br>Department within<br>Responsibility<br>Area</th><th rowspan="2">JEV<br>Reference/Date **</th><th rowspan="2">PROPERTY<br>NUMBER</th>
+                    <th colspan="2" style="text-align:left;">Basis of the</th>
+                    <th rowspan="2">Total book<br>balance</th><th rowspan="2">Accumulated<br>Depreciation</th><th rowspan="2">Book Value</th><th rowspan="2">Remarks ****</th>
+                </tr>
+                <tr><th>Particular<br>document ***</th><th>Date<br>Acquired/Donated</th></tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot><tr class="frp-rc-spacer">${'<td>&nbsp;</td>'.repeat(totalCols)}</tr>
+                <tr class="frp-total-row"><td style="text-align:left;">GRAND TOTAL</td>${'<td></td>'.repeat(6)}${amtCells(tot)}</tr></tfoot>
+            </table>${sig}</div>`;
+    });
+    const doc = win.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lapsing Schedule — Print for Signature</title><style>
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky;top:0;z-index:100;background:#0d47a1;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 4px rgba(0,0,0,.15);font-family:Arial,Helvetica,sans-serif; }
+        .frp-print-hint { flex:1;font-size:.82rem;opacity:.9; }
+        .frp-print-btn { padding:6px 16px;border:1px solid #fff;background:#fff;color:#0d47a1;font-weight:600;border-radius:4px;cursor:pointer;font-size:.85rem; }
+        .frp-print-btn:hover { background:#ffca28;color:#0d47a1;border-color:#ffca28; }
+        .frp-print-btn.secondary { background:transparent;color:#fff; }
+        @media print { .no-print { display:none !important; } .frp-pagebreak { page-break-after:always;break-after:page; } }
+        @page { margin:0; size:landscape; }
+        body { font-family:Arial,Helvetica,sans-serif;font-size:6pt;color:#000;background:#fff; }
+        * { box-sizing:border-box; }
+        .frp-wrap { width:100%;padding:10mm 12mm; }
+        .frp-pagebreak { border-bottom:2px dashed #90caf9; }
+        .frp-title { text-align:center;margin-bottom:10px; }
+        .frp-title div { font-weight:700;font-size:6pt; }
+        .frp-tbl { width:100%;border-collapse:collapse;font-size:6pt;table-layout:fixed; }   /* the same column widths on every page; a long text wraps inside its column */
+        .frp-tbl th, .frp-tbl td { padding:3px 6px;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word; }
+        .frp-tbl thead th { font-weight:700;text-align:center; }
+        .frp-amt { text-align:right; }
+        .frp-boxed th, .frp-boxed td { border:1px solid #000; }
+        .frp-tbl td:last-child, .frp-tbl th:last-child { border-right:1px solid #0f2045 !important; }
+        .frp-rc-row td { font-weight:700;text-align:left; }
+        .frp-rc-spacer td { padding:1px 6px; }
+        .frp-sub-row td { font-weight:700;border-bottom:2px solid #000 !important; }
+        .frp-total-row td { font-weight:700; }
+        .frp-lapsing .frp-total-row td { border-bottom:2px solid #000; }
+        .rpt-sig-tbl { width:100%;border-collapse:collapse;margin-top:24px;table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
+        @media print { .frp-pagebreak { border-bottom:none; } .rpt-sig-tbl input.rpt-sig-input { border:none !important;background:transparent !important;padding:0 !important; } body, .frp-title div, .frp-tbl, .rpt-sig-tbl td, .rpt-sig-tbl input.rpt-sig-input { font-size:4pt !important; } }
+        </style></head><body>
+            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+                <button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>
+            ${pages.join('')}
+        </body></html>`);
+    doc.close();
+}
+function prp_renderIar(keepPage) {
+    if (keepPage !== true) prp_donPage = 1;   // a filter, a card or a tab: back to page 1
+    prp_renderDonCats();
     // the list: one row per account (Account | Account Code | Amount) with an arrow that opens its items, like the delivery receipts of the IAR module
     // every property account is listed, with 0.00 when it has no item (an item posted to a sub-ledger counts under its GL account);
     // the filters narrow the items, and the Account Code filter narrows the accounts. While a center / search filter is on, accounts without a match are left out.
-    const f = prp_iarF, narrowing = !!(f.rc || f.q);
-    const match = it => (!f.rc || it.rc_name === f.rc)
+    const f = prp_iarF, narrowing = !!(f.rc || f.q) || prp_tab === 'donated';
+    const match = it => (prp_tab === 'donated' ? !!it.donated : !it.donated) && (!f.gl || prp_glOf(it.account_code) === f.gl) && (!f.rc || it.rc_name === f.rc)
         && (!f.q || [it.rc_name, it.account_code, it.account_title, it.description, it.serial_no, it.property_no, it.po_number, it.iar_number].some(v => String(v || '').toLowerCase().includes(f.q)));
     const list = PRP_ACCOUNTS.filter(([code]) => !f.gl || code === f.gl).map(([code, title]) => {
         const items = prp_iar.map((it, i) => [it, i]).filter(([it]) => prp_glOf(it.account_code) === code && match(it));
@@ -1142,6 +1749,7 @@ function prp_renderIar() {
         return [code, { title, items, total: items.reduce((s, [it]) => s + Number(it.amount || 0), 0),
             accum: dep.reduce((s, d) => s + d.accum, 0), nbv: dep.reduce((s, d) => s + d.nbv, 0) }];
     }).filter(([, g]) => !narrowing || g.items.length);
+    prp_renderDonReg(match);   // the Donated Assets tab lists them as a register
     // amount cell: the peso sign at the left of the cell, the number at the right; only the FIRST account and the TOTAL show the sign
     const numFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const amtCell = (v, peso, bold) => `<td style="text-align:right;white-space:nowrap;${bold ? 'font-weight:700;' : ''}">${peso ? '<span class="prp-pl">₱</span>' : ''}${numFmt(v)}</td>`;
@@ -1258,7 +1866,7 @@ function prp_open(i) {
             row('Additional Cost (b)', num(it.add_cost))) +
         card('Responsibility Center &amp; Location',
             row('Responsibility Center', prp_dash(it.rc_name) + (it.rc_center_code ? `<div class="prp-md-sub">${prp_esc(it.rc_center_code)}</div>` : '')) +
-            row('Location/Department within Responsibility Area', prp_dash(it.district || it.location) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''))) +
+            row('Location/Department within Responsibility Area', prp_dash(it.location || it.district) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''))) +
         card('Units (' + units.length + ')',
             `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th style="text-align:right;">Cost</th><th>Status</th></tr></thead><tbody>` +
             units.map(u => `<tr><td><span class="prp-md-code">${prp_dash(u.property_no)}</span></td><td>${prp_dash(u.department)}</td><td>${prp_dash(u.serial_no)}</td><td>${prp_dash(u.model_no)}</td><td class="amt">${prp_money(u.cost)}</td><td>${prp_badge(u.status, u.status_label)}</td></tr>`).join('') +
@@ -1383,7 +1991,7 @@ function prp_renderSearchRows() {
             <td style="vertical-align:top;">${prp_dash(it.unit)}</td>
             <td style="vertical-align:top;white-space:nowrap;">${prp_date(it.date_acquired)}</td>
             <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(it.cost)}</strong></td>
-            <td style="vertical-align:top;"><div style="font-weight:700;">${prp_dash(it.district || it.location)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
+            <td style="vertical-align:top;"><div style="font-weight:700;">${prp_dash(it.location || it.district)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
             <td style="vertical-align:top;">${prp_badge(it.status, it.status_label)}</td>
             <td style="vertical-align:top;">${it.saved ? '<span class="nha-bdg nha-bdg-green">Saved</span>' : (!it.is_property ? '<span class="nha-bdg" style="color:#B45309;background:#FEF3C7;white-space:normal;" title="PIS TYPENO ' + prp_esc(it.type_no) + '">Not a property record</span>' : '—')}</td>
         </tr>`;
@@ -1448,12 +2056,498 @@ if (document.readyState === 'loading') {
 } else {
     prp_start();
 }
+/* ══════════════════════════════════════════════════════════════
+   DEPRECIATION ENTRIES   prefix: prp_dp / prp_dep   (GET /property-record/depreciation-entries · depreciation-proforma · depreciation-schedule, POST depreciation-submit)
+   Like the Fixed Assets page: ONE depreciation JEV per CATEGORY and QUARTER — Debit the Depreciation expense, Credit the Accumulated Depreciation. The amount is worked out on the server from ALL
+   the items of the category: the IAR items, the items saved from the PIS and the donated assets (their JEV approved / posted). The tab lists the submitted ones (Schedule, View).
+═══════════════════════════════════════════════════════════════ */
+const PRP_JEV_STATUS = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief', FOR_DIVISION_MANAGER: 'For Division Manager', FOR_DEPARTMENT_MANAGER: 'For Department Manager', APPROVED: 'Approved', POSTED: 'Posted', REVERSED: 'Reversed' };
+let prp_depRows = [], prp_dpPf = null, prp_dpViewJev = null;
+const prp_dpGet = async url => (await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: prp_authHeaders() })).json();
+const prp_dpSubmittedMsg = c => 'Submitted as Journal Entry Voucher <strong>' + prp_esc(c.jev_no) + '</strong>' + (c.jev_status ? ' (' + prp_esc(String(c.jev_status).replace(/_/g, ' ').toLowerCase()) + ')' : '') + ' — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a>';
+
+async function prp_depLoad() {
+    window.PagePreloader?.show();
+    try {
+        const json = await prp_dpGet(`${PRP_API}/depreciation-entries`);
+        if (!json.success) throw new Error(json.message || 'Failed to load.');
+        prp_depRows = json.data || [];
+        $prp('prp-dep-tbody').innerHTML = prp_depRows.length ? prp_depRows.map((r, i) => `<tr>
+            <td style="white-space:nowrap;font-weight:600;text-align:center;">${prp_esc(r.period)}</td>
+            <td style="white-space:nowrap;font-weight:600;text-align:center;color:var(--afims-primary, #0035A9);">${prp_dash(r.jev_no)}</td>
+            <td style="white-space:nowrap;text-align:center;">${prp_dash(r.jev_date)}</td>
+            <td style="min-width:320px;white-space:normal;">${prp_dash(r.particulars)}</td>
+            <td style="white-space:nowrap;text-align:center;">${r.jev_status ? `<span class="prp-jst${['APPROVED', 'POSTED'].includes(r.jev_status) ? '' : ' pend'}">${prp_esc(PRP_JEV_STATUS[r.jev_status] || r.jev_status)}</span>` : '—'}</td>
+            <td style="white-space:nowrap;text-align:center;"><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;margin-right:6px;" onclick="prp_sigAsk(() => prp_depSchedule(${i}))" title="The Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;" onclick="prp_dpOpenEntry(${i})">View</button></td></tr>`).join('')
+            : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No depreciation JEV has been submitted yet. Use Create JEV.</span></div></td></tr>';
+        $prp('prp-dep-count').textContent = prp_depRows.length;
+        $prp('prp-dep-count-s').textContent = prp_depRows.length === 1 ? 'y' : 'ies';
+    } catch (e) {
+        $prp('prp-dep-tbody').innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${prp_esc(e.message)}</span></div></td></tr>`;
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+/* Print JEV → the print preview of this page (the same as the old depreciation pro-forma): the rows as shown, the Particulars as typed; a created JEV prints with its number and date */
+async function prp_dpPrintJev(office, date, particulars, lines, jevNo) {
+    prp_pvPayload = { office, jev_date: date, particulars, lines, ...(jevNo ? { jev_number: jevNo } : {}) };
+    $prp('prp-pv-overlay').classList.add('open');
+    $prp('prp-pv-frame').style.display = 'none';
+    $prp('prp-pv-msg').style.display = ''; $prp('prp-pv-msg').textContent = 'Loading preview…';
+    $prp('prp-pv-pdf').disabled = true;
+    try {
+        const res  = await fetch(prp_pvUrl(), { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ...prp_pvPayload, format: 'html' }) });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'The preview could not be loaded.');
+        const frame = $prp('prp-pv-frame');
+        frame.srcdoc = json.html; frame.style.display = ''; $prp('prp-pv-msg').style.display = 'none';
+        $prp('prp-pv-pdf').disabled = false;
+    } catch (e) { $prp('prp-pv-msg').textContent = e.message; }
+}
+
+/* Create JEV: choose the category, the year and the quarter; the Book is chosen in the card; the particulars and the Debit / Credit accounts are those of the category */
+function prp_dpDefaultQuarter() {
+    const n = new Date(), y = n.getFullYear(), m = n.getMonth() + 1;
+    const q = Math.floor((m - 1) / 3) + 1;                       // the quarter we are in: its entry can be created from its last month
+    return (m % 3 === 0) ? [y, q] : (q === 1 ? [y - 1, 4] : [y, q - 1]);
+}
+function prp_dpOpen() {
+    $prp('prp-dp-year').value = new Date().getFullYear();
+    $prp('prp-dq-overlay').classList.add('open');
+}
+/* the quarter was chosen: the pro-forma of that category, year and quarter */
+function prp_dpPickQuarter(q) {
+    const year = parseInt($prp('prp-dp-year').value, 10);
+    if (!(year >= 2000 && year <= 2100)) { prp_toast('Enter a valid year (2000 – 2100).', 'warning'); $prp('prp-dp-year').focus(); return; }
+    $prp('prp-dq-overlay').classList.remove('open');
+    $prp('prp-dp-overlay').classList.add('open');
+    prp_dpLoad(year, q);
+}
+/* Create JEV window: LEFT = the reference (the quarterly depreciation of each category), RIGHT = the pro-forma JEV (Book, Particulars, entries); the account (category) and the amount of every entry can be changed */
+let prp_dpRows = [];
+let prp_dpSch = null, prp_zoom = 100;
+/* the schedule of the left side, all the categories or only the chosen one */
+function prp_dpSchDoc(gl) {
+    const sc = prp_dpSch;
+    if (!sc) return '';
+    const items = (sc.data || []).filter(x => !gl || x.gl === gl), cats = (sc.categories || []).filter(c => !gl || c.account === gl);
+    return prp_quarterlySrcdoc(items, cats, sc.meta || {});
+}
+const prp_dpFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const prp_dpNum = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
+function prp_dpAcctOptions(sel) {
+    const ac = (prp_dpPf && prp_dpPf.accounts) || [];
+    const grp = (label, side) => '<optgroup label="' + label + '">' + ac.filter(x => x.side === side).map(x => '<option value="' + prp_esc(x.code) + '"' + (x.code === sel ? ' selected' : '') + '>' + prp_esc(x.code + ' - ' + x.title) + '</option>').join('') + '</optgroup>';
+    return '<option value="">Select the account</option>' + grp('Depreciation expense (Debit)', 'debit') + grp('Accumulated depreciation (Credit)', 'credit');
+}
+function prp_dpRowsDraw() {
+    const d = prp_dpPf, c = d.created;
+    const box = $prp('prp-dp-rows');
+    if (c) {
+        box.innerHTML = prp_dpRows.map(r => '<div class="prp-jev-row"><div><input type="text" class="nha-filter-input" style="width:100%;" value="' + prp_esc(r.label) + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input" style="text-align:right;" value="' + (r.debit ? prp_dpFmt(r.debit) : '') + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input" style="text-align:right;" value="' + (r.credit ? prp_dpFmt(r.credit) : '') + '" readonly tabindex="-1"></div><div></div></div>').join('');
+    } else {
+        box.innerHTML = prp_dpRows.map((r, i) => '<div class="prp-jev-row" data-i="' + i + '"><div><input type="text" class="nha-filter-input prp-dp-acct" style="width:100%;" placeholder="Search the account (code or name)"></div>'
+            + '<div><input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-dp-deb" placeholder="0.00" value="' + (r.debit ? prp_dpFmt(r.debit) : '') + '"></div>'
+            + '<div><input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-dp-crd" placeholder="0.00" value="' + (r.credit ? prp_dpFmt(r.credit) : '') + '"></div>'
+            + '<div><button type="button" class="prp-jev-del prp-dp-del" title="Remove the row">&times;</button></div></div>').join('');
+    }
+    if (!c) prp_dpBindAcct();
+    prp_dpTotals();
+}
+function prp_dpSyncRow(row, r) {
+    row.querySelector('.prp-dp-deb').value = r.debit ? prp_dpFmt(r.debit) : '';
+    row.querySelector('.prp-dp-crd').value = r.credit ? prp_dpFmt(r.credit) : '';
+    prp_dpTotals();
+}
+/* the account of every row is searchable: type the code or the name, click a match */
+function prp_dpBindAcct() {
+    document.querySelectorAll('.nha-ss-dropdown[data-own="prp-dp"]').forEach(x => x.remove());
+    const before = new Set(document.querySelectorAll('.nha-ss-dropdown'));
+    const opts = ((prp_dpPf && prp_dpPf.accounts) || []).map(x => ({ value: x.code, label: x.title }));
+    document.querySelectorAll('#prp-dp-rows .prp-dp-acct').forEach(inp => {
+        const i = Number(inp.closest('.prp-jev-row').dataset.i);
+        const show = () => { const a = opts.find(x => x.value === prp_dpRows[i].code); inp.value = a ? a.value + ' - ' + a.label : ''; };
+        nhaSearchableSelect(inp, opts, o => { if (o) { prp_dpRows[i].code = o.value; } show(); });
+        inp.addEventListener('focus', () => { inp.value = ''; inp.dispatchEvent(new Event('input')); });
+        inp.addEventListener('blur', show);
+        show();
+    });
+    document.querySelectorAll('.nha-ss-dropdown').forEach(x => { if (!before.has(x)) x.dataset.own = 'prp-dp'; });
+}
+function prp_dpTotals() {
+    const totD = prp_dpRows.reduce((x, r) => x + (r.debit || 0), 0), totC = prp_dpRows.reduce((x, r) => x + (r.credit || 0), 0);
+    $prp('prp-dp-td').textContent = prp_dpFmt(totD); $prp('prp-dp-tc').textContent = prp_dpFmt(totC);
+    const bal = $prp('prp-dp-bal');
+    if (!bal) return;
+    const diff = Math.round((totD - totC) * 100) / 100;
+    bal.textContent = diff === 0 ? (totD > 0 ? 'Balanced' : '') : 'Out of balance by ₱' + prp_dpFmt(Math.abs(diff)) + ' (' + (diff > 0 ? 'Debit' : 'Credit') + ' is higher)';
+    bal.style.color = diff === 0 ? '#166534' : '#B91C1C';
+}
+function prp_dpEntries() {
+    const ac = Object.fromEntries(((prp_dpPf && prp_dpPf.accounts) || []).map(x => [x.code, x.title]));
+    return prp_dpRows.filter(r => r.code || r.debit || r.credit).map(r => ({ account_code: r.code, account_title: ac[r.code] || r.code, debit: r.debit || 0, credit: r.credit || 0 }));
+}
+async function prp_dpLoad(year, quarter) {
+    $prp('prp-dp-body').innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>';
+    try {
+        const [json, sch] = await Promise.all([prp_dpGet(`${PRP_API}/depreciation-proforma?year=${year}&quarter=${quarter}`), prp_dpGet(`${PRP_API}/depreciation-schedule?year=${year}&quarter=${quarter}`).catch(() => null)]);
+        if (!json.success) throw new Error(json.message || 'Failed to load the pro-forma.');
+        prp_dpPf = json.data;
+        prp_dpSch = sch && sch.success ? sch : null;
+        const schDoc = prp_dpSch ? prp_dpSchDoc('') : '';
+        const d = prp_dpPf, c = d.created;
+        const note = c ? '' : d.amount <= 0 ? 'There is no depreciation to record for ' + prp_esc(d.period) + ' — no property record is depreciating in that quarter.'
+            : !d.can_create ? 'The depreciation of ' + prp_esc(d.period) + ' can be created from the last month of the quarter.' : '';
+        prp_dpRows = c ? (c.lines || []).map(l => ({ label: l.account_code + ' - ' + (l.account_title || ''), code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }))
+            : (d.lines || []).map(l => ({ code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }));
+        const ref = d.reference || [], refTot = ref.reduce((x, r) => x + (Number(r.amount) || 0), 0);
+        const rst = 'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E);margin-bottom:10px;';
+        const refRows = ref.map(r => `<tr><td><div style="font-weight:600;">${prp_esc(r.name)}</div><div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--afims-text-muted, #62657E);">${prp_esc(r.account)}</div></td><td style="text-align:right;white-space:nowrap;${Number(r.amount) > 0 ? 'font-weight:600;' : 'color:var(--afims-text-muted, #62657E);'}">${prp_money(r.amount)}</td></tr>`).join('');
+        const bookOpts = (d.books || []).map(b => `<option value="${prp_esc(b.value)}"${c ? (String(b.value) === String(c.book_id) ? ' selected' : '') : (b.label === 'Main Office' ? ' selected' : '')}>${prp_esc(b.label)}</option>`).join('');
+        const addRow = c ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-add" style="font-size:12px;">+ Add row</button><span id="prp-dp-bal" style="font-size:12px;font-weight:600;"></span></div>`;
+        $prp('prp-dp-body').innerHTML = `
+            <div id="prp-dp-msg" class="${c ? 'prp-ok' : 'prp-err'}" style="${c || note ? 'display:block;' : 'display:none;'}margin-bottom:12px;${c ? 'padding:10px 12px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:13px;' : ''}">${c ? prp_dpSubmittedMsg(c) : note}</div>
+            <div class="prp-dpg">
+              <div class="prp-dpg-l"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;"><div style="${rst}margin:0;">Depreciation Schedule — ${prp_esc(d.period)}</div>${schDoc ? '<div class="prp-zoom"><button type="button" id="prp-zoom-out" title="Zoom out">&minus;</button><button type="button" id="prp-zoom-val" title="Reset to 100%">100%</button><button type="button" id="prp-zoom-in" title="Zoom in">+</button></div>' : ''}</div>
+                ${schDoc ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><label class="nha-filter-label" style="margin:0;white-space:nowrap;">Category</label><select id="prp-dp-cat" class="nha-filter-select" style="flex:1;min-width:0;"><option value="">All categories — ${prp_money(refTot)}</option>${ref.map(r => `<option value="${prp_esc(r.account)}">${prp_esc(r.account + ' - ' + r.name)} — ${prp_money(r.amount)}</option>`).join('')}</select></div>` : ''}
+                ${schDoc ? '<iframe id="prp-dp-sch" class="prp-dp-sch" title="Depreciation Schedule"></iframe>' : '<div style="padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:12px;">No property record is depreciating in this quarter.</div>'}
+                <div style="margin-top:8px;font-size:11px;color:var(--afims-text-muted, #62657E);">The property records and the donated assets (approved / posted). The entries on the right can be changed.</div></div>
+              <div class="prp-dpg-r"><div style="${rst}">Pro-forma JEV</div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Book <span style="color:#DC3545;">*</span></label>
+                    <select id="prp-dp-book" class="nha-filter-select"${c ? ' disabled' : ''}><option value="">Select the book</option>${bookOpts}</select></div>
+                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Particulars <span style="font-weight:400;">(optional)</span></label>
+                    <textarea id="prp-dp-part" class="nha-filter-input" rows="2" style="width:100%;height:auto;padding:8px 10px;"${c ? ' readonly' : ''}>${prp_esc(c ? c.particulars : d.particulars)}</textarea></div>
+                <div class="prp-jev">
+                    <div class="prp-jev-row prp-jev-head"><div>Account Code - Account Name</div><div style="text-align:center;">Debit (₱)</div><div style="text-align:center;">Credit (₱)</div><div></div></div>
+                    <div id="prp-dp-rows"></div>
+                    <div class="prp-jev-row prp-jev-total"><div style="text-align:right;">TOTAL</div><div class="prp-jev-amt">₱ <b id="prp-dp-td">0.00</b></div><div class="prp-jev-amt">₱ <b id="prp-dp-tc">0.00</b></div><div></div></div>
+                </div>
+                ${addRow}
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                    <button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-print" style="font-size:12px;">Print JEV</button>
+                    <button type="button" class="nha-btn nha-btn-primary" id="prp-dp-save" style="font-size:12px;"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
+                </div></div>
+            </div>`;
+        if (schDoc) {
+            const fr = $prp('prp-dp-sch');
+            prp_zoom = 100;
+            const apply = () => { $prp('prp-zoom-val').textContent = prp_zoom + '%'; try { fr.contentDocument.body.style.zoom = prp_zoom / 100; } catch (e) { /* not ready */ } };
+            fr.addEventListener('load', () => {
+                apply();
+                fr.contentDocument.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); prp_zoom = Math.min(250, Math.max(40, prp_zoom + (e.deltaY < 0 ? 10 : -10))); apply(); }, { passive: false });
+            });
+            fr.srcdoc = schDoc;
+            $prp('prp-zoom-out').addEventListener('click', () => { prp_zoom = Math.max(40, prp_zoom - 10); apply(); });
+            $prp('prp-zoom-in').addEventListener('click', () => { prp_zoom = Math.min(250, prp_zoom + 10); apply(); });
+            $prp('prp-zoom-val').addEventListener('click', () => { prp_zoom = 100; apply(); });
+            $prp('prp-dp-cat').addEventListener('change', e => { const doc = prp_dpSchDoc(e.target.value); $prp('prp-dp-sch').srcdoc = doc || '<p style="font-family:Arial;padding:16px;font-size:12px;">No item of this category is depreciating in this quarter.</p>'; });
+        }
+        prp_dpRowsDraw();
+        $prp('prp-dp-print').addEventListener('click', prp_dpPrint);
+        $prp('prp-dp-save').addEventListener('click', prp_dpSubmit);
+        if (!c) {
+            const box = $prp('prp-dp-rows');
+            const idx = e => Number(e.target.closest('.prp-jev-row').dataset.i);
+            box.addEventListener('change', e => {
+                const i = idx(e), r = prp_dpRows[i];
+                if (e.target.classList.contains('prp-dp-acct')) return;
+                if (e.target.classList.contains('prp-dp-deb')) { r.debit = prp_dpNum(e.target.value); if (r.debit) { r.credit = 0; } }
+                if (e.target.classList.contains('prp-dp-crd')) { r.credit = prp_dpNum(e.target.value); if (r.credit) { r.debit = 0; } }
+                prp_dpSyncRow(e.target.closest('.prp-jev-row'), r);
+            });
+            box.addEventListener('input', e => {
+                const i = idx(e), r = prp_dpRows[i];
+                if (e.target.classList.contains('prp-dp-deb')) { r.debit = prp_dpNum(e.target.value); prp_dpTotals(); }
+                if (e.target.classList.contains('prp-dp-crd')) { r.credit = prp_dpNum(e.target.value); prp_dpTotals(); }
+            });
+            box.addEventListener('click', e => { if (e.target.closest('.prp-dp-del')) { prp_dpRows.splice(idx(e), 1); prp_dpRowsDraw(); } });
+            $prp('prp-dp-add').addEventListener('click', () => { prp_dpRows.push({ code: '', debit: 0, credit: 0 }); prp_dpRowsDraw(); });
+        }
+    } catch (e) {
+        prp_dpPf = null;
+        $prp('prp-dp-body').innerHTML = `<div class="prp-err" style="display:block;">${prp_esc(e.message)}</div>`;
+    }
+}
+function prp_dpPrint() {
+    const d = prp_dpPf;
+    if (!d) return;
+    const part = String(($prp('prp-dp-part') || {}).value || d.particulars).trim(), b = $prp('prp-dp-book'), office = b && b.value ? b.options[b.selectedIndex].text : '';
+    const lines = d.created && d.created.lines && d.created.lines.length
+        ? d.created.lines.map(l => ({ account_code: l.account_code, account_title: l.account_title, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }))
+        : prp_dpEntries();
+    const qEnd = new Date(d.year, d.quarter * 3, 0), date = d.created && d.created.jev_date ? d.created.jev_date : prp_ymd(qEnd < new Date() ? qEnd : new Date());
+    prp_dpPrintJev(office, date, part, lines, d.created ? d.created.jev_no : '');
+}
+async function prp_dpSubmit() {
+    const d = prp_dpPf, msg = $prp('prp-dp-msg'), btn = $prp('prp-dp-save'), book = $prp('prp-dp-book').value;
+    const fail = t => { msg.className = 'prp-err'; msg.style.cssText = 'display:block;margin-bottom:12px;'; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
+    if (!book) { fail('Select the Book of Accounts.'); return; }
+    const entries = prp_dpEntries();
+    if (entries.some(e => !e.account_code)) { fail('Choose the account of every row.'); return; }
+    if (entries.some(e => (e.debit > 0) === (e.credit > 0))) { fail('Every row needs either a Debit or a Credit amount.'); return; }
+    const td = entries.reduce((x, e) => x + e.debit, 0), tc = entries.reduce((x, e) => x + e.credit, 0);
+    if (!(td > 0) || Math.abs(td - tc) > 0.004) { fail('Debit and Credit must be equal and greater than zero.'); return; }
+    btn.disabled = true;
+    window.PagePreloader?.show();
+    try {
+        const res  = await fetch(`${PRP_API}/depreciation-submit`, { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ year: d.year, quarter: d.quarter, book_id: book, particulars: $prp('prp-dp-part').value.trim(), entries: entries.map(e => ({ account_code: e.account_code, debit: e.debit, credit: e.credit })) }) });
+        const json = await res.json();
+        if (!json.success) throw new Error((json.errors && json.errors.length ? json.errors.join(' ') : '') || json.message || 'Failed to create the JEV.');
+        if (prp_tab === 'dep') prp_depLoad();
+        await prp_dpLoad(d.year, d.quarter);   // redrawn read-only from the saved JEV
+    } catch (e) {
+        fail(e.message);
+        btn.disabled = false;
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+/* View: the SUBMITTED pro-forma of the entry — the same window as Create JEV (its book, particulars and entries, read-only, with the "Submitted as Journal Entry Voucher" message and Print JEV) */
+function prp_dpOpenEntry(i) {
+    const r = prp_depRows[i];
+    if (!r) return;
+    $prp('prp-dp-overlay').classList.add('open');
+    prp_dpLoad(r.year, r.quarter);
+}
+/* (the old plain View window, no longer used) */
+async function prp_dpView(i) {
+    const r = prp_depRows[i];
+    if (!r || !r.jev_id) return;
+    window.PagePreloader?.show();
+    try {
+        const json = await prp_dpGet(PRP_API.replace(/\/property-record$/, '') + '/voucher/journal-entry/' + encodeURIComponent(r.jev_id));
+        if (!json.success) throw new Error(json.message || 'Failed to load the Journal Entry Voucher.');
+        const j = json.data, m = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        prp_dpViewJev = j;
+        const kv = (k, v) => `<div><div style="font-size:11px;font-weight:600;text-transform:uppercase;color:var(--afims-text-muted, #62657E);">${k}</div><div style="font-size:13px;margin-top:2px;">${v}</div></div>`;
+        const lines = (j.lines || []).map(l => `<tr><td style="white-space:nowrap;">${prp_dash(l.account_code)}</td><td>${prp_dash(l.account_title)}</td><td style="text-align:right;white-space:nowrap;">${Number(l.debit) ? m(l.debit) : ''}</td><td style="text-align:right;white-space:nowrap;">${Number(l.credit) ? m(l.credit) : ''}</td></tr>`).join('');
+        $prp('prp-dv-title').textContent = 'Depreciation Entry — ' + (j.jev_no || '');
+        $prp('prp-dv-body').innerHTML = `
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-bottom:12px;">
+                ${kv('JEV No.', prp_dash(j.jev_no))}${kv('Approval', prp_dash(PRP_JEV_STATUS[j.jev_status] || j.jev_status))}
+                ${kv('Book of Accounts', prp_dash(j.book_name))}${kv('Date', prp_dash(String(j.jev_date || '').split('T')[0]))}
+                ${kv('Period', prp_esc(r.period))}
+                <div style="grid-column:1 / -1;">${kv('Particulars', prp_dash(j.particulars))}</div>
+            </div>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Account Code</th><th>Account Title</th><th style="text-align:right;">Debit (₱)</th><th style="text-align:right;">Credit (₱)</th></tr></thead>
+                <tbody>${lines || '<tr><td colspan="4">No lines.</td></tr>'}</tbody>
+                <tfoot><tr><td colspan="2" style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${m(j.total_debit)}</td><td style="text-align:right;font-weight:700;">${m(j.total_credit)}</td></tr></tfoot></table></div>
+            <div style="text-align:right;margin-top:12px;"><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;" id="prp-dv-print">Print JEV</button></div>`;
+        $prp('prp-dv-print').addEventListener('click', () => {
+            const jj = prp_dpViewJev;
+            prp_dpPrintJev(jj.book_name || '', String(jj.jev_date || '').split('T')[0], String(jj.particulars || '').trim(),
+                (jj.lines || []).map(l => ({ account_code: l.account_code, account_title: l.account_title, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 })), jj.jev_no);
+        });
+        $prp('prp-dv-overlay').classList.add('open');
+    } catch (e) {
+        prp_toast(e.message, 'error');
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+/* Schedule: the Quarterly Depreciation Schedule of the entry's category and quarter (the layout of the Fixed Assets one) — every item of the category: the IAR items, the PIS items and the donated assets */
+async function prp_depSchedule(i) {
+    const r = prp_depRows[i];
+    if (!r) return;
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');   // opened in the click, then filled
+    if (!win) { prp_toast('Pop-up blocked. Allow pop-ups for this site and try again.', 'warning'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading schedule…</p>');
+    try {
+        const json = await prp_dpGet(`${PRP_API}/depreciation-schedule?year=${r.year}&quarter=${r.quarter}`);
+        if (!json.success) throw new Error(json.message || 'Failed to load the schedule.');
+        prp_printQuarterlyAll(win, json.data || [], json.categories || [], json.meta);
+    } catch (e) {
+        win.close();
+        prp_toast(e.message, 'error');
+    }
+}
+/* The Depreciation Schedule of a quarter — the format of the OLD Property Records quarterly depreciation (old_data_for_report/js/property-records.js → _printQuarterlyDepreciationForSignature):
+   National Housing Authority / DEPRECIATION SCHEDULE / PROPERTY, PLANT, AND EQUIPMENT / AS OF {quarter end}; grouped category → sub category → items → TOTAL … → TOTAL {category}; GRAND TOTAL PPE. */
+const PRP_QD_CSS = `
+        html, body { margin:0; padding:0; background:#fff; }
+        .frp-print-toolbar { position:sticky;top:0;z-index:100;background:#0d47a1;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 4px rgba(0,0,0,.15);font-family:Arial,Helvetica,sans-serif; }
+        .frp-print-hint { flex:1;font-size:.82rem;opacity:.9; }
+        .frp-print-btn { padding:6px 16px;border:1px solid #fff;background:#fff;color:#0d47a1;font-weight:600;border-radius:4px;cursor:pointer;font-size:.85rem; }
+        .frp-print-btn:hover { background:#ffca28;color:#0d47a1;border-color:#ffca28; }
+        .frp-print-btn.secondary { background:transparent;color:#fff; }
+        @media print { .no-print { display:none !important; } }
+        @page { margin:0; size:landscape; }
+        body { font-family:Arial,Helvetica,sans-serif;font-size:6pt;color:#000;background:#fff; }
+        * { box-sizing:border-box; }
+        .frp-wrap { width:100%;padding:10mm 12mm; }
+        .frp-title { text-align:center;margin-bottom:10px; }
+        .frp-title div { font-weight:700;font-size:6pt; }
+        .frp-tbl { width:100%;border-collapse:collapse;font-size:6pt; }
+        .frp-tbl th, .frp-tbl td { padding:3px 6px;vertical-align:middle; }
+        .frp-tbl thead th { font-weight:700;text-align:center; }
+        .frp-amt { text-align:right; }
+        .frp-boxed th, .frp-boxed td { border:1px solid #000; }
+        .frp-tbl td:last-child, .frp-tbl th:last-child { border-right:1px solid #0f2045 !important; }
+        .frp-rc-row td { font-weight:700;text-align:left; }
+        .frp-rc-spacer td { padding:1px 6px; }
+        .frp-rc-spacer-noborder td, .frp-tbl .frp-rc-spacer-noborder td:last-child { border:none !important; }
+        .frp-sub-row td { font-weight:700;border-bottom:2px solid #000 !important; }
+        .frp-total-row td { font-weight:700; }
+        .frp-lapsing .frp-total-row td { border-bottom:2px solid #000; }
+        .frp-grand-total-row .frp-grand-amt, .frp-tbl .frp-grand-total-row .frp-grand-amt:last-child { border-top:1px solid #000 !important;border-bottom:3px double #000 !important;border-left:none !important;border-right:none !important; }
+        .frp-grand-total-row .frp-grand-blank, .frp-tbl .frp-grand-total-row .frp-grand-blank:last-child { border:none !important; }
+        .frp-cat-total-row .frp-cat-total-amt, .frp-tbl .frp-cat-total-row .frp-cat-total-amt:last-child { border-bottom:3px double #000 !important;border-left:none !important;border-right:none !important; }
+        .frp-cat-total-row .frp-grand-blank, .frp-tbl .frp-cat-total-row .frp-grand-blank:last-child { border-top:1px solid #000 !important;border-bottom:3px double #000 !important;border-left:none !important;border-right:none !important; }
+        .frp-cat-total-row + .frp-rc-spacer-noborder td { border-top:none !important; }
+        .rpt-sig-tbl { width:100%;border-collapse:collapse;margin-top:24px;table-layout:fixed; }
+        .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
+        .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
+        .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
+        .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
+        @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important;background:transparent !important;padding:0 !important; } body, .frp-title div, .frp-tbl, .rpt-sig-tbl td, .rpt-sig-tbl input.rpt-sig-input { font-size:4pt !important; } }
+        `;
+function prp_quarterlyBuild(items, categories, meta, withSig) {
+    const q = meta.quarter, year = meta.year, esc = prp_esc, r2 = v => Math.round(v * 100) / 100;
+    const money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return raw ? new Date(raw + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
+    const MON = ['JAN.', 'FEB.', 'MAR.', 'APR.', 'MAY', 'JUN.', 'JUL.', 'AUG.', 'SEP.', 'OCT.', 'NOV.', 'DEC.'];
+    const lab = d => MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();                                     // DEC. 31, 2026
+    const qEnd = new Date(year, q * 3, 0), prior = q === 1 ? new Date(year - 1, 11, 31) : new Date(year, (q - 1) * 3, 0), yearPrev = new Date(year - 1, 11, 31);
+    const asOf = qEnd.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();      // DECEMBER 31, 2026
+    const qDeprLabel = PRP_QUARTERS[q][0].toUpperCase() + " QTR DEPR'N (" + MON[(q - 1) * 3] + ' - ' + MON[q * 3 - 1] + ' ' + year + ')';
+    const qDeprHdr = esc(qDeprLabel).replace(/^(.*? QTR) (DEPR&#39;N \(.*? - )(.*)$/, '$1<br>$2<br>$3').replace(/^(.*? QTR) (DEPR'N \(.*? - )(.*)$/, '$1<br>$2<br>$3');
+    // months used up to a date: the register's rule (depreciation starts the month AFTER the acquisition); accumulated = monthly × months, capped at the depreciable cost
+    const monthsTo = (acq, to) => Math.max(0, (to.getFullYear() - acq.getFullYear()) * 12 + (to.getMonth() - acq.getMonth()));
+    const KEYS = ['cost', 'accPrior', 'accEnd', 'carry', 'res', 'monthly', 'qdep', 'nbv'];
+    const rows = [];
+    items.forEach(x => {
+        const acq = new Date(String(x.date).split('T')[0] + 'T00:00:00'), cost = Number(x.cost || 0), life = Number(x.life_months || 0);
+        if (!life || isNaN(acq) || cost <= 0) return;
+        const base = r2(cost * 0.9), monthly = r2(base / life);
+        const accAt = d => Math.min(base, r2(monthly * monthsTo(acq, d)));
+        const aEnd = accAt(qEnd), aStart = accAt(prior);
+        rows.push({ gl: x.gl, description: x.description + (x.property_no ? ' (PAR No. ' + x.property_no + ')' : ''), end_user: x.end_user || '', acq: x.date,
+            cost, accPrior: accAt(yearPrev), accEnd: aEnd, carry: r2(cost - aStart), res: r2(cost * 0.1), monthly, qdep: r2(aEnd - aStart), nbv: r2(cost - aEnd) });
+    });
+    if (!rows.length) return null;
+    const sums = list => Object.fromEntries(KEYS.map(k => [k, list.reduce((a, r) => a + r[k], 0)]));
+    const amtCells = (s, cls) => KEYS.map(k => `<td class="frp-amt${cls ? ' ' + cls : ''}">${money(s[k])}</td>`).join('');
+    const spacer = noBorder => `<tr class="frp-rc-spacer${noBorder ? ' frp-rc-spacer-noborder' : ''}">${'<td>&nbsp;</td>'.repeat(11)}</tr>`;
+    let body = '';
+    categories.forEach(c => {
+        const list = rows.filter(r => r.gl === c.account);
+        if (!list.length) return;
+        const full = (c.account + ' - ' + c.name).toUpperCase();
+        body += `<tr class="frp-rc-row"><td colspan="11" style="font-size:8pt;">${esc(full)}</td></tr>` + spacer(false);
+        list.forEach(r => {   // no sub category: the items follow the category header
+            body += `<tr><td style="white-space:normal;word-break:break-word;">${esc(r.description)}</td><td style="text-align:center;">${esc(r.end_user)}</td><td style="text-align:center;">${esc(fmtDate(r.acq))}</td>${amtCells(r)}</tr>`;
+        });
+        body += `<tr class="frp-total-row frp-cat-total-row"><td class="frp-grand-blank" colspan="3" style="text-align:left;">TOTAL ${esc(c.name.toUpperCase())}</td>${amtCells(sums(list), 'frp-cat-total-amt')}</tr>` + spacer(true);
+    });
+    const tot = sums(rows);
+    const sig = withSig ? prp_sigHtml() : '';
+    const html = `<div class="frp-wrap frp-lapsing">
+        <div class="frp-title"><div>National Housing Authority</div><div>DEPRECIATION SCHEDULE</div><div>${esc(meta.subject || 'PROPERTY, PLANT, AND EQUIPMENT')}</div><div>AS OF ${esc(asOf)}</div></div>
+        <table class="frp-tbl frp-boxed" style="table-layout:fixed;"><thead><tr>
+            <th style="width:16%;">DESCRIPTION</th><th>END-USER</th><th>ACQ-DATE</th><th>ACQ. COST</th>
+            <th>ACCUM.<br>DEPR'N AS OF<br>${esc(lab(yearPrev))}</th><th>ACCUM. DEPR'N<br>AS OF ${esc(lab(qEnd))}</th><th>CARRYING<br>AMOUNT AS OF<br>${esc(lab(prior))}</th>
+            <th>RESIDUAL<br>VALUE</th><th>MONTHLY<br>DEPR'N.</th><th>${qDeprHdr}</th><th>NET BOOK<br>VALUE AS OF<br>${esc(lab(qEnd))}</th></tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr class="frp-total-row frp-grand-total-row"><td class="frp-grand-blank" colspan="3" style="text-align:center;">GRAND TOTAL PPE</td>${amtCells(tot, 'frp-grand-amt')}</tr></tfoot></table>
+        ${sig}</div>`;
+    return html;
+}
+/* the report in its own window, for printing */
+function prp_printQuarterlyAll(win, items, categories, meta) {
+    const html = prp_quarterlyBuild(items, categories, meta, true);
+    if (!html) { win.close(); prp_toast('No property records in the ' + PRP_QUARTERS[meta.quarter][0] + ' quarter ' + meta.year + '.', 'warning'); return; }
+    const doc = win.document;
+    doc.open();
+    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Depreciation Schedule — Print for Signature</title><style>' + PRP_QD_CSS + '</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
+    doc.close();
+}
+/* the same schedule shown on the LEFT of the Create JEV window (an isolated frame; readable sizes on screen) */
+function prp_quarterlySrcdoc(items, categories, meta) {
+    const html = prp_quarterlyBuild(items, categories, meta, false);
+    if (!html) return '';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + PRP_QD_CSS + ' body, .frp-tbl, .frp-title div { font-size:8pt !important; } .frp-wrap { padding:6px 8px !important; } .frp-tbl { min-width:900px; }</style></head><body>' + html + '</body></html>';
+}
+/* Quarterly Depreciation report (beside the Lapsing Schedule): the Year + the quarter, then the Depreciation Schedule of the quarter — mode 'all' = the property records with the donated assets, 'donated' = the donated assets only */
+let prp_qdMode = 'all';
+/* Signatories of the reports: asked first; Prepared by = the signed-in user (name + position) */
+const PRP_ME = <?php echo json_encode($_prp_me, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>;
+let prp_sig = null, prp_sigNext = null;
+function prp_sigAsk(next) {
+    const d = prp_sig || [{ n: PRP_ME.name, p: PRP_ME.position }, { n: '', p: 'Chief Corporate Accountant A' }, { n: '', p: 'Division Manager, BAPD' }];
+    d.forEach((x, i) => { $prp('prp-sig-n' + i).value = x.n; $prp('prp-sig-p' + i).value = x.p; });
+    prp_sigNext = next;
+    $prp('prp-sig-overlay').classList.add('open');
+}
+function prp_sigOk() {
+    const d = [0, 1, 2].map(i => ({ n: $prp('prp-sig-n' + i).value.trim(), p: $prp('prp-sig-p' + i).value.trim() }));
+    const miss = d.findIndex(x => !x.n);
+    if (miss >= 0) { prp_toast('Enter the name of the ' + ['Prepared by', 'Reviewed by', 'Certified correct'][miss] + ' signatory.', 'warning'); $prp('prp-sig-n' + miss).focus(); return; }
+    prp_sig = d;
+    $prp('prp-sig-overlay').classList.remove('open');
+    const fn = prp_sigNext; prp_sigNext = null;
+    if (fn) fn();
+}
+function prp_sigHtml() {
+    const d = prp_sig || [{ n: '', p: '' }, { n: '', p: '' }, { n: '', p: '' }];
+    const e = prp_esc;
+    const row = (cls, ph, key) => '<tr>' + d.map(x => '<td><input type="text" class="rpt-sig-input ' + cls + '" placeholder="' + ph + '" value="' + e(x[key]) + '"></td>').join('') + '</tr>';
+    return '<table class="rpt-sig-tbl"><tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr><tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>' + row('rpt-sig-name', 'Name', 'n') + row('rpt-sig-title', 'Position/Title', 'p') + '</table>';
+}
+function prp_qdOpen(mode) {
+    prp_qdMode = mode;
+    $prp('prp-qd-year').value = new Date().getFullYear();
+    $prp('prp-qd-overlay').classList.add('open');
+}
+async function prp_qdRun(q) {
+    const year = parseInt($prp('prp-qd-year').value, 10);
+    if (!(year >= 2000 && year <= 2100)) { prp_toast('Enter a valid year (2000 – 2100).', 'warning'); $prp('prp-qd-year').focus(); return; }
+    $prp('prp-qd-overlay').classList.remove('open');
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');   // opened in the click, then filled
+    if (!win) { prp_toast('Pop-up blocked. Allow pop-ups for this site and try again.', 'warning'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Loading schedule…</p>');
+    try {
+        const json = await prp_dpGet(`${PRP_API}/depreciation-schedule?year=${year}&quarter=${q}`);
+        if (!json.success) throw new Error(json.message || 'Failed to load the schedule.');
+        const donated = prp_qdMode === 'donated';
+        prp_printQuarterlyAll(win, (json.data || []).filter(x => !donated || x.donated), json.categories || [], { ...json.meta, subject: donated ? 'PROPERTY, PLANT, AND EQUIPMENT - DONATED ASSETS' : '' });
+    } catch (e) {
+        win.close();
+        prp_toast(e.message, 'error');
+    }
+}
+function prp_dpBind() {
+    $prp('prp-rec-qdep').addEventListener('click', () => prp_sigAsk(() => prp_qdOpen('all')));
+    $prp('prp-don-qdep').addEventListener('click', () => prp_sigAsk(() => prp_qdOpen('donated')));
+    $prp('prp-ed-save').addEventListener('click', prp_editSave);
+    ['prp-ed-close', 'prp-ed-cancel'].forEach(id => $prp(id).addEventListener('click', () => $prp('prp-ed-overlay').classList.remove('open')));
+    $prp('prp-sig-ok').addEventListener('click', prp_sigOk);
+    $prp('prp-sig-cancel').addEventListener('click', () => $prp('prp-sig-overlay').classList.remove('open'));
+    $prp('prp-sig-close').addEventListener('click', () => $prp('prp-sig-overlay').classList.remove('open'));
+    $prp('prp-qd-close').addEventListener('click', () => $prp('prp-qd-overlay').classList.remove('open'));
+    $prp('prp-qd-overlay').addEventListener('mousedown', e => { if (e.target === $prp('prp-qd-overlay')) $prp('prp-qd-overlay').classList.remove('open'); });
+    $prp('prp-qd-picker').addEventListener('click', e => { const b = e.target.closest('.prp-qtr-opt'); if (b) prp_qdRun(Number(b.dataset.qtr)); });
+    ['prp-dp-close', 'prp-dp-close2'].forEach(id => $prp(id).addEventListener('click', () => $prp('prp-dp-overlay').classList.remove('open')));
+    $prp('prp-dp-overlay').addEventListener('mousedown', e => { if (e.target === $prp('prp-dp-overlay')) $prp('prp-dp-overlay').classList.remove('open'); });
+    $prp('prp-dq-close').addEventListener('click', () => $prp('prp-dq-overlay').classList.remove('open'));
+    $prp('prp-dq-overlay').addEventListener('mousedown', e => { if (e.target === $prp('prp-dq-overlay')) $prp('prp-dq-overlay').classList.remove('open'); });
+    $prp('prp-dq-picker').addEventListener('click', e => { const b = e.target.closest('.prp-qtr-opt'); if (b) prp_dpPickQuarter(Number(b.dataset.qtr)); });
+    $prp('prp-dv-close').addEventListener('click', () => $prp('prp-dv-overlay').classList.remove('open'));
+    $prp('prp-dv-overlay').addEventListener('mousedown', e => { if (e.target === $prp('prp-dv-overlay')) $prp('prp-dv-overlay').classList.remove('open'); });
+}
 function prp_start() {
     $prp('prp-yr').textContent = new Date().getFullYear();
+    prp_syncTab();
+    if (prp_tab === 'dep') prp_depLoad();
     prp_bind();
     prp_loadSaved();
     prp_bindIar();
     prp_bindPf();
+    prp_dpBind();
     prp_loadIar();
 }
 </script>

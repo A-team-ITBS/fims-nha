@@ -49,14 +49,16 @@ class BudgetAllocationService
      * The statuses of the review step, by NAME (their ids differ per install, so they are looked up — see
      * getStatusIdByName()). A request is "For Review" once its requester submits it; the Financial Management
      * Department then moves it step by step to Approved, or to Returned (process(), REVIEW_STEPS). Seeded by
-     * sample_data/06 and 07 and seed_data/04.
+     * sample_data/06 and 07 and seed_data/04, 17, 18.
      */
     private const STATUS_FOR_REVIEW = 'For Review';
+    private const STATUS_FOR_DIVISION_CHIEF = 'For Division Chief';
     private const STATUS_FOR_DIVISION_MANAGER = 'For Division Manager';
     private const STATUS_FOR_DEPARTMENT_MANAGER = 'For Department Manager';
     private const STATUS_APPROVED = 'Approved';
     private const STATUS_RETURNED = 'Returned';
-    private const STATUS_RETURNED_TO_SECTION_CHIEF = 'Returned to Section Chief';
+    private const STATUS_RETURNED_TO_BUDGET_OFFICER = 'Returned to Budget Officer';
+    private const STATUS_RETURNED_TO_DIVISION_CHIEF = 'Returned to Division Chief';
     private const STATUS_RETURNED_TO_DIVISION_MANAGER = 'Returned to Division Manager';
 
     /**
@@ -64,30 +66,43 @@ class BudgetAllocationService
      * uac.user_levels row — its id differs per install), the status an approval ('next') moves it to and the status a
      * Return ('return') moves it to. Only the last approval ('Approved') gives the request its allocation number.
      *
-     *   For Review  -> FMD Section Chief -> For Division Manager -> FMD Division Manager
-     *               -> For Department Manager -> FMD Department Manager -> Approved
+     *   For Review  -> Budget Officer -> For Division Chief -> FMD Division Chief -> For Division Manager
+     *               -> FMD Division Manager -> For Department Manager -> FMD Department Manager -> Approved
+     *
+     * (A new Division Chief step was inserted right after the first one — "02 - alter_table/88" (fims) renames the
+     * "Returned to ..." status that used to read "Returned to Section Chief". The first step's actor is the SAME
+     * "Budget Officer" uac.user_levels row BudgetReqService's own review chain uses — deliberately shared, not a
+     * separate "FMD Budget Officer" level: "00 - uac/02 - alter_table/07" merges any such level a database already
+     * has into it. Holding "Budget Officer" therefore grants both chains; there is no FMD-only variant of it.)
      *
      * A Return goes back ONE step, to the user who endorsed it, who then sees it in their own status and can endorse
-     * it again or return it further; only the Section Chief's Return reaches the requesting office ('Returned'):
+     * it again or return it further; only the Budget Officer's Return reaches the requesting office ('Returned'):
      *   Department Manager returns -> 'Returned to Division Manager' (acted on by the Division Manager)
-     *   Division Manager returns   -> 'Returned to Section Chief'    (acted on by the Section Chief)
-     *   Section Chief returns      -> 'Returned'                     (back to the requesting office)
+     *   Division Manager returns   -> 'Returned to Division Chief'   (acted on by the Division Chief)
+     *   Division Chief returns     -> 'Returned to Budget Officer'   (acted on by the Budget Officer)
+     *   Budget Officer returns     -> 'Returned'                     (back to the requesting office)
      */
     private const REVIEW_STEPS = [
         self::STATUS_FOR_REVIEW => [
-            'actor' => 'FMD Section Chief',      'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED,
+            'actor' => 'Budget Officer',         'next' => self::STATUS_FOR_DIVISION_CHIEF,     'return' => self::STATUS_RETURNED,
+        ],
+        self::STATUS_FOR_DIVISION_CHIEF => [
+            'actor' => 'FMD Division Chief',     'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED_TO_BUDGET_OFFICER,
         ],
         self::STATUS_FOR_DIVISION_MANAGER => [
-            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_SECTION_CHIEF,
+            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_DIVISION_CHIEF,
         ],
         self::STATUS_FOR_DEPARTMENT_MANAGER => [
             'actor' => 'FMD Department Manager', 'next' => self::STATUS_APPROVED,               'return' => self::STATUS_RETURNED_TO_DIVISION_MANAGER,
         ],
-        self::STATUS_RETURNED_TO_SECTION_CHIEF => [
-            'actor' => 'FMD Section Chief',      'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED,
+        self::STATUS_RETURNED_TO_BUDGET_OFFICER => [
+            'actor' => 'Budget Officer',         'next' => self::STATUS_FOR_DIVISION_CHIEF,     'return' => self::STATUS_RETURNED,
+        ],
+        self::STATUS_RETURNED_TO_DIVISION_CHIEF => [
+            'actor' => 'FMD Division Chief',     'next' => self::STATUS_FOR_DIVISION_MANAGER,   'return' => self::STATUS_RETURNED_TO_BUDGET_OFFICER,
         ],
         self::STATUS_RETURNED_TO_DIVISION_MANAGER => [
-            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_SECTION_CHIEF,
+            'actor' => 'FMD Division Manager',   'next' => self::STATUS_FOR_DEPARTMENT_MANAGER, 'return' => self::STATUS_RETURNED_TO_DIVISION_CHIEF,
         ],
     ];
 
@@ -109,6 +124,7 @@ class BudgetAllocationService
         'po_number' => 50,
         'workflow_route' => 20,
         'payee_name' => 255, // free-text Payee, mutually exclusive with vendor_id — see normalize() and validateReferences()
+        'purpose' => 100, // the Memo Request form's Purpose pick, free text (e.g. "Bidding Purpose", "Others") — see "02 - alter_table/86"
     ];
 
     /** VARCHAR columns of ONE project block (fims.budget_allocation_project) → max length. Same widths as the
@@ -161,7 +177,7 @@ class BudgetAllocationService
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
         a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
-        a.workflow_route, a.category_id, a.is_bidding, a.multiple_node_id, a.status_id, a.user_id,
+        a.workflow_route, a.category_id, a.purpose, a.multiple_node_id, a.status_id, a.user_id,
         a.created_at, a.updated_at';
 
     // -----------------------------------------------------------------------
@@ -719,25 +735,37 @@ class BudgetAllocationService
      * authority_adjustment (what approved Fund Adjustments added to / took off its authority — the AUTHORITY rows of the ledger), charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount + authority_adjustment − charged) }. An RFA being edited is already inside
      * `charged` of the SARO it is attached to.
      */
-    public function fetchSaros(): array
+    // $projectCode: when given, narrows to the SARO(s) tagged to that project (fims.fund_tracking.project_code —
+    // "02 - alter_table/91" — set on the SARO's own form, a soft reference to fims.project.project_code, no FK).
+    // An RFA/LAA charges whichever SARO its own project is tagged to (budget-allocation-form.php's SARO section is
+    // read-only for this reason: the tagging happens on the SARO, not here) rather than picking one freely.
+    public function fetchSaros(?string $projectCode = null): array
     {
         try {
+            $projectCode = trim((string) $projectCode);
+            $where = "ft.deleted_at IS NULL";
+            if ($projectCode !== '') {
+                $where .= ' AND ft.project_code = '.App\QuotedValue($projectCode, DataType::STRING, 'DB');
+            }
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, ft.project_code,
+                        ft.agency_name, tt.fund_tracking_code
                  FROM {$this->tableFundTracking} ft
                  {$this->saroJoinSql()}
-                 WHERE ft.deleted_at IS NULL
+                 WHERE {$where}
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
             $ledger = new SaroTransactionService();
             $charged = $ledger->chargedBySaro(array_column($rows, 'id'));
             $authority = $ledger->authorityBySaro(array_column($rows, 'id'));   // what approved Fund Adjustments added to / took off the SARO's authority
+            $ors = $this->latestOrsByParent(array_column($rows, 'id'));
 
-            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $authority): array {
+            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $authority, $ors): array {
                 $amount = round((float) $r['amount'], 2);
                 $took = $charged[(int) $r['id']] ?? 0.0;
                 $adj = $authority[(int) $r['id']] ?? 0.0;
+                $or = $ors[(int) $r['id']] ?? null;
 
                 return [
                     'id' => (int) $r['id'],
@@ -747,6 +775,13 @@ class BudgetAllocationService
                     'amount' => $amount,
                     'date' => $r['date'] ?? null,
                     'authority_adjustment' => $adj,
+                    'project_code' => trim((string) ($r['project_code'] ?? '')) ?: null,
+                    'funding_source' => trim((string) ($r['fund_tracking_code'] ?? '')) ?: null,
+                    // Trust Fund only — the OR's own number/date (parent_id → this record), "if any": null when
+                    // the Trust Fund has no OR raised against it yet (latestOrsByParent()).
+                    'agency_name' => trim((string) ($r['agency_name'] ?? '')) ?: null,
+                    'or_no' => $or['reference_id'] ?? null,
+                    'or_date' => $or['date'] ?? null,
                     'charged' => $took,
                     'balance' => round($amount + $adj - $took, 2),
                 ];
@@ -758,11 +793,45 @@ class BudgetAllocationService
         }
     }
 
-    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    /** The join that keeps a fund_tracking row to SAROs or Trust Funds (its tracking type's code is SARO / TRUST FUND) — a project can be tagged to either. Alias `ft` is the fund_tracking row. */
     private function saroJoinSql(): string
     {
         return "JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) IN ('SARO', 'TRUST FUND')";
+    }
+
+    /**
+     * For each given fund_tracking id (a SARO or Trust Fund), the most recent live OR (fund_tracking_code = 'OR')
+     * raised against it (parent_id = that id) — { reference_id (the OR No.), date } or absent when it has none yet. Only a Trust
+     * Fund's OR is ever shown (memo-process-readone.php's SARO card), but this works the same for either.
+     *
+     * @param array<int,int|string> $parentIds
+     * @return array<int,array{reference_id:?string,date:?string}>
+     */
+    private function latestOrsByParent(array $parentIds): array
+    {
+        $parentIds = array_values(array_unique(array_filter(array_map('intval', $parentIds))));
+        if (!$parentIds) {
+            return [];
+        }
+        $rows = App\ExecuteRows(
+            "SELECT DISTINCT ON (ft.parent_id) ft.parent_id, ft.reference_id, ft.date
+             FROM {$this->tableFundTracking} ft
+             JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                 AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'OR'
+             WHERE ft.deleted_at IS NULL AND ft.parent_id IN (".implode(', ', $parentIds).')
+             ORDER BY ft.parent_id, ft.id DESC',
+            'DB'
+        ) ?: [];
+        $byParent = [];
+        foreach ($rows as $r) {
+            $byParent[(int) $r['parent_id']] = [
+                'reference_id' => trim((string) ($r['reference_id'] ?? '')) ?: null,
+                'date' => $r['date'] ?? null,
+            ];
+        }
+
+        return $byParent;
     }
 
     /** Whether this is the id of a live SARO (a fund_tracking record of type SARO, not deleted). */
@@ -791,11 +860,21 @@ class BudgetAllocationService
         }
         $byId = [];
         if ($ids) {
+            // tt.fund_tracking_code (fims.fund_tracking_type — SARO / NCA / TRUST FUND / OR) is this record's
+            // "Funding Source": copied onto the RFA alongside its SARO No. and Date, same as those two already
+            // were, so the Process/View modal's own card can show all three (readone/memo-process-readone.php,
+            // mpr_saroReadHtml()/mpr_saroPickerHtml()). A TRUST FUND record also carries agency_name, and (via
+            // latestOrsByParent()) whichever OR was raised against it — that card shows those instead of SARO No.
+            $ors = $this->latestOrsByParent(array_keys($ids));
             foreach (App\ExecuteRows(
-                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
-                 FROM {$this->tableFundTracking} ft WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+                        ft.agency_name, tt.fund_tracking_code
+                 FROM {$this->tableFundTracking} ft
+                 LEFT JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+                 WHERE ft.id IN (".implode(', ', array_keys($ids)).')',
                 'DB'
             ) ?: [] as $s) {
+                $or = $ors[(int) $s['id']] ?? null;
                 $byId[(int) $s['id']] = [
                     'id' => (int) $s['id'],
                     'reference_id' => trim((string) ($s['reference_id'] ?? '')),
@@ -803,6 +882,10 @@ class BudgetAllocationService
                     'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
                     'amount' => round((float) $s['amount'], 2),
                     'date' => $s['date'] ?? null,
+                    'funding_source' => trim((string) ($s['fund_tracking_code'] ?? '')) ?: null,
+                    'agency_name' => trim((string) ($s['agency_name'] ?? '')) ?: null,
+                    'or_no' => $or['reference_id'] ?? null,
+                    'or_date' => $or['date'] ?? null,
                 ];
             }
         }
@@ -899,19 +982,19 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
     // Review — /budget_allocation/process/{id}
     //
-    // The Financial Management Department (FMD) reviews a request that its office submitted for review, in three steps
-    // (REVIEW_STEPS): For Review (FMD Section Chief) -> For Division Manager (FMD Division Manager) ->
-    // For Department Manager (FMD Department Manager) -> Approved. At each step:
-    //   approve -> the next status of the chain; the LAST approval gives 'Approved' and the ALLOCATION NUMBER (below) — and, for an RFA that
-    //              names a SARO, is when its amount is taken off that SARO's balance (syncSaroLedger());
+    // The Financial Management Department (FMD) reviews a request that its office submitted for review, in four steps
+    // (REVIEW_STEPS): For Review (Budget Officer) -> For Division Chief (FMD Division Chief) ->
+    // For Division Manager (FMD Division Manager) -> For Department Manager (FMD Department Manager) -> Approved. At
+    // each step:
+    //   approve -> the next status of the chain; the LAST approval gives 'Approved' and the ALLOCATION NUMBER (below);
     //   return  -> ONE step back, to the user who endorsed it (status 'Returned to Division Manager' / 'Returned to
-    //              Section Chief', which that user acts on); the Section Chief's return gives 'Returned' (back to the
-    //              requesting office). No number either way. EVERY return needs REMARKS (the reason: required, at most
-    //              REMARKS_MAX_LENGTH characters): they are saved on budget_allocation.remarks (alter_table/28) in the
+    //              Division Chief' / 'Returned to Budget Officer', which that user acts on); the Budget Officer's return
+    //              gives 'Returned' (back to the requesting office). No number either way. EVERY return needs REMARKS
+    //              (the reason: required, at most REMARKS_MAX_LENGTH characters): they are saved on budget_allocation.remarks (alter_table/28) in the
     //              same UPDATE as the status change, and the Process / View modal shows them on a returned request. An
     //              approval leaves them as they were.
     // Only an FMD user may do this (the central review RC, GlobalService::isCentralReviewRc — read with getUserRcId, which
-    // fails closed), only to a request that is in one of the three review statuses, and only when the user holds the
+    // fails closed), only to a request that is in one of the four review statuses, and only when the user holds the
     // user level of that step — EXCEPT a superadmin (isSuperAdmin), who needs neither the FMD office nor the step's user
     // level and may approve or return at every step. The status change and the number are written in ONE transaction, and the UPDATE itself
     // re-checks the status, so two reviewers acting at once cannot both succeed.
@@ -987,6 +1070,12 @@ class BudgetAllocationService
             $set = ["status_id = {$targetId}", 'updated_at = CURRENT_TIMESTAMP'];
             if ($decision === 'return') {
                 $set[] = 'remarks = '.App\QuotedValue($remarks, DataType::STRING, 'DB');
+            }
+            // The certificate's printed date (PrintPayloadService::forAllocation()) is the Budget Officer's own
+            // approval, not when the request was drafted — stamped only on THAT step's approve, overwritten if they
+            // ever re-approve after a Return (the latest endorsement is the one that matters for what prints).
+            if ($decision === 'approve' && $step['actor'] === 'Budget Officer') {
+                $set[] = 'budget_officer_processed_at = CURRENT_TIMESTAMP';
             }
             $number = trim((string) ($row['allocation_number'] ?? ''));
             if ($isFinal && $number === '') {
@@ -1169,7 +1258,7 @@ class BudgetAllocationService
             // where a Return sends it, and whom (the actor of that step; null = back to the requesting office)
             'return_status' => $step['return'],
             'return_actor' => self::REVIEW_STEPS[$step['return']]['actor'] ?? null,
-            'is_returned' => in_array($step['status'], [self::STATUS_RETURNED_TO_SECTION_CHIEF, self::STATUS_RETURNED_TO_DIVISION_MANAGER], true),
+            'is_returned' => in_array($step['status'], [self::STATUS_RETURNED_TO_BUDGET_OFFICER, self::STATUS_RETURNED_TO_DIVISION_CHIEF, self::STATUS_RETURNED_TO_DIVISION_MANAGER], true),
             // a superadmin may decide it at any step; anyone else must be FMD AND hold the step's user level
             'can_decide' => $this->isSuperAdmin($userId)
                 || ($this->isReviewer($userId) && $this->hasUserLevel($userId, $step['actor'])),
@@ -1318,7 +1407,7 @@ class BudgetAllocationService
      * POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
      *
      * @return array{number: string, requesting_rc_id: string} both '' when there is nothing to print; requesting_rc_id lets the caller
-     *         check that the user may print this RFA (GlobalService::canPrintRfa)
+     *                                                         check that the user may print this RFA (GlobalService::canPrintRfa)
      */
     public function printableRfaNumber(int|string $id): array
     {
@@ -1339,7 +1428,7 @@ class BudgetAllocationService
                 ? ['number' => trim((string) ($row['allocation_number'] ?? '')), 'requesting_rc_id' => trim((string) ($row['requesting_rc_id'] ?? ''))]
                 : $none;
         } catch (\Throwable $e) {
-            App\LogError('BudgetAllocationService::printableRfaNumber ' . $e->getMessage());
+            App\LogError('BudgetAllocationService::printableRfaNumber '.$e->getMessage());
 
             return $none;
         }
@@ -1669,8 +1758,8 @@ class BudgetAllocationService
      * carry directly).
      *
      * @return array{0: ?array, 1: ?string} [blocks (raw, still unresolved), error] — blocks is null when the body
-     *                                       has no `projects` key at all (create() requires it; update() leaves
-     *                                       the stored blocks untouched when it's absent)
+     *                                      has no `projects` key at all (create() requires it; update() leaves
+     *                                      the stored blocks untouched when it's absent)
      */
     private function normalizeProjectBlocksShape(array $body): array
     {
@@ -1792,10 +1881,10 @@ class BudgetAllocationService
      *
      * @param array<int,array<string,mixed>> $rawBlocks  from normalizeProjectBlocksShape()
      * @param ?int                           $fiscalYear the record's effective fiscal_year (a newly typed Project
-     *                                                    is created under it)
+     *                                                   is created under it)
      *
      * @return array{0: array, 1: array<string,string>, 2: ?string} [resolved blocks, created codes (keyed
-     *                                                                "projects.<i>.<field>"), error]
+     *                                                              "projects.<i>.<field>"), error]
      */
     private function resolveProjectBlocks(array $rawBlocks, ?int $fiscalYear, ?int $userId): array
     {
@@ -2129,11 +2218,6 @@ class BudgetAllocationService
             }
         }
 
-        if (array_key_exists('is_bidding', $body)) {
-            $b = $body['is_bidding'];
-            $clean['is_bidding'] = ($b === null || $b === '') ? null : filter_var($b, FILTER_VALIDATE_BOOLEAN);
-        }
-
         // Vendor / Payee are mutually exclusive: picking a real Vendor clears any typed Payee and vice versa
         // (see validateReferences() for the "one of the two" requirement). Only enforced when the body actually
         // touches one of them — an update that sends neither leaves both columns alone.
@@ -2186,9 +2270,6 @@ class BudgetAllocationService
         }
         if (in_array($field, self::AMOUNT_FIELDS, true)) {
             return number_format((float) $value, 2, '.', '');
-        }
-        if ($field === 'is_bidding') {
-            return $value ? 'TRUE' : 'FALSE';
         }
         if ($field === 'multiple_node_id') {
             return App\QuotedValue((string) $value, DataType::STRING, 'DB').'::uuid';
@@ -2393,8 +2474,8 @@ class BudgetAllocationService
                     continue;
                 }
                 $hasEarmark = (int) App\ExecuteScalar(
-                    "SELECT COUNT(*) FROM fims.budget_line_item_earmark
-                     WHERE budget_allocation_project_id = ".(int) $blockId." AND status IN ('active', 'converted')",
+                    'SELECT COUNT(*) FROM fims.budget_line_item_earmark
+                     WHERE budget_allocation_project_id = '.(int) $blockId." AND status IN ('active', 'converted')",
                     'DB'
                 ) > 0;
                 if ($hasEarmark) {

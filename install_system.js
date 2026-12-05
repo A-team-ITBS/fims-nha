@@ -331,7 +331,7 @@ async function promptPostgresConfig() {
         host: answers.host,
         port: Number(answers.port),
         user: answers.user,
-        password: answers.password || '',
+        password: answers.password ?? '',
         database: answers.database
     };
 }

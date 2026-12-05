@@ -1481,6 +1481,9 @@ function vf_renderAcctPreview() {
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
     if (vf_dvRemit) { vf_renderRemitEntry(); return; }
+    // A payroll remittance DV (Deductions & Remittances → Create DV) has no RFA, so section B shows no account: show the entry it saves instead
+    // (deduction-remittance/dv-data's lines, held in the hidden Pro Forma grid) — Dr the agency's payables / gov't share, Cr Accounts Payable.
+    if (vf_remittanceId && !vf_payrollPeriodId) { vf_renderRemitEntry(vf_collectJevLines()); return; }
     const own = !!(vf_payrollPeriodId || vf_remittanceId);
     sec.style.display = own ? 'none' : '';
     if (own) return;
@@ -2488,12 +2491,13 @@ function vf_renderRemitSchedule(d, keepOpen) {
  * remittance-list/dv-data), in the very same table as the other DVs' "Accounting Entry (Auto-generated)" (section D there): Dr rows, then Cr rows, then the Total.
  * Display only, like that one. Hidden when there is no remittance (vf_renderAcctPreview() takes over for every other DV).
  */
-function vf_renderRemitEntry() {
+function vf_renderRemitEntry(entryLines) {   // entryLines: a payroll remittance DV's own entry (vf_renderAcctPreview()); default the monthly Remittance DV's
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
-    const lines = vf_remitView?.lines || [];
+    const lines = entryLines || vf_remitView?.lines || [];
     if (!lines.length) { sec.style.display = 'none'; body.innerHTML = ''; return; }
-    const desc = l => vf_esc(l.account_title || l.description || '');
+    const coaTitle = code => (vf_coaOptions.find(a => a.account_code === code) || {}).account_title || '';
+    const desc = l => vf_esc(l.account_title || coaTitle(l.account_code) || l.description || '');
     const drs = lines.filter(l => Number(l.debit) > 0), crs = lines.filter(l => Number(l.credit) > 0);
     const totalDr = drs.reduce((a, l) => a + Number(l.debit), 0), totalCr = crs.reduce((a, l) => a + Number(l.credit), 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
