@@ -707,6 +707,32 @@ erDiagram
   - `fims.journal_entry_voucher_lines` (`01 - table/19`) holds the JEV lines. Alter 17 added `sl_code/sl_detail_id` with FKs to sl_masters/sl_details. Alter 37 (`DROP ... CASCADE`) dropped those FKs, but the columns remain and are still written. Alter 27 added `rc_id`, an FK to responsibility_code.
   - `fims.budget_allocation` is shared and covered elsewhere. Alter 23 added `dv_id` as a soft link with no FK. One RFA points to at most one active DV. A DV can cite many RFAs. The link is maintained by `linkRfas()` and cleared on DV delete.
 
+### Expense Processing
+
+- **Status:** Built (2026-12-04). It is read-only: one list of the expense DVs and JEVs (5-… debits), each with its status.
+  - DV rows: one per DV, carrying its SETUP JEV, check, FTLA and payment JEV.
+  - JEV rows: standalone JEVs only.
+- **Code:** `views/ExpenseProcessingPage.php` → `app/pages/expense-processing-page.php`. Route `app/routes/expense_processing.php`
+  (`GET /expense-processing/filters|list`). Service: `app/services/ExpenseProcessingService.php`. See DEVELOPER-GUIDE §8.14a.
+- **Tables written:** none.
+- **Tables read:** fims.disbursement_vouchers, fims.journal_entry_vouchers, fims.journal_entry_voucher_lines, fims.settings_status,
+  fims.chart_of_accounts, fims.vendors, fims.checks, fims.fund_transfers, fims.books.
+
+### Special Program Fund Ledger
+
+- **Status:** Built (2026-12-04). Read-only cash book of the two special program funds, by the rules of Status of Funds:
+  - Subsidy Fund (NG Subsidy): receipts = NCAs, SAROs as memo (allotment) rows.
+  - Trust Fund: receipts = ORs, Trust Fund records as memo rows.
+  - Disbursements (both): RELEASED DVs a SARO points at (`fund_tracking.dv_id`, Subsidy), else their RFA / LAA's share by the budget
+    line's Type of Fund. Running balance and an opening balance before `date_from`. Standalone JEVs carry no fund and are not listed.
+- **Code:** `views/SpecialProgramFundLedgerPage.php` (PHPMaker scaffold, to be generated) → `app/pages/special-program-fund-ledger-page.php`.
+  Route `app/routes/special_program_fund_ledger.php` (`GET /special-program-fund-ledger/filters|ledger`). Service:
+  `app/services/SpecialProgramFundLedgerService.php` (shares `StatusOfFundService::sourceKeyCaseSql()`). See DEVELOPER-GUIDE §8.7.
+- **Tables written:** none.
+- **Tables read:** fims.fund_tracking, fims.fund_tracking_type, fims.sub_program, fims.program, fims.disbursement_vouchers,
+  fims.settings_status, fims.vendors, fims.budget_allocation, fims.budget_line_item_earmark, fims.budget_line_items, fims.budget_req,
+  fims.budget_req_project, fims.budget_req_program, fims.type_of_fund, fims.journal_entry_vouchers, fims.checks, fims.fund_transfers.
+
 ### Liquidation Voucher
 
 - **Status:** Empty placeholder (0-byte page) — `app/pages/liquidation-voucher-page.php` is 0 bytes (`views/LiquidationVoucherPage.php` includes it). Only a print form exists: `app/services/LvPrintService.php`, which prints from a payload and says "There is no LV module in this repo yet".

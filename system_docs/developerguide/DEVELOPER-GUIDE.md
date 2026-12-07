@@ -923,6 +923,17 @@ One table, `fims.fund_tracking`, backs **4 distinct pages** filtered by `trackin
 | Trust Funds | `app/pages/trust-funds-page.php` + `form/trust-fund-form.php` | `tracking_type = TRUST` | One tree table, no tabs: each Trust Fund is a parent row with its Official Receipts nested under it (an OR with no Trust Fund is a row of its own); the Trust Fund form takes a typed 4-digit Fiscal Year |
 | Fund Sourcing Dashboard | `app/pages/fund-sourcing-dashboard-page.php` | (aggregated, no single filter) | Summary view over the whole table — `GET /fund_tracking/fund_sourcing_determination` / `/supplemental_status_summary` / `/dashboard` |
 | Status of Funds | `app/pages/status-of-fund-page.php`, `app/routes/status_of_fund.php`, `app/services/StatusOfFundService.php` | NG Subsidy (SARO + NCA) · Trust Funds (TRUST + OR) · Corporate Receipts (CORPORATE RECEIPT budget lines) — no Supplemental source; budget lines count by Type of Fund | Registry → Status of Funds, read-only: funds available / disbursed / balance per fund source (disbursed = the RELEASED voucher linked to each SARO through `fund_tracking.dv_id`), a per-program split, the SARO → NCA tree and a per-SARO Status of Funds statement printed as a PDF (SOF). No new table. See `system_docs/modules/STATUS-OF-FUNDS.md` |
+| Special Program Fund Ledger | `app/pages/special-program-fund-ledger-page.php`, `app/routes/special_program_fund_ledger.php`, `app/services/SpecialProgramFundLedgerService.php` | Subsidy Fund (SARO + NCA) · Trust Fund (TRUST + OR) — Status of Funds' NG and TRUST sources | Read-only cash book per fund (tabs): receipts, disbursements, running balance — see below |
+
+**Special Program Fund Ledger** (scaffold `SpecialProgramFundLedgerPage`, to be generated in PHPMaker). The same rules as Status of Funds, so a fiscal year's
+receipts / disbursements / closing balance equal that page's available / disbursed / balance for the fund:
+- **Receipts** move the balance: the NCAs (Subsidy; program = its SARO's) and the ORs (Trust; reference = its Trust Fund). **Allotments** are memo rows only —
+  the SAROs and the Trust Fund records, the authority, not cash. Dated by the record's `date` (else `created_at`).
+- **Disbursements**: RELEASED DVs at gross, each once — a SARO pointing at the DV (`fund_tracking.dv_id`) puts all of it in Subsidy; otherwise the DV's RFA / LAA
+  spreads it over the budget lines drawn (earmarks `converted`) and each share goes where the line's Type of Fund says. The mapping is
+  `StatusOfFundService::sourceKeyCaseSql()` (public static, shared — do not copy it). Dated at `treasury_released_at` (else `dv_date`).
+- **Balance**: running, in date order (allotment, receipt, disbursement on the same day); an opening balance row for what precedes `date_from`. Search only
+  narrows the rows shown. A note lists the RELEASED DVs on no fund ledger (no SARO, no RFA / LAA). Standalone JEVs carry no fund and are not listed.
 
 `unreleased` (and `sub_program_code`) were dropped from `fims.fund_tracking` (`_assets/sql/01 - fims/03 - alter_table/41`, destructive: the values were lost);
 `unreleased` NUMERIC(18,2) is back (`03 - alter_table/47`, backfilled by `48`): on a SARO it is its **balance** — the SARO's amount less every live NCA released under it —
@@ -1236,6 +1247,43 @@ Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No
   but no costing row is named from `fims.project` (Central Office) when no program / region filter is set.
 - The page caches each project's detail per (FY, book, accounts); Print fetches every project shown, four at a time.
 - Not included: standalone JEVs with no project (no Project field on the JEV form yet), `fims.opening_balances` (per account, not per project).
+
+### 8.14a Expense Processing
+
+**Added 2026-12-04.** Read-only. It is one list of the expense transactions, DVs and JEVs, each with where it is in its chain. There
+are no tables of its own and no schema change. The team creates the PHPMaker scaffold: `views/ExpenseProcessingPage.php`, which
+includes `app/pages/expense-processing-page.php`, plus menu item 993 and the user-level settings.
+
+| Piece | Files |
+|---|---|
+| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the Stage filter. Filters: fiscal year (defaults to the latest), type DV / JEV, stage, expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row |
+| API | `app/routes/expense_processing.php`: `GET /expense-processing/filters`, `GET /expense-processing/list` (rows + totals per stage) |
+| Service | `app/services/ExpenseProcessingService.php` |
+
+**What counts as an expense:** a debit on a 5-… account.
+
+**DV rows:** one row per DV.
+- **Which DVs:** a DV is listed when its SETUP JEV has a 5-… debit line. (Accounting creates that JEV when it saves the DV's entry; it
+  is a draft JEV until the Department Manager posts it.)
+- **Before Accounting has made the entry:** the DV header's `account_code` decides.
+- **Amount:** the sum of those 5-… debits, or the gross amount when there is no entry yet.
+- **Account:** the largest of those debit lines.
+- **On the row:** the SETUP JEV no. / status, the check (not CANCELLED / VOIDED), the FTLA whose `dv_numbers` lists the DV, and the
+  PAYMENT JEV (`dv_id` = the DV, or `doc_ref_no` = that FTLA).
+
+  None of these become rows of their own, so nothing is counted twice.
+
+**JEV rows:** standalone JEVs (`dv_id IS NULL`) that have a 5-… debit line.
+
+**Stages:**
+- DRAFT;
+- IN_PROCESS (every other in-chain status);
+- FOR_PAYMENT (DV FOR_TREASURY);
+- PAID (DV RELEASED / JEV POSTED);
+- CANCELLED (DV REJECTED / CANCELLED, JEV REVERSED).
+
+**SQL:** `rowsSql()` builds the rows. It was checked against rollback-only test rows; a DV whose header is 5-… but whose entry debits
+WIP is left out, because the entry wins.
 
 ---
 

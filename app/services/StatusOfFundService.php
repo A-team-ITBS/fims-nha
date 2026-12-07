@@ -121,9 +121,9 @@ class StatusOfFundService
      * Which fund source a budget line belongs to, as a SQL CASE (NG / TRUST / CORP / OTHER), by its Type of Fund: NG SUPPORT … / NG SUBSIDY … → NG, TRUST FUND … → TRUST,
      * CORPORATE RECEIPT … → CORP; any other (or none) is OTHER. A line a supplemental budget created is not told apart: it has the Type of Fund of its project and goes where
      * that says. Needs the alias `tof` (type_of_fund). One definition for the figures (loadRfaDisbursed(), loadCorpBudget()) and for the statement (loadObligations()), so
-     * they can never disagree about where an RFA / LAA counts.
+     * they can never disagree about where an RFA / LAA counts. Public so the Special Program Fund Ledger (SpecialProgramFundLedgerService) uses this same mapping.
      */
-    private function sourceKeyCaseSql(): string
+    public static function sourceKeyCaseSql(): string
     {
         return "CASE WHEN UPPER(COALESCE(tof.name, '')) LIKE 'NG SUPPORT%' OR UPPER(COALESCE(tof.name, '')) LIKE 'NG SUBSIDY%' THEN 'NG'
                      WHEN UPPER(COALESCE(tof.name, '')) LIKE 'TRUST FUND%' THEN 'TRUST'
