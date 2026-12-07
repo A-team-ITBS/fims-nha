@@ -47,7 +47,8 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-rs-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
 #vr-root .vr-rs-chev.open { transform: rotate(90deg); }
 #vr-root .vr-rs-amt tr.vr-rs-open > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); }
-#vr-root .vr-rs-sub { margin: 0; }
+#vr-root .vr-rs-sub { margin: 0;  table-layout: fixed; }
+#vr-root .vr-rs-sub :is(th, td):last-child { padding-right: 8px; }
 #vr-root .vr-rs-sub :is(th, td):first-child { padding-left: 30px; }
 #vr-root .vr-rs-sub td { vertical-align: top; }
 #vr-root .vr-rs-sub tr:last-child td { border-bottom: 0; }
@@ -1617,7 +1618,7 @@ function vr_remitTableHtml(d) {
             onclick="vr_toggleRemitTax('${key}')" onkeydown="if((event.key==='Enter'||event.key===' ')&amp;&amp;event.target===this){event.preventDefault();vr_toggleRemitTax('${key}',true)}">
             <td class="nm"><span class="vr-rs-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr>`;
         if (!open) return head;
-        return head + `<tr class="vr-rs-open"><td colspan="2"><table class="vr-rs-tbl vr-rs-sub"><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
+        return head + `<tr class="vr-rs-open"><td colspan="2"><table class="vr-rs-tbl vr-rs-sub"><colgroup><col style="width:110px"><col><col style="width:70px"><col style="width:150px"></colgroup><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
             `<tr><td class="m">${r.atc_code ? vr_esc(r.atc_code) : '—'}</td><td>${vr_esc(r.nature)}</td><td class="r">${rate(r.rate)}</td><td class="r">${vr_peso(r.amount)}</td></tr>`).join('')}
             <tr class="tot"><td colspan="3" class="nm">Total ${vr_esc(t.label)}</td><td class="r">${vr_peso(t.amount)}</td></tr></tbody></table></td></tr>`;
     }).join('');
