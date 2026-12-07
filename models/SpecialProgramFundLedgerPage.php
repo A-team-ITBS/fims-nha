@@ -113,7 +113,7 @@ class SpecialProgramFundLedgerPage
 
         // Table name (for backward compatibility only)
         if (!defined(PROJECT_NAMESPACE . "TABLE_NAME")) {
-            define(PROJECT_NAMESPACE . "TABLE_NAME", 'special_program-fund-ledger-page.php');
+            define(PROJECT_NAMESPACE . "TABLE_NAME", 'special-program-fund-ledger-page.php');
         }
 
         // Start timer
