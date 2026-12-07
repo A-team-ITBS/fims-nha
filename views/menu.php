@@ -69,6 +69,8 @@ $sideMenu->addMenuItem(980, "mi_treasury_reports_page", $Language->menuPhrase("9
 $sideMenu->addMenuItem(987, "mi_far1_reports_page", $Language->menuPhrase("987", "MenuText"), "Far1ReportsPage", 552, "", AllowListMenu('{FIMS}far1-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(988, "mi_far1a_reports_page", $Language->menuPhrase("988", "MenuText"), "Far1aReportsPage", 552, "", AllowListMenu('{FIMS}far1a-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(989, "mi_far3_reports_page", $Language->menuPhrase("989", "MenuText"), "Far3ReportsPage", 552, "", AllowListMenu('{FIMS}far3-reports-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(990, "mi_far4_reportspage", $Language->menuPhrase("990", "MenuText"), "Far4Reportspage", 552, "", AllowListMenu('{FIMS}far4-reports.page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(991, "mi_far5_reportspage", $Language->menuPhrase("991", "MenuText"), "Far5Reportspage", 552, "", AllowListMenu('{FIMS}far5-reports.page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(994, "mi_cob_report", $Language->menuPhrase("994", "MenuText"), "CobReport", 552, "", AllowListMenu('{FIMS}cob-report.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(972, "mi_status_of_fund_page", $Language->menuPhrase("972", "MenuText"), "StatusOfFundPage", 552, "", AllowListMenu('{FIMS}status-of-fund-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(394, "mci_Ledgers", $Language->menuPhrase("394", "MenuText"), "", -1, "", true, false, true, "fas fa-scale-balanced", "", false, true);
