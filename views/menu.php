@@ -39,7 +39,7 @@ $sideMenu->addMenuItem(400, "mi_cob_page", $Language->menuPhrase("400", "MenuTex
 $sideMenu->addMenuItem(756, "mi_rfa_laa_monitoring_page", $Language->menuPhrase("756", "MenuText"), "RfaLaaMonitoringPage", 755, "", AllowListMenu('{FIMS}rfa-laa-monitoring-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(331, "mi_cash_position_page", $Language->menuPhrase("331", "MenuText"), "CashPositionPage", 755, "", AllowListMenu('{FIMS}cash-position-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(978, "mi_project_costing_page", $Language->menuPhrase("978", "MenuText"), "ProjectCostingPage", 755, "", AllowListMenu('{FIMS}project-costing-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(993, "mi_funding_authority_agreement_page", $Language->menuPhrase("993", "MenuText"), "FundingAuthorityAgreementPage", 755, "", AllowListMenu('{FIMS}funding-authority-agreement-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(993, "mi_fund_utilization_monitoring_page", $Language->menuPhrase("993", "MenuText"), "FundUtilizationMonitoringPage", 755, "", AllowListMenu('{FIMS}fund-utilization-monitoring-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "MenuText"), "", -1, "", true, false, true, "fas fa-exchange-alt", "", false, true);
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
@@ -49,6 +49,7 @@ $sideMenu->addMenuItem(560, "mi_check_registry_page", $Language->menuPhrase("560
 $sideMenu->addMenuItem(972, "mi_status_of_fund_page", $Language->menuPhrase("972", "MenuText"), "StatusOfFundPage", 551, "", AllowListMenu('{FIMS}status-of-fund-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(266, "mi_pricing_page", $Language->menuPhrase("266", "MenuText"), "PricingPage", 551, "", AllowListMenu('{FIMS}pricing-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(992, "mi_funding_registry_page", $Language->menuPhrase("992", "MenuText"), "FundingRegistryPage", 551, "", AllowListMenu('{FIMS}funding-registry-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(995, "mi_pcf_page", $Language->menuPhrase("995", "MenuText"), "PcfPage", 551, "", AllowListMenu('{FIMS}pcf-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(865, "mci_Payroll", $Language->menuPhrase("865", "MenuText"), "", -1, "", true, false, true, "fas fa-money-check-dollar", "", false, true);
 $sideMenu->addMenuItem(761, "mi_payroll_page", $Language->menuPhrase("761", "MenuText"), "PayrollPage", 865, "", AllowListMenu('{FIMS}payroll-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(762, "mi_remittance_page", $Language->menuPhrase("762", "MenuText"), "RemittancePage", 865, "", AllowListMenu('{FIMS}remittance-page.php'), false, false, "", "", false, true);
@@ -67,6 +68,7 @@ $sideMenu->addMenuItem(980, "mi_treasury_reports_page", $Language->menuPhrase("9
 $sideMenu->addMenuItem(987, "mi_far1_reports_page", $Language->menuPhrase("987", "MenuText"), "Far1ReportsPage", 552, "", AllowListMenu('{FIMS}far1-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(988, "mi_far2_reports_page", $Language->menuPhrase("988", "MenuText"), "Far2ReportsPage", 552, "", AllowListMenu('{FIMS}far2-reports-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(989, "mi_far3_reports_page", $Language->menuPhrase("989", "MenuText"), "Far3ReportsPage", 552, "", AllowListMenu('{FIMS}far3-reports-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(994, "mi_cob_report", $Language->menuPhrase("994", "MenuText"), "CobReport", 552, "", AllowListMenu('{FIMS}cob-report.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(394, "mci_Ledgers", $Language->menuPhrase("394", "MenuText"), "", -1, "", true, false, true, "fas fa-scale-balanced", "", false, true);
 $sideMenu->addMenuItem(393, "mi_general_ledger_page", $Language->menuPhrase("393", "MenuText"), "GeneralLedgerPage", 394, "", AllowListMenu('{FIMS}general-ledger-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(396, "mi_journals_page", $Language->menuPhrase("396", "MenuText"), "JournalsPage", 394, "", AllowListMenu('{FIMS}journals-page.php'), false, false, "", "", false, true);

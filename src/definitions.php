@@ -197,7 +197,9 @@ return [
     "far4_reportspage" => \DI\create(Far4Reportspage::class),
     "far5_reportspage" => \DI\create(Far5Reportspage::class),
     "funding_registry_page" => \DI\create(FundingRegistryPage::class),
-    "funding_authority_agreement_page" => \DI\create(FundingAuthorityAgreementPage::class),
+    "fund_utilization_monitoring_page" => \DI\create(FundUtilizationMonitoringPage::class),
+    "cob_report" => \DI\create(CobReport::class),
+    "pcf_page" => \DI\create(PcfPage::class),
 
     // User table
     "usertable" => \DI\get("users"),
