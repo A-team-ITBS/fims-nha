@@ -731,8 +731,8 @@ class BudgetAllocationService
 
     /**
      * The SAROs an RFA can be charged to — the options of the RFA form's SARO field: every live SARO of fims.fund_tracking, newest fiscal year first.
-     * Each is { id (fims.fund_tracking.id — what the RFA saves), saro_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
-     * charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount − charged) }. An RFA being edited is already inside
+     * Each is { id (fims.fund_tracking.id — what the RFA saves), reference_id (the SARO number), description, fiscal_year, amount (the SARO's own, never changed), date,
+     * authority_adjustment (what approved Fund Adjustments added to / took off its authority — the AUTHORITY rows of the ledger), charged (what the RFAs charged to it have taken off — the SARO ledger, SaroTransactionService), balance (amount + authority_adjustment − charged) }. An RFA being edited is already inside
      * `charged` of the SARO it is attached to.
      */
     // $projectCode: when given, narrows to the SARO(s) tagged to that project (fims.fund_tracking.project_code —
@@ -748,7 +748,7 @@ class BudgetAllocationService
                 $where .= ' AND ft.project_code = '.App\QuotedValue($projectCode, DataType::STRING, 'DB');
             }
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, ft.project_code,
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date, ft.project_code,
                         ft.agency_name, tt.fund_tracking_code
                  FROM {$this->tableFundTracking} ft
                  {$this->saroJoinSql()}
@@ -756,30 +756,34 @@ class BudgetAllocationService
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
-            $charged = (new SaroTransactionService())->chargedBySaro(array_column($rows, 'id'));
+            $ledger = new SaroTransactionService();
+            $charged = $ledger->chargedBySaro(array_column($rows, 'id'));
+            $authority = $ledger->authorityBySaro(array_column($rows, 'id'));   // what approved Fund Adjustments added to / took off the SARO's authority
             $ors = $this->latestOrsByParent(array_column($rows, 'id'));
 
-            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $ors): array {
+            return ['success' => true, 'data' => array_map(static function (array $r) use ($charged, $authority, $ors): array {
                 $amount = round((float) $r['amount'], 2);
                 $took = $charged[(int) $r['id']] ?? 0.0;
+                $adj = $authority[(int) $r['id']] ?? 0.0;
                 $or = $ors[(int) $r['id']] ?? null;
 
                 return [
                     'id' => (int) $r['id'],
-                    'saro_id' => trim((string) ($r['saro_id'] ?? '')),
+                    'reference_id' => trim((string) ($r['reference_id'] ?? '')),
                     'description' => trim((string) ($r['description'] ?? '')),
                     'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
                     'amount' => $amount,
                     'date' => $r['date'] ?? null,
+                    'authority_adjustment' => $adj,
                     'project_code' => trim((string) ($r['project_code'] ?? '')) ?: null,
                     'funding_source' => trim((string) ($r['fund_tracking_code'] ?? '')) ?: null,
                     // Trust Fund only — the OR's own number/date (parent_id → this record), "if any": null when
                     // the Trust Fund has no OR raised against it yet (latestOrsByParent()).
                     'agency_name' => trim((string) ($r['agency_name'] ?? '')) ?: null,
-                    'or_no' => $or['saro_id'] ?? null,
+                    'or_no' => $or['reference_id'] ?? null,
                     'or_date' => $or['date'] ?? null,
                     'charged' => $took,
-                    'balance' => round($amount - $took, 2),
+                    'balance' => round($amount + $adj - $took, 2),
                 ];
             }, $rows)];
         } catch (\Throwable $e) {
@@ -798,11 +802,11 @@ class BudgetAllocationService
 
     /**
      * For each given fund_tracking id (a SARO or Trust Fund), the most recent live OR (fund_tracking_code = 'OR')
-     * raised against it (parent_id = that id) — { saro_id, date } or absent when it has none yet. Only a Trust
+     * raised against it (parent_id = that id) — { reference_id (the OR No.), date } or absent when it has none yet. Only a Trust
      * Fund's OR is ever shown (memo-process-readone.php's SARO card), but this works the same for either.
      *
      * @param array<int,int|string> $parentIds
-     * @return array<int,array{saro_id:?string,date:?string}>
+     * @return array<int,array{reference_id:?string,date:?string}>
      */
     private function latestOrsByParent(array $parentIds): array
     {
@@ -811,7 +815,7 @@ class BudgetAllocationService
             return [];
         }
         $rows = App\ExecuteRows(
-            "SELECT DISTINCT ON (ft.parent_id) ft.parent_id, ft.saro_id, ft.date
+            "SELECT DISTINCT ON (ft.parent_id) ft.parent_id, ft.reference_id, ft.date
              FROM {$this->tableFundTracking} ft
              JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
                  AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'OR'
@@ -822,7 +826,7 @@ class BudgetAllocationService
         $byParent = [];
         foreach ($rows as $r) {
             $byParent[(int) $r['parent_id']] = [
-                'saro_id' => trim((string) ($r['saro_id'] ?? '')) ?: null,
+                'reference_id' => trim((string) ($r['reference_id'] ?? '')) ?: null,
                 'date' => $r['date'] ?? null,
             ];
         }
@@ -840,7 +844,7 @@ class BudgetAllocationService
     }
 
     /**
-     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, saro_id, description, fiscal_year, amount, date } or null,
+     * Attaches the SARO each row is charged to IN PLACE (rows from baseSelect(), the read view only): `saro` = { id, reference_id, description, fiscal_year, amount, date } or null,
      * with `saro_no` and `saro_date` (YYYY-MM-DD) mirrored onto the row for the RFA print, which reads exactly those two. A SARO that has since been deleted still shows —
      * what the RFA was charged to does not disappear with the record. A row with no fund_tracking_id (every request made before "03 - alter_table/68") gets null / ''.
      *
@@ -863,7 +867,7 @@ class BudgetAllocationService
             // latestOrsByParent()) whichever OR was raised against it — that card shows those instead of SARO No.
             $ors = $this->latestOrsByParent(array_keys($ids));
             foreach (App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
                         ft.agency_name, tt.fund_tracking_code
                  FROM {$this->tableFundTracking} ft
                  LEFT JOIN {$this->tableFundTrackingType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
@@ -873,14 +877,14 @@ class BudgetAllocationService
                 $or = $ors[(int) $s['id']] ?? null;
                 $byId[(int) $s['id']] = [
                     'id' => (int) $s['id'],
-                    'saro_id' => trim((string) ($s['saro_id'] ?? '')),
+                    'reference_id' => trim((string) ($s['reference_id'] ?? '')),
                     'description' => trim((string) ($s['description'] ?? '')),
                     'fiscal_year' => $s['fiscal_year'] !== null ? (int) $s['fiscal_year'] : null,
                     'amount' => round((float) $s['amount'], 2),
                     'date' => $s['date'] ?? null,
                     'funding_source' => trim((string) ($s['fund_tracking_code'] ?? '')) ?: null,
                     'agency_name' => trim((string) ($s['agency_name'] ?? '')) ?: null,
-                    'or_no' => $or['saro_id'] ?? null,
+                    'or_no' => $or['reference_id'] ?? null,
                     'or_date' => $or['date'] ?? null,
                 ];
             }
@@ -888,7 +892,7 @@ class BudgetAllocationService
         foreach ($rows as &$r) {
             $saro = !empty($r['fund_tracking_id']) ? ($byId[(int) $r['fund_tracking_id']] ?? null) : null;
             $r['saro'] = $saro;
-            $r['saro_no'] = $saro['saro_id'] ?? '';
+            $r['saro_no'] = $saro['reference_id'] ?? '';
             $r['saro_date'] = $saro !== null && $saro['date'] !== null ? substr((string) $saro['date'], 0, 10) : '';
         }
         unset($r);
@@ -949,7 +953,7 @@ class BudgetAllocationService
         $required = round((float) $row['total'], 2);
         $saroId = (int) $row['fund_tracking_id'];
         $saro = $required > 0
-            ? App\ExecuteRow("SELECT ft.saro_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
+            ? App\ExecuteRow("SELECT ft.reference_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
             : null;
         if (!$saro) {
             return '';
@@ -962,7 +966,7 @@ class BudgetAllocationService
         }
 
         $money = static fn (float $v): string => '₱'.number_format($v, 2);
-        $no = trim((string) ($saro['saro_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['saro_id']) : 'the SARO';
+        $no = trim((string) ($saro['reference_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['reference_id']) : 'the SARO';
         $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this RFA is '.$money($required).' ('.$money($short).' short)';
 
         return $action === 'approve'
@@ -1511,7 +1515,7 @@ class BudgetAllocationService
      * with no number. Used by POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
      *
      * @return array{number: string, requesting_rc_id: string} both '' when there is nothing to print; requesting_rc_id lets the caller
-     *         check that the user may print this RFA (GlobalService::canPrintRfa)
+     *                                                         check that the user may print this RFA (GlobalService::canPrintRfa)
      */
     public function printableRfaNumber(int|string $id): array
     {
@@ -1531,7 +1535,7 @@ class BudgetAllocationService
                 ? ['number' => trim((string) ($row['allocation_number'] ?? '')), 'requesting_rc_id' => trim((string) ($row['requesting_rc_id'] ?? ''))]
                 : $none;
         } catch (\Throwable $e) {
-            App\LogError('BudgetAllocationService::printableRfaNumber ' . $e->getMessage());
+            App\LogError('BudgetAllocationService::printableRfaNumber '.$e->getMessage());
 
             return $none;
         }
@@ -1861,8 +1865,8 @@ class BudgetAllocationService
      * carry directly).
      *
      * @return array{0: ?array, 1: ?string} [blocks (raw, still unresolved), error] — blocks is null when the body
-     *                                       has no `projects` key at all (create() requires it; update() leaves
-     *                                       the stored blocks untouched when it's absent)
+     *                                      has no `projects` key at all (create() requires it; update() leaves
+     *                                      the stored blocks untouched when it's absent)
      */
     private function normalizeProjectBlocksShape(array $body): array
     {
@@ -1984,10 +1988,10 @@ class BudgetAllocationService
      *
      * @param array<int,array<string,mixed>> $rawBlocks  from normalizeProjectBlocksShape()
      * @param ?int                           $fiscalYear the record's effective fiscal_year (a newly typed Project
-     *                                                    is created under it)
+     *                                                   is created under it)
      *
      * @return array{0: array, 1: array<string,string>, 2: ?string} [resolved blocks, created codes (keyed
-     *                                                                "projects.<i>.<field>"), error]
+     *                                                              "projects.<i>.<field>"), error]
      */
     private function resolveProjectBlocks(array $rawBlocks, ?int $fiscalYear, ?int $userId): array
     {
@@ -2577,8 +2581,8 @@ class BudgetAllocationService
                     continue;
                 }
                 $hasEarmark = (int) App\ExecuteScalar(
-                    "SELECT COUNT(*) FROM fims.budget_line_item_earmark
-                     WHERE budget_allocation_project_id = ".(int) $blockId." AND status IN ('active', 'converted')",
+                    'SELECT COUNT(*) FROM fims.budget_line_item_earmark
+                     WHERE budget_allocation_project_id = '.(int) $blockId." AND status IN ('active', 'converted')",
                     'DB'
                 ) > 0;
                 if ($hasEarmark) {

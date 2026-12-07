@@ -566,7 +566,7 @@ class CheckProcessingService
         }
 
         return App\ExecuteRow(
-            "SELECT ft.id, ft.saro_id, ft.bank_account_id,
+            "SELECT ft.id, ft.reference_id, ft.bank_account_id,
                     ba.account_name, ba.account_number, ba.bank_name
              FROM {$this->tableFundTracking} ft
              JOIN {$this->tableDv} dv ON dv.dv_id = ft.dv_id
@@ -1071,7 +1071,7 @@ BAT;
     // Ported from TREASURY's CheckPreparationService::getSubsidyReport(), adapted to this project's schema:
     // fund_source is a free-text column on fims.disbursement_vouchers (no separate fund_sources table here),
     // program linkage reuses getDvsForPrep()'s budget_allocation -> budget_allocation_project -> program
-    // lateral join, and the SARO/NCA reference comes from fims.fund_tracking.saro_id (see getSaroForDv()).
+    // lateral join, and the SARO/NCA reference comes from fims.fund_tracking.reference_id (see getSaroForDv()).
     public function getSubsidyReport($params)
     {
         $dateFrom = trim((string) ($params['date_from'] ?? ''));
@@ -1096,7 +1096,7 @@ BAT;
                 "SELECT c.check_id, c.check_number, c.check_date, c.amount, c.payee, c.status,
                         COALESCE(dv.dv_no, c.dv_number) AS dv_no, dv.particulars, dv.fund_source,
                         ba.account_number, ba.bank_name,
-                        prog.program_names, saro.saro_id AS saro_number
+                        prog.program_names, saro.reference_id AS saro_number
                  FROM {$this->tableChecks} c
                  JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = c.bank_account_id
                  LEFT JOIN {$this->tableDv} dv ON dv.dv_id = c.dv_id
@@ -1111,7 +1111,7 @@ BAT;
                      WHERE a.dv_id = dv.dv_id AND a.allocation_type = 'RFA'
                  ) prog ON TRUE
                  LEFT JOIN LATERAL (
-                     SELECT saro_id FROM {$this->tableFundTracking} ft
+                     SELECT reference_id FROM {$this->tableFundTracking} ft
                      WHERE ft.dv_id = dv.dv_id AND ft.deleted_at IS NULL
                      ORDER BY ft.id DESC LIMIT 1
                  ) saro ON TRUE

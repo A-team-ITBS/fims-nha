@@ -33,13 +33,13 @@ CREATE TABLE IF NOT EXISTS fims.saro_transaction (
     remarks             VARCHAR(255),
     created_by          INTEGER,
     created_at          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT chk_saro_transaction_type CHECK (transaction_type IN ('CHARGE', 'ADJUSTMENT', 'REVERSAL'))
+    CONSTRAINT chk_saro_transaction_type CHECK (transaction_type IN ('CHARGE', 'ADJUSTMENT', 'REVERSAL', 'AUTHORITY'))
 );
 
 COMMENT ON TABLE fims.saro_transaction IS 'Ledger of a SARO: what RFAs have been charged against it. A SARO''s balance = fund_tracking.amount + SUM(amount) here (a charge is negative); fund_tracking.amount itself is never changed. Written only by SaroTransactionService::syncAllocation(), append-only.';
 COMMENT ON COLUMN fims.saro_transaction.fund_tracking_id IS 'fims.fund_tracking.id of the SARO (soft reference, no FK).';
 COMMENT ON COLUMN fims.saro_transaction.allocation_id IS 'fims.budget_allocation.allocation_id of the RFA this movement belongs to (soft reference, no FK).';
-COMMENT ON COLUMN fims.saro_transaction.transaction_type IS 'CHARGE = the SARO was attached to the RFA; ADJUSTMENT = the RFA''s amount changed while attached; REVERSAL = the RFA no longer charges the SARO (taken off, replaced or deleted).';
+COMMENT ON COLUMN fims.saro_transaction.transaction_type IS 'CHARGE = the SARO was attached to the RFA; ADJUSTMENT = the RFA''s amount changed while attached; REVERSAL = the RFA no longer charges the SARO (taken off, replaced or deleted); AUTHORITY = an approved Fund Adjustment raised (+) or lowered (-) the funding authority (no RFA: allocation_id is NULL, "02 - alter_table/90").';
 COMMENT ON COLUMN fims.saro_transaction.amount IS 'The signed change to the SARO''s balance: a charge (RFA attached / amount up) is negative, a reversal (detached / deleted / amount down) positive.';
 COMMENT ON COLUMN fims.saro_transaction.remarks IS 'Why, in words ("SARO attached to the RFA", "RFA amount changed", "RFA deleted" …).';
 COMMENT ON COLUMN fims.saro_transaction.created_by IS 'uac.users.user_id of who saved the RFA that caused the movement (NULL when not known).';

@@ -29,6 +29,8 @@ class StatusOfFundPrintService
      *   ncas        [{ reference, date, amount }]                                  its NCAs
      *   obligations [{ number, payee, particulars, obligated, disbursed }]         the RFAs / LAAs to list
      *   rc_name     (optional) the RC the obligations are limited to
+     *   fund_label  (optional) what the first line calls the fund: 'SARO' (default), 'Trust Fund' or 'NDRRMC' — the Fund Utilization page prints those too. Its record is sent as `saro`,
+     *               the ORs released under a Trust Fund as `ncas`; nothing else about the sheet changes
      *   as_of       (optional) the date line, default today
      *   note        (optional) a line printed under the table (e.g. why there are no obligations)
      */
@@ -73,6 +75,7 @@ class StatusOfFundPrintService
         $ncaTotal = round($ncaTotal, 2);
 
         $reference = PrintService::text($saro['reference'] ?? '');
+        $fundLabel = PrintService::text($p['fund_label'] ?? '') !== '' ? PrintService::text($p['fund_label']) : 'SARO';
         $rcName = PrintService::text($p['rc_name'] ?? '');
         $stem = static fn (string $s): string => trim((string) preg_replace('/[^A-Za-z0-9]+/', '-', $s), '-');
 
@@ -80,6 +83,7 @@ class StatusOfFundPrintService
             'title' => mb_strtoupper(PrintService::text($saro['description'] ?? '')),
             'as_of' => PrintService::text($p['as_of'] ?? '') !== '' ? PrintService::text($p['as_of']) : date('F j, Y'),
             'rc_name' => $rcName,
+            'fund_label' => $fundLabel,
             'saro_reference' => $reference,
             'saro_date' => self::dated($saro['date'] ?? ''),
             'saro_amount' => $saroAmount,
@@ -94,7 +98,7 @@ class StatusOfFundPrintService
             'note' => PrintService::text($p['note'] ?? ''),
             'header_parts' => [],
             'footer_text' => '',
-            'file_base' => 'Status-of-Funds_' . ($stem($reference) !== '' ? $stem($reference) : 'SARO') . ($rcName !== '' ? '_' . $stem($rcName) : ''),
+            'file_base' => 'Status-of-Funds_' . ($stem($reference) !== '' ? $stem($reference) : ($stem($fundLabel) !== '' ? $stem($fundLabel) : 'SARO')) . ($rcName !== '' ? '_' . $stem($rcName) : ''),
         ];
     }
 
@@ -115,7 +119,7 @@ class StatusOfFundPrintService
         // a row's own figure is left blank when it is nothing (an RFA with no voucher yet); the TOTAL / BALANCE rows always show theirs
         $milOrBlank = static fn (float $v): string => abs($v) < 0.005 ? '' : $mil($v);
 
-        $body = '<tr><td colspan="3" class="b">SARO NO. ' . $e($m['saro_reference']) . ' dated ' . $e($m['saro_date']) . '</td>'
+        $body = '<tr><td colspan="3" class="b">' . $e(mb_strtoupper($m['fund_label'])) . ' NO. ' . $e($m['saro_reference']) . ' dated ' . $e($m['saro_date']) . '</td>'
             . '<td class="am b">' . $mil($m['saro_amount']) . '</td><td></td><td></td></tr>';
         foreach ($m['ncas'] as $n) {
             $body .= '<tr><td colspan="3" class="b">' . $e($n['reference']) . ' dated ' . $e($n['date']) . '</td><td></td><td class="am b">' . $mil($n['amount']) . '</td><td></td></tr>';
@@ -128,7 +132,7 @@ class StatusOfFundPrintService
                 . '<td class="am">' . $milOrBlank($r['obligated']) . '</td><td class="am">' . $milOrBlank($r['disbursed']) . '</td><td class="am">' . $milOrBlank($r['payable']) . '</td></tr>';
         }
         if (!$m['rows']) {
-            $body .= '<tr><td colspan="6" class="none">No RFA / LAA is obligated under this SARO' . ($m['rc_name'] !== '' ? ' for ' . $e($m['rc_name']) : '') . '.</td></tr>';
+            $body .= '<tr><td colspan="6" class="none">No RFA / LAA is obligated under this ' . $e($m['fund_label']) . ($m['rc_name'] !== '' ? ' for ' . $e($m['rc_name']) : '') . '.</td></tr>';
         }
         $body .= '<tr class="tot"><td colspan="3" class="ctr b">Total</td><td class="am b">' . $mil($m['obligated']) . '</td><td class="am b">' . $mil($m['disbursed']) . '</td><td class="am b">' . $mil($m['payable']) . '</td></tr>';
         $body .= '<tr class="bal"><td colspan="3" class="ctr b">B A L A N C E</td><td class="am b">' . $mil($m['balance_obligated']) . '</td><td class="am b">' . $mil($m['balance_disbursed']) . '</td><td></td></tr>';

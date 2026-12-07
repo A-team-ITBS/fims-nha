@@ -216,7 +216,7 @@
       <phrase id="menutext" value="FAR 3 " />
     </menu>
     <menu id="990">
-      <phrase id="menutext" value="FAR" />
+      <phrase id="menutext" value="FAR 4" />
     </menu>
     <menu id="991">
       <phrase id="menutext" value="FAR 5" />
@@ -2001,7 +2001,7 @@
       <phrase id="tblcaption" value="FAR 1 Reports" />
     </table>
     <table id="far1a_reports_page">
-      <phrase id="tblcaption" value="FAR 1-A Reports" />
+      <phrase id="tblcaption" value="FAR 2 Reports" />
     </table>
     <table id="far3_reports_page">
       <phrase id="tblcaption" value="FAR 3 Reports" />

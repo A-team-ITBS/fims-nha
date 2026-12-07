@@ -74,7 +74,7 @@ $app->get('/budget_allocation/statuses', function ($request, $response, $args) u
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 // The SAROs an RFA can be charged to (the RFA form's SARO field): every live SARO, newest fiscal year first —
-// [{ id, saro_id (the SARO number), description, fiscal_year, amount, date, project_code }]. Optional
+// [{ id, reference_id (the SARO number), description, fiscal_year, amount, date, authority_adjustment, charged, balance, project_code, … }]. Optional
 // ?project_code= narrows to the SARO(s) tagged to that project (fims.fund_tracking.project_code — "02 -
 // alter_table/91", set on the SARO's own form) — what the RFA/LAA form's SARO section reads to show its project's
 // already-tagged SARO, read-only, instead of offering every live one to pick from.
@@ -193,7 +193,7 @@ $app->patch('/budget_allocation/process/{id}', function ($request, $response, $a
     try {
         $body = $request->getParsedBody();
         $decision = is_array($body) && is_scalar($body['decision'] ?? null) ? (string) $body['decision'] : '';
-        $remarks  = is_array($body) && is_string($body['remarks'] ?? null) ? $body['remarks'] : null;
+        $remarks = is_array($body) && is_string($body['remarks'] ?? null) ? $body['remarks'] : null;
         $result = $BudgetAllocationService->process($args['id'], $decision, (int) $request->getAttribute('user_id'), $remarks);
 
         return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));

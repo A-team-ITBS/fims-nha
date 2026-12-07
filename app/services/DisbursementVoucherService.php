@@ -362,7 +362,7 @@ class DisbursementVoucherService
                 $errors[] = 'saro_id must be numeric.';
             } else {
                 $saroRow = App\ExecuteRow(
-                    "SELECT ft.id, ft.saro_id, ft.dv_id, ft.bank_account_id
+                    "SELECT ft.id, ft.reference_id, ft.dv_id, ft.bank_account_id
                      FROM {$this->tableFundTracking} ft
                      WHERE ft.id = " . (int) $saroIdRaw . ' AND ft.deleted_at IS NULL',
                     'DB'
@@ -893,7 +893,7 @@ class DisbursementVoucherService
                     'DB'
                 );
                 if ($other && !in_array($other['status'], ['CANCELLED', 'REJECTED'], true)) {
-                    return "SARO '{$saroRow['saro_id']}' is already linked to Disbursement Voucher {$other['dv_no']} and cannot be selected here.";
+                    return "SARO '{$saroRow['reference_id']}' is already linked to Disbursement Voucher {$other['dv_no']} and cannot be selected here.";
                 }
             }
         }
@@ -1169,12 +1169,12 @@ class DisbursementVoucherService
             }
             if (!empty($filters['search'])) {
                 $kw = App\QuotedValue('%' . $filters['search'] . '%', App\DataType::STRING, 'DB');
-                $where[] = "ft.saro_id ILIKE {$kw}";
+                $where[] = "ft.reference_id ILIKE {$kw}";
             }
             $whereSql = implode(' AND ', $where);
 
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.fiscal_year, ft.description, ft.amount, ft.unreleased, ft.dv_id,
+                "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.description, ft.amount, ft.unreleased, ft.dv_id,
                         ft.bank_account_id, ba.account_name, ba.account_number, ba.bank_name
                  FROM {$this->tableFundTracking} ft
                  LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = ft.bank_account_id
@@ -1596,7 +1596,7 @@ class DisbursementVoucherService
             // the form's single-select repopulates from, and what Check Preparation's auto-fill
             // (CheckProcessingService::getSaroForDv()) reads too.
             $row['saro'] = App\ExecuteRow(
-                "SELECT ft.id, ft.saro_id, ft.fiscal_year, ft.description, ft.amount, ft.unreleased,
+                "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.description, ft.amount, ft.unreleased,
                         ft.bank_account_id, ba.account_name, ba.account_number, ba.bank_name
                  FROM {$this->tableFundTracking} ft
                  LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = ft.bank_account_id
@@ -1783,9 +1783,9 @@ class DisbursementVoucherService
             }
             $whereSql = implode(' AND ', $where);
 
-            // + the SARO ID each JEV is for (journal_entry_vouchers.saro_id, "03 - alter_table/87" — text on the JEV itself): filtered inside, joined
+            // + the SARO ID each JEV is for (journal_entry_vouchers.reference_id, "03 - alter_table/87" — text on the JEV itself): filtered inside, joined
             // outside, so the filters above keep their unqualified column names
-            $select = "SELECT v.*, jj.saro_id
+            $select = "SELECT v.*, jj.reference_id
                        FROM (SELECT * FROM {$this->tableViewJev} WHERE {$whereSql}) v
                        LEFT JOIN {$this->tableJev} jj ON jj.jev_id = v.jev_id
                        ORDER BY v.created_at DESC, v.jev_id DESC";
@@ -2260,10 +2260,10 @@ class DisbursementVoucherService
             // DisbursementVoucherService::fetchById()'s file_attachments.
             $jev['file_attachments'] = (new FileUploadServices())->attachmentsFor($jev['multiple_node_id'] ?? null);
 
-            // The SARO this JEV is for: its SARO ID is the row's own `saro_id` (its "SARO Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
+            // The SARO this JEV is for: its SARO ID is the row's own `reference_id` (its "Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
             // has that ID (the newest fiscal year's when several share it) — for the edit form's details line — or null when none has it any more
-            $jev['saro'] = trim((string) ($jev['saro_id'] ?? '')) !== ''
-                ? ($this->findLiveSaroById((string) $jev['saro_id']) ?: null)
+            $jev['saro'] = trim((string) ($jev['reference_id'] ?? '')) !== ''
+                ? ($this->findLiveSaroById((string) $jev['reference_id']) ?: null)
                 : null;
 
             // Review-chain history (who moved it to which status, when, with what remarks) — written by
@@ -2297,9 +2297,9 @@ class DisbursementVoucherService
     private function findLiveSaroById(string $saroId): ?array
     {
         return App\ExecuteRow(
-            "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, ft.amount, ft.date
+            "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.amount, ft.date
              FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
-             WHERE ft.deleted_at IS NULL AND LOWER(TRIM(ft.saro_id)) = LOWER(" . $this->str(trim($saroId)) . ')
+             WHERE ft.deleted_at IS NULL AND LOWER(TRIM(ft.reference_id)) = LOWER(" . $this->str(trim($saroId)) . ')
              ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC
              LIMIT 1',
             'DB'
@@ -2307,7 +2307,7 @@ class DisbursementVoucherService
     }
 
     /**
-     * A JEV's SARO ID ("SARO Reference No.", fims.journal_entry_vouchers.saro_id — text, no link to fund_tracking): optional. Empty = none; anything
+     * A JEV's SARO ID ("Reference No.", fims.journal_entry_vouchers.reference_id — text, no link to fund_tracking): optional. Empty = none; anything
      * else is saved as typed (trimmed) — the SARO does NOT have to exist (yet): a JEV can be made for a SARO that has not been entered in the SARO
      * Registry, and shows up under it once a SARO with that ID is. When a live SARO already has that ID (ignoring case), the ID is stored as that SARO
      * spells it, so the two always read the same.
@@ -2320,23 +2320,23 @@ class DisbursementVoucherService
             return [null, null];
         }
         if (!is_scalar($value) || is_bool($value)) {
-            return ['saro_id must be a SARO ID (text).', null];
+            return ['reference_id must be a SARO ID (text).', null];
         }
         $text = trim((string) $value);
         if ($text === '') {
             return [null, null];
         }
         if (mb_strlen($text) > 225) {
-            return ['saro_id is too long (225 characters at most).', null];
+            return ['reference_id is too long (225 characters at most).', null];
         }
         $saro = $this->findLiveSaroById($text);
 
-        return [null, $saro ? trim((string) $saro['saro_id']) : $text];
+        return [null, $saro ? trim((string) $saro['reference_id']) : $text];
     }
 
     /**
-     * The SAROs suggested in the Add / Edit JEV form's "SARO Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
-     * fiscal year first — [{ id, saro_id (the SARO ID — what the JEV stores), description, fiscal_year, amount, date }]. A SARO already has a JEV
+     * The SAROs suggested in the Add / Edit JEV form's "Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
+     * fiscal year first — [{ id, reference_id (the SARO ID — what the JEV stores), description, fiscal_year, amount, date }]. A SARO already has a JEV
      * when any JEV carries its SARO ID (ignoring case; any status). $exceptJevId = the JEV being edited: its own SARO ID does not count, so that
      * SARO is still offered (and shown as picked) on its own form.
      */
@@ -2345,17 +2345,17 @@ class DisbursementVoucherService
         try {
             $except = $exceptJevId !== null && $exceptJevId > 0 ? ' AND j.jev_id <> ' . (int) $exceptJevId : '';
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.saro_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
                  FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
-                 WHERE ft.deleted_at IS NULL AND TRIM(COALESCE(ft.saro_id, '')) <> ''
-                   AND NOT EXISTS (SELECT 1 FROM {$this->tableJev} j WHERE LOWER(BTRIM(j.saro_id)) = LOWER(BTRIM(ft.saro_id)){$except})
+                 WHERE ft.deleted_at IS NULL AND TRIM(COALESCE(ft.reference_id, '')) <> ''
+                   AND NOT EXISTS (SELECT 1 FROM {$this->tableJev} j WHERE LOWER(BTRIM(j.reference_id)) = LOWER(BTRIM(ft.reference_id)){$except})
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
 
             return ['success' => true, 'data' => array_map(static fn (array $r): array => [
                 'id'          => (int) $r['id'],
-                'saro_id'     => trim((string) ($r['saro_id'] ?? '')),
+                'reference_id'     => trim((string) ($r['reference_id'] ?? '')),
                 'description' => trim((string) ($r['description'] ?? '')),
                 'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
                 'amount'      => round((float) $r['amount'], 2),
@@ -2371,7 +2371,7 @@ class DisbursementVoucherService
     /**
      * Create a standalone JEV — DRAFT, no dv_id. Accounting Department only (same RC gate as
      * saveJournalEntry()). $body: jev_date, fiscal_yr, book_id, jev_classification, particulars?,
-     * saro_id? (the SARO ID it is for — any text, saved on the JEV as typed even if no such SARO exists yet: "03 - alter_table/87"),
+     * reference_id? (the SARO ID it is for — any text, saved on the JEV as typed even if no such SARO exists yet: "03 - alter_table/87"),
      * lines: [{account_code, debit, credit, description?, sl_code?, sl_detail_id?, rc_id?}] (≥2,
      * balanced — always required here, unlike persistJournalEntry()'s optional-prefill case).
      */
@@ -2406,7 +2406,7 @@ class DisbursementVoucherService
             $jevClassification = 'REGULAR';
 
             // The SARO ID this entry is for (optional)
-            [$saroError, $saroId] = $this->validateJevSaro($body['saro_id'] ?? null);
+            [$saroError, $saroId] = $this->validateJevSaro($body['reference_id'] ?? null);
             if ($saroError !== null) {
                 $errors[] = $saroError;
             }
@@ -2443,7 +2443,7 @@ class DisbursementVoucherService
             try {
                 $row = App\ExecuteRow(
                     "INSERT INTO {$this->tableJev}
-                        (jev_no, jev_date, dv_id, fiscal_yr, book_id, jev_classification, particulars, total_debit, total_credit, status_id, multiple_node_id, saro_id, created_by)
+                        (jev_no, jev_date, dv_id, fiscal_yr, book_id, jev_classification, particulars, total_debit, total_credit, status_id, multiple_node_id, reference_id, created_by)
                      VALUES (" . $this->str($jevNo) . ', ' . $this->str($jevDate) . ', NULL, ' . (int) $fiscalYr . ', ' . (int) $bookId . ', '
                         . $this->str($jevClassification) . ', ' . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ", {$totalDebit}, {$totalCredit}, "
                         . $this->intOrNull($draftStatusId) . ', ' . $this->strOrNull($multipleNodeId) . ', ' . $this->strOrNull($saroId) . ", {$uid})
@@ -2520,8 +2520,8 @@ class DisbursementVoucherService
             $jevClassification = 'REGULAR';
 
             // The SARO ID this entry is for — key absent = unchanged; null / '' = taken off; anything else = that SARO ID, as typed
-            $keepSaro = !array_key_exists('saro_id', $body);
-            [$saroError, $saroId] = $keepSaro ? [null, null] : $this->validateJevSaro($body['saro_id']);
+            $keepSaro = !array_key_exists('reference_id', $body);
+            [$saroError, $saroId] = $keepSaro ? [null, null] : $this->validateJevSaro($body['reference_id']);
             if ($saroError !== null) {
                 $errors[] = $saroError;
             }
@@ -2561,7 +2561,7 @@ class DisbursementVoucherService
                         particulars = " . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ",
                         total_debit = {$totalDebit}, total_credit = {$totalCredit},
                         multiple_node_id = {$multipleNodeIdSql},
-                        saro_id = " . ($keepSaro ? 'saro_id' : $this->strOrNull($saroId)) . ",
+                        reference_id = " . ($keepSaro ? 'reference_id' : $this->strOrNull($saroId)) . ",
                         updated_by = {$uid}, updated_at = CURRENT_TIMESTAMP
                      WHERE jev_id = {$jevId}",
                     'DB'
