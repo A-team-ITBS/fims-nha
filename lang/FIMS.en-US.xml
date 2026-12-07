@@ -107,6 +107,12 @@
     <menu id="993">
       <phrase id="menutext" value="Fund Utilization Monitoring" />
     </menu>
+    <menu id="996">
+      <phrase id="menutext" value="Expense Processing" />
+    </menu>
+    <menu id="997">
+      <phrase id="menutext" value="Special Program Funds" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -133,9 +139,6 @@
     </menu>
     <menu id="561">
       <phrase id="menutext" value="Accountable Forms Registry" />
-    </menu>
-    <menu id="972">
-      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
@@ -220,6 +223,9 @@
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />
+    </menu>
+    <menu id="972">
+      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
@@ -2017,6 +2023,12 @@
     </table>
     <table id="pcf_page">
       <phrase id="tblcaption" value="Petty Cash Fund" />
+    </table>
+    <table id="expense_proceessing_page">
+      <phrase id="tblcaption" value="Expense Processing" />
+    </table>
+    <table id="special_program_fund_ledger_page">
+      <phrase id="tblcaption" value="Special Program Funds" />
     </table>
   </project>
 </ew-language>
