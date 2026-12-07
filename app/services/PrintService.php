@@ -7,7 +7,7 @@ use PHPMaker2024\FIMS as App;
 require_once dirname(__DIR__, 2) . '/_shared/DocumentBranding.php';
 
 /**
- * Printed forms — the shared print pipeline for every form (CBA, CAF, RFA, LAA, …).
+ * Printed forms — the shared print pipeline Pfor every form (CBA, CAF, RFA, LAA, …).
  *
  * Each form is its own service with the wording and layout: model() (every
  * printed word, from the payload) and html() (preview + PDF) — CbaPrintService,
