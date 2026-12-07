@@ -183,8 +183,9 @@ $app->patch('/budget_allocation/update/{id}', function ($request, $response, $ar
 // Review — the Financial Management Department (FMD) approves or returns a request, one step at a time:
 // For Review (Budget Officer) -> For Division Chief (FMD Division Chief) -> For Division Manager
 // (FMD Division Manager) -> For Department Manager (FMD Department Manager) -> Approved. Body: { "decision": "approve" |
-// "return", "remarks"?: string }. "approve" moves it to the next status; the last approval gives the request its
-// allocation number (by allocation type and document type). "return" goes ONE step back (the Budget Officer's:
+// "return", "remarks"?: string }. "approve" moves it to the next status (the allocation number itself is given earlier,
+// at the Budget Officer's step — see /budget_allocation/reserve_number below; the last approval only still numbers a
+// request that somehow reached it without one). "return" goes ONE step back (the Budget Officer's:
 // 'Returned', the requesting office) and REQUIRES remarks (the reason, saved on budget_allocation.remarks). Anyone
 // outside FMD, or without the user level of the current step, gets 403 — except a superadmin (user level -1), who may
 // decide at every step — see BudgetAllocationService::process().
@@ -198,6 +199,25 @@ $app->patch('/budget_allocation/process/{id}', function ($request, $response, $a
         return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));
     } catch (\Exception $e) {
         LogError('PATCH /budget_allocation/process '.$e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Allocation number — given at the BUDGET OFFICER's step, not at the final approval: the Process modal
+// (readone/memo-process-readone.php) asks for it as it opens, so the first step of the chain — the one that prints the
+// certificate — already sees the real CBA / RFA / LAA number instead of an empty spot, and every later step and the
+// final approval keep that same number. No body. Idempotent: a request that already has a number gets that one back
+// and nothing is written. Only an FMD user holding the Budget Officer user level, on a request that is AT their step
+// ('For Review' / 'Returned to Budget Officer'), may ask — anyone else gets 403, except a superadmin (user level -1).
+// See BudgetAllocationService::reserveAllocationNumber().
+$app->post('/budget_allocation/reserve_number/{id}', function ($request, $response, $args) use ($BudgetAllocationService) {
+    try {
+        $result = $BudgetAllocationService->reserveAllocationNumber($args['id'], (int) $request->getAttribute('user_id'));
+
+        return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));
+    } catch (\Exception $e) {
+        LogError('POST /budget_allocation/reserve_number '.$e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

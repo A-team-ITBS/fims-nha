@@ -14,8 +14,9 @@
  *                  read (GET /budget_allocation/read/{id}) — there is no list of the other RFAs.
  *   Fiscal Year    read-only, the RFA's (sent as fiscal_year).
  *   CAF Number     the RFA's own number (its allocation_number): a CAF carries the number of the RFA it certifies, so it is
- *                  filled in from the selected RFA and read-only (caf_number). An RFA only gets its number on its final
- *                  approval, so before that it is blank and the CAF is saved without one.
+ *                  filled in from the selected RFA and read-only (caf_number). An RFA gets its number at the Budget Officer's
+ *                  step (BudgetAllocationService::reserveAllocationNumber), so an RFA that has not reached that step yet
+ *                  leaves this blank and the CAF is saved without one.
  *   Document Type  CO / COE, the RFA's own (document_type) — disabled, like the RFA field.
  *   RFA Details    read-only: the RFA's reference, status, office, Program / Sub-Program / Project, vendor and purpose.
  *   CAF Lines      the RFA's budget allocation lines (its line_transaction, read from GET /budget_allocation/read/{id}), each
@@ -320,7 +321,7 @@ html.afims-dark[data-bs-theme="dark"] #caf-overlay button.btn.btn-primary:focus:
         return [];
     }
 
-    // How an RFA is named in the select: its allocation number (only given by the final approval), else its request
+    // How an RFA is named in the select: its allocation number (given at the Budget Officer's step), else its request
     // reference (RR-001, ...), then the project when the list carries it.
     function rfaLabel(r) {
         const ref   = r.allocation_number || r.request_referrence_no || `#${r.allocation_id}`;

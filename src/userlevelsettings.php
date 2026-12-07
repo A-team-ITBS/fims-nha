@@ -285,7 +285,13 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}fund-utilization-monitoring-page.php","-2","0"],
     ["{FIMS}fund-utilization-monitoring-page.php","0","0"],
     ["{FIMS}cob-report.php","-2","0"],
-    ["{FIMS}cob-report.php","0","0"]];
+    ["{FIMS}cob-report.php","0","0"],
+    ["{FIMS}pcf-page.php","-2","0"],
+    ["{FIMS}pcf-page.php","0","0"],
+    ["{FIMS}expense-processing-page.php","-2","0"],
+    ["{FIMS}expense-processing-page.php","0","0"],
+    ["{FIMS}special-program-fund-ledger-page.php","-2","0"],
+    ["{FIMS}special-program-fund-ledger-page.php","0","0"]];
 
 /**
  * Tables
@@ -429,4 +435,7 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["far5-reports.page.php","far5_reportspage","FAR 5 Reports",true,"{FIMS}","Far5Reportspage"],
     ["funding-registry-page.php","funding_registry_page","Funding Registry",true,"{FIMS}","FundingRegistryPage"],
     ["fund-utilization-monitoring-page.php","fund_utilization_monitoring_page","Fund Utilization Monitoring",true,"{FIMS}","FundUtilizationMonitoringPage"],
-    ["cob-report.php","cob_report","COB",true,"{FIMS}","CobReport"]];
+    ["cob-report.php","cob_report","COB",true,"{FIMS}","CobReport"],
+    ["pcf-page.php","pcf_page","Petty Cash Fund",true,"{FIMS}","PcfPage"],
+    ["expense-processing-page.php","expense_processing_page","Expense Processing",true,"{FIMS}","ExpenseProcessingPage"],
+    ["special-program-fund-ledger-page.php","special_program_fund_ledger_page","Special Program Funds",true,"{FIMS}","SpecialProgramFundLedgerPage"]];
