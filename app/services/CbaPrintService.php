@@ -182,7 +182,8 @@ class CbaPrintService
      * Payload: allocation_number (or cba_no), date, project_description (or
      * description), amount (else allocated_amount / requested_amount),
      * fiscal_year_label (or a 4-digit fiscal_year), fund_source_name (or
-     * source_of_funds), purpose, signatory_name (or approved_by_name), signatory_title,
+     * source_of_funds), program_name (printed in parens after the fund),
+     * purpose, signatory_name (or approved_by_name), signatory_title,
      * signatory_office (all blank → the FMD Department Manager, first and last name only).
      */
     private function regionalModel(array $p): array
@@ -192,6 +193,13 @@ class CbaPrintService
         $amount = PrintService::amount($p['amount'] ?? $p['allocated_amount'] ?? $p['requested_amount'] ?? null);
         $year   = preg_match('/\b(\d{4})\b/', PrintService::text($p['fiscal_year_label'] ?? $p['fiscal_year'] ?? ''), $y) ? $y[1] : '';
         $fund   = PrintService::text($p['fund_source_name'] ?? $p['source_of_funds'] ?? '');
+        // The request's Program prints in parens right after the fund — "Source of Funds: NG Subsidy (RESETTLEMENT)" —
+        // the regional counterpart of the main-office CO's "(Program of COB)" suffix in model(). A trailing " (CODE)"
+        // on either the fund or the program (a dropdown label) is dropped first, so it never reads "… (101) (…)".
+        $program = preg_replace('/\s*\([^)]*\)\s*$/', '', PrintService::text($p['program_name'] ?? ''));
+        if ($fund !== '' && $program !== '') {
+            $fund = preg_replace('/\s*\([^)]*\)\s*$/', '', $fund) . ' (' . $program . ')';
+        }
 
         // "One Million One Hundred Thousand Pesos" / "One Thousand and 50/100 Pesos" — the centavos are written only when
         // there are some (a whole-peso total has none, so no "and 00/100").
