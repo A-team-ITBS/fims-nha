@@ -25,6 +25,11 @@ use PHPMaker2024\FIMS as App;
  *   FOR_APPROVAL locks the SARO — only someone who can approve it (or a superadmin) can still change it. Nothing else is held back by the status.
  *   Who approves = settings_status.next_actors of the FOR_APPROVAL row ({"users": [ids], "userLevel": "<name>", "department": "<optional>"}, the convention of
  *   BankReconciliationService). Empty = only a superadmin. Every status change is written to fims.status_change_log (status_for = 'fund_tracking').
+ *
+ * WHO MAY MANAGE FUNDS — canManageFunds(): the Financial Management Department (GlobalService::isFmdUser — the user's RC, by rc_code) and the superadmin
+ *   (GlobalService::isSuperAdminUser — the built-in administrator included). Only they add, edit, submit, delete or import fund records (the write routes of
+ *   app/routes/fund_tracking.php refuse everybody else with a 403) and only they can approve / return one (canAct needs it as well as next_actors). Everybody
+ *   else — Accounting, the other offices, a user with no RC — only reads: approvalInfo() gives them no can_edit / can_submit / can_approve / can_return.
  */
 class FundTrackingAllocationService
 {
@@ -52,7 +57,7 @@ class FundTrackingAllocationService
     private ?array $statusCache = null;
     /** @var array<int, array<string, array{approved:float,name:string}>|null> fiscal year => project_code => COB figure (null = the COB could not be read) */
     private array $budgetCache = [];
-    /** @var array<int, array{super:bool,canAct:bool}> */
+    /** @var array<int, array{super:bool,manage:bool,canAct:bool}> */
     private array $actorCache = [];
 
     /** 'SARO' | 'TRUST' | 'NDRRMC' for a tracking type code (a Trust Fund's is spelled "TRUST FUND" or "TRUST"), or null: an NCA, an OR … have no Part 2 */
@@ -151,26 +156,21 @@ class FundTrackingAllocationService
         return ucwords(strtolower(str_replace('_', ' ', $status)));
     }
 
-    /** Superadmin = user level -1 (the built-in administrator, or a uac.users row listing -1). Fails closed. */
+    /** Superadmin = user level -1 (the built-in administrator, or a uac.users row listing -1). GlobalService::isSuperAdminUser(), which also knows the built-in
+     *  administrator when the route passes no id (fund_tracking.php turns an id <= 0 into null). Fails closed. */
     private function isSuperAdmin(int $userId): bool
     {
-        try {
-            if ($userId === -1) {
-                return true;
-            }
-            if ($userId > 0) {
-                $raw = (string) App\ExecuteScalar("SELECT user_level_id FROM uac.users WHERE user_id = {$userId}", 'DB');
-                foreach (explode(',', $raw) as $part) {
-                    if (trim($part) === '-1') {
-                        return true;
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            App\LogError('FundTrackingAllocationService::isSuperAdmin '.$e->getMessage());
-        }
+        return GlobalService::isSuperAdminUser($userId);
+    }
 
-        return false;
+    /**
+     * May this user manage funds — add, edit, submit, delete, import, approve / return? The Financial Management Department (the user's RC, by rc_code:
+     * GlobalService::isFmdUser) and the superadmin. FAILS CLOSED like both: no user, no RC or a failed lookup is "no". Used by the write routes of
+     * app/routes/fund_tracking.php and by actor() / approvalInfo().
+     */
+    public static function canManageFunds(?int $userId): bool
+    {
+        return GlobalService::isSuperAdminUser($userId) || GlobalService::isFmdUser($userId);
     }
 
     /**
@@ -217,14 +217,17 @@ class FundTrackingAllocationService
         return (bool) $hit;
     }
 
-    /** @return array{super:bool,canAct:bool} what this user is, worked out once per request: a superadmin, and someone who can approve / return a SARO */
+    /** @return array{super:bool,manage:bool,canAct:bool} what this user is, worked out once per request: a superadmin, someone who may manage funds (FMD /
+     *  the superadmin — canManageFunds), and someone who can approve / return a SARO (manages funds AND is its approver — next_actors) */
     private function actor(?int $userId): array
     {
         $userId = (int) $userId;
         if (!isset($this->actorCache[$userId])) {
+            $manage = self::canManageFunds($userId);
             $this->actorCache[$userId] = [
                 'super' => $this->isSuperAdmin($userId),
-                'canAct' => $this->userMatchesActors($this->statuses()[self::FOR_APPROVAL]['next_actors'] ?? null, $userId),
+                'manage' => $manage,
+                'canAct' => $manage && $this->userMatchesActors($this->statuses()[self::FOR_APPROVAL]['next_actors'] ?? null, $userId),
             ];
         }
 
@@ -233,9 +236,9 @@ class FundTrackingAllocationService
 
     /**
      * The workflow state of one SARO and what $userId may do with it. `status` is what to show (a legacy SARO shows as APPROVED, `legacy` = true).
-     *   can_edit     the form may be saved (everything but a For Approval SARO this user cannot act on)
-     *   can_submit   Draft / Returned
-     *   can_approve / can_return   For Approval, and this user is an approver (or a superadmin)
+     *   can_edit     the form may be saved (everything but a For Approval SARO this user cannot act on) — FMD / the superadmin only (canManageFunds)
+     *   can_submit   Draft / Returned — FMD / the superadmin only
+     *   can_approve / can_return   For Approval, and this user is an approver who manages funds (or a superadmin)
      *   locked       For Approval and this user cannot act on it — shown, not editable
      *
      * @return array<string, mixed>
@@ -244,7 +247,9 @@ class FundTrackingAllocationService
     {
         $name = $this->statusName($statusId);
         $shown = $name ?? self::APPROVED;
-        $can = $this->actor($userId)['canAct'];
+        $actor = $this->actor($userId);
+        $can = $actor['canAct'];
+        $manage = $actor['manage'];   // everybody but FMD / the superadmin only reads
         $forApproval = $name === self::FOR_APPROVAL;
         $info = [
             'status' => $shown,
@@ -253,8 +258,8 @@ class FundTrackingAllocationService
             'color' => $this->statuses()[$shown]['color'] ?? '#16A34A',
             'legacy' => $name === null,
             'locked' => $forApproval && !$can,
-            'can_edit' => !$forApproval || $can,
-            'can_submit' => in_array($name, [self::DRAFT, self::RETURNED], true),
+            'can_edit' => $manage && (!$forApproval || $can),
+            'can_submit' => $manage && in_array($name, [self::DRAFT, self::RETURNED], true),
             'can_approve' => $forApproval && $can,
             'can_return' => $forApproval && $can,
             'remarks' => null,
