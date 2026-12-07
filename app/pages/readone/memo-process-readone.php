@@ -264,6 +264,29 @@ html.afims-dark[data-bs-theme="dark"] .mpr-saro-input { background:var(--afims-s
 .mpr-co-amount { max-width:160px;margin-left:auto;text-align:right;font:600 13px/1.4 'IBM Plex Mono', monospace; }
 .mpr-co-remove { background:none;border:none;color:var(--afims-text-muted, #62657E);font-size:16px;line-height:1;cursor:pointer;padding:4px 6px; }
 .mpr-co-remove:hover { color:var(--afims-danger, #DC3545); }
+/* Account picker (mpr_coAccWire()): a search box over a hidden account_code, with its own result list.
+   The list is position:FIXED and placed from the box's own getBoundingClientRect() — .mpr-tbl-wrap above
+   is overflow-x:auto, and a non-visible overflow on one axis makes the other clip too, so an absolutely
+   positioned list would be cut off at the row. (Same reason pcf-page.php positions its Actions menu this
+   way.) Being fixed, it cannot follow a scroll either — mpr_coAccClose() runs on any scroll instead. */
+.mpr-co-acc { position:relative;min-width:230px; }
+.mpr-co-acc-dd { display:none;position:fixed;z-index:9400;max-height:260px;overflow-y:auto;
+    background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);
+    border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14); }
+.mpr-co-acc-dd.open { display:block; }
+.mpr-co-acc-item { padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--afims-border, #E4ECF2); }
+.mpr-co-acc-item:last-child { border-bottom:none; }
+.mpr-co-acc-item:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.mpr-co-acc-code { font:600 12.5px/1.3 'IBM Plex Mono', monospace;color:var(--afims-text, #1A1B21); }
+.mpr-co-acc-title { font-size:11.5px;color:var(--afims-text-muted, #62657E);margin-top:2px; }
+.mpr-co-acc-note { padding:9px 12px;font-size:11.5px;color:var(--afims-text-disabled, #A9AAB8); }
+/* Nothing picked (the box was cleared or typed into): the amount it carries is not posted anywhere yet. */
+.mpr-co-account-search.is-unset { border-color:var(--afims-danger, #DC3545); }
+html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-dd { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270); }
+html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-item { border-bottom-color:var(--afims-border-strong, #4A5270); }
+html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-item:hover { background:#222845; }
+html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-code { color:var(--afims-text, #E4ECF2); }
+html.afims-dark[data-bs-theme="dark"] .mpr-co-acc-title { color:#9AA3B5; }
 </style>
 
 <!-- ── MEMO REQUEST: DETAILS MODAL (View / Process) ───────── -->
@@ -460,8 +483,9 @@ async function mpr_reserveNumber(row) {
 // account here doesn't make it misread as COE anywhere.
 async function mpr_loadCoAccounts(row) {
     // CBA never shows the Budget Allocation Lines editor regardless of document_type (mpr_render() skips the
-    // card outright for it) — no point fetching the account list it would otherwise feed.
-    if (mpr_viewOnly || !row || String(row.document_type || '').toUpperCase() !== 'CO'
+    // card outright for it) — no point fetching the account list it would otherwise feed. Otherwise the list is
+    // needed by whatever mpr_splitsAcrossAccounts() says gets the editable grid — CO and COE alike.
+    if (mpr_viewOnly || !row || !mpr_splitsAcrossAccounts(row)
         || String(row.allocation_type || '').toUpperCase() === 'CBA') return [];
     try {
         // Every active, postable account — not just the "1-04-03" (Work-in-Process Inventory) branch 214 itself
@@ -540,8 +564,12 @@ async function mpr_decide(action) {
             });
             return;
         }
-        // CO only (mpr_coRenderTotal() is a no-op, returning true, for anything else): the Budget Allocation
-        // Lines' split must total the RFA's own requested amount before it can be endorsed or approved.
+        // CO only (both are no-ops, returning true/ok, for anything else): every line must name an account,
+        // and the split must total the RFA's own requested amount, before it can be endorsed or approved.
+        // The account check is NOT redundant — the picker is a search box now, and typing in one without
+        // choosing from the list deliberately leaves the row with no account (mpr_coAccWire()), where the
+        // old <select> could never be empty.
+        if (!mpr_coAccountsPicked()) { mpr_showErr('Every Budget Allocation Line must have an account — pick one from the list for the highlighted row.'); return; }
         if (!mpr_coRenderTotal()) { mpr_showErr('The Budget Allocation Lines must total the RFA amount before this can be endorsed or approved.'); return; }
     }
     const ref = mrq_refOf(mpr_row) ? `"${mrq_refOf(mpr_row)}"` : `#${mpr_row.allocation_id}`;
@@ -914,6 +942,26 @@ function mpr_renderComputedFims(payload) {
     body.innerHTML = mpr_computedFimsHtml(payload && payload.computed_by_fims);
 }
 
+/* Is this request a DIRECT COE DRAW — every one of its project blocks a COE account picked straight off
+   the COB, with no Parent CBA and no Program / Sub-Program / Project behind it
+   (budget_allocation_project.is_direct_draw)? RFA/LAA only; a CBA never is.
+
+   What it changes: the "Program, Sub-Program and Project" card is dropped, and inside Budget Details the
+   Component and Program Source boxes go while Sub-Component is relabelled "Component"
+   (mpr_budgetDetailsGroupHtml()). None of those CAN hold anything for such a request — a direct draw is
+   refused outright if it carries a Program, Sub-Program or Project
+   (BudgetAllocationService::validateReferences()), and a COE line has neither an outer Component nor a
+   Program Source — so showing them is a row of empty dashes that reads as missing data rather than as
+   not-applicable. Every other kind of request is untouched.
+
+   `every`, not `some`: a request mixing a direct block with a parent-backed one still HAS a programme to
+   show, and hiding it there would lose real information. mpr_row.projects is the same per-block array the
+   form saves (fetchProjectBlocksFor()); no blocks at all = not a direct draw, so nothing is hidden. */
+function mpr_isDirectCoe(r) {
+    const blocks = Array.isArray(r?.projects) ? r.projects : [];
+    return blocks.length > 0 && blocks.every(b => b && b.is_direct_draw === true);
+}
+
 function mpr_budgetDetailsCard(r) {
     const lines = Array.isArray(r.line_transaction) ? r.line_transaction : [];
     if (!lines.length) return '<div class="mpr-empty">No budget line item connected to this request.</div>';
@@ -929,7 +977,17 @@ function mpr_budgetDetailsCard(r) {
 // own row so a request that is already Approved doesn't count its own reservation twice).
 // Returns { html, balanceAfter, label } rather than plain html — mpr_loadBudgetDetails() reads balanceAfter back
 // to block Endorse / Approve (mpr_budgetShort) when a line would go negative; label names which one, for its message.
-function mpr_budgetDetailsGroupHtml(typeLabel, detail, requestedAmount, issuedToDate) {
+// isDirectCoe (mpr_isDirectCoe(), passed by the caller) changes three things about this group, and only
+// for a direct COE draw:
+//   * Component is dropped — a COE line is budgeted under one classification, not a Component/Sub-Component
+//     pair, so the outer one is always empty;
+//   * Sub-Component is then LABELLED "Component", since with the pair gone it is simply the line's
+//     component. Same value either way (detail.sub_component_name) — only the label changes;
+//   * Program Source is dropped, there being none for a COE line;
+//   * and with two boxes gone, Source of Fund joins the other two on ONE row instead of being left
+//     alone under a half-empty one.
+// Every other kind of request keeps the original two rows, all five fields.
+function mpr_budgetDetailsGroupHtml(typeLabel, detail, requestedAmount, issuedToDate, isDirectCoe) {
     const field = (label, value, strong) => `<div class="mpr-bd-field"><div class="mpr-bd-label">${mrq_esc(label)}</div>` +
         `<div class="mpr-bd-box${strong ? ' is-strong' : ''}">${value}</div></div>`;
     const ceiling = (Number(detail.suggested_amount) || 0) + (Number(detail.adjustment) || 0) - (Number(detail.obligation) || 0);
@@ -937,15 +995,30 @@ function mpr_budgetDetailsGroupHtml(typeLabel, detail, requestedAmount, issuedTo
     // No account_code/account_title header — a CO line's account is always 214 "Work-in-Process Inventory", an
     // internal posting detail the office never picks or sees (same reasoning budget-allocation-form.php's own
     // cobApplyAccountCodeVisibility() hides it for), not a meaningful way to tell two groups apart here either.
-    const html = `<div class="mpr-bd-grid">` +
-        field('Type of Fund', detail.type_of_fund ? mrq_esc(detail.type_of_fund) : mpr_dash) +
-        field('Component', detail.component_name ? mrq_esc(detail.component_name) : mpr_dash) +
-        field('Sub-Component', detail.sub_component_name ? mrq_esc(detail.sub_component_name) : mpr_dash) +
-    `</div>` +
-    `<div class="mpr-bd-grid mpr-cf-grid" style="margin-top:12px;">` +
-        field('Source of Fund', detail.source_of_fund ? mrq_esc(detail.source_of_fund) : mpr_dash) +
-        field('Program Source', detail.program_source_name ? mrq_esc(detail.program_source_name) : mpr_dash) +
-    `</div>` +
+    const typeOfFund = field('Type of Fund', detail.type_of_fund ? mrq_esc(detail.type_of_fund) : mpr_dash);
+    const sourceOfFund = field('Source of Fund', detail.source_of_fund ? mrq_esc(detail.source_of_fund) : mpr_dash);
+
+    // A direct COE draw has three descriptive fields left, so they go in ONE row of the 3-column grid:
+    // dropping Component and Program Source otherwise left Type of Fund + Component short of a third
+    // column, and Source of Fund alone on a row of its own below it. The non-COE layout below is
+    // unchanged — two rows, 3 columns then 2.
+    const descriptive = isDirectCoe
+        ? `<div class="mpr-bd-grid">` +
+              typeOfFund +
+              field('Component', detail.sub_component_name ? mrq_esc(detail.sub_component_name) : mpr_dash) +
+              sourceOfFund +
+          `</div>`
+        : `<div class="mpr-bd-grid">` +
+              typeOfFund +
+              field('Component', detail.component_name ? mrq_esc(detail.component_name) : mpr_dash) +
+              field('Sub-Component', detail.sub_component_name ? mrq_esc(detail.sub_component_name) : mpr_dash) +
+          `</div>` +
+          `<div class="mpr-bd-grid mpr-cf-grid" style="margin-top:12px;">` +
+              sourceOfFund +
+              field('Program Source', detail.program_source_name ? mrq_esc(detail.program_source_name) : mpr_dash) +
+          `</div>`;
+
+    const html = descriptive +
     `<div class="mpr-bd-grid mpr-bd-grid-4" style="margin-top:12px;">` +
         field('Approved in COB', mrq_money(detail.suggested_amount)) +
         field(`${typeLabel}s Issued to Date`, mrq_money(issuedToDate)) +
@@ -988,7 +1061,7 @@ async function mpr_loadBudgetDetails(r, seq) {
                     .filter(e => e.earmark_status === 'active' && String(e.allocation_id) !== String(r.allocation_id))
                     .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
             } catch (e) { /* leave at 0 — the rest of the group is still worth showing */ }
-            return mpr_budgetDetailsGroupHtml(typeLabel, d, requestedById[d.budget_line_item_id] || 0, issuedToDate);
+            return mpr_budgetDetailsGroupHtml(typeLabel, d, requestedById[d.budget_line_item_id] || 0, issuedToDate, mpr_isDirectCoe(r));
         }));
 
         if (seq !== mpr_seq) return;
@@ -1007,9 +1080,28 @@ async function mpr_loadBudgetDetails(r, seq) {
     }
 }
 
-function mpr_linesHtml(lines, isCo, editable) {
+/* Which requests get the SPLITTABLE Budget Allocation Lines grid (mpr_coLinesHtml) rather than the plain
+   read-out — CO and COE, i.e. every document type the Lines card is shown for at all (CBA skips the card
+   outright, see mpr_render()).
+
+   It began as CO only, because a CO project resolves to one budget line item on the placeholder WIP account
+   and SOMEBODY has to distribute that amount onto the accounts it really belongs to. COE was left read-only
+   on the reasoning that its office already picked real accounts on the form — but a reviewer needs the same
+   latitude there: the office picks the COB line, the Finance Unit decides which accounts the money actually
+   lands on. Same grid, same save path, same arithmetic.
+
+   What it does NOT do, for either: change which COB line a row draws from. Every row keeps its own
+   budget_line_item_id (mpr_coCollectLines()), so createForApproval() still sums rows sharing one line item
+   into exactly one earmark against it. Splitting across ACCOUNTS is a reclassification; drawing from another
+   COB line would be a different request. */
+function mpr_splitsAcrossAccounts(r) {
+    const doc = String(r?.document_type || '').toUpperCase();
+    return doc === 'CO' || doc === 'COE';
+}
+
+function mpr_linesHtml(lines, splittable, editable) {
     lines = Array.isArray(lines) ? lines : [];
-    if (isCo) return mpr_coLinesHtml(lines, editable);
+    if (splittable) return mpr_coLinesHtml(lines, editable);
     if (!lines.length) return '<div class="mpr-empty">No budget allocation lines.</div>';
     let requested = 0, allocated = 0;
     const body = lines.map(l => {
@@ -1051,14 +1143,23 @@ function mpr_linesHtml(lines, isCo, editable) {
 // the API's list happens to list first — WIP is what the line is ACTUALLY posted against right now.
 const MPR_CO_DEFAULT_ACCOUNT_CODE = '1-04-03-020';
 
-function mpr_coAccountOptions(selectedCode) {
-    const list = mpr_coAccounts.length ? mpr_coAccounts : (selectedCode ? [{ account_code: selectedCode, account_title: '' }] : []);
-    const fallback = selectedCode || (list.some(a => a.account_code === MPR_CO_DEFAULT_ACCOUNT_CODE) ? MPR_CO_DEFAULT_ACCOUNT_CODE : (list[0]?.account_code || ''));
-    return list.map(a => {
-        const code = a.account_code || '';
-        const sel = code === fallback ? ' selected' : '';
-        return `<option value="${mrq_esc(code)}"${sel}>${mrq_esc(code)}${a.account_title ? ' — ' + mrq_esc(a.account_title) : ''}</option>`;
-    }).join('');
+const MPR_CO_ACC_MAX = 50;   // result rows rendered at once; typing narrows the rest
+
+/* The code a row starts on: whatever it was saved with, else WIP when the list offers it, else the first
+   account there is. Unchanged from when this was a <select> — only the control around it changed. */
+function mpr_coDefaultAccountCode(selectedCode) {
+    if (selectedCode) return selectedCode;
+    if (mpr_coAccounts.some(a => a.account_code === MPR_CO_DEFAULT_ACCOUNT_CODE)) return MPR_CO_DEFAULT_ACCOUNT_CODE;
+    return mpr_coAccounts[0]?.account_code || '';
+}
+
+/* "1-04-03-020 — Work-in-Process Inventory" — what the search box shows for a picked code. $fallbackTitle
+   is the title saved on the line itself, used when the account list is not loaded (its fetch failed) and
+   so cannot supply one. */
+function mpr_coAccountLabel(code, fallbackTitle) {
+    if (!code) return '';
+    const title = (mpr_coAccounts.find(a => a.account_code === code) || {}).account_title || fallbackTitle || '';
+    return title ? `${code} — ${title}` : code;
 }
 
 function mpr_coLineRowHtml(l, i, editable) {
@@ -1070,10 +1171,22 @@ function mpr_coLineRowHtml(l, i, editable) {
     // "two or more lines" case right above) keeps each row tied to ITS OWN line/earmark instead of every row
     // silently collapsing onto the first one's id when this is saved (see the save logic's own comment).
     const bliId = l.budget_line_item_id != null ? ` data-bli-id="${mrq_esc(l.budget_line_item_id)}"` : '';
+    // The picked code lives in the hidden .mpr-co-account (what mpr_coCollectLines() reads, exactly as it read
+    // the old <select>'s value); the visible box is only for searching. data-title carries the title saved on
+    // the line so a save cannot blank it when the account list failed to load and has none to look up.
+    const accCode = mpr_coDefaultAccountCode(l.account_code || '');
     return editable
         ? `<tr data-co-idx="${i}"${bliId}>
             <td>${mrq_esc(l.type_of_fund || '') || mpr_dash}</td>
-            <td><select class="mpr-saro-input mpr-co-account" data-idx="${i}">${mpr_coAccountOptions(l.account_code || '')}</select></td>
+            <td><div class="mpr-co-acc">
+                <input type="text" class="mpr-saro-input mpr-co-account-search" data-idx="${i}"
+                       value="${mrq_esc(mpr_coAccountLabel(accCode, l.account_title))}"
+                       placeholder="Search account code or title…" autocomplete="off"
+                       role="combobox" aria-expanded="false" aria-autocomplete="list">
+                <input type="hidden" class="mpr-co-account" data-idx="${i}" value="${mrq_esc(accCode)}"
+                       data-title="${mrq_esc(l.account_title || '')}">
+                <div class="mpr-co-acc-dd" data-idx="${i}"></div>
+            </div></td>
             <td class="mpr-amt"><input type="text" class="mpr-saro-input mpr-co-amount" data-idx="${i}" inputmode="decimal" value="${l.requested_amount != null ? mrq_esc(l.requested_amount) : ''}" placeholder="0.00"></td>
             <td>${i > 0 ? `<button type="button" class="mpr-co-remove" data-idx="${i}" aria-label="Remove line">&times;</button>` : ''}</td>
         </tr>`
@@ -1105,13 +1218,17 @@ function mpr_coLinesHtml(lines, editable) {
 // original line for those, same as before.
 function mpr_coCollectLines() {
     return Array.prototype.map.call(document.querySelectorAll('#mpr-co-lines-body tr'), tr => {
-        const sel = tr.querySelector('.mpr-co-account');
+        const codeEl = tr.querySelector('.mpr-co-account');
         const amt = tr.querySelector('.mpr-co-amount');
-        const opt = sel && sel.selectedOptions[0];
+        const code = codeEl ? codeEl.value : '';
+        // The list's own title first; the one saved on the line (data-title) when the list could not be
+        // loaded, so a failed lookup never writes an empty title over a good one.
+        const title = (mpr_coAccounts.find(a => a.account_code === code) || {}).account_title
+            || (codeEl ? codeEl.dataset.title : '') || '';
         return {
             budget_line_item_id: tr.dataset.bliId || null,
-            account_code: sel ? sel.value : '',
-            account_title: opt ? (mpr_coAccounts.find(a => a.account_code === sel.value)?.account_title || '') : '',
+            account_code: code,
+            account_title: code ? title : '',
             requested_amount: amt ? (Number(amt.value) || 0) : 0,
         };
     });
@@ -1134,18 +1251,185 @@ function mpr_coRenderTotal() {
     return matches;
 }
 
+/* ── Account picker ────────────────────────────────────────────
+   A searchable box over the hidden account_code, matching on the code OR the title — the chart of
+   accounts is far too long for a plain <select> to be found in by eye, which is what this replaced.
+   Same filter and "first N, type to narrow" convention as the CBA form's own COB picker
+   (form/budget-allocation-form.php, cobMatches()/cobRenderDropdown()). ─────────────────────────── */
+
+function mpr_coAccMatches(q) {
+    if (!q) return mpr_coAccounts;
+    return mpr_coAccounts.filter(a =>
+        String(a.account_code || '').toLowerCase().includes(q) ||
+        String(a.account_title || '').toLowerCase().includes(q));
+}
+
+// Closes every open account list — on an outside click, on a scroll (the list is position:fixed and
+// cannot follow one), on Escape, and before another row's list opens.
+function mpr_coAccClose() {
+    document.querySelectorAll('.mpr-co-acc-dd.open').forEach(dd => {
+        dd.classList.remove('open');
+        dd.parentElement?.querySelector('.mpr-co-account-search')?.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function mpr_coAccOpen(tr, q) {
+    const search = tr.querySelector('.mpr-co-account-search');
+    const dd = tr.querySelector('.mpr-co-acc-dd');
+    if (!search || !dd) return;
+    mpr_coAccClose();
+
+    const rows = mpr_coAccMatches(q);
+    if (!mpr_coAccounts.length) {
+        dd.innerHTML = '<div class="mpr-co-acc-note">The list of accounts could not be loaded.</div>';
+    } else if (!rows.length) {
+        dd.innerHTML = '<div class="mpr-co-acc-note">No matching account.</div>';
+    } else {
+        const shown = rows.slice(0, MPR_CO_ACC_MAX);
+        dd.innerHTML = shown.map(a => `
+            <div class="mpr-co-acc-item" data-code="${mrq_esc(a.account_code || '')}">
+                <div class="mpr-co-acc-code">${mrq_esc(a.account_code || '')}</div>
+                ${a.account_title ? `<div class="mpr-co-acc-title">${mrq_esc(a.account_title)}</div>` : ''}
+            </div>`).join('')
+            + (rows.length > shown.length
+                ? `<div class="mpr-co-acc-note">Showing the first ${shown.length} of ${rows.length} — type to narrow the list</div>`
+                : '');
+    }
+
+    mpr_coAccPosition(dd, search);
+    dd.classList.add('open');
+    search.setAttribute('aria-expanded', 'true');
+}
+
+/* Anchors the list to its search box. Fixed coordinates off the box itself, so .mpr-tbl-wrap's own
+   scrolling can never clip the list — which also means the list does NOT travel with the box on its
+   own, and this has to be re-run whenever the box moves (mpr_coAccReposition(), on scroll).
+   It flips above the box when there isn't room below. */
+function mpr_coAccPosition(dd, search) {
+    const r = search.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    dd.style.left = r.left + 'px';
+    dd.style.width = r.width + 'px';
+    dd.style.maxHeight = Math.max(140, Math.min(260, (below > 180 ? below : r.top) - 12)) + 'px';
+    if (below > 180 || below >= r.top) {
+        dd.style.top = (r.bottom + 4) + 'px';
+        dd.style.bottom = 'auto';
+    } else {
+        dd.style.top = 'auto';
+        dd.style.bottom = (window.innerHeight - r.top + 4) + 'px';
+    }
+}
+
+/* Scrolling used to CLOSE the open list, which made the list's own scrollbar unusable: dragging it
+   fired a scroll event that closed the very list being read. Now the list follows its box instead —
+   and is only closed when that box has scrolled out of the viewport, where a fixed list would
+   otherwise be left floating over unrelated content with nothing to point at. */
+function mpr_coAccReposition() {
+    const dd = document.querySelector('.mpr-co-acc-dd.open');
+    if (!dd) return;
+    const search = dd.parentElement?.querySelector('.mpr-co-account-search');
+    if (!search) return;
+    const r = search.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) {
+        mpr_coAccClose();
+        return;
+    }
+    mpr_coAccPosition(dd, search);
+}
+
+// Commits a pick: the hidden code (what gets saved), the visible label, and the list closed.
+function mpr_coAccPick(tr, code) {
+    const search = tr.querySelector('.mpr-co-account-search');
+    const hidden = tr.querySelector('.mpr-co-account');
+    if (!search || !hidden) return;
+    const a = mpr_coAccounts.find(x => x.account_code === code);
+    hidden.value = code;
+    hidden.dataset.title = (a && a.account_title) || '';
+    search.value = mpr_coAccountLabel(code, hidden.dataset.title);
+    search.classList.remove('is-unset');
+    mpr_coAccClose();
+}
+
+function mpr_coAccWire(tr) {
+    const search = tr.querySelector('.mpr-co-account-search');
+    const hidden = tr.querySelector('.mpr-co-account');
+    const dd = tr.querySelector('.mpr-co-acc-dd');
+    if (!search || !hidden || !dd) return;
+
+    // Typing withdraws the pick (same rule as the CBA form's COB box): the row has no account until one
+    // is chosen from the list, and the red border says so rather than leaving a half-typed code to be saved.
+    search.addEventListener('input', () => {
+        hidden.value = '';
+        hidden.dataset.title = '';
+        search.classList.add('is-unset');
+        mpr_coAccOpen(tr, search.value.trim().toLowerCase());
+    });
+    search.addEventListener('focus', () => mpr_coAccOpen(tr, hidden.value ? '' : search.value.trim().toLowerCase()));
+    search.addEventListener('keydown', ev => { if (ev.key === 'Escape') { mpr_coAccClose(); search.blur(); } });
+
+    // mousedown, not click: it fires before the box's blur, so the pick isn't lost to the list closing.
+    dd.addEventListener('mousedown', ev => {
+        const item = ev.target.closest('.mpr-co-acc-item');
+        if (!item) return;
+        ev.preventDefault();
+        mpr_coAccPick(tr, item.dataset.code);
+    });
+
+    // Leaving the box with nothing picked puts back whatever was last chosen, so a half-typed search is
+    // never left sitting in a row that still holds a real account.
+    search.addEventListener('blur', () => {
+        setTimeout(() => {
+            if (hidden.value) {
+                search.value = mpr_coAccountLabel(hidden.value, hidden.dataset.title);
+                search.classList.remove('is-unset');
+            }
+        }, 0);
+    });
+}
+
+/* Whether every editable line has an account chosen. Rows that don't are marked and the first is focused,
+   so "pick one for the highlighted row" points somewhere. True in View mode (no rows to check). */
+function mpr_coAccountsPicked() {
+    const empty = Array.prototype.filter.call(
+        document.querySelectorAll('#mpr-co-lines-body tr'),
+        tr => tr.querySelector('.mpr-co-account') && !tr.querySelector('.mpr-co-account').value);
+    empty.forEach(tr => tr.querySelector('.mpr-co-account-search')?.classList.add('is-unset'));
+    if (empty.length) empty[0].querySelector('.mpr-co-account-search')?.focus();
+    return empty.length === 0;
+}
+
 function mpr_coWireLine(i) {
     const tr = document.querySelector(`#mpr-co-lines-body tr[data-co-idx="${i}"]`);
     if (!tr) return;
     const amt = tr.querySelector('.mpr-co-amount');
     if (amt) amt.addEventListener('input', mpr_coRenderTotal);
+    mpr_coAccWire(tr);
     const rm = tr.querySelector('.mpr-co-remove');
-    if (rm) rm.addEventListener('click', () => { tr.remove(); mpr_coRenderTotal(); });
+    if (rm) rm.addEventListener('click', () => { mpr_coAccClose(); tr.remove(); mpr_coRenderTotal(); });
+}
+
+/* Wired once for the whole modal, not per row — the account lists are position:fixed, so they have to be
+   closed by anything that moves or focuses elsewhere. Registered on first use and then left alone: the
+   rows themselves come and go (Add Line / remove / reopening the modal), these do not. */
+let mpr_coAccGlobalsWired = false;
+function mpr_coAccWireGlobals() {
+    if (mpr_coAccGlobalsWired) return;
+    mpr_coAccGlobalsWired = true;
+    document.addEventListener('mousedown', ev => { if (!ev.target.closest('.mpr-co-acc')) mpr_coAccClose(); });
+    // Capture: the modal body scrolls, not the page, so this never reaches document in the bubble phase.
+    // A scroll from INSIDE the list is the user reading it — left alone, or the list's own scrollbar
+    // would move the list out from under the pointer. Everything else re-anchors it to its box.
+    document.addEventListener('scroll', ev => {
+        if (ev.target instanceof Element && ev.target.closest('.mpr-co-acc-dd')) return;
+        mpr_coAccReposition();
+    }, true);
+    window.addEventListener('resize', mpr_coAccClose);
 }
 
 function mpr_coSetupLines() {
     const body = mpr_$('mpr-co-lines-body');
-    if (!body) return; // not a CO request, or View mode
+    if (!body) return; // not a splittable request (mpr_splitsAcrossAccounts), or View mode
+    mpr_coAccWireGlobals();
     Array.prototype.forEach.call(body.querySelectorAll('tr[data-co-idx]'), tr => mpr_coWireLine(Number(tr.dataset.coIdx)));
     mpr_$('mpr-co-add-line')?.addEventListener('click', () => {
         const i = body.querySelectorAll('tr').length;
@@ -1207,128 +1491,73 @@ function mpr_requirementsChecklistHtml(checklist, fiscalYear, editable) {
 
 /* ── Requirements Checklist (RFA only) ────────────────────────
    "Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of Funds (CAF)" —
-   same ids, text and order as the form's own copy (budget-allocation-form.php, RFA_REQUIREMENTS). Item 1 stands
-   alone; items 2-6 are a group heading (no checkbox) over its own lettered sub-items. Read-only here — shown on the
-   RFA's own Details card (mpr_render()) and again, from the same data, on the CAF tab (mpr_cafContextHtml()) since a
-   CAF has no checklist of its own. */
+   same ids, text and order as the form's own copy (budget-allocation-form.php, RFA_REQUIREMENTS): one flat
+   numbered list, the project-type group headings removed. Read-only here — shown on the RFA's own Details card
+   (mpr_render()) and again, from the same data, on the CAF tab (mpr_cafContextHtml()) since a CAF has no
+   checklist of its own. */
 const MPR_RFA_REQUIREMENTS = [
     { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-    { group: 'For CBIA Projects', items: [
-        { id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
-        { id: '2b', letter: 'b', text: 'Notice of Award (NOA)' },
-        { id: '2c', letter: 'c', text: 'Board Resolution' },
-        { id: '2d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-    ] },
-    { group: 'For Bid-Out Projects', items: [
-        { id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
-        { id: '3b', letter: 'b', text: 'NOA' },
-        { id: '3c', letter: 'c', text: 'Board Resolution' },
-        { id: '3d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-    ] },
-    { group: 'For LGU-Implemented Project', items: [
-        { id: '4a', letter: 'a', text: 'Issued CBA for the Project' },
-        { id: '4b', letter: 'b', text: 'Notarized Memorandum of Agreement (MOA)' },
-    ] },
-    { group: 'For Emergency Housing Assistance Program (EHAP)', items: [
-        { id: '5a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
-    ] },
-    { group: 'For COE/MOOE chargeable against the SARO/GAAAO or Downloaded Funds from Partner-Agency', items: [
-        { id: '6a', letter: 'a', text: 'Memorandum for funding to be approved by the General Manager' },
-    ] },
+    { id: '2a', text: 'Issued CBA for the Project' },
+    { id: '2b', text: 'Notice of Award (NOA)' },
+    { id: '2c', text: 'Board Resolution' },
+    { id: '2d', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+    { id: '4b', text: 'Notarized Memorandum of Agreement (MOA)' },
+    { id: '5a', text: 'Project Proposal duly approved by the Regional Manager' },
+    { id: '6a', text: 'Memorandum for funding to be approved by the General Manager' },
 ];
 
-function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
+/* The ids each flat row absorbed when the project-type group headings were removed — see the form's own
+   copy (budget-allocation-form.php, RFA_MERGED_LEGACY_IDS) for the full reasoning. A record ticked before
+   the flattening may carry its marks only under one of these; they are the same requirement, so they show. */
+const MPR_RFA_MERGED_LEGACY_IDS = { '2a': ['3a', '4a'], '2b': ['3b'], '2c': ['3c'], '2d': ['3d'] };
+const MPR_LAA_MERGED_LEGACY_IDS = { '2a': ['3a'] };
+
+/* A column's mark for one requirement: its own id, or any id it absorbed ($legacyIds). */
+function mpr_reqMark(checklist, id, col, legacyIds) {
+    if ((checklist[id] || {})[col]) return '✓';
+    return (legacyIds[id] || []).some(old => (checklist[old] || {})[col]) ? '✓' : '';
+}
+
+/* One flat numbered row per requirement — the same table the CBA one above renders. Numbered by POSITION:
+   the ids are the original form's ("2a", "4b", …), kept only so saved checklists still read, never shown. */
+function mpr_flatRequirementsChecklistHtml(requirements, legacyIds, checklist, fiscalYear, editable) {
     checklist = (checklist && typeof checklist === 'object') ? checklist : {};
     const year = fiscalYear || '____';
-    const mark = (id, col) => {
-        const row = checklist[id] || {};
-        return row[col] ? '✓' : '';
-    };
+    const mark = (id, col) => mpr_reqMark(checklist, id, col, legacyIds);
     const fmdCell = id => editable
         ? `<input type="checkbox" class="mpr-fmd-chk" data-fmd-id="${id}"${mark(id, 'fmd_check') ? ' checked' : ''}>`
         : mark(id, 'fmd_check');
-    let n = 1;
-    const body = MPR_RFA_REQUIREMENTS.map(entry => {
-        if (entry.items) {
-            n++;
-            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="4">${n}. ${mrq_esc(entry.group)}</td></tr>`;
-            const subRows = entry.items.map(item => `<tr>
-                <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
-                <td style="text-align:center;">${mark(item.id, 'original')}</td>
-                <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
-                <td style="text-align:center;">${fmdCell(item.id)}</td>
-            </tr>`).join('');
-            return groupRow + subRows;
-        }
-
-        return `<tr>
-            <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
-            <td style="text-align:center;">${mark(entry.id, 'original')}</td>
-            <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
-            <td style="text-align:center;">${fmdCell(entry.id)}</td>
-        </tr>`;
-    }).join('');
+    const body = requirements.map((item, i) => `<tr>
+        <td>${i + 1}. ${mrq_esc(item.text.replace('%YEAR%', year))}</td>
+        <td style="text-align:center;">${mark(item.id, 'original')}</td>
+        <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
+        <td style="text-align:center;">${fmdCell(item.id)}</td>
+    </tr>`).join('');
     return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
         <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th><th style="text-align:center;">FMD Check</th></tr></thead>
         <tbody>${body}</tbody>
     </table></div>`;
 }
 
+function mpr_rfaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
+    return mpr_flatRequirementsChecklistHtml(MPR_RFA_REQUIREMENTS, MPR_RFA_MERGED_LEGACY_IDS, checklist, fiscalYear, editable);
+}
+
 /* ── Requirements Checklist (LAA only) ────────────────────────
    "Issuance of Letter of Advice of Allotment (LAA)" — same ids, text and order as the form's own copy
-   (budget-allocation-form.php, LAA_REQUIREMENTS). Item 3 ("For LGU-Implemented Project") really does skip letter
-   "b" on the official form — kept as-is. Read-only here, same shape as mpr_rfaRequirementsChecklistHtml(). */
+   (budget-allocation-form.php, LAA_REQUIREMENTS): one flat numbered list, the project-type group headings
+   removed. Read-only here, same table as mpr_rfaRequirementsChecklistHtml(). */
 const MPR_LAA_REQUIREMENTS = [
     { id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-    { group: 'For Bid-Out Projects', items: [
-        { id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
-        { id: '2b', letter: 'b', text: 'NOA' },
-        { id: '2c', letter: 'c', text: 'Board Resolution' },
-    ] },
-    { group: 'For LGU-Implemented Project', items: [
-        { id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
-        { id: '3c', letter: 'c', text: 'Notarized MOA' },
-    ] },
-    { group: 'For Emergency Housing Assistance Program (EHAP)', items: [
-        { id: '4a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
-    ] },
+    { id: '2a', text: 'Issued CBA for the Project' },
+    { id: '2b', text: 'NOA' },
+    { id: '2c', text: 'Board Resolution' },
+    { id: '3c', text: 'Notarized MOA' },
+    { id: '4a', text: 'Project Proposal duly approved by the Regional Manager' },
 ];
 
 function mpr_laaRequirementsChecklistHtml(checklist, fiscalYear, editable) {
-    checklist = (checklist && typeof checklist === 'object') ? checklist : {};
-    const year = fiscalYear || '____';
-    const mark = (id, col) => {
-        const row = checklist[id] || {};
-        return row[col] ? '✓' : '';
-    };
-    const fmdCell = id => editable
-        ? `<input type="checkbox" class="mpr-fmd-chk" data-fmd-id="${id}"${mark(id, 'fmd_check') ? ' checked' : ''}>`
-        : mark(id, 'fmd_check');
-    let n = 1;
-    const body = MPR_LAA_REQUIREMENTS.map(entry => {
-        if (entry.items) {
-            n++;
-            const groupRow = `<tr style="background:var(--afims-surface-subtle, #F4F7FA);font-weight:700;"><td colspan="4">${n}. ${mrq_esc(entry.group)}</td></tr>`;
-            const subRows = entry.items.map(item => `<tr>
-                <td style="padding-left:24px;">${item.letter}. ${mrq_esc(item.text)}</td>
-                <td style="text-align:center;">${mark(item.id, 'original')}</td>
-                <td style="text-align:center;">${mark(item.id, 'photocopy')}</td>
-                <td style="text-align:center;">${fmdCell(item.id)}</td>
-            </tr>`).join('');
-            return groupRow + subRows;
-        }
-
-        return `<tr>
-            <td>${n}. ${mrq_esc(entry.text.replace('%YEAR%', year))}</td>
-            <td style="text-align:center;">${mark(entry.id, 'original')}</td>
-            <td style="text-align:center;">${mark(entry.id, 'photocopy')}</td>
-            <td style="text-align:center;">${fmdCell(entry.id)}</td>
-        </tr>`;
-    }).join('');
-    return `<div class="mpr-tbl-wrap"><table class="mpr-tbl">
-        <thead><tr><th>Requirements</th><th style="text-align:center;">Original</th><th style="text-align:center;">Photocopy</th><th style="text-align:center;">FMD Check</th></tr></thead>
-        <tbody>${body}</tbody>
-    </table></div>`;
+    return mpr_flatRequirementsChecklistHtml(MPR_LAA_REQUIREMENTS, MPR_LAA_MERGED_LEGACY_IDS, checklist, fiscalYear, editable);
 }
 
 /* ── CAF tab ───────────────────────────────────────────────── */
@@ -1563,10 +1792,11 @@ function mpr_render(r) {
                         : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`) +
                     `</div>` +
                 `</div>`),
-        mpr_card('Program, Sub-Program and Project',
+        // Dropped entirely for a direct COE draw, which cannot have any of the three — see mpr_isDirectCoe().
+        (mpr_isDirectCoe(r) ? '' : mpr_card('Program, Sub-Program and Project',
             mpr_row_('Program', mpr_named(r.program_name, r.program_code)) +
             mpr_row_('Sub-Program', mpr_named(r.sub_program_name, r.sub_program_code)) +
-            mpr_row_('Project', mpr_named(r.project_name, r.project_code))),
+            mpr_row_('Project', mpr_named(r.project_name, r.project_code)))),
         mpr_card('Budget Details (from the approved Budget / COB Proposal)', mpr_budgetDetailsCard(r)),
         // no Vendor row: the vendor is not part of the request's details, for the requesting office (View) or for FMD (Process)
         // Purchase Documents — commented out (not shown for now); uncomment to bring it back.
@@ -1579,7 +1809,7 @@ function mpr_render(r) {
         // balance). This table/editor is really an RFA/LAA concept (splitting ONE COB draw across several real
         // chart-of-accounts rows, mpr_coLinesHtml()) that used to also render for a CO-document CBA by mistake,
         // since the only check here was document_type, not allocation_type.
-        isCba ? '' : mpr_card('Budget Allocation Lines', mpr_linesHtml(r.line_transaction, String(r.document_type || '').toUpperCase() === 'CO', !mpr_viewOnly)),
+        isCba ? '' : mpr_card('Budget Allocation Lines', mpr_linesHtml(r.line_transaction, mpr_splitsAcrossAccounts(r), !mpr_viewOnly)),
         // Computed by FIMS (RFA only) — the Part II figures RfaPrintService::model() already works out from the
         // COB lines this RFA draws on, FMD only (PrintPayloadService::forAllocation() gates it server-side —
         // mpr_renderComputedFims()'s own doc comment). Starts as a loading placeholder: the data rides on the
@@ -1604,7 +1834,7 @@ function mpr_render(r) {
     // mpr_schedulePreviewRefresh()'s own comment on why this needs its own staleness token.
     mpr_$('mpr-purpose-input')?.addEventListener('change', mpr_schedulePreviewRefresh);
     mpr_$('mpr-desc-input')?.addEventListener('input', mpr_schedulePreviewRefresh);
-    mpr_coSetupLines(); // CO only, Process mode only — a no-op (no #mpr-co-lines-body) otherwise
+    mpr_coSetupLines(); // CO / COE, Process mode only — a no-op (no #mpr-co-lines-body) otherwise
     mpr_setButtons(canDecide);
     if (!mpr_viewOnly && isRfa) mpr_saroRenderBalance();   // the SARO already tagged to this RFA's project: its balance, and Endorse / Approve off when the RFA does not fit it
 
