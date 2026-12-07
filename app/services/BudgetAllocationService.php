@@ -1079,7 +1079,9 @@ class BudgetAllocationService
             }
             $number = trim((string) ($row['allocation_number'] ?? ''));
             if ($isFinal && $number === '') {
-                // (one that already has a number keeps it — approving never renumbers)
+                // (one that already has a number keeps it — approving never renumbers; normally it was given one at
+                // the Budget Officer's step already, see reserveAllocationNumber(), and this is only the fallback for
+                // a request that somehow reached the final approval without one)
                 $number = $this->nextAllocationNumber((string) ($row['allocation_type'] ?? ''), $row['document_type'] ?? null);
                 $set[] = 'allocation_number = '.App\QuotedValue($number, DataType::STRING, 'DB');
             }
@@ -1236,6 +1238,109 @@ class BudgetAllocationService
         }
     }
 
+    // -----------------------------------------------------------------------
+    // The allocation number, given EARLY — POST /budget_allocation/reserve_number/{id}
+    //
+    // The number used to be given only by the LAST approval (process(), $isFinal): the Budget Officer — the FIRST step
+    // of the chain, and the one who prints the certificate — saw an empty "CBA / RFA / LAA Number" and a blank spot on
+    // the printed form. The Process modal (readone/memo-process-readone.php, mpr_reserveNumber()) now asks for the
+    // number as it opens, so the number is on the record from that step on and every later step, every print and the
+    // final approval all show the SAME one (process() only numbers a request that has none, so it never renumbers it).
+    //
+    // Same rules process() applies, for the Budget Officer's step only: an FMD user (or a superadmin), a request that
+    // is under review AND at a step whose actor is the Budget Officer ('For Review', or 'Returned to Budget Officer').
+    // Nothing else about the request changes — not its status, not its review step: this only fills in the number.
+    //
+    // Numbering this early means a request that is later returned or cancelled KEEPS the number it took, so the series
+    // has gaps. That is by design and safe: nextAllocationNumber() counts every row it ever gave out (deleted ones
+    // included), so a number is still never given twice.
+    //
+    // Idempotent — a request that already has a number gets that one back and nothing is written.
+    //
+    // Returns { success, message, allocation_number }; a refusal for the caller's office or user level also carries
+    // `forbidden: true` (the route answers 403 for it).
+    // -----------------------------------------------------------------------
+    public function reserveAllocationNumber(int|string $id, ?int $userId = null): array
+    {
+        $inTransaction = false;
+        try {
+            // A superadmin has no restriction here either — same latitude process() gives them.
+            $isSuperAdmin = $this->isSuperAdmin($userId);
+            if (!$isSuperAdmin && !$this->isReviewer($userId)) {
+                return $this->fail('Only the Financial Management Department can process memo requests.') + ['forbidden' => true];
+            }
+
+            $id = (int) $id;
+            $found = $this->fetchById($id);
+            if (!$found['success']) {
+                return $found;
+            }
+            $row = $found['data'];
+
+            $existing = trim((string) ($row['allocation_number'] ?? ''));
+            if ($existing !== '') {
+                return ['success' => true, 'message' => 'This memo request already has its allocation number.', 'allocation_number' => $existing];
+            }
+
+            // Only the Budget Officer's own step gives the number — at any later step an un-numbered request is left
+            // alone (the final approval still covers it), so a Division Chief / Manager opening one changes nothing.
+            $step = $this->reviewStepOf($row);
+            if ($step === null || $step['actor'] !== self::REVIEW_STEPS[self::STATUS_FOR_REVIEW]['actor']) {
+                return $this->fail('A memo request is given its allocation number at the Budget Officer\'s step — this one is '
+                    .(($row['status_name'] ?? '') !== '' ? $row['status_name'] : 'without a status').'.');
+            }
+            if (!$isSuperAdmin && !$this->hasUserLevel($userId, $step['actor'])) {
+                return $this->fail("Only the {$step['actor']} can give this memo request its allocation number.") + ['forbidden' => true];
+            }
+
+            App\Execute('BEGIN', 'DB');
+            $inTransaction = true;
+
+            // nextAllocationNumber() takes the advisory lock that serializes numbering, held until this COMMIT — and
+            // the UPDATE itself only writes a row that STILL has no number, so two Budget Officers opening the same
+            // request at once cannot both write one.
+            $number = $this->nextAllocationNumber((string) ($row['allocation_type'] ?? ''), $row['document_type'] ?? null);
+            $done = App\ExecuteRow(
+                "UPDATE {$this->table}
+                    SET allocation_number = ".App\QuotedValue($number, DataType::STRING, 'DB').", updated_at = CURRENT_TIMESTAMP
+                  WHERE allocation_id = {$id} AND deleted_at IS NULL AND COALESCE(TRIM(allocation_number), '') = ''
+                  RETURNING allocation_number",
+                'DB'
+            );
+            if (!$done) {
+                App\Execute('ROLLBACK', 'DB');
+                $inTransaction = false;
+                // Numbered (or deleted) by somebody else between the read above and the UPDATE — whatever the record
+                // holds now is the answer; the number this call worked out is simply dropped, never forced over theirs.
+                $current = App\ExecuteRow("SELECT allocation_number FROM {$this->table} WHERE allocation_id = {$id} AND deleted_at IS NULL", 'DB');
+                $existing = is_array($current) ? trim((string) ($current['allocation_number'] ?? '')) : '';
+
+                return $existing !== ''
+                    ? ['success' => true, 'message' => 'This memo request already has its allocation number.', 'allocation_number' => $existing]
+                    : $this->fail('This memo request was changed by someone else in the meantime. Reload the list and try again.');
+            }
+
+            App\Execute('COMMIT', 'DB');
+            $inTransaction = false;
+
+            return [
+                'success' => true,
+                'message' => "Allocation number {$number} assigned to this memo request.",
+                'allocation_number' => $number,
+            ];
+        } catch (\Exception $e) {
+            if ($inTransaction) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $ignored) {
+                }
+            }
+            App\LogError('BudgetAllocationService::reserveAllocationNumber '.$e->getMessage());
+
+            return $this->fail('Failed to assign the allocation number.');
+        }
+    }
+
     /**
      * Where a request stands in the review chain, for the "Process" modal (GET /budget_allocation/read/{id} adds it as
      * data.review): in_review, the status it is in, who acts on it (actor, a user level name), the status an approval
@@ -1380,7 +1485,9 @@ class BudgetAllocationService
     //
     // <series> is two digits at least (01, 02, … 99, 100). It counts within one PREFIX (everything before the series),
     // so it starts again at 01 each month for each type — and never repeats within a prefix. Numbers of deleted
-    // requests count too, so a number is never given twice.
+    // requests count too, so a number is never given twice. A number is handed out at the BUDGET OFFICER's step
+    // (reserveAllocationNumber()), so a request later returned or cancelled keeps the one it took: gaps in the
+    // series are normal.
     // -----------------------------------------------------------------------
     public static function allocationNumberPrefix(string $type, ?string $documentType, \DateTimeInterface $at): string
     {
@@ -1401,10 +1508,11 @@ class BudgetAllocationService
     }
 
     /**
-     * The number a PRINTED RFA may show — read from the saved record, never taken from the browser. An RFA gets its number at its
-     * FINAL approval (process(): nextAllocationNumber()), so until then there is none to show: an RFA that is not Approved yet, one
-     * that was never saved, a deleted one, a request that is not an RFA, or a lookup that fails all answer with no number. Used by
-     * POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
+     * The number a PRINTED RFA may show — read from the saved record, never taken from the browser. An RFA gets its number at the
+     * BUDGET OFFICER's step (reserveAllocationNumber(), as the Process modal opens; the final approval still covers one that somehow
+     * reached it without a number), so the spot on the form is blank only while there genuinely is no number yet: an RFA still with
+     * its requesting office, one that was never saved, a deleted one, a request that is not an RFA, or a lookup that fails all answer
+     * with no number. Used by POST /print/rfa (routes/print.php), which blanks the form's RFA No. spot unless this has one.
      *
      * @return array{number: string, requesting_rc_id: string} both '' when there is nothing to print; requesting_rc_id lets the caller
      *                                                         check that the user may print this RFA (GlobalService::canPrintRfa)
@@ -1414,13 +1522,12 @@ class BudgetAllocationService
         $none = ['number' => '', 'requesting_rc_id' => ''];
         try {
             $id = (int) $id;
-            $approvedId = $id > 0 ? $this->getStatusIdByName(self::STATUS_APPROVED) : null;
-            if ($approvedId === null) {
+            if ($id <= 0) {
                 return $none;
             }
             $row = App\ExecuteRow(
                 "SELECT allocation_number, requesting_rc_id FROM {$this->table}
-                  WHERE allocation_id = {$id} AND deleted_at IS NULL AND allocation_type = 'RFA' AND status_id = {$approvedId}",
+                  WHERE allocation_id = {$id} AND deleted_at IS NULL AND allocation_type = 'RFA'",
                 'DB'
             );
 

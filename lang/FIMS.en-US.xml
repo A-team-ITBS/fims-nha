@@ -1,4 +1,4 @@
-<ew-language date="2026/12/5" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/7" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -107,6 +107,12 @@
     <menu id="993">
       <phrase id="menutext" value="Fund Utilization Monitoring" />
     </menu>
+    <menu id="996">
+      <phrase id="menutext" value="Expense Processing" />
+    </menu>
+    <menu id="997">
+      <phrase id="menutext" value="Special Program Funds" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -134,9 +140,6 @@
     <menu id="561">
       <phrase id="menutext" value="Accountable Forms Registry" />
     </menu>
-    <menu id="972">
-      <phrase id="menutext" value="Status of Fund" />
-    </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
     </menu>
@@ -151,6 +154,9 @@
     </menu>
     <menu id="992">
       <phrase id="menutext" value="Funding Registry" />
+    </menu>
+    <menu id="995">
+      <phrase id="menutext" value="Petty Cash Fund" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -217,6 +223,9 @@
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />
+    </menu>
+    <menu id="972">
+      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
@@ -2011,6 +2020,15 @@
     </table>
     <table id="cob_report">
       <phrase id="tblcaption" value="COB" />
+    </table>
+    <table id="pcf_page">
+      <phrase id="tblcaption" value="Petty Cash Fund" />
+    </table>
+    <table id="expense_proceessing_page">
+      <phrase id="tblcaption" value="Expense Processing" />
+    </table>
+    <table id="special_program_fund_ledger_page">
+      <phrase id="tblcaption" value="Special Program Funds" />
     </table>
   </project>
 </ew-language>
