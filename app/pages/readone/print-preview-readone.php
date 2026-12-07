@@ -271,6 +271,13 @@ const PRP_TYPES = {
     BIR1600PT: { title: 'BIR Form 1600-PT — Monthly Remittance Return of Other Percentage Taxes Withheld', print: 'print/bir1600pt', pdfOnly: true,
                prefill: p => 'print/prefill/bir1600pt?year=' + encodeURIComponent(p.fiscal_yr) + '&month=' + encodeURIComponent(p.month),
                form: 'prp_ffForm1600' },
+    BIR1600VT: { title: 'BIR Form 1600-VT — Monthly Remittance Return of Value-Added Tax Withheld', print: 'print/bir1600vt', pdfOnly: true,
+               prefill: p => 'print/prefill/bir1600vt?year=' + encodeURIComponent(p.fiscal_yr) + '&month=' + encodeURIComponent(p.month),
+               form: 'prp_ffForm1600' },
+    // payload { fiscal_yr, month } — any month of the quarter (the Remittance List opens it from the 3rd)
+    BIR1601EQ: { title: 'BIR Form 1601-EQ — Quarterly Remittance Return of Creditable Income Taxes Withheld (Expanded)', print: 'print/bir1601eq', pdfOnly: true,
+               prefill: p => 'print/prefill/bir1601eq?year=' + encodeURIComponent(p.fiscal_yr) + '&month=' + encodeURIComponent(p.month),
+               form: 'prp_ffForm1601eq' },
     // payload { fiscal_yr } — from Payroll Management → Annualization; `excel`: the alphalist of employees (Schedule 1) from the annualization
     BIR1604C: { title: 'BIR Form 1604-C — Annual Information Return of Income Taxes Withheld on Compensation', print: 'print/bir1604c', pdfOnly: true,
                excel: 'print/bir1604c/excel', excelLabel: 'Alphalist (Excel)',
@@ -913,6 +920,99 @@ function prp_ffForm0619e(box, data) {
         el.classList.toggle('edited', el.value !== String(ed[el.dataset.key] ?? ''));
         prp_ffDirty = true;
         if (/^i\d+[a-d]?$/.test(el.dataset.key)) recalc();
+    }));
+    box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
+        prp_payload[el.dataset.check] = el.checked;
+        el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
+        prp_ffDirty = true;
+    }));
+}
+
+/**
+ * The BIR 1601-EQ's Edit Form (Bir1601eqPrintService::prefill()): item 19 is locked to the quarter's EWT on the Remittance List (vendors and CoSW
+ * workers), shown per ATC (rows 13–18); 20 / 21 (the 1st / 2nd month's 0619-E remittances, prefilled with those months' EWT), 22–24, the penalties
+ * 27–29, NHA's RDO / contact / email, the signatory and Part III's payment (the 3rd month's BIR Remittance DV) are editable. 25, 26, 30 and 31
+ * follow as they're typed — the server computes them the same way when printing.
+ */
+function prp_ffForm1601eq(box, data) {
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ed = data.editable || {}, lk = data.locked || {}, fg = lk.figures || {};
+    prp_payload = Object.assign({ fiscal_yr: prp_payload.fiscal_yr, month: prp_payload.month }, ed);
+
+    const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
+        <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}</div>${inner}</div>`;
+    const inp  = (k, attrs = '') => `<input type="text" data-key="${k}" value="${esc(ed[k])}" autocomplete="off" ${attrs}>`;
+    const money = k => inp(k, 'inputmode="decimal" style="text-align:right;font-family:\'IBM Plex Mono\',monospace;"');
+    const lock = v => `<input type="text" value="${esc(v)}" readonly tabindex="-1">`;
+    const amt  = (id, v) => `<input type="text" class="lock" id="prp-ff-${id}" value="${peso(v)}" readonly tabindex="-1" style="text-align:right;font-family:'IBM Plex Mono',monospace;">`;
+    const line = (...cells) => `<div class="prp-ff-line">${cells.join('')}</div>`;
+    const L = { locked: true };
+    const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${String(cur) === v ? ' selected' : ''}>${t}</option>`).join('');
+    const rows = [['', '— none —'], ['32', '32 Cash / Bank Debit Memo'], ['33', '33 Check'], ['34', '34 Tax Debit Memo'], ['35', '35 Others (specify)']];
+    const over = [['', '— none —'], ['refund', 'To be refunded'], ['tcc', 'To be issued a Tax Credit Certificate'], ['carry', 'To be carried over as a tax credit']];
+    const th = 'padding:6px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;text-align:left;background:var(--afims-surface-subtle,#F4F7FA);';
+    const td = 'padding:5px 8px;border-top:1px solid var(--afims-border,#E4ECF2);font-size:var(--fs-sm);';
+    const r = 'text-align:right;';
+    const atc = lk.atc || [], months = lk.months || [], dvs = lk.remit_dvs || [];
+    const atcRows = atc.map((a, i) => `<tr><td style="${td}">${i < 6 ? 13 + i : '<i>attach</i>'}</td><td style="${td}font-weight:600;">${esc(a.atc_code) || '—'}</td><td style="${td}">${esc(a.nature)}</td>
+        <td style="${td}${r}">${peso(a.base)}</td><td style="${td}${r}">${a.rate !== null ? esc(Number(a.rate)) + '%' : '—'}</td><td style="${td}${r}font-weight:600;">${peso(a.amount)}</td></tr>`).join('');
+    const more = atc.length > 6 ? ' More than 6 ATC codes: the rest go on an attached sheet (item 5).' : '';
+
+    box.innerHTML = `
+        <div class="prp-ff-note">${['', '1st', '2nd', '3rd', '4th'][lk.quarter]} quarter ${esc(lk.year)} — the EWT withheld on ${esc(lk.vouchers)} released voucher(s) on the Remittance List
+            (vendors and CoSW workers; a percentage tax such as WB080 is filed on 1600-PT, a withholding VAT on 1600-VT, and both are left out). Item 19 is locked to those lines; NHA's details are fixed.${more}
+            Items 20 and 21 are prefilled with the EWT of ${esc((months[0] || {}).month_name)} (₱${peso((months[0] || {}).ewt)}) and ${esc((months[1] || {}).month_name)} (₱${peso((months[1] || {}).ewt)}) — what their 0619-E remitted.
+            ${dvs.length && !Number(lk.not_remitted) ? `Part III is prefilled from ${esc((months[2] || {}).month_name)}'s BIR Remittance DV ${esc(dvs.map(v => v.dv_no).join(', '))} — type the BIR receipt / eROR no.`
+              : `₱${peso(lk.not_remitted)} of ${esc((months[2] || {}).month_name)}'s EWT is not in a released BIR Remittance DV yet — fill in Part III when it is paid.`} Changes here apply to this printout only.</div>
+        <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the Remittance List / NHA</span>
+            <span><i class="lg-chg"></i>Changed from the prefilled value</span></div>
+        <div class="prp-ff-form">
+            <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>1601-EQ</b>January 2019 (ENCS)</div>
+                <div class="prp-ff-title">Quarterly Remittance Return of Creditable Income Taxes Withheld (Expanded)</div></div>
+            ${line(cell('1', 'For the Year (YYYY)', lock(lk.year), L), cell('2', 'Quarter', lock(['', '1st', '2nd', '3rd', '4th'][lk.quarter]), L),
+                   cell('3', 'Amended Return?', `<label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="checkbox" data-check="amended" style="width:auto;"${ed.amended ? ' checked' : ''}> Yes</label>`),
+                   cell('4', 'Any Taxes Withheld?', lock(Number(fg.i19) > 0 ? 'Yes' : 'No'), L), cell('5', 'Number of Sheet/s Attached', inp('sheets_attached', 'maxlength="2"')))}
+            <div class="prp-ff-part">Part I - Background Information</div>
+            ${line(cell('6', 'TIN', lock(lk.agent_tin), L), cell('7', 'RDO Code', inp('rdo_code', 'maxlength="5"')))}
+            ${line(cell('8', "Withholding Agent's Name", lock(lk.agent_name), L))}
+            ${line(cell('9', 'Registered Address', lock(lk.agent_address), { locked: true, style: 'flex:4 1 300px;' }), cell('9A', 'ZIP Code', lock(lk.agent_zip), L))}
+            ${line(cell('10', 'Contact Number', inp('contact_number')), cell('11', 'Category', lock('Government'), L), cell('12', 'Email Address', inp('email')))}
+            <div class="prp-ff-part">Part II - Computation of Tax</div>
+            <div style="overflow-x:auto;margin-bottom:8px;"><table style="width:100%;border-collapse:collapse;">
+                <thead><tr><th style="${th}">Item</th><th style="${th}">ATC</th><th style="${th}">Nature of Income Payment</th><th style="${th}${r}">Tax Base</th>
+                    <th style="${th}${r}">Rate</th><th style="${th}${r}">Tax Withheld</th></tr></thead>
+                <tbody>${atcRows}</tbody></table></div>
+            ${line(cell('19', 'Total Taxes Withheld for the Quarter', amt('i19', fg.i19), L))}
+            ${line(cell('20', 'Less: Remittances Made — 1st Month of the Quarter', money('i20')), cell('21', 'Less: Remittances Made — 2nd Month of the Quarter', money('i21')),
+                   cell('22', 'Over-remittance from Previous Quarter of the same taxable year', money('i22')))}
+            ${line(cell('23', 'Tax Remitted in Return Previously Filed (amended)', money('i23')), cell('24', 'Other Payments Made', money('i24')), cell('25', 'Total Remittances Made', amt('i25', fg.i25), L))}
+            ${line(cell('26', 'Tax Still Due / (Over-remittance)', amt('i26', fg.i26), L))}
+            ${line(cell('27', 'Surcharge', money('i27')), cell('28', 'Interest', money('i28')), cell('29', 'Compromise', money('i29')), cell('30', 'Total Penalties', amt('i30', fg.i30), L))}
+            ${line(cell('31', 'TOTAL AMOUNT STILL DUE / (Over-remittance)', amt('i31', fg.i31), L),
+                   cell('', 'If over-remittance, mark one', `<select data-key="over_option">${opts(over, ed.over_option)}</select>`))}
+            <div class="prp-ff-part">Signature (Non-Individual)</div>
+            ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }), cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
+            ${line(cell('', 'Tax Agent Accreditation No. / Attorney\'s Roll No.', inp('tax_agent_no')), cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`), cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
+            <div class="prp-ff-part">Part III - Details of Payment</div>
+            ${line(cell('', 'Paid by', `<select data-key="payment_row">${opts(rows, ed.payment_row)}</select>`),
+                   cell('', 'Drawee Bank / Agency', inp('pay_bank')), cell('', 'Number (last 6 characters print)', inp('pay_no')))}
+            ${line(cell('', 'Date', `<input type="date" data-key="pay_date" value="${esc(ed.pay_date)}">`), cell('', 'Amount', money('pay_amt')), cell('', '35 Others — specify (7 characters)', inp('pay_specify', 'maxlength="7"')))}
+        </div>`;
+
+    // the totals follow the typed items (the server computes them the same way): 25 = 20 + … + 24, 26 = 19 − 25, 30 = 27 + 28 + 29, 31 = 26 + 30
+    const num = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    const r2 = x => Math.round(x * 100) / 100;
+    const recalc = () => {
+        const g = k => num(prp_payload[k]);
+        const i25 = r2(g('i20') + g('i21') + g('i22') + g('i23') + g('i24')), i26 = r2(Number(fg.i19) - i25), i30 = r2(g('i27') + g('i28') + g('i29'));
+        Object.entries({ i25, i26, i30, i31: r2(i26 + i30) }).forEach(([k, v]) => { $prp('prp-ff-' + k).value = peso(v); });
+    };
+    box.querySelectorAll('[data-key]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        prp_payload[el.dataset.key] = el.value;
+        el.classList.toggle('edited', el.value !== String(ed[el.dataset.key] ?? ''));
+        prp_ffDirty = true;
+        if (/^i\d+$/.test(el.dataset.key)) recalc();
     }));
     box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
         prp_payload[el.dataset.check] = el.checked;

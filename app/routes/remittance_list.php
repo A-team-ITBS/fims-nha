@@ -16,7 +16,8 @@ use PHPMaker2024\FIMS\Service\RemittanceListService;
  *   GET /remittance-list/summary?fiscal_yr=&period=                                             the month's remittance: per BIR tax (and the rates of what is ready) — withheld / ready to remit / in a Remittance DV / remitted — and its DVs
  *   GET /remittance-list/tax-summary?period=YYYY-MM                                             the "Summary of Tax Deductions" of ONE month in detail: totals, per tax and ATC code, per vendor (with TIN), and the Remittance DVs already made
  *   GET /remittance-list/taxes?fiscal_yr=&period=&scope={OPEN|REMITTED|ALL}                     the month's tax lines: OPEN = what the next Create DV pays, REMITTED = already in a Remittance DV, ALL = both (the page's summary of taxes withheld)
- *   GET /remittance-list/atc-codes?period=YYYY-MM                                               the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
+ *   GET /remittance-list/breakdown?period=YYYY-MM                                               the month's tax lines by ATC code for the breakdown under each tax: { EWT | VAT | PT: { rows, base, amount } } (EWT rows pair an individual's code with a non-individual's)
+ *   GET /remittance-list/atc-codes?period=YYYY-MM                                             the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
  *   GET /remittance-list/dv-data/{YYYY-MM}                                                      Remittance DV form fill for that month's withholding (all taxes, all vendors)
  * period = 'YYYY-MM' (the voucher's DV date). See RemittanceListService for what is listed and when a voucher's deductions appear.
  */
@@ -107,6 +108,19 @@ $app->get('/remittance-list/taxes', function ($request, $response, $args) use ($
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
         LogError('GET /remittance-list/taxes ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The breakdown under each tax of the page's summary: the month's tax lines grouped by ATC code (EWT: an individual's code beside a non-individual's), with tax base and tax withheld
+$app->get('/remittance-list/breakdown', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->fetchTaxBreakdown(array_intersect_key($request->getQueryParams(), ['period' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/breakdown ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
