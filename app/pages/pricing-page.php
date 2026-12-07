@@ -2,6 +2,29 @@
 namespace PHPMaker2024\FIMS;
 @session_start();
 $_prq_api = Config('API.FIMS_URL');
+
+// WHO MAY CREATE / EDIT / DELETE — decided by the user's office (uac.users.rc_id): the Financial Management Department (its rc_code
+// 35-074-0000000-032 — compared by rc_code, not rc_id, whose format differs between datasets; rc_id 013 here) and the superadmin (the built-in
+// administrator, or a user whose level list has -1). Everybody else — Accounting, every other office, a user with no RC — only views (the
+// Create button, the rows' Edit / Delete and the View modal's Edit / Delete are not shown). The API enforces the same rule (the write routes of
+// app/routes/pricing_requests.php answer 403 — GlobalService::isFmdUser / isSuperAdminUser). FAILS CLOSED: a failed lookup only views.
+$_prq_userId = (int) CurrentUserID();
+$_prq_canManage = $_prq_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
+if (!$_prq_canManage && $_prq_userId > 0) {
+    try {
+        $_prq_u = ExecuteRow(
+            'SELECT u.user_level_id, rc.rc_code FROM uac.users u LEFT JOIN fims.responsibility_code rc ON rc.rc_id = u.rc_id WHERE u.user_id = '.$_prq_userId,
+            'DB'
+        ) ?: null;
+        if ($_prq_u) {
+            $_prq_canManage = in_array('-1', array_map('trim', explode(',', (string) ($_prq_u['user_level_id'] ?? ''))), true)
+                || trim((string) ($_prq_u['rc_code'] ?? '')) === '35-074-0000000-032';
+        }
+    } catch (\Throwable $e) {
+        $_prq_canManage = false;
+        LogError('pricing-page: could not look up the current user\'s office / level — '.$e->getMessage());
+    }
+}
 ?>
 
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,10 +51,12 @@ $_prq_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
+            <?php if ($_prq_canManage) { /* FMD / superadmin only */ ?>
             <button id="prq-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Create a pricing request">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Create
             </button>
+            <?php } ?>
         </div>
     </div>
 
@@ -100,6 +125,7 @@ $_prq_api = Config('API.FIMS_URL');
 const PRQ_API = '<?php echo $_prq_api; ?>' + '/pricing_requests';
 const PRQ_PROJECT_API = '<?php echo $_prq_api; ?>' + '/project';
 const PRQ_ATTACHMENT_API = '<?php echo $_prq_api; ?>' + '/pricing_request_attachments';
+const PRQ_CAN_MANAGE = <?= json_encode($_prq_canManage) ?>;   // FMD / superadmin: Create, Edit, Delete; everybody else View only (the API refuses them too)
 
 const $prq = id => document.getElementById(id);
 
@@ -133,6 +159,12 @@ let prq_rows = {};        // id -> row of the page currently listed
 
 function prq_bootstrap() {
     prq_bindEvents();
+    // View only: the View modal (readone/pricing-request-readone.php) keeps Close alone, still on the right (its footer is space-between with Delete on the left)
+    if (!PRQ_CAN_MANAGE) {
+        ['prqv-btn-edit', 'prqv-btn-delete'].forEach(id => { const b = $prq(id); if (b) b.style.display = 'none'; });
+        const closeGroup = $prq('prqv-btn-close')?.parentElement;
+        if (closeGroup) closeGroup.style.marginLeft = 'auto';
+    }
     // The selects must be filled before a record is opened for edit, or its office would save back as blank.
     prq_loadProjects();
     prq_loadOffices();
@@ -225,14 +257,14 @@ function prq_renderTable(rows) {
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                 View
             </button>
-            <button class="nha-btn-act edit" onclick="prq_edit(${Number(r.id)})" title="Edit">
+            ${PRQ_CAN_MANAGE ? `<button class="nha-btn-act edit" onclick="prq_edit(${Number(r.id)})" title="Edit">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                 Edit
             </button>
             <button class="nha-btn-act danger" onclick="prq_delete(${Number(r.id)})" title="Delete">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                 Delete
-            </button>
+            </button>` : ''}
         </td>
     </tr>`).join('');
 }
@@ -263,6 +295,7 @@ function prq_goTo(page) {
 
 /* Delete — asks first; removes the request and its supporting documents. Resolves true when deleted. */
 async function prq_delete(id) {
+    if (!PRQ_CAN_MANAGE) return false;
     const r = prq_rows[id];
     const label = r ? `'${r.project_name || r.project_code}'${r.type_of_request ? ` (${r.type_of_request})` : ''}` : `#${id}`;
     if (!confirm(`Delete the pricing request for ${label}?\n\nIts supporting documents will be deleted too. This cannot be undone.`)) return false;
@@ -286,6 +319,7 @@ async function prq_delete(id) {
 
 /* Edit — read the full record first (the list rows carry no documents and may be stale). */
 async function prq_edit(id) {
+    if (!PRQ_CAN_MANAGE) return;
     window.PagePreloader?.show();
     try {
         const res  = await fetch(`${PRQ_API}/read/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
@@ -367,6 +401,7 @@ function prq_renderDistricts() {
 
 /* ── Modal ─────────────────────────────────────────────────── */
 function prq_openModal(row = null) {
+    if (!PRQ_CAN_MANAGE) return;
     prq_hideErr();
     $prq('prq-form').reset();
     $prq('prq-id').value = row?.id || '';

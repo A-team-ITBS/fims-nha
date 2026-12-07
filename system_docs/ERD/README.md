@@ -78,7 +78,7 @@
 | Fund Sourcing | [Fund Sourcing Dashboard](#fund-sourcing-dashboard) | Partial — the "Fund Sourcing" group (330) is not defined in `views/menu.php`, so these four items may not show |
 | Fund Sourcing | [Supplemental Funds](#supplemental-funds) | Built |
 | Fund Sourcing | [Trust Funds](#trust-funds) | Built |
-| Fund Sourcing | [Pricing](#pricing) | Partial |
+| Fund Sourcing | [Pricing](#pricing) | Built |
 | Administration | [Position Management](#position-management) | Built |
 | Administration | [User Access Management](#user-access-management) | Built |
 | Administration | [User Level Management](#user-level-management) | Built |
@@ -2042,9 +2042,10 @@ erDiagram
 
 ### Pricing
 
-- **Status:** Partial — `app/pages/pricing-page.php` is 0 bytes, so the menu shows nothing. The backend and modals do exist: `app/pages/form/pricing-request-form.php`, `app/pages/readone/pricing-request-readone.php`, `app/routes/pricing_requests.php` and `app/services/PricingRequestService.php`. The form expects a `prq_save()` defined in the empty host page.
+- **Status:** Built — `app/pages/pricing-page.php` lists the requests (search, Status filter, paging) with View / Edit / Delete and a Create button; it hosts `app/pages/form/pricing-request-form.php` (its `prq_save()`) and `app/pages/readone/pricing-request-readone.php`, on `app/routes/pricing_requests.php` and `app/services/PricingRequestService.php`.
+- **Who may create / edit / delete (2026-12-07):** the **Financial Management Department** (the user's RC — `uac.users.rc_id` → `fims.responsibility_code.rc_code` = `35-074-0000000-032`, rc_id `013` here) and the **superadmin** (the built-in administrator, or a level list with `-1`). **Everybody else — Accounting (`012`), every other office, a user with no RC — only views:** the page does not show Create, the rows' Edit / Delete or the View modal's Edit / Delete (`$_prq_canManage` → `PRQ_CAN_MANAGE`), and the API's add / update / delete / attachment delete answer them 403 (`GlobalService::isFmdUser` / `isSuperAdminUser`). Same rule as the Funding Registry.
 - **Code:** routes `GET /pricing_requests/all|list|read/{id}`, `POST /pricing_requests/add`, `PUT|POST|PATCH /pricing_requests/update/{id}` (multipart with a `data` JSON field + `doc_file_N`), `GET /pricing_request_attachments/list`, `DELETE /pricing_request_attachments/delete/{id}`; service `PricingRequestService.php`.
-- **Tables written:** fims.pricing_requests (hard DELETE in the service; no route exposes it), fims.pricing_request_attachments (soft delete). **Tables read:** fims.project, uac.offices.
+- **Tables written:** fims.pricing_requests (hard DELETE in the service, through `DELETE /pricing_requests/delete/{id}`), fims.pricing_request_attachments (soft delete). **Tables read:** fims.project, uac.offices.
 - **Status workflow:** `status` is free VARCHAR(50). No CHECK constraint or settings_status link was found. The routing timeline is date_received → FSG → OGM → approved, with day counts.
 
 ```mermaid
