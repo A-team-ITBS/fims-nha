@@ -134,9 +134,6 @@
     <menu id="561">
       <phrase id="menutext" value="Accountable Forms Registry" />
     </menu>
-    <menu id="972">
-      <phrase id="menutext" value="Status of Fund" />
-    </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
     </menu>
@@ -220,6 +217,9 @@
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />
+    </menu>
+    <menu id="972">
+      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
