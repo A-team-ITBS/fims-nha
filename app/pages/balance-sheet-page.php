@@ -174,7 +174,7 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                     <option value="condensed">Condensed</option>
                 </select>
             </div>
-            <div class="nha-filter-group">
+            <div id="bs-status-group" class="nha-filter-group">
                 <label class="nha-filter-label">Status</label>
                 <span id="bs-badge" class="nha-bdg nha-bdg-gray">—</span>
             </div>
@@ -478,20 +478,21 @@ function bs_renderFilterNote(d) {
     line.style.display = text ? 'block' : 'none';
     note.textContent = text ? 'Filtered by ' + text + '. With some account types left out, Assets need not equal Liabilities + Equity.' : '';
     note.style.display = text ? 'block' : 'none';
+    // A filtered sheet leaves account types out and need not balance, so Status is hidden while filtered.
+    $bs('bs-status-group').style.display = text ? 'none' : '';
 }
 
-/* Balanced → green; filtered and not balanced → neutral "Filtered"; otherwise red "Out of balance" + the difference. */
+/* Balanced → green "Balanced"; otherwise red "Difference" + the difference box. While a GL Account
+   filter is on, the Status group is hidden (bs_renderFilterNote) and no difference box is shown. */
 function bs_setBadge(d) {
     const badge = $bs('bs-badge'), diff = $bs('bs-diff');
     if (d.balanced) {
         badge.className = 'nha-bdg nha-bdg-green';
         badge.textContent = 'Balanced';
-    } else if (d.filtered) {
-        badge.className = 'nha-bdg nha-bdg-blue';
-        badge.textContent = 'Filtered';
     } else {
         badge.className = 'nha-bdg nha-bdg-red';
-        badge.textContent = 'Out of balance';
+        badge.textContent = 'Difference';
+        if (d.filtered) return;
         diff.style.display = 'block';
         diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
             '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
