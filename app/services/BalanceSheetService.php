@@ -208,10 +208,11 @@ class BalanceSheetService
                  LEFT JOIN subgroup_of so ON so.acc_id = gl.account_id
                  LEFT JOIN {$this->tableCoa} sg ON sg.account_id = so.subgroup_id
                  LEFT JOIN posted p      ON p.gl_account_id = gl.account_id
-                 WHERE gl.posting_allowed = TRUE
-                   AND gl.status = 'Active'
-                   AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)
-                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5'){$coaWhere}
+                 WHERE gl.status = 'Active'
+                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5')
+                   AND (LENGTH(gl.account_code) - LENGTH(REPLACE(gl.account_code, '-', ''))) = 3
+                   AND gl.account_id IN (SELECT gl_account_id FROM gl_of)
+                   AND gl.account_code NOT IN ('1-00-00-000', '2-00-00-000', '3-00-00-000', '4-00-00-000', '5-00-00-000')
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];
@@ -292,7 +293,7 @@ class BalanceSheetService
                  WHERE gl.posting_allowed = TRUE
                    AND gl.status = 'Active'
                    AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)
-                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5'){$coaWhere}
+                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5')
                  ORDER BY gl.account_code, b.book_id",
                 'DB'
             ) ?: [];
