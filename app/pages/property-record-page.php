@@ -215,6 +215,10 @@ try {
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Lapsing Schedule
             </button>
+            <button id="prp-rec-fd" type="button" class="nha-btn-hdr" title="List of the Fully Depreciated items, by category — the donated assets and the others together (print for signature)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Fully Depreciated
+            </button>
             <button id="prp-rec-qdep" type="button" class="nha-btn-hdr" title="Preview the Depreciation Schedule of the property records (the donated assets together), print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Depreciation Schedule
@@ -222,6 +226,10 @@ try {
             <button id="prp-don-lapsing" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Lapsing Schedule of the donated assets (one page per category, or the selected category), print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Lapsing Schedule
+            </button>
+            <button id="prp-don-fd" type="button" class="nha-btn-hdr" style="display:none;" title="List of the Fully Depreciated items, by category — the donated assets and the others together (print for signature)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Fully Depreciated
             </button>
             <button id="prp-don-qdep" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Depreciation Schedule of the donated assets, print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -268,6 +276,7 @@ try {
                             <option value="2">Returned: Unserviceable</option>
                             <option value="3">Returned: Serviceable</option>
                             <option value="4">Donation</option>
+                            <option value="SERVICEABLE">Serviceable</option>
                         </select>
                     </div>
                     <div class="nha-filter-group">
@@ -386,7 +395,7 @@ try {
         <!-- Donated Assets tab: the donated assets as a register -->
         <div id="prp-don-reg-wrap" style="display:none;">
             <div class="nha-table-wrap"><div class="nha-tbl-scroll">
-                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:12%"><col style="width:21%"><col style="width:6%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:5%"></colgroup>
+                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:9%"><col style="width:18%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:6%"><col style="width:6%"><col style="width:5%"><col style="width:6%"><col style="width:6%"></colgroup>
                     <thead><tr>
                         <th>Responsibility Area</th>
                         <th>Complete description of item</th>
@@ -399,6 +408,8 @@ try {
                         <th>Accumulated<br>Depreciation</th>
                         <th>Book Value</th>
                         <th>Remarks ****</th>
+                        <th>Status</th>
+                        <th>Actions</th>
                     </tr></thead>
                     <tbody id="prp-don-reg-tbody"></tbody>
                 </table>
@@ -452,7 +463,8 @@ try {
                 <div id="prp-ed-err" class="prp-err" style="display:none;margin-bottom:12px;"></div>
                 <div id="prp-ed-ctx" style="font-size:12px;color:var(--afims-text-muted, #62657E);margin-bottom:12px;"></div>
                 <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Item Description</label><textarea id="prp-ed-desc" class="nha-filter-input" rows="3" style="width:100%;height:auto;padding:8px 10px;"></textarea></div>
-                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
+                <div id="prp-ed-dep-g" class="nha-filter-group" style="margin-bottom:12px;display:none;"><label class="nha-filter-label">Department</label><input type="text" id="prp-ed-dep" class="nha-filter-input" style="width:100%;" maxlength="50" placeholder="e.g. ACC"></div>
+                <div id="prp-ed-loc-g" class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
                 <div class="nha-filter-group"><label class="nha-filter-label">Property Number</label><div id="prp-ed-pns"></div></div>
             </div>
             <div class="nha-modal-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
@@ -683,7 +695,8 @@ try {
 
 const PRP_API = '<?php echo $_prp_api; ?>' + '/property-record';
 const PRP_PAGE_SIZE = 15;
-const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED' };
+const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED', SERVICEABLE: '#16A34A' };
+const PRP_STATUS_LABEL = { SERVICEABLE: 'Serviceable' };   // an item added from the IAR module or as a donation is Serviceable (donated or not)
 
 // saved records
 let prp_pis   = [];                       // the items saved from the PIS
@@ -717,7 +730,7 @@ function prp_date(v) {
 const prp_dash = v => (v === null || v === undefined || String(v).trim() === '') ? '—' : prp_esc(v);
 function prp_badge(code, label) {
     const c = PRP_STATUS_COLOR[code] || '#6B7280';
-    return `<span class="nha-bdg" style="color:${c};background:color-mix(in srgb, ${c} 14%, #fff);white-space:nowrap;">${prp_esc(label || code)}</span>`;
+    return `<span class="nha-bdg" style="color:${c};background:color-mix(in srgb, ${c} 14%, #fff);white-space:nowrap;">${prp_esc(label || PRP_STATUS_LABEL[code] || code)}</span>`;
 }
 function prp_specs(it) {
     return [it.model_no && it.model_no !== 'N/A' && it.model_no !== '0' ? 'Model: ' + it.model_no : '',
@@ -835,7 +848,7 @@ function prp_iarRow(it, i) {
         departments: [], department: '', location: it.location || '', edit_key: it.edit_key || '', iar_number: it.iar_number, jev_no: it.jev_no, jev_date: it.jev_date, dv_no: it.dv_no, saved_po: it.po_number, po_no: it.po_number, donated: false, date_acquired: it.date_acquired,
         property_nos: it.property_no ? [it.property_no] : [], property_no: it.property_no || '', cost, acq_cost: cost, add_cost: 0, total_cost: cost, life_years: prp_lifeMonths(it.account_code) / 12, salvage: r2(cost * 0.1),
         accum_begin: begin, depr_year: r2(Math.max(0, d.accum - begin)), monthly_depr: d.monthly, accum_depr: d.accum, book_value: d.nbv, remarks: d.fully ? 'Fully Depreciated' : '',
-        status: '', statuses: [], units: [], gl_code: prp_glOf(it.account_code), category: it.account_title, sub_category: '', rc_name: it.rc_name || '' };
+        status: 'SERVICEABLE', statuses: ['SERVICEABLE'], units: [], gl_code: prp_glOf(it.account_code), category: it.account_title, sub_category: '', rc_name: it.rc_name || '' };
 }
 /* the register = the items saved from the PIS + the IAR items (not the donated assets: they are on their own tab); then the cards and the filters */
 function prp_rebuild() {
@@ -1337,6 +1350,8 @@ function prp_syncTab() {
     $prp('prp-don-reg-wrap').style.display = '';
     $prp('prp-iar-section').style.display = prp_tab === 'donated' ? '' : 'none';   // Property Records tab: the old register; the filters + list of this section are the Donated Assets tab's
     $prp('prp-don-lapsing').style.display = prp_tab === 'donated' ? '' : 'none';
+    $prp('prp-don-fd').style.display = prp_tab === 'donated' ? '' : 'none';
+    $prp('prp-rec-fd').style.display = prp_tab === 'records' ? '' : 'none';
     $prp('prp-cats-wrap').style.display = prp_tab === 'records' ? '' : 'none';
     $prp('prp-rec-lapsing').style.display = prp_tab === 'records' ? '' : 'none';
     $prp('prp-rec-qdep').style.display = prp_tab === 'records' ? '' : 'none';
@@ -1363,6 +1378,7 @@ function prp_bindIar() {
     $prp('prp-i-expand').addEventListener('click', prp_expandAllIar);
     $prp('prp-don-lapsing').addEventListener('click', () => prp_sigAsk(prp_donLapsing));
     $prp('prp-rec-lapsing').addEventListener('click', () => prp_sigAsk(prp_recLapsing));
+    ['prp-rec-fd', 'prp-don-fd'].forEach(id => $prp(id).addEventListener('click', () => prp_sigAsk(prp_fullyDepr)));
     let timer;
     $prp('prp-i-q').addEventListener('input', e => {
         $prp('prp-i-clear').hidden = !e.target.value;
@@ -1428,7 +1444,7 @@ function prp_renderDonReg(match) {
         for (let i = Math.max(1, prp_donPage - 2); i <= Math.min(last, prp_donPage + 2); i++) pages.push(`<button class="nha-pag-btn${i === prp_donPage ? ' active' : ''}" onclick="prp_donGo(${i})">${i}</button>`);
         pbox.innerHTML = `<button class="nha-pag-btn${prp_donPage === 1 ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage - 1})">‹</button>` + pages.join('') + `<button class="nha-pag-btn${prp_donPage === last ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage + 1})">›</button>`;
     }
-    if (!items.length) { body.innerHTML = '<tr><td colspan="11"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + (prp_tab === 'donated' ? 'No donated assets found.' : 'No property records found.') + '</span></div></td></tr>'; return; }
+    if (!items.length) { body.innerHTML = '<tr><td colspan="13"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + (prp_tab === 'donated' ? 'No donated assets found.' : 'No property records found.') + '</span></div></td></tr>'; return; }
     const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
     body.innerHTML = items.map(it => {
         const d = prp_depr(it), cost = Number(it.amount || 0);
@@ -1444,7 +1460,24 @@ function prp_renderDonReg(match) {
             <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(cost)}</strong></td>
             <td style="vertical-align:top;color:#dc2626;" class="prp-money">${prp_money(d.accum)}</td>
             <td style="vertical-align:top;color:#16a34a;font-weight:700;" class="prp-money">${prp_money(d.nbv)}</td>
-            <td style="vertical-align:top;font-style:italic;font-size:11px;">${d.fully ? 'Fully Depreciated' : ''}</td></tr>`;
+            <td style="vertical-align:top;font-style:italic;font-size:11px;">${d.fully ? 'Fully Depreciated' : ''}</td>
+            <td style="vertical-align:top;text-align:center;">${prp_badge('SERVICEABLE')}</td>
+            <td style="vertical-align:top;text-align:center;"><div class="prp-menu">
+                <button type="button" class="prp-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="prp_toggleMenu(this)">
+                    <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+                    Actions
+                </button>
+                <div class="prp-menu-drop">
+                    <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_viewDon(${prp_iar.indexOf(it)});">
+                        <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                        View
+                    </button>
+                    <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_editDon(${prp_iar.indexOf(it)});">
+                        <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        Edit
+                    </button>
+                </div>
+            </div></td></tr>`;
     }).join('');
 }/* ══════════════════════════════════════════════════════════════
    EDIT an item (Actions → Edit; the Donated Assets list's Edit): only the Location within the responsibility center, the Property Number and the Item Description.
@@ -1453,7 +1486,12 @@ function prp_renderDonReg(match) {
 ═══════════════════════════════════════════════════════════════ */
 let prp_edUnits = [];
 let prp_edDefault = '';
-function prp_editOpen(ctx, desc, location, units) {
+let prp_edDon = false;   // a donated asset: Description, Property Number and Department
+function prp_editOpen(ctx, desc, location, units, dept) {
+    prp_edDon = dept !== undefined;
+    $prp('prp-ed-dep-g').style.display = prp_edDon ? '' : 'none';
+    $prp('prp-ed-loc-g').style.display = prp_edDon ? 'none' : '';
+    $prp('prp-ed-dep').value = dept || '';
     prp_edUnits = units;
     prp_edDefault = desc || '';   // the description as the list shows it: kept as is unless the user types another
     $prp('prp-ed-err').style.display = 'none';
@@ -1469,6 +1507,12 @@ function prp_editIar(i, shown) {
     const full = shown || it.desc_override || ('1 ' + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''));
     prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, it.location, [{ key: it.edit_key, property_no: it.property_no || '', label: it.description }]);
 }
+function prp_editDon(i) {
+    const it = prp_iar[i];
+    if (!it || !it.edit_key) { prp_toast('This item cannot be edited.', 'warning'); return; }
+    const full = it.desc_override || ('1 ' + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''));
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, '', [{ key: it.edit_key, property_no: it.property_no || '', label: it.description }], it.procured_by_dept || '');
+}
 function prp_editReg(i) {
     const it = prp_items[i];
     if (!it) return;
@@ -1480,7 +1524,7 @@ function prp_editReg(i) {
 async function prp_editSave() {
     const err = $prp('prp-ed-err'), btn = $prp('prp-ed-save');
     const desc = $prp('prp-ed-desc').value.trim(), loc = $prp('prp-ed-loc').value.trim();
-    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, location: loc }));
+    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, ...(prp_edDon ? { department: $prp('prp-ed-dep').value.trim() } : { location: loc }) }));
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
@@ -1819,76 +1863,84 @@ function prp_expandAllIar() {
 }
 function prp_toggleIar(code) { prp_iarOpen.has(code) ? prp_iarOpen.delete(code) : prp_iarOpen.add(code); prp_renderIar(); }
 
-function prp_openIar(i) {
-    const it = prp_iar[i];
-    if (!it) return;
+/* ONE details window for every item of the lists — an item of the IAR module, a donated asset, an item saved from the PIS: the item, its source (Purchase Order / Donation), the responsibility center and department, the cost and the depreciation */
+function prp_details(d) {
     const row  = (k, v) => `<div class="prp-md-row"><div class="prp-md-k">${k}</div><div class="prp-md-v">${v}</div></div>`;
-    $prp('prp-md-title').firstElementChild.textContent = 'Item Details';
-    $prp('prp-md-ref').textContent = it.account_code || '';
-    $prp('prp-md-status').innerHTML = '';
-    $prp('prp-modal-body').innerHTML = `<div class="prp-md-card">` +
-        row('Description - Item', prp_dash(it.description)) +
-        row('Responsibility Center', prp_dash(it.rc_name)) +
-        row('Acq. Date', prp_date(it.date_acquired)) +
-        row('Serial No.', prp_dash(it.serial_no)) +
-        row('Prop. No.', prp_dash(it.property_no)) +
-        row('Acquisition Cost', `<span class="prp-md-num">${prp_money(it.amount)}</span>`) +
-        `</div>`;
+    const card = (title, inner) => `<div class="prp-md-card"><h4 class="prp-md-card-title">${title}</h4>${inner}</div>`;
+    const num  = v => `<span class="prp-md-num">${prp_money(v)}</span>`;
+    const code = v => `<span class="prp-md-code">${prp_dash(v)}</span>`;
+    $prp('prp-md-title').firstElementChild.textContent = d.title;
+    $prp('prp-md-ref').textContent = d.ref || '';
+    $prp('prp-md-status').innerHTML = d.status;
+    $prp('prp-modal-body').innerHTML =
+        card(d.kind,
+            row('Description', prp_dash(d.description)) +
+            row('Category', prp_dash(d.category) + (d.gl ? ` <span class="prp-md-muted">(${prp_esc(d.gl)})</span>` : '')) +
+            row('Serial No.', prp_dash(d.serial)) +
+            row('Property Number', code(d.property_no))) +
+        card(d.srcTitle, d.src) +
+        card('Responsibility Center &amp; Department',
+            row('Responsibility Center', prp_dash(d.rc) + (d.rcSub ? `<div class="prp-md-sub">${prp_esc(d.rcSub)}</div>` : '')) +
+            row(d.deptLabel, d.dept)) +
+        (d.extra || '') +
+        card('Cost &amp; Depreciation',
+            row('Total Book Balance', num(d.cost)) +
+            row('Estimated Useful Life', prp_esc(d.life) + ' years') +
+            row('Salvage / Residual Value', num(d.salvage)) +
+            row('Accumulated Depreciation, January 1, ' + new Date().getFullYear(), num(d.begin)) +
+            row('Depreciation for the Year', num(d.year)) +
+            row("Monthly Depr'n.", num(d.monthly)) +
+            row('Accumulated Depreciation', num(d.accum)) +
+            row('Book Value', num(d.book)) +
+            row('Remarks', d.remarks ? prp_esc(d.remarks) : '<span class="prp-md-muted">—</span>'));
     $prp('prp-overlay').classList.add('open');
 }
+/* an item of the IAR module or a donated asset (prp_iar): its row of the register carries the depreciation */
+function prp_iarDetails(i, donated) {
+    const it = prp_iar[i];
+    if (!it) return;
+    const r = prp_iarRow(it, i), row = (k, v) => `<div class="prp-md-row"><div class="prp-md-k">${k}</div><div class="prp-md-v">${v}</div></div>`;
+    const code = v => `<span class="prp-md-code">${prp_dash(v)}</span>`;
+    const full = it.desc_override || (donated ? '1 ' : '') + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : '');
+    const docs = (it.documents && it.documents.length ? it.documents : ['Deed of Donation']).map((n, k) => `<a href="#" class="prp-doc" onclick="prp_openDeed(${it.donation_id}, ${k});return false;">${prp_esc(n)}</a>`).join('<br>');
+    const jev = (it.jev_no ? code(it.jev_no) : '<span class="prp-md-muted">—</span>') + (it.jev_date ? ' · ' + prp_date(it.jev_date) : '');
+    prp_details({
+        title: donated ? 'Donated Asset Details' : 'Item Details', ref: donated ? it.po_number : (it.iar_number || it.po_number), status: prp_badge('SERVICEABLE'),
+        kind: donated ? 'Donated Asset' : 'Property Record', description: full, category: it.category || it.account_title, gl: it.account_code, serial: it.serial_no, property_no: it.property_no,
+        srcTitle: donated ? 'Donation' : 'Purchase Order',
+        src: donated
+            ? row('Donation Number', code(it.po_number)) + row('Date Acquired / Donated', prp_date(it.date_acquired)) + row('Donor Department', prp_dash(it.department)) + row('Particular Document', docs) + row('JEV Reference / Date', jev)
+            : row('IAR Number', it.iar_number ? code(it.iar_number) : '<span class="prp-md-muted">—</span>') + row('PO Number', code(it.po_number)) + row('Delivery Receipt', prp_dash(it.dr_number)) + row('Date Acquired', prp_date(it.date_acquired)) + row('JEV Reference / Date', jev) + row('Disbursement Voucher', prp_dash(it.dv_no)),
+        rc: it.rc_name, deptLabel: donated ? 'Department' : 'Location/Department within Responsibility Area',
+        dept: donated ? prp_dash(it.procured_by_dept) : prp_dash(it.location || it.procured_by_dept),
+        cost: r.total_cost, life: r.life_years, salvage: r.salvage, begin: r.accum_begin, year: r.depr_year, monthly: r.monthly_depr, accum: r.accum_depr, book: r.book_value, remarks: r.remarks,
+    });
+}
+function prp_openIar(i) { prp_iarDetails(i, false); }
+function prp_viewDon(i) { prp_iarDetails(i, true); }
 
-/* details of a saved record (read-only) — the same design as the Memo Request details */
+/* details of an item saved from the PIS (read-only): the same window; a row of several units also lists them */
 function prp_open(i) {
     const it = prp_items[i];
     if (!it) return;
-    $prp('prp-md-title').firstElementChild.textContent = 'Property Record Details';
     const row  = (k, v) => `<div class="prp-md-row"><div class="prp-md-k">${k}</div><div class="prp-md-v">${v}</div></div>`;
     const card = (title, inner) => `<div class="prp-md-card"><h4 class="prp-md-card-title">${title}</h4>${inner}</div>`;
-    const par  = it.row_type === 'PAR';
-    const num  = v => `<span class="prp-md-num">${prp_money(v)}</span>`;
     const units = it.units || [];
-
-    $prp('prp-md-ref').textContent = it.iar_number || it.saved_po || '';
-    $prp('prp-md-status').innerHTML = (it.statuses || [it.status]).map(c => prp_badge(c, (units.find(u => u.status === c) || {}).status_label || it.status_label)).join(' ');
-
-    $prp('prp-modal-body').innerHTML =
-        card('Property Record',
-            row('Description', prp_dash(it.description_full)) +
-            row('Category', prp_dash(it.category) + (it.gl_code ? ` <span class="prp-md-muted">(${prp_esc(it.gl_code)})</span>` : '')) +
-            row('Sub Category', prp_dash(it.sub_category)) +
-            row('Quantity', prp_esc(it.qty) + ' ' + prp_esc(String(it.unit || '').toLowerCase()))) +
-        card('Purchase Order',
-            row('IAR Number', it.iar_number ? `<span class="prp-md-code">${prp_esc(it.iar_number)}</span>` : '<span class="prp-md-muted">—</span>') +
-            row('PO Number', `<span class="prp-md-code">${prp_dash(it.po_no || it.saved_po)}</span>`) +
-            row('Date Acquired', prp_date(it.date_acquired)) +
-            row('Unit Cost', num(it.cost)) +
-            row('Acquisition Cost (a)', num(it.acq_cost)) +
-            row('Additional Cost (b)', num(it.add_cost))) +
-        card('Responsibility Center &amp; Location',
-            row('Responsibility Center', prp_dash(it.rc_name) + (it.rc_center_code ? `<div class="prp-md-sub">${prp_esc(it.rc_center_code)}</div>` : '')) +
-            row('Location/Department within Responsibility Area', prp_dash(it.location || it.district) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''))) +
-        card('Units (' + units.length + ')',
-            `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th style="text-align:right;">Cost</th><th>Status</th></tr></thead><tbody>` +
-            units.map(u => `<tr><td><span class="prp-md-code">${prp_dash(u.property_no)}</span></td><td>${prp_dash(u.department)}</td><td>${prp_dash(u.serial_no)}</td><td>${prp_dash(u.model_no)}</td><td class="amt">${prp_money(u.cost)}</td><td>${prp_badge(u.status, u.status_label)}</td></tr>`).join('') +
-            `</tbody><tfoot><tr><td colspan="4">Total</td><td class="amt">${prp_money(it.acq_cost)}</td><td></td></tr></tfoot></table></div>`) +
-        card('Depreciation',
-            `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr>
-                <th style="text-align:center;">Total book<br>balance<span class="fx">c = a + b</span></th>
-                <th style="text-align:center;">Estimated Useful<br>life (in Years)</th>
-                <th style="text-align:center;">Salvage/<br>Residual value</th>
-                <th style="text-align:center;">Accumulated Dep.<br>January 1, ${new Date().getFullYear()}</th>
-                <th style="text-align:center;">Depreciation for<br>the year<span class="fx">e</span></th>
-                <th style="text-align:center;">Monthly<br>Depr'n.</th>
-                <th style="text-align:center;">Accumulated<br>Depreciation<span class="fx">f = d + e</span></th>
-                <th style="text-align:center;">Book Value<span class="fx">c - f</span></th>
-            </tr></thead><tbody>` +
-            units.map(u => {
-                const c = Number(u.cost || 0);
-                return `<tr><td class="amt">${prp_money(c)}</td><td style="text-align:center;">${prp_esc(it.life_years)} years</td><td class="amt">${prp_money(c * 0.1)}</td><td class="amt">${prp_money(u.accum_begin)}</td><td class="amt">${prp_money(Math.max(0, Number(u.accum_depr || 0) - Number(u.accum_begin || 0)))}</td><td class="amt">${prp_money(u.monthly_depr)}</td><td class="amt">${prp_money(u.accum_depr)}</td><td class="amt">${prp_money(u.book_value)}</td></tr>`;
-            }).join('') +
-            `</tbody><tfoot><tr><td class="amt"><span class="prp-md-muted" style="margin-right:8px;">Total</span>${prp_money(it.total_cost)}</td><td></td><td class="amt">${prp_money(it.salvage)}</td><td class="amt">${prp_money(it.accum_begin)}</td><td class="amt">${prp_money(it.depr_year)}</td><td class="amt">${prp_money(it.monthly_depr)}</td><td class="amt">${prp_money(it.accum_depr)}</td><td class="amt">${prp_money(it.book_value)}</td></tr></tfoot></table></div>` +
-            (it.remarks ? `<div class="prp-md-sub" style="margin-top:8px;">Remarks: ${prp_esc(it.remarks)}</div>` : ''));
-    $prp('prp-overlay').classList.add('open');
+    const units_html = units.length > 1 ? card('Units (' + units.length + ')',
+        `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th style="text-align:right;">Cost</th><th>Status</th></tr></thead><tbody>` +
+        units.map(u => `<tr><td><span class="prp-md-code">${prp_dash(u.property_no)}</span></td><td>${prp_dash(u.department)}</td><td>${prp_dash(u.serial_no)}</td><td>${prp_dash(u.model_no)}</td><td class="amt">${prp_money(u.cost)}</td><td>${prp_badge(u.status, u.status_label)}</td></tr>`).join('') +
+        `</tbody><tfoot><tr><td colspan="4">Total</td><td class="amt">${prp_money(it.acq_cost)}</td><td></td></tr></tfoot></table></div>`) : '';
+    const code = v => `<span class="prp-md-code">${prp_dash(v)}</span>`;
+    prp_details({
+        title: 'Property Record Details', ref: it.iar_number || it.saved_po, status: (it.statuses || [it.status]).map(c => prp_badge(c, (units.find(u => u.status === c) || {}).status_label || it.status_label)).join(' '),
+        kind: 'Property Record', description: it.description_full, category: it.category, gl: it.gl_code, serial: (units.map(u => u.serial_no).filter(Boolean).join(', ')), property_no: it.property_no,
+        srcTitle: 'Purchase Order',
+        src: row('IAR Number', it.iar_number ? code(it.iar_number) : '<span class="prp-md-muted">—</span>') + row('PO Number', code(it.po_no || it.saved_po)) + row('Date Acquired', prp_date(it.date_acquired)),
+        rc: it.rc_name, rcSub: it.rc_center_code, deptLabel: 'Location/Department within Responsibility Area',
+        dept: prp_dash(it.location || it.district) + (it.department ? ' (' + prp_esc(it.department) + ')' : ''),
+        extra: units_html,
+        cost: it.total_cost, life: it.life_years, salvage: it.salvage, begin: it.accum_begin, year: it.depr_year, monthly: it.monthly_depr, accum: it.accum_depr, book: it.book_value, remarks: it.remarks,
+    });
 }
 
 /* Actions dropdown of a row (fixed position, so the table's scrolling never clips it) */
@@ -2472,6 +2524,46 @@ function prp_quarterlySrcdoc(items, categories, meta) {
     if (!html) return '';
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + PRP_QD_CSS + ' body, .frp-tbl, .frp-title div { font-size:8pt !important; } .frp-wrap { padding:6px 8px !important; } .frp-tbl { min-width:900px; }</style></head><body>' + html + '</body></html>';
 }
+/* ══════════════════════════════════════════════════════════════
+   REPORT — "List of Fully Depreciated" property, plant and equipment (beside the Lapsing Schedule), print for signature.
+   ALL the items together — the property records (PIS, IAR module) and the donated assets — grouped by category (Account Code - Account Name): Description, ACQ. DATE,
+   ACQ. COST, ACCU. DEPR'N., NET BOOK VALUE, END-USER, and the Total of each category. An item is fully depreciated when its whole 90% is depreciated (the Remarks of the registers).
+═══════════════════════════════════════════════════════════════ */
+async function prp_fullyDepr() {
+    const rows = [...prp_pis.filter(r => r.remarks === 'Fully Depreciated').map(r => ({ gl: r.gl_code, description: r.description_full || r.description, date: r.date_acquired, cost: Number(r.total_cost || 0), accum: Number(r.accum_depr || 0), nbv: Number(r.book_value || 0), end_user: r.department || '' })),
+        ...prp_iar.map((it, i) => [it, prp_iarRow(it, i)]).filter(([, r]) => r.remarks === 'Fully Depreciated').map(([it, r]) => ({ gl: r.gl_code, description: r.description_full || r.description, date: r.date_acquired, cost: Number(r.total_cost || 0), accum: Number(r.accum_depr || 0), nbv: Number(r.book_value || 0), end_user: it.donated ? (it.procured_by_dept || '') : (it.procured_by_dept || '') }))];
+    if (!rows.length) { prp_toast('No fully depreciated item found.', 'warning'); return; }
+    const win = window.open('', '_blank', 'width=1200,height=800,menubar=yes,toolbar=no,scrollbars=yes');
+    if (!win) { prp_toast('Pop-up blocked. Allow pop-ups for this site and try again.', 'warning'); return; }
+    win.document.write('<p style="font-family:Arial;padding:20px;">Preparing the report…</p>');
+    const cats = PRP_ACCOUNTS.filter(([code]) => rows.some(r => r.gl === code));
+    let titles = {};
+    try { const j = await (await fetch(`${PRP_API}/account-titles?codes=${encodeURIComponent(cats.map(c => c[0]).join(','))}`, { credentials: 'same-origin', headers: prp_authHeaders() })).json(); titles = (j && j.data) || {}; } catch (e) { /* the short names are used */ }
+    const esc = prp_esc, money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = v => { const raw = String(v || '').split('T')[0]; return /^\d{4}-\d{2}/.test(raw) ? raw.slice(5, 7) + '.' + raw.slice(0, 4) : raw; };   // 11.2012
+    const asOf = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();
+    const sum = list => ({ cost: list.reduce((a, r) => a + r.cost, 0), accum: list.reduce((a, r) => a + r.accum, 0), nbv: list.reduce((a, r) => a + r.nbv, 0) });
+    const sig = prp_sigHtml();
+    // ONE PAGE PER CATEGORY: its header (Account Code - Account Name), the items, TOTAL {category}; the donated assets and the others of the category are together
+    const pages = cats.map(([code, shortName], pi) => {
+        const list = rows.filter(r => r.gl === code).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const name = (titles[code] || shortName).toUpperCase(), t = sum(list);
+        const lines = list.map(r => `<tr><td style="white-space:normal;word-break:break-word;text-align:left;">${esc(r.description)}</td><td style="text-align:center;white-space:nowrap;">${esc(fmtDate(r.date))}</td><td class="frp-amt">${money(r.cost)}</td><td class="frp-amt">${money(r.accum)}</td><td class="frp-amt">${money(r.nbv)}</td><td style="text-align:center;white-space:normal;">${esc(r.end_user)}</td></tr>`).join('');
+        return `<div class="frp-wrap frp-lapsing frp-fd${pi < cats.length - 1 ? ' frp-pagebreak' : ''}">
+        <div class="frp-title"><div>National Housing Authority</div><div>LIST OF FULLY DEPRECIATED</div><div>PROPERTY, PLANT, AND EQUIPMENT</div><div>AS OF ${esc(asOf)}</div></div>
+        <div style="font-weight:700;font-size:8pt;margin:6px 0 4px;">${esc(code + '  - ' + name)}</div>
+        <table class="frp-tbl frp-boxed" style="table-layout:fixed;"><colgroup><col style="width:40%"><col style="width:10%"><col style="width:13%"><col style="width:13%"><col style="width:13%"><col style="width:11%"></colgroup>
+        <thead><tr><th>DESCRIPTION</th><th>ACQ. DATE</th><th>ACQ. COST</th><th>ACCU. DEPR'N.</th><th>NET BOOK VALUE</th><th>END-USER</th></tr></thead>
+        <tbody>${lines}
+        <tr class="frp-total-row frp-cat-total-row"><td class="frp-grand-blank" style="text-align:center;">TOTAL ${esc(name)}</td><td class="frp-grand-blank"></td><td class="frp-amt frp-cat-total-amt">${money(t.cost)}</td><td class="frp-amt frp-cat-total-amt">${money(t.accum)}</td><td class="frp-amt frp-cat-total-amt">${money(t.nbv)}</td><td class="frp-grand-blank"></td></tr></tbody></table>
+        ${sig}</div>`;
+    });
+    const html = pages.join('');
+    const doc = win.document;
+    doc.open();
+    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>List of Fully Depreciated — Print for Signature</title><style>' + PRP_QD_CSS + '@media print { .no-print { display:none !important; } .frp-pagebreak { page-break-after:always;break-after:page; } } .frp-pagebreak { border-bottom:2px dashed #90caf9; } @media print { .frp-pagebreak { border-bottom:none; } } .frp-fd .frp-cat-total-row .frp-grand-blank, .frp-fd.frp-lapsing .frp-cat-total-row .frp-grand-blank:last-child { border:none !important; } .frp-fd .frp-cat-total-row .frp-cat-total-amt { border-top:1px solid #000 !important; border-bottom:3px double #000 !important; border-left:none !important; border-right:none !important; }</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>' + pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' (one per category). Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
+    doc.close();
+}
 /* Quarterly Depreciation report (beside the Lapsing Schedule): the Year + the quarter, then the Depreciation Schedule of the quarter — mode 'all' = the property records with the donated assets, 'donated' = the donated assets only */
 let prp_qdMode = 'all';
 /* Signatories of the reports: asked first; Prepared by = the signed-in user (name + position) */
@@ -2485,8 +2577,7 @@ function prp_sigAsk(next) {
 }
 function prp_sigOk() {
     const d = [0, 1, 2].map(i => ({ n: $prp('prp-sig-n' + i).value.trim(), p: $prp('prp-sig-p' + i).value.trim() }));
-    const miss = d.findIndex(x => !x.n);
-    if (miss >= 0) { prp_toast('Enter the name of the ' + ['Prepared by', 'Reviewed by', 'Certified correct'][miss] + ' signatory.', 'warning'); $prp('prp-sig-n' + miss).focus(); return; }
+    // the names are optional: a report opens without them (the signatories then hand-write on the printed copy)
     prp_sig = d;
     $prp('prp-sig-overlay').classList.remove('open');
     const fn = prp_sigNext; prp_sigNext = null;

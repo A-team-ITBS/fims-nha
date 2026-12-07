@@ -809,7 +809,7 @@ function mpr_saroRenderBalance() {
     const box = mpr_$('mpr-saro-bal'), alertEl = mpr_$('mpr-saro-alert');
     const f = mpr_saroFigures();
     mpr_saroShort = f && f.short > 0
-        ? `SARO ${f.saro.saro_id || ('#' + f.saro.id)} has only ${mrq_money(Math.max(0, f.left))} left and this RFA is ${mrq_money(f.requested)} (${mrq_money(f.short)} short).`
+        ? `SARO ${f.saro.reference_id || ('#' + f.saro.id)} has only ${mrq_money(Math.max(0, f.left))} left and this RFA is ${mrq_money(f.requested)} (${mrq_money(f.short)} short).`
         : '';
     if (box) {
         box.hidden = !f;
@@ -864,7 +864,7 @@ function mpr_saroFieldsHtml(s) {
     const balHint = typeof s.balance === 'number' ? `Filtered by Funding Source &middot; balance ${mrq_money(s.balance)}` : '';
     return sourceBox + `<div class="mpr-bd-grid" style="margin-bottom:8px;">` +
         field('Funding Source', s.funding_source ? mrq_esc(s.funding_source) : mpr_dash, 'SARO or Trust Fund') +
-        field('SARO No.', s.saro_id ? mrq_esc(s.saro_id) : mpr_dash, balHint) +
+        field('SARO No.', s.reference_id ? mrq_esc(s.reference_id) : mpr_dash, balHint) +
         field('Date', s.date ? mrq_esc(mpr_fmtDate(s.date)) : mpr_dash) +
     `</div>`;
 }

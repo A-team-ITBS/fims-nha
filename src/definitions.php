@@ -192,7 +192,7 @@ return [
     "far_reports_page" => \DI\create(FarReportsPage::class),
     "ndrrmc_registry_page" => \DI\create(NdrrmcRegistryPage::class),
     "far1_reports_page" => \DI\create(Far1ReportsPage::class),
-    "far2_reports_page" => \DI\create(Far2ReportsPage::class),
+    "far1a_reports_page" => \DI\create(Far1aReportsPage::class),
     "far3_reports_page" => \DI\create(Far3ReportsPage::class),
     "far4_reportspage" => \DI\create(Far4Reportspage::class),
     "far5_reportspage" => \DI\create(Far5Reportspage::class),
@@ -200,7 +200,7 @@ return [
     "fund_utilization_monitoring_page" => \DI\create(FundUtilizationMonitoringPage::class),
     "cob_report" => \DI\create(CobReport::class),
     "pcf_page" => \DI\create(PcfPage::class),
-    "expense_proceessing_page" => \DI\create(ExpenseProceessingPage::class),
+    "expense_processing_page" => \DI\create(ExpenseProcessingPage::class),
     "special_program_fund_ledger_page" => \DI\create(SpecialProgramFundLedgerPage::class),
 
     // User table

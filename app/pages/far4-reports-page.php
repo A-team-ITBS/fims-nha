@@ -2,9 +2,9 @@
 namespace PHPMaker2024\FIMS;
 @session_start();
 
-// far2-reports-page.php — FAR 2 Reports (PHPMaker page Far2ReportsPage, view views/Far2ReportsPage.php; Reports menu).
-// The second report of the FAR Reports page: FAR No. 1-A, the FAR 1 figures by Object of Expenditure (PS / MOOE / CO / Others) — read-only.
-// API: GET {API.FIMS_URL}/far_report/far1a?fiscal_year=YYYY (app/routes/far_report.php → FarReportService::fetchFar1a).
+// far4-reports-page.php — FAR 4 Reports (PHPMaker page Far4Reportspage, view views/Far4Reportspage.php; Reports menu).
+// DBM FAR No. 4: Monthly Report of Disbursements (checks and ADA per bank account vs. the NCA received) — read-only.
+// API: GET {API.FIMS_URL}/far_report/far4?fiscal_year=YYYY&month=1-12 (app/routes/far_report.php → FarReportService::fetchFar4).
 // Tables behind each figure: FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
@@ -28,15 +28,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     #far-root table.nha-tbl > thead > tr > th,
     #far-root table.nha-tbl > tbody > tr > td,
     #far-root table.nha-tbl > tfoot > tr > td { font-size: clamp(.875rem, .8rem + .2vw, 1rem) !important; }
-    #far-root table.nha-tbl :is(.nha-td-sub, .nha-mono) { font-size: .85em !important; }
+    #far-root table.nha-tbl :is(.nha-td-sub, .nha-mono, .nha-bdg) { font-size: .85em !important; }
     @media print {
         #far-root table.nha-tbl > thead > tr > th,
         #far-root table.nha-tbl > tbody > tr > td,
         #far-root table.nha-tbl > tfoot > tr > td { font-size: 10px !important; }
     }
     #far-root .nha-tbl td.num, #far-root .nha-tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    #far-root .nha-tbl .far-grp th { text-align: center; border-bottom: 1px solid rgba(255,255,255,.25); }
     #far-root .far-section td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; text-transform: uppercase; font-size: 12px; }
-    #far-root .far-subtotal td { font-weight: 700; border-top: 1px solid var(--afims-border, #E4ECF2); }
     #far-root .nha-tbl tfoot td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-top: 2px solid var(--afims-border, #E4ECF2); }
     #far-root .far-neg { color: var(--afims-danger, #DC3545); }
     #far-root .far-zero { color: var(--afims-text-disabled, #A9AAB8); }
@@ -50,7 +50,7 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     html.afims-dark[data-bs-theme="dark"] #far-root .far-neg { color: #F87171; }
     html.afims-dark[data-bs-theme="dark"] #far-root .far-zero { color: #6B7390; }
     html.afims-dark[data-bs-theme="dark"] #far-root { color-scheme: dark; }
-    /* filters: the select took the browser's light defaults */
+    /* filters: the selects took the browser's light defaults */
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-select {
         background-color: var(--afims-surface, #1A1F38) !important; border-color: var(--afims-border-strong, #4A5270) !important; color: #E4ECF2 !important; }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-select option { background: var(--afims-surface, #1A1F38); color: #E4ECF2; }
@@ -60,14 +60,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     /* table: body text, two-row group header, sub lines, row borders */
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl td { color: #E4ECF2; border-color: #2E3656; }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl thead th { background: #1B2B6B; color: #FFFFFF; border-color: #2E4A8F; }
+    html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl .far-grp th { border-bottom-color: rgba(255,255,255,.2); }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl tbody tr:hover td { background: rgba(56,97,188,.12); }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-td-sub { color: #9AA3B5; }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-td-bold { color: #FFFFFF; }
     html.afims-dark[data-bs-theme="dark"] #far-root .far-section td { background: #2E4A8F; color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-subtotal td { border-top-color: #4A5270; background: rgba(255,255,255,.03); }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-mono { color: #94AADB; }
     html.afims-dark[data-bs-theme="dark"] #far-root .far-note { color: #9AA3B5; }
     html.afims-dark[data-bs-theme="dark"] #far-root .far-about b { color: #FFFFFF; }
+    html.afims-dark[data-bs-theme="dark"] #far-root .nha-bdg-gray { background: #2E3656; color: #E4ECF2; }
     /* header buttons on the navy banner */
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-btn-hdr { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #FFFFFF; }
     html.afims-dark[data-bs-theme="dark"] #far-root .nha-btn-hdr:hover { background: rgba(255,255,255,.22); }
@@ -87,8 +88,8 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
         </div>
         <div>
-            <h1 class="app-page-title">FAR 1-A · By Expense Type</h1>
-            <p class="app-page-subtitle">DBM Financial Accountability Report No. 1-A: the budget figures grouped by type of expense (PS, MOOE and CO), down to each account.</p>
+            <h1 class="app-page-title">FAR 4 · Monthly Disbursements</h1>
+            <p class="app-page-subtitle">DBM Financial Accountability Report No. 4: the payments made in a month (checks and ADA) for each bank account, compared with the cash allocation (NCA) received.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="far-print" type="button" class="nha-btn-hdr" title="Print this report">
@@ -104,8 +105,8 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 
     <!-- ── WHAT THIS REPORT SHOWS ─────────────────────────── -->
     <div class="far-about no-print">
-        <span class="far-badge">FAR 1-A</span>
-        <div><b>Summary by Object of Expenditure</b>The same figures as FAR 1, grouped by type of expense: PS (personnel), MOOE (operating expenses) and CO (capital outlay), down to each account.</div>
+        <span class="far-badge">FAR 4</span>
+        <div><b>Monthly Report of Disbursements</b>Payments made in the month (checks and ADA) for each bank account, compared with the cash allocation (NCA) received.</div>
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
@@ -114,6 +115,10 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="far-fy">Fiscal Year</label>
                 <select id="far-fy" class="nha-filter-select"></select>
+            </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="far-month">Month</label>
+                <select id="far-month" class="nha-filter-select"></select>
             </div>
         </div>
     </div>
@@ -134,12 +139,13 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             </table>
         </div>
     </div>
-    <p class="far-note">The expense type comes from the budget line's account code: 5-01 PS · 5-02 MOOE · any other 1-… account CO · anything else Others. Every figure is defined as in FAR 1.</p>
+    <p class="far-note">NCA balance = NCAs received up to the month's end − everything paid from January to the month's end.</p>
 </div>
 
 <script>
-const FAR_API = <?= json_encode($_far_api) ?> + '/far_report/far1a';
+const FAR_API = <?= json_encode($_far_api) ?> + '/far_report/far4';
 const $far = id => document.getElementById(id);
+const FAR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -167,9 +173,12 @@ function far_fetch(url) {
 
 /* ── Boot ─────────────────────────────────────────────── */
 function far_boot() {
-    const y = new Date().getFullYear();
+    const now = new Date();
+    const y = now.getFullYear();
     $far('far-fy').innerHTML = [y + 1, y, y - 1, y - 2].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
-    $far('far-fy').addEventListener('change', far_load);
+    $far('far-month').innerHTML = FAR_MONTHS.map((m, i) => `<option value="${i + 1}"${i === now.getMonth() ? ' selected' : ''}>${m}</option>`).join('');
+
+    ['far-fy', 'far-month'].forEach(id => $far(id).addEventListener('change', far_load));
     $far('far-refresh').addEventListener('click', far_load);
     $far('far-print').addEventListener('click', () => window.print());
     far_load();
@@ -184,12 +193,12 @@ async function far_load() {
     $far('far-tbody').innerHTML = '<tr><td><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     $far('far-tfoot').innerHTML = '';
     try {
-        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ fiscal_year: $far('far-fy').value }));
-        if (seq !== far_seq) return;   // a newer request (another year / refresh) is already running
+        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ fiscal_year: $far('far-fy').value, month: $far('far-month').value }));
+        if (seq !== far_seq) return;   // a newer request (another month / refresh) is already running
         if (!json || !json.success) throw new Error(json?.message || 'Could not load the report.');
-        far_render(json);
-        $far('far-print-title').innerHTML = `National Housing Authority<br>FAR 1-A — Summary by Object of Expenditure<br>
-            <span style="font-weight:400">Fiscal Year ${far_esc(json.fiscal_year)}</span>`;
+        far_render4(json);
+        $far('far-print-title').innerHTML = `National Housing Authority<br>FAR 4 — Monthly Report of Disbursements<br>
+            <span style="font-weight:400">${far_esc(FAR_MONTHS[json.month - 1] + ' ' + json.fiscal_year)}</span>`;
     } catch (e) {
         if (seq !== far_seq) return;
         $far('far-cards').innerHTML = '';
@@ -198,29 +207,37 @@ async function far_load() {
     }
 }
 
-/* ── FAR 1-A ──────────────────────────────────────────── */
-function far_render(json) {
+/* ── FAR 4 ────────────────────────────────────────────── */
+function far_render4(json) {
     const t = json.totals || {};
-    const groups = json.data || [];
-    const sub = c => (groups.find(g => g.object_class === c)?.subtotal?.obligation) || 0;
     $far('far-cards').innerHTML =
-        far_card('navy', 'Total Obligation', far_money(t.obligation), `of ${far_plain(t.allotment)} allotted`) +
-        far_card('purple', 'PS · Personnel', far_money(sub('PS')), 'Obligated') +
-        far_card('blue', 'MOOE · Operating', far_money(sub('MOOE')), 'Obligated') +
-        far_card('teal', 'CO · Capital Outlay', far_money(sub('CO')), 'Obligated');
+        far_card('blue', 'NCA Received', far_money(t.nca_received), 'Up to the month\'s end') +
+        far_card('navy', 'Paid this Month', far_money(t.total_month), `Checks ${far_plain(t.checks)} · ADA ${far_plain(t.ada)}`) +
+        far_card('amber', 'Paid Year to Date', far_money(t.disbursed_to_date), 'January to the month\'s end') +
+        far_card('green', 'NCA Balance', far_money(t.nca_balance), 'Cash allocation still available');
 
-    $far('far-thead').innerHTML = `<tr><th>Account</th><th class="num">Appropriation</th><th class="num">Allotment</th><th class="num">Obligation</th>
-        <th class="num">Disbursement</th><th class="num">Not yet released</th><th class="num">Not yet obligated</th><th class="num">Not yet paid</th></tr>`;
-    const cols = r => far_num(r.appropriation) + far_num(r.allotment) + far_num(r.obligation) + far_num(r.disbursement)
-        + far_num(r.unreleased_appropriation) + far_num(r.unobligated_allotment) + far_num(r.unpaid_obligation);
-    const NAMES = { PS: 'Personnel Services (PS)', MOOE: 'Maintenance and Other Operating Expenses (MOOE)', CO: 'Capital Outlay (CO)', Others: 'Others' };
+    $far('far-thead').innerHTML = `
+        <tr class="far-grp"><th rowspan="2">Bank Account</th><th rowspan="2" class="num">NCA Received</th><th colspan="2">Paid this month by</th>
+            <th colspan="4">Paid this month for</th><th rowspan="2" class="num">Total this Month</th><th rowspan="2" class="num">Paid Year to Date</th><th rowspan="2" class="num">NCA Balance</th></tr>
+        <tr><th class="num">Check</th><th class="num">ADA</th><th class="num">PS</th><th class="num">MOOE</th><th class="num">CO</th><th class="num">Others</th></tr>`;
+    const cols = r => far_num(r.nca_received) + far_num(r.checks) + far_num(r.ada) + far_num(r.ps) + far_num(r.mooe) + far_num(r.co) + far_num(r.others)
+        + far_num(r.total_month) + far_num(r.disbursed_to_date) + far_num(r.nca_balance);
+    const rows = json.data || [];
+    if (!rows.length) { $far('far-tbody').innerHTML = far_empty(11); return; }
 
-    if (!groups.length) { $far('far-tbody').innerHTML = far_empty(8); return; }
-    $far('far-tbody').innerHTML = groups.map(g =>
-        `<tr class="far-section"><td colspan="8">${far_esc(NAMES[g.object_class] || g.object_class)}</td></tr>` +
-        g.accounts.map(a => `<tr><td style="padding-left:24px;"><span class="nha-mono">${far_esc(a.account_code || '—')}</span> ${far_esc(a.account_title || '')}</td>${cols(a)}</tr>`).join('') +
-        `<tr class="far-subtotal"><td style="padding-left:24px;">Subtotal ${far_esc(g.object_class)}</td>${cols(g.subtotal)}</tr>`
-    ).join('');
-    $far('far-tfoot').innerHTML = `<tr><td>GRAND TOTAL</td>${cols(t)}</tr>`;
+    let html = rows.map(r => `<tr><td><div class="nha-td-bold">${far_esc(r.account_name || r.bank_name || '—')}</div>
+        <div class="nha-td-sub nha-mono">${far_esc(r.account_number || '')}</div></td>${cols(r)}</tr>`).join('');
+
+    const det = json.details || [];
+    if (det.length) {
+        html += `<tr class="far-section"><td colspan="11">Payments this month (${det.length})</td></tr>` +
+            det.map(d => `<tr><td colspan="2" style="padding-left:24px;"><span class="nha-bdg nha-bdg-${d.mode === 'CHECK' ? 'blue' : 'teal'}">${d.mode === 'CHECK' ? 'Check' : 'ADA'}</span>
+                <span class="nha-mono">${far_esc(d.doc_no)}</span> · ${far_esc(d.doc_date)}</td>
+                <td colspan="4">${far_esc(d.payee || '—')}<div class="nha-td-sub">DV ${far_esc(d.dv_no || '—')}</div></td>
+                <td colspan="2"><span class="nha-bdg nha-bdg-gray">${far_esc(d.object_class)}</span></td>
+                ${far_num(d.amount)}<td colspan="2"></td></tr>`).join('');
+    }
+    $far('far-tbody').innerHTML = html;
+    $far('far-tfoot').innerHTML = `<tr><td>TOTAL</td>${cols(t)}</tr>`;
 }
 </script>

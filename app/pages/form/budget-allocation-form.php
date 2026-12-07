@@ -3,6 +3,7 @@
 // Must stay: a file included from views/BudgetAllocationForm.php does NOT inherit that
 // file's namespace, so without this line Config(), CurrentUserID() and GetUrl() below
 // resolve in the global namespace and fatal with "Call to undefined function Config()".
+
 namespace PHPMaker2024\FIMS;
 
 // Initialize variables
@@ -17,17 +18,17 @@ $user_id = CurrentUserID();
 // user (BudgetAllocationService::create), so the form never sends it.
 $requestingRc = ['rc_id' => '', 'rc_code' => '', 'rc_name' => '', 'office_type' => ''];
 try {
-    $userRcId = trim((string) ExecuteScalar('SELECT rc_id FROM uac.users WHERE user_id = ' . (int) $user_id, 'DB'));
+    $userRcId = trim((string) ExecuteScalar('SELECT rc_id FROM uac.users WHERE user_id = '.(int) $user_id, 'DB'));
     if ($userRcId !== '') {
         $rcRow = ExecuteRow(
-            'SELECT rc_id, rc_code, rc_name, office_type FROM fims.responsibility_code WHERE rc_id = ' . QuotedValue($userRcId, DataType::STRING, 'DB'),
+            'SELECT rc_id, rc_code, rc_name, office_type FROM fims.responsibility_code WHERE rc_id = '.QuotedValue($userRcId, DataType::STRING, 'DB'),
             'DB'
         );
         if ($rcRow) {
             $requestingRc = [
-                'rc_id'       => (string) $rcRow['rc_id'],
-                'rc_code'     => (string) ($rcRow['rc_code'] ?? ''),
-                'rc_name'     => (string) ($rcRow['rc_name'] ?? ''),
+                'rc_id' => (string) $rcRow['rc_id'],
+                'rc_code' => (string) ($rcRow['rc_code'] ?? ''),
+                'rc_name' => (string) ($rcRow['rc_name'] ?? ''),
                 'office_type' => (string) ($rcRow['office_type'] ?? ''),
             ];
         }
@@ -44,7 +45,7 @@ try {
 // Hiding the Print Preview button of a CBA / RFA / LAA is cosmetic: POST /print/{cba,rfa,laa} refuse everyone else (routes/print.php).
 $cbaIsAdmin = (int) $user_id === -1;
 try {
-    foreach (explode(',', (string) ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = ' . (int) $user_id, 'DB')) as $cbaLevel) {
+    foreach (explode(',', (string) ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = '.(int) $user_id, 'DB')) as $cbaLevel) {
         if (trim($cbaLevel) === '-1') {
             $cbaIsAdmin = true;
         }
@@ -61,10 +62,10 @@ $cbaCanPrintForm = $cbaIsAdmin || $requestingRc['rc_code'] === '35-074-0000000-0
 // gate requirements_checklist per field, so the API itself would still accept a crafted request setting fmd_check.
 $cbaIsBudgetOfficer = false;
 try {
-    foreach (explode(',', (string) ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = ' . (int) $user_id, 'DB')) as $cbaLevel) {
+    foreach (explode(',', (string) ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = '.(int) $user_id, 'DB')) as $cbaLevel) {
         $cbaLevel = trim($cbaLevel);
         if ($cbaLevel !== '' && (int) ExecuteScalar(
-            "SELECT COUNT(*) FROM uac.user_levels WHERE user_level_id = " . (int) $cbaLevel . " AND LOWER(TRIM(name)) = 'budget officer'",
+            'SELECT COUNT(*) FROM uac.user_levels WHERE user_level_id = '.(int) $cbaLevel." AND LOWER(TRIM(name)) = 'budget officer'",
             'DB'
         ) > 0) {
             $cbaIsBudgetOfficer = true;
@@ -100,7 +101,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 ?>
 
 
-<?php if ($cbaAsModal): ?>
+<?php if ($cbaAsModal) { ?>
 <style>
 	/* SAFETY NET — the essential overlay / modal rules of _shared/css/nha-fims.css, repeated here on purpose.
 	   What makes this form a modal (hidden until opened, fixed over the page, centred) used to live ONLY in that
@@ -206,7 +207,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			<button type="button" class="nha-modal-close" id="cba-modal-close" onclick="cbaCancel()" aria-label="Close">&times;</button>
 		</div>
 		<div class="nha-modal-body" id="cba-modal-body">
-<?php endif; ?>
+<?php } ?>
 <div class="cba-form-container">
 
 	<style>
@@ -2015,9 +2016,9 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 							<tr>
 								<th rowspan="2" class="reqchk-req-col">Requirements</th>
 								<th colspan="2">Attached as Required</th>
-								<?php if ($cbaCanFmdCheck): ?>
+								<?php if ($cbaCanFmdCheck) { ?>
 								<th rowspan="2" class="reqchk-chk-col">FMD Check</th>
-								<?php endif; ?>
+								<?php } ?>
 							</tr>
 							<tr>
 								<th class="reqchk-chk-col">Original</th>
@@ -2097,9 +2098,9 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 							<tr>
 								<th rowspan="2" class="reqchk-req-col">Requirements</th>
 								<th colspan="2">Attached as Required</th>
-								<?php if ($cbaCanFmdCheck): ?>
+								<?php if ($cbaCanFmdCheck) { ?>
 								<th rowspan="2" class="reqchk-chk-col">FMD Check</th>
-								<?php endif; ?>
+								<?php } ?>
 							</tr>
 							<tr>
 								<th class="reqchk-chk-col">Original</th>
@@ -2128,9 +2129,9 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 							<tr>
 								<th rowspan="2" class="reqchk-req-col">Requirements</th>
 								<th colspan="2">Attached as Required</th>
-								<?php if ($cbaCanFmdCheck): ?>
+								<?php if ($cbaCanFmdCheck) { ?>
 								<th rowspan="2" class="reqchk-chk-col">FMD Check</th>
-								<?php endif; ?>
+								<?php } ?>
 							</tr>
 							<tr>
 								<th class="reqchk-chk-col">Original</th>
@@ -2198,18 +2199,18 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 		</div>
 	</form>
 </div>
-<?php if ($cbaAsModal): ?>
+<?php if ($cbaAsModal) { ?>
 		</div><!-- /.nha-modal-body -->
 	</div><!-- /.nha-modal -->
 </div><!-- /#cba-overlay -->
 </div><!-- /.nha-root (modal wrapper) -->
-<?php endif; ?>
+<?php } ?>
 
 <?php
 // Print Preview → the shared print forms (PrintService: CBA / RFA / LAA / CAF) in the preview modal
 // (prp_open(payload, { type })) — HTML preview, PDF, DOCX and the letterhead designer.
 // include_once: the page around this form may already include it.
-include_once __DIR__ . '/../readone/print-preview-readone.php';
+include_once __DIR__.'/../readone/print-preview-readone.php';
 ?>
 <script>
 	const API_BASE = '<?php echo $apiBase; ?>';
@@ -4133,7 +4134,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 	function sarShortMessage() {
 		var f = sarFigures();
 		if (!f || !f.short) return '';
-		return 'SARO ' + (SARO_PICKED.saro_id || ('#' + SARO_PICKED.id)) + ' has only ' + sarMoney(Math.max(0, f.left)) + ' left and this RFA is ' +
+		return 'SARO ' + (SARO_PICKED.reference_id || ('#' + SARO_PICKED.id)) + ' has only ' + sarMoney(Math.max(0, f.left)) + ' left and this RFA is ' +
 			sarMoney(f.requested) + ' (' + sarMoney(f.short) + ' short).';
 	}
 
@@ -4172,7 +4173,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 		var hidden = sarEl('fund_tracking_id');
 		if (hidden) hidden.value = s.id;
 		var display = sarEl('saro_display');
-		if (display) display.value = s.saro_id || ('#' + s.id);
+		if (display) display.value = s.reference_id || ('#' + s.id);
 		var hint = sarEl('saro_hint');
 		if (hint) hint.textContent = sarNote(s);
 		sarRenderBalance();
@@ -7582,7 +7583,7 @@ include_once __DIR__ . '/../readone/print-preview-readone.php';
 				// A COB is an approved budget line item: it has no SARO reference of its own — the SARO is the one picked on this
 				// RFA (the SARO section), the same number and date a saved RFA prints (PrintPayloadService). Blank when none is picked.
 				sarEnsure();
-				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.saro_id || '') : '';
+				var rfaSaroRef = SARO_PICKED ? (SARO_PICKED.reference_id || '') : '';
 				var rfaSaroDate = SARO_PICKED ? sarDate(SARO_PICKED.date) : '';
 
 				// Part II's money (a, b, c, g — and h, j = the amount) is worked out by RfaPrintService from the COB lines this

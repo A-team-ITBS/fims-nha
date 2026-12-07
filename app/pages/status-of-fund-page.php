@@ -591,7 +591,7 @@ function sof_parentRow(r) {
         : `<span class="sof-tag sof-tag-child" title="This NCA has no parent SARO">NCA · no SARO</span>`;
     return `
     <tr class="sof-parent${has ? ' has-kids' : ''}${open ? ' expanded' : ''}"${has ? ` aria-expanded="${open}" onclick="sof_toggle(${Number(r.id)})"` : ''}>
-        <td><div class="sof-ref-line">${SOF_CARET.replace('__CLS__', has ? '' : ' none')}<span class="sof-ref">${sof_esc(r.saro_id || '—')}</span></div><div class="sof-tags">${tags}</div></td>
+        <td><div class="sof-ref-line">${SOF_CARET.replace('__CLS__', has ? '' : ' none')}<span class="sof-ref">${sof_esc(r.reference_id || '—')}</span></div><div class="sof-tags">${tags}</div></td>
         <td>${sof_desc(r)}</td>
         <td>${sof_nature(r)}</td>
         <td>${sof_year(r)}</td>
@@ -605,7 +605,7 @@ function sof_parentRow(r) {
 function sof_childRow(c, isLast) {
     return `
     <tr class="sof-child${isLast ? ' last' : ''}">
-        <td><div class="sof-child-ref"><div class="sof-ref-line"><span class="sof-ref">${sof_esc(c.saro_id || '—')}</span></div><div class="sof-tags"><span class="sof-tag sof-tag-child">${sof_esc(sof_typeCode(c) || 'NCA')}</span></div></div></td>
+        <td><div class="sof-child-ref"><div class="sof-ref-line"><span class="sof-ref">${sof_esc(c.reference_id || '—')}</span></div><div class="sof-tags"><span class="sof-tag sof-tag-child">${sof_esc(sof_typeCode(c) || 'NCA')}</span></div></div></td>
         <td>${sof_desc(c)}</td>
         <td>${sof_dash}</td>
         <td>${sof_year(c)}</td>

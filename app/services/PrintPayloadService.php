@@ -83,7 +83,7 @@ class PrintPayloadService
                     if (!empty($live['success']) && !empty($live['data'][0])) {
                         $s = $live['data'][0];
                         $a['saro'] = $s;
-                        $a['saro_no'] = $s['saro_id'] ?? '';
+                        $a['saro_no'] = $s['reference_id'] ?? '';
                         $a['saro_date'] = $s['date'] ?? null;
                     }
                 }

@@ -11,6 +11,7 @@
 -- Non-destructive: the renames keep every value, the new column starts empty. A new database gets this table already in this shape from
 -- "01 - table/29" and this file changes nothing there.
 -- Safe to re-run (each rename only runs while the old column still exists).
+-- `saro_id` was renamed once more, to `reference_id`, by "89 - fund_tracking_rename_saro_id_to_reference_id.sql" (it runs right after this file on every database).
 -- ============================================================
 
 DO $$

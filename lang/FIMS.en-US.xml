@@ -207,19 +207,19 @@
       <phrase id="menutext" value="FAR Report" />
     </menu>
     <menu id="987">
-      <phrase id="menutext" value="FAR 1 Reports" />
+      <phrase id="menutext" value="FAR 1" />
     </menu>
     <menu id="988">
-      <phrase id="menutext" value="FAR 2 Reports" />
+      <phrase id="menutext" value="FAR 1-A" />
     </menu>
     <menu id="989">
-      <phrase id="menutext" value="FAR 3 Reports" />
+      <phrase id="menutext" value="FAR 3 " />
     </menu>
     <menu id="990">
-      <phrase id="menutext" value="FAR 4 Reports" />
+      <phrase id="menutext" value="FAR 4" />
     </menu>
     <menu id="991">
-      <phrase id="menutext" value="FAR 5 Reports" />
+      <phrase id="menutext" value="FAR 5" />
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />
@@ -2000,7 +2000,7 @@
     <table id="far1_reports_page">
       <phrase id="tblcaption" value="FAR 1 Reports" />
     </table>
-    <table id="far2_reports_page">
+    <table id="far1a_reports_page">
       <phrase id="tblcaption" value="FAR 2 Reports" />
     </table>
     <table id="far3_reports_page">
@@ -2024,7 +2024,7 @@
     <table id="pcf_page">
       <phrase id="tblcaption" value="Petty Cash Fund" />
     </table>
-    <table id="expense_proceessing_page">
+    <table id="expense_processing_page">
       <phrase id="tblcaption" value="Expense Processing" />
     </table>
     <table id="special_program_fund_ledger_page">
