@@ -254,6 +254,7 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
     ],
     null,
     [
@@ -1525,6 +1526,11 @@
                     'POST',
                     'OPTIONS',
                 ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
             ],
             'pattern' => [
                 '/AccountableFormsRegistryPage[/{params:.*}]',
@@ -1687,6 +1693,7 @@
                 '/PageEditor[/{params:.*}]',
                 '/PayrollPage[/{params:.*}]',
                 '/PayrollSetupPage[/{params:.*}]',
+                '/PcfPage[/{params:.*}]',
                 '/PermissionModuleCaptionsList[/{table_name:.*}]',
                 '/PermissionModuleCaptionsAdd[/{table_name:.*}]',
                 '/PermissionModuleCaptionsView[/{table_name:.*}]',
@@ -1943,6 +1950,7 @@
                 'PHPMaker2024\\FIMS\\PageEditorController:custom',
                 'PHPMaker2024\\FIMS\\PayrollPageController:custom',
                 'PHPMaker2024\\FIMS\\PayrollSetupPageController:custom',
+                'PHPMaker2024\\FIMS\\PcfPageController:custom',
                 'PHPMaker2024\\FIMS\\PermissionModuleCaptionsController:list',
                 'PHPMaker2024\\FIMS\\PermissionModuleCaptionsController:add',
                 'PHPMaker2024\\FIMS\\PermissionModuleCaptionsController:view',
@@ -2799,6 +2807,9 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
             ],
             'name' => [
                 'custom.accountable_forms_registry_page',
@@ -2961,6 +2972,7 @@
                 'custom.PageEditor',
                 'custom.payroll_page',
                 'custom.payroll_setup_page',
+                'custom.pcf_page',
                 'list.permission_module_captions',
                 'add.permission_module_captions',
                 'view.permission_module_captions',
@@ -3057,6 +3069,7 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
                 [],
                 [],
                 [],
@@ -3569,6 +3582,7 @@
         $o[251],
         $o[252],
         $o[253],
+        $o[254],
     ],
     []
 );

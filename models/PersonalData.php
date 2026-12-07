@@ -44,7 +44,7 @@ class PersonalData
     public $RenderingView = false;
 
     // CSS class/style
-    public $CurrentPageName = "CobReportController";
+    public $CurrentPageName = "PcfPageController";
 
     // Page headings
     public $Heading = "";
