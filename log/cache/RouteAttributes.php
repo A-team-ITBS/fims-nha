@@ -155,8 +155,10 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -1037,9 +1039,19 @@
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
@@ -1626,6 +1638,7 @@
                 '/DocumentTypeManager[/{params:.*}]',
                 '/DvReviewPage[/{params:.*}]',
                 '/EventPlayground[/{params:.*}]',
+                '/ExpenseProceessingPage[/{params:.*}]',
                 '/Far1ReportsPage[/{params:.*}]',
                 '/Far2ReportsPage[/{params:.*}]',
                 '/Far3ReportsPage[/{params:.*}]',
@@ -1741,6 +1754,7 @@
                 '/SaroRegistryPage[/{params:.*}]',
                 '/SignatoryManagement[/{params:.*}]',
                 '/SoaGeneratorPage[/{params:.*}]',
+                '/SpecialProgramFundLedgerPage[/{params:.*}]',
                 '/StatementOfChangesPage[/{params:.*}]',
                 '/StatusOfFundPage[/{params:.*}]',
                 '/SubProgramPage[/{params:.*}]',
@@ -1883,6 +1897,7 @@
                 'PHPMaker2024\\FIMS\\DocumentTypeManagerController:custom',
                 'PHPMaker2024\\FIMS\\DvReviewPageController:custom',
                 'PHPMaker2024\\FIMS\\EventPlaygroundController:custom',
+                'PHPMaker2024\\FIMS\\ExpenseProceessingPageController:custom',
                 'PHPMaker2024\\FIMS\\Far1ReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\Far2ReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\Far3ReportsPageController:custom',
@@ -1998,6 +2013,7 @@
                 'PHPMaker2024\\FIMS\\SaroRegistryPageController:custom',
                 'PHPMaker2024\\FIMS\\SignatoryManagementController:custom',
                 'PHPMaker2024\\FIMS\\SoaGeneratorPageController:custom',
+                'PHPMaker2024\\FIMS\\SpecialProgramFundLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\StatementOfChangesPageController:custom',
                 'PHPMaker2024\\FIMS\\StatusOfFundPageController:custom',
                 'PHPMaker2024\\FIMS\\SubProgramPageController:custom',
@@ -2512,7 +2528,13 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2905,6 +2927,7 @@
                 'custom.DocumentTypeManager',
                 'custom.dv_review_page',
                 'custom.EventPlayground',
+                'custom.expense_proceessing_page',
                 'custom.far1_reports_page',
                 'custom.far2_reports_page',
                 'custom.far3_reports_page',
@@ -3020,6 +3043,7 @@
                 'custom.saro_registry_page',
                 'custom.SignatoryManagement',
                 'custom.soa_generator_page',
+                'custom.special_program_fund_ledger_page',
                 'custom.statement_of_changes_page',
                 'custom.status_of_fund_page',
                 'custom.sub_program_page',
@@ -3069,6 +3093,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3583,6 +3609,8 @@
         $o[252],
         $o[253],
         $o[254],
+        $o[255],
+        $o[256],
     ],
     []
 );

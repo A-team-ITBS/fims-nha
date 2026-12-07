@@ -200,6 +200,8 @@ return [
     "fund_utilization_monitoring_page" => \DI\create(FundUtilizationMonitoringPage::class),
     "cob_report" => \DI\create(CobReport::class),
     "pcf_page" => \DI\create(PcfPage::class),
+    "expense_proceessing_page" => \DI\create(ExpenseProceessingPage::class),
+    "special_program_fund_ledger_page" => \DI\create(SpecialProgramFundLedgerPage::class),
 
     // User table
     "usertable" => \DI\get("users"),
