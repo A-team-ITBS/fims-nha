@@ -258,8 +258,8 @@ $app->post('/voucher/{id}/journal-entry', function ($request, $response, $args) 
 // entries Accounting books directly, "03 - alter_table/33"). Separate from the DV-embedded
 // /voucher/{id}/journal-entry above — these never touch a disbursement_vouchers row at all.
 
-// The SAROs suggested in the form's "SARO Reference No." dropdown: every live SARO with a SARO ID that has no JEV yet, newest fiscal year first —
-// [{ id, saro_id (the SARO ID), description, fiscal_year, amount, date }]. ?jev_id=<id> (the JEV being edited) keeps that JEV's own SARO in the list.
+// The SAROs suggested in the form's "Reference No." dropdown: every live SARO with a SARO ID that has no JEV yet, newest fiscal year first —
+// [{ id, reference_id (the SARO ID), description, fiscal_year, amount, date }]. ?jev_id=<id> (the JEV being edited) keeps that JEV's own SARO in the list.
 // Static, so it never reaches /voucher/journal-entry/{id}.
 $app->get('/voucher/journal-entry/saros', function ($request, $response, $args) use ($VoucherService) {
     try {
@@ -285,7 +285,7 @@ $app->get('/voucher/journal-entry/{id}', function ($request, $response, $args) u
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-// Create — DRAFT. body: { jev_date, fiscal_yr, book_id, jev_classification, particulars?, saro_id? (the SARO ID it is for), lines: [...] } (lines ≥2, balanced, required)
+// Create — DRAFT. body: { jev_date, fiscal_yr, book_id, jev_classification, particulars?, reference_id? (the SARO ID it is for), lines: [...] } (lines ≥2, balanced, required)
 $app->post('/voucher/journal-entry/add', function ($request, $response, $args) use ($VoucherService) {
     try {
         $result = $VoucherService->createStandaloneJev($request->getParsedBody() ?: [], (int) $request->getAttribute('user_id'));
