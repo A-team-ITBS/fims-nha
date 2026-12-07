@@ -67,8 +67,8 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">Statement of Cashflow</h1>
-            <p class="app-page-subtitle">Statement of Cash Flows for the selected fiscal year, by Operating, Investing and Financing Activities
-                (Direct Method). A few printed lines (Bayanihan Act BTr refund, Expropriated Account closure, and most project-specific
+            <p class="app-page-subtitle">Statement of Cash Flows for the selected fiscal year, by Operating, Investing and Financing Activities.
+                Choose Direct Method (actual cash flows) or Indirect Method (reconciliation from Net Income). A few printed lines (Bayanihan Act BTr refund, Expropriated Account closure, and most project-specific
                 disbursement lines) have no dedicated account in the chart of accounts yet and print at 0 rather than being dropped.</p>
         </div>
         <div class="app-page-header-actions">
@@ -127,6 +127,13 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print">
         <div class="nha-filter-row">
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="cf-filter-method">Method</label>
+                <select id="cf-filter-method" class="nha-filter-select">
+                    <option value="direct">Direct Method</option>
+                    <option value="indirect">Indirect Method</option>
+                </select>
+            </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="cf-filter-fy">Fiscal Year</label>
                 <select id="cf-filter-fy" class="nha-filter-select"></select>
@@ -205,6 +212,7 @@ const CF_FY_API   = CF_BASE + '/fiscal_year/all';
 const CF_BOOK_API = CF_BASE + '/books/all';
 let cf_books = [];
 let cf_useSample = false;
+let cf_method = 'direct'; // 'direct' or 'indirect'
 
 const $cf = id => document.getElementById(id);
 
@@ -225,6 +233,10 @@ else cf_boot();
 
 function cf_bindEvents() {
     $cf('cf-refresh')?.addEventListener('click', cf_load);
+    $cf('cf-filter-method').addEventListener('change', e => {
+        cf_method = e.target.value;
+        cf_load();
+    });
     $cf('cf-filter-fy').addEventListener('change', cf_load);
     $cf('cf-filter-book').addEventListener('change', cf_load);
 
@@ -308,6 +320,7 @@ async function cf_load() {
             const params = new URLSearchParams();
             if (fy) params.set('fiscal_yr', fy);
             if (book) params.set('book_id', book);
+            if (cf_method) params.set('method', cf_method);
             const res  = await cf_authFetch(`${CF_API}?${params}`);
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const json = await res.json();
@@ -347,24 +360,40 @@ function cf_render(d, fallbackFy) {
     const subtotal = (label, cur, prev) => `<tr class="fims-report-table-subtotal-row"><td colspan="2">${cf_esc(label)}</td>${cf_amt(cur)}${cf_amt(prev)}</tr>`;
     const grand = (label, cur, prev) => `<tr class="fims-report-table-grand-row fims-report-table-normalcase"><td colspan="2">${cf_esc(label)}</td>${cf_amt(cur)}${cf_amt(prev)}</tr>`;
 
-    const sectionSubtotalLabel = {
-        operating: 'Net cash provided by (used in) operating activities',
-        investing: 'Net Cash Provided by (Used in) Investing Activities',
-        financing: 'Net Cash Provided by (Used in) Financing Activities',
-    };
+    // INDIRECT METHOD: Render reconciliation from Net Income
+    if (cf_method === 'indirect' && d.operating_reconciliation) {
+        const rec = d.operating_reconciliation;
+        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">RECONCILIATION: Net Income to Operating Cash Flow</td></tr>`);
+        html.push(line({label: 'Net Income (Surplus/(Deficit))', cur: rec.net_income_cur, prev: rec.net_income_prev, indent: false}));
+        html.push(`<tr class="fims-report-table-row"><td colspan="4">Adjustments for non-cash items:</td></tr>`);
+        html.push(line({label: 'Add: Depreciation & Amortization', cur: rec.depreciation_cur, prev: rec.depreciation_prev, indent: true}));
+        html.push(line({label: 'Less: Changes in working capital', cur: rec.working_capital_cur, prev: rec.working_capital_prev, indent: true}));
+        html.push(subtotal('Net Cash from Operating Activities', rec.operating_cf_cur, rec.operating_cf_prev));
+        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">CASH FLOWS FROM INVESTING ACTIVITIES</td></tr>`);
+        html.push(line({label: 'Net Cash from Investing Activities', cur: d.investing_cf_cur, prev: d.investing_cf_prev, indent: false}));
+        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">CASH FLOWS FROM FINANCING ACTIVITIES</td></tr>`);
+        html.push(line({label: 'Net Cash from Financing Activities', cur: d.financing_cf_cur, prev: d.financing_cf_prev, indent: false}));
+    } else {
+        // DIRECT METHOD: Render by section with line items
+        const sectionSubtotalLabel = {
+            operating: 'Net cash provided by (used in) operating activities',
+            investing: 'Net Cash Provided by (Used in) Investing Activities',
+            financing: 'Net Cash Provided by (Used in) Financing Activities',
+        };
 
-    d.sections.forEach(s => {
-        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">${cf_esc(s.label)}</td></tr>`);
-        let disbHeaderShown = false;
-        s.lines.forEach(l => {
-            if (l.indent && !disbHeaderShown) {
-                html.push('<tr class="fims-report-table-row"><td colspan="4">Disbursements made for:</td></tr>');
-                disbHeaderShown = true;
-            }
-            html.push(line(l));
+        d.sections.forEach(s => {
+            html.push(`<tr class="fims-report-table-major-row"><td colspan="4">${cf_esc(s.label)}</td></tr>`);
+            let disbHeaderShown = false;
+            s.lines.forEach(l => {
+                if (l.indent && !disbHeaderShown) {
+                    html.push('<tr class="fims-report-table-row"><td colspan="4">Disbursements made for:</td></tr>');
+                    disbHeaderShown = true;
+                }
+                html.push(line(l));
+            });
+            html.push(subtotal(sectionSubtotalLabel[s.key] || ('Net cash — ' + s.label), s.subtotal_cur, s.subtotal_prev));
         });
-        html.push(subtotal(sectionSubtotalLabel[s.key] || ('Net cash — ' + s.label), s.subtotal_cur, s.subtotal_prev));
-    });
+    }
 
     const t = d.totals;
     html.push(grand('Net Increase/(Decrease) in Cash and Cash Equivalents', t.net_increase_cur, t.net_increase_prev));
