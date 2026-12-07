@@ -277,7 +277,7 @@
     #bgrv-print-btn svg { width:13px;height:13px;flex-shrink:0; }
 
     /* Print layout picker — a real modal (shares .nha-overlay/.nha-modal from nha-fims.css, same
-       convention as readone/cob-report-readone.php's #cobr-overlay), not an anchored dropdown: #bgrv-overlay
+       convention as readone/cob-report-preview-readone.php's #cobrp-overlay), not an anchored dropdown: #bgrv-overlay
        (z-index 9100) is already open behind it, so this needs a z-index above that to show on top. */
     #bgrv-print-overlay.nha-overlay { z-index:9150; }
     .bgrv-print-grid { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
@@ -371,7 +371,7 @@
 <!-- Layout picker — two steps (#bgrv-print-step1 / #bgrv-print-step2 below), opened by #bgrv-print-btn above
      (bgrv_openPrintModal()). A separate top-level modal (not nested in #bgrv-card) since it must sit on
      top of the already-open #bgrv-overlay, same "stack a second overlay on top" shape as
-     readone/cob-report-readone.php's #cobr-overlay over its own host page. -->
+     readone/cob-report-preview-readone.php's #cobrp-overlay over its own host page. -->
 <div id="bgrv-print-overlay" class="nha-overlay">
     <div class="nha-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="bgrv-print-modal-title">
         <div class="nha-modal-hdr">
@@ -462,7 +462,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $bgrv('bgrv-close')?.addEventListener('click', bgrv_closeModal);
     $bgrv('bgrv-print-modal-close')?.addEventListener('click', bgrv_closePrintModal);
     // Click the backdrop (not the modal card itself) closes it — same convention
-    // readone/cob-report-readone.php's #cobr-overlay uses.
+    // readone/cob-report-preview-readone.php's #cobrp-overlay uses.
     $bgrv('bgrv-print-overlay')?.addEventListener('click', (e) => {
         if (e.target === $bgrv('bgrv-print-overlay')) bgrv_closePrintModal();
     });
@@ -552,7 +552,7 @@ async function bgrv_fetchCobReport(mode, format) {
     return json;
 }
 
-// "Export to Excel" — the base64 -> Blob -> anchor "download" pattern readone/cob-report-readone.php's own Excel export uses.
+// "Export to Excel" — the base64 -> Blob -> anchor "download" pattern readone/cob-report-preview-readone.php's own Excel export uses.
 async function bgrv_downloadCobReport(mode, label) {
     window.PagePreloader?.show();
     try {

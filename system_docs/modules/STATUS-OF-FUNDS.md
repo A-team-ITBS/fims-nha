@@ -574,6 +574,11 @@ again with every RC.
 `mode`, `basis`, `rcs[]`, `obligations[]`, `totals` and `note`; 404 when the id is not a SARO). The page posts what it loaded to `POST /print/sof` (`PrintService`), the way the Trial Balance does; the print
 service works the payable, totals and balances out again from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>].pdf`.
 
+**Trust Funds and NDRRMC records** — the same sheet is printed for them by **Monitoring → Fund Utilization Monitoring** ([FUND-UTILIZATION.md](FUND-UTILIZATION.md)): `StatusOfFundService::fetchFundStatement()`
+(`GET /fund_utilization/statement/{id}`) returns the statement of a SARO, a Trust Fund (its ORs take the place of the NCAs; the RFAs / LAAs charged to it on their form are its obligations) or an NDRRMC record
+(no obligations — an RFA cannot be charged to one), and the print takes an optional `fund_label` (`SARO` by default, `Trust Fund`, `NDRRMC`) for its first line. `fetchStatement()` — this page's — is the SARO
+statement it always was (it shares the private `statement()` / `saroObligations()` with the new one; checked byte-identical), and does not count Fund Adjustments; `fetchFundStatement()` does.
+
 ## The page
 
 - **Overview**: three cards (fund sources, funds available, disbursed), filters (Fiscal Year — newest year by default — and Fund Source), the
