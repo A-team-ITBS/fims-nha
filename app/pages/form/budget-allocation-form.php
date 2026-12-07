@@ -1208,7 +1208,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				     Project/CBA to anchor against, so this block skips the Parent CBA pick entirely and draws
 				     directly against a COE account code — see blockIsDirectDraw(). -->
 				<button type="button" class="btn btn-secondary" id="add_direct_cob_block_btn" style="margin:4px 0 16px;display:none;"
-					onclick="addProjectBlock(true)">+ Add Direct COE Account</button>
+					onclick="addProjectBlock(true)">+ Add COE Account</button>
 			</div>
 
 			<!-- —— Budget Allocation Amount (same card as the Project details above) —————————— -->
@@ -2073,14 +2073,10 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 						cursor: pointer;
 					}
 
-					.reqchk-group-row td {
-						background: var(--afims-surface-subtle, #F4F7FA);
-						font-weight: 600;
-					}
-
-					.reqchk-sub-col {
-						padding-left: 24px;
-					}
+					/* .reqchk-group-row / .reqchk-sub-col used to style the RFA and LAA checklists' project-type
+					   group headings and their indented sub-items. All three checklists are flat numbered lists
+					   now, like the CBA's has always been, so nothing renders those classes and the rules are
+					   gone with them. */
 				</style>
 			</div>
 
@@ -2408,66 +2404,57 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	// ── Requirements Checklist (RFA only) ─────────────────────────────────────────
 	// "Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of Funds (CAF)" —
-	// one shared checklist (see the form section's own comment above): item 1 stands alone, items 2-6 are a group
-	// heading (no checkbox of its own) over its own lettered sub-items, each independently checkable as Original and
-	// Photocopy. Flat ids ("1", "2a", "2b", ...) are what is actually saved/restored. Kept in step with
-	// readone/memo-process-readone.php's read-only copy (MPR_RFA_REQUIREMENTS) — same ids, text and order.
+	// one flat numbered list, each row independently checkable as Original and Photocopy, the same shape the CBA
+	// checklist has always had. It used to be grouped under project-type headings ("For CBIA Projects", "For
+	// Bid-Out Projects", "For LGU-Implemented Project", EHAP, COE/MOOE), which asked for the SAME documents
+	// several times over — CBIA's and Bid-Out's four items were identical, and "Issued CBA for the Project"
+	// appeared under three headings. The headings are gone and each document is asked for once.
+	// Kept in step with readone/memo-process-readone.php's read-only copy (MPR_RFA_REQUIREMENTS) — same ids,
+	// text and order.
 	const RFA_REQUIREMENTS = [
 		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-		{ group: 'For CBIA Projects', items: [
-			{ id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
-			{ id: '2b', letter: 'b', text: 'Notice of Award (NOA)' },
-			{ id: '2c', letter: 'c', text: 'Board Resolution' },
-			{ id: '2d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-		] },
-		{ group: 'For Bid-Out Projects', items: [
-			{ id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
-			{ id: '3b', letter: 'b', text: 'NOA' },
-			{ id: '3c', letter: 'c', text: 'Board Resolution' },
-			{ id: '3d', letter: 'd', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-		] },
-		{ group: 'For LGU-Implemented Project', items: [
-			{ id: '4a', letter: 'a', text: 'Issued CBA for the Project' },
-			{ id: '4b', letter: 'b', text: 'Notarized Memorandum of Agreement (MOA)' },
-		] },
-		{ group: 'For Emergency Housing Assistance Program (EHAP)', items: [
-			{ id: '5a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
-		] },
-		{ group: 'For COE/MOOE chargeable against the SARO/GAAAO or Downloaded Funds from Partner-Agency', items: [
-			{ id: '6a', letter: 'a', text: 'Memorandum for funding to be approved by the General Manager' },
-		] },
+		{ id: '2a', text: 'Issued CBA for the Project' },
+		{ id: '2b', text: 'Notice of Award (NOA)' },
+		{ id: '2c', text: 'Board Resolution' },
+		{ id: '2d', text: 'Approved ABC/Project Proposal duly approved by the GM' },
+		{ id: '4b', text: 'Notarized Memorandum of Agreement (MOA)' },
+		{ id: '5a', text: 'Project Proposal duly approved by the Regional Manager' },
+		{ id: '6a', text: 'Memorandum for funding to be approved by the General Manager' },
 	];
 
-	// Renders #rfa_requirements_tbody — a numbered row for item 1, then a bold group-heading row (no checkboxes) per
-	// group followed by its own indented, lettered, checkable sub-items. Same "preserve what's already checked across
-	// a re-render" approach as renderRequirementsChecklist() (CBA).
+	// Ids each flat row absorbed when the group headings were removed. The rows themselves are keyed by the id
+	// that ALREADY held that requirement ("2b" was CBIA's Notice of Award, and still is), so a saved checklist
+	// restores onto the new list untouched; these are the OTHER ids that asked for the very same document under
+	// a different project-type heading:
+	//   "3a".."3d"  the old "For Bid-Out Projects" group — identical, item for item, to CBIA's
+	//   "4a"        the old "For LGU-Implemented Project" group's own "Issued CBA for the Project"
+	// They are read so a reviewer's ticks survive the flattening — these are compliance marks on an official
+	// form, not something to lose to a layout change. Read-side only: collectRfaRequirementsChecklist() reads
+	// the DOM, which no longer has those rows, so a record converges onto the ids above the next time it is saved.
+	const RFA_MERGED_LEGACY_IDS = { '2a': ['3a', '4a'], '2b': ['3b'], '2c': ['3c'], '2d': ['3d'] };
+
+	// Renders #rfa_requirements_tbody — one flat numbered row per requirement, the same shape
+	// renderRequirementsChecklist() (CBA) produces. Numbered by POSITION, not by item.id: unlike the CBA list's
+	// plain 1..6, these ids are the original form's ("2a", "4b", …) and are kept only so saved checklists still
+	// restore — they are internal and never displayed. Same "preserve what's already checked across a re-render"
+	// approach as the CBA one.
 	function renderRfaRequirementsChecklist() {
 		var tbody = document.getElementById('rfa_requirements_tbody');
 		if (!tbody) return;
 		var saved = collectRfaRequirementsChecklist();
 		var year = document.getElementById('fiscal_year').value || CURRENT_YEAR;
-		var checkCell = function(id, col) {
-			if (col === 'fmd_check' && !CBA_CAN_FMD_CHECK) return ''; // whole column hidden, not just disabled, for anyone but the Budget Officer/admin
-			var checked = !!(saved[id] && saved[id][col]);
-			return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
-		};
-		var groupColspan = CBA_CAN_FMD_CHECK ? 4 : 3; // one column narrower when the FMD Check column itself is hidden
-		var n = 1;
-		var html = '';
-		RFA_REQUIREMENTS.forEach(function(entry) {
-			if (entry.items) {
-				n++;
-				html += '<tr class="reqchk-group-row"><td colspan="' + groupColspan + '">' + n + '. ' + escSdoc(entry.group) + '</td></tr>';
-				entry.items.forEach(function(item) {
-					html += '<tr><td class="reqchk-sub-col">' + item.letter + '. ' + escSdoc(item.text) + '</td>' +
-						checkCell(item.id, 'original') + checkCell(item.id, 'photocopy') + checkCell(item.id, 'fmd_check') + '</tr>';
-				});
-			} else {
-				var text = entry.text.replace('%YEAR%', year);
-				html += '<tr><td>' + n + '. ' + escSdoc(text) + '</td>' + checkCell(entry.id, 'original') + checkCell(entry.id, 'photocopy') + checkCell(entry.id, 'fmd_check') + '</tr>';
-			}
-		});
-		tbody.innerHTML = html;
+		tbody.innerHTML = RFA_REQUIREMENTS.map(function(item, i) {
+			var text = item.text.replace('%YEAR%', year);
+			var cell = function(col) {
+				if (col === 'fmd_check' && !CBA_CAN_FMD_CHECK) return ''; // whole column hidden, not just disabled, for anyone but the Budget Officer/admin
+				var checked = !!(saved[item.id] && saved[item.id][col]);
+				return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + item.id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
+			};
+			return '<tr>' +
+				'<td>' + (i + 1) + '. ' + escSdoc(text) + '</td>' +
+				cell('original') + cell('photocopy') + cell('fmd_check') +
+				'</tr>';
+		}).join('');
 	}
 
 	function collectRfaRequirementsChecklist() {
@@ -2480,64 +2467,59 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		return out;
 	}
 
+	// Whether a column is ticked for a requirement: its own id, or any id it absorbed when the groups were
+	// flattened away ($legacyIds — RFA_MERGED_LEGACY_IDS / LAA_MERGED_LEGACY_IDS).
+	function reqChecked(saved, id, col, legacyIds) {
+		if (saved[id] && saved[id][col]) return true;
+		return (legacyIds[id] || []).some(function(old) { return !!(saved[old] && saved[old][col]); });
+	}
+
 	function cbaRestoreRfaRequirementsChecklist(saved) {
 		renderRfaRequirementsChecklist();
 		if (!saved || typeof saved !== 'object') return;
 		document.querySelectorAll('#rfa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
-			var row = saved[cb.dataset.reqId];
-			cb.checked = !!(row && row[cb.dataset.reqCol]);
+			cb.checked = reqChecked(saved, cb.dataset.reqId, cb.dataset.reqCol, RFA_MERGED_LEGACY_IDS);
 		});
 	}
 
 	// ── Requirements Checklist (LAA only) ─────────────────────────────────────────
-	// "Issuance of Letter of Advice of Allotment (LAA)" — same group/sub-item shape as RFA_REQUIREMENTS. Note item 3
-	// ("For LGU-Implemented Project") really does skip letter "b" on the official form — kept as-is, not renumbered.
-	// Kept in step with readone/memo-process-readone.php's read-only copy (MPR_LAA_REQUIREMENTS).
+	// "Issuance of Letter of Advice of Allotment (LAA)" — one flat numbered list, same shape as
+	// RFA_REQUIREMENTS and the CBA's own. The project-type headings it used to carry ("For Bid-Out Projects" /
+	// "For LGU-Implemented Project" / EHAP) are gone; "Issued CBA for the Project" was asked for under BOTH
+	// the Bid-Out and the LGU heading and is one row now.
+	// Kept in step with readone/memo-process-readone.php's copy (MPR_LAA_REQUIREMENTS).
 	const LAA_REQUIREMENTS = [
 		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-		{ group: 'For Bid-Out Projects', items: [
-			{ id: '2a', letter: 'a', text: 'Issued CBA for the Project' },
-			{ id: '2b', letter: 'b', text: 'NOA' },
-			{ id: '2c', letter: 'c', text: 'Board Resolution' },
-		] },
-		{ group: 'For LGU-Implemented Project', items: [
-			{ id: '3a', letter: 'a', text: 'Issued CBA for the Project' },
-			{ id: '3c', letter: 'c', text: 'Notarized MOA' },
-		] },
-		{ group: 'For Emergency Housing Assistance Program (EHAP)', items: [
-			{ id: '4a', letter: 'a', text: 'Project Proposal duly approved by the Regional Manager' },
-		] },
+		{ id: '2a', text: 'Issued CBA for the Project' },
+		{ id: '2b', text: 'NOA' },
+		{ id: '2c', text: 'Board Resolution' },
+		{ id: '3c', text: 'Notarized MOA' },
+		{ id: '4a', text: 'Project Proposal duly approved by the Regional Manager' },
 	];
 
-	// Same shape as renderRfaRequirementsChecklist() — item 1 stands alone, the rest are group headings (no
-	// checkbox) over their own lettered, checkable sub-items.
+	// "3a" was the LGU heading's own "Issued CBA for the Project" — the same document "2a" asks for, so a
+	// checklist ticked before the flattening still shows. See RFA_MERGED_LEGACY_IDS for the full reasoning.
+	const LAA_MERGED_LEGACY_IDS = { '2a': ['3a'] };
+
+	// Same flat shape as renderRfaRequirementsChecklist(), numbered by position for the same reason (the ids
+	// are the original form's — "3c" really does skip "3b" there — and are never displayed).
 	function renderLaaRequirementsChecklist() {
 		var tbody = document.getElementById('laa_requirements_tbody');
 		if (!tbody) return;
 		var saved = collectLaaRequirementsChecklist();
 		var year = document.getElementById('fiscal_year').value || CURRENT_YEAR;
-		var checkCell = function(id, col) {
-			if (col === 'fmd_check' && !CBA_CAN_FMD_CHECK) return ''; // whole column hidden, not just disabled, for anyone but the Budget Officer/admin
-			var checked = !!(saved[id] && saved[id][col]);
-			return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
-		};
-		var groupColspan = CBA_CAN_FMD_CHECK ? 4 : 3; // one column narrower when the FMD Check column itself is hidden
-		var n = 1;
-		var html = '';
-		LAA_REQUIREMENTS.forEach(function(entry) {
-			if (entry.items) {
-				n++;
-				html += '<tr class="reqchk-group-row"><td colspan="' + groupColspan + '">' + n + '. ' + escSdoc(entry.group) + '</td></tr>';
-				entry.items.forEach(function(item) {
-					html += '<tr><td class="reqchk-sub-col">' + item.letter + '. ' + escSdoc(item.text) + '</td>' +
-						checkCell(item.id, 'original') + checkCell(item.id, 'photocopy') + checkCell(item.id, 'fmd_check') + '</tr>';
-				});
-			} else {
-				var text = entry.text.replace('%YEAR%', year);
-				html += '<tr><td>' + n + '. ' + escSdoc(text) + '</td>' + checkCell(entry.id, 'original') + checkCell(entry.id, 'photocopy') + checkCell(entry.id, 'fmd_check') + '</tr>';
-			}
-		});
-		tbody.innerHTML = html;
+		tbody.innerHTML = LAA_REQUIREMENTS.map(function(item, i) {
+			var text = item.text.replace('%YEAR%', year);
+			var cell = function(col) {
+				if (col === 'fmd_check' && !CBA_CAN_FMD_CHECK) return ''; // whole column hidden, not just disabled, for anyone but the Budget Officer/admin
+				var checked = !!(saved[item.id] && saved[item.id][col]);
+				return '<td class="reqchk-chk-col"><input type="checkbox" data-req-id="' + item.id + '" data-req-col="' + col + '"' + (checked ? ' checked' : '') + '></td>';
+			};
+			return '<tr>' +
+				'<td>' + (i + 1) + '. ' + escSdoc(text) + '</td>' +
+				cell('original') + cell('photocopy') + cell('fmd_check') +
+				'</tr>';
+		}).join('');
 	}
 
 	function collectLaaRequirementsChecklist() {
@@ -2554,8 +2536,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		renderLaaRequirementsChecklist();
 		if (!saved || typeof saved !== 'object') return;
 		document.querySelectorAll('#laa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
-			var row = saved[cb.dataset.reqId];
-			cb.checked = !!(row && row[cb.dataset.reqCol]);
+			cb.checked = reqChecked(saved, cb.dataset.reqId, cb.dataset.reqCol, LAA_MERGED_LEGACY_IDS);
 		});
 	}
 
@@ -3653,8 +3634,30 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		});
 		// CBA has no "+ Add" buttons to choose from (cbaBlocksAreParentDriven() is false for it) — it must
 		// always auto-seed its one block itself. RFA/LAA instead starts empty and waits for the user to pick
-		// "+ Add New CBA" or "+ Add Direct COE Account" — see cbaUpdateAddBlockButtonsVisibility().
+		// "+ Add New CBA" or "+ Add COE Account" — see cbaUpdateAddBlockButtonsVisibility().
 		if (!PROJECT_BLOCKS.length && !cbaBlocksAreParentDriven()) addProjectBlock();
+		// ... except when the form was opened ASKING for a COE draw — cbaModal.open(null, {directCoe:true}),
+		// which the Petty Cash Fund registry's "Create RFA" uses so the user lands on the block they came
+		// for instead of having to press the button themselves. Seeded here rather than at open() because
+		// only now is the Allocation Type known to be one that HAS these blocks; cleared as it fires, so
+		// switching type back and forth afterwards doesn't keep re-adding blocks the user removed.
+		if (CBA_OPEN_DIRECT_COE && !PROJECT_BLOCKS.length && cbaBlocksAreParentDriven()) {
+			CBA_OPEN_DIRECT_COE = false;
+			var seedAmount = CBA_OPEN_REQUESTED_AMOUNT;
+			CBA_OPEN_REQUESTED_AMOUNT = 0;
+			// addProjectBlock() is async (it may load lists first) and creates the block's one line itself,
+			// so the Requested Amount is written once it resolves — there is no line to write to before then.
+			addProjectBlock(true).then(function(blockId) {
+				if (!(seedAmount > 0)) return;
+				var idx = BAA_ROWS.filter(function(i) { return BAA_ROW_BLOCK[i] === blockId; })[0];
+				if (idx == null) return;
+				baaSetAmount(idx, 'requested', seedAmount);
+				// No ceiling to check yet — the line has no COB picked, so baaRequestedExceedsProposed()
+				// returns false and nothing is flagged. Picking an account code re-runs the check with its
+				// real Available Amount (cobSelect() -> baaValidateRequestedAmount()).
+				recomputeBaaTotals();
+			});
+		}
 		cbaUpdateAddBlockButtonsVisibility();
 		updateBaaRemoveButtons();
 		recomputeBaaTotals();
@@ -5009,6 +5012,22 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		return rec.suggested_amount != null && rec.suggested_amount !== '' ? rec.suggested_amount : '';
 	}
 
+	// A COB's UNDEDUCTED balance — the "COB Balance" half of the earmarks panel (baaShowEarmarksPanel()).
+	// BudgetLineBalanceSql::revisedExpr(), sent by GET /budget_line_item/approved as `revised_amount`:
+	// suggested_amount + adjustment, with NOTHING taken off it. That is the whole point of the panel —
+	// COB Balance less the CBA Issued rows below it IS the Available Amount next to Requested Amount, so
+	// this must NOT be cobAvailable() (which is already net of those same reservations; showing it here
+	// printed the net figure twice and made the listed CBAs look as though they had never been deducted).
+	// Falls back to suggested_amount + adjustment computed client-side, then to suggested_amount alone, for a
+	// snapshot saved before `revised_amount` was sent (a line whose COB has since left the approved list).
+	// '' when the record carries none of them, which leaves the panel's "—".
+	function cobRevised(rec) {
+		if (!rec) return '';
+		if (rec.revised_amount != null && rec.revised_amount !== '') return rec.revised_amount;
+		if (rec.suggested_amount == null || rec.suggested_amount === '') return '';
+		return (parseFloat(rec.suggested_amount) || 0) + (parseFloat(rec.adjustment) || 0);
+	}
+
 	function baaRowTemplate(idx) {
 		// Component and Program Source are never meaningful for a Direct COE Account line (no Project/CO
 		// side at all to carry them — see lineIsDirectDraw()'s own doc comment), unlike Sub-Component and
@@ -5222,6 +5241,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				fiscal_yr: rec.fiscal_yr,
 				proposed_amount: rec.proposed_amount,
 				suggested_amount: rec.suggested_amount,
+				adjustment: rec.adjustment,
+				revised_amount: rec.revised_amount,
 				available_amount: rec.available_amount
 			},
 			requested: parseFloat(reqEl ? reqEl.value : '') || 0,
@@ -5597,15 +5618,16 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// ── "Where this COB's balance is held" (fims.budget_line_item_earmark) ──────────────────────
 	// Always shown under the picked COB — GET /budget_line_item/{id}/earmarks fetched as soon as it's picked,
 	// listing every Approved CBA/CFA reservation (active/released) and RFA/LAA conversion (converted) against
-	// it, so a user can see WHY the Available Amount is lower than the line's suggested amount without leaving
-	// this form.
+	// it, so a user can see WHY the Available Amount is lower than the line's revised amount without leaving
+	// this form. The panel reads as a subtraction: COB Balance (cobRevised() — the line undeducted) less the
+	// CBA Issued rows under it is the Available Amount shown next to Requested Amount.
 
 	// Shown once a COB is picked (cobSelect()); a different COB drops any cached list so it reloads.
 	function baaShowEarmarksPanel(idx, budgetLineItemId) {
 		var panel = document.getElementById('baa_earmarks_' + idx);
 		if (!panel) return;
 		var balanceEl = document.getElementById('baa_earmarks_balance_' + idx);
-		if (balanceEl) balanceEl.textContent = cobAmount(cobAvailable(COB_SEL[idx]));
+		if (balanceEl) balanceEl.textContent = cobAmount(cobRevised(COB_SEL[idx]));
 
 		var cached = BAA_EARMARKS[idx];
 		if (!cached || String(cached.budgetLineItemId) !== String(budgetLineItemId)) {
@@ -5812,8 +5834,16 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// Nothing held against this COB -> "CBA Issued: 0", NOT a hidden half: an explicit zero says the COB's whole
 	// balance is free, where a missing line left the user to work out whether it was empty or had failed to load.
 	// (COB Balance is set by baaShowEarmarksPanel() regardless of any of this.)
+	//
+	// A 'released' row is left OUT — the CBA that held it was deleted, so it holds nothing against this COB any
+	// more and availableExpr() doesn't deduct it. Listing it would break the one thing this panel is for: COB
+	// Balance less the rows shown here equals the Available Amount. That identity holds for exactly the rows
+	// kept — an 'active' CBA/CFA row's original_amount is its own still-reserved `amount` plus whatever RFAs/LAAs
+	// have since converted out of it, which is precisely reserved_active + committed (see BudgetLineBalanceSql's
+	// own "Identity:" note). memo-process-readone.php's Budget Details card filters the same endpoint the same way.
 	function baaRenderEarmarks(issuedEl, listEl, rows) {
 		issuedEl.style.display = '';
+		rows = (rows || []).filter(function(row) { return row.earmark_status !== 'released'; });
 		if (!rows.length) {
 			listEl.innerHTML = '<span class="baa-earmarks-note baa-earmarks-none">0</span>';
 			return;
@@ -5855,6 +5885,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				fiscal_yr: snapshot.fiscal_yr || '',
 				proposed_amount: snapshot.proposed_amount,
 				suggested_amount: snapshot.suggested_amount,
+				adjustment: snapshot.adjustment,
+				revised_amount: snapshot.revised_amount,
 				available_amount: snapshot.available_amount
 			};
 		}
@@ -6201,6 +6233,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			fiscal_yr: sel && sel.fiscal_yr != null ? String(sel.fiscal_yr) : '',
 			proposed_amount: sel && sel.proposed_amount != null ? String(sel.proposed_amount) : '',
 			suggested_amount: sel && sel.suggested_amount != null ? String(sel.suggested_amount) : '',
+			adjustment: sel && sel.adjustment != null ? String(sel.adjustment) : '',
+			// The COB's undeducted balance at save time, so a reopened record whose COB has since left the
+			// approved list can still show its "COB Balance" from the snapshot (cobRevised()) instead of "—".
+			revised_amount: sel && sel.revised_amount != null ? String(sel.revised_amount) : '',
 			available_amount: sel && sel.available_amount != null ? String(sel.available_amount) : '',
 			requested_amount: (document.getElementById('requested_amount_' + idx + '_raw') || {}).value || '',
 			allocated_amount: (document.getElementById('allocated_amount_' + idx + '_raw') || {}).value || '',
@@ -7347,7 +7383,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			if (!json.success) throw new Error(json.message || (CBA_EDIT_MODE ? 'Update failed.' :
 				'Submission failed.'));
 			await cbaNotify('Success', typeLabel.full + ' ' + (CBA_EDIT_MODE ? 'updated and ' : '') + decision.done + '.', 'success');
-			if (cbaAfterSave()) return; // modal mode: closed + list refreshed, nothing to redirect to
+			if (cbaAfterSave(json)) return; // modal mode: closed + list refreshed, nothing to redirect to
 			var docType = document.getElementById('document_type').value;
 			window.location.href = docType === 'COE' ? '/FMD/CoeBudgetAllocationDashboard' :
 				'/FMD/BudgetAllocationDashboard';
@@ -7639,9 +7675,16 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// "wire once" flags and a cached <option> node that belong to one specific copy of the DOM:
 	// left over from a previous open they would point at removed elements, so the combobox
 	// search boxes would never get their listeners again on the second open.
+	// Set by cbaModal.open()'s `directCoe` / `requestedAmount` options, consumed once by
+	// switchToBlockMode(). Reset here so a plain open() after a COE one never inherits either.
+	var CBA_OPEN_DIRECT_COE = false;
+	var CBA_OPEN_REQUESTED_AMOUNT = 0;
+
 	function cbaResetState() {
 		CBA_CREATED_AT = null;
 		CBA_REQUEST_DATE = null;
+		CBA_OPEN_DIRECT_COE = false;
+		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		var descHintReset = document.getElementById('project_description_autofill_hint');
 		if (descHintReset) { descHintReset.style.display = 'none'; descHintReset.textContent = ''; }
 		CBA_REQ_RC = Object.assign({ rc_id: '', rc_code: '', rc_name: '', office_type: '' }, CBA_CONFIG.requestingRc || {});   // back to the user's own RC
@@ -7672,11 +7715,25 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		_sdocCount = 0;
 	}
 
-	// After a successful save. Modal mode: close and refresh the host page's list (returns true).
-	// Page mode: does nothing and returns false, so the caller keeps its own behaviour.
-	function cbaAfterSave() {
+	// After a successful save. Modal mode: close, tell the host what was saved, refresh its list (returns
+	// true). Page mode: does nothing and returns false, so the caller keeps its own behaviour.
+	//
+	// window.mrq_onMemoSaved({ allocationId, edit }) is an OPTIONAL hook for the host page — this form has
+	// no business knowing why a request was raised, so anything that needs to act on a save (the Petty Cash
+	// Fund registry linking the fund to the RFA it just created, memo-req-page.php) implements it there.
+	// $json is postToApi()'s answer, which carries allocation_id on a create; on an edit the id is the one
+	// the modal was opened on.
+	function cbaAfterSave(json) {
 		if (!CBA_AS_MODAL) return false;
 		window.cbaModal.close();
+		if (typeof window.mrq_onMemoSaved === 'function') {
+			var savedId = CBA_EDIT_MODE ? CBA_CONFIG.allocationId : (json && json.allocation_id);
+			try {
+				window.mrq_onMemoSaved({ allocationId: savedId ? Number(savedId) : null, edit: !!CBA_EDIT_MODE });
+			} catch (e) {
+				console.warn('[cbaAfterSave] host hook failed:', e);   // never let it block the close/refresh
+			}
+		}
 		if (typeof window.mrq_load === 'function') window.mrq_load();
 		return true;
 	}
@@ -7693,11 +7750,21 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			// open(id)  — edit that record (fims.budget_allocation.allocation_id): the same form, filled in from
 			//             GET /budget_allocation/read/{id} and saved with PATCH /budget_allocation/update/{id}. Used by the
 			//             list's Edit action instead of the full-page BudgetAllocationForm, which has its own page permission.
-			open: function(id) {
+			// open(null, { directCoe: true, requestedAmount: n })
+			//           — a new RFA/LAA that opens with its first COE Account block already added, instead of an
+			//             empty Funding Allocations section and two buttons to choose between, and with that
+			//             block's Requested Amount pre-filled to `requestedAmount`. What the Petty Cash Fund
+			//             registry's "Create RFA" asks for (pcf-page.php -> ?open=new&coe=1&amount=… ->
+			//             mrq_new()), the amount being the fund's own Authorized Amount. Both are ignored for
+			//             CBA, which seeds its own single block regardless.
+			open: function(id, opts) {
 				var container = document.querySelector('.cba-form-container');
 				if (CBA_PRISTINE_HTML === null) CBA_PRISTINE_HTML = container.innerHTML; // first open: still untouched
 				else container.innerHTML = CBA_PRISTINE_HTML;                            // later opens: start over
 				cbaResetState();
+				// After the reset above, before cbaBoot() reads them.
+				CBA_OPEN_DIRECT_COE = !!(opts && opts.directCoe);
+				CBA_OPEN_REQUESTED_AMOUNT = (opts && Number(opts.requestedAmount)) || 0;
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's
 				// "create" rendering, so the edit-only parts are switched on (or left off) now.

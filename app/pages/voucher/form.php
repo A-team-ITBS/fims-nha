@@ -2356,6 +2356,28 @@ async function vf_openForPo(poNumber) {
     $vf('vf-rfa-search').value = $vf('vf-rfa-search').dataset.auto = rfa.allocation_number || '';   // …so show which RFA it picked in the box too (the chip below holds the selection; vf_renderRfaDropdown() ignores this text)
 }
 
+/**
+ * The Petty Cash Fund registry's "Create Cash Advance DV" (Voucher?rfa={allocation_id}): a new DV with that RFA already
+ * picked, which is how a petty cash fund's cash advance is drawn — the fund's establishing RFA (fims.petty_cash_funds
+ * .allocation_id) is the obligation the DV pays out against.
+ *
+ * Picked by allocation_id, not by hunting for a PO like vf_openForPo() above: the registry already knows exactly which
+ * RFA it means. vf_selectRfa() then fills the claimant, amount, particulars and entry the same as a manual pick.
+ *
+ * An RFA that is not in vf_rfas is one the DV form will not offer — not approved yet, or already carrying a DV — so say
+ * which of those it is rather than opening a blank form that silently lost the link.
+ */
+async function vf_openForRfa(allocationId) {
+    await vf_open(0);
+    const rfa = vf_rfas[Number(allocationId)];
+    if (!rfa) {
+        vf_showErrors(['That RFA is not available for a new DV — it may not be approved yet, or it may already have a Disbursement Voucher.']);
+        return;
+    }
+    vf_selectRfa(rfa.allocation_id);                                  // clears the search box and loads the RFA's details…
+    $vf('vf-rfa-search').value = $vf('vf-rfa-search').dataset.auto = rfa.allocation_number || '';   // …and shows which RFA it picked
+}
+
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
 async function vf_openForPayroll(periodId) {
     await vf_open(0);

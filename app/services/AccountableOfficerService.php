@@ -69,13 +69,37 @@ class AccountableOfficerService
 
     /**
      * $page === null returns every match (dropdowns); otherwise paginates.
+     *
+     * $withAccountability narrows to officers that HAVE an accountability amount
+     * (accountability_amount > 0 — the column the Fidelity Bond module adds to this table). Off by
+     * default, so the Accountable Officer page keeps listing everybody: an officer sitting at 0.00 is
+     * precisely who that page exists to fix. The Petty Cash Fund registry turns it on, because a
+     * fund's Authorized Amount IS that figure, so an officer without one cannot be a custodian.
+     *
+     * $withoutPettyCashFund drops officers who already hold a petty cash fund — one custodian, one
+     * fund. "Holds" means a fims.petty_cash_funds row that is neither deleted NOR Closed: closing a
+     * fund hands the officer back, so they can be given a new one. Also off by default (this table
+     * is shared, and only the PCF registry cares); PettyCashFundService::create() refuses the same
+     * thing, so this only keeps the picker honest.
      */
-    public function fetchAlls(?int $page = null, int $limit = 10, string $search = '', string $status = ''): array
+    public function fetchAlls(?int $page = null, int $limit = 10, string $search = '', string $status = '', bool $withAccountability = false, bool $withoutPettyCashFund = false): array
     {
         try {
             $where = ['1=1'];
             if ($status !== '') {
                 $where[] = "COALESCE(ao.status, 'ACTIVE') = " . $this->str(strtoupper($status));
+            }
+            if ($withAccountability) {
+                $where[] = 'COALESCE(ao.accountability_amount, 0) > 0';
+            }
+            if ($withoutPettyCashFund) {
+                $where[] = "NOT EXISTS (
+                    SELECT 1 FROM fims.petty_cash_funds pcf
+                    LEFT JOIN fims.settings_status pcfst ON pcfst.id = pcf.status_id
+                    WHERE pcf.accountable_officer_id = ao.accountable_officer_id
+                      AND pcf.deleted_at IS NULL
+                      AND COALESCE(pcfst.status_code, '') <> 'CLOSED'
+                )";
             }
             if ($search !== '') {
                 $s       = App\QuotedValue('%' . $search . '%', App\DataType::STRING, 'DB');
