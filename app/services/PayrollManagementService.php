@@ -786,6 +786,46 @@ class PayrollManagementService
         }
     }
 
+    /** The CoSW payroll template's amount columns (the CoSW items of "04 - seed_data/33") — what a CoSW file is expected to carry. */
+    private const COSW_COLUMNS = ['SALARY', 'REFUND FROM PREV. CUT-OFF', '10% TAX REFUND', '5% TAX REFUND', '2% TAX REFUND', '3% TAX REFUND',
+        'UNDERTIME', 'OVERPAYMENT', 'EWT 10%', 'BP EWT 10%', 'EWT 5%', 'BP EWT 5%', 'EWT 2%', 'BP EWT 2%', 'PT 3%', 'BP PT 3%',
+        'PFAI CONT', 'PFAI WELFARE', 'NHA HOUSE & LOT AWARDS'];
+
+    /** Column number (1 = A) → its Excel letters (28 → AB). */
+    private static function colLetter(int $n): string
+    {
+        $s = '';
+        for (; $n > 0; $n = intdiv($n - 1, 26)) {
+            $s = chr(65 + ($n - 1) % 26) . $s;
+        }
+
+        return $s;
+    }
+
+    /**
+     * A new column's likely meaning: a template column that is MISSING from this file and that it resembles (one name holds the other,
+     * or ≥ 60 % alike — "BASIC SALARY 2026" for BASIC_SALARY). null when none does (see parseUpload() for the main-pay fallback).
+     */
+    private static function renamedFrom(string $header, array $missing): ?array
+    {
+        $norm = static fn ($s) => preg_replace('/[^A-Z0-9%]/', '', strtoupper($s));
+        $h = $norm($header);
+        $best = null;
+        $bestScore = 0.0;
+        foreach ($missing as $m) {
+            $k = $norm($m);
+            if ($k === '' || $h === '') {
+                continue;
+            }
+            similar_text($h, $k, $pct);
+            $score = (str_contains($h, $k) || str_contains($k, $h)) ? 100.0 : $pct;
+            if ($score > $bestScore) {
+                [$best, $bestScore] = [$m, $score];
+            }
+        }
+        return $best !== null && $bestScore >= 60 ? ['code' => $best, 'why' => 'similar'] : null;
+    }
+
     /** The payroll office's import form (also the download). */
     private static function templateFile(): string
     {
@@ -1898,9 +1938,14 @@ class PayrollManagementService
 
         // match every amount column to a Payroll Setup item
         $items = [];
-        foreach (App\ExecuteRows("SELECT payroll_item_id, item_code, item_name, category, account_code, status FROM {$this->tItem}", 'DB') ?: [] as $it) {
+        foreach (App\ExecuteRows("SELECT payroll_item_id, item_code, item_name, category, account_code, status, atc_code FROM {$this->tItem}", 'DB') ?: [] as $it) {
             $items[$this->itemKey($it['item_code'])] = $it;
         }
+        // CoSW: each tax column's rate (fims.atc_codes) — to check the tax HR typed against the worker's pay (see after the rows)
+        $atcRates = $cosw ? array_column(App\ExecuteRows('SELECT atc_code, tax_rate FROM fims.atc_codes WHERE tax_rate > 0', 'DB') ?: [], 'tax_rate', 'atc_code') : [];
+        $taxChecks = [];   // CoSW: "Row r (no. name): EWT 5% is … but 5% of the pay … is …"
+        $bigAmounts = [];
+        $unmappedSum = []; // col index => {total, rows} — a column not in Payroll Setup that has amounts (shown as a reminder, not an error)  // single amounts over ₱1,000,000 (likely a typo)
         $amountCols = [];   // col index => item row
         $unmapped   = [];   // col index => ['column', 'code']
         $inactive   = [];
@@ -1912,7 +1957,7 @@ class PayrollManagementService
             }
             $item = $items[$this->itemKey($h)] ?? null;
             if (!$item) {
-                $unmapped[$c] = ['column' => $this->itemKey($h), 'code' => $hasCodeRow ? ($codes[$c] ?? '') : ''];
+                $unmapped[$c] = ['column' => $this->itemKey($h), 'code' => $hasCodeRow ? ($codes[$c] ?? '') : '', 'header' => $h, 'letter' => self::colLetter((int) $c)];
             } elseif ($item['status'] !== 'ACTIVE') {
                 $inactive[] = $item['item_code'];
                 $inactiveCols[$c] = $item;
@@ -1966,6 +2011,9 @@ class PayrollManagementService
                 $num = $this->toNumber($cells[$c] ?? '');
                 if ($num !== null && abs($num) >= 0.005) {
                     $unmappedUsed[$c] = $um;
+                    $unmappedSum[$c] = ($unmappedSum[$c] ?? ['total' => 0.0, 'rows' => 0]);
+                    $unmappedSum[$c]['total'] += $num;
+                    $unmappedSum[$c]['rows']++;
                 }
             }
             foreach ($inactiveCols as $c => $item) {
@@ -2010,6 +2058,43 @@ class PayrollManagementService
                 $emp['totals'][$k] = round($v, 2);
                 $tot[$k] += $emp['totals'][$k];
             }
+            // the employee directory's column sizes (fims.payroll_employees): longer text would make the import itself fail
+            foreach (['employee_no' => [$empNo, 50, 'employee no.'], 'tin' => [$emp['tin'], 20, 'TIN'], 'last_name' => [$last, 100, 'last name'],
+                      'first_name' => [$emp['first_name'], 100, 'first name'], 'middle_name' => [$emp['middle_name'], 100, 'middle name'],
+                      'department' => [$emp['department'], 150, 'department']] as [$val, $max, $what]) {
+                if (mb_strlen((string) $val) > $max && count($errors) < 30) {
+                    $errors[] = "Row {$r} ({$empNo}): the {$what} is " . mb_strlen((string) $val) . " characters — at most {$max}.";
+                }
+            }
+            // a single amount this large is almost surely a typo (an extra zero, a TIN in the wrong column …) — reported, not blocked
+            foreach ($emp['lines'] as $ln) {
+                if ($ln['amount'] > 1_000_000 && count($bigAmounts) < 10) {
+                    $bigAmounts[] = "Row {$r} ({$empNo} {$last}): " . number_format($ln['amount'], 2);
+                }
+            }
+            // CoSW: a tax column (an item with an ATC code, not a back-pay "BP …" one) should be its rate of the worker's pay — the 5-… lines
+            // (salary and refunds, less undertime / overpayment), the same base the Remittance List and the 2307 use. A typo is reported, not blocked.
+            if ($cosw && $atcRates) {
+                $pay = 0.0;
+                foreach ($amountCols as $item) {
+                    $ln = $emp['lines'][(int) $item['payroll_item_id']] ?? null;
+                    if ($ln && str_starts_with((string) $item['account_code'], '5-')) {
+                        $pay += $item['category'] === 'DEDUCTION' ? -$ln['amount'] : $ln['amount'];
+                    }
+                }
+                foreach ($amountCols as $item) {
+                    $ln = $emp['lines'][(int) $item['payroll_item_id']] ?? null;
+                    $rate = (float) ($atcRates[$item['atc_code'] ?? ''] ?? 0);
+                    if (!$ln || $rate <= 0 || $item['category'] !== 'DEDUCTION' || stripos((string) $item['item_code'], 'BP ') === 0 || $pay <= 0) {
+                        continue;
+                    }
+                    $expected = round($pay * $rate / 100, 2);
+                    if (abs($ln['amount'] - $expected) > 1.0 && count($taxChecks) < 20) {   // ₱1 for rounding
+                        $taxChecks[] = "Row {$r} ({$empNo} {$last}): {$item['item_code']} is " . number_format($ln['amount'], 2) . ', but '
+                            . rtrim(rtrim(number_format($rate, 2), '0'), '.') . '% of the pay (' . number_format($pay, 2) . ') is ' . number_format($expected, 2) . ' — check the amount.';
+                    }
+                }
+            }
             $net = $emp['totals']['EARNING'] + $emp['totals']['REFUND'] - $emp['totals']['DEDUCTION'];
             if ($emp['totals']['EARNING'] <= 0) {
                 $warnings[] = "Row {$r} ({$empNo} {$last}): no earnings.";
@@ -2026,6 +2111,22 @@ class PayrollManagementService
         }
 
         $blocking = $errors;
+        // Columns HR added (or renamed) that are not in Payroll Setup yet: their amounts are not counted, so the totals below are short and
+        // would report "no amounts" / "deductions larger than pay" / "account below zero" / "no earnings" only BECAUSE of them — those
+        // follow-on messages are left out until the columns are set up (the page shows the columns as a reminder, not an error).
+        $newCols = (bool) $unmappedUsed;
+        if ($newCols) {
+            $warnings = array_values(array_filter($warnings, fn ($w) => !preg_match('/: no earnings\.$|: deductions exceed pay /', $w)));
+        }
+        if (!$newCols && $employees && round($tot['EARNING'] + $tot['REFUND'], 2) <= 0) {
+            $blocking[] = 'The file has employees but no amounts — every earning column is empty. Check that the right file was chosen.';
+        }
+        foreach ($taxChecks as $t) {
+            $warnings[] = $t;
+        }
+        if ($bigAmounts) {
+            $warnings[] = 'Unusually large amounts (over ₱1,000,000 in one column) — check them: ' . implode('; ', $bigAmounts) . '.';
+        }
         if ($dupCols) {
             $blocking[] = 'These columns appear more than once in the header row — keep one of each (their amounts would be counted twice): ' . implode(', ', $dupCols) . '.';
         }
@@ -2036,20 +2137,51 @@ class PayrollManagementService
         // the month's RFA requests each expense account's total: one that comes out negative (leave without pay / reductions
         // larger than the earnings on it) can't be requested
         $negAccounts = array_keys(array_filter($byAccount, fn ($a) => $a < -0.004));
-        if ($negAccounts) {
+        if ($negAccounts && !$newCols) {
             $blocking[] = 'These expense accounts total below zero (deductions such as leave without pay are larger than the earnings on them), so the '
                 . 'month\'s RFA can\'t be made: ' . implode(', ', array_map(fn ($a) => $a . ' (' . number_format($byAccount[$a], 2) . ')', $negAccounts)) . '.';
         }
-        if ($employees && round($tot['EARNING'] + $tot['REFUND'] - $tot['DEDUCTION'], 2) < 0) {
+        if (!$newCols && $employees && round($tot['EARNING'] + $tot['REFUND'] - $tot['DEDUCTION'], 2) < 0) {
             $blocking[] = 'Total deductions (' . number_format($tot['DEDUCTION'], 2) . ') are larger than total pay ('
                 . number_format($tot['EARNING'] + $tot['REFUND'], 2) . ') — the payroll DV can\'t be made.';
         }
         if ($manyDecimals) {
             $warnings[] = 'Amounts with more than 2 decimals are rounded to the centavo: ' . implode(', ', array_keys($manyDecimals)) . '.';
         }
+        // the reminder's list: each new column, its total and how many rows have an amount (the page shows it in a friendly notice)
+        $newColumns = [];
         if ($unmappedUsed) {
-            $blocking[] = 'These columns have amounts but are not in Payroll Setup (add each as a payroll item with this item code): '
-                . implode(', ', array_map(fn ($u) => $u['column'] . ($u['code'] !== '' ? " [{$u['code']}]" : ''), $unmappedUsed)) . '.';
+            // the template's columns this file does NOT have — a renamed column usually shows up as one of them gone + a new one
+            $present = array_flip(array_map(fn ($h) => $this->itemKey((string) $h), $headers));
+            $expected = $cosw ? self::COSW_COLUMNS : array_column($this->formColumns(), 'column');
+            $missing = array_values(array_filter(array_unique($expected), fn ($k) => !isset($present[$this->itemKey($k)])));
+            $mainPay = $cosw ? 'SALARY' : 'BASIC_SALARY';
+        }
+        $claimed = [];   // a missing template column is suggested for ONE new column only
+        foreach ($unmappedUsed as $c => $u) {
+            $guess = self::renamedFrom($u['header'], array_values(array_diff($missing, $claimed)));
+            if ($guess) {
+                $claimed[] = $guess['code'];
+            }
+            $newColumns[] = ['column' => $u['column'], 'header' => $u['header'], 'letter' => $u['letter'], 'code' => $u['code'],
+                'total' => round($unmappedSum[$c]['total'] ?? 0, 2), 'rows' => $unmappedSum[$c]['rows'] ?? 0, 'renamed_from' => $guess];
+        }
+        // the main pay column missing and no look-alike took it: it is most likely the new column holding the most money ("SALARY" → "BASIC PAY")
+        if ($newColumns && !empty($mainPay) && in_array($mainPay, $missing, true) && !in_array($mainPay, $claimed, true)) {
+            $top = null;
+            foreach ($newColumns as $i => $n) {
+                if ($n['renamed_from'] === null && ($top === null || $n['total'] > $newColumns[$top]['total'])) {
+                    $top = $i;
+                }
+            }
+            if ($top !== null) {
+                $newColumns[$top]['renamed_from'] = ['code' => $mainPay, 'why' => 'main_pay_missing'];
+            }
+        }
+        if ($unmappedUsed) {   // still holds the import (amounts would be left out) — worded as a reminder for the API / import response
+            $blocking[] = 'New column' . (count($newColumns) > 1 ? 's' : '') . ' not in Payroll Setup yet: '
+                . implode(', ', array_map(fn ($n) => $n['column'] . ' (' . number_format($n['total'], 2) . " in {$n['rows']} row" . ($n['rows'] === 1 ? '' : 's') . ')', $newColumns))
+                . ' — add ' . (count($newColumns) > 1 ? 'each' : 'it') . ' in Payroll Setup (item code = the column name) so its amounts are imported, then preview again.';
         }
         // A column HR filled in must post to a usable account, or the month's RFA / DV can't be made from it: tell them which
         // item to fix in Payroll Setup now, at import, instead of at Create RFA. Columns left empty are not checked.
@@ -2066,7 +2198,7 @@ class PayrollManagementService
         // template columns that are not set up and carry no amounts in this file are simply ignored (not reported)
         return ['success' => true, 'file_name' => $name, 'employees' => $employees, 'totals' => $tot,
             'blocking' => array_slice($blocking, 0, 40), 'warnings' => array_slice($warnings, 0, 50), 'skipped_columns' => array_values(array_unique($inactive)),
-            'fix_items' => $fixItems, 'used_items' => $usedItems, 'by_account' => $byAccount];
+            'fix_items' => $fixItems, 'used_items' => $usedItems, 'by_account' => $byAccount, 'new_columns' => $newColumns];
     }
 
     /**
@@ -2261,7 +2393,7 @@ class PayrollManagementService
             'total_gross' => $t['EARNING'], 'total_deductions' => $t['DEDUCTION'], 'total_refunds' => $t['REFUND'],
             'total_net' => round($t['EARNING'] + $t['REFUND'] - $t['DEDUCTION'], 2), 'total_employer_share' => $t['EMPLOYER_SHARE'],
             'blocking' => $parsed['blocking'], 'warnings' => $parsed['warnings'], 'skipped_columns' => $parsed['skipped_columns'],
-            'fix_items' => $parsed['fix_items'] ?? [],
+            'fix_items' => $parsed['fix_items'] ?? [], 'new_columns' => $parsed['new_columns'] ?? [],
         ];
     }
 
