@@ -611,8 +611,11 @@ own fields as in `printCBA()`; the signatories are blank (the FMD Department Man
 **requesting office's `office_type`** decides the variant: Regional / District → `issuing_office: 'REGIONAL'` (the RFA also gets
 `requesting_department_type`, MAIN → the STAFF form).
 
-- The **allocation number** is only given by the final approval, so a request that has not been approved prints it blank (the
-  memo form shows a provisional number only while the request is being filled in).
+- The **allocation number** is given at the **Budget Officer's step** — `BudgetAllocationService::reserveAllocationNumber()`,
+  called by the Process modal as it opens (`POST /budget_allocation/reserve_number/{id}`) — and the request keeps it from then
+  on, so everything printed from that step onwards carries the real number. A request still with its requesting office has none
+  and prints that spot blank (the memo form shows a provisional number only while a CBA/LAA is being filled in; an RFA is never
+  given a made-up one). The final approval only still numbers a request that somehow reached it without a number.
 - A CBA also sends `amount` (the requested amount, else the allocated). The regional CBA reads its one amount as
   `amount ?? allocated_amount ?? requested_amount`, and `??` takes an *empty* `allocated_amount` (`''` — a CBA has no cash
   requirement) over the requested one, so without `amount` it prints **P0.00**. The main-office CBA never reads `amount`.

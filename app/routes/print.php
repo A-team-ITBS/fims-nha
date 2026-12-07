@@ -100,9 +100,10 @@ $app->post('/print/{doc:[A-Za-z][A-Za-z0-9]*}', function ($request, $response, $
             $body['show_part2_amounts'] = $canFmdPart;
             $body['part2_only'] = $canFmdPart && filter_var($body['part2_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
-            // The RFA No. is generated when the RFA is APPROVED (BudgetAllocationService::process), so before that the spot on the form
-            // stays blank — whatever number the browser worked out for its preview is thrown away. It prints only for a saved, Approved
-            // RFA (the payload's allocation_id), read from the record, and only if this user may print that RFA. Nothing sent = blank.
+            // The RFA No. is generated at the Budget Officer's step (BudgetAllocationService::reserveAllocationNumber, as the Process
+            // modal opens), so an RFA still with its requesting office has none and the spot on the form stays blank — whatever number
+            // the browser worked out for its preview is thrown away either way. It prints only for a saved RFA that HAS been given its
+            // number (the payload's allocation_id), read from the record, and only if this user may print that RFA. Nothing sent = blank.
             $rfaNumber = '';
             $rfaId = (int) ($body['allocation_id'] ?? 0);
             if ($rfaId > 0) {
