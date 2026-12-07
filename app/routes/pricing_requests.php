@@ -47,6 +47,17 @@ $app->get('/pricing_requests/list', function ($request, $response, $args) use ($
     }
 })->add($jwtMiddleware);
 
+// Offices for the Regional / District Office selects
+$app->get('/pricing_requests/offices', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus) {
+    try {
+        $result = $PricingRequestService->fetchOffices();
+
+        return $response->withJson($result, $pricingRequestStatus($result));
+    } catch (\Throwable $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
 // Read one (with its supporting documents)
 $app->get('/pricing_requests/read/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus) {
     try {
@@ -85,6 +96,17 @@ $app->map(['PUT', 'POST', 'PATCH'], '/pricing_requests/update/{id}', function ($
         }
 
         $result = $PricingRequestService->update($args['id'], $body, $request->getUploadedFiles());
+
+        return $response->withJson($result, $pricingRequestStatus($result));
+    } catch (\Throwable $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// Delete a request together with its supporting documents
+$app->delete('/pricing_requests/delete/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus) {
+    try {
+        $result = $PricingRequestService->delete($args['id']);
 
         return $response->withJson($result, $pricingRequestStatus($result));
     } catch (\Throwable $e) {

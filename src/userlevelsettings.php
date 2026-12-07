@@ -272,8 +272,8 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}ndrrmc-registry-page.php","0","0"],
     ["{FIMS}far1-reports-page.php","-2","0"],
     ["{FIMS}far1-reports-page.php","0","0"],
-    ["{FIMS}far2-reports-page.php","-2","0"],
-    ["{FIMS}far2-reports-page.php","0","0"],
+    ["{FIMS}far1a-reports-page.php","-2","0"],
+    ["{FIMS}far1a-reports-page.php","0","0"],
     ["{FIMS}far3-reports-page.php","-2","0"],
     ["{FIMS}far3-reports-page.php","0","0"],
     ["{FIMS}far4-reports.page.php","-2","0"],
@@ -287,7 +287,11 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}cob-report.php","-2","0"],
     ["{FIMS}cob-report.php","0","0"],
     ["{FIMS}pcf-page.php","-2","0"],
-    ["{FIMS}pcf-page.php","0","0"]];
+    ["{FIMS}pcf-page.php","0","0"],
+    ["{FIMS}expense-processing-page.php","-2","0"],
+    ["{FIMS}expense-processing-page.php","0","0"],
+    ["{FIMS}special-program-fund-ledger-page.php","-2","0"],
+    ["{FIMS}special-program-fund-ledger-page.php","0","0"]];
 
 /**
  * Tables
@@ -425,11 +429,13 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["far-reports-page.php","far_reports_page","FAR Report",true,"{FIMS}","FarReportsPage"],
     ["ndrrmc-registry-page.php","ndrrmc_registry_page","NDRRMC Registry",true,"{FIMS}","NdrrmcRegistryPage"],
     ["far1-reports-page.php","far1_reports_page","FAR 1 Reports",true,"{FIMS}","Far1ReportsPage"],
-    ["far2-reports-page.php","far2_reports_page","FAR 2 Reports",true,"{FIMS}","Far2ReportsPage"],
+    ["far1a-reports-page.php","far1a_reports_page","FAR 1-A Reports",true,"{FIMS}","Far1aReportsPage"],
     ["far3-reports-page.php","far3_reports_page","FAR 3 Reports",true,"{FIMS}","Far3ReportsPage"],
     ["far4-reports.page.php","far4_reportspage","FAR 4 Reports",true,"{FIMS}","Far4Reportspage"],
     ["far5-reports.page.php","far5_reportspage","FAR 5 Reports",true,"{FIMS}","Far5Reportspage"],
     ["funding-registry-page.php","funding_registry_page","Funding Registry",true,"{FIMS}","FundingRegistryPage"],
     ["fund-utilization-monitoring-page.php","fund_utilization_monitoring_page","Fund Utilization Monitoring",true,"{FIMS}","FundUtilizationMonitoringPage"],
     ["cob-report.php","cob_report","COB",true,"{FIMS}","CobReport"],
-    ["pcf-page.php","pcf_page","Petty Cash Fund",true,"{FIMS}","PcfPage"]];
+    ["pcf-page.php","pcf_page","Petty Cash Fund",true,"{FIMS}","PcfPage"],
+    ["expense-processing-page.php","expense_processing_page","Expense Processing",true,"{FIMS}","ExpenseProcessingPage"],
+    ["special-program-fund-ledger-page.php","special_program_fund_ledger_page","Special Program Funds",true,"{FIMS}","SpecialProgramFundLedgerPage"]];

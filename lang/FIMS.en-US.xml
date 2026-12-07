@@ -107,6 +107,12 @@
     <menu id="993">
       <phrase id="menutext" value="Fund Utilization Monitoring" />
     </menu>
+    <menu id="996">
+      <phrase id="menutext" value="Expense Processing" />
+    </menu>
+    <menu id="997">
+      <phrase id="menutext" value="Special Program Funds" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -133,9 +139,6 @@
     </menu>
     <menu id="561">
       <phrase id="menutext" value="Accountable Forms Registry" />
-    </menu>
-    <menu id="972">
-      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="265">
       <phrase id="menutext" value="Trust Funds" />
@@ -204,22 +207,25 @@
       <phrase id="menutext" value="FAR Report" />
     </menu>
     <menu id="987">
-      <phrase id="menutext" value="FAR 1 Reports" />
+      <phrase id="menutext" value="FAR 1" />
     </menu>
     <menu id="988">
-      <phrase id="menutext" value="FAR 2 Reports" />
+      <phrase id="menutext" value="FAR 1-A" />
     </menu>
     <menu id="989">
-      <phrase id="menutext" value="FAR 3 Reports" />
+      <phrase id="menutext" value="FAR 3 " />
     </menu>
     <menu id="990">
-      <phrase id="menutext" value="FAR 4 Reports" />
+      <phrase id="menutext" value="FAR" />
     </menu>
     <menu id="991">
-      <phrase id="menutext" value="FAR 5 Reports" />
+      <phrase id="menutext" value="FAR 5" />
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />
+    </menu>
+    <menu id="972">
+      <phrase id="menutext" value="Status of Fund" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
@@ -1994,8 +2000,8 @@
     <table id="far1_reports_page">
       <phrase id="tblcaption" value="FAR 1 Reports" />
     </table>
-    <table id="far2_reports_page">
-      <phrase id="tblcaption" value="FAR 2 Reports" />
+    <table id="far1a_reports_page">
+      <phrase id="tblcaption" value="FAR 1-A Reports" />
     </table>
     <table id="far3_reports_page">
       <phrase id="tblcaption" value="FAR 3 Reports" />
@@ -2017,6 +2023,12 @@
     </table>
     <table id="pcf_page">
       <phrase id="tblcaption" value="Petty Cash Fund" />
+    </table>
+    <table id="expense_processing_page">
+      <phrase id="tblcaption" value="Expense Processing" />
+    </table>
+    <table id="special_program_fund_ledger_page">
+      <phrase id="tblcaption" value="Special Program Funds" />
     </table>
   </project>
 </ew-language>

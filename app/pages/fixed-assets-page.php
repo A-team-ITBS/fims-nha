@@ -1245,8 +1245,7 @@ function fxa_sigAsk(next) {
 }
 function fxa_sigOk() {
     const d = [0, 1, 2].map(i => ({ n: fxa_$('fxa-sig-n' + i).value.trim(), p: fxa_$('fxa-sig-p' + i).value.trim() }));
-    const miss = d.findIndex(x => !x.n);
-    if (miss >= 0) { const e = fxa_$('fxa-sig-err'); e.textContent = 'Enter the name of the ' + ['Prepared by', 'Reviewed by', 'Certified correct'][miss] + ' signatory.'; e.classList.add('show'); fxa_$('fxa-sig-n' + miss).focus(); return; }
+    // the names are optional: a report opens without them (the signatories then hand-write on the printed copy)
     fxa_sig = d;
     fxa_$('fxa-sig-overlay').classList.remove('open');
     const fn = fxa_sigNext; fxa_sigNext = null;

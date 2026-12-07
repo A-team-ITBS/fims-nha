@@ -48,6 +48,7 @@ class PropertyRecordService
         '2' => 'Returned: Unserviceable',
         '3' => 'Returned: Serviceable',
         '4' => 'Donation',
+        'SERVICEABLE' => 'Serviceable',   // an item with no status of its own (added from the IAR module / a donation / saved without one)
     ];
 
     /** The property categories of the register, by GL code (shown as cards even with no record). */
@@ -1196,6 +1197,9 @@ class PropertyRecordService
     private function display(array $k, bool $saved = false): array
     {
         $serv = (string) ($k['SERV'] ?? '');
+        if (trim($serv) === '') {
+            $serv = 'SERVICEABLE';
+        }
         $unit = (string) ($k['UNIT'] ?? '');
 
         return [
@@ -1616,18 +1620,19 @@ class PropertyRecordService
                 }
                 $pn  = trim((string) ($e['property_no'] ?? ''));
                 $ds  = trim((string) ($e['item_description'] ?? ''));
-                $loc = trim((string) ($e['location'] ?? ''));
-                if (strlen($pn) > 100 || strlen($loc) > 255 || strlen($ds) > 1000) {
+                $loc = array_key_exists('location', $e) ? trim((string) $e['location']) : null;     // null = not asked: left as it is
+                $dep = array_key_exists('department', $e) ? trim((string) $e['department']) : null;   // a donated asset's Department (its Responsibility Center's procured-by code)
+                if (strlen($pn) > 100 || strlen((string) $loc) > 255 || strlen($ds) > 1000 || strlen((string) $dep) > 50) {
                     return ['success' => false, 'message' => 'A value is too long.'];
                 }
-                $clean[] = [$key, $pn, $ds, $loc];
+                $clean[] = [$key, $pn, $ds, $loc, $dep];
             }
             $pns = array_filter(array_column($clean, 1), fn ($v) => $v !== '');
             if (count($pns) !== count(array_unique(array_map('strtoupper', $pns)))) {
                 return ['success' => false, 'message' => 'The same Property Number is entered twice.'];
             }
             $json = fn ($v) => $this->q(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) . '::jsonb';
-            foreach ($clean as [$key, $pn, $ds, $loc]) {
+            foreach ($clean as [$key, $pn, $ds, $loc, $dep]) {
                 $p = explode('|', $key);
                 if ($p[0] === 'IAR') {
                     [, $po, $dr, $idx] = array_pad($p, 4, '');
@@ -1652,7 +1657,9 @@ class PropertyRecordService
                             } else {
                                 unset($it['description_full']);
                             }
-                            $it['location'] = $loc;
+                            if ($loc !== null) {
+                                $it['location'] = $loc;
+                            }
                             unset($it);
                             $hit = true;
                             break 2;
@@ -1687,14 +1694,23 @@ class PropertyRecordService
                     } else {
                         unset($items[$ii]['DESC_FULL']);
                     }
-                    $items[$ii]['LOCATION'] = $loc;
+                    if ($loc !== null) {
+                        $items[$ii]['LOCATION'] = $loc;
+                    }
                     $hit = true;
                     break;
                 }
                 if (!$hit) {
                     return ['success' => false, 'message' => 'The item was not found.'];
                 }
-                App\Execute("UPDATE {$this->t} SET line_transaction = " . $json($items) . ', updated_by = ' . ($userId > 0 ? $userId : 'NULL') . ', updated_at = CURRENT_TIMESTAMP WHERE property_record_id = ' . (int) $row['property_record_id'], 'DB');
+                $deptSql = '';
+                if ($p[0] === 'DON' && $dep !== null) {   // the Department of a donated asset: the code of its row (the description of the old code no longer fits)
+                    $old = (string) App\ExecuteScalar("SELECT COALESCE(procured_by_dept, '') FROM {$this->t} WHERE property_record_id = " . (int) $row['property_record_id'], 'DB');
+                    if ($dep !== $old) {
+                        $deptSql = ', procured_by_dept = ' . ($dep === '' ? 'NULL' : $this->q($dep)) . ', procured_by_dept_description = NULL';
+                    }
+                }
+                App\Execute("UPDATE {$this->t} SET line_transaction = " . $json($items) . $deptSql . ', updated_by = ' . ($userId > 0 ? $userId : 'NULL') . ', updated_at = CURRENT_TIMESTAMP WHERE property_record_id = ' . (int) $row['property_record_id'], 'DB');
             }
 
             return ['success' => true, 'message' => 'Saved.'];
