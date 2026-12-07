@@ -2260,7 +2260,7 @@ class DisbursementVoucherService
             // DisbursementVoucherService::fetchById()'s file_attachments.
             $jev['file_attachments'] = (new FileUploadServices())->attachmentsFor($jev['multiple_node_id'] ?? null);
 
-            // The SARO this JEV is for: its SARO ID is the row's own `reference_id` (its "SARO Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
+            // The SARO this JEV is for: its SARO ID is the row's own `reference_id` (its "Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
             // has that ID (the newest fiscal year's when several share it) — for the edit form's details line — or null when none has it any more
             $jev['saro'] = trim((string) ($jev['reference_id'] ?? '')) !== ''
                 ? ($this->findLiveSaroById((string) $jev['reference_id']) ?: null)
@@ -2307,7 +2307,7 @@ class DisbursementVoucherService
     }
 
     /**
-     * A JEV's SARO ID ("SARO Reference No.", fims.journal_entry_vouchers.reference_id — text, no link to fund_tracking): optional. Empty = none; anything
+     * A JEV's SARO ID ("Reference No.", fims.journal_entry_vouchers.reference_id — text, no link to fund_tracking): optional. Empty = none; anything
      * else is saved as typed (trimmed) — the SARO does NOT have to exist (yet): a JEV can be made for a SARO that has not been entered in the SARO
      * Registry, and shows up under it once a SARO with that ID is. When a live SARO already has that ID (ignoring case), the ID is stored as that SARO
      * spells it, so the two always read the same.
@@ -2335,7 +2335,7 @@ class DisbursementVoucherService
     }
 
     /**
-     * The SAROs suggested in the Add / Edit JEV form's "SARO Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
+     * The SAROs suggested in the Add / Edit JEV form's "Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
      * fiscal year first — [{ id, reference_id (the SARO ID — what the JEV stores), description, fiscal_year, amount, date }]. A SARO already has a JEV
      * when any JEV carries its SARO ID (ignoring case; any status). $exceptJevId = the JEV being edited: its own SARO ID does not count, so that
      * SARO is still offered (and shown as picked) on its own form.

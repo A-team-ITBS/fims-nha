@@ -5,10 +5,12 @@ namespace PHPMaker2024\FIMS\Service;
 use PHPMaker2024\FIMS as App;
 
 /**
- * SARO Registry — Part 2 "Fund Allocation and Assignment" and the Draft -> For Approval -> Approved / Returned flow of a SARO.
+ * Part 2 "Fund Allocation and Assignment" and the Draft -> For Approval -> Approved / Returned flow of a SARO — and, the same way, of a Trust Fund and of an
+ * NDRRMC record (the funds NHA receives other than a SARO; their Part 1 is the funding agreement). One flow, one set of statuses, one approver setting for
+ * all three; only the wording differs (kindLabel / amountName) and what Part 1 must have before a submit (missingForSubmit). An NCA or an OR is never touched.
  *
  * Used by FundTrackingServices (create / update / fetchById / list) and by the routes in app/routes/fund_tracking.php (submit / approve / return,
- * project-budgets). Only a SARO has any of this: an NCA, a Trust Fund, an NDRRMC record or an OR is never touched.
+ * project-budgets). The text below says "SARO" for brevity; read it as "the fund" for a Trust Fund / NDRRMC record, whose own amount is its Approved Funding Amount.
  *
  * PART 2 — fims.fund_tracking_allocation ("01 - table/61"): the projects a SARO is assigned to and what each gets.
  *   "Approved Budget (COB)" of a project = its Approved Amount on the COB for the SARO's fiscal year = the sum of budget_line_items.suggested_amount of the
@@ -32,6 +34,13 @@ class FundTrackingAllocationService
     public const APPROVED = 'APPROVED';
     public const RETURNED = 'RETURNED';
 
+    /** The kinds of fund that have Part 2 and the flow: kind => the wording of its messages. */
+    private const KINDS = [
+        'SARO'   => ['label' => 'SARO', 'amount' => 'SARO Amount'],
+        'TRUST'  => ['label' => 'Trust Fund', 'amount' => 'Approved Funding Amount'],
+        'NDRRMC' => ['label' => 'NDRRMC record', 'amount' => 'Approved Funding Amount'],
+    ];
+
     /** NUMERIC(18,2) — more than this cannot be stored */
     private const MAX_AMOUNT = 9999999999999999.0;
 
@@ -45,6 +54,37 @@ class FundTrackingAllocationService
     private array $budgetCache = [];
     /** @var array<int, array{super:bool,canAct:bool}> */
     private array $actorCache = [];
+
+    /** 'SARO' | 'TRUST' | 'NDRRMC' for a tracking type code (a Trust Fund's is spelled "TRUST FUND" or "TRUST"), or null: an NCA, an OR … have no Part 2 */
+    public static function kindOfTypeCode(?string $code): ?string
+    {
+        return match (strtoupper(trim(str_replace('_', ' ', (string) $code)))) {
+            'SARO' => 'SARO',
+            'TRUST FUND', 'TRUST' => 'TRUST',
+            'NDRRMC' => 'NDRRMC',
+            default => null,
+        };
+    }
+
+    /** "SARO" / "Trust Fund" / "NDRRMC record" */
+    public static function kindLabel(string $kind): string
+    {
+        return self::KINDS[$kind]['label'] ?? self::KINDS['SARO']['label'];
+    }
+
+    /** what the fund's own amount is called: "SARO Amount" / "Approved Funding Amount" */
+    public static function amountName(string $kind): string
+    {
+        return self::KINDS[$kind]['amount'] ?? self::KINDS['SARO']['amount'];
+    }
+
+    /** "a SARO" / "a Trust Fund" / "an NDRRMC record" */
+    private static function aKind(string $kind): string
+    {
+        $l = self::kindLabel($kind);
+
+        return (preg_match('/^[AEIOU]/i', $l) || str_starts_with($l, 'NDRRMC') ? 'an ' : 'a ').$l;
+    }
 
     private function str(mixed $v): string
     {
@@ -287,9 +327,10 @@ class FundTrackingAllocationService
      * @param mixed $allocations [{ project_code, allocated_amount }, …]
      * @param bool  $strict      a SARO that is being submitted / is approved: every amount > 0, within the project's COB Approved Budget, and all of them within $sarAmount
      * @param bool  $requireOne  at least one project (a submit)
+     * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — only the wording of the messages differs
      * @return array{0: ?list<array<string,mixed>>, 1: ?string} [rows, error]
      */
-    public function prepare(mixed $allocations, ?int $fiscalYear, float $sarAmount, bool $strict, bool $requireOne): array
+    public function prepare(mixed $allocations, ?int $fiscalYear, float $sarAmount, bool $strict, bool $requireOne, string $kind = 'SARO'): array
     {
         if (!is_array($allocations)) {
             return [null, 'allocations must be a list of { project_code, allocated_amount }.'];
@@ -368,7 +409,7 @@ class FundTrackingAllocationService
                 $total += $amt;
             }
             if (round($total - $sarAmount, 2) > 0) {
-                return [null, 'The projects add up to '.self::money($total).', more than the SARO Amount '.self::money($sarAmount).'.'];
+                return [null, 'The projects add up to '.self::money($total).', more than the '.self::amountName($kind).' '.self::money($sarAmount).'.'];
             }
         }
 
@@ -451,7 +492,7 @@ class FundTrackingAllocationService
      *   allocated_total   what it has given them
      * One query for all the rows. A failure never blocks the list (the keys are simply left off).
      *
-     * @param list<array<string,mixed>> $rows nested rows, SAROs identified by the caller ($isSaro)
+     * @param list<array<string,mixed>> $rows nested rows; the ones that have Part 2 (a SARO, a Trust Fund, an NDRRMC record) are identified by the caller ($isSaro)
      * @return list<array<string,mixed>>
      */
     public function decorate(array $rows, callable $isSaro, ?int $userId): array
@@ -526,24 +567,61 @@ class FundTrackingAllocationService
     // =========================================================================
 
     /**
-     * Fields a SARO needs before it can be submitted (or is edited after approval) — the Part 1 of the client's spec. $final = the values the SARO will have.
+     * Fields a fund needs before it can be submitted — Part 1 of its form. $final = the values it will have. A SARO: Reference No., Fiscal Year, SARO Date, SARO Amount
+     * (the client's Part 1). A Trust Fund / NDRRMC record: Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference No., Date of
+     * Agreement and Approved Funding Amount — plus the Liquidation Deadline when it is subject to liquidation and the Name of External Fund for Other External Funds.
+     * (Only a submit asks for these: a draft, and the saves of an older record, are as lenient as the API always was.)
      *
      * @return ?string the message, or null when they are all there
      */
-    public function missingForSubmit(array $final): ?string
+    public function missingForSubmit(array $final, string $kind = 'SARO'): ?string
     {
+        $blank = static fn (string $k): bool => trim((string) ($final[$k] ?? '')) === '';
         $missing = [];
-        if (trim((string) ($final['reference_id'] ?? '')) === '') {
-            $missing[] = 'Reference No.';
-        }
-        if (empty($final['fiscal_year'])) {
-            $missing[] = 'Fiscal Year';
-        }
-        if (trim((string) ($final['date'] ?? '')) === '') {
-            $missing[] = 'SARO Date';
-        }
-        if (!isset($final['amount']) || (float) $final['amount'] <= 0) {
-            $missing[] = 'SARO Amount';
+        if ($kind === 'SARO') {
+            if ($blank('reference_id')) {
+                $missing[] = 'Reference No.';
+            }
+            if (empty($final['fiscal_year'])) {
+                $missing[] = 'Fiscal Year';
+            }
+            if ($blank('date')) {
+                $missing[] = 'SARO Date';
+            }
+            if (!isset($final['amount']) || (float) $final['amount'] <= 0) {
+                $missing[] = 'SARO Amount';
+            }
+        } else {
+            if ($blank('reference_id')) {
+                $missing[] = 'Reference ID';
+            }
+            if (empty($final['fiscal_year'])) {
+                $missing[] = 'Fiscal Year';
+            }
+            if ($blank('fund_source')) {
+                $missing[] = 'Fund Source';
+            } elseif (strtoupper(trim((string) $final['fund_source'])) === 'OTHER_EXTERNAL' && $blank('external_fund_name')) {
+                $missing[] = 'Name of External Fund';
+            }
+            if ($blank('agency_name')) {
+                $missing[] = 'Funding Agency';
+            }
+            if ($blank('funding_authority_type')) {
+                $missing[] = 'Type of Funding Authority';
+            }
+            if ($blank('document_reference_no')) {
+                $missing[] = 'Document Reference No.';
+            }
+            if ($blank('agreement_date')) {
+                $missing[] = 'Date of Agreement';
+            }
+            if (!isset($final['amount']) || (float) $final['amount'] <= 0) {
+                $missing[] = 'Approved Funding Amount';
+            }
+            $subject = $final['subject_to_liquidation'] ?? false;
+            if (($subject === true || in_array(strtolower((string) $subject), ['1', 't', 'true'], true)) && $blank('liquidation_deadline')) {
+                $missing[] = 'Liquidation Deadline';
+            }
         }
 
         return $missing ? 'Complete the General Information first: '.implode(', ', $missing).'.' : null;
@@ -559,8 +637,9 @@ class FundTrackingAllocationService
      *   require_one   at least one project
      *   log           the status to write to the audit trail, or null
      */
-    public function planSave(?string $saveAs, ?int $currentStatusId, bool $isNew, ?int $userId): array
+    public function planSave(?string $saveAs, ?int $currentStatusId, bool $isNew, ?int $userId, string $kind = 'SARO'): array
     {
+        $what = self::kindLabel($kind);
         $saveAs = strtolower(trim((string) $saveAs));
         if (!in_array($saveAs, ['', 'draft', 'submit'], true)) {
             return [null, "save_as must be 'draft' or 'submit'."];
@@ -570,12 +649,12 @@ class FundTrackingAllocationService
         $draftId = $this->statusId(self::DRAFT);
         $forApprovalId = $this->statusId(self::FOR_APPROVAL);
         if (($saveAs === 'draft' && $draftId === null) || ($saveAs === 'submit' && $forApprovalId === null)) {
-            return [null, 'The SARO statuses are not set up yet — run the "fund_tracking" status seed (04 - seed_data/44).'];
+            return [null, 'The approval statuses are not set up yet — run the "fund_tracking" status seed (04 - seed_data/44).'];
         }
 
         if ($saveAs === 'draft') {
             if ($legacy || in_array($cur, [self::APPROVED, self::FOR_APPROVAL], true)) {
-                return [null, ($cur === self::FOR_APPROVAL ? 'A SARO that is for approval' : 'An approved SARO').' cannot be saved as a draft.'];
+                return [null, ($cur === self::FOR_APPROVAL ? ucfirst(self::aKind($kind)).' that is for approval' : 'An approved '.$what).' cannot be saved as a draft.'];
             }
             // a Returned SARO stays Returned (its remarks stay with it) until it is submitted again
             if ($cur === self::RETURNED) {
@@ -588,7 +667,7 @@ class FundTrackingAllocationService
 
         if ($saveAs === 'submit') {
             if (!$isNew && !in_array($cur, [self::DRAFT, self::RETURNED], true)) {
-                return [null, $cur === self::FOR_APPROVAL ? 'This SARO has already been submitted for approval.' : 'This SARO is already approved.'];
+                return [null, $cur === self::FOR_APPROVAL ? "This {$what} has already been submitted for approval." : "This {$what} is already approved."];
             }
 
             return [['status' => self::FOR_APPROVAL, 'set_status_id' => true, 'status_id' => $forApprovalId, 'strict' => true, 'require_one' => true,
@@ -597,7 +676,7 @@ class FundTrackingAllocationService
 
         // no save_as: the status stays as it is
         if ($cur === self::FOR_APPROVAL && !$this->actor($userId)['canAct']) {
-            return [null, 'This SARO has been submitted for approval and is locked — only its approver can change it until it is returned.'];
+            return [null, "This {$what} has been submitted for approval and is locked — only its approver can change it until it is returned."];
         }
         $open = in_array($cur, [self::DRAFT, self::RETURNED], true);
 
@@ -615,18 +694,46 @@ class FundTrackingAllocationService
     // Submit / approve / return — POST /fund_tracking/{submit|approve|return}/{id}
     // =========================================================================
 
-    /** @return array<string,mixed>|null the SARO's row, or null when there is no such SARO */
-    private function saroRow(int $id): ?array
+    /**
+     * The fund's row — a SARO, a Trust Fund or an NDRRMC record — with its `kind` ('SARO' | 'TRUST' | 'NDRRMC'); null when there is no such fund.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function fundRow(int $id): ?array
     {
         $row = App\ExecuteRow(
-            "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.date, ft.amount, ft.status_id
+            "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.date, ft.amount, ft.status_id, ft.agency_name, tt.fund_tracking_code AS type_code,
+                    ".$this->agreementColumns()."
                FROM {$this->tableFt} ft
                JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-              WHERE ft.id = {$id} AND ft.deleted_at IS NULL AND UPPER(REPLACE(tt.fund_tracking_code, '_', ' ')) = 'SARO'",
+              WHERE ft.id = {$id} AND ft.deleted_at IS NULL",
             'DB'
         );
+        $kind = $row ? self::kindOfTypeCode((string) $row['type_code']) : null;
+        if ($kind === null) {
+            return null;
+        }
+        $row['kind'] = $kind;
 
-        return $row ?: null;
+        return $row;
+    }
+
+    /** the funding-agreement columns of a Trust Fund / NDRRMC record, as the SELECT of fundRow() lists them — NULLs where the migration (91 / 92) has not been run, so a SARO still submits */
+    private function agreementColumns(): string
+    {
+        static $have = null;
+        if ($have === null) {
+            $have = [];
+            foreach (App\ExecuteRows("SELECT column_name FROM information_schema.columns WHERE table_schema = 'fims' AND table_name = 'fund_tracking'", 'DB') ?: [] as $c) {
+                $have[$c['column_name']] = true;
+            }
+        }
+        $cols = [];
+        foreach (['fund_source', 'external_fund_name', 'funding_authority_type', 'document_reference_no', 'agreement_date', 'subject_to_liquidation', 'liquidation_deadline'] as $c) {
+            $cols[] = isset($have[$c]) ? "ft.{$c}" : "NULL AS {$c}";
+        }
+
+        return implode(', ', $cols);
     }
 
     /**
@@ -636,8 +743,9 @@ class FundTrackingAllocationService
     {
         $toId = $this->statusId($to);
         if ($toId === null) {
-            return ['success' => false, 'message' => 'The SARO statuses are not set up yet — run the "fund_tracking" status seed (04 - seed_data/44).', 'httpCode' => 500];
+            return ['success' => false, 'message' => 'The approval statuses are not set up yet — run the "fund_tracking" status seed (04 - seed_data/44).', 'httpCode' => 500];
         }
+        $what = self::kindLabel((string) ($row['kind'] ?? 'SARO'));
         $id = (int) $row['id'];
         $cur = $row['status_id'] !== null ? (int) $row['status_id'] : null;
         $moved = App\ExecuteRow(
@@ -646,30 +754,32 @@ class FundTrackingAllocationService
             'DB'
         );
         if (!$moved) {
-            return ['success' => false, 'message' => 'This SARO was changed by someone else a moment ago — reload it and try again.', 'httpCode' => 409];
+            return ['success' => false, 'message' => "This {$what} was changed by someone else a moment ago — reload it and try again.", 'httpCode' => 409];
         }
         $this->log($id, $to, $userId, $remarks);
 
-        return ['success' => true, 'message' => 'SARO '.strtolower(self::label($to)).'.', 'id' => $id, 'approval' => $this->approvalInfo($toId, $userId, true, $id)];
+        return ['success' => true, 'message' => $what.' '.strtolower(self::label($to)).'.', 'id' => $id, 'approval' => $this->approvalInfo($toId, $userId, true, $id)];
     }
 
     /** Draft / Returned -> For Approval, checked as strictly as "Submit for Approval" on the form. */
     public function submit(int $id, ?int $userId): array
     {
         try {
-            $row = $this->saroRow($id);
+            $row = $this->fundRow($id);
             if (!$row) {
-                return ['success' => false, 'message' => "SARO {$id} not found.", 'httpCode' => 404];
+                return ['success' => false, 'message' => "Fund {$id} not found (only a SARO, a Trust Fund or an NDRRMC record has this).", 'httpCode' => 404];
             }
+            $kind = $row['kind'];
+            $what = self::kindLabel($kind);
             $cur = $this->statusName($row['status_id'] !== null ? (int) $row['status_id'] : null);
             if (!in_array($cur, [self::DRAFT, self::RETURNED], true)) {
-                return ['success' => false, 'message' => $cur === self::FOR_APPROVAL ? 'This SARO has already been submitted for approval.' : 'This SARO is already approved.', 'httpCode' => 409];
+                return ['success' => false, 'message' => $cur === self::FOR_APPROVAL ? "This {$what} has already been submitted for approval." : "This {$what} is already approved.", 'httpCode' => 409];
             }
-            if (($m = $this->missingForSubmit($row)) !== null) {
+            if (($m = $this->missingForSubmit($row, $kind)) !== null) {
                 return ['success' => false, 'message' => $m, 'httpCode' => 422];
             }
             $saved = array_map(static fn (array $a): array => ['project_code' => $a['project_code'], 'allocated_amount' => $a['allocated_amount']], $this->forSaro($id));
-            [, $error] = $this->prepare($saved, (int) $row['fiscal_year'], (float) $row['amount'], true, true);
+            [, $error] = $this->prepare($saved, (int) $row['fiscal_year'], (float) $row['amount'], true, true, $kind);
             if ($error !== null) {
                 return ['success' => false, 'message' => $error, 'httpCode' => 422];
             }
@@ -678,7 +788,7 @@ class FundTrackingAllocationService
         } catch (\Throwable $e) {
             App\LogError('FundTrackingAllocationService::submit '.$e->getMessage());
 
-            return ['success' => false, 'message' => 'The SARO could not be submitted.', 'httpCode' => 500];
+            return ['success' => false, 'message' => 'The fund could not be submitted.', 'httpCode' => 500];
         }
     }
 
@@ -693,7 +803,7 @@ class FundTrackingAllocationService
     {
         $remarks = trim((string) $remarks);
         if ($remarks === '') {
-            return ['success' => false, 'message' => 'Enter the reason for returning the SARO.', 'httpCode' => 422];
+            return ['success' => false, 'message' => 'Enter the reason for returning it.', 'httpCode' => 422];
         }
 
         return $this->decide($id, $userId, self::RETURNED, $remarks);
@@ -702,23 +812,24 @@ class FundTrackingAllocationService
     private function decide(int $id, ?int $userId, string $to, ?string $remarks): array
     {
         try {
-            $row = $this->saroRow($id);
+            $row = $this->fundRow($id);
             if (!$row) {
-                return ['success' => false, 'message' => "SARO {$id} not found.", 'httpCode' => 404];
+                return ['success' => false, 'message' => "Fund {$id} not found (only a SARO, a Trust Fund or an NDRRMC record has this).", 'httpCode' => 404];
             }
+            $what = self::kindLabel($row['kind']);
             $cur = $this->statusName($row['status_id'] !== null ? (int) $row['status_id'] : null);
             if ($cur !== self::FOR_APPROVAL) {
-                return ['success' => false, 'message' => $cur === null || $cur === self::APPROVED ? 'This SARO is already approved.' : 'This SARO has not been submitted for approval.', 'httpCode' => 409];
+                return ['success' => false, 'message' => $cur === null || $cur === self::APPROVED ? "This {$what} is already approved." : "This {$what} has not been submitted for approval.", 'httpCode' => 409];
             }
             if (!$this->actor($userId)['canAct']) {
-                return ['success' => false, 'message' => 'You are not allowed to '.($to === self::APPROVED ? 'approve' : 'return').' this SARO.', 'httpCode' => 403];
+                return ['success' => false, 'message' => 'You are not allowed to '.($to === self::APPROVED ? 'approve' : 'return')." this {$what}.", 'httpCode' => 403];
             }
 
             return $this->move($row, $to, $userId, $remarks);
         } catch (\Throwable $e) {
             App\LogError('FundTrackingAllocationService::decide '.$e->getMessage());
 
-            return ['success' => false, 'message' => 'The SARO could not be '.($to === self::APPROVED ? 'approved' : 'returned').'.', 'httpCode' => 500];
+            return ['success' => false, 'message' => 'The fund could not be '.($to === self::APPROVED ? 'approved' : 'returned').'.', 'httpCode' => 500];
         }
     }
 

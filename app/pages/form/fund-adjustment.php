@@ -273,7 +273,7 @@ $_fad_card = function (string $k, string $cls) { ?>
                                 <input type="text" class="fad-in" id="fad-fund" placeholder="Select a SARO, Trust Fund or NDRRMC record…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-fund-list" aria-autocomplete="list">
                                 <ul class="fad-combo-list" id="fad-fund-list" role="listbox" hidden></ul>
                             </div>
-                            <div class="fad-hint">The funding authority that was released earlier — an approved SARO, a Trust Fund or an NDRRMC record.</div>
+                            <div class="fad-hint">The funding authority that was released earlier — an approved SARO, Trust Fund or NDRRMC record.</div>
                         </div>
                     </div>
                     <div class="fad-detail" id="fad-fund-detail">
@@ -395,6 +395,28 @@ function fad_signed(v) { const n = Number(v || 0); return n === 0 ? fad_money(0)
 function fad_num(text) {
     const s = String(text ?? '').replace(/[,₱\s]/g, '');
     return s !== '' && !isNaN(Number(s)) ? Number(s) : null;
+}
+// Regroup what is in an amount input as it is typed or pasted: digits and one dot only (a "₱", a space or a minus sign goes), the whole part with thousands commas, at most two
+// decimals — "1000" → "1,000", "1250.567" → "1,250.56". The caret stays after the same digit it was after, so typing in the middle of the number does not jump to the end.
+function fad_amountGroup(str) {
+    const s = String(str).replace(/[^\d.]/g, '');
+    const dot = s.indexOf('.');
+    const int = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const dec = dot === -1 ? null : s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    return dec === null ? int : (int || '0') + '.' + dec;
+}
+function fad_regroupAmount(input) {
+    const before = input.value;
+    const caret = input.selectionStart === null ? before.length : input.selectionStart;
+    const kept = before.replace(/[^\d.]/g, '');
+    // digits / dots left of the caret — plus the "0" put in front of a leading dot (".5" → "0.5"), so the caret stays after the dot
+    const sig = before.slice(0, caret).replace(/[^\d.]/g, '').length + (kept.charAt(0) === '.' && caret > 0 ? 1 : 0);
+    const next = fad_amountGroup(before);
+    if (next === before) return;
+    input.value = next;
+    let pos = 0, seen = 0;
+    while (pos < next.length && seen < sig) { if (/[\d.]/.test(next.charAt(pos))) seen++; pos++; }
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* not a text control in this browser state — nothing to restore */ }
 }
 function fad_fmtDate(ts) {
     if (!ts) return '';
@@ -984,11 +1006,12 @@ function fad_bind() {
         fad_setType(b.dataset.type);
         fad_clearLines();   // a project picked for one kind of adjustment is not carried to another
     });
+    // The amount fields (Amount to be Realigned / Added / Reduced) put the thousands commas in as it is typed — 1000 shows as 1,000 — and pad to two decimals when the
+    // field is left. The To project's amount (read-only) copies the From's text in fad_calc, so it shows the same.
     ['fad-from-amount', 'fad-tg-amount'].forEach(id => {
         const el = $fad(id);
-        el.addEventListener('input', fad_calc);
+        el.addEventListener('input', () => { fad_regroupAmount(el); fad_calc(); });
         el.addEventListener('blur', () => { const n = fad_num(el.value); if (n !== null) el.value = n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); fad_calc(); });
-        el.addEventListener('focus', () => { const n = fad_num(el.value); if (n !== null) el.value = String(n); });
     });
     $fad('fad-doc-add').addEventListener('click', () => { FAD.docs.push({ name: '', link: '', file: null }); fad_renderDocs(); });
     $fad('fad-docs').addEventListener('input', e => {

@@ -21,7 +21,7 @@ use PHPMaker2024\FIMS as App;
  *   REDUCTION    Reduction in Funding Authority — one TARGET project: its assignment AND the funding authority go down by the amount.
  *   Each project shows its program, sub-program, current fund assignment, the amount and the revised fund assignment (current − amount for FROM / REDUCTION, + amount for TO / INCREASE).
  *
- * FUND ASSIGNMENT of a project under a funding = what the funding gave it when it was saved — a SARO's Part 2 (fims.fund_tracking_allocation); a funding with none but a project_code is
+ * FUND ASSIGNMENT of a project under a funding = what the funding gave it when it was saved — its Part 2 (fims.fund_tracking_allocation; a SARO, a Trust Fund or an NDRRMC record has one); a funding with none but a project_code is
  * assigned wholly to that project — + the SUM of `delta` of the lines of every APPROVED adjustment of that funding. The original rows are never rewritten.
  * FUNDING AUTHORITY = fund_tracking.amount + the SUM of the AUTHORITY rows of the SARO ledger (SaroTransactionService, fims.saro_transaction): approving an INCREASE / REDUCTION appends one, so
  * the SARO's balance and the RFA over-balance check follow by themselves, and fund_tracking.amount is never rewritten.
@@ -33,7 +33,7 @@ use PHPMaker2024\FIMS as App;
  *   approvals can move an assignment in between) holds it to everything: the reason, the amounts, and what each project actually has. Who approves / returns = the Financial Management
  *   Department (FMD, the reviewer of the Budget Amendment requests on the same page) and the superadmin; everyone else files and follows. Every status change is written to
  *   fims.status_change_log (status_for = 'fund_adjustment').
- *   Only a SARO that is Approved (or saved before its own flow existed) can be amended; a Trust Fund / NDRRMC record has no flow of its own.
+ *   Only a fund that is Approved (or saved before its own flow existed) can be amended — a SARO, a Trust Fund and an NDRRMC record all go through the Draft → For Approval → Approved flow.
  */
 class FundAdjustmentService
 {
@@ -179,7 +179,7 @@ class FundAdjustmentService
     }
 
     /**
-     * The fundings a request can amend, newest fiscal year first: every live SARO that is Approved (or has no flow status — saved before the flow existed), Trust Fund and NDRRMC record.
+     * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record that is Approved (or has no flow status — saved before the flow existed).
      * Each: { id, type ('SARO' | 'TRUST FUND' | 'NDRRMC'), type_label, reference_id, description, fiscal_year, date, amount (its own), authority (amount + approved authority changes),
      * agency_name, nature_of_fund }.
      */
@@ -194,7 +194,7 @@ class FundAdjustmentService
                    LEFT JOIN fims.nature_of_fund nof ON nof.nature_of_fund_id = ft.nature_of_fund_id
                    LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
                   WHERE ft.deleted_at IS NULL AND {$this->typeCodeSql()} IN ('SARO', 'TRUST FUND', 'NDRRMC')
-                    AND ({$this->typeCodeSql()} <> 'SARO' OR st.id IS NULL OR UPPER(st.name) = 'APPROVED')
+                    AND (st.id IS NULL OR UPPER(st.name) = 'APPROVED')
                   ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
@@ -219,7 +219,7 @@ class FundAdjustmentService
     }
 
     /**
-     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, not a SARO / Trust Fund / NDRRMC record, or a SARO that is not Approved yet).
+     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, not a SARO / Trust Fund / NDRRMC record, or one that is not Approved yet).
      *
      * @return array<string,mixed>|null
      */
@@ -238,8 +238,8 @@ class FundAdjustmentService
         if (!$row || !isset(self::FUND_TYPES[$row['type_code']])) {
             return null;
         }
-        if ($row['type_code'] === 'SARO' && $row['status_name'] !== '' && $row['status_name'] !== self::APPROVED) {
-            return null;   // a SARO still in its own Draft / For Approval / Returned is not an authority yet
+        if ($row['status_name'] !== '' && $row['status_name'] !== self::APPROVED) {
+            return null;   // a fund still in its own Draft / For Approval / Returned is not an authority yet
         }
 
         return $row;

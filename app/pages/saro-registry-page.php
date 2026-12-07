@@ -666,7 +666,7 @@ function sr_balanceCell(r) {
     return `<span class="sr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
-// A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "SARO Reference No." field of the Add / Edit JEV form
+// A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "Reference No." field of the Add / Edit JEV form
 // (journal-entry-voucher.php, saved as the text journal_entry_vouchers.reference_id, matched to this SARO's own SARO ID). /fund_tracking/list and
 // /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every SARO row; an API that does not send it (not migrated /
 // not deployed yet) counts as no JEV, so the "+" stays hidden. Any JEV counts, whatever its status.
@@ -1029,7 +1029,7 @@ async function sr_view(id) {
                 <tbody>${rows}</tbody></table></div>`);
         }
 
-        // the Journal Entry Vouchers connected to this SARO (their "SARO Reference No." is this SARO's ID). A SARO needs at least one before an
+        // the Journal Entry Vouchers connected to this SARO (their "Reference No." is this SARO's ID). A SARO needs at least one before an
         // NCA can be added under it (the "+" in the table row), so with none the section says how to connect one.
         if (type === 'SARO') {
             const jevs = Array.isArray(d.jevs) ? d.jevs : [];
@@ -1046,7 +1046,7 @@ async function sr_view(id) {
                         <td>${j.particulars ? sr_esc(j.particulars) : sr_dash}</td>
                         <td class="r">${sr_esc(sr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>SARO Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
+                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The

@@ -29,6 +29,12 @@ use PHPMaker2024\FIMS as App;
 //    the SARO / NCA / Supplemental form and accepted on add and update (YYYY-MM-DD); a request that sends none — the Trust Fund and
 //    OR forms have no Date field — is dated the day it is created (CURRENT_DATE), and so are the children saved with a SARO / Trust
 //    Fund. The Excel importers keep the date their sheet carries.
+//  * Funding agreement (Part 1 of a Trust Fund / NDRRMC record, "03 - alter_table/91"): fund_source, funding_authority_type, document_reference_no,
+//    agreement_date, subject_to_liquidation, liquidation_deadline — all optional on the API (older records and the importers have none); the two codes
+//    are checked against FUND_SOURCES / FUNDING_AUTHORITY_TYPES, and a record subject to liquidation must have a deadline (normalizeAgreementFields()).
+//    Every read returns them, with `fund_source_label` / `funding_authority_type_label`.
+//  * `external_fund_name` ("03 - alter_table/92"): the name of the external fund when fund_source is OTHER_EXTERNAL ("Other External Funds") — required then,
+//    cleared (NULL) for any other source. There is no table of external funds: fetchExternalFunds() lists the distinct names on live records.
 //  * The Supplemental Fund details (fmd.supplemental_fund_details) and the regions
 //    view (shared.v_rc_regions) have no SQL in this repo yet. Those code paths
 //    only run when a request uses them, and a failed lookup never blocks the
@@ -44,8 +50,10 @@ class FundTrackingServices
     private string $tableSupplementalDetails = 'fmd.supplemental_fund_details';
     private string $tableBankAccounts = 'fims.bank_accounts';
 
-    // SARO Part 2 (the projects a SARO is assigned to) and its Draft / For Approval / Approved / Returned flow live in FundTrackingAllocationService
+    // Part 2 (the projects a SARO / Trust Fund / NDRRMC record is assigned to) and its Draft / For Approval / Approved / Returned flow live in FundTrackingAllocationService
     private ?FundTrackingAllocationService $allocationService = null;
+    /** @var array<string,?int>|null tracking type id of each kind that has Part 2 ('SARO' | 'TRUST' | 'NDRRMC'; null = that type is not in the master list) — see part2Kind() */
+    private ?array $part2TypeIds = null;
     private ?int $viewerId = null;
 
     /**
@@ -88,10 +96,26 @@ class FundTrackingServices
         'days_total' => 'int',                // days_fmd + days_ndrrmc + days_op
     ];
 
+    // Part 1 of a Trust Fund / NDRRMC record — the funding agreement ("02 - alter_table/91"; trust-fund-form.php). code => the label the forms show.
+    // A request is checked against the codes (normalizeAgreementFields()); the forms keep the same two lists.
+    private const FUND_SOURCES = [
+        'TF_NGA' => 'TF - NGA',
+        'TF_LGU' => 'TF - LGU',
+        'NDRRMC' => 'NDRRMC',
+        'OTHER_EXTERNAL' => 'Other External Funds',
+    ];
+    private const FUNDING_AUTHORITY_TYPES = [
+        'MOA' => 'MOA',
+        'FUND_TRANSFER_AGREEMENT' => 'Fund Transfer Agreement',
+        'GRANT_AGREEMENT' => 'Grant Agreement',
+        'OTHERS' => 'Others',
+    ];
+
     // Field type maps (used by quoteValue())
     private array $intFields = ['fiscal_year', 'tracking_type_id', 'nature_of_fund_id', 'status_id', 'parent_id', 'user_id', 'bank_account_id'];
     private array $decimalFields = ['amount'];
     private array $uuidFields = ['multiple_node_id'];
+    private array $boolFields = ['subject_to_liquidation'];
 
     // Columns a request may write (user_id is added by the route, not the client). `date` is entered on the SARO / NCA / Supplemental
     // form; when a request sends none (the Trust Fund and OR forms have no Date field) create() / insertRow() stamp the day it is created.
@@ -108,6 +132,13 @@ class FundTrackingServices
         'bank_account_no',
         'bank_account_id',       // fims.bank_accounts.bank_account_id this SARO's bank account resolves to, if picked from the list (soft reference, see "03 - alter_table/61")
         'agency_name',          // agency name as text (see header)
+        'fund_source',          // Trust Fund / NDRRMC Part 1: a key of FUND_SOURCES ("02 - alter_table/91")
+        'external_fund_name',   // the name of the external fund — only with fund_source OTHER_EXTERNAL (required then, cleared otherwise; "02 - alter_table/92")
+        'funding_authority_type', // a key of FUNDING_AUTHORITY_TYPES
+        'document_reference_no',  // the agreement's document reference no. (typed)
+        'agreement_date',       // Date of Agreement (YYYY-MM-DD)
+        'subject_to_liquidation', // boolean (never NULL — normalizeAgreementFields())
+        'liquidation_deadline', // YYYY-MM-DD; only while subject_to_liquidation (cleared otherwise)
         'remarks',              // text — Supplemental records' Remarks (saro-processing-form.php)
         'purpose',
         'multiple_node_id',
@@ -147,6 +178,13 @@ class FundTrackingServices
                     ft_rec.bank_account_id,
                     ft_rec.dv_id,
                     ft_rec.agency_name,
+                    ft_rec.fund_source,
+                    ft_rec.external_fund_name,
+                    ft_rec.funding_authority_type,
+                    ft_rec.document_reference_no,
+                    ft_rec.agreement_date,
+                    ft_rec.subject_to_liquidation,
+                    ft_rec.liquidation_deadline,
                     ft_rec.remarks,
                     ft_rec.purpose,
                     ft_rec.multiple_node_id,
@@ -196,6 +234,11 @@ class FundTrackingServices
             'agency_id' => $row['ag_id'],
             'name' => $row['agency_name'],
         ] : null;
+
+        // The funding agreement (Trust Fund / NDRRMC Part 1): the checkbox is always a real boolean, and the two codes come with the label the forms show
+        $row['subject_to_liquidation'] = $this->toBool($row['subject_to_liquidation'] ?? false) ?? false;
+        $row['fund_source_label'] = self::FUND_SOURCES[$row['fund_source'] ?? ''] ?? null;
+        $row['funding_authority_type_label'] = self::FUNDING_AUTHORITY_TYPES[$row['funding_authority_type'] ?? ''] ?? null;
 
         $row['nature_of_fund'] = $row['nof_name'] !== null ? [
             'nature_of_fund_id' => $row['nature_of_fund_id'],
@@ -355,6 +398,11 @@ class FundTrackingServices
     // -----------------------------------------------------------------------
     private function quoteValue(string $key, mixed $value): string
     {
+        // a NOT NULL boolean column: never NULL
+        if (in_array($key, $this->boolFields, true)) {
+            return $this->toBool($value) ? 'TRUE' : 'FALSE';
+        }
+
         if ($value === null || $value === '') {
             return 'NULL';
         }
@@ -646,14 +694,147 @@ class FundTrackingServices
             return 'multiple_node_id must be a UUID.';
         }
 
-        if ($filled('date')) {
-            $day = date_create_from_format('Y-m-d', (string) $fields['date']);
-            if (!$day || $day->format('Y-m-d') !== (string) $fields['date']) {
-                return 'date must be a valid date (YYYY-MM-DD).';
+        foreach (['date', 'agreement_date', 'liquidation_deadline'] as $dateKey) {
+            if ($filled($dateKey)) {
+                $day = date_create_from_format('Y-m-d', (string) $fields[$dateKey]);
+                if (!$day || $day->format('Y-m-d') !== (string) $fields[$dateKey]) {
+                    return "{$dateKey} must be a valid date (YYYY-MM-DD).";
+                }
             }
         }
 
         return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // A boolean from whatever a client sent (true / false, 1 / 0, "true" / "t" / "yes" …); '' and null are FALSE, anything else is not a boolean (null).
+    // -----------------------------------------------------------------------
+    private function toBool(mixed $value): ?bool
+    {
+        if ($value === null || $value === '') {
+            return false;
+        }
+        if (is_bool($value)) {
+            return $value;
+        }
+        $s = strtolower(trim((string) $value));
+        if (in_array($s, ['1', 'true', 't', 'yes', 'y', 'on'], true)) {
+            return true;
+        }
+        if (in_array($s, ['0', 'false', 'f', 'no', 'n', 'off'], true)) {
+            return false;
+        }
+
+        return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // Part 1 of a Trust Fund / NDRRMC record — the funding agreement. Changes $fields in place (the two dates are checked in validateReferences()):
+    //   fund_source / funding_authority_type   one of the codes above, in any letter case, stored upper-case; '' / null clear it
+    //   subject_to_liquidation                 a real boolean — NOT NULL in the table, so an empty value is FALSE
+    //   liquidation_deadline                   required while the record is subject to liquidation, and cleared (NULL) when it is not
+    // $existing is the record as it is now (an update), null on a create: what is not sent is read from it, so an edit that sends one of the three
+    // is judged against the others. Returns an error message, or null.
+    // -----------------------------------------------------------------------
+    private function normalizeAgreementFields(array &$fields, ?array $existing): ?string
+    {
+        foreach (['fund_source' => self::FUND_SOURCES, 'funding_authority_type' => self::FUNDING_AUTHORITY_TYPES] as $key => $codes) {
+            if (!array_key_exists($key, $fields)) {
+                continue;
+            }
+            if ($fields[$key] === null || trim((string) $fields[$key]) === '') {
+                $fields[$key] = null;
+
+                continue;
+            }
+            $code = strtoupper(trim((string) $fields[$key]));
+            if (!isset($codes[$code])) {
+                return "{$key} must be one of: ".implode(', ', array_keys($codes)).'.';
+            }
+            $fields[$key] = $code;
+        }
+
+        if (array_key_exists('subject_to_liquidation', $fields)) {
+            $subject = $this->toBool($fields['subject_to_liquidation']);
+            if ($subject === null) {
+                return 'subject_to_liquidation must be true or false.';
+            }
+            $fields['subject_to_liquidation'] = $subject;
+        }
+        $subject = array_key_exists('subject_to_liquidation', $fields)
+            ? $fields['subject_to_liquidation']
+            : (bool) ($existing['subject_to_liquidation'] ?? false);
+
+        $deadlineSent = array_key_exists('liquidation_deadline', $fields);
+        $deadline = $deadlineSent ? $fields['liquidation_deadline'] : ($existing['liquidation_deadline'] ?? null);
+        $hasDeadline = $deadline !== null && trim((string) $deadline) !== '';
+
+        if ($subject && !$hasDeadline) {
+            return 'liquidation_deadline is required when the record is subject to liquidation.';
+        }
+        if (!$subject && ($deadlineSent || $hasDeadline)) {
+            $fields['liquidation_deadline'] = null;
+        }
+
+        // The name of the external fund belongs to "Other External Funds" and to nothing else: required there, cleared (NULL) anywhere else.
+        // It is stored as typed apart from the spaces (trimmed, runs of spaces collapsed).
+        $nameSent = array_key_exists('external_fund_name', $fields);
+        if ($nameSent) {
+            $clean = trim((string) preg_replace('/\s+/u', ' ', trim((string) ($fields['external_fund_name'] ?? ''))));
+            if (mb_strlen($clean) > 200) {
+                return 'external_fund_name must be at most 200 characters.';
+            }
+            $fields['external_fund_name'] = $clean === '' ? null : $clean;
+        }
+        $source = array_key_exists('fund_source', $fields) ? $fields['fund_source'] : ($existing['fund_source'] ?? null);
+        $name = $nameSent ? $fields['external_fund_name'] : ($existing['external_fund_name'] ?? null);
+        $hasName = $name !== null && trim((string) $name) !== '';
+        if (strtoupper((string) $source) === 'OTHER_EXTERNAL') {
+            if (!$hasName) {
+                return 'external_fund_name is required when fund_source is OTHER_EXTERNAL (Other External Funds).';
+            }
+        } elseif ($nameSent || $hasName) {
+            $fields['external_fund_name'] = null;
+        }
+
+        return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // The external funds already entered — GET /fund_tracking/external-funds. What the Trust Fund form's "Name of External Fund" box offers: the DISTINCT
+    // names on live records whose fund source is Other External Funds, A–Z. Names that differ only in letter case are one fund (the spelling used most
+    // often, then the first alphabetically, is the one returned). There is no table of external funds of its own — a new one exists once a record carries it.
+    // -----------------------------------------------------------------------
+    public function fetchExternalFunds(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                'SELECT TRIM(ft_rec.external_fund_name) AS name, COUNT(*) AS n
+                   FROM '.$this->table.' ft_rec
+                  WHERE '.self::LIVE." AND ft_rec.fund_source = 'OTHER_EXTERNAL'
+                    AND ft_rec.external_fund_name IS NOT NULL AND TRIM(ft_rec.external_fund_name) <> ''
+                  GROUP BY TRIM(ft_rec.external_fund_name)",
+                'DB'
+            ) ?: [];
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::fetchExternalFunds '.$e->getMessage());
+
+            return ['success' => false, 'message' => 'Could not read the list of external funds.'];
+        }
+
+        $best = [];   // lower-cased name => [name, n]
+        foreach ($rows as $r) {
+            $name = (string) $r['name'];
+            $key = mb_strtolower($name);
+            $n = (int) $r['n'];
+            if (!isset($best[$key]) || $n > $best[$key][1] || ($n === $best[$key][1] && strcmp($name, $best[$key][0]) < 0)) {
+                $best[$key] = [$name, $n];
+            }
+        }
+        $names = array_map(static fn (array $b): string => $b[0], array_values($best));
+        usort($names, static fn (string $a, string $b): int => strcasecmp($a, $b));
+
+        return ['success' => true, 'data' => $names];
     }
 
     // -----------------------------------------------------------------------
@@ -924,8 +1105,8 @@ class FundTrackingServices
                 $where[] = 'ft_rec.status_id = '.(int) $params['status_id'];
             }
 
-            // approval_status — DRAFT | FOR_APPROVAL | APPROVED | RETURNED, a SARO's place in its flow (FundTrackingAllocationService). A SARO with no status
-            // (saved before the flow) counts as APPROVED. A name that is not one of them matches nothing.
+            // approval_status — DRAFT | FOR_APPROVAL | APPROVED | RETURNED, a SARO's / Trust Fund's / NDRRMC record's place in its flow (FundTrackingAllocationService). One with
+            // no status (saved before the flow) counts as APPROVED. A name that is not one of them matches nothing.
             if (!empty($params['approval_status'])) {
                 $wanted = strtoupper(trim((string) $params['approval_status']));
                 $wantedId = $this->allocations()->statusId($wanted);
@@ -1004,6 +1185,39 @@ class FundTrackingServices
         }
     }
 
+    // SQL condition that keeps only APPROVED records out of a total (fetchFundSourcingDetermination's $approvedOnly), or '' when there is nothing to leave
+    // out (the flow's statuses are not seeded — then no record can be pending). $typeIds is that method's code => tracking_type_id map.
+    //  - SARO / TRUST / NDRRMC: out when its own status_id is DRAFT, FOR_APPROVAL or RETURNED. No status — or one that is not a flow status — is "legacy" = approved,
+    //    the same reading as the list's approval_status filter.
+    //  - NCA / OR: no status of their own; out when the record they hang under (parent_id) is one of those. An orphan, or one under an approved record, stays.
+    //  - any other type (and a record with no type, for the Supplemental total): never gated.
+    private function approvedOnlyCond(string $alias, array $typeIds): string
+    {
+        $pending = [];
+        foreach ([FundTrackingAllocationService::DRAFT, FundTrackingAllocationService::FOR_APPROVAL, FundTrackingAllocationService::RETURNED] as $name) {
+            $id = $this->allocations()->statusId($name);
+            if ($id !== null) {
+                $pending[] = (int) $id;
+            }
+        }
+        if (!$pending) {
+            return '';
+        }
+        $pendingList = implode(',', $pending);
+        $typeCol = "COALESCE({$alias}.tracking_type_id, 0)";
+        $ids = fn (array $codes) => array_values(array_filter(array_map(fn ($c) => $typeIds[$c] ?? null, $codes), fn ($id) => $id !== null));
+
+        $parts = [];
+        if ($flow = $ids(['SARO', 'TRUST', 'NDRRMC'])) {
+            $parts[] = "({$typeCol} NOT IN (".implode(',', $flow).") OR {$alias}.status_id IS NULL OR {$alias}.status_id NOT IN ({$pendingList}))";
+        }
+        if ($children = $ids(['NCA', 'OR'])) {
+            $parts[] = "({$typeCol} NOT IN (".implode(',', $children).") OR NOT EXISTS (SELECT 1 FROM {$this->table} ap WHERE ap.id = {$alias}.parent_id AND ap.status_id IN ({$pendingList})))";
+        }
+
+        return implode(' AND ', $parts);
+    }
+
     // -----------------------------------------------------------------------
     // Fund Sourcing Determination — /fund_tracking/fund_sourcing_determination
     // SRS Ref  : 1.2.1.3.1 — SARO Allocations, NCA Received, Available Funds
@@ -1023,12 +1237,18 @@ class FundTrackingServices
     // portion of allocated SARO not yet covered by a released NCA).
     // Optional filters: fiscal_year (exact) and the fiscal_year_from /
     // fiscal_year_to range.
+    //
+    // $approvedOnly (the Funding Registry's cards): a SARO / Trust Fund / NDRRMC record that is not yet APPROVED (still Draft, For Approval or Returned —
+    // FundTrackingAllocationService) is left out of every total and count; one with no status (saved before the flow) counts as approved. An NCA / OR has
+    // no status of its own, so it follows the record it hangs under (its parent_id) — otherwise a Draft SARO would show "0 SAROs" next to the NCAs released
+    // against it. Off by default so the pages that have not asked for it keep the totals they had.
     // -----------------------------------------------------------------------
     public function fetchFundSourcingDetermination(
         ?int $fiscalYear = null,
         ?int $fiscalYearFrom = null,
         ?int $fiscalYearTo = null,
-        ?string $excludeNature = null
+        ?string $excludeNature = null,
+        bool $approvedOnly = false
     ): array {
         try {
             // Resolved via resolveTrackingTypeId() — the same code/id resolver
@@ -1067,6 +1287,11 @@ class FundTrackingServices
             // $excludeNature (a nature of fund id or name) leaves that nature out of the per-type totals — the SARO / NCA page
             // asks for everything but Supplemental. It is NOT part of $filters: the Supplemental total below shares those.
             $excludeCond = $this->excludeNatureCond('ft_rec', $excludeNature);
+            // approved_only — see the header; shared by the per-type totals and the Supplemental total, whose records may be of any type
+            $approvedCond = $approvedOnly ? $this->approvedOnlyCond('ft_rec', $typeIdMap) : '';
+            if ($approvedCond !== '') {
+                $filters[] = $approvedCond;
+            }
             $typeWhere = array_merge(
                 [!empty($typeIds) ? 'ft_rec.tracking_type_id IN ('.implode(',', $typeIds).')' : '1 = 0'],
                 $filters,
@@ -1227,17 +1452,18 @@ class FundTrackingServices
     }
 
     /**
-     * `approval` (the SARO's place in the Draft / For Approval / Approved / Returned flow and what the signed-in user may do with it), `allocation_count` and
-     * `allocated_total` (Part 2) on every SARO row — see FundTrackingAllocationService::decorate(). A SARO with no status (saved before the flow) shows as Approved.
+     * `approval` (the fund's place in the Draft / For Approval / Approved / Returned flow and what the signed-in user may do with it), `allocation_count` and
+     * `allocated_total` (Part 2) on every SARO, Trust Fund and NDRRMC row — see FundTrackingAllocationService::decorate(). A fund with no status (saved before the flow) shows as Approved.
      *
      * @param list<array<string,mixed>> $rows nested rows (nestRow())
      * @return list<array<string,mixed>>
      */
     private function attachSaroApproval(array $rows): array
     {
-        $isSaro = static fn (array $r): bool => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? ''))) === 'SARO';
+        // a SARO, a Trust Fund or an NDRRMC record — every kind that has Part 2 and the flow
+        $hasPart2 = static fn (array $r): bool => FundTrackingAllocationService::kindOfTypeCode((string) ($r['tracking_type']['fund_tracking_code'] ?? '')) !== null;
 
-        return $this->allocations()->decorate($rows, $isSaro, $this->viewerId);
+        return $this->allocations()->decorate($rows, $hasPart2, $this->viewerId);
     }
 
     /**
@@ -1978,28 +2204,51 @@ class FundTrackingServices
     }
 
     /**
-     * SARO Part 2 and the Draft / For Approval flow of a save (create: $existing = null; update: the record as it is now). The request's optional keys:
-     *   allocations  [{ project_code, allocated_amount }, …] — the SARO's Fund Allocation and Assignment, replaced as a set (omit to leave it as it is)
+     * 'SARO' | 'TRUST' | 'NDRRMC' when $typeId is the tracking type of a fund that has Part 2 and the Draft / For Approval flow, else null (an NCA, an OR …).
+     */
+    private function part2Kind(mixed $typeId): ?string
+    {
+        if ($typeId === null || $typeId === '' || !is_numeric($typeId)) {
+            return null;
+        }
+        if ($this->part2TypeIds === null) {
+            $this->part2TypeIds = [];
+            foreach (['SARO', 'TRUST', 'NDRRMC'] as $k) {
+                $this->part2TypeIds[$k] = $this->resolveTrackingTypeId($k);
+            }
+        }
+        foreach ($this->part2TypeIds as $k => $id) {
+            if ($id !== null && (int) $typeId === $id) {
+                return $k;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Part 2 and the Draft / For Approval flow of a save — for a SARO, a Trust Fund and an NDRRMC record (create: $existing = null; update: the record as it is now).
+     * The request's optional keys:
+     *   allocations  [{ project_code, allocated_amount }, …] — the fund's Fund Allocation and Assignment, replaced as a set (omit to leave it as it is)
      *   save_as      'draft' | 'submit' — Save as Draft / Submit for Approval (omit to leave the status as it is)
-     * Both are for a SARO only (a request that sends them for any other type is refused). The body's own `status_id` is never used for a SARO: it moves by
+     * Both are for those three types only (a request that sends them for any other type is refused). The body's own `status_id` is never used for them: it moves by
      * save_as and by submit / approve / return. Puts the new status_id into $fields. What is checked, and when, is in FundTrackingAllocationService.
      *
      * @param array<string,mixed> $fields the allowed fields of the request — status_id is removed from / put into it
-     * @return array{0: ?array, 1: ?list<array<string,mixed>>, 2: ?string} [plan (planSave()), allocation rows to save or null, error]
+     * @return array{0: ?array, 1: ?list<array<string,mixed>>, 2: ?string} [plan (planSave(), plus `label`), allocation rows to save or null, error]
      */
     private function prepareSaroSave(array $body, array &$fields, ?array $existing, ?int $userId): array
     {
         $isNew = $existing === null;
-        $saroTypeId = $this->resolveTrackingTypeId('SARO');
         $typeId = array_key_exists('tracking_type_id', $fields) ? $fields['tracking_type_id'] : ($existing['tracking_type_id'] ?? null);
-        $isSaro = $saroTypeId !== null && (int) $typeId === $saroTypeId;
+        $kind = $this->part2Kind($typeId);
         $hasAlloc = array_key_exists('allocations', $body);
         $saveAs = $body['save_as'] ?? null;
         $saveAsSent = $saveAs !== null && trim((string) $saveAs) !== '';
 
-        if (!$isSaro) {
+        if ($kind === null) {
             if ($saveAsSent || ($hasAlloc && !empty($body['allocations']))) {
-                return [null, null, 'allocations and save_as are only for a SARO.'];
+                return [null, null, 'allocations and save_as are only for a SARO, a Trust Fund or an NDRRMC record.'];
             }
 
             return [null, null, null];
@@ -2007,10 +2256,12 @@ class FundTrackingServices
 
         unset($fields['status_id']);
         $alloc = $this->allocations();
-        [$plan, $error] = $alloc->planSave($saveAs, $isNew || !isset($existing['status_id']) ? null : (int) $existing['status_id'], $isNew, $userId);
+        $label = FundTrackingAllocationService::kindLabel($kind);
+        [$plan, $error] = $alloc->planSave($saveAs, $isNew || !isset($existing['status_id']) ? null : (int) $existing['status_id'], $isNew, $userId, $kind);
         if ($error !== null) {
             return [null, null, $error];
         }
+        $plan['label'] = $label;
 
         $pick = static fn (string $k) => array_key_exists($k, $fields) ? $fields[$k] : ($existing[$k] ?? null);
         $fiscalYear = $pick('fiscal_year');
@@ -2020,9 +2271,11 @@ class FundTrackingServices
 
         if ($submit) {
             $given = $isNew ? ($fields['date'] ?? date('Y-m-d')) : $pick('date');   // a new record with no date is dated today
-            $missing = $alloc->missingForSubmit([
-                'reference_id' => $pick('reference_id'), 'fiscal_year' => $fiscalYear, 'date' => $given, 'amount' => $amount,
-            ]);
+            $final = ['reference_id' => $pick('reference_id'), 'fiscal_year' => $fiscalYear, 'date' => $given, 'amount' => $amount];
+            foreach (['agency_name', 'fund_source', 'external_fund_name', 'funding_authority_type', 'document_reference_no', 'agreement_date', 'subject_to_liquidation', 'liquidation_deadline'] as $k) {
+                $final[$k] = $pick($k);
+            }
+            $missing = $alloc->missingForSubmit($final, $kind);
             if ($missing !== null) {
                 return [null, null, $missing];
             }
@@ -2035,15 +2288,15 @@ class FundTrackingServices
                 static fn (array $a): array => ['project_code' => $a['project_code'], 'allocated_amount' => $a['allocated_amount']],
                 $isNew ? [] : $alloc->forSaro((int) $existing['id'])
             );
-            [$rows, $error] = $alloc->prepare($input, $fiscalYear, $amount, $plan['strict'], $plan['require_one']);
+            [$rows, $error] = $alloc->prepare($input, $fiscalYear, $amount, $plan['strict'], $plan['require_one'], $kind);
             if ($error !== null) {
                 return [null, null, $error];
             }
         } elseif (!$isNew && array_key_exists('amount', $fields)) {
-            // the projects are not being sent: the SARO's amount still cannot drop below what is already allocated to them
+            // the projects are not being sent: the fund's amount still cannot drop below what is already allocated to them
             $allocated = $alloc->allocatedTotal((int) $existing['id']);
             if (round($allocated - $amount, 2) > 0) {
-                return [null, null, 'The SARO Amount cannot be less than the ₱'.number_format($allocated, 2).' already allocated to its projects.'];
+                return [null, null, 'The '.FundTrackingAllocationService::amountName($kind).' cannot be less than the ₱'.number_format($allocated, 2).' already allocated to its projects.'];
             }
         }
 
@@ -2057,9 +2310,11 @@ class FundTrackingServices
     /** The success message of a save: a draft / a submit say so, anything else keeps the usual one. */
     private function saroSaveMessage(?array $plan, string $default): string
     {
+        $what = $plan['label'] ?? 'SARO';
+
         return match ($plan['log'] ?? null) {
-            FundTrackingAllocationService::DRAFT => 'SARO saved as a draft.',
-            FundTrackingAllocationService::FOR_APPROVAL => 'SARO submitted for approval.',
+            FundTrackingAllocationService::DRAFT => "{$what} saved as a draft.",
+            FundTrackingAllocationService::FOR_APPROVAL => "{$what} submitted for approval.",
             default => $default,
         };
     }
@@ -2096,7 +2351,7 @@ class FundTrackingServices
                 }
             }
 
-            $error = $this->validateReferences($fields);
+            $error = $this->validateReferences($fields) ?? $this->normalizeAgreementFields($fields, null);
             if ($error !== null) {
                 return ['success' => false, 'message' => $error];
             }
@@ -2333,8 +2588,8 @@ class FundTrackingServices
                 unset($fields['date']);
             }
 
-            // Reject bad values / dangling references before touching anything
-            $error = $this->validateReferences($fields);
+            // Reject bad values / dangling references before touching anything (and settle the funding-agreement fields against the saved record)
+            $error = $this->validateReferences($fields) ?? $this->normalizeAgreementFields($fields, $existing);
             if ($error !== null) {
                 return ['success' => false, 'message' => $error];
             }

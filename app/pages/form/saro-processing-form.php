@@ -1579,7 +1579,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const saroLeft = () => (S.saroBal.id !== null && S.saroBal.id === (Number($('sar-parent-id').value) || 0)) ? S.saroBal.amount - S.saroBal.released : null;
 
     /* ── A SARO's Amount from its Journal Entry Voucher ─────────────
-       A JEV carries the SARO ID it is for (its "SARO Reference No." — text; the SARO need not exist yet). So when the SARO ID typed here is one that a JEV
+       A JEV carries the SARO ID it is for (its "Reference No." — text; the SARO need not exist yet). So when the SARO ID typed here is one that a JEV
        carries (compared ignoring case and spaces, as the registry does), the SARO takes that JEV's amount as its own Amount: GET /fund_tracking/jev-amount
        answers with the amount (the JEV's total debit; several JEVs on the ID add up, REVERSED ones left out) and the Amount is filled in under the field.
          · only for a SARO — an NCA's / OR's reference has nothing to do with a JEV;

@@ -10,6 +10,9 @@
 -- reference_id (was saro_id, before that reference_number — "03 - alter_table/45" then "89"), description (was name) and sub_program (dropped by 41, brought back,
 -- "45") come from those files in an existing database; a new database gets them here.
 -- project_code (the SARO's Project; soft reference to fims.project) comes from "03 - alter_table/85" in an existing database.
+-- fund_source, funding_authority_type, document_reference_no, agreement_date, subject_to_liquidation and liquidation_deadline (Part 1 of a Trust Fund / NDRRMC
+-- record: the funding agreement) come from "03 - alter_table/91" in an existing database; a new database gets them here.
+-- external_fund_name (the name of an "Other External Funds" source) comes from "03 - alter_table/92" in an existing database; a new database gets it here.
 -- Soft-deleted via deleted_at.
 CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     id SERIAL PRIMARY KEY,
@@ -25,6 +28,13 @@ CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     unreleased NUMERIC(18,2),
     bank_account_no VARCHAR(225),
     agency_name VARCHAR(225),
+    fund_source VARCHAR(30),            -- Trust Fund / NDRRMC: TF_NGA | TF_LGU | NDRRMC | OTHER_EXTERNAL
+    external_fund_name VARCHAR(200),    -- the external fund's name; only while fund_source = OTHER_EXTERNAL
+    funding_authority_type VARCHAR(30), -- MOA | FUND_TRANSFER_AGREEMENT | GRANT_AGREEMENT | OTHERS
+    document_reference_no VARCHAR(225), -- the agreement's document reference no. (typed)
+    agreement_date DATE,                -- Date of Agreement
+    subject_to_liquidation BOOLEAN NOT NULL DEFAULT FALSE,
+    liquidation_deadline DATE,          -- only while subject_to_liquidation
     remarks TEXT,
     purpose TEXT,
     multiple_node_id UUID,

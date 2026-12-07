@@ -11,8 +11,8 @@ use PHPMaker2024\FIMS as App;
  *
  *   SARO      the APPROVED SAROs of the SARO Registry (a SARO saved before the Draft → For Approval → Approved flow, status NULL, counts as approved; a Draft / For Approval / Returned one
  *             cannot be charged yet, so it is not here)
- *   TRUST     the Trust Funds
- *   NDRRMC    the NDRRMC records
+ *   TRUST     the APPROVED Trust Funds (the same flow: status NULL = saved before it = approved)
+ *   NDRRMC    the APPROVED NDRRMC records
  *
  * Per fund (the figures are the ones of its Status of Funds statement — StatusOfFundService::fundFigures() runs the very same lookups the statement does, so a row here and the
  * statement it opens can never disagree):
@@ -85,7 +85,7 @@ class FundUtilizationService
     }
 
     /**
-     * Every fund of the three kinds, newest first. A SARO is only in when it is approved (or legacy, no status).
+     * Every fund of the three kinds, newest first. A fund is only in when it is approved (or legacy, no status) — a SARO, a Trust Fund and an NDRRMC record all have the Draft → For Approval → Approved flow.
      *
      * @return list<array{id: int, kind: string, reference: string, description: string, fiscal_year: ?int, date: ?string, amount: float, sub_program: string, project_code: string}>
      */
@@ -99,7 +99,7 @@ class FundUtilizationService
              JOIN {$this->tableType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
              LEFT JOIN {$this->tableStatus} st ON st.id = ft.status_id
              WHERE ft.deleted_at IS NULL AND {$kind} <> ''
-               AND ({$kind} <> 'SARO' OR ft.status_id IS NULL OR UPPER(COALESCE(st.name, '')) = 'APPROVED')
+               AND (ft.status_id IS NULL OR UPPER(COALESCE(st.name, '')) = 'APPROVED')
              ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
             'DB'
         ) ?: [];

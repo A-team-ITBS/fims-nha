@@ -1,6 +1,6 @@
--- Fund Allocation and Assignment of a SARO (Part 2 of the SARO Registry): the projects a SARO has been assigned to, and how much
--- of it each one gets. One row per project; a SARO has one or more (none for a SARO saved before this existed).
---   fund_tracking_id  -> fims.fund_tracking.id        (the SARO; soft reference — fims.fund_tracking declares no FKs either)
+-- Fund Allocation and Assignment of a SARO, a Trust Fund or an NDRRMC record (Part 2 of their registry forms): the projects the fund has been assigned to, and how much
+-- of it each one gets. One row per project; a fund has one or more (none for one saved before this existed).
+--   fund_tracking_id  -> fims.fund_tracking.id        (the SARO / Trust Fund / NDRRMC record; soft reference — fims.fund_tracking declares no FKs either)
 --   project_code      -> fims.project.project_code     (soft reference, checked by FundTrackingAllocationService)
 --   sub_program       the project's sub-program CODE at the time it was saved (a copy, like fims.fund_tracking.sub_program)
 --   approved_budget   the project's Approved Amount on the COB for the SARO's fiscal year AS SEEN when this row was saved — a snapshot,
@@ -9,7 +9,7 @@
 --                     approved_amount; not the revised amount (see CobService).
 --   allocated_amount  what the SARO gives this project (typed by the user)
 -- The rows are replaced as a set whenever the SARO is saved with its allocations (FundTrackingAllocationService::replace()).
--- The Funding Authority and Agreement Registry will have the same Part 2; it gets its own table of this shape when it is built.
+-- A Trust Fund and an NDRRMC record use this same table (FundTrackingAllocationService works out which kind a row's fund is from its tracking type).
 CREATE TABLE IF NOT EXISTS fims.fund_tracking_allocation (
     id SERIAL PRIMARY KEY,
     fund_tracking_id INT4 NOT NULL,

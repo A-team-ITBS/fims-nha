@@ -78,7 +78,7 @@ $_jel_voucherView = 'Voucher';
     #jel-root .jaf-att-remove { background: none; border: none; cursor: pointer; color: var(--afims-danger, #DC3545); font-size:var(--fs-lg); line-height: 1; padding: 2px 6px; border-radius: 5px; }
     #jel-root .jaf-att-remove:hover { background: var(--afims-danger-soft, #FAE1E3); }
 
-    /* SARO Reference No.: a searchable dropdown (type to search, pick from the list) — the same idea as the budget line picker of the Budget Amendment form */
+    /* Reference No.: a searchable dropdown (type to search, pick from the list) — the same idea as the budget line picker of the Budget Amendment form */
     #jel-root .jaf-combo { position: relative; }
     #jel-root .jaf-combo input { width: 100%; box-sizing: border-box; padding-right: 30px; }
     #jel-root .jaf-combo-clear { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); border: 0; background: transparent; cursor: pointer;
@@ -257,7 +257,7 @@ $_jel_voucherView = 'Voucher';
                          not a link to fund_tracking) is saved on the JEV as journal_entry_vouchers.reference_id ("03 - alter_table/87"); the SARO Registry then lists this JEV
                          under the SARO with that ID, and a SARO with a JEV can have NCAs filed under it. -->
                     <div class="nha-fg" style="width:300px;max-width:100%;">
-                        <label for="jaf-saro">SARO Reference No.</label>
+                        <label for="jaf-saro">Reference No.</label>
                         <div class="jaf-combo">
                             <input type="text" id="jaf-saro" placeholder="Search or type a SARO ID" autocomplete="off"
                                    role="combobox" aria-expanded="false" aria-controls="jaf-saro-list" aria-autocomplete="list">
@@ -403,7 +403,11 @@ async function jel_boot() {
         const fundTrackingId = parseInt(q.get('fund_tracking_id') || '', 10);
         if (q.get('new_jev_from') === 'fund_tracking' && fundTrackingId > 0) {
             await jaf_openAddFromFundTracking(fundTrackingId);
+            return;
         }
+        // The Funding Registry's "Create JEV" on a SARO row: ?new_jev_saro=<SARO Reference ID> opens the "Add" form with that SARO already in Reference No.
+        const saroRef = (q.get('new_jev_saro') || '').trim();
+        if (saroRef) await jaf_openAddForSaro(saroRef);
     } catch (e) { /* the list is still usable if the deep link fails */ }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jel_boot);
@@ -683,7 +687,7 @@ async function jaf_ensureLookups() {
     return jaf_lookupsReady;
 }
 
-// The SAROs suggested in the SARO Reference No. dropdown — the ones that have no JEV yet. Fetched on EVERY open (not once, like the lookups above): the
+// The SAROs suggested in the Reference No. dropdown — the ones that have no JEV yet. Fetched on EVERY open (not once, like the lookups above): the
 // answer changes as JEVs are made. jevId = the JEV being edited, whose own SARO stays in the list. Optional, so a failure here never blocks the form.
 async function jaf_loadSaros(jevId) {
     jaf_saroLoaded = false;
@@ -697,7 +701,7 @@ async function jaf_loadSaros(jevId) {
     jaf_saroRender();   // if the list is open while it loads
 }
 
-/* ── SARO Reference No. ─────────────────────────────────────────
+/* ── Reference No. ─────────────────────────────────────────
    A searchable dropdown — the same idea as the budget line picker of the Budget Amendment form (form/budget-rev-form.php): click or focus the box and the
    suggested SAROs open under it — the ones that have no JEV yet, newest fiscal year first —, typing narrows them (SARO ID, description, fiscal year or amount),
    a pick fills the box with its SARO ID, × clears it. The SARO does NOT have to exist: whatever is typed that is not one of the suggestions is offered as
@@ -878,6 +882,17 @@ async function jaf_openAdd() {
     jaf_setFieldsDisabled(false);
     $jel('jaf-btn-print').style.display = 'none'; // nothing saved yet — no jev_no to print
     $jel('jaf-overlay').classList.add('open');
+}
+
+/**
+ * The "Add" form with the Reference No. already filled in — where the Funding Registry's "Create JEV" (a SARO row's Actions menu) lands
+ * (`?new_jev_saro=<SARO Reference ID>`, see jel_boot()). Nothing else is prefilled: the Book, accounts and amounts are the accountant's to enter, as in any Add.
+ * The ID is matched to the suggested SAROs (the ones with no JEV yet) so the field also shows its fiscal year / amount / description; one that is not suggested
+ * (it may already have a JEV) is kept as typed text, exactly as if it had been typed in the box — and saved as journal_entry_vouchers.reference_id.
+ */
+async function jaf_openAddForSaro(saroRef) {
+    await jaf_openAdd();
+    jaf_saroSet(JAF_SARO.find(s => jaf_saroSame(s, { reference_id: saroRef })) || { reference_id: saroRef });
 }
 
 /**
@@ -1314,7 +1329,7 @@ async function jaf_persistAttachments() {
 
 async function jaf_save() {
     jaf_hideError();
-    // The SARO Reference No.: the SARO ID in the box (typed text is committed first); empty = null, which takes an existing one off
+    // The Reference No.: the SARO ID in the box (typed text is committed first); empty = null, which takes an existing one off
     jaf_saroCommit();
     const body = {
         jev_date    : $jel('jaf-date').value,
