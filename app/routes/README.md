@@ -26,6 +26,7 @@ routes/
 ├── fmr.php                   # Financial Monitoring Report (FMR) — reports generated on demand from the COB, nothing stored
 ├── expense_processing.php    # Expense Processing — read-only list of expense DVs / JEVs (5-… debits) with status: GET /expense-processing/filters|list
 ├── special_program_fund_ledger.php # Special Program Fund Ledger — read-only cash book of the Subsidy / Trust funds: GET /special-program-fund-ledger/filters|ledger
+├── balance_sheet.php        # Balance Sheet — read-only: GET /balance_sheet, /balance_sheet/consolidated, /balance_sheet/filters
 └── README.md                 # This documentation
 ```
 
@@ -354,6 +355,13 @@ Read-only. A fund source is a group of `fims.fund_tracking` records — `NG` (SA
 Read-only. A cash book per special program fund, counted by Status of Funds' rules (`StatusOfFundService::sourceKeyCaseSql()` is shared), so a year's receipts / disbursements / closing balance equal that page's available / disbursed / balance.
 - `GET /special-program-fund-ledger/filters` - `data.funds` (`SUBSIDY`, `TRUST`), `data.fiscal_years` (fund_tracking + budget requests, newest first), `data.programs`, `data.trust_funds` (`id`, `reference`, `description`, `fiscal_year`)
 - `GET /special-program-fund-ledger/ledger` - one fund's rows in date order (allotments, then receipts, then disbursements on the same day): `data[]` (`kind` ALLOTMENT | RECEIPT | DISBURSEMENT, `doc_type` SARO / NCA / TRUST FUND / OR / DV, `ref_no`, `related_ref` (the SARO / Trust Fund), `date`, `fiscal_yr`, `program_code` / `program_name`, `payee`, `particulars`, `allotment` (memo: SARO / Trust Fund amount, no effect on the balance), `receipt` (NCA / OR), `disbursement` (a RELEASED DV's gross, or its share when its RFA / LAA drew on lines of more than one fund — `share`, `gross`), `balance` (running), `source` (SARO | RFA), `dv_id`, `jev_id` / `jev_no` (SETUP), `check_no`, `ftla_no`, `pay_jev_no`), `opening` (what the same filters give before `date_from`), `totals` `{ count, shown, opening, allotments, receipts, disbursements, closing, unreleased (SUBSIDY: SARO − NCA) }`, `reconciliation` `{ unlinked_count, unlinked }` (RELEASED DVs with no SARO and no RFA / LAA — on no fund ledger). Required: `fund` (`SUBSIDY` | `TRUST`, else 400). Optional: `fiscal_year`, `date_from`, `date_to`, `program_code` (SUBSIDY), `trust_fund_id` (TRUST — that Trust Fund and its ORs; disbursements can't be told apart by trust fund and are left out), `q` (narrows the rows shown only; balance and totals stay the whole period's). Standalone JEVs carry no fund and are not listed.
+
+### balance_sheet.php (`BalanceSheetService`; page `app/pages/balance-sheet-page.php`, Reports → Balance Sheet)
+Read-only, from POSTED JEVs on `fims.general_ledger`. All routes `->add($accessMiddleware)->add($jwtMiddleware)`.
+- `GET /balance_sheet/filters` - `data.account_types` (the chart's account types in class order: Asset, Liability, Equity, Revenue, Expense)
+- `GET /balance_sheet` - one book (or all) with the prior year-end beside it. Optional: `fiscal_yr`, `book_id`, `view_mode` (`consolidated` | `detailed` | `condensed`), `account_type`
+- `GET /balance_sheet/consolidated` - one column per book + TOTAL. Optional: `fiscal_yr`, `account_type`
+- **Filter** `account_type`: a comma-separated list, none = no filter. It keeps the accounts of those types (Revenue / Expense only feed the Net Surplus / (Deficit) line). The response echoes `filters` `{ account_types }` and `filtered` (bool): a filtered sheet need not balance, so the page shows "Filtered" instead of "Out of balance".
 
 ### financial_schedules.php (`FinancialScheduleService`; page `app/pages/financial-schedules-page.php`)
 All routes `->add($jwtMiddleware)`.

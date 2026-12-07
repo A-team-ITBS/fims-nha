@@ -115,17 +115,66 @@ class BalanceSheetService
     }
 
     /**
-     * @param int|null    $fiscalYr Position as of the end of this fiscal year (default: current year)
-     * @param int|null    $bookId   Optional fims.books filter; null = all books
-     * @param string|null $viewMode One of self::VIEW_MODES; null/unrecognized = 'consolidated'
+     * Options for the page's GL Account multi-select filter: the chart's account types in class order
+     * (Asset, Liability, Equity, Revenue, Expense).
      */
-    public function fetchBalanceSheet(?int $fiscalYr = null, ?int $bookId = null, ?string $viewMode = null): array
+    public function filters(): array
+    {
+        try {
+            $types = App\ExecuteRows(
+                "SELECT account_type, MIN(LEFT(LTRIM(account_code, '0'), 1)) AS class
+                   FROM {$this->tableCoa}
+                  WHERE COALESCE(account_type, '') <> ''
+                  GROUP BY account_type
+                  ORDER BY class, account_type",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => [
+                'account_types' => array_column($types, 'account_type'),
+            ]];
+        } catch (\Exception $e) {
+            App\LogError('BalanceSheetService::filters ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the Balance Sheet filters.'];
+        }
+    }
+
+    /**
+     * SQL for the optional GL Account filter (multi-select; an empty list = no filter): the
+     * fims.chart_of_accounts.account_type of the GL-level account a row is reported under. Revenue /
+     * Expense only feed the "Net Surplus / (Deficit)" line, so leaving both out zeroes that line.
+     * Returns [condition on the chart row `gl`, the filters applied].
+     */
+    private function filterSql(array $accountTypes): array
+    {
+        $clean = fn (array $list) => array_values(array_unique(array_filter(
+            array_map(fn ($v) => trim((string) $v), $list),
+            fn ($v) => $v !== ''
+        )));
+        $q   = fn ($v) => App\QuotedValue($v, App\DataType::STRING, 'DB');
+        $in  = fn (array $list) => implode(', ', array_map($q, $list));
+
+        $accountTypes = $clean($accountTypes);
+        $coa = $accountTypes ? ' AND gl.account_type IN (' . $in($accountTypes) . ')' : '';
+
+        return [$coa, ['account_types' => $accountTypes]];
+    }
+
+    /**
+     * @param int|null    $fiscalYr     Position as of the end of this fiscal year (default: current year)
+     * @param int|null    $bookId       Optional fims.books filter; null = all books
+     * @param string|null $viewMode     One of self::VIEW_MODES; null/unrecognized = 'consolidated'
+     * @param string[]    $accountTypes Optional chart account types (see filterSql()); [] = all
+     */
+    public function fetchBalanceSheet(?int $fiscalYr = null, ?int $bookId = null, ?string $viewMode = null, array $accountTypes = []): array
     {
         try {
             $fy   = $fiscalYr ?: (int) date('Y');
             $prev = $fy - 1;
             $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
             $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
             // The single query. Drives off chart_of_accounts (every Active, posting-allowed GL
             // account), LEFT JOINed to its cumulative postings — same shape as
@@ -162,19 +211,31 @@ class BalanceSheetService
                  WHERE gl.posting_allowed = TRUE
                    AND gl.status = 'Active'
                    AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)
-                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5')
+                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5'){$coaWhere}
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];
 
             $mode = in_array($viewMode, self::VIEW_MODES, true) ? $viewMode : 'consolidated';
 
-            return ['success' => true, 'data' => $this->build($rows, $fy, $prev, $bookId, $mode)];
+            return ['success' => true, 'data' => $this->withFilters($this->build($rows, $fy, $prev, $bookId, $mode), $applied)];
         } catch (\Exception $e) {
             App\LogError('BalanceSheetService::fetchBalanceSheet ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to fetch the Balance Sheet.'];
         }
+    }
+
+    /**
+     * Echo the applied filters back. `filtered` tells the page that a sheet with some accounts or
+     * account types left out need not balance, so "Out of balance" is not shown as an error.
+     */
+    private function withFilters(array $data, array $applied): array
+    {
+        $data['filters']  = $applied;
+        $data['filtered'] = $applied['account_types'] !== [];
+
+        return $data;
     }
 
     /** "01-01" / "1-01-01-020" -> "1-01" (first two segments, leading zero stripped). */
@@ -193,11 +254,12 @@ class BalanceSheetService
      * No Adjustments or Eliminating-entry column yet — intercompany balances between the
      * entities are simply summed into TOTAL as-is.
      */
-    public function fetchConsolidatedBalanceSheet(?int $fiscalYr = null): array
+    public function fetchConsolidatedBalanceSheet(?int $fiscalYr = null, array $accountTypes = []): array
     {
         try {
             $fy = $fiscalYr ?: (int) date('Y');
             $yr = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+            [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
             $rows = App\ExecuteRows(
                 $this->hierarchyCte() . ",
@@ -230,12 +292,12 @@ class BalanceSheetService
                  WHERE gl.posting_allowed = TRUE
                    AND gl.status = 'Active'
                    AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)
-                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5')
+                   AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5'){$coaWhere}
                  ORDER BY gl.account_code, b.book_id",
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $this->buildConsolidated($rows, $fy)];
+            return ['success' => true, 'data' => $this->withFilters($this->buildConsolidated($rows, $fy), $applied)];
         } catch (\Exception $e) {
             App\LogError('BalanceSheetService::fetchConsolidatedBalanceSheet ' . $e->getMessage());
 
