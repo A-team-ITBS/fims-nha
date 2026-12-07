@@ -80,6 +80,8 @@ class PrintService
         'BIR1601C' => ['service' => Bir1601cPrintService::class, 'pdf_only' => true],
         'BIR0619E' => ['service' => Bir0619ePrintService::class, 'pdf_only' => true],
         'BIR1600PT' => ['service' => Bir1600ptPrintService::class, 'pdf_only' => true],   // the monthly return of percentage taxes withheld (Remittance List) — payload { fiscal_yr, month }   // the monthly remittance form of EWT (Remittance List) — payload { fiscal_yr, month }
+        'BIR1600VT' => ['service' => Bir1600vtPrintService::class, 'pdf_only' => true],   // the monthly return of value-added tax withheld (Remittance List) — payload { fiscal_yr, month }
+        'BIR1601EQ' => ['service' => Bir1601eqPrintService::class, 'pdf_only' => true],   // the quarterly return of expanded withholding tax (Remittance List, a quarter's 3rd month) — payload { fiscal_yr, month }
         'BIR1604C' => ['service' => Bir1604cPrintService::class, 'pdf_only' => true],   // the annual information return of taxes withheld on compensation — payload { fiscal_yr }; alphalist (Schedule 1): POST /print/bir1604c/excel   // the monthly return of taxes withheld on compensation — payload { fiscal_yr, month }   // an employee's Certificate of Compensation Payment / Tax Withheld — payload { fiscal_yr, employee_id }
         'ANNUALWS' => ['service' => AnnualizationPrintService::class, 'pdf_only' => true],   // an employee's annualization worksheet (client template) — payload { fiscal_yr, employee_id }; Excel: POST /print/annualws/excel
         'GCG' => ['service' => GcgReportPrintService::class, 'pdf_only' => true],   // GCG Quarterly Report (client template GCG_Quarterly_Template_Preview.xlsx) — payload { fiscal_yr, period Q1–Q4 }; Excel: POST /print/gcg/excel

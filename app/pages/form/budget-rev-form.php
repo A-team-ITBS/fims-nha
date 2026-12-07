@@ -1712,7 +1712,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
     /* ── SARO: narrowed by the Programs / Sub-Programs picked below ── */
     const findSaro = id => S.saros.find(s => String(s.id) === String(id)) || (S.extra && String(S.extra.id) === String(id) ? S.extra : null);
     const selSaro = () => findSaro(saro.value);
-    const saroOption = s => `<option value="${esc(s.id)}">${esc(s.saro_id)}${s.fiscal_year ? ' — FY ' + esc(s.fiscal_year) : ''}${Number(s.amount) > 0 ? ' — ' + peso(s.amount) : ''}</option>`;
+    const saroOption = s => `<option value="${esc(s.id)}">${esc(s.reference_id)}${s.fiscal_year ? ' — FY ' + esc(s.fiscal_year) : ''}${Number(s.amount) > 0 ? ' — ' + peso(s.amount) : ''}</option>`;
     // A SARO is tied to a program only through its sub-program (fims.fund_tracking.sub_program holds a sub-program code). With several Program blocks it is listed when it
     // fits ANY of them: a picked Sub-Program keeps the SAROs of that sub-program, a Program alone those of any of its sub-programs. A SARO with no sub-program is only
     // listed while no Program is picked at all.
@@ -1748,7 +1748,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         saroCard.hidden = !s;
         if (s) {
             const dt = fmtDate(s.date);
-            saroCard.innerHTML = `<div class="brv-sp-saro-top"><span class="nha-bdg nha-bdg-blue">SARO</span> <strong>SARO NO. ${esc(s.saro_id)}${dt ? ' dtd. ' + esc(dt) : ''}</strong></div>`
+            saroCard.innerHTML = `<div class="brv-sp-saro-top"><span class="nha-bdg nha-bdg-blue">SARO</span> <strong>SARO NO. ${esc(s.reference_id)}${dt ? ' dtd. ' + esc(dt) : ''}</strong></div>`
                 + `<div class="brv-sp-saro-sub">${s.fiscal_year ? 'FY ' + esc(s.fiscal_year) + ' · ' : ''}Released through Fund Tracking</div>`
                 + (Number(s.amount) > 0 ? `<div>SARO amount <strong>${peso(s.amount)}</strong></div>` : '');
         }
@@ -2231,7 +2231,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root #brv-overlay #brv-save:hover:not
         S.extra = null;
         if (savedSaro && !S.saros.some(s => String(s.id) === savedSaro)) {
             // a SARO that is not on this year's list (an earlier year's, or deleted since) still shows on the request that was filed against it
-            S.extra = { id: row.supp_fund_tracking_id, saro_id: row.supp_saro_no || ('#' + savedSaro), fiscal_year: row.supp_fiscal_yr, amount: row.supp_saro_amount, date: row.supp_saro_date, sub_program: '' };
+            S.extra = { id: row.supp_fund_tracking_id, reference_id: row.supp_saro_no || ('#' + savedSaro), fiscal_year: row.supp_fiscal_yr, amount: row.supp_saro_amount, date: row.supp_saro_date, sub_program: '' };
         }
         $('brv-sp-reason').value = row.reason || '';
         CODE_CACHE.clear();

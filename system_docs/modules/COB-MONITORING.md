@@ -1,7 +1,7 @@
 # COB — Corporate Operating Budget (monitoring)
 
-Page `app/pages/cob-page.php` (menu: **Monitoring → COB**), modals `app/pages/readone/cob-readone.php` (View) and `readone/cob-report-readone.php`
-(Generate Report), services `app/services/CobService.php`, `CobReportService.php` and `XlsxWriter.php`, routes `app/routes/cob.php`. Read-only: the COB is never edited, it is what the Budget Request flow produces once a request is **Approved**.
+Page `app/pages/cob-page.php` (menu: **Monitoring → COB Monitoring**), modal `app/pages/readone/cob-readone.php` (View); the PDF / Excel reports have a page of their own,
+`app/pages/cob-report.php` (menu: **Reports → COB**), with its dialog `readone/cob-report-preview-readone.php`; services `app/services/CobService.php`, `CobReportService.php` and `XlsxWriter.php`, routes `app/routes/cob.php`. Read-only: the COB is never edited, it is what the Budget Request flow produces once a request is **Approved**.
 
 The table follows the **Corporate Operating Budget Monitoring** sheet: *Code | Name | Approved Amount | Revision / Realignment | Revised Amount | CBA Requested |
 Available for Earmarking | RFA Approved | LAA Issued | Remaining Balance*, as a tree (Region → Program → Sub-Program → Project), a dash for zero.
@@ -128,13 +128,13 @@ project add up to its Revision / Realignment figure. They come before the projec
 ## The page
 
 There is no tab bar: the page opens straight on **Per Program** (a stale `?tab=` in the URL is ignored), under one set of filters (Fiscal Year, Type of Fund, Component, Region, Program, Search, Amount
-Unit) and four KPI cards (Approved Requests, Revised Amount, Available for Earmarking, Remaining Balance). The **Generate Report** button above the table opens a dialog with three report tabs (see
-[Generate Report](#generate-report-pdf--excel)); the `$_cob_showReport` flag at the top of `cob-page.php` hides both the button and the dialog. The report does not change the table.
+Unit) and four KPI cards (Approved Requests, Revised Amount, Available for Earmarking, Remaining Balance). The page only monitors: there is no report button on it — the PDF / Excel reports are generated on their own page, **Reports → COB** (see
+[Generate Report](#generate-report-pdf--excel)).
 
 | View | Shows |
 |---|---|
 | **Per Program** (the one on the page) | Program → Sub-Program → Region → Project. The row under the Sub-Program is the **Region attached to the project** (`fims.project.rc_id`, picked on the Budget Request / Supplemental project card, joined to `fims.responsibility_code`): its code is the RC id and its name the office (rows in RC-code order). A project with no Region (an older one) and a COE line fall back to the office that filed the request (`fims.budget_req.rc_id`), which is what this row used to be for every project; a line with neither is kept, last, as "No originating unit". The office is named once, on its row, not again under each project. The Region filter, the Region drop-down and the Search box use the same office; WHO may see a request (the caller's RC scope) is still the filing office |
-| Per Region, Per Type of Fund, Per Component | Still served by `GET /cob/rollup?layout_by=region\|fund_source\|component` (and their panels are still in the markup, hidden and never loaded), but nothing on the page switches to them. The Generate Report dialog is built on these three trees. The **FMR** ([FMR.md](FMR.md)) reads `fund_source` and a fifth tree, `layout_by=use` (Component → Program → Sub-Program → Project, no Type of Fund between), and asks for a **range** of Fiscal Years (`fiscal_yr_from` / `fiscal_yr_to`, either end optional; a single `fiscal_yr`, when sent, wins — the COB page itself still sends `fiscal_yr`) |
+| Per Region, Per Type of Fund, Per Component | Still served by `GET /cob/rollup?layout_by=region\|fund_source\|component` (and their panels are still in the markup, hidden and never loaded), but nothing on the page switches to them. The COB reports are built on these three trees. The **FMR** ([FMR.md](FMR.md)) reads `fund_source` and a fifth tree, `layout_by=use` (Component → Program → Sub-Program → Project, no Type of Fund between), and asks for a **range** of Fiscal Years (`fiscal_yr_from` / `fiscal_yr_to`, either end optional; a single `fiscal_yr`, when sent, wins — the COB page itself still sends `fiscal_yr`) |
 
 Behaviour worth knowing:
 - Code and Name are separate columns (a code is its program / sub-program / project code, `R04` for a region; a fund or component has none). There is **no colour coding** of rows or columns:
@@ -156,25 +156,28 @@ Behaviour worth knowing:
 
 ## Generate Report (PDF / Excel)
 
-The **Generate Report** button above the table (`app/pages/readone/cob-report-readone.php`, `window.cobReport.open()`) opens one dialog with **four tabs**, a report each — the names, the TOTAL row labels and the
-file names are those of the old COB preparation page's reports:
+The reports are generated on their own page, **Reports → COB** (`app/pages/cob-report.php`, laid out like the FMR page: the banner, four KPI cards — Approved Requests, Revised Amount, Available for Earmarking, Remaining Balance, for the
+filters chosen below — and ONE **Report Configuration** card). The card holds the filters (**Fiscal Year** — it opens on the newest one with approved data, *All Years* is the other choice — Type of Fund, Component, Region, Program, Search), the **Number Format**,
+**Detail** and the choice of **three reports**, a card each (the fourth, **DBM Submission**, is commented out of `COBR_REPORTS` in `cob-report.php` for now — see below) — the names, the TOTAL row labels and the file names are those of the old COB preparation page's reports. **Preview Report** opens a dialog
+(`app/pages/readone/cob-report-preview-readone.php`, `window.cobReportPreview.open(params)`) that shows the report and exports it. Nothing is requested from `GET /cob/report` until Preview Report is pressed, and the COB page (Monitoring → COB Monitoring)
+no longer has a Generate Report button:
 
-| Tab (`layout_by`) | Title on the report | Rows | TOTAL row |
+| Report (`layout_by`) | Title on the report | Rows | TOTAL row |
 |---|---|---|---|
 | **Sources and Uses of Funds** (`fund_source`) | SOURCES AND USES OF FUNDS | **The board presentation's summary** (not a tree): TOTAL SOURCES OF FUNDS by fund source (NG Support · Trust Funds · Corporate & Other Receipts), then TOTAL USES OF FUNDS by Component (Capital Outlay: Project Related, Other Capital Outlay · COE) and Sub-Component | TOTAL SOURCES OF FUNDS · TOTAL USES OF FUNDS |
 | **Uses of Funds Per Component** (`component`) | USES OF FUNDS PER COMPONENT | **The Uses of Funds table on its own** (not a tree): TOTAL, then CAPITAL OUTLAY (PROJECT RELATED, OTHER CAPITAL OUTLAY) and COE, optionally down to the Sub-Components and the projects under them (not under COE) — the Uses block of the summary above; the Sub-Components under PROJECT RELATED are in capitals and bold | TOTAL |
 | **Uses of Funds Per Region** (`region`) | USES OF FUNDS PER REGION | **Summary 5**: a row *TOTAL*, then one row per **Regional Office** (the system's order, by RC code); optionally each office split by Program → Sub-Program → Project | TOTAL |
-| **DBM Submission** (`dbm`) | DBM SUBMISSION | The COB as sent to the DBM — three sheets, chosen by the tab's **Filter** (see below) | TOTAL |
+| **DBM Submission** (`dbm`) | DBM SUBMISSION | The COB as sent to the DBM — three sheets, chosen by the page's **Sheet** list (see below) | TOTAL |
 
-On a tab:
+On the page:
 
-1. **What to include** — how deep the report goes, shallowest first. Sources and Uses and Uses of Funds Per Component have four: *Component*, *Component and Sub-Component* (the board slide — the one they open on), *Component, Sub-Component, Program and Sub-Program* and *Component, Sub-Component, Program, Sub-Program and Project*. The tree
+1. **Detail** — how deep the report goes, shallowest first (a drop-down; a line under it says what the chosen level adds). Sources and Uses and Uses of Funds Per Component have four: *Component*, *Component and Sub-Component* (the board slide — the one they open on), *Component, Sub-Component, Program and Sub-Program* and *Component, Sub-Component, Program, Sub-Program and Project*. The tree
    (Per Region) opens on the regional offices alone and can go down to the projects: Regional Office → + Program → + Sub-Program → + Projects. The level
-   chosen on a tab is remembered while the dialog is open. *Down to a level* means the same for every program: a program with no Sub-Program simply has no row of that level.
-2. **Preview**, switchable between the **PDF look** and the **Excel look**. Plain, like the page, and **the same on all three tabs**: a navy header and no row or column tints — a bold TOTAL row, bold group rows, indented names, light-grey cell lines, a negative in brackets and a zero left **empty** (as the board slide does; not a dash).
+   chosen on a report is remembered while the page is open. *Down to a level* means the same for every program: a program with no Sub-Program simply has no row of that level.
+2. **Preview**, switchable between the **PDF look** and the **Excel look**. Plain, like the page, and **the same on every report**: a navy header and no row or column tints — a bold TOTAL row, bold group rows, indented names, light-grey cell lines, a negative in brackets and a zero left **empty** (as the board slide does; not a dash).
 3. **Export to PDF** (A4 landscape, header repeated on every page, "Page X of Y") or **Export to Excel** (`.xlsx`, a two-row header with merged cells, indented names, a thin gap between first-level groups).
 
-**DBM Submission** has no *What to include* — each sheet is as deep as it is. Its block is titled **Filter** and one of three sheets is always picked (`extra` = `dbm_component` — the one it opens on — `dbm_region`, `dbm_program`; with none or a wrong
+**DBM Submission — not on the page for now** (its entry in `COBR_REPORTS` is commented out; the server, `GET /cob/report?layout_by=dbm&extra=…`, and the page's `sheet` handling are untouched, so taking the comment markers off brings it back). It has no *Detail* level — each sheet is as deep as it is. Its list is called **Sheet** and one of three sheets is always picked (`extra` = `dbm_component` — the one it opens on — `dbm_region`, `dbm_program`; with none or a wrong
 value the server answers the first). All three have the look of the old COB sheet: a one-row header **PROPOSED BUDGET · BEGINNING BALANCE · NEW FUNDS · ACCOUNTS PAYABLE** over the name column *REGION/PROGRAM/PROJECT LOCATION (City/Municipality)*,
 a dash for a zero, no colour; the file is `DBM_Submission_COB_per_Component_…` / `…_per_Region_…` / `…_per_Program_…`. The rows are the Uses of Funds table (TOTAL · CAPITAL OUTLAY · PROJECT RELATED · OTHER CAPITAL OUTLAY · COE, down to the Sub-Components,
 named as the database names them, in title case — *Land Acquisition/Assembly*, *Equipment Outlay*, *Other Project Related Capital Outlay*), with a thin gap before OTHER CAPITAL OUTLAY and COE (`CobReportService::buildDbm()`):
@@ -188,19 +191,20 @@ named as the database names them, in title case — *Land Acquisition/Assembly*,
 Every other Sub-Component is one row, and COE has no program or region. The figures are the same as everywhere else in the report (Approved Amount by Source of Fund, Accounts Payable = Carry-over Obligations); `CobService::sourcesAndUses($detail, $withRegion)`
 cuts the rows by program or region only for the sheet that needs it. A line with no Component is a *NO COMPONENT* row, one with no Sub-Component a *No Sub-Component* row, one with no program *No Program*, one with no Source of Fund is in no column (the usual note).
 
-**Amount Unit** — a dropdown of its own in the dialog, between the filters and the preview (Full Amount / Thousands (K) / Millions (M) / Billions (B)). It **starts at the page's Amount Unit** each time the dialog opens, and
-changing it reloads the preview in that unit and goes with the export (`unit=` on `GET /cob/report`; the note under the preview says which). It is the report's own: the page's Amount Unit is not touched, it is kept when you move
-between tabs or filters, and it is locked while an export runs. A scaled unit prints three decimals (34.716), the full amount two.
+**Number Format** — a drop-down on the page (Full Amount / Thousands (K) / Millions (M) / Billions (B)); it goes with the preview and the export (`unit=` on `GET /cob/report`; the note under the preview says which). The first visit starts at
+the Amount Unit the COB page uses (`cob.amountUnit` in the browser's storage); the choice is then remembered under the report page's own key (`cobr.amountUnit`), so changing it here never changes the COB page's Amount Unit. A scaled unit prints three
+decimals (34.716), the full amount two. The KPI cards on the report page always show full pesos.
 
-The tab bar is keyboard-operable (←/→, Home, End); a tab cannot be changed while an export is running.
+**Preview Report** sends the filters, the report, its Detail (or the DBM `extra`) and the Number Format as they are on screen at that moment; the dialog shows the report in the **PDF look** or the **Excel look** (no refetch to switch), and **Export to PDF /
+Excel** asks again with exactly the parameters the preview was drawn from, so a file always matches the preview, and closes the dialog. To change anything, close the dialog and change it on the page. Pressing Escape, the × or the backdrop closes it (not while an export runs).
 
-**The amount in every tab is the Approved (suggested) Amount** — `budget_line_items.suggested_amount`, what FMD suggested in the Budget Proposal module, the page's *Approved Amount* column — **not the Revised Amount**. A
-Budget Revision / Realignment therefore does not move any figure in the report (the page's table still shows both). This holds for all four tabs, because they all take their figures from the same two places
+**The amount in every report is the Approved (suggested) Amount** — `budget_line_items.suggested_amount`, what FMD suggested in the Budget Proposal module, the page's *Approved Amount* column — **not the Revised Amount**. A
+Budget Revision / Realignment therefore does not move any figure in the report (the COB page's table still shows both). This holds for all four reports, because they all take their figures from the same two places
 (`CobService::sourcesAndUses()` for Sources and Uses, Per Component and the DBM sheets; the roll-up's Source of Fund figures for Per Region), and a program / project that holds only COE is told apart on the same amount.
 
 How it works:
-- Built on the **server** (`GET /cob/report` → `CobReportService`): the Per Region tree from the roll-up the page uses (`CobService::rollup()`), Sources and Uses and Per Component from their own query (`CobService::sourcesAndUses()`) — only Approved requests, the page's
-  filters, the caller's RC scope, and the **Amount Unit** picked in the dialog (pick **Billions** for the board slide: 34.716). The columns are the **Source of Fund** columns **only** — the page's eight amount columns (Approved Amount … Budget Balance Available for Earmarking) are not in the report, and there is no Code column:
+- Built on the **server** (`GET /cob/report` → `CobReportService`): the Per Region tree from the roll-up the page uses (`CobService::rollup()`), Sources and Uses and Per Component from their own query (`CobService::sourcesAndUses()`) — only Approved requests, the
+  filters chosen on the report page (the same set as the COB page's), the caller's RC scope, and the **Number Format** (pick **Billions** for the board slide: 34.716). The columns are the **Source of Fund** columns **only** — the page's eight amount columns (Approved Amount … Budget Balance Available for Earmarking) are not in the report, and there is no Code column:
   **SOURCES/USES** (the name column; **COMPONENT** / **REGION** on the other two tabs) · **Total** · **Beginning Balance** (**Fund Balance** · **Carry-over Obligations**) · **New Funds**.
   The header is two rows (Beginning Balance spans the two columns under it; every other heading spans both rows).
 - **The Source of Fund columns** split each row's **Approved (suggested) Amount** by the *Source of Fund* its budget lines were filed with (`budget_line_items.source_of_fund`, the Budget Request form's field): **Beginning Balance → Fund Balance**,

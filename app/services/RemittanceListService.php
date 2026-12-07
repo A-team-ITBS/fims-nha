@@ -609,12 +609,111 @@ class RemittanceListService
                   ORDER BY CASE i.type_key WHEN 'EWT' THEN 1 WHEN 'VAT' THEN 2 ELSE 3 END, i.remit_dv_no NULLS LAST, i.dv_date, i.dv_no, i.line_no",
                 'DB'
             ) ?: [];
+            foreach ($rows as &$r) {
+                $r['form_key'] = $this->formKey($r['type_key'] ?? null, $r['atc_code'] ?? null);
+            }
+            unset($r);
 
             return ['success' => true, 'data' => $rows];
         } catch (\Exception $e) {
             App\LogError('RemittanceListService::fetchTaxLines ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to load the taxes.'];
+        }
+    }
+
+    /**
+     * The BIR return a tax line is reported on: 'EWT' (0619-E / 1601-EQ), 'VAT' (1600-VT), 'PT' (1600-PT) or 'PENALTY_TAX' (stays on its voucher).
+     * The ATC code decides, not the type the list files the line under: every WB… code is a percentage tax (1600-PT) and every WV… code a withholding VAT
+     * (1600-VT), even when it arrives as an ATC / payroll line typed 'EWT'.
+     */
+    private function formKey(?string $typeKey, ?string $atcCode): string
+    {
+        $atc = strtoupper(trim((string) $atcCode));
+        if (str_starts_with($atc, 'WB')) {
+            return 'PT';
+        }
+        if (str_starts_with($atc, 'WV')) {
+            return 'VAT';
+        }
+
+        return (string) $typeKey;
+    }
+
+    /**
+     * The month's tax lines by ATC code, for the breakdown under each tax on the page: { EWT | VAT | PT: { rows, base, amount } } — the same lines as
+     * fetchTaxLines() scope ALL (released vouchers, in a Remittance DV or not), so it adds up to the page's summary. EWT rows pair an individual's ATC code
+     * with a non-individual's like the BIR form (atcSheetRows()): {individual, non_individual, nature, rate, base, amount}; VAT and PT rows are
+     * {atc_code, nature, rate, base, amount}. A line with no ATC code (a deduction line) is a row of its own per rate, with no code. A tax with no lines
+     * is left out. Only the month filter applies.
+     */
+    public function fetchTaxBreakdown(array $filters = []): array
+    {
+        try {
+            $period = trim((string) ($filters['period'] ?? ''));
+            if (!$this->periodBounds($period)) {
+                return ['success' => false, 'message' => 'Choose a month.'];
+            }
+            $where = $this->whereSql(['period' => $period])
+                . " AND i.type_key IN ({$this->remitKeysSql()}) AND i.remit_status IN ('READY', 'IN_DV', 'REMITTED')";
+            $lines = App\ExecuteRows(
+                "SELECT i.type_key, i.atc_code, CASE WHEN i.atc_code IS NULL THEN i.rate END AS line_rate, MIN(i.type_name) AS type_name,
+                        MIN(ac.description) AS description, MIN(ac.tax_rate) AS tax_rate,
+                        COALESCE(SUM(i.base), 0) AS base, COALESCE(SUM(i.amount), 0) AS amount
+                   FROM ({$this->itemsSql()}) i LEFT JOIN {$this->tAtc} ac ON ac.atc_code = i.atc_code
+                  WHERE {$where}
+                  GROUP BY i.type_key, i.atc_code, CASE WHEN i.atc_code IS NULL THEN i.rate END
+                  ORDER BY substring(i.atc_code FROM 3), CASE substring(i.atc_code FROM 1 FOR 2) WHEN 'WI' THEN 1 WHEN 'WC' THEN 2 ELSE 3 END, i.atc_code, line_rate",
+                'DB'
+            ) ?: [];
+
+            $coded = ['EWT' => [], 'VAT' => [], 'PT' => []];   // lines with an ATC code, per tax
+            $bare  = ['EWT' => [], 'VAT' => [], 'PT' => []];   // lines without one
+            foreach ($lines as $l) {
+                $key = $this->formKey($l['type_key'], $l['atc_code']);
+                if (!isset($coded[$key])) {
+                    continue;   // penalty tax: not on this page
+                }
+                if ($l['atc_code'] !== null && $l['atc_code'] !== '') {
+                    $coded[$key][] = ['atc_code' => $l['atc_code'], 'description' => (string) $l['description'], 'tax_rate' => $l['tax_rate'], 'base' => $l['base'], 'amount' => $l['amount']];
+                } else {
+                    $bare[$key][] = [
+                        'atc_code' => null, 'nature' => (string) $l['type_name'],
+                        'rate'     => $l['line_rate'] !== null && $l['line_rate'] !== '' ? (float) $l['line_rate'] : null,
+                        'base'     => round((float) $l['base'], 2), 'amount' => round((float) $l['amount'], 2),
+                    ];
+                }
+            }
+
+            $out = [];
+            foreach ($coded as $key => $codes) {
+                if ($key === 'EWT') {
+                    $rows = $this->atcSheetRows($codes);   // an individual's code beside a non-individual's
+                } else {
+                    $rows = array_map(fn ($c) => [
+                        'atc_code' => $c['atc_code'], 'nature' => $this->atcNature($c['description']),
+                        'rate'     => $c['tax_rate'] !== null && $c['tax_rate'] !== '' ? (float) $c['tax_rate'] : null,
+                        'base'     => round((float) $c['base'], 2), 'amount' => round((float) $c['amount'], 2),
+                    ], $codes);
+                }
+                foreach ($bare[$key] as $b) {
+                    $rows[] = $key === 'EWT' ? ['individual' => null, 'non_individual' => null] + $b : $b;
+                }
+                if (!$rows) {
+                    continue;
+                }
+                $out[$key] = [
+                    'rows'   => $rows,
+                    'base'   => round(array_sum(array_column($rows, 'base')), 2),
+                    'amount' => round(array_sum(array_column($rows, 'amount')), 2),
+                ];
+            }
+
+            return ['success' => true, 'data' => (object) $out];
+        } catch (\Exception $e) {
+            App\LogError('RemittanceListService::fetchTaxBreakdown ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the tax breakdown.'];
         }
     }
 
@@ -664,21 +763,27 @@ class RemittanceListService
     {
         $rows = [];
         $open = [];   // matching key => index of the row still waiting for its other side
+        // a code that carries amounts (fetchTaxBreakdown()) adds its tax base / tax withheld to its row; the form sheet's codes have none
+        $money = fn (array $c) => isset($c['amount']) ? ['base' => round((float) $c['base'], 2), 'amount' => round((float) $c['amount'], 2)] : [];
         foreach ($codes as $c) {
             $code   = (string) $c['atc_code'];
             $rate   = $c['tax_rate'] !== null && $c['tax_rate'] !== '' ? (float) $c['tax_rate'] : null;
             $nature = $this->atcNature((string) $c['description']);
             $side   = str_starts_with($code, 'WI') ? 'individual' : (str_starts_with($code, 'WC') ? 'non_individual' : null);
             if ($side === null) {
-                $rows[] = ['individual' => $code, 'non_individual' => $code, 'nature' => $nature, 'rate' => $rate];
+                $rows[] = ['individual' => $code, 'non_individual' => $code, 'nature' => $nature, 'rate' => $rate] + $money($c);
                 continue;
             }
             $key = mb_strtolower($nature) . '|' . ($rate ?? '');
             if (isset($open[$key]) && $rows[$open[$key]][$side] === null) {
                 $rows[$open[$key]][$side] = $code;
+                if ($m = $money($c)) {
+                    $rows[$open[$key]]['base']   = round($rows[$open[$key]]['base'] + $m['base'], 2);
+                    $rows[$open[$key]]['amount'] = round($rows[$open[$key]]['amount'] + $m['amount'], 2);
+                }
                 continue;
             }
-            $row        = ['individual' => null, 'non_individual' => null, 'nature' => $nature, 'rate' => $rate];
+            $row        = ['individual' => null, 'non_individual' => null, 'nature' => $nature, 'rate' => $rate] + $money($c);
             $row[$side] = $code;
             $rows[]     = $row;
             $open[$key] = array_key_last($rows);

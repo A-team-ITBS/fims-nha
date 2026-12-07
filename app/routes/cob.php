@@ -7,7 +7,7 @@ use PHPMaker2024\FIMS\Service\CobService;
 use PHPMaker2024\FIMS\Service\GlobalService;
 
 /*
- * Corporate Operating Budget (COB) — monitoring. Read-only, backs app/pages/cob-page.php.
+ * Corporate Operating Budget (COB) — monitoring. Read-only, backs app/pages/cob-page.php (the tables) and app/pages/cob-report.php (the PDF / Excel reports).
  * Everything is built from the APPROVED budget requests (fims.budget_req and its programs / projects / line items /
  * attachments) — see CobService for what each figure means. No write routes: the COB is never edited, it is the result
  * of requests being approved.
@@ -21,7 +21,7 @@ use PHPMaker2024\FIMS\Service\GlobalService;
  *                                    with_revisions=1 (the RFA / LAA Monitoring page) also hangs the approved Budget Revisions / Realignments (the ledger) on each project node.
  *                                    split_coe=1 cuts the tree into a CO node and a COE node (PS / MOOE > office > request) — see CobService.
  *   GET /cob/read/{budget_reference_number}   one approved request in full, attachments included
- *   GET /cob/report                  the Generate Report dialog: layout_by, depth (0-4), unit (full|thousand|million|billion), format =
+ *   GET /cob/report                  the COB Report page (cob-report.php) and its preview dialog: layout_by, depth (0-4), unit (full|thousand|million|billion), format =
  *                                    json (the model + both previews) | pdf | xlsx (the file: { filename, mime, data: base64 }) — CobReportService.
  *                                    extra = the DBM Submission's sheet (layout_by=dbm only: dbm_component | dbm_region | dbm_program — CobReportService::EXTRAS; the first when missing or wrong).
  *                                    On any other layout_by it is ignored.

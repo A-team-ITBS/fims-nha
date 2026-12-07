@@ -103,7 +103,7 @@ budget_revision.supp_fund_tracking_id ► fund_tracking.id  ·  budget_line_item
 **Q1 · Every SARO / NCA / Trust Fund / OR with its voucher** — `loadRecords()`, used by `/overview` and `/source/{key}`. Fiscal year is filtered in PHP (an NCA looks its SARO up whatever the year).
 
 ```sql
-SELECT ft.id, ft.parent_id, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.saro_id AS reference, ft.description,
+SELECT ft.id, ft.parent_id, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.reference_id AS reference, ft.description,
        UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) AS type_code,
        sp.program_code, pr.program_name,
        CASE WHEN UPPER(COALESCE(st.name, '')) = 'RELEASED' THEN COALESCE(dv.gross_amount, 0) ELSE 0 END AS dv_released
@@ -187,7 +187,7 @@ SELECT COUNT(*) AS c, COALESCE(SUM(dv.gross_amount), 0) AS amt FROM fims.disburs
 **Q6 · The SARO picker** — `fetchSaros()`, `GET /status_of_fund/saros`. `connected` is the RFAs / LAAs that name the SARO on their form (`0` when `budget_allocation.fund_tracking_id` does not exist yet).
 
 ```sql
-SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+SELECT ft.id, ft.reference_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
        sp.program_code, pr.program_name, COALESCE(lk.n, 0) AS connected
 FROM fims.fund_tracking ft
 JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
@@ -205,7 +205,7 @@ ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC
 
 ```sql
 -- 7a  the SARO (404 unless type_code = 'SARO')
-SELECT ft.id, ft.saro_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
+SELECT ft.id, ft.reference_id AS reference, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date,
        ft.sub_program AS sub_program_code, sp.sub_program_name, sp.program_code, pr.program_name,
        UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) AS type_code
 FROM fims.fund_tracking ft
@@ -215,7 +215,7 @@ LEFT JOIN fims.program pr ON pr.program_code = sp.program_code
 WHERE ft.id = 1 AND ft.deleted_at IS NULL;
 
 -- 7b  its NCAs
-SELECT ft.id, ft.saro_id AS reference, COALESCE(ft.amount, 0) AS amount, ft.date
+SELECT ft.id, ft.reference_id AS reference, COALESCE(ft.amount, 0) AS amount, ft.date
 FROM fims.fund_tracking ft
 JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'NCA'
 WHERE ft.parent_id = 1 AND ft.deleted_at IS NULL
@@ -377,12 +377,12 @@ and the **NG Subsidy by program** table (programs sorted by name):
 ```json
 { "success": true,
   "data": [
-    { "id": 1, "saro_id": "SARO-FX-26-0001", "fiscal_year": 2026, "date": "2026-02-15", "amount": "500000000.00", "sub_program": "101-001", "dv_id": 4, "parent_id": null,
+    { "id": 1, "reference_id": "SARO-FX-26-0001", "fiscal_year": 2026, "date": "2026-02-15", "amount": "500000000.00", "sub_program": "101-001", "dv_id": 4, "parent_id": null,
       "tracking_type": { "fund_tracking_code": "SARO", … }, "nature_of_fund": { "name": "Insertions", … }, "parent": [],
       "children": [
-        { "id": 2, "saro_id": "NCA-FX-26-0001", "amount": "150000000.00", "date": "2026-03-10", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … },
-        { "id": 3, "saro_id": "NCA-FX-26-0002", "amount": "100000000.00", "date": "2026-05-12", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … } ] },
-    { "id": 4, "saro_id": "SARO-FX-26-0002", "amount": "200000000.00", "children": [], … } ],
+        { "id": 2, "reference_id": "NCA-FX-26-0001", "amount": "150000000.00", "date": "2026-03-10", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … },
+        { "id": 3, "reference_id": "NCA-FX-26-0002", "amount": "100000000.00", "date": "2026-05-12", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … } ] },
+    { "id": 4, "reference_id": "SARO-FX-26-0002", "amount": "200000000.00", "children": [], … } ],
   "pagination": { "total": 2, "per_page": 10, "current_page": 1, "last_page": 1 } }
 ```
 
@@ -573,6 +573,11 @@ again with every RC.
 **API** — `GET /status_of_fund/saros?fiscal_year=` (the SAROs to pick from, newest first — every SARO is NG Subsidy) and `GET /status_of_fund/statement/{id}?rc_id=` (the SARO, its `ncas[]`,
 `mode`, `basis`, `rcs[]`, `obligations[]`, `totals` and `note`; 404 when the id is not a SARO). The page posts what it loaded to `POST /print/sof` (`PrintService`), the way the Trial Balance does; the print
 service works the payable, totals and balances out again from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>].pdf`.
+
+**Trust Funds and NDRRMC records** — the same sheet is printed for them by **Monitoring → Fund Utilization Monitoring** ([FUND-UTILIZATION.md](FUND-UTILIZATION.md)): `StatusOfFundService::fetchFundStatement()`
+(`GET /fund_utilization/statement/{id}`) returns the statement of a SARO, a Trust Fund (its ORs take the place of the NCAs; the RFAs / LAAs charged to it on their form are its obligations) or an NDRRMC record
+(no obligations — an RFA cannot be charged to one), and the print takes an optional `fund_label` (`SARO` by default, `Trust Fund`, `NDRRMC`) for its first line. `fetchStatement()` — this page's — is the SARO
+statement it always was (it shares the private `statement()` / `saroObligations()` with the new one; checked byte-identical), and does not count Fund Adjustments; `fetchFundStatement()` does.
 
 ## The page
 

@@ -18,15 +18,27 @@
 --     (GET /fund_tracking/jev-amount);
 --   * the JEV register — shows the SARO ID under the JEV number.
 --
--- Idempotent (IF NOT EXISTS): safe to run any number of times, on any environment. No backfill: a JEV made before this has no SARO ID to carry over.
+-- Idempotent: safe to run any number of times, on any environment. No backfill: a JEV made before this has no SARO ID to carry over.
+-- RENAMED by "89 - fund_tracking_rename_saro_id_to_reference_id.sql": the column is `reference_id` from then on (it holds the same ID text as
+-- fims.fund_tracking.reference_id). This file still adds it as `saro_id` — 89 renames it straight after — and does nothing in a database that has been renamed already
+-- (the installer runs every file again, in order). Read `saro_id` above as `reference_id` in anything written after 89.
 -- Run this BEFORE deploying the API that reads / writes it.
 -- ============================================================================
 
-ALTER TABLE fims.journal_entry_vouchers
-    ADD COLUMN IF NOT EXISTS saro_id VARCHAR(225);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'fims' AND table_name = 'journal_entry_vouchers' AND column_name IN ('saro_id', 'reference_id')) THEN
+        ALTER TABLE fims.journal_entry_vouchers ADD COLUMN saro_id VARCHAR(225);
+    END IF;
 
-COMMENT ON COLUMN fims.journal_entry_vouchers.saro_id IS 'The SARO ID (the SARO''s reference number text, as in fims.fund_tracking.saro_id) this JEV is for — the "SARO Reference No." on the Add / Edit JEV form; optional. Stored as text, not as a link to fund_tracking: no FK, no id, and the SARO need not exist (yet). The SARO Registry lists the JEV under the SARO with this ID (ignoring case) and shows the SARO''s NCA "+" only once the SARO has a JEV. NULL = none.';
+    -- only while the column still has this file's name (89 gives the comment and the index their new names)
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'fims' AND table_name = 'journal_entry_vouchers' AND column_name = 'saro_id') THEN
+        COMMENT ON COLUMN fims.journal_entry_vouchers.saro_id IS 'The SARO ID (the SARO''s reference number text, as in fims.fund_tracking.saro_id) this JEV is for — the "SARO Reference No." on the Add / Edit JEV form; optional. Stored as text, not as a link to fund_tracking: no FK, no id, and the SARO need not exist (yet). The SARO Registry lists the JEV under the SARO with this ID (ignoring case) and shows the SARO''s NCA "+" only once the SARO has a JEV. NULL = none.';
 
--- looked up by the SARO ID ignoring case and spaces (the registry's jev_count / jevs, the dropdown's "already has a JEV")
-CREATE INDEX IF NOT EXISTS idx_journal_entry_vouchers_saro_id
-    ON fims.journal_entry_vouchers (LOWER(BTRIM(saro_id))) WHERE saro_id IS NOT NULL;
+        -- looked up by the SARO ID ignoring case and spaces (the registry's jev_count / jevs, the dropdown's "already has a JEV")
+        CREATE INDEX IF NOT EXISTS idx_journal_entry_vouchers_saro_id
+            ON fims.journal_entry_vouchers (LOWER(BTRIM(saro_id))) WHERE saro_id IS NOT NULL;
+    END IF;
+END $$;

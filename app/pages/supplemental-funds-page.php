@@ -554,14 +554,14 @@ function sr_amountCell(v) {
 }
 
 const sr_refLink = r =>
-    `<a href="#" class="nha-tbl-link nha-mono sr-ref" onclick="event.preventDefault();sr_view(${Number(r.id)})">${sr_esc(r.saro_id || '—')}</a>`;
+    `<a href="#" class="nha-tbl-link nha-mono sr-ref" onclick="event.preventDefault();sr_view(${Number(r.id)})">${sr_esc(r.reference_id || '—')}</a>`;
 
 // What a record IS (SARO / NCA / OR) and, when it has one, the record it is linked to — e.g. "SARO SARO-26-001"
 function sr_refTags(r) {
     const type = sr_typeCode(r);
     const p = sr_parentOf(r);
     return (type ? `<span class="sr-tag sr-tag-type">${sr_esc(type)}</span>` : '')
-        + (p ? `<span class="sr-tag sr-tag-link" title="The record this one is linked to">${sr_esc(sr_typeCode(p) || 'Parent')} ${sr_esc(p.saro_id || '#' + p.id)}</span>` : '');
+        + (p ? `<span class="sr-tag sr-tag-link" title="The record this one is linked to">${sr_esc(sr_typeCode(p) || 'Parent')} ${sr_esc(p.reference_id || '#' + p.id)}</span>` : '');
 }
 
 /* ── Table ───────────────────────────────────────────────────── */
@@ -760,7 +760,7 @@ async function sr_view(id) {
         const money = v => (parseFloat(v) ? sr_esc(sr_pesoFull(v)) : sr_dash);
 
         // title: "Reference No. <ref>" and the tracking type as a badge
-        $sr('sr-view-title').innerHTML = `Reference No. <span class="srv-ref">${sr_esc(d.saro_id || '#' + d.id)}</span>`
+        $sr('sr-view-title').innerHTML = `Reference No. <span class="srv-ref">${sr_esc(d.reference_id || '#' + d.id)}</span>`
             + (type ? `<span class="srv-badge nha-bdg nha-bdg-navy">${sr_esc(type)}</span>` : '');
 
         // Amount as on the SARO / NCA page; a record that already has Supplemental Details (saved before this
@@ -773,7 +773,7 @@ async function sr_view(id) {
             sr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + sr_esc(d.fiscal_year) : sr_dash),
         ];
         if (parent) {
-            classification.push(sr_vrow('Parent Fund', `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(parent.id)})">${sr_esc(parent.saro_id || '#' + parent.id)}</a> `
+            classification.push(sr_vrow('Parent Fund', `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(parent.id)})">${sr_esc(parent.reference_id || '#' + parent.id)}</a> `
                 + `<span class="srv-muted">${sr_esc(parent.tracking_type?.fund_tracking_code || '')}</span>`));
         }
         html += sr_vsec('Classification', `<div class="srv-info">${classification.join('')}</div>`);
@@ -804,7 +804,7 @@ async function sr_view(id) {
         // the records linked to this one (their parent_id is this record)
         if (kids.length) {
             const rows = kids.map(c => `<tr>
-                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(c.id)})">${sr_esc(c.saro_id || '#' + c.id)}</a></td>
+                <td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();sr_view(${Number(c.id)})">${sr_esc(c.reference_id || '#' + c.id)}</a></td>
                 <td>${sr_esc(sr_typeCode(c) || '—')}</td>
                 <td>${c.fiscal_year ? 'FY ' + sr_esc(c.fiscal_year) : sr_dash}</td>
                 <td class="r">${sr_esc(sr_pesoFull(c.amount))}</td>
@@ -862,7 +862,7 @@ const sr_edit = id => { sr_closeOverlay('sr-view-ov'); return sr_openForm(id); }
 async function sr_delete(id) {
     id = Number(id);
     const rec = sr.rows.find(r => Number(r.id) === id);
-    const ref = (rec && rec.saro_id) || '#' + id;
+    const ref = (rec && rec.reference_id) || '#' + id;
     if (!confirm(`Delete Supplemental Fund record ${ref}? This cannot be undone.`)) return;
 
     window.PagePreloader?.show();
@@ -903,14 +903,14 @@ function sr_exportRows(records, unitKey) {
     return records.map(r => {
         const parent = sr_parentOf(r);
         return [
-            r.saro_id || '',
+            r.reference_id || '',
             (r.description || r.purpose || '').trim(),
             sr_typeCode(r),
             r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? sr_fmtDate(r.date) : '',
-            parent ? (parent.saro_id || '') : '',
+            parent ? (parent.reference_id || '') : '',
         ];
     });
 }

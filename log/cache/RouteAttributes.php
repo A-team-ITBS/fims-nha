@@ -157,7 +157,6 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
-        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -264,11 +263,6 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
-                [
-                    'GET',
-                    'POST',
-                    'OPTIONS',
-                ],
                 [
                     'GET',
                     'POST',
@@ -1654,7 +1648,6 @@
                 '/ExpenseProcessingPage[/{params:.*}]',
                 '/Far1aReportsPage[/{params:.*}]',
                 '/Far1ReportsPage[/{params:.*}]',
-                '/Far2ReportsPage[/{params:.*}]',
                 '/Far3ReportsPage[/{params:.*}]',
                 '/Far4Reportspage[/{params:.*}]',
                 '/Far5Reportspage[/{params:.*}]',
@@ -1915,7 +1908,6 @@
                 'PHPMaker2024\\FIMS\\ExpenseProcessingPageController:custom',
                 'PHPMaker2024\\FIMS\\Far1aReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\Far1ReportsPageController:custom',
-                'PHPMaker2024\\FIMS\\Far2ReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\Far3ReportsPageController:custom',
                 'PHPMaker2024\\FIMS\\Far4ReportspageController:custom',
                 'PHPMaker2024\\FIMS\\Far5ReportspageController:custom',
@@ -2079,9 +2071,6 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
-                [
-                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
-                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2953,7 +2942,6 @@
                 'custom.expense_processing_page',
                 'custom.far1a_reports_page',
                 'custom.far1_reports_page',
-                'custom.far2_reports_page',
                 'custom.far3_reports_page',
                 'custom.far4_reportspage',
                 'custom.far5_reportspage',
@@ -3117,7 +3105,6 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
-                [],
                 [],
                 [],
                 [],
@@ -3638,7 +3625,6 @@
         $o[255],
         $o[256],
         $o[257],
-        $o[258],
     ],
     []
 );

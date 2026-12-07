@@ -63,7 +63,8 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rs-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
 #vf-root .vf-rs-chev.open { transform: rotate(90deg); }
 #vf-root .vf-rs-amt tr.vf-rs-open > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); }
-#vf-root .vf-rs-sub { margin: 0; }
+#vf-root .vf-rs-sub { margin: 0;  table-layout: fixed; }
+#vf-root .vf-rs-sub :is(th, td):last-child { padding-right: 8px; }
 #vf-root .vf-rs-sub :is(th, td):first-child { padding-left: 30px; }
 #vf-root .vf-rs-sub td { vertical-align: top; }
 #vf-root .vf-rs-sub tr:last-child td { border-bottom: 0; }
@@ -1092,7 +1093,7 @@ async function vf_loadSaroOptions() {
         const json = await vf_getJson(`voucher/saro/all${qs}`);
         const rows = json.data ?? [];
         sel.innerHTML = '<option value="">— None —</option>' + rows.map(r =>
-            `<option value="${vf_esc(r.id)}">${vf_esc(r.saro_id || '#' + r.id)}${r.account_number ? ' — ' + vf_esc(r.account_number) : ''}${r.bank_name ? ' (' + vf_esc(r.bank_name) + ')' : ''}</option>`).join('');
+            `<option value="${vf_esc(r.id)}">${vf_esc(r.reference_id || '#' + r.id)}${r.account_number ? ' — ' + vf_esc(r.account_number) : ''}${r.bank_name ? ' (' + vf_esc(r.bank_name) + ')' : ''}</option>`).join('');
         if (picked && rows.some(r => String(r.id) === picked)) sel.value = picked; // keep the in-progress pick across a reload
     } catch (e) {
         sel.innerHTML = '<option value="">Could not load SAROs</option>';
@@ -2355,6 +2356,28 @@ async function vf_openForPo(poNumber) {
     $vf('vf-rfa-search').value = $vf('vf-rfa-search').dataset.auto = rfa.allocation_number || '';   // …so show which RFA it picked in the box too (the chip below holds the selection; vf_renderRfaDropdown() ignores this text)
 }
 
+/**
+ * The Petty Cash Fund registry's "Create Cash Advance DV" (Voucher?rfa={allocation_id}): a new DV with that RFA already
+ * picked, which is how a petty cash fund's cash advance is drawn — the fund's establishing RFA (fims.petty_cash_funds
+ * .allocation_id) is the obligation the DV pays out against.
+ *
+ * Picked by allocation_id, not by hunting for a PO like vf_openForPo() above: the registry already knows exactly which
+ * RFA it means. vf_selectRfa() then fills the claimant, amount, particulars and entry the same as a manual pick.
+ *
+ * An RFA that is not in vf_rfas is one the DV form will not offer — not approved yet, or already carrying a DV — so say
+ * which of those it is rather than opening a blank form that silently lost the link.
+ */
+async function vf_openForRfa(allocationId) {
+    await vf_open(0);
+    const rfa = vf_rfas[Number(allocationId)];
+    if (!rfa) {
+        vf_showErrors(['That RFA is not available for a new DV — it may not be approved yet, or it may already have a Disbursement Voucher.']);
+        return;
+    }
+    vf_selectRfa(rfa.allocation_id);                                  // clears the search box and loads the RFA's details…
+    $vf('vf-rfa-search').value = $vf('vf-rfa-search').dataset.auto = rfa.allocation_number || '';   // …and shows which RFA it picked
+}
+
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
 async function vf_openForPayroll(periodId) {
     await vf_open(0);
@@ -2474,7 +2497,7 @@ function vf_renderRemitSchedule(d, keepOpen) {
         const head = `<tr class="vf-rs-tax" data-tax="${vf_esc(t.type_key)}" tabindex="0" role="button" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} the ${n} row${n === 1 ? '' : 's'} of ${vf_esc(t.label)}">
             <td class="nm"><span class="vf-rs-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${vf_esc(t.label)}</td><td class="r">${vf_peso(t.amount)}</td></tr>`;
         if (!open) return head;
-        return head + `<tr class="vf-rs-open"><td colspan="2"><table class="vf-rs-tbl vf-rs-sub"><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
+        return head + `<tr class="vf-rs-open"><td colspan="2"><table class="vf-rs-tbl vf-rs-sub"><colgroup><col style="width:110px"><col><col style="width:70px"><col style="width:150px"></colgroup><thead><tr><th>Tax Code</th><th>Nature of Payment</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>${(t.rows || []).map(r =>
             `<tr><td class="m">${r.atc_code ? vf_esc(r.atc_code) : '—'}</td><td>${vf_esc(r.nature)}</td><td class="r">${rate(r.rate)}</td><td class="r">${vf_peso(r.amount)}</td></tr>`).join('')}
             <tr class="tot"><td colspan="3" class="nm">Total ${vf_esc(t.label)}</td><td class="r">${vf_peso(t.amount)}</td></tr></tbody></table></td></tr>`;
     }).join('');

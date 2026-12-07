@@ -2,6 +2,7 @@
 
 namespace PHPMaker2024\FIMS;
 
+use PHPMaker2024\FIMS\Service\FundTrackingAllocationService;
 use PHPMaker2024\FIMS\Service\FundTrackingServices;
 
 // =============================================================================
@@ -16,6 +17,8 @@ use PHPMaker2024\FIMS\Service\FundTrackingServices;
 // =============================================================================
 
 $Services = new FundTrackingServices();
+// Fund Allocation and Assignment (Part 2) and the Draft / For Approval / Approved / Returned flow of a SARO, a Trust Fund and an NDRRMC record
+$Allocations = new FundTrackingAllocationService();
 
 // The verified (JWT) user's id, or null when the request carries none. Only the
 // routes behind $jwtMiddleware have the `user_id` attribute.
@@ -25,9 +28,24 @@ $fundTrackingUserId = function ($request): ?int {
     return $id > 0 ? $id : null;
 };
 
+// Who may write fund records: the Financial Management Department (the user's RC, by rc_code) and the superadmin — FundTrackingAllocationService::canManageFunds.
+// Everybody else (Accounting, the other offices, a user with no RC) only reads. Called first by every write route below — add, update, delete, submit,
+// import, import-trust-fund; approve / return check it inside FundTrackingAllocationService (actor()). Returns the 403 response to send, or null to go on.
+// It applies to every page on this API (Funding Registry, SARO Registry, Trust Funds, NDRRMC Registry, Supplemental Funds).
+$fundTrackingDenied = function ($request, $response) use ($fundTrackingUserId) {
+    if (FundTrackingAllocationService::canManageFunds($fundTrackingUserId($request))) {
+        return null;
+    }
+
+    return $response->withJson([
+        'success' => false,
+        'message' => 'Only the Financial Management Department can add, change or delete fund records.',
+    ], 403);
+};
+
 // -----------------------------------------------------------------------
 // GET /fund_tracking/all — full list, no pagination (public — no JWT)
-// Query params: search — matched against saro_id (ILIKE, partial)
+// Query params: search — matched against reference_id (ILIKE, partial)
 //               lean   — 1/true: skip the nested parent/children relations
 //                        (pickers that only need the record itself)
 // -----------------------------------------------------------------------
@@ -52,7 +70,7 @@ $app->get('/fund_tracking/all', function ($request, $response, $args) use ($Serv
 //               (e.g. 2010-2012), matched against fund_tracking.fiscal_year.
 //               Independent of fiscal_year; both may be applied.
 //               status_id — a fims.settings_status id,
-//               saro_id — ILIKE partial match, e.g.
+//               reference_id — ILIKE partial match, e.g.
 //               ?page=1&limit=10&search=009911 (also accepts reference_number
 //               or the legacy saro_reference_number as param names),
 //               type (repeatable — e.g. ?type=SARO&type=NCA — filters to
@@ -72,7 +90,7 @@ $app->get('/fund_tracking/all', function ($request, $response, $args) use ($Serv
 //               lists Trust Funds (not parentless ORs), each with its ORs.
 //               agency_or_program_search — free text against the agency name.
 // -----------------------------------------------------------------------
-$app->get('/fund_tracking/list', function ($request, $response, $args) use ($Services) {
+$app->get('/fund_tracking/list', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
     try {
         $params = $request->getQueryParams();
 
@@ -85,7 +103,7 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
             $params['type'] = $types;
         }
 
-        $result = $Services->fetchFiltered($params);
+        $result = $Services->setViewer($fundTrackingUserId($request))->fetchFiltered($params);
 
         return $response->withJson($result);
     } catch (\Exception $e) {
@@ -95,10 +113,17 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
 
 // -----------------------------------------------------------------------
 // GET /fund_tracking/read/{id} — single record with nested JOINs
+// A SARO, a Trust Fund and an NDRRMC record also carry (FundTrackingAllocationService):
+//   allocations      Part 2 — [{ id, project_code, project_name, program_code, program_name, sub_program_code, sub_program_name, approved_budget,
+//                    allocated_amount, sort_order }] (approved_budget = the project's COB Approved Amount as it was when the row was saved)
+//   allocated_total  what they add up to (and allocation_count — the list rows have these two as well)
+//   approval         { status (DRAFT | FOR_APPROVAL | APPROVED | RETURNED), label, status_id, color, legacy, locked, can_edit, can_submit, can_approve,
+//                    can_return, remarks } — what the signed-in user may do with it; `legacy` = saved before the flow (shown as APPROVED)
+//   status_history   [{ status, label, remarks, changed_by, changed_by_name, changed_at }], oldest first
 // -----------------------------------------------------------------------
-$app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services) {
+$app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
     try {
-        $result = $Services->fetchById($args['id']);
+        $result = $Services->setViewer($fundTrackingUserId($request))->fetchById($args['id']);
         $status = $result['success'] ? 200 : 404;
 
         return $response->withJson($result, $status);
@@ -108,14 +133,14 @@ $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use 
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
-// GET /fund_tracking/jev-amount?saro_id=… — the amount of the Journal Entry Voucher(s) that carry that SARO ID (JWT)
-// The SARO form's Amount fills in from it once a SARO ID that a JEV has is typed (the JEV's "SARO Reference No." — a SARO ID that need not exist yet,
-// matched ignoring case and spaces). `data`: { saro_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
+// GET /fund_tracking/jev-amount?reference_id=… — the amount of the Journal Entry Voucher(s) that carry that SARO ID (JWT)
+// The SARO form's Amount fills in from it once a SARO ID that a JEV has is typed (the JEV's "Reference No." — a SARO ID that need not exist yet,
+// matched ignoring case and spaces). `data`: { reference_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
 // — `amount` is the total of the JEVs that are not REVERSED, null when there is none to take.
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use ($Services) {
     try {
-        $result = $Services->fetchJevAmountBySaroId($request->getQueryParams()['saro_id'] ?? '');
+        $result = $Services->fetchJevAmountBySaroId($request->getQueryParams()['reference_id'] ?? '');
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
@@ -124,16 +149,97 @@ $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
+// GET /fund_tracking/external-funds — the external funds entered so far (JWT)
+// What the Trust Fund form's "Name of External Fund" box (shown for Fund Source "Other External Funds") offers. `data`: ["Name", …] — the distinct
+// `external_fund_name` of the live records with that fund source, A–Z, names that differ only in letter case counted once. There is no table of
+// external funds: a new one is added by saving a record with its name (POST /fund_tracking/add, `external_fund_name`).
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/external-funds', function ($request, $response, $args) use ($Services) {
+    try {
+        $result = $Services->fetchExternalFunds();
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
+// GET /fund_tracking/project-budgets?fiscal_year=2026 — the Approved Budget of every project on the COB for that fiscal year (JWT)
+// What Part 2 of the SARO form shows next to the project a SARO is assigned to. "Approved Budget" = the project's Approved Amount on the COB
+// (budget_line_items.suggested_amount of the Approved budget requests, across every office), not the revised amount. Projects with none are left out.
+// `data`: { fiscal_year, budgets: { "<project_code>": <amount>, … } }
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/project-budgets', function ($request, $response, $args) use ($Allocations) {
+    try {
+        $result = $Allocations->projectBudgets((int) ($request->getQueryParams()['fiscal_year'] ?? 0));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
+// POST /fund_tracking/submit/{id} — Submit for Approval of a SARO / Trust Fund / NDRRMC record: DRAFT / RETURNED -> FOR_APPROVAL (JWT)
+// POST /fund_tracking/approve/{id} — FOR_APPROVAL -> APPROVED, only for an approver (settings_status.next_actors of FOR_APPROVAL) or a superadmin
+// POST /fund_tracking/return/{id} — FOR_APPROVAL -> RETURNED, same actors; body { remarks } is required (the reason)
+// The same checks as Submit for Approval on the form (Part 1 complete — a SARO's General Information, a Trust Fund's / NDRRMC record's funding agreement —,
+// at least one project, each amount > 0 and within the project's COB Approved Budget, all of them within the SARO Amount / Approved Funding Amount).
+// A For Approval record is locked: /update refuses it unless the caller is an approver. The three kinds share the approver (settings_status.next_actors).
+// Every change is written to fims.status_change_log (status_for = 'fund_tracking'). Returns { success, message, id, approval } — 404 no such SARO / Trust Fund / NDRRMC record, 400 any other type of record,
+// 403 not an approver, 409 not in the status the action starts from (or changed meanwhile), 422 the checks failed / no remarks.
+// -----------------------------------------------------------------------
+$app->post('/fund_tracking/submit/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
+    try {
+        $result = $Allocations->submit((int) $args['id'], $fundTrackingUserId($request));
+
+        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+$app->post('/fund_tracking/approve/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId) {
+    try {
+        $result = $Allocations->approve((int) $args['id'], $fundTrackingUserId($request));
+
+        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+$app->post('/fund_tracking/return/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId) {
+    try {
+        $body = $request->getParsedBody() ?? [];
+        $result = $Allocations->returnBack((int) $args['id'], $fundTrackingUserId($request), (string) ($body['remarks'] ?? ''));
+
+        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
-// Body (JSON): tracking_type_id (required), fiscal_year, saro_id
+// Body (JSON): tracking_type_id (required), fiscal_year, reference_id
 //              (required unless the nature of fund is GAAAO, which generates
 //              it when none is sent — one that is sent is kept, so it is optional
 //              there and can be edited), nature_of_fund_id, description, sub_program, project_code, amount, bank_account_no,
 //              agency_name (the agency's name as text), remarks, purpose,
+//              and — Part 1 of a Trust Fund / NDRRMC record, all optional ("03 - alter_table/91"): fund_source (TF_NGA | TF_LGU | NDRRMC | OTHER_EXTERNAL),
+//              funding_authority_type (MOA | FUND_TRANSFER_AGREEMENT | GRANT_AGREEMENT | OTHERS), document_reference_no, agreement_date (YYYY-MM-DD),
+//              subject_to_liquidation (boolean, never null — an empty value is false) and liquidation_deadline (YYYY-MM-DD; required while subject to
+//              liquidation, cleared when not; a code outside the lists is a 400), and external_fund_name (≤ 200 characters — the name of the external fund:
+//              required while fund_source is OTHER_EXTERNAL, cleared for any other source; "03 - alter_table/92"). Every read returns them, with fund_source_label / funding_authority_type_label,
 //              multiple_node_id, status_id, parent_id, and optionally
 //              `supplemental` {…}, and `date` (YYYY-MM-DD, entered on the form — a request without one is dated today); a
 //              `sub_program_code` and `unreleased` in the body are ignored (`unreleased` is worked out by the API; `sub_program` — up to 225 characters, the SARO form sends the sub-program code of its project — is accepted; `project_code` is the fims.project the SARO is for and must exist).
-//              And, for a SARO only, optionally `ncas`: [{ saro_id
+//              And, for a SARO only, optionally `ncas`: [{ reference_id
 //              (required), description, amount, bank_account_no, fiscal_year,
 //              nature_of_fund_id }, …]
 //              — NCA records created under the new SARO (parent_id = the SARO).
@@ -143,13 +249,22 @@ $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use
 //              means none. The SARO and all its NCAs are saved in one transaction:
 //              if any NCA is invalid, nothing is saved (400, the message names
 //              "NCA #n").
-//              And, for a Trust Fund only, optionally `ors`: [{ saro_id
+//              And, for a Trust Fund only, optionally `ors`: [{ reference_id
 //              (required), description, amount, bank_account_no, remarks, fiscal_year,
 //              nature_of_fund_id, agency_name }, …] — OR records created under
 //              the new Trust Fund (parent_id = the Trust Fund), same rules as
 //              `ncas`: a key left out inherits the Trust Fund's value (fiscal
 //              year, nature of fund and agency), one saved transaction, "OR #n"
 //              in the message.
+// A SARO, a Trust Fund and an NDRRMC record also take (see FundTrackingAllocationService) — and only those: any other type sending them gets a 400 —
+//   allocations: [{ project_code, allocated_amount }, …] — Part 2, Fund Allocation and Assignment (replaced as a set; omit to leave it as it is)
+//   save_as: 'draft' | 'submit' — Save as Draft (status DRAFT) / Submit for Approval (FOR_APPROVAL); omit to leave the status as it is (a record created
+//            with no save_as has none: it is shown as Approved, like those saved before the flow existed)
+// A draft only needs a chosen project and a numeric amount per row. A submit — and any save of an approved record — also needs Part 1 complete (a Trust
+// Fund / NDRRMC record: Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference No., Date of Agreement,
+// Approved Funding Amount and, when subject to liquidation, the Liquidation Deadline), at least one project (a submit), each amount > 0 and no more than
+// the project's COB Approved Budget for the record's fiscal year, and the amounts together no more than the record's own amount. The body's `status_id`
+// is ignored for these three types.
 // An NCA's amount is deducted from the SARO it is released under (parent_id), so a SARO can never go negative: an NCA is
 // refused (400) when its amount is more than the SARO has left (the SARO's amount less the NCAs already under it), and so is a
 // SARO sent with `ncas` that add up to more than its own amount. The SARO's stored amount is never rewritten. The Excel import
@@ -157,7 +272,10 @@ $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use
 // user_id is the JWT user. Returns { success, message, id, nca_ids, or_ids } —
 // nca_ids / or_ids in the order the children were sent.
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/add', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/add', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody() ?? [];
         $result = $Services->create($body, $fundTrackingUserId($request));
@@ -177,8 +295,14 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // Changing an NCA's amount, SARO (parent_id) or type is held to the same limit as /add: it must fit into what its SARO has left,
 // not counting the NCA's own saved amount (400 otherwise). The other way round, a SARO's amount cannot be lowered below the NCAs
 // already released under it (400): only a decrease below their total is refused, so saving it unchanged or raising it always works.
+// A SARO / Trust Fund / NDRRMC record takes `allocations` and `save_as` here too (see /add). Save as Draft only works from DRAFT / RETURNED, Submit from
+// DRAFT / RETURNED; a FOR_APPROVAL record is locked (400) unless the caller is its approver; an approved (or legacy) one stays editable. Without
+// `allocations` the record's amount still cannot be lowered below what is already allocated to its projects.
 // -----------------------------------------------------------------------
-$app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody() ?? [];
         $result = $Services->update($args['id'], $body, $fundTrackingUserId($request));
@@ -195,7 +319,10 @@ $app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) 
 // 404 when the record doesn't exist; 409 while other records still have it
 // as their parent_id.
 // -----------------------------------------------------------------------
-$app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args) use ($Services) {
+$app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args) use ($Services, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $result = $Services->delete($args['id']);
         $status = $result['success'] ? 200 : ($result['httpCode'] ?? 404);
@@ -218,7 +345,7 @@ $app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args)
 // the JWT user (a `created_by` in the body is ignored).
 // Row keys (all optional except a fully-blank row, which is silently
 // skipped): fiscal_year, nature_of_fund,
-//           saro_reference_number (→ saro_id),
+//           saro_reference_number (→ reference_id),
 //           saro_name (→ description, falls back to nca_release_reference),
 //           saro_date (→ date), amount,
 //           nca_release_reference, nca_amount, nca_date,
@@ -240,7 +367,10 @@ $app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args)
 //
 // Returns: { success, imported, duplicates, skipped, errors[], row_results[], message }
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/import', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/import', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         // getParsedBody() may return null if the JWT middleware already
         // consumed php://input; fall back to re-reading the raw body stream.
@@ -292,7 +422,10 @@ $app->post('/fund_tracking/import', function ($request, $response, $args) use ($
 //
 // Returns: { success, imported, duplicates, skipped, errors[], row_results[], message }
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/import-trust-fund', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/import-trust-fund', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody();
         if (empty($body)) {
@@ -338,7 +471,10 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 // e.g. SUPPLEMENTAL — leaves that nature out of the SARO / NCA / Trust totals;
 // the Supplemental total itself is not affected).
 // The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
-// cards (it follows the same filters and is not part of the SARO / NCA / Trust figures).
+// cards (it follows the same filters and is not part of the SARO / NCA / Trust figures). `or_funds` { or_amount, or_record_count } is the same for the OR
+// tracking type (Official Receipts under Trust Funds) — the Funding Registry's Trust Fund card.
+// approved_only=1 (the Funding Registry's cards) leaves every SARO / Trust Fund / NDRRMC record that is not yet Approved (Draft, For Approval, Returned) out of
+// all the amounts and counts; one with no status counts as approved, and an NCA / OR follows the record it hangs under. Without it nothing is left out.
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $response, $args) use ($Services) {
     try {
@@ -349,7 +485,9 @@ $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $res
         $excludeNature = isset($params['exclude_nature_of_fund']) && is_string($params['exclude_nature_of_fund']) && $params['exclude_nature_of_fund'] !== ''
             ? $params['exclude_nature_of_fund'] : null;
 
-        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeNature);
+        $approvedOnly = isset($params['approved_only']) && is_string($params['approved_only']) && in_array(strtolower($params['approved_only']), ['1', 'true', 'yes'], true);
+
+        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeNature, $approvedOnly);
 
         return $response->withJson($result);
     } catch (\Exception $e) {

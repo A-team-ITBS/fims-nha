@@ -1623,7 +1623,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
             .then(function (json) {
                 const saro = (json && json.success) ? json.data : null;
                 if (!saro) return;
-                const ref = saro.saro_id || ('#' + saro.id);
+                const ref = saro.reference_id || ('#' + saro.id);
                 if (saroField) {
                     saroField.value = ref + (saro.bank_name ? ' — ' + saro.bank_name : '') + (saro.account_number ? ' (' + saro.account_number + ')' : '');
                 }

@@ -25,6 +25,19 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     #bs-root .bs-diff { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size:var(--fs-base); background: var(--afims-danger-soft); color: var(--afims-danger-text); border: 1px solid var(--afims-danger); }
 
     #bs-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
+    #bs-root .bs-filter-note { display: none; }
+
+    /* GL Account multi-select: a button that looks like the other filter selects, opening a checkbox popover */
+    #bs-root .bs-ms-btn { appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; cursor: pointer; }
+    #bs-root .bs-ms-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #bs-root .bs-ms-btn::after { content: '\25BE'; color: var(--afims-text-muted, #62657E); flex-shrink: 0; }
+    #bs-root .bs-ms-head { display: flex; justify-content: space-between; gap: 12px; padding: 2px 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
+    #bs-root .bs-ms-head button { border: 0; padding: 0; background: none; color: var(--afims-heading-fill, #000E3E); font: inherit; font-weight: 600; cursor: pointer; }
+    #bs-root .bs-ms-list { max-height: 300px; overflow: auto; }
+    #bs-root .bs-ms-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-base); color: var(--afims-text, #1e293b); }
+    #bs-root .bs-ms-item:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+    #bs-root .bs-ms-item input { margin-top: 3px; }
+    #bs-root .bs-ms-item small { display: block; color: var(--afims-text-muted, #62657E); font-size: var(--fs-xs); }
 
 
     html.afims-dark[data-bs-theme="dark"] #bs-root .bs-sample { background: #3A2F10; color: #F5D98A; border-color: #6B5A22; }
@@ -91,6 +104,15 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
         <button type="button" role="menuitem" class="bs-menu-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
     </div>
 
+    <!-- Checkbox popover of the GL Account filter (fixed, like the menu above) -->
+    <div id="bs-ms-panel" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:240px;max-width:360px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
+        <div class="bs-ms-head">
+            <button type="button" data-ms-action="all">Select all</button>
+            <button type="button" data-ms-action="clear">Clear</button>
+        </div>
+        <div class="bs-ms-list" id="bs-ms-list"></div>
+    </div>
+
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
     <div id="bs-overlay" class="nha-overlay no-print">
         <div class="nha-modal nha-modal-xl" role="dialog" aria-modal="true" aria-labelledby="bs-x-title">
@@ -140,6 +162,11 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 </select>
             </div>
             <div class="nha-filter-group">
+                <label class="nha-filter-label" for="bs-filter-type">GL Account</label>
+                <button type="button" id="bs-filter-type" class="nha-filter-select bs-ms-btn" data-ms="type"
+                        aria-haspopup="true" aria-expanded="false" title="Account types to show"><span>All Types</span></button>
+            </div>
+            <div class="nha-filter-group">
                 <label class="nha-filter-label" for="bs-filter-view">View</label>
                 <select id="bs-filter-view" class="nha-filter-select">
                     <option value="consolidated" selected>Consolidated</option>
@@ -147,7 +174,7 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                     <option value="condensed">Condensed</option>
                 </select>
             </div>
-            <div class="nha-filter-group">
+            <div id="bs-status-group" class="nha-filter-group">
                 <label class="nha-filter-label">Status</label>
                 <span id="bs-badge" class="nha-bdg nha-bdg-gray">—</span>
             </div>
@@ -155,6 +182,7 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     </div>
 
     <div id="bs-diff" class="bs-diff no-print"></div>
+    <p id="bs-filter-note" class="nha-hint bs-filter-note no-print"></p>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
     <div class="bs-letterhead" style="display:none;border:1px solid #000;padding:8px 10px;margin-bottom:0;">
@@ -167,6 +195,7 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 <div id="bs-title-line2" style="font-weight:700;">STATEMENT OF FINANCIAL POSITION</div>
                 <div id="bs-title-line3" style="font-weight:700;">MAIN OFFICE</div>
                 <div class="bs-report-date"><span id="bs-report-date">—</span></div>
+                <div id="bs-title-filter" style="display:none;font-weight:400;"></div>
                 <div id="bs-title-peso" style="display:none;font-weight:400;">(In Philippine Peso)</div>
             </td>
             <td style="width:35%;text-align:center;vertical-align:middle;white-space:nowrap;">
@@ -221,8 +250,18 @@ const BS_API      = BS_BASE + '/balance_sheet';
 const BS_CONS_API = BS_BASE + '/balance_sheet/consolidated';
 const BS_FY_API   = BS_BASE + '/fiscal_year/all';
 const BS_BOOK_API = BS_BASE + '/books/all';
+const BS_FILTERS_API = BS_BASE + '/balance_sheet/filters';
 let bs_books = [];        // [{book_id, name}] — labels the report title
 let bs_useSample = false; // sample-data preview, toggled from the console (see bs_bindEvents)
+let bs_loadSeq = 0;       // only the latest bs_load() renders (ticking several boxes fires several loads)
+
+/* The GL Account multi-select: options [{ value, label }] = the chart's account types (Asset … Expense);
+   selected = the ticked ones. None ticked = no filter; every account has a type, so all ticked is the same as none. */
+const bs_ms = {
+    type: { btn: 'bs-filter-type', all: 'All Types', options: [], selected: new Set() },
+};
+let bs_msOpen = null;     // the key of the open popover, or null
+let bs_msTimer = null;
 
 const $bs = id => document.getElementById(id);
 
@@ -234,7 +273,7 @@ function bs_authFetch(url, opts = {}) {
 }
 
 async function bs_boot() {
-    await Promise.all([bs_loadFiscalYears(), bs_loadBooks()]);
+    await Promise.all([bs_loadFiscalYears(), bs_loadBooks(), bs_loadFilters()]);
     bs_bindEvents();
     bs_load();
 }
@@ -247,6 +286,30 @@ function bs_bindEvents() {
     $bs('bs-filter-book')?.addEventListener('change', bs_load);
     $bs('bs-filter-view')?.addEventListener('change', () => { bs_syncBookFilter(); bs_load(); });
     bs_syncBookFilter();
+
+    // GL Account: the button opens the checkbox popover; a change reloads (debounced)
+    Object.keys(bs_ms).forEach(key => {
+        $bs(bs_ms[key].btn)?.addEventListener('click', e => { e.stopPropagation(); bs_msToggle(bs_msOpen === key ? null : key); });
+    });
+    $bs('bs-ms-panel')?.addEventListener('click', e => {
+        e.stopPropagation();
+        const action = e.target.closest('[data-ms-action]')?.dataset.msAction;
+        if (!action || !bs_msOpen) return;
+        const f = bs_ms[bs_msOpen];
+        f.selected = action === 'all' ? new Set(f.options.map(o => o.value)) : new Set();
+        bs_msSyncChecks();
+        bs_msChanged();
+    });
+    $bs('bs-ms-panel')?.addEventListener('change', e => {
+        if (!bs_msOpen || e.target.type !== 'checkbox') return;
+        const f = bs_ms[bs_msOpen];
+        if (e.target.checked) f.selected.add(e.target.value); else f.selected.delete(e.target.value);
+        bs_msChanged();
+    });
+    document.addEventListener('click', () => bs_msToggle(null));
+    window.addEventListener('scroll', e => { if (!$bs('bs-ms-panel').contains(e.target)) bs_msToggle(null); }, true);
+    window.addEventListener('resize', () => bs_msToggle(null));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && bs_msOpen) bs_msToggle(null); });
 
     // Print / Export: the header button's menu (PDF | Excel) → the preview modal
     $bs('bs-export')?.addEventListener('click', e => { e.stopPropagation(); bs_toggleMenu($bs('bs-export-menu').style.display === 'none'); });
@@ -326,13 +389,128 @@ async function bs_loadBooks() {
     }
 }
 
+/* Options for the GL Account filter (GET /balance_sheet/filters). */
+async function bs_loadFilters() {
+    try {
+        const res  = await bs_authFetch(BS_FILTERS_API);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load the filters.');
+        bs_ms.type.options = (json.data?.account_types ?? []).map(t => ({ value: t, label: t }));
+    } catch (e) {
+        bs_showError('Filters: ' + e.message);
+    }
+    Object.keys(bs_ms).forEach(bs_msLabel);
+}
+
+/* ── GL Account multi-select ───────────────────────────────── */
+/* The account types to send: an empty list means no filter. Every account has a type, so all ticked = none. */
+function bs_typeValues() {
+    const f = bs_ms.type;
+    if (f.options.length && f.selected.size >= f.options.length) return [];
+    return f.options.map(o => o.value).filter(v => f.selected.has(v));   // in list order
+}
+
+/* The button's text: "All Types" / "Asset" / "Asset, Liability" / "3 types". */
+function bs_msText(key) {
+    const vals = bs_typeValues();
+    if (!vals.length) return bs_ms[key].all;
+    return vals.length <= 2 ? vals.join(', ') : vals.length + ' types';
+}
+
+function bs_msLabel(key) {
+    const btn = $bs(bs_ms[key].btn);
+    if (btn) btn.querySelector('span').textContent = bs_msText(key);
+}
+
+function bs_msRenderList() {
+    if (!bs_msOpen) return;
+    const f = bs_ms[bs_msOpen];
+    $bs('bs-ms-list').innerHTML = f.options.length
+        ? f.options.map(o => `<label class="bs-ms-item"><input type="checkbox" value="${bs_esc(o.value)}"${f.selected.has(o.value) ? ' checked' : ''}>
+              <span>${bs_esc(o.label)}</span></label>`).join('')
+        : '<div class="bs-ms-item">No options.</div>';
+}
+
+/* Ticks follow the state (after Select all / Clear) without re-rendering. */
+function bs_msSyncChecks() {
+    if (!bs_msOpen) return;
+    const f = bs_ms[bs_msOpen];
+    $bs('bs-ms-list').querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = f.selected.has(cb.value); });
+}
+
+function bs_msToggle(key) {
+    const panel = $bs('bs-ms-panel');
+    if (!panel) return;
+    if (bs_msOpen) $bs(bs_ms[bs_msOpen].btn)?.setAttribute('aria-expanded', 'false');
+    bs_msOpen = key;
+    if (!key) { panel.style.display = 'none'; return; }
+    bs_toggleMenu(false);
+    bs_msRenderList();
+    panel.style.display = '';
+    const btn = $bs(bs_ms[key].btn), r = btn.getBoundingClientRect();
+    panel.style.minWidth = Math.max(240, r.width) + 'px';
+    const w = panel.offsetWidth, h = panel.offsetHeight;
+    panel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    panel.style.top  = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+}
+
+function bs_msChanged() {
+    Object.keys(bs_ms).forEach(bs_msLabel);
+    clearTimeout(bs_msTimer);
+    bs_msTimer = setTimeout(bs_load, 350);
+}
+
+/* The filter line under the table title and in the PDF / Excel title block, e.g. "GL Account: Asset, Liability"
+   — from what the server applied. */
+function bs_filterText(d) {
+    if (!d || !d.filtered) return '';
+    const types = d.filters?.account_types ?? [];
+    return types.length ? 'GL Account: ' + types.join(', ') : '';
+}
+
+/* Shows / hides the filter note and the title's filter line for the data just rendered. */
+function bs_renderFilterNote(d) {
+    const text = bs_filterText(d);
+    const note = $bs('bs-filter-note'), line = $bs('bs-title-filter');
+    line.textContent = text;
+    line.style.display = text ? 'block' : 'none';
+    note.textContent = text ? 'Filtered by ' + text + '. With some account types left out, Assets need not equal Liabilities + Equity.' : '';
+    note.style.display = text ? 'block' : 'none';
+    // A filtered sheet leaves account types out and need not balance, so Status is hidden while filtered.
+    $bs('bs-status-group').style.display = text ? 'none' : '';
+}
+
+/* Balanced → green "Balanced"; otherwise red "Difference" + the difference box. While a GL Account
+   filter is on, the Status group is hidden (bs_renderFilterNote) and no difference box is shown. */
+function bs_setBadge(d) {
+    const badge = $bs('bs-badge'), diff = $bs('bs-diff');
+    if (d.balanced) {
+        badge.className = 'nha-bdg nha-bdg-green';
+        badge.textContent = 'Balanced';
+    } else {
+        badge.className = 'nha-bdg nha-bdg-red';
+        badge.textContent = 'Difference';
+        if (d.filtered) return;
+        diff.style.display = 'block';
+        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
+            '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
+    }
+}
+
 /* ── Load ──────────────────────────────────────────────────── */
 async function bs_load() {
+    const my = ++bs_loadSeq;
     window.PagePreloader?.show();
     bs_hideError();
     const fy   = $bs('bs-filter-fy').value;
     const book = $bs('bs-filter-book').value;
     const view = $bs('bs-filter-view').value || 'consolidated';
+    const types = bs_typeValues();
+    const addFilters = params => {
+        if (types.length) params.set('account_type', types.join(','));
+    };
     try {
         if (view === 'consolidated') {
             let data;
@@ -341,14 +519,17 @@ async function bs_load() {
             } else {
                 const params = new URLSearchParams();
                 if (fy) params.set('fiscal_yr', fy);
+                addFilters(params);
                 const res  = await bs_authFetch(`${BS_CONS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
+                if (my !== bs_loadSeq) return;               // a newer load has started
                 if (!json.success) throw new Error(json.message || 'Failed to load the Consolidated Statement of Financial Position.');
                 data = json.data;
             }
             bs_renderTitle(data.fiscal_yr, null, 'consolidated');
             bs_renderConsolidated(data);
+            bs_renderFilterNote(data);
         } else {
             let data;
             if (bs_useSample) {
@@ -358,22 +539,27 @@ async function bs_load() {
                 if (fy) params.set('fiscal_yr', fy);
                 if (book) params.set('book_id', book);
                 params.set('view_mode', view);
+                addFilters(params);
                 const res  = await bs_authFetch(`${BS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
+                if (my !== bs_loadSeq) return;               // a newer load has started
                 if (!json.success) throw new Error(json.message || 'Failed to load the Balance Sheet.');
                 data = json.data;
             }
             bs_renderTitle(data.fiscal_yr, book, view);
             bs_renderSingleThead();
             bs_render(data);
+            bs_renderFilterNote(data);
         }
     } catch (e) {
+        if (my !== bs_loadSeq) return;
+        bs_renderFilterNote(null);
         if (view === 'consolidated') bs_renderConsolidated(null, Number(fy) || new Date().getFullYear());
         else { bs_renderSingleThead(); bs_render(null, Number(fy) || new Date().getFullYear()); }
         bs_showError('Could not load data: ' + e.message);
     } finally {
-        window.PagePreloader?.hide();
+        if (my === bs_loadSeq) window.PagePreloader?.hide();
     }
 }
 
@@ -465,16 +651,7 @@ function bs_renderConsolidated(d, fallbackFy) {
     });
     tbody.innerHTML = html.join('');
 
-    if (d.balanced) {
-        badge.className = 'nha-bdg nha-bdg-green';
-        badge.textContent = 'Balanced';
-    } else {
-        badge.className = 'nha-bdg nha-bdg-red';
-        badge.textContent = 'Out of balance';
-        diff.style.display = 'block';
-        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
-            '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
-    }
+    bs_setBadge(d);
 }
 
 /* ── Table ─────────────────────────────────────────────────── */
@@ -536,16 +713,7 @@ function bs_render(d, fallbackFy) {
     });
     tbody.innerHTML = html.join('');
 
-    if (d.balanced) {
-        badge.className = 'nha-bdg nha-bdg-green';
-        badge.textContent = 'Balanced';
-    } else {
-        badge.className = 'nha-bdg nha-bdg-red';
-        badge.textContent = 'Out of balance';
-        diff.style.display = 'block';
-        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
-            '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
-    }
+    bs_setBadge(d);
 }
 
 /* Mirrors BalanceSheetService::build()'s view-mode stripping, client-side, so "Preview sample
@@ -726,6 +894,7 @@ function bs_sheetModel() {
     ];
     if ($bs('bs-title-line3').style.display !== 'none') titleLines.push({ text: text($bs('bs-title-line3')), bold: true });
     titleLines.push({ text: text($bs('bs-report-date')), bold: false });
+    if ($bs('bs-title-filter').style.display !== 'none') titleLines.push({ text: text($bs('bs-title-filter')), bold: false });
     if ($bs('bs-title-peso').style.display !== 'none') titleLines.push({ text: text($bs('bs-title-peso')), bold: false });
 
     const rows = [...document.querySelectorAll('#bs-tbody tr')].map(tr => {
