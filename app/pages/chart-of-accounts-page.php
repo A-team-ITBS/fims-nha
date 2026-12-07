@@ -499,7 +499,7 @@ function coa_renderTable(rows) {
                     Actions
                 </button>
                 <div class="coa-action-menu" id="coa-menu-${coa_escAttr(r.account_id)}">
-                    ${(r.posting_allowed === true || r.posting_allowed === 't') ? `<button type="button" class="coa-menu-item" onclick="coa_addSL('${coa_escAttr(r.account_id)}', '${coa_escAttr(r.account_code)}'); coa_closeDropdown('coa-menu-${coa_escAttr(r.account_id)}')">
+                    ${((r.posting_allowed === true || r.posting_allowed === 't') || coa_rows.some(c => c.parent_account_id === r.account_id && (c.posting_allowed === true || c.posting_allowed === 't'))) ? `<button type="button" class="coa-menu-item" onclick="coa_addSL('${coa_escAttr(r.account_id)}', '${coa_escAttr(r.account_code)}'); coa_closeDropdown('coa-menu-${coa_escAttr(r.account_id)}')">
                         <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                         Add Sub-Ledger
                     </button>` : ''}
