@@ -240,16 +240,19 @@ From the old REGIONAL `gen_cba_docx.js` / `BudgetAllocationPdfService::buildCbaH
   the **FMD Department Manager** exactly like the main-office CBA: first and last name
   of the `uac.user_levels` role holder over "Department Manager / Financial Management
   Department". A signatory that IS sent is printed as sent.
-- Footnote: the CBA number (**bold**) and "**Source of Funds:** <fund>" (label bold,
-  fund plain), italic, as on the main-office CBA. No
-  "Program:" line. Below it, the CO's two **Reminders** (the MOA / null-and-void one
-  and the RFA one — `CbaPrintService::REMINDER_MOA` / `REMINDER_RFA`, shared with the
-  main-office CBA).
+- Footnote: the CBA number (**bold**) and "**Source of Funds:** <fund> (<program>)"
+  (label bold, fund plain), italic, as on the main-office CBA. The request's
+  `program_name` prints in parens right after the fund ("NG Subsidy (RESETTLEMENT)") —
+  the regional counterpart of the main-office CO's "(Program of COB)" suffix; it is
+  left out when no program is sent. No separate "Program:" line. Below it, the CO's
+  two **Reminders** (the MOA / null-and-void one and the RFA one —
+  `CbaPrintService::REMINDER_MOA` / `REMINDER_RFA`, shared with the main-office CBA).
 - 12pt at 1.5 lines, title 15pt bold, paragraphs indented 1in.
 - Payload: `allocation_number` (or `cba_no`), `date`, `project_description` (or
   `description`), `amount` (else `allocated_amount` / `requested_amount` — the
   regional order), `fiscal_year_label` (or `fiscal_year`), `fund_source_name` (or
-  `source_of_funds`), the signatory fields above. Preview title "… (Regional)".
+  `source_of_funds`), `program_name`, the signatory fields above. Preview title
+  "… (Regional)".
 
 ## Letterhead
 
