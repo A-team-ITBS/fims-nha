@@ -56,33 +56,34 @@ namespace PHPMaker2024\FIMS;
 @session_start();
 $_fr_api = Config('API.FIMS_URL');
 
-// "Create JEV" (a SARO row's Actions menu on the SARO tab) goes to the Journal Entry Voucher page with that SARO's Reference ID already in the form's Reference No.
-// (`JournalEntryVoucher?new_jev_saro=<Reference ID>`, handled by journal-entry-voucher.php). It is offered to Accounting and the superadmin only: a user of the Accounting
-// Department — recognised by its office (uac.users.rc_id 012, or that office's rc_code: the id's format differs between datasets, as FMD's does) or by holding an
-// "Accounting …" user level (Officer, Section Chief, Division Manager, Department Manager) — and the built-in administrator or a user whose level list has -1. FAILS CLOSED: a user
-// that cannot be looked up, or a failed lookup, does not get the button. It only hides a menu item — the JEV page and its API have their own permissions.
+// WHO MAY MANAGE FUNDS — decided by the user's office (uac.users.rc_id):
+//   the Financial Management Department (its rc_code 35-074-0000000-032 — compared by rc_code, not rc_id, whose format differs between datasets; rc_id 013 here)
+//   and the superadmin (the built-in administrator, or a user whose level list has -1) get everything: the "+" New Record, the "+" beside a SARO's NCA / a
+//   Trust Fund's OR, Edit, Create JEV, Submit for Approval, Approve / Return (when they are its approver) and Delete.
+//   Everybody else — Accounting, every other office, a user with no RC — gets View Details only.
+// The same rule as FundTrackingAllocationService::canManageFunds (GlobalService::isFmdUser / isSuperAdminUser), which the API enforces: the write routes of
+// app/routes/fund_tracking.php refuse everybody else with a 403, and the approval flags of each row (can_edit / can_submit / can_approve / can_return)
+// are false for them. FAILS CLOSED: a user that cannot be looked up, or a failed lookup, only reads.
+// "Create JEV" (a SARO row's Actions menu) goes to the Journal Entry Voucher page with that SARO's Reference ID already in the form's Reference No.
+// (`JournalEntryVoucher?new_jev_saro=<Reference ID>`, handled by journal-entry-voucher.php) — the JEV page and its API keep their own permissions.
 $_fr_userId = (int) CurrentUserID();
-$_fr_canCreateJev = $_fr_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
-if (!$_fr_canCreateJev && $_fr_userId > 0) {
+$_fr_canManage = $_fr_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
+if (!$_fr_canManage && $_fr_userId > 0) {
     try {
         $_fr_u = ExecuteRow(
-            'SELECT u.user_level_id, rc.rc_id, rc.rc_code, '
-            ."EXISTS (SELECT 1 FROM uac.user_levels ul WHERE ul.name ILIKE 'Accounting%' "
-            ."AND ul.user_level_id::text = ANY (string_to_array(replace(u.user_level_id::text, ' ', ''), ','))) AS accounting_level "
-            .'FROM uac.users u LEFT JOIN fims.responsibility_code rc ON rc.rc_id = u.rc_id WHERE u.user_id = '.$_fr_userId,
+            'SELECT u.user_level_id, rc.rc_code FROM uac.users u LEFT JOIN fims.responsibility_code rc ON rc.rc_id = u.rc_id WHERE u.user_id = '.$_fr_userId,
             'DB'
         ) ?: null;
         if ($_fr_u) {
-            $_fr_canCreateJev = in_array('-1', array_map('trim', explode(',', (string) ($_fr_u['user_level_id'] ?? ''))), true)
-                || trim((string) ($_fr_u['rc_id'] ?? '')) === '012'
-                || trim((string) ($_fr_u['rc_code'] ?? '')) === '35-074-0000000-031'
-                || filter_var($_fr_u['accounting_level'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $_fr_canManage = in_array('-1', array_map('trim', explode(',', (string) ($_fr_u['user_level_id'] ?? ''))), true)
+                || trim((string) ($_fr_u['rc_code'] ?? '')) === '35-074-0000000-032';
         }
     } catch (\Throwable $e) {
-        $_fr_canCreateJev = false;
+        $_fr_canManage = false;
         LogError('fund-registry-page: could not look up the current user\'s office / level — '.$e->getMessage());
     }
 }
+$_fr_canCreateJev = $_fr_canManage;
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -571,7 +572,8 @@ if (!$_fr_canCreateJev && $_fr_userId > 0) {
 ═══════════════════════════════════════════════════════════════ */
 
 const FR_API = <?= json_encode($_fr_api) ?>;
-const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // Accounting / superadmin — the SARO row's "Create JEV" action
+const FR_CAN_MANAGE = <?= json_encode($_fr_canManage) ?>;   // FMD / superadmin: every write action; everybody else View Details only (the API refuses them too)
+const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // FMD / superadmin — the SARO row's "Create JEV" action
 const FR_U = {
     list:     FR_API + '/fund_tracking/list',
     read:     id => FR_API + '/fund_tracking/read/' + encodeURIComponent(id),
@@ -835,8 +837,9 @@ const fr_ownAmountCell = r => (['NCA', 'OR'].includes(fr_typeCode(r)) ? '—' : 
 
 // The "+" beside a Trust Fund's OR Received amount: opens the OR form with this Trust Fund already picked (fr_addOr) — the way the "+" beside a SARO's NCA
 // Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund is never "full": an OR is a
-// receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off.
+// receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
 function fr_addOrButton(r) {
+    if (!FR_CAN_MANAGE) return '';
     const title = `Add an OR received under Trust Fund ${r.reference_id || '#' + r.id}`;
     return `<button type="button" class="fr-add-nca fr-add-or" title="${fr_esc(title)}" aria-label="${fr_esc(title)}"
         onclick="event.stopPropagation();fr_addOr(${Number(r.id)})">${FR_PLUS_ICON}</button>`;
@@ -862,7 +865,9 @@ const fr_statusCell = r => fr_chip(fr_apprOf(r)) || '—';
 // deleted from here (as on the Trust Funds page); a Trust Fund that still has ORs is refused by the API, which says why. The cell stops the click from
 // reaching the row, which would expand / collapse it.
 // A SARO / Trust Fund / NDRRMC record that is waiting for its approver (and is not yours to act on) is locked: it cannot be edited or deleted until it is returned or approved.
+// Only FMD / the superadmin edit or delete anything (FR_CAN_MANAGE); everybody else gets View Details alone.
 const fr_canDelete = r => {
+    if (!FR_CAN_MANAGE) return false;
     const t = fr_typeCode(r), locked = !!(fr_apprOf(r) || {}).locked;
     return t === 'OR' ? false : t === 'SARO' ? fr_kidsOf(r).length === 0 && !locked : !locked;
 };
@@ -875,7 +880,7 @@ function fr_toolsCell(r) {
         a.can_approve ? item('', FR_CHECK_ICON, 'Approve', `fr_decide(${id}, 'approve')`) : '',
         a.can_return ? item('', FR_RETURN_ICON, 'Return', `fr_decide(${id}, 'return')`) : '',
     ].join('') : '';
-    // Create JEV: a SARO that has no Journal Entry Voucher yet, for Accounting / the superadmin (FR_CAN_CREATE_JEV) — see fr_createJev
+    // Create JEV: a SARO that has no Journal Entry Voucher yet, for FMD / the superadmin (FR_CAN_CREATE_JEV) — see fr_createJev
     const jev = type === 'SARO' && FR_CAN_CREATE_JEV && r.reference_id && !fr_hasJev(r)
         ? `<button type="button" role="menuitem" class="nha-menu-item" data-ref="${fr_esc(r.reference_id)}" onclick="fr_closeMenus();fr_createJev(this.dataset.ref)">${FR_JEV_ICON}Create JEV</button>` : '';
     return `
@@ -884,7 +889,7 @@ function fr_toolsCell(r) {
             <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" onclick="fr_toggleMenu(this)">${FR_MENU_ICON}Actions</button>
             <div class="nha-tools-dropdown" role="menu">
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_view(${id})">${FR_VIEW_ICON}View Details</button>
-                ${!a || a.can_edit ? `<button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_edit(${id}, '${type}')">${FR_EDIT_ICON}Edit</button>` : ''}
+                ${FR_CAN_MANAGE && (!a || a.can_edit) ? `<button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_edit(${id}, '${type}')">${FR_EDIT_ICON}Edit</button>` : ''}
                 ${jev}
                 ${flow}
                 ${fr_canDelete(r) ? `<div class="nha-menu-divider" role="separator"></div>
@@ -970,10 +975,10 @@ function fr_childRow(c, isLast, cols) {
 }
 
 /* ── Header: the columns follow the tab ─────────────────────────
-   The "+" in the first column's header is icon-only: the tab's kind of record (fr_add) — on the All tab it asks which. */
+   The "+" in the first column's header is icon-only: the tab's kind of record (fr_add) — on the All tab it asks which. FMD / the superadmin only (FR_CAN_MANAGE). */
 const FR_HEAD = {
     ref:     t => `<th style="min-width:210px;"><span class="fr-th-add">${fr_esc(t.idHead)}
-                <button type="button" id="fr-add" class="fr-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button></span></th>`,
+                ${FR_CAN_MANAGE ? `<button type="button" id="fr-add" class="fr-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button>` : ''}</span></th>`,
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
     nature:  () => '<th>Nature of Fund</th>',
@@ -1084,7 +1089,7 @@ function fr_balanceCell(r) {
 const fr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
 
 // "Create JEV" (the SARO row's Actions menu): leaves for the Journal Entry Voucher page, which opens its Add form with this SARO's Reference ID already in
-// "Reference No." (journal-entry-voucher.php, `new_jev_saro`). A relative address, like the page's other JEV link. Only Accounting / the superadmin are offered it.
+// "Reference No." (journal-entry-voucher.php, `new_jev_saro`). A relative address, like the page's other JEV link. Only FMD / the superadmin are offered it.
 function fr_createJev(ref) {
     if (!FR_CAN_CREATE_JEV || !ref) return;
     window.location.href = 'JournalEntryVoucher?new_jev_saro=' + encodeURIComponent(ref);
@@ -1093,9 +1098,9 @@ function fr_createJev(ref) {
 // The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (fr_addNca). Drawn only once the SARO has a
 // JEV (fr_hasJev) — until then it is not there at all (the SARO's details say why). It is switched off when the SARO has nothing left to
 // release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
-// the row, which would expand / collapse it.
+// the row, which would expand / collapse it. FMD / the superadmin only (FR_CAN_MANAGE).
 function fr_addNcaButton(r, kids) {
-    if (!fr_hasJev(r)) return '';
+    if (!FR_CAN_MANAGE || !fr_hasJev(r)) return '';
     const ref = r.reference_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - fr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
@@ -1393,7 +1398,7 @@ let fr_viewId = null, fr_viewType = '', fr_viewRef = '';
 // The buttons of the View modal follow the record: the flow of a SARO / Trust Fund / NDRRMC record shows what the signed-in user may do (Submit for Approval / Return / Approve, and Edit unless it is locked)
 function fr_viewActions(a) {
     const show = (id, v) => { $fr(id).style.display = v ? '' : 'none'; };
-    show('fr-view-edit', !a || a.can_edit);
+    show('fr-view-edit', FR_CAN_MANAGE && (!a || a.can_edit));
     show('fr-view-submit', !!(a && a.can_submit));
     show('fr-view-return', !!(a && a.can_return));
     show('fr-view-approve', !!(a && a.can_approve));
@@ -1636,14 +1641,14 @@ const fr_openType = (type, extra = {}) => (type === FR_TRUST || type === 'NDRRMC
 // Edit opens whichever form fits the record — from a row's Actions menu, or from the View Details modal (which closes first)
 function fr_edit(id, type) {
     id = Number(id);
-    if (!id) return Promise.resolve();   // nothing to edit (no id would open the form for a NEW record)
+    if (!id || !FR_CAN_MANAGE) return Promise.resolve();   // nothing to edit (no id would open the form for a NEW record)
     fr_closeOverlay('fr-view-ov');
     if (!type) { const rec = fr_findRecord(id); type = rec ? fr_typeCode(rec) : fr_viewType; }
     return type === FR_TRUST || type === 'NDRRMC' ? fr_openTrustForm(id, type) : fr_openSaroForm(id);
 }
 
 // The "+" in the first column's header: the open tab's kind of record; on the All tab, ask which
-const fr_add = () => { const t = FR_TABS[fr.tab].primary; return t ? fr_openType(t) : fr_openPicker(); };
+const fr_add = () => { if (!FR_CAN_MANAGE) return; const t = FR_TABS[fr.tab].primary; return t ? fr_openType(t) : fr_openPicker(); };
 
 function fr_openPicker() {
     $fr('fr-pick').innerHTML = FR_PICK.map(t => {
@@ -1657,6 +1662,7 @@ function fr_openPicker() {
 // The "+" on a SARO's NCA Received amount: a new NCA with that SARO already picked (the form then shows what it has left)
 function fr_addNca(id) {
     id = Number(id);
+    if (!id || !FR_CAN_MANAGE) return Promise.resolve();
     const saro = fr_findRecord(id);
     return fr_openType('NCA', { parent: { id, reference_id: saro ? saro.reference_id : '', type: (saro && fr_typeCode(saro)) || 'SARO' } });
 }
@@ -1664,7 +1670,7 @@ function fr_addNca(id) {
 // The "+" on a Trust Fund's OR Received amount: a new OR with that Trust Fund already picked (the form labels it as its pick-list does — by agency and reference)
 function fr_addOr(id) {
     id = Number(id) || 0;
-    if (!id) return;
+    if (!id || !FR_CAN_MANAGE) return;
     const tf = fr_findRecord(id);
     return fr_openType('OR', { parent: { id, reference_id: tf ? tf.reference_id : '', agency_name: tf ? fr_agencyName(tf) : '', type: 'TRUST FUND' } });
 }
@@ -1695,6 +1701,7 @@ async function fr_flow(url, body, done) {
 }
 
 function fr_submitFund(id) {
+    if (!FR_CAN_MANAGE) return;
     const name = fr_flowName(id);
     fr_closeOverlay('fr-view-ov');
     return fr_flow(FR_U.submit(Number(id)), {}, name + ' submitted for approval.');
@@ -1743,6 +1750,7 @@ async function fr_decideSubmit() {
    refresh, staying on the current page — or stepping back one page when the deleted row was the only one on a page that is not the first. */
 async function fr_delete(id) {
     id = Number(id);
+    if (!id || !FR_CAN_MANAGE) return;
     const rec = fr_findRecord(id);
     const label = rec ? fr_label(fr_typeCode(rec)) : 'fund';
     const ref = (rec && rec.reference_id) || '#' + id;

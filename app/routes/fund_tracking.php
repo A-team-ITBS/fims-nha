@@ -28,6 +28,21 @@ $fundTrackingUserId = function ($request): ?int {
     return $id > 0 ? $id : null;
 };
 
+// Who may write fund records: the Financial Management Department (the user's RC, by rc_code) and the superadmin — FundTrackingAllocationService::canManageFunds.
+// Everybody else (Accounting, the other offices, a user with no RC) only reads. Called first by every write route below — add, update, delete, submit,
+// import, import-trust-fund; approve / return check it inside FundTrackingAllocationService (actor()). Returns the 403 response to send, or null to go on.
+// It applies to every page on this API (Funding Registry, SARO Registry, Trust Funds, NDRRMC Registry, Supplemental Funds).
+$fundTrackingDenied = function ($request, $response) use ($fundTrackingUserId) {
+    if (FundTrackingAllocationService::canManageFunds($fundTrackingUserId($request))) {
+        return null;
+    }
+
+    return $response->withJson([
+        'success' => false,
+        'message' => 'Only the Financial Management Department can add, change or delete fund records.',
+    ], 403);
+};
+
 // -----------------------------------------------------------------------
 // GET /fund_tracking/all — full list, no pagination (public — no JWT)
 // Query params: search — matched against reference_id (ILIKE, partial)
@@ -175,7 +190,10 @@ $app->get('/fund_tracking/project-budgets', function ($request, $response, $args
 // Every change is written to fims.status_change_log (status_for = 'fund_tracking'). Returns { success, message, id, approval } — 404 no such SARO / Trust Fund / NDRRMC record, 400 any other type of record,
 // 403 not an approver, 409 not in the status the action starts from (or changed meanwhile), 422 the checks failed / no remarks.
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/submit/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId) {
+$app->post('/fund_tracking/submit/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $result = $Allocations->submit((int) $args['id'], $fundTrackingUserId($request));
 
@@ -254,7 +272,10 @@ $app->post('/fund_tracking/return/{id}', function ($request, $response, $args) u
 // user_id is the JWT user. Returns { success, message, id, nca_ids, or_ids } —
 // nca_ids / or_ids in the order the children were sent.
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/add', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/add', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody() ?? [];
         $result = $Services->create($body, $fundTrackingUserId($request));
@@ -278,7 +299,10 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // DRAFT / RETURNED; a FOR_APPROVAL record is locked (400) unless the caller is its approver; an approved (or legacy) one stays editable. Without
 // `allocations` the record's amount still cannot be lowered below what is already allocated to its projects.
 // -----------------------------------------------------------------------
-$app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody() ?? [];
         $result = $Services->update($args['id'], $body, $fundTrackingUserId($request));
@@ -295,7 +319,10 @@ $app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) 
 // 404 when the record doesn't exist; 409 while other records still have it
 // as their parent_id.
 // -----------------------------------------------------------------------
-$app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args) use ($Services) {
+$app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args) use ($Services, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $result = $Services->delete($args['id']);
         $status = $result['success'] ? 200 : ($result['httpCode'] ?? 404);
@@ -340,7 +367,10 @@ $app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args)
 //
 // Returns: { success, imported, duplicates, skipped, errors[], row_results[], message }
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/import', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/import', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         // getParsedBody() may return null if the JWT middleware already
         // consumed php://input; fall back to re-reading the raw body stream.
@@ -392,7 +422,10 @@ $app->post('/fund_tracking/import', function ($request, $response, $args) use ($
 //
 // Returns: { success, imported, duplicates, skipped, errors[], row_results[], message }
 // -----------------------------------------------------------------------
-$app->post('/fund_tracking/import-trust-fund', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->post('/fund_tracking/import-trust-fund', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
+    if ($denied = $fundTrackingDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $request->getParsedBody();
         if (empty($body)) {

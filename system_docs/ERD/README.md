@@ -78,7 +78,7 @@
 | Fund Sourcing | [Fund Sourcing Dashboard](#fund-sourcing-dashboard) | Partial — the "Fund Sourcing" group (330) is not defined in `views/menu.php`, so these four items may not show |
 | Fund Sourcing | [Supplemental Funds](#supplemental-funds) | Built |
 | Fund Sourcing | [Trust Funds](#trust-funds) | Built |
-| Fund Sourcing | [Pricing](#pricing) | Partial |
+| Fund Sourcing | [Pricing](#pricing) | Built |
 | Administration | [Position Management](#position-management) | Built |
 | Administration | [User Access Management](#user-access-management) | Built |
 | Administration | [User Level Management](#user-level-management) | Built |
@@ -707,6 +707,32 @@ erDiagram
   - `fims.journal_entry_voucher_lines` (`01 - table/19`) holds the JEV lines. Alter 17 added `sl_code/sl_detail_id` with FKs to sl_masters/sl_details. Alter 37 (`DROP ... CASCADE`) dropped those FKs, but the columns remain and are still written. Alter 27 added `rc_id`, an FK to responsibility_code.
   - `fims.budget_allocation` is shared and covered elsewhere. Alter 23 added `dv_id` as a soft link with no FK. One RFA points to at most one active DV. A DV can cite many RFAs. The link is maintained by `linkRfas()` and cleared on DV delete.
 
+### Expense Processing
+
+- **Status:** Built (2026-12-04). It is read-only: one list of the expense DVs and JEVs (5-… debits), each with its status.
+  - DV rows: one per DV, carrying its SETUP JEV, check, FTLA and payment JEV.
+  - JEV rows: standalone JEVs only.
+- **Code:** `views/ExpenseProcessingPage.php` → `app/pages/expense-processing-page.php`. Route `app/routes/expense_processing.php`
+  (`GET /expense-processing/filters|list`). Service: `app/services/ExpenseProcessingService.php`. See DEVELOPER-GUIDE §8.14a.
+- **Tables written:** none.
+- **Tables read:** fims.disbursement_vouchers, fims.journal_entry_vouchers, fims.journal_entry_voucher_lines, fims.settings_status,
+  fims.chart_of_accounts, fims.vendors, fims.checks, fims.fund_transfers, fims.books.
+
+### Special Program Fund Ledger
+
+- **Status:** Built (2026-12-04). Read-only cash book of the two special program funds, by the rules of Status of Funds:
+  - Subsidy Fund (NG Subsidy): receipts = NCAs, SAROs as memo (allotment) rows.
+  - Trust Fund: receipts = ORs, Trust Fund records as memo rows.
+  - Disbursements (both): RELEASED DVs a SARO points at (`fund_tracking.dv_id`, Subsidy), else their RFA / LAA's share by the budget
+    line's Type of Fund. Running balance and an opening balance before `date_from`. Standalone JEVs carry no fund and are not listed.
+- **Code:** `views/SpecialProgramFundLedgerPage.php` (PHPMaker scaffold, to be generated) → `app/pages/special-program-fund-ledger-page.php`.
+  Route `app/routes/special_program_fund_ledger.php` (`GET /special-program-fund-ledger/filters|ledger`). Service:
+  `app/services/SpecialProgramFundLedgerService.php` (shares `StatusOfFundService::sourceKeyCaseSql()`). See DEVELOPER-GUIDE §8.7.
+- **Tables written:** none.
+- **Tables read:** fims.fund_tracking, fims.fund_tracking_type, fims.sub_program, fims.program, fims.disbursement_vouchers,
+  fims.settings_status, fims.vendors, fims.budget_allocation, fims.budget_line_item_earmark, fims.budget_line_items, fims.budget_req,
+  fims.budget_req_project, fims.budget_req_program, fims.type_of_fund, fims.journal_entry_vouchers, fims.checks, fims.fund_transfers.
+
 ### Liquidation Voucher
 
 - **Status:** Empty placeholder (0-byte page) — `app/pages/liquidation-voucher-page.php` is 0 bytes (`views/LiquidationVoucherPage.php` includes it). Only a print form exists: `app/services/LvPrintService.php`, which prints from a payload and says "There is no LV module in this repo yet".
@@ -1071,6 +1097,7 @@ erDiagram
   - **Caps (our reading of the spec — confirm with the client):** each allocated amount ≤ that project's Approved Budget; the allocations together ≤ the SARO Amount. Enforced on **Submit for Approval**, on `/approve`, and on edits of an Approved SARO that send Part 2 — **not on a draft**.
   - **Status flow** (`fims.settings_status`, `status_for = 'fund_tracking'`): `DRAFT` (grey) → `FOR_APPROVAL` (amber) → `APPROVED` (green) | `RETURNED` (red, back to the preparer, who edits and submits again). A SARO with `status_id` NULL (saved before the flow, or by the old page) is **legacy**: shown as Approved, stays editable, never goes back to Draft; nothing else in the system looks at the status. `FOR_APPROVAL` locks the SARO (`/update` refuses) except for the approver / superadmin. Who approves is **data**: `next_actors` JSONB of the `FOR_APPROVAL` row (`{ users: [id…], userLevel: "<name from uac.user_levels>", department? }`); NULL = only a superadmin (level −1) can Approve / Return — **fill it in on the `FOR_APPROVAL` row of `fims.settings_status` (the Statuses setting) before go-live** — `04 - seed_data/44` leaves it NULL. Every step is written with `GlobalService::logStatusChange('fund_tracking', id, status, userId, remarks)` to `fims.status_change_log` (the History in View Details; Return needs remarks).
   - **UI (fund-registry-page.php):** a Status column + filter on the SARO, Trust Fund and NDRRMC tabs (Draft / For Approval / Approved / Returned; Approved includes legacy), View Details shows the Part 2 table, the approval block with who it is waiting for, and the history, with **Approve** / **Return** (decision modal) for the approver and **Edit** where allowed. The form is a stepper (1 General Information → Next → 2 Fund Allocation and Assignment) with a summary strip (Reference No. / SARO Amount / Allocated / Remaining) and a red card on a project that is over its budget; supporting documents are uploaded **before** the save in this mode, because a submitted SARO is locked.
+  - **Who may manage funds (2026-12-07):** the **Financial Management Department** (the user's RC — `uac.users.rc_id` → `fims.responsibility_code.rc_code` = `35-074-0000000-032`, rc_id `013` here) and the **superadmin** (the built-in administrator, or a level list with `-1`) — `FundTrackingAllocationService::canManageFunds()` (`GlobalService::isFmdUser` / `isSuperAdminUser`; fails closed). They get every action of the Funding Registry: the header "+" New Record, the "+" beside a SARO's NCA / a Trust Fund's OR, Edit, **Create JEV** (moved from Accounting to FMD), Submit for Approval, Approve / Return (when also the approver, `next_actors`) and Delete. **Everybody else — Accounting (`012`), every other office, a user with no RC — sees View Details only.** The page hides the buttons (`$_fr_canManage` → `FR_CAN_MANAGE` / `FR_CAN_CREATE_JEV`), and the API enforces it: the write routes of `app/routes/fund_tracking.php` answer them 403, and `approvalInfo()` gives them no `can_edit` / `can_submit` / `can_approve` / `can_return`. The API rule also covers the SARO Registry, Trust Funds, NDRRMC Registry and Supplemental Funds pages (their buttons are still shown; a save there is refused). Side effect: the built-in administrator (id −1, which the route passes as no id) is now recognised as superadmin and can Approve / Return.
   - **Run:** migrations `61` (table), `44` (seed) are new SQL files — the installer has to be run by the user.
 - **NCA Registry — Part 1 General Information (client spec, 12-05)** — no new table or API: an NCA is still a `fims.fund_tracking` row of type NCA whose `parent_id` is its SARO, entered on the same `form/saro-processing-form.php` (`ncaUnderSaro()`, "NCA Details" grid), so the SARO Registry and the Funding Registry both get it. Client field → what the form shows: **NCA Number** (`reference_id`; was "NCA ID"), **NCA Date** (`date`), **SARO Reference ID** (`parent_id`, required — a *select*: the field opens with every SARO (`GET /fund_tracking/list?type=SARO`, read once per open, no Approved-only filter) and typing only narrows it; text that is not picked from the list is dropped), **NCA Amount** (`amount`, must be > 0 and within what the SARO has left — shown live), **Designated Bank** (`bank_account_no` + `bank_account_id`: the same Bank Account No. picker the SARO has, from `fims.bank_accounts`, optional — before this an NCA hid it). The Fiscal Year stays (the form needs it; not in the client's list); Nature of Fund and Description are still not on an NCA. The View Details of an NCA says the same words (NCA Amount / NCA Date / SARO Reference ID / Designated Bank). Fields are in the client's order: number, date, SARO, amount (+ fiscal year), the SARO's balance, bank.
 
@@ -2015,9 +2042,10 @@ erDiagram
 
 ### Pricing
 
-- **Status:** Partial — `app/pages/pricing-page.php` is 0 bytes, so the menu shows nothing. The backend and modals do exist: `app/pages/form/pricing-request-form.php`, `app/pages/readone/pricing-request-readone.php`, `app/routes/pricing_requests.php` and `app/services/PricingRequestService.php`. The form expects a `prq_save()` defined in the empty host page.
+- **Status:** Built — `app/pages/pricing-page.php` lists the requests (search, Status filter, paging) with View / Edit / Delete and a Create button; it hosts `app/pages/form/pricing-request-form.php` (its `prq_save()`) and `app/pages/readone/pricing-request-readone.php`, on `app/routes/pricing_requests.php` and `app/services/PricingRequestService.php`.
+- **Who may create / edit / delete (2026-12-07):** the **Financial Management Department** (the user's RC — `uac.users.rc_id` → `fims.responsibility_code.rc_code` = `35-074-0000000-032`, rc_id `013` here) and the **superadmin** (the built-in administrator, or a level list with `-1`). **Everybody else — Accounting (`012`), every other office, a user with no RC — only views:** the page does not show Create, the rows' Edit / Delete or the View modal's Edit / Delete (`$_prq_canManage` → `PRQ_CAN_MANAGE`), and the API's add / update / delete / attachment delete answer them 403 (`GlobalService::isFmdUser` / `isSuperAdminUser`). Same rule as the Funding Registry.
 - **Code:** routes `GET /pricing_requests/all|list|read/{id}`, `POST /pricing_requests/add`, `PUT|POST|PATCH /pricing_requests/update/{id}` (multipart with a `data` JSON field + `doc_file_N`), `GET /pricing_request_attachments/list`, `DELETE /pricing_request_attachments/delete/{id}`; service `PricingRequestService.php`.
-- **Tables written:** fims.pricing_requests (hard DELETE in the service; no route exposes it), fims.pricing_request_attachments (soft delete). **Tables read:** fims.project, uac.offices.
+- **Tables written:** fims.pricing_requests (hard DELETE in the service, through `DELETE /pricing_requests/delete/{id}`), fims.pricing_request_attachments (soft delete). **Tables read:** fims.project, uac.offices.
 - **Status workflow:** `status` is free VARCHAR(50). No CHECK constraint or settings_status link was found. The routing timeline is date_received → FSG → OGM → approved, with day counts.
 
 ```mermaid
