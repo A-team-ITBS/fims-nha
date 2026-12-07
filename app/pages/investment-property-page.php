@@ -415,8 +415,7 @@ function ipr_sigAsk(next) {
 }
 function ipr_sigOk() {
     const d = [0, 1, 2].map(i => ({ n: ipr_$('ipr-sig-n' + i).value.trim(), p: ipr_$('ipr-sig-p' + i).value.trim() }));
-    const miss = d.findIndex(x => !x.n);
-    if (miss >= 0) { const e = ipr_$('ipr-sig-err'); e.textContent = 'Enter the name of the ' + ['Prepared by', 'Reviewed by', 'Certified correct'][miss] + ' signatory.'; e.style.display = 'block'; ipr_$('ipr-sig-n' + miss).focus(); return; }
+    // the names are optional: a report opens without them (the signatories then hand-write on the printed copy)
     ipr_sig = d;
     ipr_$('ipr-sig-overlay').classList.remove('open');
     const fn = ipr_sigNext; ipr_sigNext = null;
