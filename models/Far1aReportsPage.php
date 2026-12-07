@@ -15,7 +15,7 @@ use Closure;
 /**
  * Page class
  */
-class Far2ReportsPage
+class Far1aReportsPage
 {
     use MessagesTrait;
 
@@ -32,7 +32,7 @@ class Far2ReportsPage
     public $TableVar;
 
     // Page object name
-    public $PageObjName = "Far2ReportsPage";
+    public $PageObjName = "Far1aReportsPage";
 
     // View file path
     public $View = null;
@@ -45,7 +45,7 @@ class Far2ReportsPage
 
     // CSS class/style
     public $ReportContainerClass = "ew-grid";
-    public $CurrentPageName = "Far2ReportsPageController";
+    public $CurrentPageName = "Far1aReportsPageController";
 
     // Page headings
     public $Heading = "";
@@ -113,7 +113,7 @@ class Far2ReportsPage
 
         // Table name (for backward compatibility only)
         if (!defined(PROJECT_NAMESPACE . "TABLE_NAME")) {
-            define(PROJECT_NAMESPACE . "TABLE_NAME", 'far2-reports-page.php');
+            define(PROJECT_NAMESPACE . "TABLE_NAME", 'far1a-reports-page.php');
         }
 
         // Start timer
@@ -279,8 +279,8 @@ class Far2ReportsPage
     protected function setupBreadcrumb()
     {
         global $Breadcrumb, $Language;
-        $Breadcrumb = Breadcrumb::create("index")->add("custom", "far2_reports_page", CurrentUrl(), "", "far2_reports_page", true);
-        $this->Heading = $Language->tablePhrase("far2_reports_page", "TblCaption");
+        $Breadcrumb = Breadcrumb::create("index")->add("custom", "far1a_reports_page", CurrentUrl(), "", "far1a_reports_page", true);
+        $this->Heading = $Language->tablePhrase("far1a_reports_page", "TblCaption");
     }
 
     // Page Load event
