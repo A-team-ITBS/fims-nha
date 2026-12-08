@@ -226,7 +226,12 @@ async function dsp_submit() {
     if (lines.some(l => !(l.debit > 0 || l.credit > 0))) { dsp_showErr('Enter a debit or a credit amount for every row.'); return; }
     if (!dsp_recalc()) { dsp_showErr('The entries are not balanced — total debit and total credit must be equal.'); return; }
     if (!lines.some(l => l.account_code === dsp_data.asset_account && l.credit > 0)) { dsp_showErr('The disposal must CREDIT the asset\'s account (' + dsp_data.asset_account + ') to take it out of the books.'); return; }
-    if (!confirm('Submit the Journal Entry Voucher? The asset will be marked Demolished.')) return;
+    const confirmText = 'It is submitted for approval right away (Section Chief review). The asset will be marked Demolished.';
+    if (window.Swal) {
+        const ok = await window.Swal.fire({ icon: 'question', title: 'Submit this Journal Entry Voucher?', text: confirmText, showCancelButton: true,
+            confirmButtonText: 'Submit', cancelButtonText: 'Cancel', confirmButtonColor: '#0f2045' });
+        if (!ok.isConfirmed) return;
+    } else if (!confirm('Submit this Journal Entry Voucher? ' + confirmText)) return;
     dsp_showErr('');
     const btn = dsp_$('dsp-submit');
     btn.disabled = true;

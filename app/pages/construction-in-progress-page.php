@@ -160,26 +160,26 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
 
     <!-- ── CARDS of the selected category, by PHYSICAL accomplishment (GET /infra-iar/cip-summary?account=); clicking one filters the list ── -->
     <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
-        <div class="nha-sc nha-sc-navy cip-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
+        <div class="nha-sc nha-sc-navy cip-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (not yet for transfer, not completed)">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">On Going Projects</div>
                 <div class="nha-sc-val" id="cip-card-ongoing">—</div>
             </div></div>
-            <p class="nha-kpi-sub">Under 100% physical accomplishment</p>
+            <p class="nha-kpi-sub">Under 90% physical accomplishment, or no MOA yet</p>
         </div>
-        <div class="nha-sc nha-sc-amber cip-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
+        <div class="nha-sc nha-sc-amber cip-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage (physical accomplishment) is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">For Transfer</div>
                 <div class="nha-sc-val" id="cip-card-transfer">—</div>
             </div></div>
-            <p class="nha-kpi-sub">90% or more physical accomplishment</p>
+            <p class="nha-kpi-sub">SWA 90% or more and MOA uploaded, until the transfer JEV is approved</p>
         </div>
-        <div class="nha-sc nha-sc-green cip-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
+        <div class="nha-sc nha-sc-green cip-card-btn" data-status="completed" role="button" tabindex="0" title="Show the transferred projects (transfer JEV approved), and those at 100% that cannot be transferred (no MOA)">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Completed Project</div>
                 <div class="nha-sc-val" id="cip-card-completed">—</div>
             </div></div>
-            <p class="nha-kpi-sub">100% physical accomplishment</p>
+            <p class="nha-kpi-sub">Transferred, or 100% without a MOA</p>
         </div>
     </div>
 
@@ -446,7 +446,7 @@ function cip_render0(rows, error) {
     const tbody = cip_$('cip-tbody');
     cip_rows = rows;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + cip_esc(error || (cip_status === 'completed' ? 'No completed ' + cip_tabTitle + ' projects yet (100% physical accomplishment).' : cip_status === 'transfer' ? 'No ' + cip_tabTitle + ' projects have reached 90% physical accomplishment.' : 'No ' + cip_tabTitle + ' construction in progress found. A project shows here once its pro-forma JEV was submitted.')) + '</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + cip_esc(error || (cip_status === 'completed' ? 'No completed ' + cip_tabTitle + ' projects yet. A project shows here once its transfer JEV is approved.' : cip_status === 'transfer' ? 'No ' + cip_tabTitle + ' projects are waiting for transfer (SWA percentage 90% or more, with the MOA uploaded, until the transfer JEV is approved).' : 'No ' + cip_tabTitle + ' construction in progress found. A project shows here once its pro-forma JEV was submitted.')) + '</span></div></td></tr>';
         return;
     }
     tbody.innerHTML = rows.map((r, i) => `<tr>
@@ -475,7 +475,7 @@ function cip_render0(rows, error) {
                         View
                     </button>
                     ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="cip-menu-divider"></div>
-                    <button type="button" class="cip-menu-item" onclick="cip_closeMenus();cip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + cip_esc(r.transfer_jev_no) : 'Physical accomplishment reached 90%'}">
+                    <button type="button" class="cip-menu-item" onclick="cip_closeMenus();cip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + cip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + cip_esc(r.transfer_jev_no) : 'Transfer to Fixed Assets'}
                     </button>` : ''}

@@ -613,9 +613,10 @@ class InfraIarService
 
     /**
      * The cards of the Construction in Progress page for ONE category ($account = a CIP account; empty = all), by PHYSICAL accomplishment (the work items' % added up):
-     *   ongoing      — projects under 100% (still being built);
-     *   for_transfer — projects at 90% or more;
-     *   completed    — projects at 100%.
+     *   a project is in exactly ONE card (see bucketOf()):
+     *   completed    — transferred to Fixed Assets (its JEV approved), or at 100% and not transferable;
+     *   for_transfer — SWA percentage 90% or more and the MOA uploaded, until its transfer JEV is approved;
+     *   ongoing      — the others.
      */
     public function cipSummary(string $account = ''): array
     {
@@ -631,16 +632,10 @@ class InfraIarService
                 if ($account !== '' && $cat !== $account && !str_starts_with($cat, $account . '-')) {
                     continue;
                 }
-                $pct = (float) $r['accomplishment'];
-                if (!$moved && $pct < 100.0) {
-                    $ongoing++;
-                }
-                if (!$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id']) && $this->hasMoa($r)) {
-                    $forTransfer++;
-                }
-                if ($moved || $pct >= 100.0) {
-                    $completed++;
-                }
+                $b = $this->bucketOf($r, true, true);   // ONE card per project
+                $ongoing     += $b === 'ongoing' ? 1 : 0;
+                $forTransfer += $b === 'transfer' ? 1 : 0;
+                $completed   += $b === 'completed' ? 1 : 0;
             }
 
             return ['success' => true, 'data' => ['ongoing' => $ongoing, 'for_transfer' => $forTransfer, 'completed' => $completed]];
@@ -675,12 +670,12 @@ class InfraIarService
         try {
             // $status = the card clicked on the Work in Process page, scoped to the tab ($account):
             //   '' / 'ongoing' — the projects still in the category (not transferred);
-            //   'transfer'     — of those, the ones at 90% or more (they need to be transferred);
+            //   'transfer'     — of those, the ones whose SWA percentage (physical accomplishment) is 90% or more and whose MOA is uploaded (they need to be transferred);
             //   'completed'    — the projects that were transferred FROM the category (their category is now the new account) or are already 100% paid.
             // The percentages come from the RFA's cost, so 'transfer' and 'completed' are filtered (and paged) here, not in SQL.
             // $basis 'payment' (Work in Process): the percentage is Amount Paid / revised cost; 'physical' (Construction in Progress): the work items' % added up.
             $physical = $basis === 'physical';
-            $status   = in_array($status, $physical ? ['ongoing', 'transfer', 'completed'] : ['transfer', 'completed'], true) ? $status : '';
+            $status   = in_array($status, ['ongoing', 'transfer', 'completed'], true) ? $status : '';
             $acct = implode(' OR ', array_map(fn ($b) => 'l.account_code = ' . $this->q($b) . ' OR l.account_code LIKE ' . $this->q($b . '-%'), $bases));
             $join = "JOIN fims.journal_entry_vouchers j ON j.jev_id = NULLIF(s.line_transaction -> 0 ->> 'jev_id', '')::int
                      LEFT JOIN fims.books bk ON bk.book_id = j.book_id
@@ -734,21 +729,8 @@ class InfraIarService
             }, $this->live($rows));
 
             if ($status !== '') {
-                $data = array_values(array_filter($data, function ($r) use ($status, $physical) {
-                    if ($physical) {   // Construction in Progress: by the physical accomplishment
-                        $p = (float) $r['accomplishment'];
-
-                        $mv   = !empty($r['transfer_approved']);   // approved transfer: gone from CIP
-                        $open = empty($r['transfer_jev_id']);       // not transferred, not waiting for approval
-
-                        return $status === 'ongoing' ? (!$mv && $p < 100.0) : ($status === 'transfer' ? ($open && $p >= self::TRANSFER_MIN_PCT && $this->hasMoa($r)) : ($mv || $p >= 100.0));
-                    }
-                    $moved = !empty($r['transfer_approved']);
-                    $open  = empty($r['transfer_jev_id']);
-                    $pct   = (float) $r['percent_completion'];
-
-                    return $status === 'transfer' ? ($open && $pct >= self::TRANSFER_MIN_PCT && $this->hasMoa($r)) : ($moved || $pct >= 100.0);
-                }));
+                // a card = ONE bucket per project (the same rule as the cards): ongoing | transfer | completed
+                $data = array_values(array_filter($data, fn($r) => $this->bucketOf($r, $physical, true) === $status));
                 $total = count($data);
                 $data  = array_slice($data, $offset, $limit);
             }
@@ -764,10 +746,10 @@ class InfraIarService
     }
     /**
      * The cards of the Work in Process page, for ONE category ($account = a WIP sub-ledger such as 1-04-03-020-01; empty = all of them):
-     *   ongoing      — projects of the category still in work in process (not transferred yet);
-     *   for_transfer — of those, the ones whose Percentage of Completion reached 90% (they need to be transferred);
-     *   completed    — projects of the category that were transferred (a transferred project keeps counting under the WIP category it came from),
-     *                  or whose payment is already 100% even if not transferred yet.
+     * a project is in exactly ONE card (see bucketOf()):
+     *   completed    — transferred and approved (a transferred project keeps counting under the WIP category it came from), or paid 100% when it is not for transfer;
+     *   for_transfer — SWA percentage (physical accomplishment) 90% or more and the MOA uploaded: still to be transferred, or transferred with the JEV waiting for approval;
+     *   ongoing      — the others (still in work in process).
      */
     public function wipSummary(string $account = ""): array
     {
@@ -784,16 +766,10 @@ class InfraIarService
                 if ($account !== "" && $cat !== $account) {
                     continue;
                 }
-                $pct = (float) $r["percent_completion"];
-                if (!$moved) {
-                    $ongoing++;
-                    if ($pct >= self::TRANSFER_MIN_PCT && empty($r["transfer_jev_id"]) && $this->hasMoa($r)) {
-                        $forTransfer++;
-                    }
-                }
-                if ($moved || $pct >= 100.0) {
-                    $completed++;
-                }
+                $b = $this->bucketOf($r, false, true);   // ONE card per project: For Transfer = SWA 90% or more + MOA uploaded; Completed = transferred, or paid 100%
+                $ongoing     += $b === 'ongoing' ? 1 : 0;
+                $forTransfer += $b === 'transfer' ? 1 : 0;
+                $completed   += $b === 'completed' ? 1 : 0;
             }
 
             return ['success' => true, 'data' => ['ongoing' => $ongoing, 'for_transfer' => $forTransfer, 'completed' => $completed]];
@@ -1859,18 +1835,36 @@ class InfraIarService
     }
     /**
      * The cards of the Infrastructure tab (IAR module), by PHYSICAL accomplishment (the work items' % added up), like Construction in Progress:
-     *   ongoing      — projects under 100% that are not transferred;   for_transfer — projects at 90% or more with no transfer yet;   completed — projects at 100%, or transferred (approved).
+     *   a project is in exactly ONE card (see bucketOf()): completed = transferred (approved) or at 100% · for_transfer = at 90% or more with no transfer yet · ongoing = the others.
      */
     private function infraBucket(array $r): array
     {
-        $pct   = (float) ($r['accomplishment'] ?? 0);
-        $moved = !empty($r['transfer_approved']);
+        $b = $this->bucketOf($r, true, false);   // the Infrastructure tab: the MOA is what the For Transfer card asks for, so it is not required here
 
-        return [
-            'ongoing'  => !$moved && $pct < 100.0,
-            'transfer' => !$moved && $pct >= self::TRANSFER_MIN_PCT && empty($r['transfer_jev_id']),
-            'completed' => $moved || $pct >= 100.0,
-        ];
+        return ['ongoing' => $b === 'ongoing', 'transfer' => $b === 'transfer', 'completed' => $b === 'completed'];
+    }
+
+    /**
+     * The ONE card a project belongs to — a project is in exactly one of ongoing / transfer / completed, never two (Infrastructure tab, Work in Process, Construction in Progress):
+     *   completed — its transfer is approved (it has moved);
+     *   transfer  — its SWA percentage (the physical accomplishment, the work items' % added up) is 90% or more [and, when $needMoa, its MOA is uploaded]: it STAYS here
+     *               while its transfer JEV waits for approval (submitted, not approved yet) and moves to Completed only once that JEV is approved;
+     *   completed — otherwise, at 100% (the physical accomplishment; on Work in Process the payments);
+     *   ongoing   — all the others.
+     * $physical = the percentage that counts for 100%: the physical accomplishment (true) or the payments (false, Work in Process).
+     */
+    private function bucketOf(array $r, bool $physical, bool $needMoa): string
+    {
+        if (!empty($r['transfer_approved'])) {
+            return 'completed';
+        }
+        $swa = (float) ($r['accomplishment'] ?? 0);
+        if ($swa >= self::TRANSFER_MIN_PCT && (!$needMoa || $this->hasMoa($r))) {   // a submitted transfer (JEV not approved yet) stays under For Transfer
+            return 'transfer';
+        }
+        $pct = $physical ? $swa : (float) ($r['percent_completion'] ?? 0);
+
+        return $pct >= 100.0 ? 'completed' : 'ongoing';
     }
 
     /** GET /infra-iar/summary — the counts of the three cards: { ongoing, for_transfer, completed }. */
@@ -2183,7 +2177,7 @@ class InfraIarService
      */
     public const MPLC_FA_ACCOUNTS = ['1-06-03-050', '1-06-04-020', '1-06-04-030', '1-06-04-040'];
 
-    /** The Percentage of Completion (payment) from which a project can be transferred. */
+    /** The SWA's percentage (physical accomplishment: the work items' % added up) from which a project can be transferred — Work in Process and Construction in Progress alike (with its MOA uploaded). */
     public const TRANSFER_MIN_PCT = 90.0;
 
     /** A project can be transferred (and is listed under For Transfer) only once its MOA / transfer was uploaded in the Infrastructure tab — i.e. it has its Project Reference. */
@@ -2248,7 +2242,7 @@ class InfraIarService
             }
             $paid = $this->paidFor((int) $r['allocation_id']);
             $cost = round((float) $r['contract_cost'], 2);
-            $pct  = $fa ? round((float) $r['accomplishment'], 2) : ($cost > 0 ? round($paid / $cost * 100, 2) : 0.0);   // Fixed Assets: the physical accomplishment; MI/PED: payments
+            $pct  = round((float) $r['accomplishment'], 2);   // both transfers go by the SWA percentage (the physical accomplishment), NOT by the payments; the amount paid is only shown
             $mplc    = $fa && strtoupper((string) ($jev[0]['book_code'] ?? '')) === 'MPLC';   // an MPLC book transfers to the MPLC accounts only
             $targets = $fa ? ($mplc ? self::MPLC_FA_ACCOUNTS : self::FA_ACCOUNTS) : self::TRANSFER_ACCOUNTS;
             $in   = implode(',', array_map(fn($c) => $this->q($c), array_merge([$oldCode], $targets)));
@@ -2273,7 +2267,7 @@ class InfraIarService
                 'original' => ['jev_id' => (int) $jev[0]['jev_id'], 'jev_no' => $jev[0]['jev_no'], 'jev_date' => $jev[0]['jev_date'], 'lines' => $lines],
                 'old_account' => ['account_code' => $oldCode, 'account_title' => $titles[$oldCode] ?? ''],
                 'amount' => round($amount, 2),
-                'debit_accounts' => array_map(fn($c) => ['account_code' => $c, 'account_title' => $titles[$c] ?? ''], $targets), 'kind' => $fa ? 'fa' : 'wip', 'basis' => $fa ? 'physical' : 'payment',
+                'debit_accounts' => array_map(fn($c) => ['account_code' => $c, 'account_title' => $titles[$c] ?? ''], $targets), 'kind' => $fa ? 'fa' : 'wip', 'basis' => 'physical',
                 'amount_paid' => $paid, 'percent_completion' => $pct, 'min_percent' => self::TRANSFER_MIN_PCT,
                 'has_moa' => $this->hasMoa($r), 'eligible' => $pct >= self::TRANSFER_MIN_PCT && $this->hasMoa($r),
                 'transfer' => $r['transfer_jev_id'] ? ['jev_id' => $r['transfer_jev_id'], 'jev_no' => $r['transfer_jev_no'], 'account_code' => $r['transfer_account'], 'amount' => $r['transfer_amount'], 'jev_date' => $r['transfer_date']] : null,
@@ -2306,7 +2300,7 @@ class InfraIarService
             return [null, ['Upload the MOA/Transfer of this project first (IAR module → Infrastructure tab → Actions → Upload MOA/Transfer): the transfer needs its Project Reference.', 400]];
         }
         if (!$d['eligible']) {
-            return [null, [($fa ? 'The Physical Accomplishment is ' : 'The Percentage of Completion is ') . number_format($d['percent_completion'], 2) . '%; the transfer needs ' . number_format(self::TRANSFER_MIN_PCT, 0) . '% or more.', 400]];
+            return [null, ['The SWA percentage (physical accomplishment) is ' . number_format($d['percent_completion'], 2) . '%; the transfer needs ' . number_format(self::TRANSFER_MIN_PCT, 0) . '% or more.', 400]];
         }
         $debit = trim((string) ($body['debit_account'] ?? ''));
         if (!in_array($debit, array_column($d['debit_accounts'], 'account_code'), true)) {   // the list offered for this project's book
@@ -2329,7 +2323,7 @@ class InfraIarService
                 ['account_code' => $debit, 'rc_id' => $rc, 'debit' => (float) $amount, 'credit' => 0],
                 ['account_code' => $d['old_account']['account_code'], 'rc_id' => $rc, 'debit' => 0, 'credit' => (float) $amount],
             ],
-            '_account' => $debit, '_amount' => $amount,
+            '_account' => $debit, '_amount' => $amount, '_old' => $d['old_account']['account_code'],
         ], null];
     }
 
@@ -2338,11 +2332,11 @@ class InfraIarService
      * [ { jev_id, jev_no, jev_date, amount, from_account_code, lines: [ {account_code, debit, credit} … ] } ] — the transfer cannot be submitted twice —
      * and moves the CATEGORY from the old account to the new one ("account code - title" of the account the project was transferred to).
      */
-    public function linkTransfer(int $id, int $jevId, string $jevNo, string $account, string $amount, string $oldAccount = ''): void
+    public function linkTransfer(int $id, int $jevId, string $jevNo, string $account, string $amount, string $oldAccount = '', array $lines = []): void
     {
         $t = [[
             'jev_id' => $jevId, 'jev_no' => $jevNo, 'jev_date' => date('Y-m-d'), 'amount' => $amount, 'from_account_code' => $oldAccount,
-            'lines' => [
+            'lines' => $lines ? array_map(fn($l) => ['account_code' => $l['account_code'], 'debit' => number_format((float) $l['debit'], 2, '.', ''), 'credit' => number_format((float) $l['credit'], 2, '.', '')], $lines) : [
                 ['account_code' => $account, 'debit' => $amount, 'credit' => '0.00'],
                 ['account_code' => $oldAccount, 'debit' => '0.00', 'credit' => $amount],
             ],

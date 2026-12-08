@@ -165,12 +165,12 @@ html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
             </div></div>
             <p class="nha-kpi-sub">Work in process in this category</p>
         </div>
-        <div class="nha-sc nha-sc-amber wip-card-btn" id="wip-cardbox-transfer" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more that still need to be transferred">
+        <div class="nha-sc nha-sc-amber wip-card-btn" id="wip-cardbox-transfer" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">For Transfer</div>
                 <div class="nha-sc-val" id="wip-card-transfer">—</div>
             </div></div>
-            <p class="nha-kpi-sub">90% or more of completion, not yet transferred</p>
+            <p class="nha-kpi-sub">SWA 90% or more and MOA uploaded, until the transfer JEV is approved</p>
         </div>
         <div class="nha-sc nha-sc-green wip-card-btn" id="wip-cardbox-completed" data-status="completed" role="button" tabindex="0" title="Show the transferred (and 100% paid) projects">
             <div class="nha-sc-top"><div>
@@ -459,7 +459,7 @@ function wip_render0(rows, error) {
     if (!rows.length) {
         const why = error ? 'The list could not be loaded: ' + error + ' Press Refresh to try again.'
             : wip_status === 'completed' ? 'No completed ' + wip_tabTitle + ' projects yet. A project shows here once it is transferred or paid 100%.'
-            : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (90% or more of completion).'
+            : wip_status === 'transfer' ? 'No ' + wip_tabTitle + ' projects are waiting for transfer (SWA percentage 90% or more, with the MOA uploaded, until the transfer JEV is approved).'
             : 'No ' + wip_tabTitle + ' work in process found. A project shows here once its pro-forma JEV was submitted.';
         tbody.innerHTML = '<tr><td colspan="14"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No data available.</span><div class="nha-empty-text">' + wip_esc(why) + '</div></div></td></tr>';
         return;
@@ -489,8 +489,8 @@ function wip_render0(rows, error) {
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    ${(Number(r.percent_completion) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="wip-menu-divider"></div>
-                    <button type="button" class="wip-menu-item" onclick="wip_closeMenus();wip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + wip_esc(r.transfer_jev_no) : 'Percentage of Completion reached 90%'}">
+                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="wip-menu-divider"></div>
+                    <button type="button" class="wip-menu-item" onclick="wip_closeMenus();wip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + wip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + wip_esc(r.transfer_jev_no) : 'Transfer to MI/PED'}
                     </button>` : ''}
@@ -595,7 +595,7 @@ async function wip_loadBilling(r) {
 }
 function wip_closeView() { wip_$('wip-overlay').classList.remove('open'); }
 
-/* ── Actions → Transfer to MI/PED: the reclassification pro-forma JEV (offered once the Percentage of Completion reaches 90%) ──
+/* ── Actions → Transfer to MI/PED: the reclassification pro-forma JEV (offered once the SWA percentage reaches 90% and the MOA is uploaded) ──
    Original entry (read-only): Debit the WIP sub-ledger, Credit Accounts Payable. Transfer entry: Debit the NEW account the user chooses
    (Completed Development for Sale - Land / Building, Land, Building / Community Facilities), Credit the old WIP sub-ledger. The book comes from the original JEV. */
 let wip_tr = null;
@@ -694,7 +694,7 @@ function wip_trOpen(d) {
         <div class="wip-card"><h4>Project</h4><div class="wip-grid">
             <div><div class="wip-k">SWA No. / RFA No.</div><div class="wip-v">${wip_esc(d.swa_number)} / ${wip_dash(d.rfa_number)}</div></div>
             <div><div class="wip-k">Name of Project</div><div class="wip-v">${wip_dash(d.project_name)}</div></div>
-            <div><div class="wip-k">Percentage of Completion</div><div class="wip-v">${wip_bar(d.percent_completion)} <span style="color:var(--afims-text-muted,#62657E);">(paid ${f(d.amount_paid)})</span></div></div>
+            <div><div class="wip-k">SWA Percentage (Physical Accomplishment)</div><div class="wip-v">${wip_bar(d.percent_completion)} <span style="color:var(--afims-text-muted,#62657E);">(paid ${f(d.amount_paid)})</span></div></div>
         </div></div>
         <div class="wip-card">
             <div class="wip-pf-title">Pro-forma JEV — reclassification / transfer</div>
