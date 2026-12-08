@@ -540,7 +540,7 @@ function nd_amountCell(v) {
 }
 
 const nd_refLink = r =>
-    `<a href="#" class="nha-tbl-link nha-mono ndr-ref" onclick="event.preventDefault();nd_view(${Number(r.id)})">${nd_esc(r.saro_id || '—')}</a>`;
+    `<a href="#" class="nha-tbl-link nha-mono ndr-ref" onclick="event.preventDefault();nd_view(${Number(r.id)})">${nd_esc(r.reference_id || '—')}</a>`;
 
 /* ── Table ───────────────────────────────────────────────────────
    GET /fund_tracking/list?type=NDRRMC — a flat list (an NDRRMC record has no parent and no children), paged by the API. */
@@ -745,7 +745,7 @@ async function nd_view(id) {
         const text = v => (has(v) ? nd_esc(v) : nd_dash);
 
         // title: "NDRRMC ID <ref>" and the tracking type as a badge
-        $nd('ndr-view-title').innerHTML = `NDRRMC ID <span class="ndrv-ref">${nd_esc(d.saro_id || '#' + d.id)}</span>`
+        $nd('ndr-view-title').innerHTML = `NDRRMC ID <span class="ndrv-ref">${nd_esc(d.reference_id || '#' + d.id)}</span>`
             + (type ? `<span class="ndrv-badge nha-bdg nha-bdg-navy">${nd_esc(type)}</span>` : '');
 
         let html = `<div class="ndrv-stats">${nd_vstat('Amount', d.amount)}</div>`;
@@ -824,7 +824,7 @@ function nd_findRecord(id) { return nd.rows.find(r => Number(r.id) === id) || nu
 async function nd_delete(id) {
     id = Number(id);
     const rec = nd_findRecord(id);
-    const ref = (rec && rec.saro_id) || '#' + id;
+    const ref = (rec && rec.reference_id) || '#' + id;
     if (!confirm(`Delete NDRRMC record ${ref}? This cannot be undone.`)) return;
 
     window.PagePreloader?.show();
@@ -879,7 +879,7 @@ function nd_exportRows(records, unitKey) {
     const unit = NDR_UNITS[unitKey] || NDR_UNITS.full;
     const scale = v => { const s = (parseFloat(v) || 0) / unit.divisor; return Number(s.toFixed(nd_decimals(s))); };
     return records.map(r => [
-        r.saro_id || '',
+        r.reference_id || '',
         (r.description || '').trim(),
         r.nature_of_fund?.name || '',
         r.fiscal_year ? 'FY ' + r.fiscal_year : '',

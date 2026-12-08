@@ -2,9 +2,26 @@
 
 namespace PHPMaker2024\FIMS;
 
+use PHPMaker2024\FIMS\Service\GlobalService;
 use PHPMaker2024\FIMS\Service\PricingRequestService;
 
 $PricingRequestService = new PricingRequestService();
+
+// Who may write pricing requests: the Financial Management Department (the user's RC, by rc_code — GlobalService::isFmdUser) and the superadmin
+// (GlobalService::isSuperAdminUser, the built-in administrator included: the session's id -1 arrives here as 0 and its level -1 is read instead). Everybody
+// else — Accounting, the other offices, a user with no RC — only reads. Called first by add, update, delete and the attachment delete; returns the 403
+// response to send, or null to go on. pricing-page.php hides the same buttons ($_prq_canManage).
+$pricingRequestDenied = function ($request, $response) {
+    $uid = (int) $request->getAttribute('user_id');
+    if (GlobalService::isSuperAdminUser($uid > 0 ? $uid : null) || GlobalService::isFmdUser($uid)) {
+        return null;
+    }
+
+    return $response->withJson([
+        'success' => false,
+        'message' => 'Only the Financial Management Department can create, change or delete pricing requests.',
+    ], 403);
+};
 
 // A save that carries new supporting-document files arrives as multipart FormData:
 // the normal payload is a JSON string in the 'data' field and the files are
@@ -71,7 +88,10 @@ $app->get('/pricing_requests/read/{id}', function ($request, $response, $args) u
 
 // Create. body: the form fields (project_code required) + supporting_documents:
 //   [ { document_name, link } | { document_name, file_index } | { attachment_id, document_name } ]
-$app->post('/pricing_requests/add', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestParseBody, $pricingRequestStatus) {
+$app->post('/pricing_requests/add', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestParseBody, $pricingRequestStatus, $pricingRequestDenied) {
+    if ($denied = $pricingRequestDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $pricingRequestParseBody($request);
         if (empty($body)) {
@@ -88,7 +108,10 @@ $app->post('/pricing_requests/add', function ($request, $response, $args) use ($
 
 // Update. PUT (plain JSON) — or POST when new files are attached, because PHP only
 // fills $_FILES / multipart bodies on POST (the form switches method for that).
-$app->map(['PUT', 'POST', 'PATCH'], '/pricing_requests/update/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestParseBody, $pricingRequestStatus) {
+$app->map(['PUT', 'POST', 'PATCH'], '/pricing_requests/update/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestParseBody, $pricingRequestStatus, $pricingRequestDenied) {
+    if ($denied = $pricingRequestDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $body = $pricingRequestParseBody($request);
         if (empty($body)) {
@@ -104,7 +127,10 @@ $app->map(['PUT', 'POST', 'PATCH'], '/pricing_requests/update/{id}', function ($
 })->add($jwtMiddleware);
 
 // Delete a request together with its supporting documents
-$app->delete('/pricing_requests/delete/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus) {
+$app->delete('/pricing_requests/delete/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus, $pricingRequestDenied) {
+    if ($denied = $pricingRequestDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $result = $PricingRequestService->delete($args['id']);
 
@@ -130,7 +156,10 @@ $app->get('/pricing_request_attachments/list', function ($request, $response, $a
 })->add($jwtMiddleware);
 
 // Delete one supporting document (soft delete)
-$app->delete('/pricing_request_attachments/delete/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus) {
+$app->delete('/pricing_request_attachments/delete/{id}', function ($request, $response, $args) use ($PricingRequestService, $pricingRequestStatus, $pricingRequestDenied) {
+    if ($denied = $pricingRequestDenied($request, $response)) {
+        return $denied;
+    }
     try {
         $result = $PricingRequestService->deleteAttachment((int) $args['id']);
 

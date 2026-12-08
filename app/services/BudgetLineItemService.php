@@ -111,6 +111,12 @@ class BudgetLineItemService
      * lockAndGetAvailable() re-checks at approval time — NOT suggested_amount itself, which is now a stable,
      * never-depleted figure (see this class's Earmarks section header comment).
      *
+     * revised_amount is that same line BEFORE anything is taken off it (BudgetLineBalanceSql::revisedExpr() =
+     * suggested_amount + adjustment). It is what the Memo Request form shows as "COB Balance" next to the
+     * CBA Issued drill-down (budget-allocation-form.php's baaShowEarmarksPanel()): COB Balance less what the
+     * listed CBAs hold IS available_amount, so the two must come from different expressions — sending only
+     * available_amount made the panel show the net figure twice and the deductions appear not to have happened.
+     *
      * $rcId — see approvedConditions()'s own doc comment: scopes to the caller's own office (plus its
      * descendants), '' (an admin) leaves it system-wide.
      */
@@ -139,6 +145,7 @@ class BudgetLineItemService
                            CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_code END AS account_code,
                            CASE WHEN brp.project_code IS NOT NULL THEN NULL ELSE coa.account_title END AS account_title,
                            li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
+                           '.BudgetLineBalanceSql::revisedExpr('li').' AS revised_amount,
                            '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
                            li.particulars, st.name AS status_name,
                            ct.name AS component_name, sct.name AS sub_component_name, ps.name AS program_source_name
@@ -583,14 +590,34 @@ class BudgetLineItemService
     }
 
     /**
-     * A COE (Corporate Operating Expenditure) account code, by the same convention the rest of the app
-     * uses (CobService::expenseClassSql(): account_code prefix '1' = CO/Capital Outlay, everything else =
-     * COE). Used to keep a direct draw (no Parent CBA, no Project — see createDirectEarmarkForRfaApproval())
-     * from being used to sneak a CO line around the normal CBA flow.
+     * May this account code be drawn against DIRECTLY (no Parent CBA, no Project — see
+     * createDirectEarmarkForRfaApproval())? The point of the rule is to stop CAPITAL OUTLAY being
+     * sneaked around the normal CBA flow, nothing more.
+     *
+     * The app's shorthand for that is CobService::expenseClassSql(): account_code LIKE '1%' = CO,
+     * everything else = COE. That shorthand is too wide here — '1' is the whole ASSET side of the
+     * chart of accounts, not just capital outlay — so it also caught the CASH group, '1-01':
+     *
+     *   1-01-01-010  Cash-Collecting Officers
+     *   1-01-01-020  Petty Cash          <- what a petty cash fund's own RFA is raised against
+     *   1-01-02-0xx  Cash in Bank-Local Currency, …
+     *
+     * Cash is not capital outlay, and an RFA for a petty cash fund has no CBA or project behind it —
+     * a direct draw is exactly what it is. So '1-01' is allowed through and the rest of the '1' side
+     * (1-02 investments, 1-03 receivables, … 1-07 PPE) stays refused as before.
+     *
+     * Used by nonCoeLineItemIds(), which both the create/update-time validation
+     * (BudgetAllocationService::validateReferences()) and the approval-time re-check call — so the
+     * two can never disagree about what a direct draw may name.
      */
     private function isCoeAccountCode(?string $accountCode): bool
     {
-        return trim((string) $accountCode) !== '' && !str_starts_with(trim((string) $accountCode), '1');
+        $code = trim((string) $accountCode);
+        if ($code === '') {
+            return false;
+        }
+
+        return !str_starts_with($code, '1') || str_starts_with($code, '1-01');
     }
 
     /**

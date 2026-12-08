@@ -1441,7 +1441,7 @@ a zero left blank on an RFA row.
 
 **Payload**: `saro { reference, description, date, amount }`, `ncas [{ reference, date, amount }]`, `obligations [{ number, payee, particulars, obligated, disbursed }]`, optional `rc_name`,
 `as_of` (default today), `note`. The payable, totals and balances are worked out here from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>]`.
-**Data / UI** — `status-of-fund-page.php` (header **Print Statement**, or NG Subsidy's print icon): `GET /status_of_fund/saros` + `GET /status_of_fund/statement/{id}?rc_id=` →
+**Data / UI** — `status-of-fund-page.php` (a click on a SARO row of the register, or the header **Print Statement**): `GET /status_of_fund/saros` + `GET /status_of_fund/statement/{id}?rc_id=` →
 `POST /print/sof`; the preview is that PDF itself, with **Print** and **Download PDF**. The obligations are the RFAs / LAAs **connected** to the SARO (its number picked on the RFA form — exact), plus the RFAs / LAAs on the lines of the supplemental budgets linked to
 the SARO, or — with none — those that name no SARO matched by its Sub-Program; and the RC filter: `system_docs/modules/STATUS-OF-FUNDS.md`.
 
@@ -1461,6 +1461,8 @@ $cfg['orientation'] ?? 'portrait'`), because the layout depends on the data. Col
 
 - **Title block**: NHA logo | the page's title lines (agency, statement title, book / office or "As at …", date, "(In Philippine
   Peso)") | Pambansang Pabahay + Bagong Pilipinas; then the table, the "I HEREBY CERTIFY …" paragraph and the signature line.
+- **Filter:** when the page's **GL Account** (account types) filter is on, the title block carries one more line after the date,
+  e.g. "GL Account: Asset, Liability". The Excel sheet shows the same line.
 - **Rows** follow the page's own styling (`.fims-report-table-*`): `major` section band, `group` (shaded, uppercase), `subgroup`
   (bold, indented), `account` (indented), `contra` (italic), `netvalue` (bold, ruled above), `subtotal` (bold, ruled above),
   `grand` (shaded, ruled above and below). A zero prints `-`, a negative in brackets.
@@ -1546,7 +1548,7 @@ calls the same helper.
 | General Ledger — `general-ledger-page.php` (header Print ▾ → **Subsidiary Ledger** — lists the book + year sheets with SL data; or the SL popup's Print SL) | Subsidiary Ledger / Print SL | SL | `GET /general_ledger/ledger-sl` (that book and year) → `prp_glSlPayload`: a sheet per SL with postings, plus the GL account's own postings; Book → Fund |
 | Subsidiary Ledger — `subsidiary-ledger-page.php` (not in the sidebar; header, shown once one SL code is picked) | Print | SL | the loaded ledger (`GET /general_ledger/subsidiary-ledger`) → `prp_slPayload`: one SL, one sheet; Book → Fund; GL account = the SL account's parent (looked up) |
 | Trial Balance — `trial-balance-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | TB (PDF) | the rows the page loaded (`GET /general_ledger/trial-balance`) → `POST /print/tb`; Excel is built in the browser (ExcelJS) from the same rows |
-| Status of Funds — `status-of-fund-page.php` (header **Print Statement**, or NG Subsidy's print icon) | pick a SARO (and optionally an RC) → preview → Print / Download PDF | SOF (PDF) | `GET /status_of_fund/statement/{id}?rc_id=` → `POST /print/sof`; no Excel |
+| Status of Funds — `status-of-fund-page.php` (a click on a SARO row, or the header **Print Statement**) | the SARO clicked (the picker can change it; optionally an RC) → preview → Print / Download PDF | SOF (PDF) | `GET /status_of_fund/statement/{id}?rc_id=` → `POST /print/sof`; no Excel |
 | Balance Sheet — `balance-sheet-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | BS (PDF) | the table on screen (any View) via `bs_sheetModel()` → `POST /print/bs`; Excel is built in the browser (ExcelJS) from the same model |
 | Income Statement — `income-statement-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | IS (PDF) | the table on screen (any View) via `is_sheetModel()` → `POST /print/is`; Excel is built in the browser (ExcelJS) from the same model |
 | Statement of Changes — `statement-of-changes-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | SC (PDF) | the table on screen (Consolidated or one book) via `sc_sheetModel()` → `POST /print/sc`; Excel is built in the browser (ExcelJS) from the same model |

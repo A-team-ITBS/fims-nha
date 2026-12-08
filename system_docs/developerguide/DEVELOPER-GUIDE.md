@@ -158,9 +158,10 @@ route. Recipe, with a real example (`BudgetReqPage`):
    for role-based UI gating (see §5), fetches data client-side with
    `'X-Authorization': 'Bearer ' + ew.API_JWT_TOKEN`. Styling: wrap the page in
    `<div id="<x>-root" class="nha-root">`, start it with the `app-page-header` banner and build it from the
-   global classes in `_shared/css/nha-fims.css` — look for an existing class first and write a page style
-   only when none fits; no new stylesheet, no font `<link>`, no hard-coded font sizes or colours (see
-   **§5 → Global styles**).
+   global classes in `_shared/css/nha-fims.css`. **Required:** use its classes and variables before writing
+   any page `<style>` or inline style, in the order given in **§5 → Global styles** ("REQUIRED: use
+   `nha-fims.css` before you write a custom style"). No new stylesheet, no font `<link>`, no hard-coded font
+   sizes, colours, radii or shadows.
 4. **Page class** — `models/BudgetReqPage.php`. Clone of an existing single-page model
    (e.g. `models/MainDashboard.php`), renaming `PageObjName` / `CurrentPageName` / breadcrumb /
    heading. PSR-4 autoload — no `composer dump-autoload` needed for a new class under `models/`.
@@ -260,14 +261,46 @@ the opt-in `.nha-legacy` form kit → token wiring.
 - Use the **type scale** and **`u-` utilities** instead of hard-coded `font-size` / `font-weight` / `font-family`.
 - Colours: use the `--afims-*` tokens (or the `.nha-root` vars such as `--navy`, `--txt`, `--muted`), never a bare
   hex, so dark mode works by itself. Dark-mode overrides use `html.afims-dark[data-bs-theme="dark"] …`.
-- **Shared classes first — a page style is the last resort.** Before writing any CSS for a page, search
-  `_shared/css/nha-fims.css` for a class that already does it, and use it, together with the `u-` utilities and the
-  tokens. Only when nothing there fits:
-  1. if other pages could use it too, add it to `nha-fims.css` (in section 6, with a comment saying what it is for and
-     its class names) and use it from there;
-  2. only a rule that is truly specific to this one page (for example a table's `min-width`) goes in the page's own
-     `<style>` block, every selector scoped under the page root id (`#bgr-root .my-thing { … }`), using tokens
-     (`var(--fs-sm)`, `var(--font-mono)`, `var(--bdr)`, `--afims-*`), never hard-coded px font sizes, font names or hex colours.
+- **REQUIRED: use `nha-fims.css` before you write a custom style.** Every page must be styled from the classes and
+  variables in `_shared/css/nha-fims.css` (plus the `--afims-*` colour tokens from `_shared/css/custom.css`). A page
+  `<style>` block, an inline `style="…"` attribute or a style set from JavaScript (`el.style.color = …`) is allowed
+  **only after** you have followed these steps in this order:
+  1. **Search the stylesheet for a class.** Look in `_shared/css/nha-fims.css` (the class list is in the comment above
+     section 6, and the table below covers the common needs) and in the `u-` utilities. If one does the job, use it.
+     Combining classes (`nha-btn nha-btn-sm`, `amt-cell u-nowrap`) is the normal way to get a variant.
+  2. **If no class fits but other pages could use it, add it to `nha-fims.css`.** Put it in section 6 with a comment
+     saying what it is for and its class names, build it from the variables below, and use it from there. Don't
+     keep it in the page, even if only one page uses it today.
+  3. **Only a rule that is truly specific to this one page goes in the page's own `<style>` block** (for example
+     one table's `min-width`, or a column width). Every selector is scoped under the page root id
+     (`#bgr-root .my-thing { … }`), and every value comes from a **variable** in the table below: no hard-coded
+     px font sizes, font names, hex / `rgb()` colours, radii or shadows.
+  4. **Inline styles** are only for a value computed at run time (a bar's `width:${pct}%`) and for showing / hiding
+     an element (`display: none`). Anything else is a class.
+
+  When a page does need its own `<style>`, add a short comment above each rule saying why no shared class could do
+  it. Code review sends back a page whose `<style>` repeats something `nha-fims.css` already has.
+
+  **Variables a page style must use** (never write the raw value):
+
+  | For | Use | Defined in |
+  |---|---|---|
+  | Font family | `--font-body`, `--font-heading`, `--font-mono` (inside `.nha-root` also `--font`, `--mono`) | `nha-fims.css` §2 |
+  | Font size | `--fs-2xs` `--fs-xs` `--fs-sm` `--fs-base` `--fs-md` `--fs-lg` `--fs-xl` `--fs-2xl` `--fs-3xl` (table below) | `nha-fims.css` §2 |
+  | Font weight / line height / letter spacing | `--fw-normal` … `--fw-bold`, `--lh-none` … `--lh-relaxed`, `--ls-tight` … `--ls-wider` | `nha-fims.css` §2 |
+  | Text colour | `--txt` (main), `--body` / `--sec` (secondary), `--muted` (disabled), `--navy` (headings) | `.nha-root` (§6) |
+  | Surfaces and borders | `--card`, `--surf`, `--surf2`, `--bdr`, `--bdr-lt`, `--navy-lt`, `--navy-bdr` | `.nha-root` (§6) |
+  | Status colours (text / soft background) | `--green` `--green-bg` `--green-txt`, `--red` `--red-bg` `--red-txt`, `--amber` `--amber-bg` `--amber-txt`, `--blue-bg` `--blue-txt` (also teal / purple / orange) | `.nha-root` (§6) |
+  | Radius / shadow | `--r` (12px), `--rs` (7px), `--rxs` (5px); `--sh-sm`, `--sh-md`, `--sh-hdr` | `.nha-root` (§6) |
+  | Page spacing / modal width | `--page-gutter`, `--page-pad-y`, `--page-max-width`; modal widths only through the `u-modal-*` classes | `nha-fims.css` §2 |
+  | Any other colour (outside `.nha-root`, charts, sidebar) | `--afims-*`, e.g. `--afims-primary`, `--afims-text-muted`, `--afims-border`, `--afims-chart-1` … `-6` | `_shared/css/custom.css` |
+
+  The `.nha-root` variables only exist inside an element with `class="nha-root"`; outside it, use the `--afims-*`
+  token the variable points to. Both switch to the dark palette by themselves, which a raw hex can't do.
+
+  **Before you commit a page, check it:** search the page for `<style`, `style="` and `.style.`, and for `px`, `#` hex
+  colours, `rgb(` and font names inside them. Each hit must be a step-3 or step-4 case above; anything else moves
+  to a shared class.
 
   Common needs and the class to use:
 
@@ -532,7 +565,7 @@ The furthest-along business workflow in the repo — a Budget Request → Revisi
 | Budget Proposal | `app/pages/budget-prop-page.php` (+ the shared `form/budget-req-form.php` helpers, `form/budget-processing-form.php`, `readone/budget-preview-readone.php`) + `BudgetReqService.php` + `app/routes/fmd_budget_req.php` | `fims.budget_req` (+ its program / project / line-item tables) | The Financial Management Department's list of every Regional / District office's request: Submission Ref No., Region / Originating Unit, Submitted Date (`budget_req.submitted_at`), Amount, Status. Fetched from `GET /fmd/budget_req/list`, which fixes the scope server-side (every Regional / District office, for any logged-in user — no longer FMD only) — the page sends no RC parameters |
 | Budget Revision | `app/pages/budget-revision-page.php` + `form/budget-rev-form.php` + `form/budget-rev-review.php` + `BudgetRevisionService.php` + `app/routes/budget_revision.php` | `fims.budget_req`, `budget_revision` | Revises an existing approved request; the Add/Edit form has Revision / Realignment / Supplemental tabs (a Realignment moves funds to a To budget line; a Supplemental request adds a NEW SARO-funded project — its project, budget lines and ledger rows are only created when it is approved, with a generated project code and the amount going to the COB's Amendment column) and the table's Type column shows `budget_revision.request_type`; `budget-rev-review.php` is the approve/reject reviewer modal (`PUT /budget_revision/review/{id}`) |
 | Memo Request (CBA / RFA / LAA) | `app/pages/memo-req-page.php` (list, tabbed CBA/RFA/LAA) + `form/budget-allocation-form.php` (the Add/Edit form, opened as a modal, `window.cbaModal`) + `readone/memo-process-readone.php` (FMD's Approve/Return review screen) + `BudgetAllocationService.php` + `app/routes/budget_allocation.php` | `fims.budget_allocation`, `fims.budget_line_item_earmark` (+ `budget_line_items` it reserves against) | Built out 2026-11-10/12 (§7.3/§7.5's old issues are resolved by this — see there). One table, one `allocation_type` column drives three document types: **CBA** (Certificate of Budget Allocation, the root reservation against a budget line item — no Program/Sub-Program/Project fields in the form), **RFA** (Request for Fund Allotment, draws down a parent CBA, used under ₱50M) and **LAA** (Letter of Advice of Allotment, same conversion as RFA, ₱50M and up) — both require picking a Parent CBA (`GET /budget_allocation/all?allocation_type=CBA&status=Approved`). FMD review chain (`PATCH /budget_allocation/process/{id}`): `For Review` (Budget Officer) → `For Division Chief` (Division Chief) → `For Division Manager` → `For Department Manager` → `Approved`, or returned one step back; only FMD users (rc_code `35-074-0000000-032`) holding the current step's user level may act — everyone else gets a read-only "Process" action hidden and sees only their own office's requests (server-decided, not client-sent). On final Approval the request gets a server-generated `allocation_number` (template varies by type — `CBA 2026-42-86-01` / `2642-87-01` / `LAA 2026-42-01`, see `app/routes/README.md`) and an `active` row is inserted/converted in `budget_line_item_earmark` (see `system_docs/ERD/README.md` §2.1). An Approved RFA also soft-links (`budget_allocation.dv_id`, no FK) to the one Disbursement Voucher it's currently drawn into — LAA isn't wired into the DV module yet. Supporting Documents upload via `file_upload.php` (§8.5-adjacent, see `app/routes/README.md`) |
-| Corporate Operating Budget (COB) — Monitoring menu | `app/pages/cob-page.php` + `readone/cob-readone.php` (the View modal, `window.cobModal`) + `readone/cob-report-readone.php` (Generate Report → PDF / Excel, `window.cobReport`) + `CobService.php` + `CobReportService.php` + `XlsxWriter.php` + `app/routes/cob.php` | `fims.budget_req` and what hangs off it: `budget_req_program`, `budget_req_project`, `budget_line_items`, `budget_req_project_attachment`, plus `budget_line_item_earmark` / `budget_allocation` for what CBAs / RFAs / LAAs drew | Read-only monitoring of **Approved** budget requests only, in the columns of the Corporate Operating Budget Monitoring sheet (Approved Amount, Revision / Realignment, Revised Amount, CBA Requested, Available for Earmarking, RFA Approved, LAA Issued, Remaining Balance; Approved Amount = `budget_line_items.suggested_amount`). See `system_docs/modules/COB-MONITORING.md` |
+| Corporate Operating Budget (COB) — Monitoring menu | `app/pages/cob-page.php` + `readone/cob-readone.php` (the View modal, `window.cobModal`) + `CobService.php` + `app/routes/cob.php`; the PDF / Excel reports are a page of their own (**Reports → COB**): `app/pages/cob-report.php` + `readone/cob-report-preview-readone.php` (Report Preview, `window.cobReportPreview`) + `CobReportService.php` + `XlsxWriter.php` | `fims.budget_req` and what hangs off it: `budget_req_program`, `budget_req_project`, `budget_line_items`, `budget_req_project_attachment`, plus `budget_line_item_earmark` / `budget_allocation` for what CBAs / RFAs / LAAs drew | Read-only monitoring of **Approved** budget requests only, in the columns of the Corporate Operating Budget Monitoring sheet (Approved Amount, Revision / Realignment, Revised Amount, CBA Requested, Available for Earmarking, RFA Approved, LAA Issued, Remaining Balance; Approved Amount = `budget_line_items.suggested_amount`). See `system_docs/modules/COB-MONITORING.md` |
 | Fiscal Year | `FiscalYearService.php` + `app/routes/fiscal_year.php` | `fims.fiscal_year` (reads `budget_req`) | Read key is `{fiscal_yr}`, not `{id}`. Create/delete only, no update route. No dedicated page — feeds dropdowns on the budget pages |
 | Expense Class | `ExpenseClassService.php` + `app/routes/expense_class.php` | `fims.expense_class` | Standard CRUD shape. No dedicated page — dropdown source |
 | Component Type | `ComponentTypeService.php` + `app/routes/component_type.php` | `fims.component_type` | Standard CRUD shape. Used by the Budget Processing line-item form |
@@ -887,7 +920,9 @@ schema-level detail — the summary of what's new, and where each piece lives:
   `PUT /voucher/journal-entry/update/{id}`, `DELETE /voucher/journal-entry/delete/{id}`,
   `POST /voucher/journal-entry/{id}/post` (the standalone equivalent of a DV's
   `FOR_ACCOUNTING → FOR_TREASURY` transition triggering a post). The Add-JEV form lives in
-  `app/pages/journal-entry-voucher.php` (the JEV-register page, +411 lines).
+  `app/pages/journal-entry-voucher.php` (the JEV-register page, +411 lines). Deep link:
+  `JournalEntryVoucher?new_jev_saro=<SARO Reference ID>` opens that Add form with **Reference No.** filled in
+  (`jaf_openAddForSaro()`; nothing else is prefilled) — it is where the Funding Registry's **Create JEV** row action lands.
 - **JEV register page / view.** `app/pages/journal-entry-voucher.php` lists JEVs from the new
   `fims.v_journal_entry_vouchers` view (`05 - views/02`) — one row per JEV header with its DV, book,
   and both `jev_status`/`dv_status` labels. `GET /voucher/journal-entries` now reads this view and
@@ -919,17 +954,19 @@ One table, `fims.fund_tracking`, backs **4 distinct pages** filtered by `trackin
 | Page | Files | Filter | Purpose |
 |---|---|---|---|
 | SARO / NCA Tracking | `app/pages/saro-registry-page.php` + `form/saro-processing-form.php` | `tracking_type IN (SARO, NCA)`, `exclude_nature_of_fund=SUPPLEMENTAL` | One tree table, no tabs: every SARO is a parent row with its NCA releases nested under it (an NCA with no SARO is a row of its own), and the Tracking Type filter (All Types / SARO / NCA — NCA is a flat list) narrows it. Columns run Date → Amount → NCA Received → Unreleased (a SARO's amount less its NCAs, calculated from the NCAs, not read from the stored `unreleased` column; an NCA has no Nature of Fund). The entry form opens with "What are you adding?" (SARO or NCA, `$sarTypeFirst`); choosing SARO removes the parent field (a SARO has no parent and is saved with `parent_id` null); choosing NCA shows a **SARO** field (SAROs only) for the SARO it was released under |
+| Funding Registry | `app/pages/fund-registry-page.php` (+ the SARO / Trust Fund forms below, picked by type through `$sarLockType` / `$sarOrForm`) | tabs **All / SARO / Trust Fund / NDRRMC** (`tracking_type` SARO · TRUST · NDRRMC; an NCA is not a tab — it lives under its SARO, an OR under its Trust Fund) | One register for the whole table; the old SARO, Trust Fund and NDRRMC pages are untouched. **A Trust Fund and an NDRRMC record are the same form here — `form/trust-fund-form.php`, `window.trustFundModal.open(id?, { type: 'NDRRMC' })` (the SARO form is SARO / NCA / OR only on this page).** Part 1 General Information of that form is the funding agreement — Reference ID, Fiscal Year, Fund Source (`fund_source`: TF - NGA · TF - LGU · NDRRMC · Other External Funds; fixed to NDRRMC on an NDRRMC record, NDRRMC switched off on a Trust Fund), Funding Agency (`agency_name`, typed or picked), Type of Funding Authority (`funding_authority_type`: MOA · Fund Transfer Agreement · Grant Agreement · Others), Document Reference No. (`document_reference_no`), Date of Agreement (`agreement_date`), Subject to Liquidation (`subject_to_liquidation`, which shows the required Liquidation Deadline, `liquidation_deadline`) and the Approved Funding Amount (`amount`); choosing Other External Funds shows **Name of External Fund** (`external_fund_name`, required then, cleared for any other source) — picked from the external funds already entered (`GET /fund_tracking/external-funds`: the distinct names on live records, no table of its own) or typed to add a new one; it also has optional **Supporting Documents** (after Remarks — drag a file or click to upload, ≤ 25MB via `POST /upload/file`, or a link for a bigger one; saved the SARO form's way: the record first, then `POST /upload/multi-upload` → `multiple_node_id` PATCHed onto it; View Details lists them); the columns come from `03 - alter_table/91` and `92` (until they are run every `fund_tracking` read fails — `baseSelect()` selects them), `FundTrackingServices::normalizeAgreementFields()` checks them (codes in `FUND_SOURCES` / `FUNDING_AUTHORITY_TYPES`; a deadline is required while subject to liquidation and cleared otherwise) and every read returns them with `fund_source_label` / `funding_authority_type_label`. The NDRRMC tab's columns are the Trust Fund tab's without the ORs; the Date column shows the Date of Agreement when there is one. Its **SARO tab** is the only one with Part 2 and the approval flow (below): it sets `$sarSaroSteps = true` before including `saro-processing-form.php`, which turns the form into two steps; `saro-registry-page.php` doesn't, so it keeps the one-step form |
 | Supplemental Fund Tracking | `app/pages/supplemental-funds-page.php` | `nature_of_fund = SUPPLEMENTAL` | Flat list, no tree |
-| Trust Funds | `app/pages/trust-funds-page.php` + `form/trust-fund-form.php` | `tracking_type = TRUST` | One tree table, no tabs: each Trust Fund is a parent row with its Official Receipts nested under it (an OR with no Trust Fund is a row of its own); the Trust Fund form takes a typed 4-digit Fiscal Year |
+| Trust Funds | `app/pages/trust-funds-page.php` + `form/trust-fund-form.php` | `tracking_type = TRUST` | One tree table, no tabs: each Trust Fund is a parent row with its Official Receipts nested under it (an OR with no Trust Fund is a row of its own); the Trust Fund form takes a typed 4-digit Fiscal Year and carries the funding-agreement Part 1 fields (see Funding Registry above) |
 | Fund Sourcing Dashboard | `app/pages/fund-sourcing-dashboard-page.php` | (aggregated, no single filter) | Summary view over the whole table — `GET /fund_tracking/fund_sourcing_determination` / `/supplemental_status_summary` / `/dashboard` |
-| Status of Funds | `app/pages/status-of-fund-page.php`, `app/routes/status_of_fund.php`, `app/services/StatusOfFundService.php` | NG Subsidy (SARO + NCA) · Trust Funds (TRUST + OR) · Corporate Receipts (CORPORATE RECEIPT budget lines) — no Supplemental source; budget lines count by Type of Fund | Registry → Status of Funds, read-only: funds available / disbursed / balance per fund source (disbursed = the RELEASED voucher linked to each SARO through `fund_tracking.dv_id`), a per-program split, the SARO → NCA tree and a per-SARO Status of Funds statement printed as a PDF (SOF). No new table. See `system_docs/modules/STATUS-OF-FUNDS.md` |
+| Fund Utilization Monitoring | `app/pages/fund-utilization-monitoring-page.php`, `app/routes/fund_utilization.php`, `app/services/FundUtilizationService.php` (+ `StatusOfFundService::fetchFundStatement()` / `fundFigures()`, `StatusOfFundPrintService` `fund_label`) | the approved SAROs · Trust Funds · NDRRMC records (tabs), filtered by year / region / program / project, each with its authority, released, obligated, disbursed, balance and utilization; read-only, prints nothing — on the SARO tab, clicking a SARO row opens its composition as a table in the Status of Funds sheet's layout (PAYEE · PARTICULARS · RFA/LAA # · OBLIGATED, in the page's **Amount Unit** — Pesos / Thousand / Million, a browser-side display filter that also drives the cards, headers, table and TOTAL; `GET /fund_utilization/statement/{id}`), the earlier PDF details dialog having been taken off on 2026-12-07 — `system_docs/modules/FUND-UTILIZATION.md` |
+| Status of Funds | `app/pages/status-of-fund-page.php`, `app/routes/status_of_fund.php`, `app/services/StatusOfFundService.php` | NG Subsidy (SARO + NCA) · Trust Funds (TRUST + OR) · Corporate Receipts (CORPORATE RECEIPT budget lines) — no Supplemental source; budget lines count by Type of Fund | Registry → Status of Funds, read-only: since 2026-12-08 the page is the SARO / Trust Fund / NDRRMC register of Fund Utilization Monitoring (`GET /fund_utilization/list`, `FundUtilizationService`) and a click on a SARO row prints that SARO's Status of Funds statement as a PDF (SOF). The fund-source figures below (disbursed = the RELEASED voucher linked to each SARO through `fund_tracking.dv_id`, per-program split, SARO → NCA tree) are still served by `GET /status_of_fund/overview` / `/source/{key}` but no longer drawn. No new table. See `system_docs/modules/STATUS-OF-FUNDS.md` |
 
 `unreleased` (and `sub_program_code`) were dropped from `fims.fund_tracking` (`_assets/sql/01 - fims/03 - alter_table/41`, destructive: the values were lost);
 `unreleased` NUMERIC(18,2) is back (`03 - alter_table/47`, backfilled by `48`): on a SARO it is its **balance** — the SARO's amount less every live NCA released under it —
 which the API (`FundTrackingServices::refreshSaroUnreleased()`) saves and keeps up to date whenever a SARO or one of its NCAs is added, changed or deleted
 (Excel imports included); it is NULL on every other record and a request can't write it. The SARO / NCA Tracking page still works its Unreleased column out
 from the SARO's NCAs, which comes to the same figure.
-The record's number and title columns are `saro_id` (was `reference_number`) and `description` (was `name`), renamed by `03 - alter_table/45`, which also
+The record's number and title columns are `reference_id` (was `reference_number`) and `description` (was `name`), renamed by `03 - alter_table/45`, which also
 brought back `sub_program` VARCHAR(225) (the API reads and writes it; the SARO entry form's Sub-Program picker — a SARO only — saves the chosen `fims.sub_program` code in it, and no other page lists it yet). The SARO / NCA Tracking page labels them **SARO ID** and **Description**. A record's `date` is **typed in**: the SARO entry form (SARO, NCA and Supplemental) has a required Date, sent on add and update, and its
 Fiscal Year is a typed 4-digit year too (no longer a pick-list). A request that sends no date — the Trust Fund and OR forms have no Date field — is dated
 the day it is created; the Excel imports keep a date their sheet carries and default to the import day.
@@ -945,6 +982,28 @@ SUPPLEMENTAL are **natures of fund**, not tracking types, don't confuse the two)
 (`fims.agency` — source agency of a fund tracking record) via `agencyServices.php` +
 `app/routes/agency.php`, is referenced from `fund_tracking.agency_name` **by name, not id** (the
 lookup table is for picking a value, the column stores the string).
+
+**Part 2 — Fund Allocation and Assignment + Draft → For Approval → Approved / Returned** (a SARO, a Trust Fund and an NDRRMC record — the Funding Registry's SARO / Trust Fund / NDRRMC tabs; the text says “SARO”, read it as “the fund”).
+`FundTrackingAllocationService.php` holds all of it; `FundTrackingServices::prepareSaroSave()` calls it from `create()` / `update()`, and
+`app/routes/fund_tracking.php` adds `GET /project-budgets` and `POST /submit|approve|return/{id}` (full contract: `app/routes/README.md`; tables and rules:
+`system_docs/ERD/README.md` → "SARO Part 2"). What to know before touching it:
+- **Storage** — `fims.fund_tracking_allocation` (`01 - table/61`): one row per project (`project_code`, `approved_budget` snapshot, `allocated_amount`), replaced as a set on every save that sends `allocations`. Statuses are rows of `fims.settings_status` with `status_for = 'fund_tracking'` (`04 - seed_data/44`: DRAFT, FOR_APPROVAL, APPROVED, RETURNED). Both are new SQL files — run the installer.
+- **Approved Budget (COB)** = the project's **Approved Amount** (`budget_line_items.suggested_amount`, not revised) of the Approved requests of the SARO's fiscal year across every office and fund group — `CobService::sourcesAndUses()` grouped by project code. It is read live (`cobBudgets()`), snapshotted on the row, and returns `null` (so a submit is refused with a message, a draft still saves) when the COB can't be read.
+- **Rules live in one place — `planSave()` / `prepare()` / `missingForSubmit()`**: a draft is lenient, **Submit** and any edit of an Approved fund that sends Part 2 are strict (≥ 1 project, each amount > 0 and ≤ that project's Approved Budget, total ≤ the SARO Amount / Approved Funding Amount, Part 1 complete — a Trust Fund / NDRRMC record's Part 1 is the funding agreement). The kind of a record comes from its tracking type (`kindOfTypeCode()`; wording from `kindLabel()` / `amountName()`). The client's `status_id` is ignored for all three — the status moves only through `save_as` or `/submit|approve|return`.
+- **Legacy SAROs** (`status_id` NULL: saved before this, or through `saro-registry-page.php`) are shown as **Approved**, stay editable and never fall back to Draft; nothing else in the system (RFA charging, Status of Funds, JEV link) looks at the status — except the places listed here that keep only Approved funds out of a total or a picker.
+- **Registry summary cards count only Approved funds** — `fund-registry-page.php` calls `GET /fund_tracking/fund_sourcing_determination?approved_only=1`; `FundTrackingServices::approvedOnlyCond()` then leaves a SARO / Trust Fund / NDRRMC record whose `status_id` is DRAFT, FOR_APPROVAL or RETURNED out of every amount and count (legacy NULL = approved). An NCA / OR has no status, so it follows its `parent_id` record (a Draft SARO's NCAs are not "received" either). The table below still lists the unapproved rows (Status column and filter); the cards and the tab count badges — one endpoint — do not count them. Which cards show follows the open tab (`fr_renderCards`): **Total Records** on every tab, plus all three kind cards (SARO / Trust Fund / NDRRMC) on All, or only that kind's card on its own tab.
+- **Create JEV on a SARO row** (Actions menu, `fr_toolsCell` → `fr_createJev(ref)`): goes to `JournalEntryVoucher?new_jev_saro=<Reference ID>` (see §8.5, standalone JEVs). Shown on a SARO row (SARO tab and All) that has no JEV yet (`jev_count` 0 / not sent — the same fact that gates the NCA "+"), and only to **Accounting and the superadmin**: the page computes `$_fr_canCreateJev` → `FR_CAN_CREATE_JEV` in its PHP prelude — user id -1 or a level list holding -1, or a `uac.users` row whose office is the Accounting Department (`rc_id` 012 or its `rc_code` 35-074-0000000-031) or that holds an `Accounting …` user level (Officer 10, Section Chief 13, Division Manager 14, Department Manager 15). Fails closed. It only hides the menu item; the JEV page / API keep their own permissions. Opt-in: without `approved_only` (the old SARO / NDRRMC pages, `GET /fund_tracking/dashboard`) nothing is left out.
+- **Approvers are data** — `next_actors` (JSONB: `users[]` ids and / or a `userLevel` name from `uac.user_levels`, optional `department`) on the FOR_APPROVAL status row, the same shape `BankReconciliationService` uses. NULL = only a superadmin (level −1) can approve / return. The seed leaves it NULL on purpose. Each change is logged with `GlobalService::logStatusChange('fund_tracking', …)` (View Details → history).
+- **Trust Fund / NDRRMC form** (`form/trust-fund-form.php`, only when the host sets `$tfSteps` — the Funding Registry does): the same stepper / cards / `allocSend()` / documents-before-save as the SARO form below, with `tf-` ids; its `makeCombo` has `destroy()` / `redraw()` so a removed project card takes its picker with it. **Fund Utilization and Fund Adjustment list only funds that are Approved (or have no status)**, so a draft or a For Approval fund never reaches them.
+- **Form** (`form/saro-processing-form.php`, only when `$sarSaroSteps`): stepper, one card per project via `makeCombo`, Part 2 is sent only when `allocSend()` says so (new / Draft / Returned always; an Approved or legacy SARO only once Part 2 was touched), documents are uploaded **before** the save (`uploadDocs`) because a submitted SARO is locked, and the SARO's `project_code` / `sub_program` are the first allocation's.
+- A Trust Fund and an NDRRMC record use the same allocation table. The separate Funding Authority & Agreement Registry mock-up (funds other than a SARO — `system_docs/mockups/funding-authority/`) is still **not built**.
+
+**Fund Adjustment and Realignment** (modify a released SARO / Trust Fund / NDRRMC authority and its projects' fund assignment, with approval; never touches the COB).
+`FundAdjustmentService.php` + `app/routes/fund_adjustment.php`; tables `fims.fund_adjustment` / `_line` / `_attachment` (`01 - table/62`) and the `AUTHORITY` type of the SARO ledger (`02 - alter_table/90`) — run the installer. The UI is a **tab of `budget-revision-page.php`** (`form/fund-adjustment.php`, `fad_` / `fad-*`; `window.fadPage` is what the host's header buttons call while the tab shows) because a new PHPMaker page can't be registered from the repo. Full contract: `app/routes/README.md`; model and rules: `system_docs/ERD/README.md` → "Fund Adjustment and Realignment". What to know before touching it:
+- **Nothing original is rewritten.** A project's assignment under a funding = its base (SARO Part 2 rows, or the funding's own `project_code`) + the SUM of `delta` of APPROVED adjustment lines; the funding authority = `fund_tracking.amount` + the SUM of the `AUTHORITY` rows of `saro_transaction`. Never `UPDATE fund_tracking.amount` or a Part 2 row for an adjustment. `chargedBySaro()` must keep excluding `AUTHORITY` rows (they are not RFA charges), and anything new that computes a SARO balance must add `authorityBySaro()`.
+- **One place for the rules** — `check($d, $exceptId, $strict)`: a draft is lenient, submit / approve strict, and approve re-runs it on live data inside the transaction with the funding row `FOR UPDATE` (a funding that moved since it was filed answers `409` / `422`). Approvers are FMD + superadmin (`canReview()`); the row flags `can_edit … can_return` come from the service, the page only obeys them.
+- **Never in a page: a bare `'/path'` literal as a URL.** The sub-folder shim rewrites them; the partial builds URLs from `FAD_BASE` (`Config('API.FIMS_URL')`) in template literals / after a `+`.
+- **`.nha-btn` beats the `hidden` attribute** (it sets `display:inline-flex`) — the partial carries `.nha-btn[hidden]{display:none}` for the details footer; do the same for any button you hide that way.
 
 ### 8.8 Pricing Requests
 
@@ -1237,6 +1296,43 @@ Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No
 - The page caches each project's detail per (FY, book, accounts); Print fetches every project shown, four at a time.
 - Not included: standalone JEVs with no project (no Project field on the JEV form yet), `fims.opening_balances` (per account, not per project).
 
+### 8.14a Expense Processing
+
+**Added 2026-12-04.** Read-only. It is one list of the expense transactions, DVs and JEVs, each with where it is in its chain. There
+are no tables of its own and no schema change. The team creates the PHPMaker scaffold: `views/ExpenseProcessingPage.php`, which
+includes `app/pages/expense-processing-page.php`, plus menu item 993 and the user-level settings.
+
+| Piece | Files |
+|---|---|
+| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the Stage filter. Filters: fiscal year (defaults to the latest), type DV / JEV, stage, expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row |
+| API | `app/routes/expense_processing.php`: `GET /expense-processing/filters`, `GET /expense-processing/list` (rows + totals per stage) |
+| Service | `app/services/ExpenseProcessingService.php` |
+
+**What counts as an expense:** a debit on a 5-… account.
+
+**DV rows:** one row per DV.
+- **Which DVs:** a DV is listed when its SETUP JEV has a 5-… debit line. (Accounting creates that JEV when it saves the DV's entry; it
+  is a draft JEV until the Department Manager posts it.)
+- **Before Accounting has made the entry:** the DV header's `account_code` decides.
+- **Amount:** the sum of those 5-… debits, or the gross amount when there is no entry yet.
+- **Account:** the largest of those debit lines.
+- **On the row:** the SETUP JEV no. / status, the check (not CANCELLED / VOIDED), the FTLA whose `dv_numbers` lists the DV, and the
+  PAYMENT JEV (`dv_id` = the DV, or `doc_ref_no` = that FTLA).
+
+  None of these become rows of their own, so nothing is counted twice.
+
+**JEV rows:** standalone JEVs (`dv_id IS NULL`) that have a 5-… debit line.
+
+**Stages:**
+- DRAFT;
+- IN_PROCESS (every other in-chain status);
+- FOR_PAYMENT (DV FOR_TREASURY);
+- PAID (DV RELEASED / JEV POSTED);
+- CANCELLED (DV REJECTED / CANCELLED, JEV REVERSED).
+
+**SQL:** `rowsSql()` builds the rows. It was checked against rollback-only test rows; a DV whose header is 5-… but whose entry debits
+WIP is left out, because the entry wins.
+
 ---
 
 ### 8.14 Financial Schedules
@@ -1398,3 +1494,5 @@ person knows what changed and when.
 4. Re-read §4 of this guide before building your first new page, so you pick the right pattern
    (generated CRUD vs. hand-built custom page vs. pure API+page) instead of over- or
    under-building.
+5. Read **§5 → Global styles** before writing any CSS. Styling a page from the classes and variables in
+   `_shared/css/nha-fims.css` is required; a page's own `<style>` is the last step, not the first.

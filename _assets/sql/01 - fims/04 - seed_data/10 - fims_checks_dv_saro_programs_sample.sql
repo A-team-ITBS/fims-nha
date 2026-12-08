@@ -57,9 +57,9 @@
 -- -- above, released against the current fiscal year.
 -- -- ---------------------------------------------------------------------------
 -- INSERT INTO fims.fund_tracking
---     (fiscal_year, tracking_type_id, saro_id, nature_of_fund_id, description, sub_program, date, amount, unreleased, bank_account_no, agency_name)
+--     (fiscal_year, tracking_type_id, reference_id, nature_of_fund_id, description, sub_program, date, amount, unreleased, bank_account_no, agency_name)
 -- SELECT
---     v.fiscal_year, tt.fund_tracking_type_id, v.saro_id, nf.nature_of_fund_id, v.description, v.sub_program, v.saro_date::date, v.amount, v.unreleased, v.bank_account_no, v.agency_name
+--     v.fiscal_year, tt.fund_tracking_type_id, v.reference_id, nf.nature_of_fund_id, v.description, v.sub_program, v.saro_date::date, v.amount, v.unreleased, v.bank_account_no, v.agency_name
 -- FROM (VALUES
 --     (2026, 'SARO-2026-0001', 'Unprogrammed', '101-001', 'Casa Teodora Resettlement Project, Biñan City, Laguna',     '2026-02-10', 50000000.00, 12500000.00, '1461-1234-56', 'NHA'),
 --     (2026, 'SARO-2026-0002', 'Equity',       '101-002', 'Ciudad Kaunlaran Phase 2C, Bacoor Cavite',                   '2026-03-05', 35000000.00, 0.00,         '1461-1234-56', 'NHA'),
@@ -77,10 +77,10 @@
 --     (2026, 'SARO-2026-0014', 'GAAAO',        '102-001', 'Taal Eruption Calamity Housing Assistance - 2nd Release',    '2026-10-02', 15000000.00, 15000000.00, '1461-7788-90', 'NHA'),
 --     (2026, 'SARO-2026-0015', 'Equity',       '103-001', 'Riverside Relocation Site, Brgy. Halang, Calamba City - Phase 3', '2026-10-10', 19000000.00, 19000000.00, '1461-1234-56', 'NHA'),
 --     (2026, 'SARO-2026-0016', 'SUPPLEMENTAL', '104-001', 'Pathways Homes Rental Complex - Supplemental Release',       '2026-10-18', 8000000.00,  8000000.00,  '1461-5566-10', 'NHA')
--- ) AS v(fiscal_year, saro_id, nature_of_fund, sub_program, description, saro_date, amount, unreleased, bank_account_no, agency_name)
+-- ) AS v(fiscal_year, reference_id, nature_of_fund, sub_program, description, saro_date, amount, unreleased, bank_account_no, agency_name)
 -- JOIN fims.fund_tracking_type tt ON UPPER(tt.fund_tracking_code) = 'SARO'
 -- JOIN fims.nature_of_fund nf ON nf.name = v.nature_of_fund
--- WHERE NOT EXISTS (SELECT 1 FROM fims.fund_tracking ft WHERE ft.saro_id = v.saro_id);
+-- WHERE NOT EXISTS (SELECT 1 FROM fims.fund_tracking ft WHERE ft.reference_id = v.reference_id);
 
 -- -- ---------------------------------------------------------------------------
 -- -- Disbursement Vouchers — mix of statuses across the DRAFT -> FOR_FMD_REVIEW
@@ -149,13 +149,13 @@
 -- -- #prepBankAccount once a DV is picked in the Prepare Check modal (GET
 -- -- /check-processing/dv-saro). In the real app this link is written by
 -- -- DisbursementVoucherService::linkSaro() when a DV is saved with a SARO
--- -- selected; here it's backfilled directly from the fund_source <-> saro_id
+-- -- selected; here it's backfilled directly from the fund_source <-> reference_id
 -- -- pairing already used above. Requires
 -- -- "03 - alter_table/61 - fund_tracking_add_dv_bank_account.sql" to have run
 -- -- first (adds these two columns).
 -- -- ---------------------------------------------------------------------------
 -- -- DISTINCT ON + ORDER BY dv.dv_id picks the same, lowest-dv_id winner every
--- -- run — needed because a couple of saro_id values above are (deliberately)
+-- -- run — needed because a couple of reference_id values above are (deliberately)
 -- -- reused as fund_source by more than one DV (progress-payment follow-ups
 -- -- against the same release), which would otherwise make the plain join match
 -- -- more than one dv per SARO and flip non-deterministically between runs.
@@ -165,7 +165,7 @@
 -- FROM (
 --     SELECT DISTINCT ON (ft2.id) ft2.id AS ft_id, dv.dv_id, ba.bank_account_id
 --     FROM fims.fund_tracking ft2
---     JOIN fims.disbursement_vouchers dv ON dv.fund_source = ft2.saro_id
+--     JOIN fims.disbursement_vouchers dv ON dv.fund_source = ft2.reference_id
 --     JOIN fims.bank_accounts ba ON ba.account_number = ft2.bank_account_no
 --     WHERE ft2.deleted_at IS NULL
 --     ORDER BY ft2.id, dv.dv_id ASC

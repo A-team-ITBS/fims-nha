@@ -312,10 +312,16 @@ class RfaPrintService
                         $out .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix) . $pad . $ink . '</td></tr></table>';
                         continue;
                     }
-                    // Same slot (underscores + the typed value, right-aligned), but the value itself is blue (.fill)
+                    // Same 14-character slot (underscores + the typed value, right-aligned), the value blue (.fill)
                     // so it reads apart from the template's own underscores, same as every other filled-in field.
+                    //
+                    // The value is <u>, not <span>: the underscores and the value together ARE the slot's rule, so
+                    // underlining only the padding left the amount hanging off the end of a short line ("__1,000,000.00"),
+                    // and a value of 14 characters or more — P100,000,000,000.00 — got no rule at all, its padding
+                    // being max(0, 14 - len) = 0. Same as $saroSlot() just below, and as the DOCX has always drawn it
+                    // (scripts/gen_rfa_docx.js underlines one run of padding + value).
                     $pad = '<u' . ($small ? ' class="sm"' : '') . '>' . $e(str_repeat('_', max(0, 14 - strlen($value)))) . '</u>';
-                    $fill = $value === '' ? '' : '<span class="fill' . ($small ? ' sm' : '') . '">' . $e($value) . '</span>';
+                    $fill = $value === '' ? '' : '<u class="fill' . ($small ? ' sm' : '') . '">' . $e($value) . '</u>';
                     $out  .= '<table class="fld"><tr><td class="l">' . $label . '</td><td class="v">' . $e($prefix) . $pad . $fill . '</td></tr></table>';
                 }
             }

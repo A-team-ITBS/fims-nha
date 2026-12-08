@@ -7,7 +7,7 @@ namespace PHPMaker2024\FIMS;
 //
 // The page is about ONE thing: the taxes that will be remitted. Pick a YEAR, then one of its MONTHS (the voucher's DV date) — the Month filter always
 // lists January to December and opens on the current month; the Year filter lists the years that have taxes, plus the current year — and it shows, top to bottom:
-//   1) what will be paid to BIR — the total of every tax (withholding tax · withholding VAT · penalty tax), every vendor — and the single "Create DV" button, which
+//   1) what will be paid to BIR — the total of every tax (withholding tax · withholding VAT), every vendor — and the single "Create DV" button, which
 //      becomes "View" once the month has its DV (it opens that DV on the Voucher page — ?dv=<id>, its view modal; while the DV is still a DRAFT, ?edit_dv=<id>, its
 //      edit modal, for those who can edit it; the DV number and where it stands show under the total);
 //   2) a summary of the taxes withheld — one row per tax that has lines (Tax Type · BIR Form · Amount); clicking a tax opens its lines underneath (DV number, date, vendor,
@@ -16,7 +16,7 @@ namespace PHPMaker2024\FIMS;
 // rows are only the ATC codes of the month's EWT lines on the remit list (GET remittance-list/atc-codes?period=).
 // ONE remittance DV per month pays all of it: nothing to pick (no tax, no vendor) and no FMD step — the DV goes from Draft straight to
 // Accounting. Only Accounting Department staff (RC 012) and the superadmin create it (RemittanceListService::canCreateDv(), enforced on the
-// server; the summary carries `can_create` and the button is replaced by a note for everyone else). Retention, advance recoupment and other deductions are not remitted to BIR, so they are not on this page. Payroll deductions
+// server; the summary carries `can_create` and the button is replaced by a note for everyone else). Retention, advance recoupment, penalty tax and other deductions are not remitted to BIR, so they are not on this page (the penalty tax stays on its voucher, Section C). Payroll deductions
 // have their own page (Payroll → Remittance).
 // API.FIMS_URL is the site root; the REST routes live under /api (added unless the env value already ends in it).
 $_rl_api = rtrim((string) Config('API.FIMS_URL'), '/');
@@ -53,12 +53,18 @@ $_rl_api = preg_match('~/api$~', $_rl_api) ? $_rl_api : $_rl_api . '/api';
 #rl-root tr.rl-tax td { padding: 13px 16px; font-size: 13px; }
 #rl-root .rl-chev { display: inline-block; width: 16px; margin-right: 6px; text-align: center; color: var(--afims-text-muted, #62657E); transition: transform .15s; }
 #rl-root .rl-chev.open { transform: rotate(90deg); }
-/* a tax's lines (a smaller table inside the summary) */
-#rl-root tr.rl-detail > td { padding: 0; background: var(--afims-surface-subtle, #F4F7FA); border-top: 1px solid var(--afims-border, #E4ECF2); }
-#rl-root tr.rl-detail thead tr { background: transparent; }
-#rl-root tr.rl-detail thead th { color: var(--afims-text-muted, #62657E); border-bottom: 1px solid var(--afims-border, #E4ECF2); cursor: default; }
-#rl-root tr.rl-detail :is(th, td):first-child { padding-left: 38px; }
-#rl-root tr.rl-detail tbody tr:hover td { background: var(--afims-surface, #fff); }
+/* a tax's breakdown (a smaller table inside the summary, laid out like the BIR form: title bar, column headings, one row per ATC code, total) */
+#rl-root tr.rl-detail > td { padding: 4px 14px 14px; background: var(--afims-surface-subtle, #F4F7FA); border-top: 1px solid var(--afims-border, #E4ECF2); }
+#rl-root table.rl-bd { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; border: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #fff); }
+#rl-root table.rl-bd th, #rl-root table.rl-bd td { padding: 7px 8px; border-bottom: 1px solid var(--afims-border, #E4ECF2); text-align: left; vertical-align: top; }
+/* this table sits inside the summary's .nha-tbl, whose navy heading row (.nha-root .nha-tbl thead tr / th: white, 11px, uppercase) would otherwise cascade into it — reset it all */
+#rl-root table.rl-bd thead tr { background: var(--afims-surface, #fff); }
+#rl-root table.rl-bd tr.rl-bd-title td { font-weight: 600; color: var(--afims-text, #1e293b); background: var(--afims-neutral-bg, #F1EFE8); }
+#rl-root table.rl-bd tr.rl-bd-head th { padding: 7px 8px; font-size: 12px; font-weight: 500; color: var(--afims-text-muted, #62657E); background: var(--afims-surface, #fff); text-transform: none; letter-spacing: 0; white-space: normal; cursor: default; user-select: text; }
+#rl-root table.rl-bd tr.rl-bd-total td { font-weight: 600; border-bottom: 0; background: var(--afims-neutral-bg, #F1EFE8); }
+#rl-root table.rl-bd .r { text-align: right; font-variant-numeric: tabular-nums; }
+/* a form with no generator yet: the number stays plain text, muted, with a "Not available yet" tooltip (it is not a link) */
+#rl-root .rl-form-na { color: var(--afims-text-muted, #62657E); cursor: not-allowed; }
 /* the form number of a tax opens that BIR form's sheet in a preview */
 #rl-root .rl-form-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--blue, #2563eb); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 #rl-root .rl-form-link:hover { text-decoration-thickness: 2px; }
@@ -178,9 +184,23 @@ include_once __DIR__ . '/readone/print-preview-readone.php';   // the shared pri
 const RL_API     = <?= json_encode($_rl_api) ?> + '/remittance-list';
 const RL_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // ?dv=<dv_id> opens that voucher's view — every DV number on this page links there
 
-// the taxes a remittance DV pays, in the order the summary lists them, and the BIR form each one is remitted with
-const RL_TAX  = { EWT: 'EWT', VAT: 'VAT', PENALTY_TAX: 'Penalty Tax' };
-const RL_FORM = { EWT: '0619-E', VAT: '1600-VT', PENALTY_TAX: '1600-PT' };
+// the taxes a remittance DV pays, in the order the summary lists them, and the BIR form each one is remitted with.
+// (Penalty tax is not one of them: it stays on its voucher's Section C.) A form is a function of the month's place in its quarter (1, 2 or 3):
+// the 3rd month's EWT goes on the quarterly 1601-EQ instead of the monthly 0619-E.
+// The keys are the line's `form_key` (RemittanceListService::formKey()): a withholding-VAT or percentage-tax ATC line is not EWT, whatever type the list files it under.
+const RL_TAX  = { EWT: 'EWT', VAT: 'VAT', PT: 'Percentage Tax' };
+const RL_FORM = { EWT: q => q === 3 ? '1601-EQ' : '0619-E', VAT: () => '1600-VT', PT: () => '1600-PT' };
+// the title bar of each tax's breakdown — the BIR form(s) it is reported on
+const RL_BD_TITLE = {
+    EWT: () => 'BIR Form 0619-E and 1601-EQ — Expanded Withholding Tax',   // one table for both: the monthly form for months 1–2 of a quarter, the quarterly one for the 3rd
+    VAT: () => 'BIR Form 1600-VT — Withholding VAT',
+    PT:  () => 'BIR Form 1600-PT — Withholding Percentage Tax',
+};
+
+// The BIR forms that open when their number is clicked in the summary, and the shared print preview's type for each (prp_open, print-preview-readone.php).
+// A form that is not here has no generator yet — its number is plain muted text with a "Not available yet" tooltip: 0619-F and 1601-FQ (the final withholding tax
+// returns — no template or generator exists, not even in the old ACCOUNTING project). 1601-C is ready for when the summary has a compensation row. 1601-EQ and 1600-VT were ported from the old ACCOUNTING project's templates (Bir1601eqPrintService, Bir1600vtPrintService).
+const RL_FORM_PRINT = { '0619-E': 'BIR0619E', '1601-EQ': 'BIR1601EQ', '1600-VT': 'BIR1600VT', '1600-PT': 'BIR1600PT', '1601-C': 'BIR1601C' };
 
 // The BIR forms that have a sheet: click the form number in the summary to preview it as Excel (rl_openForm) and download the .xlsx. The rows come from
 // the database for the month on the page (`source` = GET remittance-list/<source>?period=, RemittanceListService::fetchEwtAtcSheet()): only the ATC codes of
@@ -203,7 +223,8 @@ let rl_periods = [];     // every month that has BIR tax withheld, newest first 
 let rl_period  = '';     // the selected month, 'YYYY-MM'
 let rl_sum     = {};     // the month's summary (GET summary)
 let rl_lines   = [];     // every tax line of the month's released vouchers — still to remit or already in the DV (GET taxes?scope=ALL)
-let rl_expanded = new Set();   // the taxes (EWT / VAT / PENALTY_TAX) whose lines are open in the summary
+let rl_bd      = {};     // the same lines by ATC code, for the breakdown under each tax: { EWT|VAT|PT: { rows, base, amount } } (GET breakdown)
+let rl_expanded = new Set();   // the taxes (EWT / VAT) whose lines are open in the summary
 
 const $rl = id => document.getElementById(id);
 
@@ -237,8 +258,8 @@ function rl_bindEvents() {
     // a tax row opens / closes its lines (a link inside the lines — a DV number — just follows its href; the form number opens the form's preview)
     const tbody = $rl('rl-tbody');
     tbody?.addEventListener('click', e => {
-        const form = e.target.closest('.rl-form-link');
-        if (form) { rl_openForm(form.dataset.form); return; }
+        const form = e.target.closest('.rl-form-link');   // the form number: opens the form and never opens / closes the row
+        if (form) { if (form.dataset.type) rl_previewForm(form.dataset.type); return; }
         if (e.target.closest('a')) return;
         const tr = e.target.closest('tr.rl-clickable');
         if (tr) rl_toggleTax(tr.dataset.tax);
@@ -291,17 +312,19 @@ function rl_fillMonths() {
 async function rl_load() {
     rl_period = $rl('rl-filter-period').value;
     rl_hideError();
-    if (!rl_period) { rl_sum = {}; rl_lines = []; rl_renderAll(); return; }
+    if (!rl_period) { rl_sum = {}; rl_lines = []; rl_bd = {}; rl_renderAll(); return; }
     window.PagePreloader?.show();
     try {
-        const [sum, lines] = await Promise.all([
+        const [sum, lines, bd] = await Promise.all([
             rl_getJson('summary', { period: rl_period }),
             rl_getJson('taxes', { period: rl_period, scope: 'ALL' }),   // not just what is still to remit: the summary must not change when the DV is submitted
+            rl_getJson('breakdown', { period: rl_period }),
         ]);
         rl_sum   = sum.data ?? {};
         rl_lines = lines.data ?? [];
+        rl_bd    = bd.data ?? {};
     } catch (e) {
-        rl_sum = {}; rl_lines = [];
+        rl_sum = {}; rl_lines = []; rl_bd = {};
         rl_showError('Could not load the data: ' + e.message);
     } finally {
         window.PagePreloader?.hide();
@@ -338,7 +361,7 @@ function rl_renderSummary() {
     const box = $rl('rl-summary');
     const s = rl_sum;
     if (!rl_period || !Object.keys(s).length) {
-        box.innerHTML = `<div class="rl-empty"><strong>No taxes to remit yet</strong>Choose a month. Taxes appear here once a voucher with a withholding tax, withholding VAT or penalty tax is approved.</div>`;
+        box.innerHTML = `<div class="rl-empty"><strong>No taxes to remit yet</strong>Choose a month. Taxes appear here once a voucher with a withholding tax or withholding VAT is approved.</div>`;
         return;
     }
     const dvs   = s.dvs || [];                                  // the month's remittance DV (one per month; View opens it on the Voucher page)
@@ -378,26 +401,25 @@ function rl_renderSummary() {
     box.innerHTML = top + wait;
 }
 
-/* The month's official BIR returns (the shared print preview — Edit Form, then Download PDF; print-preview-readone.php, included below):
-   0619-E for the EWT of the 1st / 2nd month of a quarter (the 3rd month's EWT goes on the quarterly 1601-EQ) — shown when the month has EWT;
-   1600-PT for the percentage tax (a WB… ATC line, e.g. CoSW WB080) — shown when the month has one. */
+/* The month's official BIR return beside View (the shared print preview — Edit Form, then Download PDF; print-preview-readone.php, included below):
+   0619-E for the EWT of the 1st / 2nd month of a quarter (the 3rd month's EWT goes on the quarterly 1601-EQ) — shown when the month has EWT.
+   (1600-PT has no button here: it is not on this card.) */
 function rl_birFormBtn() {
     const [y, m] = String(rl_period).split('-').map(Number);
     if (!y || !m || typeof prp_open !== 'function') return '';
     const btn = (type, label, title) => `<button type="button" class="nha-btn nha-btn-outline" style="margin-left:8px;" onclick="prp_open({ fiscal_yr: ${y}, month: ${m} }, { type: '${type}' })"
         title="${rl_esc(title)} — ${rl_esc(rl_sum.period_label)}">${label}</button>`;
-    const ewt = Number((rl_sum.taxes || []).find(t => t.type_key === 'EWT')?.total) || 0;
-    const pt  = (rl_lines || []).some(l => String(l.atc_code || '').startsWith('WB'));
-    return (ewt > 0 && m % 3 !== 0 ? btn('BIR0619E', 'BIR 0619-E', 'BIR Form 0619-E — the monthly remittance form of the EWT withheld') : '')
-         + (pt ? btn('BIR1600PT', 'BIR 1600-PT', 'BIR Form 1600-PT — the monthly return of the percentage tax withheld') : '');
+    const ewt = (rl_lines || []).filter(l => l.form_key === 'EWT').reduce((a, l) => a + (Number(l.amount) || 0), 0);   // not a withholding VAT / percentage tax line: those are not on the 0619-E
+    return ewt > 0 && m % 3 !== 0 ? btn('BIR0619E', 'BIR 0619-E', 'BIR Form 0619-E — the monthly remittance form of the EWT withheld') : '';
 }
 
 /* ── 2. The lists ──────────────────────────────────────────── */
 /* The summary of taxes withheld: one row per tax — Tax Type · BIR Form · Amount (the month's released vouchers, in the DV or not yet). A tax that has lines opens them
-   underneath when its row is clicked: DV number, date, vendor, ATC code, rate, tax base and the tax to remit. Only the taxes that have lines in the
+   underneath when its row is clicked: the BIR form's own table — one row per ATC code (EWT: an individual's code beside a non-individual's), with the rate,
+   tax base and tax withheld, and the total (GET remittance-list/breakdown). Only the taxes that have lines in the
    month are listed — a tax with nothing to remit has no row. With no lines at all the table gives way to the message saying why. */
 function rl_renderList() {
-    const lines = rl_lines;
+    const lines = rl_lines.filter(l => l.form_key in RL_TAX);   // only the taxes this page lists — the count below must match the rows
     const bare  = !lines.length;   // nothing to list: just the message, no title or column headers
     $rl('rl-toolbar').style.display = bare ? 'none' : '';
     const nv = new Set(lines.map(l => l.dv_id)).size;
@@ -409,10 +431,10 @@ function rl_renderList() {
         tbody.innerHTML = `<tr><td colspan="3"><div class="rl-empty">${rl_emptyText()}</div></td></tr>`;
         return;
     }
+    const quarterMonth = ((Number(String(rl_period).slice(5)) - 1) % 3) + 1;   // 1, 2 or 3: the month's place in its quarter
     const groups = {};
     lines.forEach(l => {
-        if (!(l.type_key in RL_TAX)) return;
-        const g = groups[l.type_key] ??= { rows: [], sum: 0 };
+        const g = groups[l.form_key] ??= { rows: [], sum: 0 };
         g.rows.push(l);
         g.sum += Number(l.amount) || 0;
     });
@@ -421,25 +443,28 @@ function rl_renderList() {
         const open = rl_expanded.has(k);
         return `<tr class="rl-tax rl-clickable" data-tax="${k}" tabindex="0" role="button" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} the ${g.rows.length} line${g.rows.length === 1 ? '' : 's'} of this tax">
                 <td style="font-weight:600;"><span class="rl-chev${open ? ' open' : ''}" aria-hidden="true">&#9656;</span>${rl_esc(RL_TAX[k])}</td>
-                <td class="nha-mono">${rl_formCell(RL_FORM[k])}</td>
+                <td class="nha-mono">${rl_formCell(RL_FORM[k](quarterMonth))}</td>
                 <td class="text-end nha-mono" style="font-weight:600;">${rl_peso(g.sum)}</td>
-            </tr>` + (open ? rl_taxLines(g.rows) : '');
+            </tr>` + (open ? rl_taxTable(k, quarterMonth) : '');
     }).join('');
 }
 
-/* A tax's lines, the row that opens under it. */
-function rl_taxLines(rows) {
-    return `<tr class="rl-detail"><td colspan="3"><div class="nha-tbl-scroll"><table class="nha-tbl">
-        <thead><tr><th>DV number</th><th>Date</th><th>Vendor</th><th>ATC code</th><th class="text-end">Rate</th><th class="text-end">Tax base</th><th class="text-end">Tax to remit</th></tr></thead>
-        <tbody>${rows.map(l => `<tr>
-            <td class="nha-mono"><a href="${rl_esc(RL_VOUCHER)}?dv=${Number(l.dv_id)}" class="nha-tbl-link" title="Open this voucher on the Voucher page">${rl_esc(l.dv_no) || '—'}</a></td>
-            <td style="white-space:nowrap;">${rl_date(l.dv_date)}</td>
-            <td style="max-width:260px;" title="${rl_esc(l.claimant_name)}"><div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${rl_esc(l.claimant_name) || '—'}</div></td>
-            <td>${l.atc_code ? `<span class="nha-mono">${rl_esc(l.atc_code)}</span>` : '<span class="rl-sub">—</span>'}</td>
-            <td class="text-end nha-mono">${rl_rate(l.rate)}</td>
-            <td class="text-end nha-mono">${rl_peso(l.base)}</td>
-            <td class="text-end nha-mono" style="font-weight:600;">${rl_peso(l.amount)}</td>
-        </tr>`).join('')}</tbody></table></div></td></tr>`;
+/* A tax's breakdown, the row that opens under it: the BIR form's table (title bar, column headings, one row per ATC code, total). EWT has the form's
+   Individual / Non-individual columns (an individual's ATC code beside a non-individual's for the same nature of payment); the other taxes one ATC column. */
+function rl_taxTable(k, q) {
+    const bd = rl_bd[k];
+    if (!bd || !(bd.rows || []).length) return '';
+    const D = '—';
+    const num = v => v === null || v === undefined ? D : Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ewt = k === 'EWT';
+    const cols = ewt ? 6 : 5;
+    const head = ewt
+        ? '<colgroup><col style="width:11%"><col style="width:13%"><col><col style="width:7%"><col style="width:17%"><col style="width:16%"></colgroup><tr class="rl-bd-head"><th>Individual</th><th>Non-individual</th><th>Nature of payment</th><th>Rate</th><th class="r">Tax base</th><th class="r">Tax withheld</th></tr>'
+        : `<colgroup><col style="width:12%"><col><col style="width:${k === 'PT' ? 17 : 13}%"><col style="width:18%"><col style="width:17%"></colgroup><tr class="rl-bd-head"><th>ATC</th><th>Nature of payment</th><th>${k === 'PT' ? 'Rate shown in BIR form' : 'Rate'}</th><th class="r">Tax base</th><th class="r">Tax withheld</th></tr>`;   // the 1600-PT's rates are the ones printed on the form (fims.atc_codes, aligned with its Table 1)
+    const body = bd.rows.map(r => `<tr>${ewt ? `<td>${rl_esc(r.individual) || D}</td><td>${rl_esc(r.non_individual) || D}</td>` : `<td>${rl_esc(r.atc_code) || D}</td>`}
+        <td>${rl_esc(r.nature)}</td><td>${rl_rate(r.rate)}</td><td class="r">${num(r.base)}</td><td class="r">${num(r.amount)}</td></tr>`).join('');
+    return `<tr class="rl-detail"><td colspan="3"><div class="nha-tbl-scroll"><table class="rl-bd">${head.replace('<tr', `<thead><tr class="rl-bd-title"><td colspan="${cols}">${rl_esc(RL_BD_TITLE[k](q))}</td></tr><tr`)}</thead>
+        <tbody>${body}<tr class="rl-bd-total"><td colspan="${cols - 1}">Total taxes withheld</td><td class="r">${num(bd.amount)}</td></tr></tbody></table></div></td></tr>`;
 }
 
 /* Open / close a tax's lines. From the keyboard the row has just been rebuilt, so it gets the focus back. */
@@ -450,11 +475,20 @@ function rl_toggleTax(key, refocus) {
     if (refocus) $rl('rl-tbody').querySelector(`tr[data-tax="${key}"]`)?.focus();
 }
 
-/* The BIR Form cell: a form that has a sheet is a button that previews it; the others are plain text. */
+/* The BIR Form cell: the form number is the link — it opens that BIR form for the month on the page (the shared print preview). Only a form with a generator
+   (RL_FORM_PRINT, and a print type the shared preview knows — prp_open would otherwise fall back to the CBA) is a link; the others are plain muted text with a tooltip. */
 function rl_formCell(form) {
-    return RL_FORM_SHEET[form]?.enabled
-        ? `<button type="button" class="rl-form-link" data-form="${rl_esc(form)}" title="Preview BIR Form ${rl_esc(form)} as Excel">${rl_esc(form)}</button>`
-        : rl_esc(form);
+    const type = RL_FORM_PRINT[form];
+    const ready = type && typeof prp_open === 'function' && typeof PRP_TYPES !== 'undefined' && PRP_TYPES[type];
+    return ready
+        ? `<button type="button" class="rl-form-link" data-type="${rl_esc(type)}" title="Open BIR Form ${rl_esc(form)} — ${rl_esc(rl_sum.period_label || rl_period)}">${rl_esc(form)}</button>`
+        : `<span class="rl-form-na" title="Not available yet">${rl_esc(form)}</span>`;
+}
+
+function rl_previewForm(type) {
+    const [y, m] = String(rl_period).split('-').map(Number);
+    if (!y || !m || typeof prp_open !== 'function') return;
+    prp_open({ fiscal_yr: y, month: m }, { type });
 }
 
 /* ── BIR form preview: the form's Excel sheet in a modal (like the Trial Balance's Excel export) ──────────────
@@ -568,7 +602,7 @@ function rl_emptyText() {
     const s = rl_sum;
     if (!rl_period) return '<strong>No taxes to remit yet</strong>';
     if (Number(s.withheld) > 0) return '<strong>Nothing to remit yet</strong>The vouchers of ' + rl_esc(s.period_label) + ' have not been released. Their taxes appear here once they are.';
-    if (!(Number(s.vouchers) > 0)) return '<strong>No taxes withheld</strong>No voucher dated ' + rl_esc(s.period_label) + ' has a withholding tax, withholding VAT or penalty tax.';
+    if (!(Number(s.vouchers) > 0)) return '<strong>No taxes withheld</strong>No voucher dated ' + rl_esc(s.period_label) + ' has a withholding tax or withholding VAT.';
     return '<strong>Nothing to remit</strong>';
 }
 
@@ -594,12 +628,6 @@ function rl_viewDv(id, status) {
 }
 
 /* ── Formatters ────────────────────────────────────────────── */
-/* 'YYYY-MM-DD…' (the voucher's DV date) → 'Nov 27, 2026' */
-function rl_date(v) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
-    if (!m) return '<span class="rl-sub">—</span>';
-    return rl_esc(new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
-}
 function rl_rate(r) { return r !== null && r !== undefined && r !== '' ? Number(r) + '%' : '—'; }
 function rl_peso(v) {
     return '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

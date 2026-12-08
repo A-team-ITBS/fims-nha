@@ -32,6 +32,22 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
 #pr-root .pr-msg { margin-top: 12px; font-size: 12.5px; padding: 8px 10px; border-radius: 6px; display: none; }
 #pr-root .pr-msg.err  { display: block; background: var(--red-bg, #FDECEC); color: var(--red-txt, #B42318); }
 #pr-root .pr-msg.warn { display: block; background: var(--amber-bg, #FFF6E5); color: var(--amber-txt, #92400E); }
+#pr-root .pr-file-row { display: flex; align-items: center; gap: 8px; }
+#pr-root .pr-file-row input[type=file] { flex: 1 1 auto; min-width: 0; }
+#pr-root .pr-file-row button { flex: 0 0 auto; }
+#pr-root .pr-file-row button[hidden] { display: none; }
+#pr-root #pr-save:disabled { opacity: .45; cursor: not-allowed; }   /* the shared button style does not dim — a held import must look held */
+#pr-root .pr-msg.info { display: block; background: var(--blue-bg, #EAF2FE); color: var(--blue-txt, #1E4E8C); }
+#pr-root .pr-newcols { margin: 6px 0 0; padding: 0; list-style: none; }
+#pr-root .pr-newcols li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid rgba(30, 78, 140, .12); }
+#pr-root .pr-newcols li:first-child { border-top: 0; }
+#pr-root .pr-newcols code { font-weight: 600; color: inherit; background: none; padding: 0; }
+#pr-root .pr-newcols li { flex-wrap: wrap; align-items: center; }
+#pr-root .pr-colpos { display: inline-block; min-width: 72px; padding: 1px 7px; margin-right: 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+    text-align: center; background: #1E4E8C; color: #fff; letter-spacing: .02em; }
+#pr-root .pr-colname { padding: 1px 6px; border-radius: 4px; background: #FFF1B8; color: #5C4400; font-weight: 700; font-family: 'IBM Plex Mono', monospace; }
+#pr-root .pr-colnote { flex-basis: 100%; margin: 3px 0 0 78px; font-size: 12px; }
+#pr-root .pr-colnote.renamed { color: #92400E; }
 #pr-root .pr-msg ul { margin: 6px 0 0 18px; padding: 0; }
 @media (max-width: 900px) { #pr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 #pr-root .pr-pane { display: none; }
@@ -392,7 +408,10 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                     </div>
                     <div class="pr-full">
                         <label for="pr-file">Payroll File (.xlsx) <span class="nha-req">*</span></label>
-                        <input type="file" id="pr-file" accept=".xlsx">
+                        <div class="pr-file-row">
+                            <input type="file" id="pr-file" accept=".xlsx">
+                            <button type="button" class="nha-btn nha-btn-outline" id="pr-file-clear" hidden title="Remove this file — the preview is cleared">Remove</button>
+                        </div>
                         <div class="pr-hint" id="pr-file-hint">The Regular FIMS MONTHLY PAYROLL template: column headers on row 1 (account codes on row 2 are optional). Each amount column must be a payroll item in Payroll Setup with the same item code.</div>
                     </div>
                 </div>
@@ -619,8 +638,23 @@ function pr_resetPreview() {
     // clickable as soon as a file is chosen — Import previews first when that wasn't done (pr_import())
     $pr('pr-save').disabled = !$pr('pr-file').files.length;
     $pr('pr-save').textContent = 'Import';
+    $pr('pr-save').title = '';
+    $pr('pr-file-clear').hidden = !$pr('pr-file').files.length;   // "Remove" only while a file is chosen
     $pr('pr-preview').classList.remove('visible');
     pr_msg('', '');
+}
+/** "Remove": takes the chosen file off — its preview and messages go, Import is off until another file is chosen. A preview still
+    running for it is dropped (pr_previewSeq). */
+function pr_clearFile() {
+    pr_previewSeq++;
+    $pr('pr-file').value = '';
+    pr_resetPreview();
+    $pr('pr-file').focus();
+}
+/** The preview found something that stops the import: Import stays off (with why on hover) until another file is chosen. */
+function pr_holdImport(why) {
+    $pr('pr-save').disabled = true;
+    $pr('pr-save').title = why || 'Fix what is listed above, then choose the file again.';
 }
 function pr_msg(kind, html) {
     const m = $pr('pr-msg');
@@ -641,9 +675,11 @@ function pr_formData(replace) {
 /** Where to fix a blocked import: the items THIS file filled in that have no account (or are inactive) open in Payroll Setup
     on their own (PayrollSetupPage?items=…); otherwise the general hint for columns not set up yet. Opens in a new tab so the
     import modal keeps the file — preview again after saving the items. */
-function pr_setupFixHtml(items) {
+function pr_setupFixHtml(items, blocking) {
     const codes = (items || []).filter(Boolean);
     if (!codes.length) {
+        // the general hint only when a column is not set up yet — not for errors fixed in the file itself (a duplicate employee, a text amount …)
+        if (!(blocking || []).some(b => /not in Payroll Setup/i.test(String(b)))) return '';
         return `<div style="margin-top:6px;">Add the missing items (item code = column name, with their account) in <a href="${PR_SETUP_URL}" target="_blank" rel="noopener">Payroll Setup</a>, then preview again.</div>`;
     }
     const url = PR_SETUP_URL + (PR_SETUP_URL.includes('?') ? '&' : '?') + 'items=' + encodeURIComponent(codes.join(','));
@@ -652,14 +688,19 @@ function pr_setupFixHtml(items) {
         <span>Assign each item its account there, then preview again.</span></div>`;
 }
 
+let pr_previewSeq = 0;   // only the latest preview may show its result: changing the type / month / file while one is running starts another
+
 async function pr_preview() {
+    const seq = ++pr_previewSeq;
     pr_resetPreview();
     if (!$pr('pr-file').files.length) { pr_msg('err', 'Choose the payroll file (.xlsx).'); return; }
     window.PagePreloader?.show();
     try {
         const json = await pr_json(await pr_authFetch('payroll-management/preview', { method: 'POST', body: pr_formData(false) }));
+        if (seq !== pr_previewSeq) return;   // a newer preview has started — its result is the one that counts
         if (!json.success) {
             pr_msg('err', pr_esc(json.message || 'The file could not be read.') + (json.errors?.length ? '<ul>' + json.errors.map(e => `<li>${pr_esc(e)}</li>`).join('') + '</ul>' : ''));
+            pr_holdImport('Fix what is shown above (the form or the file) — any change checks again.');
             return;
         }
         const d = json.data;
@@ -674,10 +715,53 @@ async function pr_preview() {
 
         if (d.existing?.blocked) {
             pr_msg('err', pr_esc(d.existing.blocked));
+            pr_holdImport('This payroll can’t be replaced now — see the message above.');
+            return;
+        }
+        // New columns (not in Payroll Setup yet): a friendly reminder, not an error — what each holds, and where to add it. Anything else the
+        // file needs fixing is listed under it.
+        const newCols = d.new_columns || [];
+        if (newCols.length) {
+            const others = (d.blocking || []).filter(b => !/^New columns? not in Payroll Setup yet/.test(b));
+            const n = newCols.length, one = n === 1;
+            // the title says what they are: columns that look renamed (fix the header) and truly new ones (add in Payroll Setup)
+            const renamed = newCols.filter(c => c.renamed_from).length, fresh = n - renamed;
+            const title = (renamed && fresh
+                ? `${renamed} renamed and ${fresh} new column${fresh === 1 ? '' : 's'}`
+                : (renamed || fresh) === 1 ? `A ${renamed ? 'renamed' : 'new'} column` : `${renamed || fresh} ${renamed ? 'renamed' : 'new'} columns`) + ' in this file';
+            // Plain words, one action per column: what FIMS could not read, that the totals above leave it out, and what to do — rename the
+            // header in the file (a renamed column) or add it in Payroll Setup (a truly new one). Payroll Setup is only offered when needed.
+            const them = one ? 'this column' : 'these columns', its = one ? 'its' : 'their';
+            const intro = renamed && !fresh
+                ? `FIMS doesn’t recognize the header of ${them}, so ${its} amounts are not counted yet — the totals above leave ${one ? 'it' : 'them'} out.
+                   ${one ? 'It looks' : 'They look'} renamed: change the header as shown below, save the file, and choose it again.`
+                : !renamed
+                ? `FIMS doesn’t know ${them} yet, so ${its} amounts are not counted — the totals above leave ${one ? 'it' : 'them'} out.
+                   ${one ? 'It has' : 'Each one has'} to be added in Payroll Setup under the same name first (by you or whoever manages Payroll Setup); then choose the file again.`
+                : `FIMS doesn’t recognize these columns, so their amounts are not counted yet — the totals above leave them out.
+                   Do what is shown for each one below, then choose the file again.`;
+            pr_msg('info', `<strong>${title}</strong>
+                <div style="margin-top:4px;">${intro}</div>
+                <ul class="pr-newcols">${newCols.map(c => {
+                    // where it is in the Excel file (column letter) and its header exactly as typed there, highlighted; then the one thing to do
+                    const was = c.renamed_from;
+                    const note = was
+                        ? `<span class="pr-colnote renamed">${was.why === 'similar'
+                            ? `→ Rename this header to <strong>${pr_esc(was.code)}</strong> (the ${pr_esc(was.code)} column is missing from this file).`
+                            : `→ If this is the salary, rename this header to <strong>${pr_esc(was.code)}</strong> (this file has no ${pr_esc(was.code)} column).`}</span>`
+                        : `<span class="pr-colnote">→ New column: add it in Payroll Setup as <strong>${pr_esc(c.column)}</strong>.</span>`;
+                    return `<li><span><span class="pr-colpos">Column ${pr_esc(c.letter || '?')}</span><span class="pr-colname">${pr_esc(c.header || c.column)}</span></span>
+                        <span>${pr_peso(c.total)} in ${c.rows} row${c.rows === 1 ? '' : 's'}</span>${note}</li>`;
+                }).join('')}</ul>`
+                + (fresh ? `<div style="margin-top:8px;"><a href="${PR_SETUP_URL}" target="_blank" rel="noopener" class="nha-btn nha-btn-outline" style="text-decoration:none;">Open Payroll Setup</a></div>` : '')
+                + (others.length ? `<div style="margin-top:10px;color:var(--red-txt,#B42318);"><strong>Also fix in the file:</strong><ul>${others.map(b => `<li>${pr_esc(b)}</li>`).join('')}</ul></div>` : ''));
+            pr_holdImport(renamed && !fresh ? 'Rename the header' + (renamed > 1 ? 's' : '') + ' shown above, save the file, then choose it again.'
+                : 'Fix the column' + (one ? '' : 's') + ' shown above, then choose the file again.');
             return;
         }
         if (d.blocking?.length) {
-            pr_msg('err', '<strong>Cannot import yet:</strong><ul>' + d.blocking.map(b => `<li>${pr_esc(b)}</li>`).join('') + '</ul>' + pr_setupFixHtml(d.fix_items));
+            pr_msg('err', '<strong>Cannot import yet:</strong><ul>' + d.blocking.map(b => `<li>${pr_esc(b)}</li>`).join('') + '</ul>' + pr_setupFixHtml(d.fix_items, d.blocking));
+            pr_holdImport();
             return;
         }
         const replace = !!(d.existing && d.existing.record_count > 0);
@@ -685,13 +769,13 @@ async function pr_preview() {
         if (replace) notes.push(`${pr_esc(d.label)} was already imported — importing replaces it.`);
         if (d.skipped_columns?.length) notes.push('Columns not imported (the payroll item is inactive in Payroll Setup): ' + d.skipped_columns.map(pr_esc).join(', '));
         (d.warnings || []).slice(0, 10).forEach(w => notes.push(pr_esc(w)));
-        if (notes.length) pr_msg('warn', '<strong>Check before importing:</strong><ul>' + notes.map(n => `<li>${n}</li>`).join('') + '</ul>');
+        if (notes.length) pr_msg('warn', '<strong>Check before importing</strong> <span style="font-weight:400;">— you can still import:</span><ul>' + notes.map(n => `<li>${n}</li>`).join('') + '</ul>');
 
         pr_previewed = { replace };
         $pr('pr-save').disabled = false;
         $pr('pr-save').textContent = replace ? 'Replace Import' : 'Import';
     } catch (e) {
-        pr_msg('err', pr_esc(e.message));
+        if (seq === pr_previewSeq) pr_msg('err', pr_esc(e.message));
     } finally {
         window.PagePreloader?.hide();
     }
@@ -1096,6 +1180,7 @@ function pr_boot() {
     $pr('pr-close').addEventListener('click', pr_close);
     $pr('pr-cancel').addEventListener('click', pr_close);
     $pr('pr-save').addEventListener('click', pr_import);
+    $pr('pr-file-clear').addEventListener('click', pr_clearFile);
     // choosing the file / month / year previews right away (when a file is chosen) — no Preview button needed
     ['pr-type', 'pr-special', 'pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
         if (id === 'pr-type') pr_typeNote();

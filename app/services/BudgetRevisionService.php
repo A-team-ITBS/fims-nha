@@ -168,7 +168,7 @@ class BudgetRevisionService
                        fp.program_code AS supp_program_code, fp.sub_program_code AS supp_sub_program_code,
                        spg.program_name AS supp_program_name, ssp.sub_program_name AS supp_sub_program_name,
                        (SELECT COUNT(DISTINCT sp.program_code || '|' || COALESCE(sp.sub_program_code, '')) FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id) AS supp_program_count,
-                       sft.saro_id AS supp_saro_no, sft.date AS supp_saro_date, sft.amount AS supp_saro_amount,
+                       sft.reference_id AS supp_saro_no, sft.date AS supp_saro_date, sft.amount AS supp_saro_amount,
                        (SELECT sp.project_name FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id
                          ORDER BY sp.sort_order, sp.supplemental_project_id LIMIT 1) AS supp_project_name,
                        (SELECT COUNT(*) FROM {$this->tableSuppProj} sp WHERE sp.budget_revision_id = rv.id) AS supp_project_count,
@@ -1346,7 +1346,7 @@ class BudgetRevisionService
         }
 
         $saro = App\ExecuteRow(
-            "SELECT ft.id, ft.saro_id, ft.fiscal_year, ft.amount, t.fund_tracking_code
+            "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.amount, t.fund_tracking_code
                FROM {$this->tableFund} ft
                LEFT JOIN {$this->tableFundType} t ON t.fund_tracking_type_id = ft.tracking_type_id
               WHERE ft.id = {$fundId} AND ft.deleted_at IS NULL",
@@ -1451,7 +1451,7 @@ class BudgetRevisionService
             if ($used + $d['total'] > $saroAmount + 0.004) {
                 $left = max(0.0, round($saroAmount - $used, 2));
 
-                return ['error' => 'SARO ' . trim((string) ($saro['saro_id'] ?? '')) . ' is ₱' . number_format($saroAmount, 2) . ' and ₱' . number_format($used, 2)
+                return ['error' => 'SARO ' . trim((string) ($saro['reference_id'] ?? '')) . ' is ₱' . number_format($saroAmount, 2) . ' and ₱' . number_format($used, 2)
                     . ' of it is already used by other supplemental requests, so at most ₱' . number_format($left, 2)
                     . ' is left for this one (its projects total ₱' . number_format($d['total'], 2) . ').'];
             }

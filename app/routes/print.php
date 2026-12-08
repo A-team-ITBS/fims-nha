@@ -288,6 +288,38 @@ $app->get('/print/prefill/bir1600pt', function ($request, $response, $args) {
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// BIR 1600-VT of a month (Remittance List), prefilled for the print preview's Edit Form (Bir1600vtPrintService::prefill()): ?year=&month= →
+// { success, data: { editable, locked: { figures i18–i27, atc, payees, remit_dvs, agent_* } } } — 400 for a month without withholding VAT.
+$app->get('/print/prefill/bir1600vt', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1600vtPrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1600vt ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// BIR 1601-EQ of a quarter (Remittance List — ?month= is any month of it), prefilled for the print preview's Edit Form (Bir1601eqPrintService::prefill()):
+// ?year=&month= → { success, data: { editable, locked: { figures i19–i31, months, atc, remit_dvs, agent_* } } } — 400 for a quarter without EWT.
+$app->get('/print/prefill/bir1601eq', function ($request, $response, $args) {
+    try {
+        $q = $request->getQueryParams();
+
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1601eqPrintService())->prefill((int) ($q['year'] ?? 0), (int) ($q['month'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1601eq ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // BIR 1604-C of a year, prefilled for the print preview's Edit Form (Bir1604cPrintService::prefill()): ?year= → { success, data: { editable
 // (months: date / bank / TRA / adjustment / penalties), locked: { taxes [12], agent_*, employees } } } — 400 when the year has no payroll tax.
 $app->get('/print/prefill/bir1604c', function ($request, $response, $args) {

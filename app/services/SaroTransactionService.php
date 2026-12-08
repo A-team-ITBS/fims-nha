@@ -14,6 +14,10 @@ use PHPMaker2024\FIMS as App;
  *
  * Nothing in the application ever writes fund_tracking.amount for this — a SARO is never touched by an RFA, only a row here is added.
  *
+ * A fourth kind of row, AUTHORITY, is not an RFA's: an approved Fund Adjustment (FundAdjustmentService) that INCREASES or REDUCES a funding authority appends one (allocation_id NULL, signed,
+ * + increase / − reduction), so the same formula still holds — balance = amount + SUM(all rows) — and an increase raises the balance the RFA over-balance check uses. "Charged" is only
+ * what the RFAs took, so chargedBySaro() leaves the AUTHORITY rows out and authorityBySaro() gives their total; chargedByOthers() is the net (it is used for "what is left").
+ *
  * WHEN an RFA charges its SARO: not when the SARO is picked on the RFA form, but when the RFA gets its LAST approval (status Approved). BudgetAllocationService decides that
  * (syncSaroLedger(): a Draft / under-review RFA is passed to apply() as "charges no SARO") and calls apply() from the final approval, and from create / update / delete.
  *
@@ -33,6 +37,8 @@ class SaroTransactionService
     public const TYPE_CHARGE = 'CHARGE';
     public const TYPE_ADJUSTMENT = 'ADJUSTMENT';
     public const TYPE_REVERSAL = 'REVERSAL';
+    /** an approved Fund Adjustment raised (+) / lowered (-) the funding authority: no RFA, allocation_id NULL ("02 - alter_table/90") */
+    public const TYPE_AUTHORITY = 'AUTHORITY';
 
     private string $table = 'fims.saro_transaction';
 
@@ -121,13 +127,58 @@ class SaroTransactionService
 
         $out = array_fill_keys($ids, 0.0);
         foreach (App\ExecuteRows(
-            "SELECT fund_tracking_id, COALESCE(SUM(amount), 0) AS net FROM {$this->table} WHERE fund_tracking_id IN (".implode(',', $ids).') GROUP BY fund_tracking_id',
+            "SELECT fund_tracking_id, COALESCE(SUM(amount), 0) AS net FROM {$this->table} WHERE fund_tracking_id IN (".implode(',', $ids).") AND transaction_type <> '".self::TYPE_AUTHORITY."' GROUP BY fund_tracking_id",
             'DB'
         ) ?: [] as $r) {
             $out[(int) $r['fund_tracking_id']] = round(-(float) $r['net'], 2);
         }
 
         return $out;
+    }
+
+    /**
+     * What approved Fund Adjustments have added to (positive) or taken off (negative) each of these fundings' authority — fund_tracking.id => signed total of its AUTHORITY rows
+     * (0 when it has none, or when the ledger table is not there yet). A funding's authority is its own amount + this; its balance is that less what is charged.
+     *
+     * @param list<int|string> $fundIds
+     *
+     * @return array<int,float>
+     */
+    public function authorityBySaro(array $fundIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $fundIds), static fn (int $i): bool => $i > 0)));
+        if (!$ids || !$this->available()) {
+            return [];
+        }
+
+        $out = array_fill_keys($ids, 0.0);
+        foreach (App\ExecuteRows(
+            "SELECT fund_tracking_id, COALESCE(SUM(amount), 0) AS net FROM {$this->table} WHERE fund_tracking_id IN (".implode(',', $ids).") AND transaction_type = '".self::TYPE_AUTHORITY."' GROUP BY fund_tracking_id",
+            'DB'
+        ) ?: [] as $r) {
+            $out[(int) $r['fund_tracking_id']] = round((float) $r['net'], 2);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Records that an approved Fund Adjustment changed a funding's authority by $signed (+ increase, − reduction): one AUTHORITY row, no RFA. Run it inside the transaction that approves
+     * the adjustment. Unlike the RFA charge it is NOT skipped when the table is missing — an approval that could not take effect must not look as if it had — it throws instead.
+     */
+    public function addAuthority(int $fundId, float $signed, string $why, ?int $userId = null): void
+    {
+        if ($fundId <= 0 || abs($signed) < 0.005) {
+            return;
+        }
+        if (!$this->available()) {
+            throw new \RuntimeException('The SARO ledger (fims.saro_transaction) is not in this database yet — run "_assets/sql/01 - fims/01 - table/59 - fims_saro_transaction.sql" and "02 - alter_table/90".');
+        }
+        App\Execute(
+            "INSERT INTO {$this->table} (fund_tracking_id, allocation_id, transaction_type, amount, remarks, created_by)
+             VALUES ({$fundId}, NULL, '".self::TYPE_AUTHORITY."', ".number_format(round($signed, 2), 2, '.', '').', '.App\QuotedValue($why, App\DataType::STRING, 'DB').', '.($userId !== null && $userId > 0 ? $userId : 'NULL').')',
+            'DB'
+        );
     }
 
     /**

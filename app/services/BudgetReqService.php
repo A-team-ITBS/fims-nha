@@ -997,8 +997,23 @@ class BudgetReqService
     }
 
     /**
-     * Adds one Program (with its project blocks and chart-of-accounts line
-     * items) to the budget request for $header['fiscal_yr'] — creating that
+     * Back-compat shim for the single-Program body shape
+     * ({ fiscal_yr, rc_id, program_code, sub_program_code, projects }) — one block,
+     * straight through to addPrograms(). The form posts the batched shape now
+     * (see POST /budget_req/add), but the flat one is still accepted.
+     */
+    public function addProgram(array $header, array $projects): array
+    {
+        return $this->addPrograms($header, [[
+            'program_code' => $header['program_code'] ?? '',
+            'sub_program_code' => $header['sub_program_code'] ?? '',
+            'projects' => $projects,
+        ]]);
+    }
+
+    /**
+     * Adds one OR MORE Programs (each with its project blocks and chart-of-accounts
+     * line items) to the budget request for $header['fiscal_yr'] — creating that
      * request (status Draft) if it doesn't exist yet, or appending to it if
      * it does and its own CO/Program side hasn't been submitted into review yet
      * (program_submitted_at IS NULL — independent of the header's overall status_id,
@@ -1006,24 +1021,60 @@ class BudgetReqService
      * "83 - budget_req_add_coe_program_submitted_at.sql"). Rejected only once THIS
      * side has actually been submitted. Either way the request's
      * submitted_at is stamped with NOW() (set on creation, refreshed on append).
-     * If the existing header is already past Draft (its COE side got there first), this Program is
-     * stamped program_submitted_at = NOW() right away — FMD has no separate "Submit for Review" step
-     * for CO any more, so a Program added to a review already under way counts as submitted the
-     * moment it's added. A brand-new header (just created by this same call) stays Draft/unstamped,
-     * same as before. $projects shape:
-     *   [ ['project_code' => ..., 'line_items' => [['account_id'=>.., 'particulars'=>.., 'proposed_amount'=>..], ...]], ... ].
+     * If the existing header is already past Draft (its COE side got there first), the
+     * Programs added here are stamped program_submitted_at = NOW() right away — FMD has no separate
+     * "Submit for Review" step for CO any more, so a Program added to a review already under way
+     * counts as submitted the moment it's added. A brand-new header (just created by this same call)
+     * stays Draft/unstamped, same as before.
+     *
+     * The WHOLE batch is one transaction, and that is the point: the form's "+ Add Program" sends
+     * every block of one save together. Done as a call per block instead, block 1's own
+     * program_submitted_at stamp above would immediately trip the "already submitted" guard for
+     * blocks 2..N and silently drop them — the header state must be read ONCE, before any of them is
+     * inserted, and stamped ONCE after all of them are.
+     *
+     * $programs shape:
+     *   [ ['program_code' => .., 'sub_program_code' => .., 'projects' => [
+     *        ['project_code' => ..., 'line_items' => [['account_id'=>.., 'particulars'=>.., 'proposed_amount'=>..], ...]], ...
+     *   ]], ... ].
      */
-    public function addProgram(array $header, array $projects): array
+    public function addPrograms(array $header, array $programs): array
     {
         $fiscalYr = trim((string) ($header['fiscal_yr'] ?? ''));
-        $programCode = trim((string) ($header['program_code'] ?? ''));
-        $subProgramCode = trim((string) ($header['sub_program_code'] ?? ''));
         $rcId = trim((string) ($header['rc_id'] ?? ''));
 
-        $err = $this->validateHeaderAndProjects($fiscalYr, $programCode, $subProgramCode, $projects);
-        if ($err) {
-            return ['success' => false, 'message' => $err];
+        if (empty($programs)) {
+            return ['success' => false, 'message' => 'At least one program is required.'];
         }
+
+        // Validate EVERY block (and reject a combination repeated within this same batch) before a
+        // single row is inserted — mirrors the form's own validate-all-then-save pass.
+        $multi = count($programs) > 1;
+        $blocks = [];
+        $seenCombos = [];
+        foreach (array_values($programs) as $i => $program) {
+            $label = $multi ? 'Program '.($i + 1).': ' : '';
+            $programCode = trim((string) ($program['program_code'] ?? ''));
+            $subProgramCode = trim((string) ($program['sub_program_code'] ?? ''));
+            $projects = $program['projects'] ?? [];
+            if (!is_array($projects)) {
+                $projects = [];
+            }
+
+            $err = $this->validateHeaderAndProjects($fiscalYr, $programCode, $subProgramCode, $projects);
+            if ($err) {
+                return ['success' => false, 'message' => $label.$err];
+            }
+
+            $combo = $programCode.'|'.$subProgramCode;
+            if (isset($seenCombos[$combo])) {
+                return ['success' => false, 'message' => $label."Program {$programCode}".($subProgramCode !== '' ? " / Sub-Program {$subProgramCode}" : '').' is used by more than one Program block in this request — put its Projects under the one block.'];
+            }
+            $seenCombos[$combo] = true;
+
+            $blocks[] = ['program_code' => $programCode, 'sub_program_code' => $subProgramCode, 'projects' => $projects];
+        }
+
         if ($rcId === '') {
             // Defense in depth — the route is expected to have already required this
             // (the form's own #bgr-region picks which Region the request is FOR).
@@ -1046,8 +1097,9 @@ class BudgetReqService
             // was removed from budget-req-page.php's FMD row; see its own history). So a Program added to
             // a header the OTHER side (COE) has already pushed past Draft is considered submitted the
             // moment it's added — it's entering a review already under way, not starting a fresh Draft of
-            // its own. A header still sitting in Draft (nothing submitted on either side yet) leaves this
-            // Program unlocked, same as before, so FMD can still fix it before anything reaches review.
+            // its own. A header still sitting in Draft (nothing submitted on either side yet) leaves these
+            // Programs unlocked, same as before, so FMD can still fix them before anything reaches review.
+            // Read once, from the header as it stood BEFORE this batch — see this method's own doc comment.
             $autoSubmitProgram = false;
 
             if ($existingHeader) {
@@ -1060,16 +1112,19 @@ class BudgetReqService
 
                 // Same Program + Sub-Program can't be added twice to the same request — edit the
                 // existing one (to add more Projects to it) instead of creating a sibling that
-                // duplicates it.
-                if ($this->programCombinationExists($budgetReferenceNumber, $programCode, $subProgramCode)) {
-                    App\Execute('ROLLBACK', 'DB');
+                // duplicates it. Checked for every block up front, so none of them is inserted if one
+                // collides with a Program the header already carries from an earlier save.
+                foreach ($blocks as $block) {
+                    if ($this->programCombinationExists($budgetReferenceNumber, $block['program_code'], $block['sub_program_code'])) {
+                        App\Execute('ROLLBACK', 'DB');
 
-                    return ['success' => false, 'message' => "This budget request already has Program {$programCode}".($subProgramCode !== '' ? " / Sub-Program {$subProgramCode}" : '').' — edit that Program to add more Projects to it instead of adding it again.'];
+                        return ['success' => false, 'message' => "This budget request already has Program {$block['program_code']}".($block['sub_program_code'] !== '' ? " / Sub-Program {$block['sub_program_code']}" : '').' — edit that Program to add more Projects to it instead of adding it again.'];
+                    }
                 }
 
                 $autoSubmitProgram = ($existingHeader['status_name'] ?? '') !== 'Draft';
 
-                $this->touchSubmittedAt($budgetReferenceNumber);   // appending a Program = a new save of this request
+                $this->touchSubmittedAt($budgetReferenceNumber);   // appending Programs = a new save of this request
             } else {
                 $defaultStatusId = $this->getDefaultStatusId();
                 // Must be generated inside this same open transaction, immediately
@@ -1091,17 +1146,21 @@ class BudgetReqService
                 $createdNewHeader = true;
             }
 
-            $programRow = App\ExecuteRow(
-                "INSERT INTO {$this->tableBudgetReqProgram} (budget_reference_number, program_code, sub_program_code)
-                 VALUES (".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB').', '
-                    .App\QuotedValue($programCode, DataType::STRING, 'DB').', '
-                    .($subProgramCode === '' ? 'NULL' : App\QuotedValue($subProgramCode, DataType::STRING, 'DB')).')
-                 RETURNING budget_req_program_id',
-                'DB'
-            );
-            $budgetReqProgramId = (int) $programRow['budget_req_program_id'];
+            $budgetReqProgramIds = [];
+            foreach ($blocks as $block) {
+                $programRow = App\ExecuteRow(
+                    "INSERT INTO {$this->tableBudgetReqProgram} (budget_reference_number, program_code, sub_program_code)
+                     VALUES (".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB').', '
+                        .App\QuotedValue($block['program_code'], DataType::STRING, 'DB').', '
+                        .($block['sub_program_code'] === '' ? 'NULL' : App\QuotedValue($block['sub_program_code'], DataType::STRING, 'DB')).')
+                     RETURNING budget_req_program_id',
+                    'DB'
+                );
+                $budgetReqProgramId = (int) $programRow['budget_req_program_id'];
+                $budgetReqProgramIds[] = $budgetReqProgramId;
 
-            $this->insertProjectsAndLineItems($budgetReferenceNumber, $budgetReqProgramId, $programCode, $subProgramCode, $projects, $fiscalYr);
+                $this->insertProjectsAndLineItems($budgetReferenceNumber, $budgetReqProgramId, $block['program_code'], $block['sub_program_code'], $block['projects'], $fiscalYr);
+            }
 
             if ($autoSubmitProgram) {
                 App\Execute(
@@ -1112,13 +1171,18 @@ class BudgetReqService
 
             App\Execute('COMMIT', 'DB');
 
+            $count = count($budgetReqProgramIds);
+
             return [
                 'success' => true,
                 'message' => $createdNewHeader
                     ? 'Budget request created successfully.'
-                    : 'Program added to the existing budget request.',
+                    : ($count > 1 ? "{$count} programs added to the existing budget request." : 'Program added to the existing budget request.'),
                 'budget_reference_number' => $budgetReferenceNumber,
-                'budget_req_program_id' => $budgetReqProgramId,
+                // The first of the batch — kept for callers that only ever send one block.
+                'budget_req_program_id' => $budgetReqProgramIds[0],
+                'budget_req_program_ids' => $budgetReqProgramIds,
+                'programs_added' => $count,
                 'created_new_header' => $createdNewHeader,
             ];
         } catch (\Exception $e) {

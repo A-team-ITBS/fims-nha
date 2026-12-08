@@ -6,14 +6,14 @@ use PHPMaker2024\FIMS as App;
 use PHPMaker2024\FIMS\DataType;
 
 /**
- * The COB "Generate Report" — a PDF or Excel file of one of three reports, for the filters the page is showing:
+ * The COB report — a PDF or Excel file of one of four reports (the three below and the DBM Submission), for the filters chosen on the COB Report page (cob-report.php):
  *
  *   fund_source   "Sources and Uses of Funds"      the board presentation's summary (buildSummary()): TOTAL SOURCES OF FUNDS by fund source — NG SUPPORT, TRUST FUNDS, CORPORATE & OTHER
  *                                                  RECEIPTS — then TOTAL USES OF FUNDS by Component — CAPITAL OUTLAY (PROJECT RELATED, OTHER CAPITAL OUTLAY) and COE — and, optionally, Sub-Component
  *   component     "Uses of Funds Per Component"    Component → Type of Fund → Program → Sub-Program → Project   (a tree, as deep as the user chooses)
  *   region        "Uses of Funds Per Region"       Summary 5: the Regional Offices under a TOTAL row; optionally each split by Program → Sub-Program → Project   (a tree)
  *
- * (the three tabs of the report dialog — the names, the TOTAL row labels and the file names are the old COB preparation page's). The trees are built on the SAME roll-up the page
+ * (the reports of the COB Report page — the names, the TOTAL row labels and the file names are the old COB preparation page's). The trees are built on the SAME roll-up the COB page
  * gives (CobService::rollup()), flattened to rows; the summary on CobService::sourcesAndUses(). Both: only Approved requests, and only what the caller's RC may see.
  *
  *   build()    the report model: title, meta (fiscal year, filters, unit, date), the rows, the grand total, and the two preview looks
