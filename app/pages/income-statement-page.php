@@ -17,47 +17,11 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
 
 
 <style>
-    #is-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    /* Table styling (.fims-report-table*) lives in _shared/css/nha-fims.css. Only page-specific, non-table rules remain here. */
-    #is-root .is-report-title { text-align: center; margin: 0 0 18px; }
-    #is-root .is-report-title div { font-weight: 700; font-size:var(--fs-md); line-height: 1.6; }
-    #is-root .is-report-title .is-report-date { font-weight: 400; }
-    #is-root .is-sample { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size:var(--fs-base); background: var(--afims-warning-soft); color: var(--afims-warning-text); border: 1px solid var(--afims-warning); }
-
-    #is-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
-
-
-    html.afims-dark[data-bs-theme="dark"] #is-root .is-sample { background: #3A2F10; color: #F5D98A; border-color: #6B5A22; }
-    /* Print / Export — one header button → PDF | Excel menu → preview modal (Print / Download on a bar above the preview) */
-    #is-root .is-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-family: inherit; }
-    #is-root .is-menu-item:hover, #is-root .is-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
-    #is-root .is-menu-item strong { display: block; font-size:var(--fs-base); color: var(--afims-text, #1e293b); }
-    #is-root .is-menu-item small  { display: block; font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); }
-    #is-root .isx-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-    #is-root .isx-info { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-    #is-root .isx-actions { display: flex; gap: 8px; }
-    #is-root .isx-actions [hidden] { display: none !important; }
-    #is-root .isx-stage { position: relative; height: 68vh; overflow: auto; background: var(--afims-surface-subtle); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
-    #is-root .isx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--afims-surface-subtle); }
-    #is-root .isx-msg { padding: 60px 20px; text-align: center; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
-    #is-root .isx-err { margin-top: 10px; padding: 8px 12px; border-radius: 7px; background: var(--afims-danger-soft); color: var(--afims-danger-text); font-size:var(--fs-base); }
-    #is-root .isx-msg[hidden], #is-root .isx-err[hidden], #is-root .isx-frame[hidden], #is-root .isx-sheet[hidden] { display: none; }
-    /* the Excel preview: the sheet the .xlsx will contain, with a spreadsheet's column letters / row numbers, centred in the stage */
-    #is-root .isx-sheet { padding: 14px; }
-    #is-root table.isx-xl { margin: 0 auto; border-collapse: collapse; background: #fff; font: 12px Calibri, Arial, sans-serif; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
-    #is-root table.isx-xl th { padding: 2px 8px; border: 1px solid #d0d3d6; background: #f1f3f4; color: #5f6368; font-weight: 500; text-align: center; }
-    #is-root table.isx-xl td { height: 20px; padding: 2px 6px; border: 1px solid #e1e3e6; }
-    #is-root table.isx-xl td.rn { background: #f1f3f4; color: #5f6368; text-align: center; padding: 2px 4px; }
-    #is-root table.isx-xl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-    @media print {
-        #is-root .is-letterhead,
-        #is-root .is-cert { display: block !important; }
-        #is-root .is-sample { display: none !important; }
-    }
+    /* Everything here comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-xp-*)
+       and the report table (fims-report-table*). No page-only rules are needed. */
 </style>
 
-<div id="is-root" class="nha-root">
+<div id="is-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
@@ -85,9 +49,9 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
     </div>
 
     <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
-    <div id="is-export-menu" role="menu" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:230px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-        <button type="button" role="menuitem" class="is-menu-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
-        <button type="button" role="menuitem" class="is-menu-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
+    <div id="is-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -98,24 +62,24 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 <button type="button" class="nha-modal-close" id="is-x-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="isx-bar">
-                    <span class="isx-info" id="is-x-info"></span>
-                    <span class="isx-actions">
+                <div class="nha-xp-bar">
+                    <span class="nha-xp-info" id="is-x-info"></span>
+                    <span class="nha-xp-actions">
                         <button type="button" class="nha-btn nha-btn-outline" id="is-x-print" disabled>Print</button>
                         <button type="button" class="nha-btn nha-btn-primary" id="is-x-download" disabled>Download</button>
                     </span>
                 </div>
-                <div class="isx-stage">
-                    <div class="isx-msg" id="is-x-msg">Loading preview&hellip;</div>
-                    <iframe class="isx-frame" id="is-x-frame" title="Income Statement PDF preview" hidden></iframe>
-                    <div class="isx-sheet" id="is-x-sheet" hidden></div>
+                <div class="nha-xp-stage">
+                    <div class="nha-xp-msg" id="is-x-msg">Loading preview&hellip;</div>
+                    <iframe class="nha-xp-frame" id="is-x-frame" title="Income Statement PDF preview" hidden></iframe>
+                    <div class="nha-xp-sheet" id="is-x-sheet" hidden></div>
                 </div>
-                <div class="isx-err" id="is-x-err" role="alert" hidden></div>
+                <div class="nha-xp-err" id="is-x-err" role="alert" hidden></div>
             </div>
         </div>
     </div>
 
-    <div id="is-sample" class="is-sample no-print">
+    <div id="is-sample" class="nha-fs-alert nha-fs-alert-warn no-print" style="display:none;">
         <strong>Sample data.</strong> These figures are made up to show the layout. They are not from the General Ledger.
     </div>
 
@@ -150,23 +114,21 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
     </div>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
-    <div class="is-letterhead" style="display:none;border:1px solid #000;padding:8px 10px;margin-bottom:0;">
-        <table style="width:100%;border-collapse:collapse;"><tr>
-            <td style="width:14%;vertical-align:middle;">
-                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;margin:0 auto;object-fit:contain;">
+    <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
+        <table><tr>
+            <td class="nha-fs-lh-l">
+                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" class="nha-fs-lh-logo">
             </td>
-            <td class="is-report-title" style="width:51%;text-align:center;vertical-align:middle;">
-                <div style="font-weight:700;">NATIONAL HOUSING AUTHORITY</div>
-                <div id="is-title-line2" style="font-weight:700;">STATEMENT OF FINANCIAL PERFORMANCE</div>
-                <div id="is-title-line3" style="font-weight:700;">MAIN OFFICE</div>
-                <div class="is-report-date"><span id="is-report-date">—</span></div>
-                <div id="is-title-peso" style="display:none;font-weight:400;">(In Philippine Peso)</div>
+            <td class="nha-fs-title nha-fs-lh-c">
+                <div>NATIONAL HOUSING AUTHORITY</div>
+                <div id="is-title-line2">STATEMENT OF FINANCIAL PERFORMANCE</div>
+                <div id="is-title-line3">MAIN OFFICE</div>
+                <div class="nha-fs-title-sub"><span id="is-report-date">—</span></div>
+                <div id="is-title-peso" class="nha-fs-title-sub" style="display:none;">(In Philippine Peso)</div>
             </td>
-            <td style="width:35%;text-align:center;vertical-align:middle;white-space:nowrap;">
-                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
-                     style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
-                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
-                     style="height:46px;vertical-align:middle;object-fit:contain;">
+            <td class="nha-fs-lh-r">
+                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay" class="nha-fs-lh-seal">
+                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas" class="nha-fs-lh-seal">
             </td>
         </tr></table>
     </div>
@@ -191,12 +153,12 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
     </div>
 
     <!-- ── CERTIFICATION (shown only on print) ───────────── -->
-    <div class="is-cert" style="display:none;margin-top:28px;font-size:9.5pt;">
-        <p style="margin:0 0 30px;">I HEREBY CERTIFY that the foregoing Statement of Financial Performance is a true and
+    <div class="nha-fs-cert nha-fs-print-only" style="display:none;">
+        <p>I HEREBY CERTIFY that the foregoing Statement of Financial Performance is a true and
             complete statement of the revenue earned and expenses incurred as shown in the books of accounts, prepared
             and presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div style="width:260px;text-align:center;">
-            <div style="border-top:1px solid #000;padding-top:4px;">Signature Over Printed Name</div>
+        <div class="nha-fs-cert-sig">
+            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
             <div>Head of Accounting Department</div>
         </div>
     </div>
@@ -255,7 +217,7 @@ function is_bindEvents() {
     $is('is-export')?.addEventListener('click', e => { e.stopPropagation(); is_toggleMenu($is('is-export-menu').style.display === 'none'); });
     $is('is-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
-        const item = e.target.closest('.is-menu-item');
+        const item = e.target.closest('.nha-pop-item');
         if (!item) return;
         is_toggleMenu(false);
         is_openExport(item.dataset.format);
@@ -858,7 +820,7 @@ function is_excelPreviewHtml() {
 
     const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : 140}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
-    return `<table class="isx-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
+    return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */

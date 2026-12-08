@@ -340,7 +340,7 @@ function rl_renderAll() {
 
 /* ── 1. What will be paid to BIR ───────────────────────────── */
 /* The total the next DV pays, per tax, and the ONE "Create DV" button. It opens the new-DV FORM right here (the Voucher page's own, included below)
-   filled in: claimant BIR, the month's total, the breakdown by tax and rate, entry Dr the liabilities / Cr Cash in Bank, with the voucher-by-voucher
+   filled in: claimant BIR, the month's total, the breakdown by tax and rate, entry Dr the liabilities / Cr Accounts Payable, with the voucher-by-voucher
    schedule. Accounting reviews it and saves it as a draft or submits it (straight to Accounting — there is no FMD step); saving creates the DV and
    links the month's released vouchers, then this page reloads (the summary stays as it was; Create DV becomes View, with the DV's number and status under the total). */
 function rl_remit() {

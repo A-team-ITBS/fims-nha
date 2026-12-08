@@ -291,7 +291,7 @@ $_tfl_api = Config('API.FIMS_URL');
     <?php
     // The two forms, both modals in their own files: the Trust Fund form, and the OR form — the SARO processing form held to the
     // OR tracking type (an OR is linked to a Trust Fund, picked from a list in that form — or already picked, when it is opened from
-    // a Trust Fund's "+"). $sarSupplementalFields = false keeps it the plain fields whatever nature of fund is chosen. The Trust Fund
+    // a Trust Fund's "+"). $sarSupplementalFields = false keeps it the plain fields (no Purpose / Supplemental Details). The Trust Fund
     // form calls window.tfl_reload() after a save, the OR form window.sr_reload() (both defined below).
     $sarAllowedTypes = ['OR'];
     $sarSupplementalFields = false;

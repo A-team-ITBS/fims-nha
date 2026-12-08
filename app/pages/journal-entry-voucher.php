@@ -18,6 +18,7 @@ $_jel_voucherView = 'Voucher';
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
+<script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
     #jel-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
@@ -148,6 +149,21 @@ $_jel_voucherView = 'Voucher';
     html.afims-dark[data-bs-theme="dark"] .nha-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
     html.afims-dark[data-bs-theme="dark"] .nha-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
 
+    /* Entries tables (editable form + read-only view) — light header, account title with a muted sub-line,
+       right-aligned Debit/Credit; same look as the entries table in the voucher view (voucher/readone.php). */
+    #jel-root .jaf-ap-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+    #jel-root .jaf-ap-table thead th { padding: 12px 16px; text-align: left; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--afims-text-muted, #475069); background: var(--afims-surface-subtle, #F4F7FA); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+    #jel-root .jaf-ap-table tbody td { padding: 10px 16px; border-bottom: 1px solid var(--afims-border, #E4ECF2); vertical-align: middle; }
+    #jel-root .jaf-ap-table .jaf-col-code { font-variant-numeric: tabular-nums; font-size: var(--fs-base); letter-spacing: .02em; }
+    #jel-root .jaf-ap-table .jaf-col-amt { text-align: right; }
+    #jel-root .jaf-ap-title { color: var(--afims-text, #1e293b); }
+    #jel-root .jaf-ap-title:empty { display: none; }
+    #jel-root .jaf-ap-sub:not(:empty) { font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+    #jel-root .jaf-ap-cr { padding-left: 28px !important; }
+    #jel-root .jaf-ap-table tr.jaf-ap-total td { font-weight: 700; border-bottom: 0; }
+    #jel-root .jaf-ap-table tr.jaf-ap-bad .jaf-col-amt { color: var(--afims-danger-text, #8F222D); }
+    #jel-root #jaf-lines-table .jaf-desc { margin-top: 4px; font-size: var(--fs-sm); }
+    #jel-root .jaf-ro-card { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; overflow: hidden; }
 </style>
 
 <div id="jel-root" class="nha-root">
@@ -252,19 +268,19 @@ $_jel_voucherView = 'Voucher';
                         <label>Responsibility Center</label>
                         <select id="jaf-rc"><option value="">— None —</option></select>
                     </div>
-                    <!-- The SARO this entry is for (optional): a searchable dropdown of the SAROs that have no JEV yet — click it, type to narrow the list (SARO ID,
-                         description, fiscal year, amount), pick one — or type a SARO ID that is not in the list (the SARO may not exist yet). The SARO ID itself (text,
-                         not a link to fund_tracking) is saved on the JEV as journal_entry_vouchers.reference_id ("03 - alter_table/87"); the SARO Registry then lists this JEV
-                         under the SARO with that ID, and a SARO with a JEV can have NCAs filed under it. -->
+                    <!-- The NCA this entry is for (optional): a searchable dropdown of the NCAs that have no JEV yet — click it, type to narrow the list (NCA number,
+                         description, fiscal year, amount), pick one — or type an NCA number that is not in the list (the NCA may not exist yet). The NCA number itself (text,
+                         not a link to fund_tracking) is saved on the JEV as journal_entry_vouchers.reference_id ("03 - alter_table/87"); the Funding Registry then lists this JEV
+                         under the NCA with that number. -->
                     <div class="nha-fg" style="width:300px;max-width:100%;">
-                        <label for="jaf-saro">Reference No.</label>
+                        <label for="jaf-nca">Reference No.</label>
                         <div class="jaf-combo">
-                            <input type="text" id="jaf-saro" placeholder="Search or type a SARO ID" autocomplete="off"
-                                   role="combobox" aria-expanded="false" aria-controls="jaf-saro-list" aria-autocomplete="list">
-                            <button type="button" class="jaf-combo-clear" id="jaf-saro-clear" aria-label="Clear SARO" hidden>&times;</button>
-                            <ul class="jaf-combo-list" id="jaf-saro-list" role="listbox" hidden></ul>
+                            <input type="text" id="jaf-nca" placeholder="Search or type an NCA number" autocomplete="off"
+                                   role="combobox" aria-expanded="false" aria-controls="jaf-nca-list" aria-autocomplete="list">
+                            <button type="button" class="jaf-combo-clear" id="jaf-nca-clear" aria-label="Clear NCA" hidden>&times;</button>
+                            <ul class="jaf-combo-list" id="jaf-nca-list" role="listbox" hidden></ul>
                         </div>
-                        <small id="jaf-saro-hint" style="display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Optional — pick a SARO, or type a SARO ID that is not in the list yet.</small>
+                        <small id="jaf-nca-hint" style="display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Optional — pick an NCA, or type an NCA number that is not in the list yet.</small>
                     </div>
                 </div>
                 <div class="nha-fg" style="margin-bottom:10px;">
@@ -295,19 +311,23 @@ $_jel_voucherView = 'Voucher';
                     <div class="jaf-att-list" id="jaf-att-list"></div>
                 </div>
 
+                <!-- Read-only view (non-DRAFT JEV): grouped entries, filled by jaf_renderReadOnlyEntries(). -->
+                <div id="jaf-ro-wrap" class="jaf-ro-card" style="display:none;"></div>
+
+                <div id="jaf-edit-wrap">
                 <div style="overflow-x:auto;">
-                    <table class="nha-tbl" style="min-width:960px;">
+                    <table class="jaf-ap-table" id="jaf-lines-table" style="min-width:880px;">
                         <thead><tr>
                             <th style="width:36px;">#</th>
-                            <th>Account Code / Account Description</th>
-                            <th>Particulars</th>
-                            <th class="text-end" style="width:160px;">Debit (₱)</th>
-                            <th class="text-end" style="width:160px;">Credit (₱)</th>
+                            <th style="width:340px;">Account Code</th>
+                            <th>Account Description</th>
+                            <th class="jaf-col-amt" style="width:150px;">Debit (₱)</th>
+                            <th class="jaf-col-amt" style="width:150px;">Credit (₱)</th>
                             <th style="width:30px;"></th>
                         </tr></thead>
                         <tbody id="jaf-lines-tbody"></tbody>
-                        <tfoot><tr class="jaf-line-total">
-                            <td colspan="3" class="text-end">Total</td>
+                        <tfoot><tr class="jaf-line-total jaf-ap-total">
+                            <td colspan="3" class="text-end" style="padding:10px 16px;">Total</td>
                             <td class="jaf-l-val" id="jaf-total-debit">₱ 0.00</td>
                             <td class="jaf-l-val" id="jaf-total-credit">₱ 0.00</td>
                             <td></td>
@@ -317,6 +337,7 @@ $_jel_voucherView = 'Voucher';
                 <button type="button" id="jaf-btn-addline" class="nha-btn nha-btn-ghost" style="margin-top:8px;" onclick="jaf_addLine()">+ Add Line</button>
                 <div style="margin-top:12px;">
                     <span id="jaf-balance-msg" style="font-weight:600;font-size:var(--fs-base);"></span>
+                </div>
                 </div>
 
                 <!-- Review history — each endorse/approve step with its remarks (read-only; filled by jaf_loadForEdit). -->
@@ -405,9 +426,9 @@ async function jel_boot() {
             await jaf_openAddFromFundTracking(fundTrackingId);
             return;
         }
-        // The Funding Registry's "Create JEV" on a SARO row: ?new_jev_saro=<SARO Reference ID> opens the "Add" form with that SARO already in Reference No.
-        const saroRef = (q.get('new_jev_saro') || '').trim();
-        if (saroRef) await jaf_openAddForSaro(saroRef);
+        // The Funding Registry's "Create JEV" on an NCA row: ?new_jev_nca=<NCA number> opens the "Add" form with that NCA already in Reference No.
+        const ncaRef = (q.get('new_jev_nca') || '').trim();
+        if (ncaRef) await jaf_openAddForNca(ncaRef);
     } catch (e) { /* the list is still usable if the deep link fails */ }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', jel_boot);
@@ -460,11 +481,11 @@ function jel_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const isStandalone = !r.dv_id;
         const rowClick = isStandalone
-            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_viewPrint(${r.jev_id})`)
+            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_loadForEdit(${r.jev_id}, true)`)
             : `jel_print(${r.dv_id}, null, ${r.jev_id})`;
         const actions = jel_actionButtons(r, isStandalone);
         return `<tr style="cursor:pointer;" onclick="${rowClick}">
-        <td class="nha-mono">${jel_esc(r.jev_no) || '—'}${r.reference_id ? '<br><span style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);" title="The SARO this entry is for">SARO ' + jel_esc(r.reference_id) + '</span>' : ''}</td>
+        <td class="nha-mono">${jel_esc(r.jev_no) || '—'}${r.reference_id ? '<br><span style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);" title="The NCA this entry is for">NCA ' + jel_esc(r.reference_id) + '</span>' : ''}</td>
         <td class="nha-td-date">${jel_fmtDate(r.jev_date)}</td>
         <td title="${jel_esc(r.source_module)}${r.doc_ref_no ? ' — ' + jel_esc(r.doc_ref_no) : ''}">
             ${jel_esc(r.source_module) || '—'}${r.doc_ref_no ? '<br><span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">' + jel_esc(r.doc_ref_no) + '</span>' : ''}
@@ -501,7 +522,7 @@ function jel_actionButtons(r, isStandalone) {
     const viewItem = isStandalone
         ? (r.jev_status === 'DRAFT'
             ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_openEdit(${r.jev_id});">${JEL_ICON_EDIT}Edit</a>`
-            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_viewPrint(${r.jev_id});">${JEL_ICON_VIEW}View</a>`)
+            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_loadForEdit(${r.jev_id}, true);">${JEL_ICON_VIEW}View</a>`)
         : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jel_print(${r.dv_id}, null, ${r.jev_id});">${JEL_ICON_VIEW}View</a>`;
 
     // Hidden once the current user has already taken a step on this JEV (acted_by_me, from the list
@@ -650,9 +671,9 @@ function jel_hideError()    { $jel('jel-error').style.display = 'none'; }
 ═══════════════════════════════════════════════════════════════ */
 let JAF_COA = [];   // postable chart-of-accounts rows, loaded once on first open
 let JAF_RC  = [];   // responsibility centers (fims.responsibility_code), loaded once on first open
-let JAF_SARO = [];  // the SAROs suggested for a JEV — those with no JEV yet ([{ id, reference_id, description, fiscal_year, amount, date }]), loaded on every open
-let jaf_saroLoaded = false;  // JAF_SARO has arrived (the list says "Loading…" until then)
-let jaf_saroSel = null;      // the SARO picked for this JEV (a JAF_SARO row), or null
+let JAF_NCA = [];  // the NCAs suggested for a JEV — those with no JEV yet ([{ id, reference_id, description, fiscal_year, amount, date }]), loaded on every open
+let jaf_ncaLoaded = false;  // JAF_NCA has arrived (the list says "Loading…" until then)
+let jaf_ncaSel = null;      // the NCA picked for this JEV (a JAF_NCA row), or null
 let jaf_lookupsReady = null; // promise, so a fast double-open doesn't double-fetch
 let jaf_editId = null;       // jev_id being edited, or null when adding
 let jaf_readOnly = false;    // viewing a non-DRAFT standalone JEV
@@ -687,170 +708,173 @@ async function jaf_ensureLookups() {
     return jaf_lookupsReady;
 }
 
-// The SAROs suggested in the Reference No. dropdown — the ones that have no JEV yet. Fetched on EVERY open (not once, like the lookups above): the
-// answer changes as JEVs are made. jevId = the JEV being edited, whose own SARO stays in the list. Optional, so a failure here never blocks the form.
-async function jaf_loadSaros(jevId) {
-    jaf_saroLoaded = false;
+// The NCAs suggested in the Reference No. dropdown — the ones that have no JEV yet. Fetched on EVERY open (not once, like the lookups above): the
+// answer changes as JEVs are made. jevId = the JEV being edited, whose own NCA stays in the list. Optional, so a failure here never blocks the form.
+async function jaf_loadNcas(jevId) {
+    jaf_ncaLoaded = false;
     try {
-        const json = await jel_authFetch(`${JEL_API}/journal-entry/saros${jevId ? '?jev_id=' + encodeURIComponent(jevId) : ''}`).then(r => r.json());
-        JAF_SARO = json.success && Array.isArray(json.data) ? json.data : [];
+        const json = await jel_authFetch(`${JEL_API}/journal-entry/ncas${jevId ? '?jev_id=' + encodeURIComponent(jevId) : ''}`).then(r => r.json());
+        JAF_NCA = json.success && Array.isArray(json.data) ? json.data : [];
     } catch (e) {
-        JAF_SARO = [];
+        JAF_NCA = [];
     }
-    jaf_saroLoaded = true;
-    jaf_saroRender();   // if the list is open while it loads
+    jaf_ncaLoaded = true;
+    jaf_ncaRender();   // if the list is open while it loads
 }
 
 /* ── Reference No. ─────────────────────────────────────────
    A searchable dropdown — the same idea as the budget line picker of the Budget Amendment form (form/budget-rev-form.php): click or focus the box and the
-   suggested SAROs open under it — the ones that have no JEV yet, newest fiscal year first —, typing narrows them (SARO ID, description, fiscal year or amount),
-   a pick fills the box with its SARO ID, × clears it. The SARO does NOT have to exist: whatever is typed that is not one of the suggestions is offered as
-   'Use "…"' and is saved as typed — a JEV can be made for a SARO that has not been entered in the registry yet (it shows up under that SARO once it is).
-   What is saved is the SARO ID text itself (journal_entry_vouchers.reference_id); the box empty = no SARO. The box's text is the value: leaving it (or Enter, or
-   Save) commits what is typed — a SARO ID typed in full picks that SARO's row, any other text is kept as it is. */
-const JAF_SARO_MAX = 50;   // a long list is cut short, and says so
-let jaf_saroShown = [], jaf_saroActive = -1;
+   suggested NCAs open under it — the ones that have no JEV yet, newest fiscal year first —, typing narrows them (NCA number, description, fiscal year or amount),
+   a pick fills the box with its NCA number, × clears it. The NCA does NOT have to exist: whatever is typed that is not one of the suggestions is offered as
+   'Use "…"' and is saved as typed — a JEV can be made for an NCA that has not been entered in the registry yet (it shows up under that NCA once it is).
+   What is saved is the NCA number text itself (journal_entry_vouchers.reference_id); the box empty = no NCA. The box's text is the value: leaving it (or Enter, or
+   Save) commits what is typed — an NCA number typed in full picks that NCA's row, any other text is kept as it is. */
+const JAF_NCA_MAX = 50;   // a long list is cut short, and says so
+let jaf_ncaShown = [], jaf_ncaActive = -1;
 
-const jaf_saroPeso = n => '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const jaf_saroRef = s => s.reference_id;
-// FY · amount · description — whatever the SARO row has (a SARO ID that is just typed text has no details)
-const jaf_saroLabel = s => [s.fiscal_year ? 'FY ' + s.fiscal_year : '', s.amount === undefined || s.amount === null ? '' : jaf_saroPeso(s.amount), s.description || ''].filter(Boolean).join(' · ');
-const jaf_saroSame = (a, b) => String(a.reference_id).trim().toLowerCase() === String(b.reference_id).trim().toLowerCase();
-const jaf_saroText = () => $jel('jaf-saro').value.trim();
+const jaf_ncaPeso = n => '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const jaf_ncaRef = s => s.reference_id;
+// FY · amount · description — whatever the NCA row has (an NCA number that is just typed text has no details)
+const jaf_ncaLabel = s => [s.fiscal_year ? 'FY ' + s.fiscal_year : '', s.amount === undefined || s.amount === null ? '' : jaf_ncaPeso(s.amount), s.description || ''].filter(Boolean).join(' · ');
+const jaf_ncaSame = (a, b) => String(a.reference_id).trim().toLowerCase() === String(b.reference_id).trim().toLowerCase();
+const jaf_ncaText = () => $jel('jaf-nca').value.trim();
 
-// What the box is searching for: nothing while it just shows the picked SARO ID (so the whole list opens), else the typed text
-function jaf_saroQuery() {
-    const t = jaf_saroText();
-    return (jaf_saroSel && jaf_saroSame(jaf_saroSel, { reference_id: t }) ? '' : t).toLowerCase();
+// What the box is searching for: nothing while it just shows the picked NCA number (so the whole list opens), else the typed text
+function jaf_ncaQuery() {
+    const t = jaf_ncaText();
+    return (jaf_ncaSel && jaf_ncaSame(jaf_ncaSel, { reference_id: t }) ? '' : t).toLowerCase();
 }
 
-function jaf_saroItems(q) {
-    const all = !q ? JAF_SARO : JAF_SARO.filter(s => [jaf_saroRef(s), s.description, s.fiscal_year ? 'FY ' + s.fiscal_year + ' ' + s.fiscal_year : '', jaf_saroPeso(s.amount), s.amount]
+function jaf_ncaItems(q) {
+    const all = !q ? JAF_NCA : JAF_NCA.filter(s => [jaf_ncaRef(s), s.description, s.fiscal_year ? 'FY ' + s.fiscal_year + ' ' + s.fiscal_year : '', jaf_ncaPeso(s.amount), s.amount]
         .join(' ').toLowerCase().includes(q));
-    const items = all.slice(0, JAF_SARO_MAX);
+    const items = all.slice(0, JAF_NCA_MAX);
     items.more = all.length - items.length;
-    // text that is none of the suggestions (the SARO may not exist yet, or may already have a JEV): offered last, as typed
-    const typed = jaf_saroText();
-    if (q && !JAF_SARO.some(s => jaf_saroSame(s, { reference_id: typed }))) items.push({ reference_id: typed, custom: true });
+    // text that is none of the suggestions (the NCA may not exist yet, or may already have a JEV): offered last, as typed
+    const typed = jaf_ncaText();
+    if (q && !JAF_NCA.some(s => jaf_ncaSame(s, { reference_id: typed }))) items.push({ reference_id: typed, custom: true });
     return items;
 }
 
-function jaf_saroRender() {
-    const list = $jel('jaf-saro-list');
+function jaf_ncaRender() {
+    const list = $jel('jaf-nca-list');
     const add = (cls, text, parent = list, tag = 'li') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; parent.appendChild(e); return e; };
-    jaf_saroShown = jaf_saroItems(jaf_saroQuery());
-    jaf_saroActive = -1;
+    jaf_ncaShown = jaf_ncaItems(jaf_ncaQuery());
+    jaf_ncaActive = -1;
     list.textContent = '';
-    jaf_saroShown.forEach((s, i) => {
+    jaf_ncaShown.forEach((s, i) => {
         const li = document.createElement('li');
-        li.className = 'jaf-opt' + (s.custom ? ' jaf-opt-custom' : jaf_saroSel && jaf_saroSame(jaf_saroSel, s) ? ' is-picked' : '');
+        li.className = 'jaf-opt' + (s.custom ? ' jaf-opt-custom' : jaf_ncaSel && jaf_ncaSame(jaf_ncaSel, s) ? ' is-picked' : '');
         li.setAttribute('role', 'option');
         li.dataset.i = String(i);
         if (s.custom) {
             add('jaf-opt-main', `Use "${s.reference_id}"`, li, 'span');
-            add('jaf-opt-sub', 'Not in the list — saved on the JEV as typed (the SARO may not exist yet)', li, 'span');
+            add('jaf-opt-sub', 'Not in the list — saved on the JEV as typed (the NCA may not exist yet)', li, 'span');
         } else {
-            add('jaf-opt-main', jaf_saroRef(s), li, 'span');
-            add('jaf-opt-amt', jaf_saroPeso(s.amount), li, 'span');
+            add('jaf-opt-main', jaf_ncaRef(s), li, 'span');
+            add('jaf-opt-amt', jaf_ncaPeso(s.amount), li, 'span');
             const sub = [s.fiscal_year ? 'FY ' + s.fiscal_year : '', s.description || ''].filter(Boolean).join(' · ');
             if (sub) add('jaf-opt-sub', sub, li, 'span');
         }
         list.appendChild(li);
     });
-    const real = jaf_saroShown.filter(s => !s.custom).length;
-    if (jaf_saroShown.more > 0) add('jaf-opt-empty', `Showing the first ${real} of ${real + jaf_saroShown.more} — type to narrow down`);
-    if (!jaf_saroLoaded) add('jaf-opt-empty', 'Loading…');
-    else if (!jaf_saroShown.length) add('jaf-opt-empty', 'Every SARO already has a JEV — type a SARO ID');
+    const real = jaf_ncaShown.filter(s => !s.custom).length;
+    if (jaf_ncaShown.more > 0) add('jaf-opt-empty', `Showing the first ${real} of ${real + jaf_ncaShown.more} — type to narrow down`);
+    if (!jaf_ncaLoaded) add('jaf-opt-empty', 'Loading…');
+    else if (!jaf_ncaShown.length) add('jaf-opt-empty', 'Every NCA already has a JEV — type an NCA number');
 }
 
-const jaf_saroIsOpen = () => !$jel('jaf-saro-list').hidden;
-function jaf_saroOpen() {
-    if ($jel('jaf-saro').disabled) return;   // a read-only (non-DRAFT) JEV: nothing to pick
-    jaf_saroRender();
-    $jel('jaf-saro-list').hidden = false;
-    $jel('jaf-saro').setAttribute('aria-expanded', 'true');
+const jaf_ncaIsOpen = () => !$jel('jaf-nca-list').hidden;
+function jaf_ncaOpen() {
+    if ($jel('jaf-nca').disabled) return;   // a read-only (non-DRAFT) JEV: nothing to pick
+    jaf_ncaRender();
+    $jel('jaf-nca-list').hidden = false;
+    $jel('jaf-nca').setAttribute('aria-expanded', 'true');
 }
-function jaf_saroClose() {
-    $jel('jaf-saro-list').hidden = true;
-    $jel('jaf-saro').setAttribute('aria-expanded', 'false');
-    jaf_saroActive = -1;
+function jaf_ncaClose() {
+    $jel('jaf-nca-list').hidden = true;
+    $jel('jaf-nca').setAttribute('aria-expanded', 'false');
+    jaf_ncaActive = -1;
 }
-function jaf_saroSetActive(i) {
-    const opts = $jel('jaf-saro-list').querySelectorAll('.jaf-opt');
+function jaf_ncaSetActive(i) {
+    const opts = $jel('jaf-nca-list').querySelectorAll('.jaf-opt');
     opts.forEach(o => o.classList.remove('is-active'));
-    if (!opts.length) { jaf_saroActive = -1; return; }
-    jaf_saroActive = (i + opts.length) % opts.length;
-    opts[jaf_saroActive].classList.add('is-active');
-    opts[jaf_saroActive].scrollIntoView({ block: 'nearest' });
+    if (!opts.length) { jaf_ncaActive = -1; return; }
+    jaf_ncaActive = (i + opts.length) % opts.length;
+    opts[jaf_ncaActive].classList.add('is-active');
+    opts[jaf_ncaActive].scrollIntoView({ block: 'nearest' });
 }
 
 // the × and the hint follow what is in the box (and the read-only state)
-function jaf_saroSync() {
-    const input = $jel('jaf-saro');
-    const t = jaf_saroText();
-    $jel('jaf-saro-clear').hidden = !input.value || input.disabled;
-    const known = !t ? null : (jaf_saroSel && jaf_saroSame(jaf_saroSel, { reference_id: t }) ? jaf_saroSel : JAF_SARO.find(s => jaf_saroSame(s, { reference_id: t })));
-    $jel('jaf-saro-hint').textContent = !t ? 'Optional — pick a SARO, or type a SARO ID that is not in the list yet.'
-        : (known && jaf_saroLabel(known)) || 'Not a suggested SARO — this SARO ID is saved on the JEV as typed.';
+function jaf_ncaSync() {
+    const input = $jel('jaf-nca');
+    const t = jaf_ncaText();
+    $jel('jaf-nca-clear').hidden = !input.value || input.disabled;
+    const known = !t ? null : (jaf_ncaSel && jaf_ncaSame(jaf_ncaSel, { reference_id: t }) ? jaf_ncaSel : JAF_NCA.find(s => jaf_ncaSame(s, { reference_id: t })));
+    $jel('jaf-nca-hint').textContent = !t ? 'Optional — pick an NCA, or type an NCA number that is not in the list yet.'
+        : (known && jaf_ncaLabel(known)) || 'Not a suggested NCA — this NCA number is saved on the JEV as typed.';
 }
 
-/** Set the SARO — a JAF_SARO row, or { reference_id } for a SARO ID that is only typed text — or none (null): the box shows its SARO ID. */
-function jaf_saroSet(s) {
-    jaf_saroSel = s || null;
-    const input = $jel('jaf-saro');
-    input.value = s ? jaf_saroRef(s) : '';
-    input.title = s ? jaf_saroLabel(s) || '' : '';
-    jaf_saroSync();
+/** Set the NCA — a JAF_NCA row, or { reference_id } for an NCA number that is only typed text — or none (null): the box shows its NCA number. */
+function jaf_ncaSet(s) {
+    jaf_ncaSel = s || null;
+    const input = $jel('jaf-nca');
+    input.value = s ? jaf_ncaRef(s) : '';
+    input.title = s ? jaf_ncaLabel(s) || '' : '';
+    jaf_ncaSync();
 }
 
-// Take what is typed in the box as the SARO ID: empty = none; a SARO ID typed in full (any case) = that SARO's row; anything else = the text itself
-function jaf_saroCommit() {
-    const t = jaf_saroText();
-    if (!t) return jaf_saroSet(null);
-    if (jaf_saroSel && jaf_saroSame(jaf_saroSel, { reference_id: t })) return jaf_saroSet(jaf_saroSel);
-    jaf_saroSet(JAF_SARO.find(s => jaf_saroSame(s, { reference_id: t })) || { reference_id: t });
+// Take what is typed in the box as the NCA number: empty = none; an NCA number typed in full (any case) = that NCA's row; anything else = the text itself
+function jaf_ncaCommit() {
+    const t = jaf_ncaText();
+    if (!t) return jaf_ncaSet(null);
+    if (jaf_ncaSel && jaf_ncaSame(jaf_ncaSel, { reference_id: t })) return jaf_ncaSet(jaf_ncaSel);
+    jaf_ncaSet(JAF_NCA.find(s => jaf_ncaSame(s, { reference_id: t })) || { reference_id: t });
 }
 
-function jaf_saroPick(i) {
-    const s = jaf_saroShown[i];
+function jaf_ncaPick(i) {
+    const s = jaf_ncaShown[i];
     if (!s) return;
-    jaf_saroClose();
-    jaf_saroSet(s.custom ? { reference_id: s.reference_id } : s);
+    jaf_ncaClose();
+    jaf_ncaSet(s.custom ? { reference_id: s.reference_id } : s);
 }
 
-function jaf_saroBind() {
-    const input = $jel('jaf-saro'), list = $jel('jaf-saro-list');
-    input.addEventListener('focus', jaf_saroOpen);
-    input.addEventListener('click', () => { if (!jaf_saroIsOpen()) jaf_saroOpen(); });
-    input.addEventListener('input', () => { jaf_saroSync(); jaf_saroOpen(); });
-    input.addEventListener('blur', () => { jaf_saroClose(); jaf_saroCommit(); });
+function jaf_ncaBind() {
+    const input = $jel('jaf-nca'), list = $jel('jaf-nca-list');
+    input.addEventListener('focus', jaf_ncaOpen);
+    input.addEventListener('click', () => { if (!jaf_ncaIsOpen()) jaf_ncaOpen(); });
+    input.addEventListener('input', () => { jaf_ncaSync(); jaf_ncaOpen(); });
+    input.addEventListener('blur', () => { jaf_ncaClose(); jaf_ncaCommit(); });
     input.addEventListener('keydown', e => {
-        if (e.key === 'ArrowDown')      { e.preventDefault(); if (!jaf_saroIsOpen()) jaf_saroOpen(); jaf_saroSetActive(jaf_saroActive + 1); }
-        else if (e.key === 'ArrowUp')   { e.preventDefault(); if (!jaf_saroIsOpen()) jaf_saroOpen(); jaf_saroSetActive(jaf_saroActive - 1); }
-        else if (e.key === 'Enter' && jaf_saroIsOpen()) {
+        if (e.key === 'ArrowDown')      { e.preventDefault(); if (!jaf_ncaIsOpen()) jaf_ncaOpen(); jaf_ncaSetActive(jaf_ncaActive + 1); }
+        else if (e.key === 'ArrowUp')   { e.preventDefault(); if (!jaf_ncaIsOpen()) jaf_ncaOpen(); jaf_ncaSetActive(jaf_ncaActive - 1); }
+        else if (e.key === 'Enter' && jaf_ncaIsOpen()) {
             e.preventDefault();   // never act on the form while picking
-            if (jaf_saroActive >= 0) jaf_saroPick(jaf_saroActive);
-            else { jaf_saroClose(); jaf_saroCommit(); }   // nothing highlighted: what is typed is the SARO ID
+            if (jaf_ncaActive >= 0) jaf_ncaPick(jaf_ncaActive);
+            else { jaf_ncaClose(); jaf_ncaCommit(); }   // nothing highlighted: what is typed is the NCA number
         }
-        else if (e.key === 'Escape' && jaf_saroIsOpen()) { e.preventDefault(); e.stopPropagation(); jaf_saroClose(); }   // closes the list, not the modal
-        else if (e.key === 'Tab') jaf_saroClose();
+        else if (e.key === 'Escape' && jaf_ncaIsOpen()) { e.preventDefault(); e.stopPropagation(); jaf_ncaClose(); }   // closes the list, not the modal
+        else if (e.key === 'Tab') jaf_ncaClose();
     });
     // mousedown (not click) with preventDefault: the box keeps focus, so its blur does not close the list before the pick lands
     list.addEventListener('mousedown', e => {
         e.preventDefault();
         const li = e.target.closest('.jaf-opt');
-        if (li) jaf_saroPick(Number(li.dataset.i));
+        if (li) jaf_ncaPick(Number(li.dataset.i));
     });
-    $jel('jaf-saro-clear').addEventListener('click', () => { jaf_saroSet(null); input.focus(); });
-    document.addEventListener('mousedown', e => { if (!input.parentElement.contains(e.target)) jaf_saroClose(); });
+    $jel('jaf-nca-clear').addEventListener('click', () => { jaf_ncaSet(null); input.focus(); });
+    document.addEventListener('mousedown', e => { if (!input.parentElement.contains(e.target)) jaf_ncaClose(); });
 }
-jaf_saroBind();
+jaf_ncaBind();
 
 function jaf_setFieldsDisabled(disabled) {
-    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-saro', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
-    jaf_saroClose(); jaf_saroSync();   // read-only: no list, no ×
+    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-nca', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
+    jaf_ncaClose(); jaf_ncaSync();   // read-only: no list, no ×
     $jel('jaf-btn-save').style.display = disabled ? 'none' : '';
     $jel('jaf-btn-addline').disabled = disabled;
+    // Read-only: swap the editable grid for the grouped, static entries table.
+    $jel('jaf-edit-wrap').style.display = disabled ? 'none' : '';
+    $jel('jaf-ro-wrap').style.display   = disabled ? '' : 'none';
     document.querySelectorAll('#jaf-lines-tbody input, #jaf-lines-tbody select, #jaf-lines-tbody button').forEach(el => { el.disabled = disabled; });
     // Supporting Documents: hide the upload/link controls when read-only — the list (with its
     // Remove buttons already suppressed by jaf_renderAttachments()'s own jaf_readOnly check) stays.
@@ -860,7 +884,7 @@ function jaf_setFieldsDisabled(disabled) {
 }
 
 async function jaf_openAdd() {
-    await Promise.all([jaf_ensureLookups(), jaf_loadSaros(null)]);
+    await Promise.all([jaf_ensureLookups(), jaf_loadNcas(null)]);
     jaf_editId = null;
     jaf_readOnly = false;
     jaf_fundTrackingLinkId = null; // a plain manual Add never links back anywhere
@@ -869,7 +893,7 @@ async function jaf_openAdd() {
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
     $jel('jaf-book').value = '';
     $jel('jaf-rc').value = '';
-    jaf_saroSet(null);
+    jaf_ncaSet(null);
     $jel('jaf-particulars').value = '';
     $jel('jaf-lines-tbody').innerHTML = '';
     jaf_lineSeq = 0;
@@ -885,14 +909,14 @@ async function jaf_openAdd() {
 }
 
 /**
- * The "Add" form with the Reference No. already filled in — where the Funding Registry's "Create JEV" (a SARO row's Actions menu) lands
- * (`?new_jev_saro=<SARO Reference ID>`, see jel_boot()). Nothing else is prefilled: the Book, accounts and amounts are the accountant's to enter, as in any Add.
- * The ID is matched to the suggested SAROs (the ones with no JEV yet) so the field also shows its fiscal year / amount / description; one that is not suggested
+ * The "Add" form with the Reference No. already filled in — where the Funding Registry's "Create JEV" (an NCA row's Actions menu) lands
+ * (`?new_jev_nca=<NCA number>`, see jel_boot()). Nothing else is prefilled: the Book, accounts and amounts are the accountant's to enter, as in any Add.
+ * The ID is matched to the suggested NCAs (the ones with no JEV yet) so the field also shows its fiscal year / amount / description; one that is not suggested
  * (it may already have a JEV) is kept as typed text, exactly as if it had been typed in the box — and saved as journal_entry_vouchers.reference_id.
  */
-async function jaf_openAddForSaro(saroRef) {
+async function jaf_openAddForNca(ncaRef) {
     await jaf_openAdd();
-    jaf_saroSet(JAF_SARO.find(s => jaf_saroSame(s, { reference_id: saroRef })) || { reference_id: saroRef });
+    jaf_ncaSet(JAF_NCA.find(s => jaf_ncaSame(s, { reference_id: ncaRef })) || { reference_id: ncaRef });
 }
 
 /**
@@ -967,7 +991,7 @@ async function jaf_viewPrint(jevId) {
     }
 }
 async function jaf_loadForEdit(jevId, readOnly) {
-    await Promise.all([jaf_ensureLookups(), jaf_loadSaros(jevId)]);
+    await Promise.all([jaf_ensureLookups(), jaf_loadNcas(jevId)]);
     jaf_hideError();
     window.PagePreloader?.show();
     try {
@@ -983,10 +1007,10 @@ async function jaf_loadForEdit(jevId, readOnly) {
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
         $jel('jaf-rc').value = (jev.lines ?? []).find(l => l.rc_id)?.rc_id || '';
-        // its SARO: the box shows the SARO ID the JEV carries — with that SARO's details (the list's own row when it has it, else the one the JEV came
-        // with); an ID that no SARO has (it was saved for a SARO that did not exist yet, or the SARO is gone) is kept as it is — just the ID
-        const jevSaroId = String(jev.reference_id ?? '').trim();
-        jaf_saroSet(!jevSaroId ? null : (JAF_SARO.find(s => jaf_saroSame(s, { reference_id: jevSaroId })) || jev.saro || { reference_id: jevSaroId }));
+        // its NCA: the box shows the NCA number the JEV carries — with that NCA's details (the list's own row when it has it, else the one the JEV came
+        // with); an ID that no NCA has (it was saved for an NCA that did not exist yet, or the NCA is gone) is kept as it is — just the ID
+        const jevRef = String(jev.reference_id ?? '').trim();
+        jaf_ncaSet(!jevRef ? null : (JAF_NCA.find(s => jaf_ncaSame(s, { reference_id: jevRef })) || jev.nca || { reference_id: jevRef }));
         $jel('jaf-particulars').value = jev.particulars || '';
         $jel('jaf-lines-tbody').innerHTML = '';
         jaf_lineSeq = 0;
@@ -1004,6 +1028,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
         jaf_renderAttachments();
         jaf_renderHistory(jev.status_history ?? []);
 
+        if (readOnly) jaf_renderReadOnlyEntries(jev.lines);
         jaf_setFieldsDisabled(readOnly);
         $jel('jaf-btn-print').style.display = ''; // a saved JEV always has a jev_no to print
         $jel('jaf-overlay').classList.add('open');
@@ -1031,30 +1056,72 @@ function jaf_addLine(line) {
     tr.id = `jaf-line-${id}`;
     tr.innerHTML = `
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
-        <td>
-            <div class="jaf-acct-wrap">
-                <input type="text" class="jaf-acct" autocomplete="off" placeholder="Click or type to search…" value="${jel_esc(line?.account_code)}">
-                <span class="jaf-acct-desc"></span>
-                <i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--afims-text-muted,#99A1B3);pointer-events:none;"></i>
-            </div>
-        </td>
-        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars" value="${jel_esc(line?.description)}"></td>
-        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
-        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
+        <td><input type="text" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Select / search account code or name…" value="${jel_esc(jaf_acctLabel(line?.account_code))}"></td>
+        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars / sub-ledger (optional)" value="${jel_esc(line?.description)}"></td>
+        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
+        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
     tr.querySelectorAll('input').forEach(el => el.addEventListener('input', jaf_recalc));
-    tr._acctDropdown = jaf_wireAcctSearch(tr);
-    // Comma-formatted while not focused (typing raw digits is easier with nothing reformatting mid-
-    // keystroke); shows "20,000,000.00" once the field is left, same as every peso figure elsewhere in
-    // the app — see jaf_formatAmountField()/jaf_unformatAmountField().
-    [tr.querySelector('.jaf-debit'), tr.querySelector('.jaf-credit')].forEach(el => {
-        el.addEventListener('focus', () => jaf_unformatAmountField(el));
-        el.addEventListener('blur', () => jaf_formatAmountField(el));
-        jaf_formatAmountField(el); // format the prefilled/edit value immediately
-    });
+    // Searchable select over the chart of accounts: type a code or part of the name, click a match.
+    // The box then holds "code — name"; anything not picked from the list is left as typed (and
+    // rejected at save time if it isn't a real code).
+    const acctInput = tr.querySelector('.jaf-acct');
+    nhaSearchableSelect(acctInput, JAF_COA.map(a => ({ value: a.account_code, label: a.account_code + JAF_SEP + a.account_title })),
+        (opt, input) => { if (opt) input.value = jaf_acctLabel(opt.value); });
+    // Re-opening a filled box selects its text so typing replaces it, and the list still matches
+    // (each option's label is the same "code — name" string the box holds).
+    acctInput.addEventListener('focus', () => acctInput.select());
     jaf_renumberLines();
+}
+const JAF_SEP = ' — ';
+// The Account Code box holds "code — name"; everything that needs the bare code strips the name.
+function jaf_codeOf(v) { return String(v ?? '').split(JAF_SEP)[0].trim(); }
+function jaf_acctTitle(code) {
+    return JAF_COA.find(a => a.account_code === jaf_codeOf(code))?.account_title || '';
+}
+function jaf_acctLabel(code) {
+    const t = jaf_acctTitle(code);
+    return t ? code + JAF_SEP + t : (code ?? '');
+}
+// Read-only entries (non-DRAFT JEV): one row per account — debit rows first, credit rows indented —
+// the account title on top, the line's own description muted beneath, and a bold Total row.
+function jaf_renderReadOnlyEntries(lines) {
+    const num = n => Number(n) > 0 ? jel_peso(n).replace(/^₱\s*/, '') : '';
+    const groups = [];
+    const byCode = new Map();
+    (lines ?? []).forEach(l => {
+        if (!byCode.has(l.account_code)) {
+            const g = { code: l.account_code, title: l.account_title || jaf_acctTitle(l.account_code), subs: [], debit: 0, credit: 0 };
+            byCode.set(l.account_code, g);
+            groups.push(g);
+        }
+        const g = byCode.get(l.account_code);
+        if (l.description) g.subs.push(l.description);
+        g.debit  += Number(l.debit)  || 0;
+        g.credit += Number(l.credit) || 0;
+    });
+    const isCr = g => !(g.debit > 0) && g.credit > 0;
+    const ordered = groups.filter(g => !isCr(g)).concat(groups.filter(isCr));
+    const totalDebit  = ordered.reduce((s, g) => s + g.debit, 0);
+    const totalCredit = ordered.reduce((s, g) => s + g.credit, 0);
+    const bad = Math.abs(totalDebit - totalCredit) > 0.005;
+    const rows = ordered.map(g => `<tr>
+        <td class="jaf-col-code${isCr(g) ? ' jaf-ap-cr' : ''}">${jel_esc(g.title ? g.code + JAF_SEP + g.title : g.code)}</td>
+        <td>${g.subs.map(s => `<div class="jaf-ap-sub">${jel_esc(s)}</div>`).join('')}</td>
+        <td class="jaf-col-amt">${num(g.debit)}</td>
+        <td class="jaf-col-amt">${num(g.credit)}</td>
+    </tr>`).join('');
+    $jel('jaf-ro-wrap').innerHTML = `<table class="jaf-ap-table">
+        <thead><tr>
+            <th style="width:340px;">Account Code</th><th>Account Description</th>
+            <th class="jaf-col-amt" style="width:170px;">Debit</th><th class="jaf-col-amt" style="width:170px;">Credit</th>
+        </tr></thead>
+        <tbody>${rows}
+            <tr class="jaf-ap-total${bad ? ' jaf-ap-bad' : ''}"><td></td><td>Total</td>
+                <td class="jaf-col-amt">${num(totalDebit)}</td><td class="jaf-col-amt">${num(totalCredit)}</td></tr>
+        </tbody></table>`;
 }
 function jaf_removeLine(id) {
     const tr = $jel(`jaf-line-${id}`);
@@ -1172,7 +1239,7 @@ function jaf_unformatAmountField(el) {
 function jaf_collectLines() {
     const rcId = $jel('jaf-rc').value.trim();
     return [...document.querySelectorAll('#jaf-lines-tbody tr')].map(tr => ({
-        account_code: tr.querySelector('.jaf-acct').value.trim(),
+        account_code: jaf_codeOf(tr.querySelector('.jaf-acct').value),
         description : tr.querySelector('.jaf-desc').value.trim(),
         rc_id       : rcId,
         debit       : jaf_parseAmount(tr.querySelector('.jaf-debit').value),
@@ -1329,13 +1396,13 @@ async function jaf_persistAttachments() {
 
 async function jaf_save() {
     jaf_hideError();
-    // The Reference No.: the SARO ID in the box (typed text is committed first); empty = null, which takes an existing one off
-    jaf_saroCommit();
+    // The Reference No.: the NCA number in the box (typed text is committed first); empty = null, which takes an existing one off
+    jaf_ncaCommit();
     const body = {
         jev_date    : $jel('jaf-date').value,
         book_id     : $jel('jaf-book').value,
         particulars : $jel('jaf-particulars').value.trim(),
-        reference_id     : jaf_saroSel ? jaf_saroSel.reference_id : null,
+        reference_id     : jaf_ncaSel ? jaf_ncaSel.reference_id : null,
         lines       : jaf_collectLines(),
     };
     window.PagePreloader?.show();

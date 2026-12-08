@@ -27,7 +27,7 @@ use PHPMaker2024\FIMS as App;
  * Remittance DV yet goes into it. The page has a month filter, a summary of the month's remittance (fetchSummary(): per tax, and per rate under
  * it) and a single "Create DV" button; it opens the Voucher page's new-DV form filled by dvData() — claimant BIR (every one of these taxes
  * is posted to a BIR payable: Due to BIR / Value Added Tax Payable), the month's total, the breakdown by tax and rate (1% / 2% / 5% / 10% / 15% …)
- * in the particulars, the entry Dr each liability account / Cr Cash in Bank — and shows the vendor-by-vendor schedule under it. There is no
+ * in the particulars, the entry Dr each liability account / Cr Accounts Payable — and shows the vendor-by-vendor schedule under it. There is no
  * vendor or tax to pick: everything of the month that can be remitted is in the one DV.
  * The DV has NO FMD step (nothing to obligate — the vouchers already did): DisbursementVoucherService sends it from Draft straight to Accounting.
  * Saving the DV links the vouchers (fims.dv_deduction_remittances, one row per voucher + tax); DisbursementVoucherService calls
@@ -62,7 +62,7 @@ class RemittanceListService
     private const REMIT_LABELS  = ['EWT' => 'EWT', 'VAT' => 'VAT', 'PENALTY_TAX' => 'Penalty Tax'];
     private const RATE_ROWS     = [1, 2, 5, 10, 15]; // the rate rows the paper EWT remittance lists even when empty
     private const BIR_PAYEE     = 'Bureau of Internal Revenue (BIR)';
-    private const CASH_ACCOUNT  = '1-01-02-020'; // Cash in Bank-Local Currency, Current Account — what the Remittance DV credits (no payment entry follows: nothing routes through Accounts Payable)
+    private const AP_ACCOUNT    = '2-01-01-010'; // Accounts Payable — what the Remittance DV credits, like every other DV (Treasury's payment JEV, made when the check is prepared, debits it and credits Cash in Bank: GeneralLedgerService::createPaymentJev())
     private const DUE_ACCOUNT   = ['EWT' => '2-02-01-010', 'VAT' => '2-02-01-120', 'PENALTY_TAX' => '2-02-01-010']; // used when a line carries no account
     private const MONTHS = [1 => 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -973,7 +973,7 @@ class RemittanceListService
     /**
      * What the new-DV form fills for a month's Remittance DV: claimant = BIR, the particulars ("Remittance of Withholding Taxes withheld for the
      * month of …" with the breakdown by tax and rate), the amount, no deductions, and the entry — Dr the liability account(s) the withholding was
-     * credited to (Due to BIR / Value Added Tax Payable), Cr Cash in Bank. No RFA: the vouchers already obligated it. `tax_rows` is what the form's
+     * credited to (Due to BIR / Value Added Tax Payable), Cr Accounts Payable (the payment JEV then debits it / credits Cash in Bank). No RFA: the vouchers already obligated it. `tax_rows` is what the form's
      * "Amount to Remit" lists (per tax, its total and ATC rows); `breakdown` (the particulars' rate rows) and `schedule` (voucher by voucher) are the detail behind it.
      */
     public function dvData(string $period): array
@@ -1101,7 +1101,7 @@ class RemittanceListService
                 [$main, $mainAmt] = [(string) $acct, $amt];
             }
         }
-        $entry[] = ['account_code' => self::CASH_ACCOUNT, 'debit' => 0.0, 'credit' => $s['total'], 'description' => "Remittance to BIR — taxes withheld, {$month}"];
+        $entry[] = ['account_code' => self::AP_ACCOUNT, 'debit' => 0.0, 'credit' => $s['total'], 'description' => "Remittance payable — BIR, taxes withheld, {$month}"];
 
         $titles = $this->accountTitles(array_column($entry, 'account_code'));
         foreach ($entry as &$e) {

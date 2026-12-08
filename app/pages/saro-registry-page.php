@@ -20,10 +20,10 @@ namespace PHPMaker2024\FIMS;
  *   /fund_tracking/list  /fund_tracking/read/{id}  /fund_tracking/fund_sourcing_determination   (fims.fund_tracking)
  *   /fiscal_year/all  /fund-tracking-type/all
  *
- * What belongs here: only SARO and NCA records (never a Trust Fund or an OR), and never a record whose Nature of Fund is
- * SUPPLEMENTAL — those are listed on supplemental-funds-page.php. The list and the summary cards ask the API for exactly
- * that (type=SARO&type=NCA, exclude_nature_of_fund=SUPPLEMENTAL), so totals and paging stay exact; a record with no
- * nature of fund still shows. The entry form is held to the same rule (see the include below).
+ * What belongs here: only SARO and NCA records (never a Trust Fund or an OR), and never a Supplemental record (is_supplemental)
+ * — those are listed on supplemental-funds-page.php. The list and the summary cards ask the API for exactly that
+ * (type=SARO&type=NCA, exclude_supplemental=1), so totals and paging stay exact. The entry form is held to the same rule
+ * (see the include below).
  *
  * RFAs charged to a SARO: an RFA that has this SARO picked on its form takes its amount out of it once the RFA has had its LAST approval (status Approved) — picking the SARO on a Draft /
  * under-review RFA deducts nothing — and the SARO's own Amount is never rewritten. It is recorded in the SARO's
@@ -328,7 +328,6 @@ $_sr_api = Config('API.FIMS_URL');
                             </span>
                         </th>
                         <th style="min-width:240px;">Description</th>
-                        <th>Nature of Fund</th>
                         <th>Fiscal Year</th>
                         <th>Date</th>
                         <th style="text-align:right;">Amount (₱)</th>
@@ -340,7 +339,7 @@ $_sr_api = Config('API.FIMS_URL');
                     </tr>
                 </thead>
                 <tbody id="sr-tbody">
-                    <tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -369,11 +368,11 @@ $_sr_api = Config('API.FIMS_URL');
     // The entry / edit form is the "SARO processing form", a modal in its own file. It opens with window.sarModal.open(id?)
     // and calls window.sr_reload() (defined below) after a save. This register only holds SAROs and NCAs, so those are
     // the two tracking types the form offers (an OR belongs to a Trust Fund, a Supplemental record to its own page).
-    // $sarExcludeNatures: SUPPLEMENTAL is not offered as a Nature of Fund here — a record saved with it would vanish from this
-    // register at once. $sarParentTypes: the Parent Fund search only offers SAROs and NCAs, never a Trust Fund or an OR (nor,
+    // $sarExcludeSupplemental: the Parent Fund search skips Supplemental records here (they have their own page).
+    // $sarParentTypes: the Parent Fund search only offers SAROs and NCAs, never a Trust Fund or an OR (nor,
     // by the exclusion above, a Supplemental record).
     $sarAllowedTypes = ['SARO', 'NCA'];
-    $sarExcludeNatures = ['SUPPLEMENTAL'];
+    $sarExcludeSupplemental = true;
     $sarParentTypes = ['SARO', 'NCA'];
     // $sarTypeFirst: the form starts by asking what is being added — a SARO, or an NCA released under one (a new entry starts as the
     // Tracking Type filter's type, or a SARO when that is "All Types")
@@ -448,10 +447,8 @@ const SR_U = {
 // This register holds SAROs and NCAs only — every request is locked to these two tracking types (a Trust Fund and an OR are
 // never asked for) …
 const SR_ALLOWED_TYPES = ['SARO', 'NCA'];
-// … and never a record of this nature of fund: Supplemental Funds have their own page. Sent as exclude_nature_of_fund.
-const SR_EXCLUDE_NATURE = 'SUPPLEMENTAL';
-// The "+" beside a SARO's NCA Received amount (files an NCA under that SARO) is drawn only for a SARO that has a Journal Entry Voucher
-// connected to it (see sr_hasJev / sr_addNcaButton).
+// … and never a Supplemental record: Supplemental Funds have their own page. Sent as exclude_supplemental=1.
+// The "+" beside a SARO's NCA Received amount (files an NCA under that SARO) — see sr_addNcaButton. (The Journal Entry Voucher is for the NCA, not the SARO.)
 
 const $sr = id => document.getElementById(id);
 const sr_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -559,16 +556,15 @@ function sr_fmtDate(s) {
 const sr_kids = r => (Array.isArray(r.children) ? r.children : []);
 const sr_typeCode = r => String(r.tracking_type?.fund_tracking_code || '').trim().toUpperCase();
 const sr_parentOf = r => (Array.isArray(r.parent) && r.parent.length ? r.parent[0] : null);
-// Whether a record belongs on this register (see SR_ALLOWED_TYPES / SR_EXCLUDE_NATURE). The API already keeps the others out of
+// Whether a record belongs on this register (see SR_ALLOWED_TYPES, and exclude_supplemental). The API already keeps the others out of
 // the list and the cards; this is for what arrives some other way — the children inside a record's View Details.
-const sr_belongs = r => SR_ALLOWED_TYPES.includes(sr_typeCode(r))
-    && String(r.nature_of_fund?.name || '').trim().toUpperCase() !== SR_EXCLUDE_NATURE;
+const sr_belongs = r => SR_ALLOWED_TYPES.includes(sr_typeCode(r)) && !r.is_supplemental;
 const sr_sum = list => list.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
 
 /* ── Summary cards ───────────────────────────────────────────────
    From /fund_tracking/fund_sourcing_determination — an aggregate by tracking type, not the paginated table data, so
    the totals cover EVERY matching SARO / NCA record, not just the page on screen — except Supplemental ones
-   (exclude_nature_of_fund). It follows the Fiscal Year range; Tracking Type and the SARO ID search narrow the table only. */
+   (exclude_supplemental). It follows the Fiscal Year range; Tracking Type and the SARO ID search narrow the table only. */
 function sr_renderCards(gf) {
     gf = gf || {};
     const nSaro = gf.saro_record_count || 0, nNca = gf.nca_record_count || 0;
@@ -590,7 +586,7 @@ async function sr_loadCards() {
         const p = new URLSearchParams();
         if (sr.fyFrom) p.set('fiscal_year_from', sr.fyFrom);
         if (sr.fyTo) p.set('fiscal_year_to', sr.fyTo);
-        p.set('exclude_nature_of_fund', SR_EXCLUDE_NATURE);
+        p.set('exclude_supplemental', '1');
         const json = await sr_api(SR_U.summary + '?' + p);
         if (token !== sr.cardsReq) return;                // superseded by a newer request
         sr.cards = json.data?.government_funds || {};
@@ -626,8 +622,6 @@ async function sr_loadTypes() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const sr_dash = '<span class="nha-text-muted">—</span>';
 
-// an NCA has no Nature of Fund (the form no longer asks for one), so its cell is always a dash
-const sr_natureCell = r => (r.nature_of_fund && sr_typeCode(r) !== 'NCA' ? `<span class="nha-bdg nha-bdg-navy">${sr_esc(r.nature_of_fund.name)}</span>` : sr_dash);
 const sr_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
 const sr_nameCell = r => (r.description && String(r.description).trim() ? `<span class="sr-desc" title="${sr_esc(r.description)}">${sr_esc(r.description)}</span>` : sr_dash);
 
@@ -666,18 +660,11 @@ function sr_balanceCell(r) {
     return `<span class="sr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${sr_esc(sr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${sr_esc(sr_peso(bal))}</span>`;
 }
 
-// A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "Reference No." field of the Add / Edit JEV form
-// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.reference_id, matched to this SARO's own SARO ID). /fund_tracking/list and
-// /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every SARO row; an API that does not send it (not migrated /
-// not deployed yet) counts as no JEV, so the "+" stays hidden. Any JEV counts, whatever its status.
-const sr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
-
-// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). Drawn only once the SARO has a
-// JEV (sr_hasJev) — until then it is not there at all (the SARO's details say why). It is switched off when the SARO has nothing left to
-// release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
-// the row, which would expand / collapse it.
+// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (sr_addNca). It is switched off when the SARO has nothing
+// left to release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
+// the row, which would expand / collapse it. (A SARO does not need a JEV: an NCA's Journal Entry Vouchers — /fund_tracking/list and /read send `jev_count`
+// and `jevs` on every NCA row — are listed in the NCA's details.)
 function sr_addNcaButton(r, kids) {
-    if (!sr_hasJev(r)) return '';
     const ref = r.reference_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - sr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
@@ -771,7 +758,7 @@ function sr_parentTags(r, kids) {
         : `<span class="sr-tag sr-tag-none">No NCA yet</span>`);
 }
 
-// Columns: SARO ID · Description · Nature of Fund · Fiscal Year · Date · Amount · NCA Received · Unreleased · RFA Charged · Balance · Actions.
+// Columns: SARO ID · Description · Fiscal Year · Date · Amount · NCA Received · Unreleased · RFA Charged · Balance · Actions.
 // Amount is a SARO's own amount. An NCA's amount goes in the NCA Received column (a dash under Amount); a SARO's NCA Received is the sum of its NCAs, and
 // Unreleased (a SARO's amount less its NCAs), RFA Charged (what its RFAs took off it) and Balance (its amount less that) are SARO-only figures.
 function sr_parentRow(r, expanded) {
@@ -786,7 +773,6 @@ function sr_parentRow(r, expanded) {
             <div class="sr-tags">${sr_parentTags(r, kids)}</div>
         </td>
         <td>${sr_nameCell(r)}</td>
-        <td>${sr_natureCell(r)}</td>
         <td>${sr_yearCell(r)}</td>
         ${sr_dateCell(r)}
         <td class="sr-num">${isSaro ? sr_amountCell(r.amount) : '—'}</td>
@@ -812,7 +798,6 @@ function sr_childRow(c, isLast) {
             </div>
         </td>
         <td>${sr_nameCell(c)}</td>
-        <td>${sr_natureCell(c)}</td>
         <td>${sr_yearCell(c)}</td>
         ${sr_dateCell(c)}
         <td class="sr-num">—</td>
@@ -828,11 +813,11 @@ function sr_renderTable() {
     const body = $sr('sr-tbody');
 
     if (sr.error) {
-        body.innerHTML = `<tr><td colspan="11" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="10" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
     } else if (!sr.loaded) {
-        body.innerHTML = `<tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     } else if (!sr.rows.length) {
-        body.innerHTML = `<tr><td colspan="11"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No SARO / NCA records found.</span></div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No SARO / NCA records found.</span></div></td></tr>`;
     } else {
         body.innerHTML = sr.rows.map(r => {
             const expanded = sr_kids(r).length > 0 && sr.expanded.has(Number(r.id));
@@ -886,7 +871,7 @@ function sr_goTo(page) {
 /* ── Load ───────────────────────────────────────────────────── */
 // The filters every list request shares — from the Filters bar, or (for the Export modal) from the filters picked there (f)
 function sr_filterParams(p, f) {
-    p.set('exclude_nature_of_fund', SR_EXCLUDE_NATURE);      // never a Supplemental record — as a row, a child or a total
+    p.set('exclude_supplemental', '1');                      // never a Supplemental record — as a row, a child or a total
     if (f.fyFrom) p.set('fiscal_year_from', f.fyFrom);
     if (f.fyTo) p.set('fiscal_year_to', f.fyTo);
     return p;
@@ -979,7 +964,7 @@ async function sr_view(id) {
         sr_viewId = Number(d.id);
         const type = sr_typeCode(d);
         const parent = sr_parentOf(d);
-        const kids = sr_kids(d).filter(sr_belongs);   // /read returns every child, whatever its type or nature of fund
+        const kids = sr_kids(d).filter(sr_belongs);   // /read returns every child, whatever its type
         const supp = d.supplemental;
         const has = v => v !== null && v !== undefined && String(v).trim() !== '';
         const text = v => (has(v) ? sr_esc(v) : sr_dash);
@@ -998,8 +983,6 @@ async function sr_view(id) {
 
         const classification = [
             sr_vrow('Tracking Type', d.tracking_type ? `${sr_esc(d.tracking_type.fund_tracking_code)} <span class="srv-muted">— ${sr_esc(d.tracking_type.fund_tracking_name || '')}</span>` : sr_dash),
-            // an NCA has no Nature of Fund
-            ...(type === 'NCA' ? [] : [sr_vrow('Nature of Fund', d.nature_of_fund ? sr_esc(d.nature_of_fund.name) : sr_dash)]),
             sr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + sr_esc(d.fiscal_year) : sr_dash),
         ];
         if (parent) {
@@ -1029,9 +1012,8 @@ async function sr_view(id) {
                 <tbody>${rows}</tbody></table></div>`);
         }
 
-        // the Journal Entry Vouchers connected to this SARO (their "Reference No." is this SARO's ID). A SARO needs at least one before an
-        // NCA can be added under it (the "+" in the table row), so with none the section says how to connect one.
-        if (type === 'SARO') {
+        // the Journal Entry Vouchers connected to this NCA (their "Reference No." is this NCA's number); with none the section says how to connect one.
+        if (type === 'NCA') {
             const jevs = Array.isArray(d.jevs) ? d.jevs : [];
             const JEV_BDG = { DRAFT: 'nha-bdg-gray', APPROVED: 'nha-bdg-amber', FOR_SECTION_CHIEF: 'nha-bdg-amber', FOR_DIVISION_MANAGER: 'nha-bdg-purple',
                 FOR_DEPARTMENT_MANAGER: 'nha-bdg-navy', POSTED: 'nha-bdg-green', REVERSED: 'nha-bdg-red' };
@@ -1046,7 +1028,7 @@ async function sr_view(id) {
                         <td>${j.particulars ? sr_esc(j.particulars) : sr_dash}</td>
                         <td class="r">${sr_esc(sr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
+                : `<div class="srv-info"><span class="srv-muted">No Journal Entry Voucher is connected to this NCA yet. Enter this NCA's number (<span class="nha-mono">${sr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
@@ -1221,8 +1203,8 @@ async function sr_fetchAll(f) {
     return rows;
 }
 
-const SR_EXPORT_HEAD = ['SARO ID', 'Description', 'Tracking Type', 'Nature of Fund', 'Fiscal Year', 'Amount', 'Date', 'Parent SARO ID'];
-const SR_EXPORT_AMOUNT_COLS = [5];
+const SR_EXPORT_HEAD = ['SARO ID', 'Description', 'Tracking Type', 'Fiscal Year', 'Amount', 'Date', 'Parent SARO ID'];
+const SR_EXPORT_AMOUNT_COLS = [4];
 
 // One flat line per record — the table's columns. Amount is divided by the chosen unit.
 function sr_exportRows(records, unitKey) {
@@ -1234,7 +1216,6 @@ function sr_exportRows(records, unitKey) {
             r.reference_id || '',
             (r.description || '').trim(),
             sr_typeCode(r),
-            r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? sr_fmtDate(r.date) : '',

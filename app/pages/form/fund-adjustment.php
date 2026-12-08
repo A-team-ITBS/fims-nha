@@ -688,7 +688,7 @@ async function fad_pickFund(item, keepLines = false) {
 function fad_renderFund() {
     const f = FAD.ctx?.fund, s = FAD.ctx?.status;
     const set = (id, v, empty = '—') => { const el = $fad(id); el.textContent = v || empty; el.classList.toggle('is-empty', !v); };
-    set('fad-d-source', f ? f.type_label + (f.nature_of_fund ? ' — ' + f.nature_of_fund : '') : '');
+    set('fad-d-source', f ? f.type_label : '');
     set('fad-d-agency', f?.agency_name);
     set('fad-d-fy', f?.fiscal_year ? String(f.fiscal_year) : '');
     set('fad-d-amount', f ? fad_money(f.authority) + (Number(f.authority_adjustment) ? ` (${fad_money(f.amount)} ${Number(f.authority_adjustment) > 0 ? '+' : '−'} ${fad_money(Math.abs(f.authority_adjustment))} adjusted)` : '') : '');
@@ -904,7 +904,7 @@ function fad_viewHtml(r) {
         <div class="fad-grid c3">
             ${fad_cell('Adjustment Ref. No.', fad_esc(r.adjustment_no))}${fad_cell('Adjustment Date', fad_esc(fad_fmtDate(r.adjustment_date)))}${fad_cell('Adjustment Type', fad_esc(r.type_label))}
             ${fad_cell('Funding', f.reference_id ? fad_esc(f.reference_id) + ` <span class="nha-td-sub">${fad_esc(f.type_label || '')}</span>` : '')}
-            ${fad_cell('Fund Source', fad_esc((f.type_label || '') + (f.nature_of_fund ? ' — ' + f.nature_of_fund : '')))}${fad_cell('Funding Agency', fad_esc(f.agency_name))}
+            ${fad_cell('Fund Source', fad_esc(f.type_label || ''))}${fad_cell('Funding Agency', fad_esc(f.agency_name))}
             ${fad_cell('Fiscal Year', fad_esc(f.fiscal_year ?? ''))}${fad_cell('Funding Authority', f.authority !== undefined ? fad_money(f.authority) : '', 'is-key')}${fad_cell('Document Reference No.', fad_esc(r.document_ref_no))}
         </div>
         <div class="fad-v-sec">Reason / Justification</div><div class="fad-v-box">${fad_esc(r.reason) || '<span class="nha-td-sub">—</span>'}</div>
