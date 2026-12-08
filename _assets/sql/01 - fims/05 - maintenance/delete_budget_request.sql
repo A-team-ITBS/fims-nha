@@ -16,6 +16,11 @@
 --
 -- SAFETY CHECK — refuses to run if any budget_allocation (CBA/RFA/LAA/CFA) has already been
 -- Approved against this request's line items. Resolve that allocation first if it fires.
+-- Only earmark rows with status 'active' or 'converted' count as blocking — both still represent
+-- a live reservation/obligation (see fims.budget_line_item_earmark's own comment). A 'released' row
+-- is leftover history from an allocation that was already deleted/freed and is not actually in the
+-- way, so it must NOT block this delete (earlier versions of this script counted every status and
+-- so refused to run even when nothing live was left).
 -- ============================================================
 
 -- ── PREVIEW (read-only) — run this first ──────────────────────────────────────────────────────
@@ -29,10 +34,16 @@ SELECT 'budget_line_items',              COUNT(*) FROM fims.budget_line_items   
 UNION ALL
 SELECT 'budget_req_project_attachment',  COUNT(*) FROM fims.budget_req_project_attachment  WHERE budget_reference_number = 'BP-001'
 UNION ALL
-SELECT 'budget_line_item_earmark',       COUNT(*)
+SELECT 'budget_line_item_earmark (any status)', COUNT(*)
     FROM fims.budget_line_item_earmark ear
     JOIN fims.budget_line_items li ON li.budget_line_item_id = ear.budget_line_item_id
     WHERE li.budget_reference_number = 'BP-001'
+UNION ALL
+SELECT 'budget_line_item_earmark (active/converted — these are what actually block the delete below)', COUNT(*)
+    FROM fims.budget_line_item_earmark ear
+    JOIN fims.budget_line_items li ON li.budget_line_item_id = ear.budget_line_item_id
+    WHERE li.budget_reference_number = 'BP-001'
+      AND ear.status IN ('active', 'converted')
 UNION ALL
 SELECT 'budget_line_item_revision_transaction', COUNT(*)
     FROM fims.budget_line_item_revision_transaction t
@@ -44,13 +55,15 @@ SELECT 'budget_revision (dangling from/to line)', COUNT(*)
     WHERE r.from_budget_line_item_id IN (SELECT budget_line_item_id FROM fims.budget_line_items WHERE budget_reference_number = 'BP-001')
        OR r.to_budget_line_item_id   IN (SELECT budget_line_item_id FROM fims.budget_line_items WHERE budget_reference_number = 'BP-001');
 
--- Which CBA/RFA/LAA/CFA (if any) would be affected by the safety check below — only meaningful if
--- the 'budget_line_item_earmark' count above is > 0.
-SELECT DISTINCT a.allocation_id, a.allocation_type, a.allocation_number, a.request_referrence_no, a.status_id
+-- Which CBA/RFA/LAA/CFA (if any) would actually block the safety check below — only meaningful if
+-- the 'active/converted' count above is > 0. A 'released' earmark's allocation is deliberately left
+-- out here: that allocation is already resolved and isn't what's stopping the delete.
+SELECT DISTINCT a.allocation_id, a.allocation_type, a.allocation_number, a.request_referrence_no, a.status_id, ear.status AS earmark_status
 FROM fims.budget_line_item_earmark ear
 JOIN fims.budget_line_items li ON li.budget_line_item_id = ear.budget_line_item_id
 JOIN fims.budget_allocation a ON a.allocation_id = ear.allocation_id
-WHERE li.budget_reference_number = 'BP-001';
+WHERE li.budget_reference_number = 'BP-001'
+  AND ear.status IN ('active', 'converted');
 
 -- ── DELETE — run this after reviewing the preview above ───────────────────────────────────────
 BEGIN;
@@ -62,10 +75,11 @@ BEGIN
     SELECT COUNT(*) INTO blocking_count
     FROM fims.budget_line_item_earmark ear
     JOIN fims.budget_line_items li ON li.budget_line_item_id = ear.budget_line_item_id
-    WHERE li.budget_reference_number = 'BP-001';
+    WHERE li.budget_reference_number = 'BP-001'
+      AND ear.status IN ('active', 'converted');
 
     IF blocking_count > 0 THEN
-        RAISE EXCEPTION 'Refusing to delete %: % budget_line_item_earmark row(s) still reference its line items (a CBA/RFA/LAA/CFA has been approved against this budget request). See the preview query above for which allocation(s) — resolve those first.',
+        RAISE EXCEPTION 'Refusing to delete %: % budget_line_item_earmark row(s) (status active/converted) still reference its line items (a CBA/RFA/LAA/CFA has been approved against this budget request). See the preview query above for which allocation(s) — resolve those first.',
             'BP-001', blocking_count;
     END IF;
 END $$;
