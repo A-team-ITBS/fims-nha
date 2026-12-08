@@ -2272,6 +2272,88 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-jev-st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-bold); white-space: nowrap; background: #DCF1E3; color: #166534; }
 .nha-jev-st.nha-jev-st-pend { background: #FEF3C7; color: #92400E; }
 
+/* ── Financial statement kit (nha-fs-*, nha-pop*, nha-ms-*, nha-xp-*) ───────────────────────────────
+   The pieces the financial statement pages share (Trial Balance, Balance Sheet, Income Statement, Changes in Net
+   Assets/Equity, Cash Flow): plain numerals, the notes above the table, the print-only letterhead and certification,
+   a fixed popover (the Print / Export format menu), the multi-select filter, and the Print / Export preview window.
+     <div id="xx-root" class="nha-root nha-fs">                    plain zero in amounts (no dotted-zero mono glyph)
+     <div class="nha-fs-alert nha-fs-alert-warn | -danger">…</div> a note above the filters / table
+     <p class="nha-fs-hint">…</p>                                  a muted line under the filters
+     <div class="nha-fs-lh nha-fs-print-only" style="display:none">  letterhead: table > td.nha-fs-lh-l | td.nha-fs-title.nha-fs-lh-c (+ nha-fs-title-lg) | td.nha-fs-lh-r
+     <div class="nha-fs-cert nha-fs-print-only" style="display:none"> certification: p + .nha-fs-cert-sig > .nha-fs-cert-line
+     <div class="nha-pop" style="display:none">                    fixed popover, placed from JS; items: button.nha-pop-item > strong + small
+     <button class="nha-filter-select nha-ms-btn"><span>All</span></button> + <div class="nha-pop nha-ms-panel"> .nha-ms-head / .nha-ms-list > label.nha-ms-item
+     .nha-xp-bar (.nha-xp-info + .nha-xp-actions) / .nha-xp-stage (.nha-xp-msg, iframe.nha-xp-frame, .nha-xp-sheet > table.nha-xp-xl) / .nha-xp-err
+   Show / hide stays on the element (style="display:none", hidden). */
+.nha-root.nha-fs :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.nha-root .nha-fs-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
+.nha-root .nha-fs-alert { margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size: var(--fs-base); border: 1px solid; }
+.nha-root .nha-fs-alert-warn { background: var(--afims-warning-soft); color: var(--afims-warning-text); border-color: var(--afims-warning); }
+.nha-root .nha-fs-alert-danger { background: var(--afims-danger-soft); color: var(--afims-danger-text); border-color: var(--afims-danger); }
+html.afims-dark[data-bs-theme="dark"] .nha-root .nha-fs-alert-warn { background: #3A2F10; color: #F5D98A; border-color: #6B5A22; }
+html.afims-dark[data-bs-theme="dark"] .nha-root .nha-fs-alert-danger { background: #3B1A17; color: #FFB4AB; border-color: #7A332C; }
+/* letterhead (print-only): NHA logo | report title | Pambansang Pabahay + Bagong Pilipinas */
+.nha-root .nha-fs-lh { border: 1px solid #000; padding: 8px 10px; margin-bottom: 0; }
+.nha-root .nha-fs-lh > table { width: 100%; border-collapse: collapse; }
+.nha-root .nha-fs-lh td { vertical-align: middle; }
+.nha-root .nha-fs-lh-l { width: 14%; }
+.nha-root .nha-fs-lh-c { width: 51%; text-align: center; }
+.nha-root .nha-fs-lh-r { width: 35%; text-align: center; white-space: nowrap; }
+.nha-root .nha-fs-lh-logo { height: 54px; display: block; margin: 0 auto; object-fit: contain; }
+.nha-root .nha-fs-lh-seal { height: 46px; vertical-align: middle; object-fit: contain; }
+.nha-root .nha-fs-lh-seal:not(:last-child) { margin-right: 5px; }
+.nha-root .nha-fs-title { text-align: center; margin: 0 0 18px; }
+.nha-root .nha-fs-title div { font-weight: 700; font-size: var(--fs-md); line-height: 1.6; }
+.nha-root .nha-fs-title.nha-fs-title-lg div { font-size: var(--fs-lg); }   /* a larger title (Trial Balance) */
+.nha-root .nha-fs-title .nha-fs-title-sub { font-weight: 400; }
+/* certification (print-only) */
+.nha-root .nha-fs-cert { margin-top: 28px; font-size: 9.5pt; }
+.nha-root .nha-fs-cert > p { margin: 0 0 30px; }
+.nha-root .nha-fs-cert-sig { width: 260px; text-align: center; }
+.nha-root .nha-fs-cert-line { border-top: 1px solid #000; padding-top: 4px; }
+@media print {
+    .nha-root .nha-fs-print-only { display: block !important; }
+    .nha-root .nha-fs-lh-c, .nha-root .nha-fs-lh-r { text-align: center !important; }
+}
+/* fixed popover (kept out of the banner so its rounded corners can't clip it) */
+.nha-root .nha-pop {
+    position: fixed; z-index: 1060; min-width: 230px; padding: 6px;
+    background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.18);
+}
+.nha-root .nha-pop-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-family: inherit; }
+.nha-root .nha-pop-item:hover, .nha-root .nha-pop-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
+.nha-root .nha-pop-item strong { display: block; font-size: var(--fs-base); color: var(--afims-text, #1e293b); }
+.nha-root .nha-pop-item small { display: block; font-size: var(--fs-xs); color: var(--afims-text-muted, #62657E); }
+/* multi-select filter: a button that looks like the other filter selects, opening a checkbox popover */
+.nha-root .nha-ms-btn { appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; cursor: pointer; }
+.nha-root .nha-ms-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nha-root .nha-ms-btn::after { content: '\25BE'; color: var(--afims-text-muted, #62657E); flex-shrink: 0; }
+.nha-root .nha-pop.nha-ms-panel { min-width: 240px; max-width: 360px; }
+.nha-root .nha-ms-head { display: flex; justify-content: space-between; gap: 12px; padding: 2px 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
+.nha-root .nha-ms-head button { border: 0; padding: 0; background: none; color: var(--afims-heading-fill, #000E3E); font: inherit; font-weight: 600; cursor: pointer; }
+.nha-root .nha-ms-list { max-height: 300px; overflow: auto; }
+.nha-root .nha-ms-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-base); color: var(--afims-text, #1e293b); }
+.nha-root .nha-ms-item:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+.nha-root .nha-ms-item input { margin-top: 3px; }
+.nha-root .nha-ms-item small { display: block; color: var(--afims-text-muted, #62657E); font-size: var(--fs-xs); }
+/* Print / Export preview window: a bar (info + Print / Download), the stage (message, PDF frame or Excel sheet), an error line */
+.nha-root .nha-xp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.nha-root .nha-xp-info { font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+.nha-root .nha-xp-actions { display: flex; gap: 8px; }
+.nha-root .nha-xp-actions [hidden] { display: none !important; }
+.nha-root .nha-xp-stage { position: relative; height: 68vh; overflow: auto; background: var(--afims-surface-subtle); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
+.nha-root .nha-xp-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--afims-surface-subtle); }
+.nha-root .nha-xp-msg { padding: 60px 20px; text-align: center; font-size: var(--fs-base); color: var(--afims-text-muted, #62657E); }
+.nha-root .nha-xp-err { margin-top: 10px; padding: 8px 12px; border-radius: 7px; background: var(--afims-danger-soft); color: var(--afims-danger-text); font-size: var(--fs-base); }
+.nha-root :is(.nha-xp-msg, .nha-xp-err, .nha-xp-frame, .nha-xp-sheet)[hidden] { display: none; }
+/* the Excel preview: the sheet the .xlsx will contain, with a spreadsheet's column letters / row numbers (td.rn), numbers in td.n */
+.nha-root .nha-xp-sheet { padding: 14px; }
+.nha-root table.nha-xp-xl { margin: 0 auto; border-collapse: collapse; background: #fff; font: 12px Calibri, Arial, sans-serif; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
+.nha-root table.nha-xp-xl th { padding: 2px 8px; border: 1px solid #d0d3d6; background: #f1f3f4; color: #5f6368; font-weight: 500; text-align: center; }
+.nha-root table.nha-xp-xl td { height: 20px; padding: 2px 6px; border: 1px solid #e1e3e6; }
+.nha-root table.nha-xp-xl td.rn { background: #f1f3f4; color: #5f6368; text-align: center; padding: 2px 4px; }
+.nha-root table.nha-xp-xl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* ════════════════════════════════════════════════════════════════════════════
    7. COMPONENTS — fims-* / app-*  (page header, report tables, User Access, Treasury pages …)  [was app/fims-css/fims.css]
 ════════════════════════════════════════════════════════════════════════════ */

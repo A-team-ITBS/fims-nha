@@ -18,44 +18,15 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
 
 
 <style>
-    #tb-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    /* Table styling (.fims-report-table*) lives in _shared/css/nha-fims.css. Only page-specific, non-table rules remain here. */
-    #tb-root .tb-report-title { text-align: center; margin: 0 0 18px; }
-    #tb-root .tb-report-title div { font-weight: 700; line-height: 1.6; font-size: var(--fs-lg); }
-    #tb-root .tb-report-title .tb-report-date { font-weight: 400; }
-
-    #tb-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
-
-
-    /* Print / Export — one header button → PDF | Excel menu → preview modal (Print / Download on a bar above the preview) */
-    #tb-root .tb-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-family: inherit; }
-    #tb-root .tb-menu-item:hover, #tb-root .tb-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
-    #tb-root .tb-menu-item strong { display: block; font-size:var(--fs-base); color: var(--afims-text, #1e293b); }
-    #tb-root .tb-menu-item small  { display: block; font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); }
-    #tb-root .tbx-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-    #tb-root .tbx-info { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-    #tb-root .tbx-actions { display: flex; gap: 8px; }
-    #tb-root .tbx-actions [hidden] { display: none !important; }
-    #tb-root .tbx-stage { position: relative; height: 68vh; overflow: auto; background: var(--afims-surface-subtle); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
-    #tb-root .tbx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--afims-surface-subtle); }
-    #tb-root .tbx-msg { padding: 60px 20px; text-align: center; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
-    #tb-root .tbx-err { margin-top: 10px; padding: 8px 12px; border-radius: 7px; background: var(--afims-danger-soft); color: var(--afims-danger-text); font-size:var(--fs-base); }
-    #tb-root .tbx-msg[hidden], #tb-root .tbx-err[hidden], #tb-root .tbx-frame[hidden], #tb-root .tbx-sheet[hidden] { display: none; }
-    /* the Excel preview: the sheet the .xlsx will contain, with a spreadsheet's column letters / row numbers */
-    #tb-root .tbx-sheet { padding: 14px; }
-    #tb-root table.tbx-xl { margin: 0 auto; border-collapse: collapse; background: #fff; min-width: 760px; font: 12px Calibri, Arial, sans-serif; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
-    #tb-root table.tbx-xl th { padding: 2px 8px; border: 1px solid #d0d3d6; background: #f1f3f4; color: #5f6368; font-weight: 500; text-align: center; }
-    #tb-root table.tbx-xl td { height: 20px; padding: 2px 6px; border: 1px solid #e1e3e6; }
-    #tb-root table.tbx-xl td.rn { width: 34px; background: #f1f3f4; color: #5f6368; text-align: center; padding: 2px 4px; }
-    #tb-root table.tbx-xl td.n { text-align: right; font-variant-numeric: tabular-nums; }
-
-    @media print {
-        #tb-root .tb-letterhead,
-        #tb-root .tb-cert { display: block !important; }
-    }
+    /* The page uses the financial statement kit of _shared/css/nha-fims.css (nha-fs-*, nha-pop*, nha-xp-*) and the
+       report table (fims-report-table*). Only this page's Excel preview differs: a wider sheet, a fixed row-number
+       column, and amounts that may wrap (the kit keeps them on one line). */
+    #tb-root table.nha-xp-xl { min-width: 760px; }
+    #tb-root table.nha-xp-xl td.rn { width: 34px; }
+    #tb-root table.nha-xp-xl td.n { white-space: normal; }
 </style>
 
-<div id="tb-root" class="nha-root">
+<div id="tb-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
@@ -83,9 +54,9 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     </div>
 
     <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
-    <div id="tb-export-menu" role="menu" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:230px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-        <button type="button" role="menuitem" class="tb-menu-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
-        <button type="button" role="menuitem" class="tb-menu-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
+    <div id="tb-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -96,19 +67,19 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                 <button type="button" class="nha-modal-close" id="tb-x-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="tbx-bar">
-                    <span class="tbx-info" id="tb-x-info"></span>
-                    <span class="tbx-actions">
+                <div class="nha-xp-bar">
+                    <span class="nha-xp-info" id="tb-x-info"></span>
+                    <span class="nha-xp-actions">
                         <button type="button" class="nha-btn nha-btn-outline" id="tb-x-print" disabled>Print</button>
                         <button type="button" class="nha-btn nha-btn-primary" id="tb-x-download" disabled>Download</button>
                     </span>
                 </div>
-                <div class="tbx-stage">
-                    <div class="tbx-msg" id="tb-x-msg">Loading preview&hellip;</div>
-                    <iframe class="tbx-frame" id="tb-x-frame" title="Trial Balance PDF preview" hidden></iframe>
-                    <div class="tbx-sheet" id="tb-x-sheet" hidden></div>
+                <div class="nha-xp-stage">
+                    <div class="nha-xp-msg" id="tb-x-msg">Loading preview&hellip;</div>
+                    <iframe class="nha-xp-frame" id="tb-x-frame" title="Trial Balance PDF preview" hidden></iframe>
+                    <div class="nha-xp-sheet" id="tb-x-sheet" hidden></div>
                 </div>
-                <div class="tbx-err" id="tb-x-err" role="alert" hidden></div>
+                <div class="nha-xp-err" id="tb-x-err" role="alert" hidden></div>
             </div>
         </div>
     </div>
@@ -142,22 +113,20 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     </div>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
-    <div class="tb-letterhead" style="display:none;border:1px solid #000;padding:8px 10px;margin-bottom:0;">
-        <table style="width:100%;border-collapse:collapse;"><tr>
-            <td style="width:14%;vertical-align:middle;">
-                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;margin:0 auto;object-fit:contain;">
+    <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
+        <table><tr>
+            <td class="nha-fs-lh-l">
+                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" class="nha-fs-lh-logo">
             </td>
-            <td class="tb-report-title" style="width:51%;text-align:center;vertical-align:middle;">
-                <div style="font-weight:700;">NATIONAL HOUSING AUTHORITY</div>
-                <div style="font-weight:700;">TRIAL BALANCE<span id="tb-report-book"></span></div>
-                <div style="font-weight:700;">MAIN OFFICE</div>
-                <div class="tb-report-date"><span id="tb-report-date">—</span></div>
+            <td class="nha-fs-title nha-fs-title-lg nha-fs-lh-c">
+                <div>NATIONAL HOUSING AUTHORITY</div>
+                <div>TRIAL BALANCE<span id="tb-report-book"></span></div>
+                <div>MAIN OFFICE</div>
+                <div class="nha-fs-title-sub"><span id="tb-report-date">—</span></div>
             </td>
-            <td style="width:35%;text-align:center;vertical-align:middle;white-space:nowrap;">
-                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
-                     style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
-                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
-                     style="height:46px;vertical-align:middle;object-fit:contain;">
+            <td class="nha-fs-lh-r">
+                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay" class="nha-fs-lh-seal">
+                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas" class="nha-fs-lh-seal">
             </td>
         </tr></table>
     </div>
@@ -189,12 +158,12 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     </div>
 
     <!-- ── CERTIFICATION (shown only on print) ───────────── -->
-    <div class="tb-cert" style="display:none;margin-top:28px;font-size:9.5pt;">
-        <p style="margin:0 0 30px;">I HEREBY CERTIFY that the trial balance is a true and complete statement of all
+    <div class="nha-fs-cert nha-fs-print-only" style="display:none;">
+        <p>I HEREBY CERTIFY that the trial balance is a true and complete statement of all
             accounts as shown in the ledger prepared and presented in conformity with International Public Sector
             Accounting Standards (IPSAS).</p>
-        <div style="width:260px;text-align:center;">
-            <div style="border-top:1px solid #000;padding-top:4px;">Signature Over Printed Name</div>
+        <div class="nha-fs-cert-sig">
+            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
             <div>Head of Accounting Department</div>
         </div>
     </div>
@@ -239,7 +208,7 @@ function tb_bindEvents() {
     $tb('tb-export')?.addEventListener('click', e => { e.stopPropagation(); tb_toggleMenu($tb('tb-export-menu').style.display === 'none'); });
     $tb('tb-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
-        const item = e.target.closest('.tb-menu-item');
+        const item = e.target.closest('.nha-pop-item');
         if (!item) return;
         tb_toggleMenu(false);
         tb_openExport(item.dataset.format);
@@ -547,7 +516,7 @@ function tb_excelPreviewHtml() {
     row('<td style="border-top:1px solid #000;text-align:center;">Signature Over Printed Name</td><td></td><td></td><td></td>');
     row('<td style="text-align:center;">Head of Accounting Department</td><td></td><td></td><td></td>');
 
-    return `<table class="tbx-xl"><colgroup><col style="width:34px"><col style="width:380px"><col style="width:120px"><col style="width:140px"><col style="width:140px"></colgroup>`
+    return `<table class="nha-xp-xl"><colgroup><col style="width:34px"><col style="width:380px"><col style="width:120px"><col style="width:140px"><col style="width:140px"></colgroup>`
         + `<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 

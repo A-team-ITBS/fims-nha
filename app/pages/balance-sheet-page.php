@@ -16,62 +16,11 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
 
 
 <style>
-    #bs-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    /* Table styling (.fims-report-table*) lives in _shared/css/nha-fims.css. Only page-specific, non-table rules remain here. */
-    #bs-root .bs-report-title { text-align: center; margin: 0 0 18px; }
-    #bs-root .bs-report-title div { font-weight: 700; font-size:var(--fs-md); line-height: 1.6; }
-    #bs-root .bs-report-title .bs-report-date { font-weight: 400; }
-    #bs-root .bs-sample { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size:var(--fs-base); background: var(--afims-warning-soft); color: var(--afims-warning-text); border: 1px solid var(--afims-warning); }
-    #bs-root .bs-diff { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size:var(--fs-base); background: var(--afims-danger-soft); color: var(--afims-danger-text); border: 1px solid var(--afims-danger); }
-
-    #bs-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
-    #bs-root .bs-filter-note { display: none; }
-
-    /* GL Account multi-select: a button that looks like the other filter selects, opening a checkbox popover */
-    #bs-root .bs-ms-btn { appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; cursor: pointer; }
-    #bs-root .bs-ms-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #bs-root .bs-ms-btn::after { content: '\25BE'; color: var(--afims-text-muted, #62657E); flex-shrink: 0; }
-    #bs-root .bs-ms-head { display: flex; justify-content: space-between; gap: 12px; padding: 2px 8px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
-    #bs-root .bs-ms-head button { border: 0; padding: 0; background: none; color: var(--afims-heading-fill, #000E3E); font: inherit; font-weight: 600; cursor: pointer; }
-    #bs-root .bs-ms-list { max-height: 300px; overflow: auto; }
-    #bs-root .bs-ms-item { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: var(--fs-base); color: var(--afims-text, #1e293b); }
-    #bs-root .bs-ms-item:hover { background: var(--afims-surface-subtle, #F4F7FA); }
-    #bs-root .bs-ms-item input { margin-top: 3px; }
-    #bs-root .bs-ms-item small { display: block; color: var(--afims-text-muted, #62657E); font-size: var(--fs-xs); }
-
-
-    html.afims-dark[data-bs-theme="dark"] #bs-root .bs-sample { background: #3A2F10; color: #F5D98A; border-color: #6B5A22; }
-    html.afims-dark[data-bs-theme="dark"] #bs-root .bs-diff { background: #3B1A17; color: #FFB4AB; border-color: #7A332C; }
-    /* Print / Export — one header button → PDF | Excel menu → preview modal (Print / Download on a bar above the preview) */
-    #bs-root .bs-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-family: inherit; }
-    #bs-root .bs-menu-item:hover, #bs-root .bs-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
-    #bs-root .bs-menu-item strong { display: block; font-size:var(--fs-base); color: var(--afims-text, #1e293b); }
-    #bs-root .bs-menu-item small  { display: block; font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); }
-    #bs-root .bsx-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-    #bs-root .bsx-info { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-    #bs-root .bsx-actions { display: flex; gap: 8px; }
-    #bs-root .bsx-actions [hidden] { display: none !important; }
-    #bs-root .bsx-stage { position: relative; height: 68vh; overflow: auto; background: var(--afims-surface-subtle); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
-    #bs-root .bsx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--afims-surface-subtle); }
-    #bs-root .bsx-msg { padding: 60px 20px; text-align: center; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
-    #bs-root .bsx-err { margin-top: 10px; padding: 8px 12px; border-radius: 7px; background: var(--afims-danger-soft); color: var(--afims-danger-text); font-size:var(--fs-base); }
-    #bs-root .bsx-msg[hidden], #bs-root .bsx-err[hidden], #bs-root .bsx-frame[hidden], #bs-root .bsx-sheet[hidden] { display: none; }
-    /* the Excel preview: the sheet the .xlsx will contain, with a spreadsheet's column letters / row numbers, centred in the stage */
-    #bs-root .bsx-sheet { padding: 14px; }
-    #bs-root table.bsx-xl { margin: 0 auto; border-collapse: collapse; background: #fff; font: 12px Calibri, Arial, sans-serif; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
-    #bs-root table.bsx-xl th { padding: 2px 8px; border: 1px solid #d0d3d6; background: #f1f3f4; color: #5f6368; font-weight: 500; text-align: center; }
-    #bs-root table.bsx-xl td { height: 20px; padding: 2px 6px; border: 1px solid #e1e3e6; }
-    #bs-root table.bsx-xl td.rn { background: #f1f3f4; color: #5f6368; text-align: center; padding: 2px 4px; }
-    #bs-root table.bsx-xl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-    @media print {
-        #bs-root .bs-letterhead,
-        #bs-root .bs-cert { display: block !important; }
-        #bs-root .bs-sample { display: none !important; }
-    }
+    /* Everything here comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-ms-*,
+       nha-xp-*) and the report table (fims-report-table*). No page-only rules are needed. */
 </style>
 
-<div id="bs-root" class="nha-root">
+<div id="bs-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
@@ -99,18 +48,18 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     </div>
 
     <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
-    <div id="bs-export-menu" role="menu" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:230px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-        <button type="button" role="menuitem" class="bs-menu-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
-        <button type="button" role="menuitem" class="bs-menu-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
+    <div id="bs-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
     </div>
 
     <!-- Checkbox popover of the GL Account filter (fixed, like the menu above) -->
-    <div id="bs-ms-panel" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:240px;max-width:360px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-        <div class="bs-ms-head">
+    <div id="bs-ms-panel" class="nha-pop nha-ms-panel no-print" style="display:none;">
+        <div class="nha-ms-head">
             <button type="button" data-ms-action="all">Select all</button>
             <button type="button" data-ms-action="clear">Clear</button>
         </div>
-        <div class="bs-ms-list" id="bs-ms-list"></div>
+        <div class="nha-ms-list" id="bs-ms-list"></div>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -121,24 +70,24 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 <button type="button" class="nha-modal-close" id="bs-x-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="bsx-bar">
-                    <span class="bsx-info" id="bs-x-info"></span>
-                    <span class="bsx-actions">
+                <div class="nha-xp-bar">
+                    <span class="nha-xp-info" id="bs-x-info"></span>
+                    <span class="nha-xp-actions">
                         <button type="button" class="nha-btn nha-btn-outline" id="bs-x-print" disabled>Print</button>
                         <button type="button" class="nha-btn nha-btn-primary" id="bs-x-download" disabled>Download</button>
                     </span>
                 </div>
-                <div class="bsx-stage">
-                    <div class="bsx-msg" id="bs-x-msg">Loading preview&hellip;</div>
-                    <iframe class="bsx-frame" id="bs-x-frame" title="Balance Sheet PDF preview" hidden></iframe>
-                    <div class="bsx-sheet" id="bs-x-sheet" hidden></div>
+                <div class="nha-xp-stage">
+                    <div class="nha-xp-msg" id="bs-x-msg">Loading preview&hellip;</div>
+                    <iframe class="nha-xp-frame" id="bs-x-frame" title="Balance Sheet PDF preview" hidden></iframe>
+                    <div class="nha-xp-sheet" id="bs-x-sheet" hidden></div>
                 </div>
-                <div class="bsx-err" id="bs-x-err" role="alert" hidden></div>
+                <div class="nha-xp-err" id="bs-x-err" role="alert" hidden></div>
             </div>
         </div>
     </div>
 
-    <div id="bs-sample" class="bs-sample no-print">
+    <div id="bs-sample" class="nha-fs-alert nha-fs-alert-warn no-print" style="display:none;">
         <strong>Sample data.</strong> These figures are made up to show the layout. They are not from the General Ledger.
     </div>
 
@@ -163,7 +112,7 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="bs-filter-type">GL Account</label>
-                <button type="button" id="bs-filter-type" class="nha-filter-select bs-ms-btn" data-ms="type"
+                <button type="button" id="bs-filter-type" class="nha-filter-select nha-ms-btn" data-ms="type"
                         aria-haspopup="true" aria-expanded="false" title="Account types to show"><span>All Types</span></button>
             </div>
             <div class="nha-filter-group">
@@ -181,28 +130,26 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
         </div>
     </div>
 
-    <div id="bs-diff" class="bs-diff no-print"></div>
-    <p id="bs-filter-note" class="nha-hint bs-filter-note no-print"></p>
+    <div id="bs-diff" class="nha-fs-alert nha-fs-alert-danger no-print" style="display:none;"></div>
+    <p id="bs-filter-note" class="nha-fs-hint no-print" style="display:none;"></p>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
-    <div class="bs-letterhead" style="display:none;border:1px solid #000;padding:8px 10px;margin-bottom:0;">
-        <table style="width:100%;border-collapse:collapse;"><tr>
-            <td style="width:14%;vertical-align:middle;">
-                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;margin:0 auto;object-fit:contain;">
+    <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
+        <table><tr>
+            <td class="nha-fs-lh-l">
+                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" class="nha-fs-lh-logo">
             </td>
-            <td class="bs-report-title" style="width:51%;text-align:center;vertical-align:middle;">
-                <div style="font-weight:700;">NATIONAL HOUSING AUTHORITY</div>
-                <div id="bs-title-line2" style="font-weight:700;">STATEMENT OF FINANCIAL POSITION</div>
-                <div id="bs-title-line3" style="font-weight:700;">MAIN OFFICE</div>
-                <div class="bs-report-date"><span id="bs-report-date">—</span></div>
-                <div id="bs-title-filter" style="display:none;font-weight:400;"></div>
-                <div id="bs-title-peso" style="display:none;font-weight:400;">(In Philippine Peso)</div>
+            <td class="nha-fs-title nha-fs-lh-c">
+                <div>NATIONAL HOUSING AUTHORITY</div>
+                <div id="bs-title-line2">STATEMENT OF FINANCIAL POSITION</div>
+                <div id="bs-title-line3">MAIN OFFICE</div>
+                <div class="nha-fs-title-sub"><span id="bs-report-date">—</span></div>
+                <div id="bs-title-filter" class="nha-fs-title-sub" style="display:none;"></div>
+                <div id="bs-title-peso" class="nha-fs-title-sub" style="display:none;">(In Philippine Peso)</div>
             </td>
-            <td style="width:35%;text-align:center;vertical-align:middle;white-space:nowrap;">
-                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
-                     style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
-                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
-                     style="height:46px;vertical-align:middle;object-fit:contain;">
+            <td class="nha-fs-lh-r">
+                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay" class="nha-fs-lh-seal">
+                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas" class="nha-fs-lh-seal">
             </td>
         </tr></table>
     </div>
@@ -227,12 +174,12 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     </div>
 
     <!-- ── CERTIFICATION (shown only on print) ───────────── -->
-    <div class="bs-cert" style="display:none;margin-top:28px;font-size:9.5pt;">
-        <p style="margin:0 0 30px;">I HEREBY CERTIFY that the foregoing Statement of Financial Position is a true and
+    <div class="nha-fs-cert nha-fs-print-only" style="display:none;">
+        <p>I HEREBY CERTIFY that the foregoing Statement of Financial Position is a true and
             complete statement of the assets, liabilities and equity as shown in the books of accounts, prepared and
             presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div style="width:260px;text-align:center;">
-            <div style="border-top:1px solid #000;padding-top:4px;">Signature Over Printed Name</div>
+        <div class="nha-fs-cert-sig">
+            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
             <div>Head of Accounting Department</div>
         </div>
     </div>
@@ -315,7 +262,7 @@ function bs_bindEvents() {
     $bs('bs-export')?.addEventListener('click', e => { e.stopPropagation(); bs_toggleMenu($bs('bs-export-menu').style.display === 'none'); });
     $bs('bs-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
-        const item = e.target.closest('.bs-menu-item');
+        const item = e.target.closest('.nha-pop-item');
         if (!item) return;
         bs_toggleMenu(false);
         bs_openExport(item.dataset.format);
@@ -427,9 +374,9 @@ function bs_msRenderList() {
     if (!bs_msOpen) return;
     const f = bs_ms[bs_msOpen];
     $bs('bs-ms-list').innerHTML = f.options.length
-        ? f.options.map(o => `<label class="bs-ms-item"><input type="checkbox" value="${bs_esc(o.value)}"${f.selected.has(o.value) ? ' checked' : ''}>
+        ? f.options.map(o => `<label class="nha-ms-item"><input type="checkbox" value="${bs_esc(o.value)}"${f.selected.has(o.value) ? ' checked' : ''}>
               <span>${bs_esc(o.label)}</span></label>`).join('')
-        : '<div class="bs-ms-item">No options.</div>';
+        : '<div class="nha-ms-item">No options.</div>';
 }
 
 /* Ticks follow the state (after Select all / Clear) without re-rendering. */
@@ -1101,7 +1048,7 @@ function bs_excelPreviewHtml() {
 
     const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : 140}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
-    return `<table class="bsx-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
+    return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
