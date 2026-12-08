@@ -457,6 +457,12 @@ class GeneralLedgerService
             if (!empty($filters['dv_no'])) {
                 $where[] = 'dv_no = ' . $this->str($filters['dv_no']);
             }
+            if (!empty($filters['date_from']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $filters['date_from'])) {
+                $where[] = 'posting_date >= ' . $this->str($filters['date_from']);
+            }
+            if (!empty($filters['date_to']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $filters['date_to'])) {
+                $where[] = 'posting_date <= ' . $this->str($filters['date_to']);
+            }
             $whereSql = implode(' AND ', $where);
 
             if ($page === null) {
@@ -513,7 +519,7 @@ class GeneralLedgerService
                  ) jev ON TRUE";
     }
 
-    public function fetchCkdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchCkdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -526,6 +532,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(c.check_number ILIKE {$like} OR c.dv_number ILIKE {$like} OR c.payee ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'c.check_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'c.check_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
@@ -553,7 +565,7 @@ class GeneralLedgerService
      * the DV/JEV it pays, same shape as fetchCkdj() but sourced from the ADA table instead of
      * fims.checks (see "01 - table/39"). Optionally filtered by fiscal year / ADA or DV number / payee.
      */
-    public function fetchAdadj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchAdadj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -566,6 +578,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(a.ada_no ILIKE {$like} OR a.dv_number ILIKE {$like} OR a.payee ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'a.ada_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'a.ada_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
@@ -594,7 +612,7 @@ class GeneralLedgerService
      * — these collections aren't posted to the GL until a later JEV journalizes the deposit.
      * Optionally filtered by fiscal year / OR number / payor / collecting officer.
      */
-    public function fetchCrdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchCrdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -607,6 +625,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(r.or_no ILIKE {$like} OR r.payor_name ILIKE {$like} OR r.collecting_officer ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'r.or_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'r.or_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
