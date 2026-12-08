@@ -77,6 +77,16 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         animation:bgrIn .2s ease; }
     @keyframes bgrIn { from{opacity:0;transform:translateY(16px) scale(.98);} to{opacity:1;transform:none;} }
 
+    /* Wider than the shared .u-modal-2xl's 70vw (nha-fims.css, --modal-desktop — every other 2XL modal
+       in the app still gets that) — same treatment as budget-allocation-form.php's .cba-modal, so the
+       Project line-item rows (Type of Fund / Component / Sub-Component / Source of Fund / Program
+       Source / Proposed Amount, 6 columns + remove button) get more room before labels wrap. Scoped to
+       desktop (matches nha-fims.css's own 992px breakpoint) so it doesn't fight that file's narrower
+       tablet/phone overrides. !important to outrank .u-modal-2xl's own !important. */
+    @media (min-width: 992px) {
+        #bgr-card.u-modal-2xl { max-width: 92vw !important; }
+    }
+
     #bgr-header { display:flex;align-items:center;justify-content:space-between;
         padding:16px 22px;background:var(--afims-heading-fill, #000E3E);flex-shrink:0; }
     #bgr-header-info { display:flex;align-items:center;gap:10px; }
@@ -2129,11 +2139,28 @@ function bgr_initAccountPicker($input, coeMode = false) {
     BGR_ACCT_MENUS.set(menu, input);
     $input.data('bgr-acct-menu', menu);
 
+    // Within one component/sub-component block, the same account code can't be picked on
+    // more than one line item row — collect every OTHER row's already-resolved account_id
+    // in this block so renderOptions can hide them (this row's own current selection stays
+    // selectable, so re-opening the menu on an already-matched row doesn't hide its own value).
+    function usedAccountIdsInBlock() {
+        const block = input.closest('.bgr-block');
+        const used = new Set();
+        block?.querySelectorAll('.bgr-block-li-tbody tr').forEach((row) => {
+            if (row === input.closest('tr')) return;
+            const id = row.querySelector('.bgr-li-account-id')?.value;
+            if (id) used.add(String(id));
+        });
+        return used;
+    }
+
     function renderOptions(query) {
         const q = query.trim().toLowerCase();
         const prefix = coeMode ? bgr_coeBlockAccountPrefix(input.closest('.bgr-block')) : null;
+        const used = usedAccountIdsInBlock();
         const base = BGR_COA_OPTIONS.filter(a => bgr_isCoeEligibleAccount(a.account_code) === coeMode
-            && (!prefix || a.account_code.startsWith(prefix)));
+            && (!prefix || a.account_code.startsWith(prefix))
+            && !used.has(String(a.account_id)));
         const matches = base
             .filter(a => !q || a.account_code.toLowerCase().includes(q) || a.account_title.toLowerCase().includes(q))
             .slice(0, 50);
