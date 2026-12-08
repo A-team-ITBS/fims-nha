@@ -1019,12 +1019,6 @@ class PayrollManagementService
             }
             $employerShare = round(array_sum($govShare), 2);
 
-            $titles = [];
-            $codes  = array_unique(array_merge(array_keys($expense), array_keys($liability), array_keys($govShare), array_keys($govPayable), [self::DV_AP_ACCOUNT]));
-            foreach (App\ExecuteRows('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN (' . implode(', ', array_map(fn ($c) => $this->str($c), $codes)) . ')', 'DB') ?: [] as $c) {
-                $titles[$c['account_code']] = $c['account_title'];
-            }
-
             // DV deductions, grouped into the payroll deduction types (fallback: OTHER)
             $types = [];
             foreach (App\ExecuteRows("SELECT deduction_type_id, code, name, account_code FROM fims.deduction_types WHERE is_active", 'DB') ?: [] as $t) {
@@ -1079,38 +1073,41 @@ class PayrollManagementService
 
             // accounting entry — debits first: Dr salaries & benefits, Dr government share; then the credits: Cr payables /
             // receivables (employee deductions), Cr each agency's Due to … for the government share, Cr Accounts Payable for the net pay
+            // every line's Particular is the DV's own Particulars (the voucher form keeps them in step when it is edited)
+            $particulars = $p['payroll_type'] === self::COSW
+                ? "Payment of services of {$tot['n']} contract of service workers for {$label}."
+                : "Payment of salaries and other compensation of {$tot['n']} officers and employees for the month of {$label}.";
             $lines = [];
-            $desc  = "Payroll — {$label}";
             arsort($expense);
             foreach ($expense as $acct => $amt) {
                 $amt = round($amt, 2);
                 if (abs($amt) >= 0.005) {
-                    $lines[] = ['account_code' => $acct, 'description' => $desc, 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
+                    $lines[] = ['account_code' => $acct, 'description' => $particulars, 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
                 }
             }
             ksort($govShare);
             foreach ($govShare as $acct => $amt) {
                 $amt = round($amt, 2);
                 if (abs($amt) >= 0.005) {
-                    $lines[] = ['account_code' => $acct, 'description' => "Government share — {$label}", 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
+                    $lines[] = ['account_code' => $acct, 'description' => $particulars, 'debit' => $amt > 0 ? $amt : 0, 'credit' => $amt < 0 ? -$amt : 0];
                 }
             }
             ksort($liability);
             foreach ($liability as $acct => $amt) {
                 $amt = round($amt, 2);
                 if (abs($amt) >= 0.005) {
-                    $lines[] = ['account_code' => $acct, 'description' => $titles[$acct] ?? $desc, 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
+                    $lines[] = ['account_code' => $acct, 'description' => $particulars, 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
                 }
             }
             ksort($govPayable);
             foreach ($govPayable as $acct => $amt) {
                 $amt = round($amt, 2);
                 if (abs($amt) >= 0.005) {
-                    $lines[] = ['account_code' => $acct, 'description' => 'Government share — ' . ($titles[$acct] ?? $acct), 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
+                    $lines[] = ['account_code' => $acct, 'description' => $particulars, 'debit' => $amt < 0 ? -$amt : 0, 'credit' => $amt > 0 ? $amt : 0];
                 }
             }
             if ($net > 0) {
-                $lines[] = ['account_code' => self::DV_AP_ACCOUNT, 'description' => "Net pay — {$label}", 'debit' => 0, 'credit' => $net];
+                $lines[] = ['account_code' => self::DV_AP_ACCOUNT, 'description' => $particulars, 'debit' => 0, 'credit' => $net];
             }
 
             return ['success' => true, 'data' => [
@@ -1123,9 +1120,7 @@ class PayrollManagementService
                 'employer_share'    => $employerShare,                     // in the JEV, not in Amount / deductions / net
                 'total_payroll'     => round($gross + $employerShare, 2),  // what the month's RFA is for and the DV uses up
                 'claimant_name'     => $p['payroll_type'] === self::COSW ? 'Contract of Service Workers of NHA' : 'Officers and Employees of NHA',
-                'particulars'       => $p['payroll_type'] === self::COSW
-                    ? "Payment of services of {$tot['n']} contract of service workers for {$label}."
-                    : "Payment of salaries and other compensation of {$tot['n']} officers and employees for the month of {$label}.",
+                'particulars'       => $particulars,
                 'account_code'      => array_key_first($expense),
                 'deductions'        => $deductions,
                 'lines'             => $lines,
