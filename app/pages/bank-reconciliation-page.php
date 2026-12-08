@@ -19,7 +19,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $brCssVer ?>" />
 
-<div class="fims-wrap" id="brModule">
+<div class="fims-wrap fims-navy fims-num-plain nha-tools-dark" id="brModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -303,11 +303,8 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 </div>
 
 <style>
-#brModule :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-#brModule .fims-card-blue, #brModule .fims-card-green, #brModule .fims-card-amber,
-#brModule .fims-card-orange, #brModule .fims-card-gray { --fims-card-color: var(--afims-heading-fill); }
-#brModule .fims-btn-primary { background:var(--afims-heading-fill); color:var(--afims-text-on-dark); }
-#brModule .fims-btn-primary:hover { background:var(--afims-dark-blue-deep); color:var(--afims-text-on-dark); }
+/* Shared (_shared/css/nha-fims.css), on #brModule: fims-navy (navy primary buttons), fims-num-plain (plain numerals) and
+   nha-tools-dark (the dark look of the row Actions menu, the shared nha-tools-* menu). */
 #brModule .fims-modal-content { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 
 /* page header: the "+ Bank Recon" button sits on the right of the banner, above its decorative circles, in the
@@ -355,23 +352,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-status-banner.reconciled { background:var(--afims-success-soft); color:var(--afims-success-hover); border:1px solid var(--afims-success); }
 #brModule .br-status-banner.unreconciled { background:var(--afims-danger-soft); color:var(--afims-danger-text); border:1px solid var(--afims-danger); }
 
-/* row "Actions" dropdown — NOT scoped to #brModule: the open menu is moved to <body> */
-.brx-menu { position:relative; display:inline-block; }
-.brx-trigger { display:inline-flex; align-items:center; gap:5px; padding:5px 10px; border-radius:6px; font-size:var(--fs-xs); font-weight:600; cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2); background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); white-space:nowrap; font-family:var(--font-body); transition:all .15s; }
-.brx-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); border-color:var(--afims-text-disabled, #A9AAB8); }
-.brx-trigger svg { width:12px; height:12px; flex-shrink:0; }
-.brx-dropdown { display:none; position:fixed; min-width:170px; background:var(--afims-surface, #FFFFFF); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px;
-    box-shadow:0 8px 24px rgba(0,0,0,.12); z-index:9999; padding:4px 0; }
-.brx-dropdown.open { display:block; }
-.brx-item { display:flex; align-items:center; gap:8px; padding:8px 12px; font-size:var(--fs-sm); font-weight:500; color:var(--afims-text, #1A1B21); text-decoration:none; white-space:nowrap; cursor:pointer; text-align:left; transition:background .1s; }
-.brx-item:hover { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-heading-fill, #000E3E); }
-.brx-item svg { width:13px; height:13px; flex-shrink:0; opacity:.7; }
-html.afims-dark[data-bs-theme="dark"] .brx-trigger { color:#FFFFFF; background:#3861BC; border-color:#3861BC; }
-html.afims-dark[data-bs-theme="dark"] .brx-trigger:hover { background:#2E59B8; border-color:#2E59B8; }
-html.afims-dark[data-bs-theme="dark"] .brx-dropdown { background:var(--afims-surface, #1A1F38); border-color:var(--afims-border-strong, #4A5270); box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .brx-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .brx-item:hover { color:#FFFFFF; background:var(--afims-primary-soft, #0F2456); }
+/* row "Actions" menu: the open dropdown is moved to <body> (out of #brModule), so it carries nha-tools-dark itself and
+   br-menu-drop: this page's menu width, and its dimmer icons in dark mode */
+.nha-tools-dropdown.br-menu-drop { min-width:170px; }
+html.afims-dark[data-bs-theme="dark"] .br-menu-drop .nha-menu-item svg { opacity:.7; }
 
 #brModule .br-sign-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
 #brModule .br-sign-role { font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:4px; }
@@ -505,34 +489,34 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         return '<span class="fims-col-mono">' + escapeHtml(r.jev_no || '') + '</span><br><span class="br-hint" style="margin:0;">' + escapeHtml(JEV_STATUS_LABEL[r.jev_status] || r.jev_status || '') + '</span>';
     }
     function actionsMenu(r) {
-        const items = (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-view="' + r.reconciliation_id + '" data-bank="' + r.bank_account_id + '">' + BRX_ICON.view + 'View</a>' : '') +
+        const items = (r.reconciliation_id ? '<a class="nha-menu-item" href="javascript:void(0);" data-view="' + r.reconciliation_id + '" data-bank="' + r.bank_account_id + '">' + BRX_ICON.view + 'View</a>' : '') +
             // Edit only while the reconciliation is still a Draft (once Submitted it is read-only: View/Print only;
             // a Prepared/Reviewed/Certified one is changed by returning it to Draft from View). "Reconcile" for a bank
             // with nothing saved yet always shows. A NULL approval status counts as Draft.
             ((!r.reconciliation_id || !r.approval_status || r.approval_status === 'DRAFT')
-                ? '<a class="brx-item" href="javascript:void(0);" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '">' +
+                ? '<a class="nha-menu-item" href="javascript:void(0);" data-recon="' + r.bank_account_id + '" data-recon-id="' + (r.reconciliation_id || '') + '">' +
                     (r.reconciliation_id ? BRX_ICON.edit + 'Edit' : BRX_ICON.scale + 'Reconcile') + '</a>' : '') +
-            (r.reconciliation_id ? '<a class="brx-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '') +
+            (r.reconciliation_id ? '<a class="nha-menu-item" href="javascript:void(0);" data-print="' + r.reconciliation_id + '">' + BRX_ICON.print + 'Print</a>' : '') +
             // Create JEV: only once the reconciliation has been Submitted (approval beyond Draft), is Reconciled,
             // and has no adjusting JEV yet. The server enforces the same rules (postAdjustingJev()).
             (r.reconciliation_id && !r.jev_id && r.status === 'RECONCILED' && r.approval_status && r.approval_status !== 'DRAFT'
-                ? '<a class="brx-item" href="javascript:void(0);" data-create-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + 'Create JEV</a>' : '') +
+                ? '<a class="nha-menu-item" href="javascript:void(0);" data-create-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + 'Create JEV</a>' : '') +
             // The adjusting JEV's review chain, driven from here (same chain as the Journal Entry Voucher screen).
             (r.jev_id && JEV_NEXT_LABEL[r.jev_status]
-                ? '<a class="brx-item" href="javascript:void(0);" data-advance-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + escapeHtml(JEV_NEXT_LABEL[r.jev_status]) + '</a>' : '') +
+                ? '<a class="nha-menu-item" href="javascript:void(0);" data-advance-jev="' + r.reconciliation_id + '">' + BRX_ICON.jev + escapeHtml(JEV_NEXT_LABEL[r.jev_status]) + '</a>' : '') +
             (r.jev_id
-                ? '<a class="brx-item" href="JournalEntryVoucher?view_jev=' + encodeURIComponent(r.jev_id) + '&status=' + encodeURIComponent(r.jev_status || '') + '">' + BRX_ICON.view + 'View JEV</a>' : '');
+                ? '<a class="nha-menu-item" href="JournalEntryVoucher?view_jev=' + encodeURIComponent(r.jev_id) + '&status=' + encodeURIComponent(r.jev_status || '') + '">' + BRX_ICON.view + 'View JEV</a>' : '');
         // One row per reconciliation now, so a bank can appear several times — key the menu by the
         // reconciliation (or the bank, for its "not yet reconciled" row), never by the bank alone.
         const menuKey = r.reconciliation_id ? 'r' + r.reconciliation_id : 'b' + r.bank_account_id;
-        return '<div class="brx-menu">' +
-            '<button type="button" class="brx-trigger" data-menu="' + menuKey + '">' +
+        return '<div class="nha-tools-menu">' +
+            '<button type="button" class="nha-menu-trigger" data-menu="' + menuKey + '">' +
             '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>Actions</button>' +
-            '<div class="brx-dropdown" data-menu="' + menuKey + '">' + items + '</div></div>';
+            '<div class="nha-tools-dropdown nha-tools-dark br-menu-drop" data-menu="' + menuKey + '">' + items + '</div></div>';
     }
-    function closeMenus() { document.querySelectorAll('.brx-dropdown.open').forEach(d => d.classList.remove('open')); }
+    function closeMenus() { document.querySelectorAll('.br-menu-drop.open').forEach(d => d.classList.remove('open')); }
     function toggleMenu(btn, id) {
-        const drop = document.querySelector('.brx-dropdown[data-menu="' + id + '"]');
+        const drop = document.querySelector('.br-menu-drop[data-menu="' + id + '"]');
         if (!drop) return;
         const wasOpen = drop.classList.contains('open');
         closeMenus();
@@ -543,11 +527,11 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         drop.style.right = (window.innerWidth - rect.right) + 'px';
         drop.classList.add('open');
     }
-    document.addEventListener('click', function (e) { if (!e.target.closest('.brx-menu') && !e.target.closest('.brx-dropdown')) closeMenus(); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.nha-tools-menu') && !e.target.closest('.br-menu-drop')) closeMenus(); });
     document.addEventListener('scroll', closeMenus, true);
 
     function loadList() {
-        document.querySelectorAll('body > .brx-dropdown').forEach(d => d.remove());
+        document.querySelectorAll('body > .br-menu-drop').forEach(d => d.remove());
         const tbody = document.getElementById('brTableBody');
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
         fetch(API + '/list?' + buildListParams().toString(), { headers: authHeaders() })
@@ -592,7 +576,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 document.querySelectorAll('[data-advance-jev]').forEach(function (btn) {
                     btn.addEventListener('click', function () { closeMenus(); advanceJev(this.dataset.advanceJev); });
                 });
-                tbody.querySelectorAll('.brx-trigger').forEach(function (btn) {
+                tbody.querySelectorAll('.nha-menu-trigger').forEach(function (btn) {
                     btn.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(this, this.dataset.menu); });
                 });
             })

@@ -20,28 +20,8 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    #gl-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    #gl-root .gl-combo-wrap { position: relative; }
-    #gl-root .gl-combo-results {
-        position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20;
-        background: var(--afims-surface); border: 1px solid var(--afims-border, #E2E4ED); border-radius: 8px;
-        box-shadow: 0 8px 24px rgba(0,0,0,.08); max-height: 260px; overflow-y: auto; display: none;
-    }
-    #gl-root .gl-combo-item { padding: 8px 12px; cursor: pointer; font-size:var(--fs-base); }
-    #gl-root .gl-combo-item:hover { background: var(--afims-surface-subtle); }
-    #gl-root .gl-combo-empty { padding: 8px 12px; font-size:var(--fs-base); color: var(--afims-text-muted,#62657E); }
-    #gl-root .gl-summary-cards { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
-    #gl-root .gl-summary-card {
-        flex: 1 1 160px; border: 1px solid var(--afims-border, #E2E4ED); border-radius: 10px;
-        padding: 12px 14px; background: var(--afims-surface);
-    }
-    #gl-root .gl-summary-label { font-size:var(--fs-xs); color: var(--afims-text-muted,#62657E); text-transform: uppercase; letter-spacing: .03em; }
-    #gl-root .gl-summary-value { font-size:var(--fs-xl); font-weight: 600; margin-top: 4px; }
-    #gl-root .gl-group-row td { background: var(--afims-surface-subtle); font-weight: 600; }
-    #gl-root .gl-ending-balance { text-align: right; padding: 8px 4px; font-size:var(--fs-base); color: var(--afims-text-muted,#62657E); }
-    #gl-root .gl-ending-balance strong { color: inherit; font-weight: 700; }
-    #gl-root .gl-group-row.gl-clickable { cursor: pointer; }
-    #gl-root .gl-group-row.gl-clickable:hover td { filter: brightness(.96); }
+    /* Shared (_shared/css/nha-fims.css): plain numerals (nha-fs on #gl-root), the account search box (nha-combo-*), the
+       section rows and the ending-balance line (nha-ledger-*). The ledger tree, the SL popup and the filter bar are this page's own. */
     #gl-root .gl-node .gl-lbl { padding-left: calc(12px + var(--gl-depth, 0) * 22px); }
     #gl-root .gl-txn td:first-child { padding-left: calc(12px + var(--gl-depth, 0) * 22px); }
     #gl-root .gl-k-group td { background: var(--afims-surface-subtle); font-weight: 700; }
@@ -50,7 +30,6 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     #gl-root .gl-k-sl td { font-weight: 400; }
     #gl-root .gl-node.gl-clickable { cursor: pointer; }
     #gl-root .gl-node.gl-clickable:hover td { filter: brightness(.96); }
-    #gl-root .gl-combo-wrap .gl-search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--afims-text-muted, #62657E); pointer-events: none; z-index: 1; }
     /* light column header of the GL tree (Account code / Account description / Debit / Credit / Balance) and the SL preview modal */
     #gl-root thead.gl-head-light th { background: transparent !important; color: var(--afims-text-muted, #62657E) !important; font-size:var(--fs-xs); letter-spacing: .04em; text-transform: uppercase; border-bottom: 1px solid var(--afims-border, #E2E4ED); }
     #gl-root .gl-link { color: var(--afims-primary-text); text-decoration: none; cursor: pointer; font-weight: 500; font-size: var(--fs-sm); }
@@ -98,17 +77,9 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     #gl-root .gl-filter-row .nha-filter-group-actions { margin-left: auto; }
     #gl-root .gl-filter-row .nha-filter-group-actions .nha-btn { padding: 8px 20px; }
 
-    /* Dark mode: --afims-bg-soft is not a theme token, so the account group rows fell back to a near-white #F5F6FA (light text on
-       it = unreadable); the account search results and the summary cards were hard-coded white */
-    html.afims-dark[data-bs-theme="dark"] #gl-root .gl-group-row td { background: var(--afims-surface-subtle, #22294A); color: #FFFFFF; border-top: 1px solid var(--afims-border-strong, #4A5270); }
-    html.afims-dark[data-bs-theme="dark"] #gl-root .gl-group-row td span { color: var(--afims-text-muted, #AAAFBE) !important; }
-    html.afims-dark[data-bs-theme="dark"] #gl-root :is(.gl-combo-results) { background: var(--afims-surface, #1A1F38); border-color: var(--afims-border-strong, #4A5270); color: var(--afims-text, #E4ECF2); }
-    html.afims-dark[data-bs-theme="dark"] #gl-root .gl-combo-item:hover { background: var(--afims-primary-soft, #0F2456); color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #gl-root :is(.gl-combo-empty, .gl-ending-balance) { color: var(--afims-text-muted, #AAAFBE); }
-
 </style>
 
-<div id="gl-root" class="nha-root">
+<div id="gl-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -142,11 +113,11 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
         <div class="nha-filter-row gl-filter-row">
             <div class="nha-filter-group nha-filter-group-search" style="flex:1 1 320px;">
                 <label class="nha-filter-label">Account</label>
-                <div class="gl-combo-wrap">
-                    <svg class="gl-search-icon" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.3-4.3"/></svg>
-                    <input type="text" id="gl-account-search" class="nha-filter-input" style="width:100%;padding-left:34px;"
+                <div class="nha-combo">
+                    <svg class="nha-combo-icon" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.3-4.3"/></svg>
+                    <input type="text" id="gl-account-search" class="nha-filter-input nha-combo-input"
                            placeholder="4th-level code or title, e.g. 1-01-02" autocomplete="off">
-                    <div id="gl-account-results" class="gl-combo-results"></div>
+                    <div id="gl-account-results" class="nha-combo-results"></div>
                 </div>
             </div>
             <div class="nha-filter-group">
@@ -188,15 +159,15 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
     <div id="gl-summary" class="nha-summary no-print" style="display:none;">
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-label">Account</div>
-            <div class="nha-sc-val" id="gl-summary-account" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="gl-summary-account">—</div>
         </div>
         <div class="nha-sc nha-sc-blue">
             <div class="nha-sc-label">Normal Balance</div>
-            <div class="nha-sc-val" id="gl-summary-normal" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="gl-summary-normal">—</div>
         </div>
         <div class="nha-sc nha-sc-teal">
             <div class="nha-sc-label">Account Class</div>
-            <div class="nha-sc-val" id="gl-summary-class" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="gl-summary-class">—</div>
         </div>
         <div class="nha-sc nha-sc-green">
             <div class="nha-sc-label">Total Debit</div>
@@ -232,7 +203,7 @@ $_gl_api = preg_match('~/api$~', $_gl_api) ? $_gl_api : $_gl_api . '/api';
             </table>
         </div>
     </div>
-    <div id="gl-ending" class="gl-ending-balance no-print" style="display:none;"></div>
+    <div id="gl-ending" class="nha-ledger-ending no-print" style="display:none;"></div>
 
     <!-- ── LOADING MODAL — shown while Print ▾ → Print GL / Print SL loads every GL, before the preview window opens ── -->
     <div id="gl-load-overlay" class="nha-overlay no-print">
@@ -460,12 +431,12 @@ async function gl_searchAccounts(search) {
         const json = await res.json();
         const rows = (json.data ?? []).slice(0, 30);
         if (!rows.length) {
-            box.innerHTML = '<div class="gl-combo-empty">No matching accounts.</div>';
+            box.innerHTML = '<div class="nha-combo-empty">No matching accounts.</div>';
         } else {
-            box.innerHTML = rows.map(r => `<div class="gl-combo-item" data-code="${gl_esc(r.account_code)}" data-title="${gl_esc(r.account_title)}">
+            box.innerHTML = rows.map(r => `<div class="nha-combo-item" data-code="${gl_esc(r.account_code)}" data-title="${gl_esc(r.account_title)}">
                 <strong class="nha-mono">${gl_esc(r.account_code)}</strong> — ${gl_esc(r.account_title)}
             </div>`).join('');
-            box.querySelectorAll('.gl-combo-item').forEach(el => el.addEventListener('click', () => {
+            box.querySelectorAll('.nha-combo-item').forEach(el => el.addEventListener('click', () => {
                 gl_selectedAccount = { account_code: el.dataset.code, account_title: el.dataset.title };
                 gl_syncKindLock();
                 $gl('gl-account-search').value = `${el.dataset.code} — ${el.dataset.title}`;
@@ -611,7 +582,7 @@ async function gl_renderLedger(json) {
     const html = await gl_ledgerHtml(rows, dn, json.account?.account_code);
     if (seq === gl_renderSeq) $gl('gl-tbody').innerHTML = html;
 }
-// Monthly, on-page: the app's own navy table (same look as Detailed — gl-group-row section header, nha-mono cells), just
+// Monthly, on-page: the app's own navy table (same look as Detailed — nha-ledger-group section header, nha-mono cells), just
 // with the postings rolled up into CKDJ/CRDJ/ADADJ/GJ monthly totals instead of individual transactions — same content
 // as the printed Monthly sheet (gl_monthlyCard), different skin. `hdr` (account header row) is only passed in the
 // no-account-picked list view, where each account gets its own section — see gl_renderAllFormat.
@@ -619,7 +590,7 @@ function gl_monthlyRowsHtml(blocks, dn, hdr) {
     const amt = v => Math.abs(v) < 0.005 ? '-' : gl_peso(v);
     let html = hdr || '';
     blocks.forEach(b => {
-        html += `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${gl_esc(b.year)}</td></tr>`;
+        html += `<tr class="nha-ledger-group"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${gl_esc(b.year)}</td></tr>`;
         html += `<tr><td class="nha-mono">Jan 1</td><td>Balance</td><td></td><td></td><td></td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(b.beg, dn)}</td></tr>`;
         b.months.forEach((mo, i) => {
             mo.cats.forEach((cat, ci) => {
@@ -638,7 +609,7 @@ function gl_monthlyRowsHtml(blocks, dn, hdr) {
 // Ledger-card body rows for a set of postings — fallback for the transactions popup when it has no cards() of its own
 // (the main page's own "Ledger card" view is gl_cardCell/gl_sheetsHtml/gl_glCard instead).
 async function gl_ledgerHtml(rows, dn, code) {
-    const hdr = t => `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${t}</td></tr>`;
+    const hdr = t => `<tr class="nha-ledger-group"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${t}</td></tr>`;
     const foot = (label, d, c, bal) => `<tr style="font-weight:700;border-top:1px solid var(--afims-border,#E4ECF2);">
         <td colspan="5" class="text-end">${label}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${gl_peso(d)}</td>
@@ -705,7 +676,7 @@ async function gl_renderAllFormat() {
                     cards.push(kind === 'sl' ? { title: 'SUBSIDIARY LEDGER', left: sec.title, right: [gls[i].account_title, sec.code, fund], rows: led.rows } : gl_glCard({ account_title: sec.title, account_code: sec.code }, led, fund));
                     continue;
                 }
-                const secHdr = `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(sec.code)}</span> — ${gl_esc(sec.title)}</td></tr>`;
+                const secHdr = `<tr class="nha-ledger-group"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(sec.code)}</span> — ${gl_esc(sec.title)}</td></tr>`;
                 if (fmt === 'monthly') {
                     html += gl_monthlyRowsHtml(gl_monthlyBlocks(rs, dn, gl_inferOpen(rs, dn)), dn, secHdr);
                     continue;
@@ -998,7 +969,7 @@ function gl_cardOff(theadId) { if (theadId === 'gl-thead') gl_setHead(false); el
 function gl_sheetsHtml(cards) {
     const amt = v => typeof v === 'number' ? gl_peso(v) : '';
     return cards.map(c => {
-        let html = `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(c.right[1])}</span> — ${gl_esc(c.left)}
+        let html = `<tr class="nha-ledger-group"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);"><span class="nha-mono">${gl_esc(c.right[1])}</span> — ${gl_esc(c.left)}
             <span style="font-weight:400;color:var(--afims-text-muted,#62657E);font-size:var(--fs-xs);margin-left:8px;">${gl_esc(c.title)} · ${gl_esc(c.right[2])}</span></td></tr>`;
         html += c.rows.map(r => {
             if (r.t === 'gap') return '<tr><td colspan="8" style="padding:2px;"></td></tr>';

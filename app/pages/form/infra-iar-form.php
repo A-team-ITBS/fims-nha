@@ -421,30 +421,30 @@ function ifr_renderTable(rows) {
         <td style="vertical-align:top;text-align:right;white-space:nowrap;"><strong>${ifr_money(r.contract_cost)}</strong></td>
         <td style="vertical-align:top;white-space:nowrap;">${ifr_bar(r.accomplishment)}</td>
         <td style="white-space:nowrap;vertical-align:top;">
-            <div class="iar-menu">
-                <button type="button" class="iar-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="amp_toggleMenu(this)">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="amp_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="iar-menu-drop">
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_view(${i})" title="View">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();ifr_view(${i})" title="View">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_proforma(${r.swa_id})" title="Pro-forma JEV">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();ifr_proforma(${r.swa_id})" title="Pro-forma JEV">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         Pro-forma
                     </button>
-                    <div class="iar-menu-divider"></div>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_edit(${i})" title="Edit">
+                    <div class="nha-menu-divider"></div>
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();ifr_edit(${i})" title="Edit">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
                     </button>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();ifr_addAccomplishment(${i})" title="Add Accomplishment">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();ifr_addAccomplishment(${i})" title="Add Accomplishment">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                         Add Accomplishment
                     </button>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();moa_open(${i})" title="${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();moa_open(${i})" title="${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${r.reference_number ? '<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>' : '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>'}</svg>
                         ${r.reference_number ? 'View MOA/Transfer' : 'Upload MOA/Transfer'}
                     </button>

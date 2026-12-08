@@ -8,39 +8,24 @@ $_amp_api = $_brv_api;
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-/* ── Actions dropdown (the same menu as the Memo Requests list) ── */
-.iar-menu { position:relative;display:inline-block; }
-.iar-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.iar-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.iar-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.iar-menu-drop { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;
-    box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.iar-menu-drop.open { display:block; }
-.iar-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s;font-family:'IBM Plex Sans',sans-serif; }
-.iar-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.iar-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-.iar-menu-divider { border-top:1px solid var(--afims-border, #E4ECF2);margin:3px 0; }
-/* Dark mode: the hovered item's text was the navy fill colour (navy on dark — "View" went blank on hover) */
-html.afims-dark[data-bs-theme="dark"] .iar-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);
-    box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item svg { opacity:.85; }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger:hover { background:#2E59B8;border-color:#2E59B8; }
-/* Dark mode: the IAR / PO number chips (shared .nha-code, restyled on this page only) — white text on the brand blue,
-   the same look as the Memo Request modal's code chips */
-html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;background:#3861BC;border-color:#5B7FCF; }
-/* three KPI cards here: fill the row (the shared .nha-summary assumes four) */
-#amp-root .nha-summary { grid-template-columns: repeat(3, 1fr); }
-@media (max-width: 900px) { #amp-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
-
+/* The Actions menus are the shared nha-tools-* menu (_shared/css/nha-fims.css); nha-tools-dark on #amp-root gives them
+   their dark-mode look. Dark code chips, the 3-card KPI row (nha-summary-3) and the header button colours
+   (nha-btn-hdr-green / -blue) are shared too. Only this module's own pieces stay here. */
+#amp-root .nha-tools-dropdown { min-width: 170px; }
+/* searchable filter dropdowns (built by amp_fcBuild() here and ifr_fcBuild() in form/infra-iar-form.php) */
+.amp-fc { position:relative; min-width:230px; }
+.amp-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
+.amp-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
+.amp-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
+               background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.amp-fc.open .amp-fc-list { display:block; }
+.amp-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
+.amp-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
+.amp-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
+.amp-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
 </style>
 
-<div id="amp-root" class="nha-root">
+<div id="amp-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -59,15 +44,15 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="amp-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add a PO record">
+            <button id="amp-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="Add a PO record">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 <span id="amp-add-label">Add PO Record</span>
             </button>
-            <button id="amp-add-pdonated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);" title="Add a donated asset (property): the donations of the Property Inventory System, with their Journal Entry Voucher">
+            <button id="amp-add-pdonated" type="button" class="nha-btn-hdr nha-btn-hdr-blue" title="Add a donated asset (property): the donations of the Property Inventory System, with their Journal Entry Voucher">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
                 Add Donated Asset
             </button>
-            <button id="amp-add-donated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Add a donated asset (not based on an RFA)">
+            <button id="amp-add-donated" type="button" class="nha-btn-hdr nha-btn-hdr-blue" style="display:none;" title="Add a donated asset (not based on an RFA)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
                 Add Donated Asset
             </button>
@@ -90,7 +75,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
     <div id="pdn-main">
 
     <!-- ── KPI ────────────────────────────────────────────── -->
-    <div class="nha-summary">
+    <div class="nha-summary nha-summary-3">
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-top">
                 <div>
@@ -153,18 +138,6 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
             </div>
         </div>
     </div>
-    <style>
-        .amp-fc { position:relative; min-width:230px; }
-        .amp-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
-        .amp-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
-        .amp-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
-                       background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-        .amp-fc.open .amp-fc-list { display:block; }
-        .amp-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
-        .amp-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
-        .amp-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
-        .amp-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
-    </style>
 
     <!-- ── TABLE ──────────────────────────────────────────── -->
     <div class="nha-table-wrap">
@@ -179,9 +152,9 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                         <th>Requesting Office/Dept</th>
                         <th>Supplier</th>
                         <th>Sales Invoice #</th>
-                        <th style="text-align:right;">PO Amount</th>
-                        <th style="text-align:right;">Total DR Amount</th>
-                        <th style="text-align:right;">Balance</th>
+                        <th class="u-text-right">PO Amount</th>
+                        <th class="u-text-right">Total DR Amount</th>
+                        <th class="u-text-right">Balance</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -209,7 +182,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
         <div class="nha-table-wrap">
             <div class="nha-tbl-scroll">
                 <table class="nha-tbl">
-                    <thead><tr><th>#</th><th>Donation Number</th><th>Description</th><th>Department</th><th>Responsibility Center</th><th>Date Acquired</th><th style="text-align:right;">Cost</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>#</th><th>Donation Number</th><th>Description</th><th>Department</th><th>Responsibility Center</th><th>Date Acquired</th><th class="u-text-right">Cost</th><th>Actions</th></tr></thead>
                     <tbody id="pdn-lbody"><tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
                 </table>
             </div>
@@ -278,7 +251,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                             <th>Project Name</th>
                             <th>Contractor</th>
                             <th>Regional Office/District Office</th>
-                            <th style="text-align:right;">Revised Contract Cost</th>
+                            <th class="u-text-right">Revised Contract Cost</th>
                             <th>% Accomplishment</th>
                             <th>Actions</th>
                         </tr>
@@ -323,7 +296,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                                 <th>Regional Office/District Office</th>
                                 <th>Location</th>
                                 <th>Donated Date</th>
-                                <th style="text-align:right;">Acquisition Cost</th>
+                                <th class="u-text-right">Acquisition Cost</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -571,30 +544,30 @@ function amp_renderTable(rows) {
     }).join('');
     function actionsCell(r) {
         return `<td style="white-space:nowrap;vertical-align:top;">
-            <div class="iar-menu">
-                <button type="button" class="iar-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="amp_toggleMenu(this)">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="amp_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="iar-menu-drop">
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();amp_viewAll(${rows.indexOf(r)})" title="View all items of this PO">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();amp_viewAll(${rows.indexOf(r)})" title="View all items of this PO">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();amp_proforma('${amp_escAttr(r.po_number)}')" title="Pro-forma JEV of each delivery receipt">
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();amp_proforma('${amp_escAttr(r.po_number)}')" title="Pro-forma JEV of each delivery receipt">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         Pro-forma
                     </button>
-                    ${Number(r.balance) > 0 && !r.delivery_accepted ? `<button type="button" class="iar-menu-item" onclick="amp_closeMenus();amp_addDelivery('${amp_escAttr(r.po_number)}')" title="Add another delivery receipt to this PO (balance ${money(r.balance)})">
+                    ${Number(r.balance) > 0 && !r.delivery_accepted ? `<button type="button" class="nha-menu-item" onclick="amp_closeMenus();amp_addDelivery('${amp_escAttr(r.po_number)}')" title="Add another delivery receipt to this PO (balance ${money(r.balance)})">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                         Add Deliveries
                     </button>` : ''}
-                    ${r.delivery_accepted || (r.receipts || []).every(d => d.jev_id) ? `<button type="button" class="iar-menu-item" onclick="amp_closeMenus();amp_acceptDelivery(${rows.indexOf(r)})" title="${r.delivery_accepted ? 'Show the delivery acceptance details' : 'Mark the delivery of this PO as accepted (no more deliveries can be added)'}">
+                    ${r.delivery_accepted || (r.receipts || []).every(d => d.jev_id) ? `<button type="button" class="nha-menu-item" onclick="amp_closeMenus();amp_acceptDelivery(${rows.indexOf(r)})" title="${r.delivery_accepted ? 'Show the delivery acceptance details' : 'Mark the delivery of this PO as accepted (no more deliveries can be added)'}">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         Delivery Acceptance
                     </button>` : ''}
-                    ${!r.delivery_accepted ? `<div class="iar-menu-divider"></div>
-                    <button type="button" class="iar-menu-item" onclick="amp_closeMenus();amp_edit('${amp_escAttr(r.po_number)}')" title="Edit">
+                    ${!r.delivery_accepted ? `<div class="nha-menu-divider"></div>
+                    <button type="button" class="nha-menu-item" onclick="amp_closeMenus();amp_edit('${amp_escAttr(r.po_number)}')" title="Edit">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
                     </button>` : ''}
@@ -607,7 +580,7 @@ function amp_renderTable(rows) {
 
 // Actions dropdown of a row (fixed position, so the table's scrolling never clips it)
 function amp_toggleMenu(btn) {
-    const drop = btn.closest('.iar-menu').querySelector('.iar-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     amp_closeMenus();
     if (isOpen) return;
@@ -618,10 +591,10 @@ function amp_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function amp_closeMenus() {
-    document.querySelectorAll('.iar-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.iar-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('.nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('.nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.iar-menu')) amp_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('.nha-tools-menu')) amp_closeMenus(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') amp_closeMenus(); });
 document.addEventListener('scroll', amp_closeMenus, true);
 

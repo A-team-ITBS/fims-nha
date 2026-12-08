@@ -18,8 +18,8 @@
  * page just calls that same API directly instead of being nested inside
  * the Collections module.
  *
- * Markup/CSS classes (fims-page-header, fims-table-panel, fims-modal-overlay
- * conventions, etc.) match _shared/css/nha-fims.css, same as collections-page.php.
+ * Markup/CSS classes (fims-table-panel, fims-modal-overlay, the fims-treasury
+ * navy look, etc.) come from _shared/css/nha-fims.css.
  */
 
 namespace PHPMaker2024\FIMS;
@@ -28,7 +28,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $fsCssVer ?>" />
 
-<div class="fims-wrap" id="fsModule">
+<div class="fims-wrap fims-treasury fims-treasury-dark" id="fsModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -116,26 +116,8 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 </div>
 
 <style>
-#fsModule .fims-card-blue,
-#fsModule .fims-card-green,
-#fsModule .fims-card-amber,
-#fsModule .fims-card-red,
-#fsModule .fims-card-gray,
-#fsModule .fims-card-indigo { --fims-card-color: #000E3E; }
-
-#fsModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#fsModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#fsModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#fsModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
-
-html.afims-dark[data-bs-theme="dark"] #fsModule { color-scheme:dark; }
-html.afims-dark[data-bs-theme="dark"] #fsModule .fims-btn-primary { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #fsModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #fsModule .fims-btn-outline { color:#94AADB; border-color:#5B7FCF; background:transparent; }
-html.afims-dark[data-bs-theme="dark"] #fsModule .fims-btn-outline:hover { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #fsModule :is(select.fims-select, .fims-input) {
-    background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #fsModule select.fims-select option { background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); }
+/* The navy KPI cards and buttons, and the dark-mode buttons / inputs, are the fims-treasury / fims-treasury-dark kit on the
+   page root (_shared/css/nha-fims.css). This page has no styles of its own. */
 </style>
 
 <script>
