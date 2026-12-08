@@ -149,12 +149,14 @@ const pc_date = d => d ? pc_esc(String(d).slice(0, 10)) : PC_DASH;
 function pc_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 4000 }).fire({ icon: type, title: msg });
 }
+// `path` has no leading slash, e.g. pc_req('project-costing/filters'). The sub-folder shim (_shared/subfolder-prefix.php) adds the
+// sub-folder to any quoted string that starts with a slash, so a leading slash here would request /fims-nha/api/fims-nha/project-costing/….
 async function pc_req(path, params = {}) {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)).toString();
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
-    const res = await fetch(PC_API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
+    const res = await fetch(PC_API + '/' + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) throw new Error(json.message || 'HTTP ' + res.status);
     return json;
@@ -164,7 +166,7 @@ const pc_filters = () => ({ fiscal_year: $pc('pc-f-fy').value, program_code: $pc
 // ── filters ──
 async function pc_loadFilters() {
     try {
-        const d = (await pc_req('/project-costing/filters')).data;
+        const d = (await pc_req('project-costing/filters')).data;
         $pc('pc-f-fy').insertAdjacentHTML('beforeend', d.fiscal_years.map(y => `<option value="${y}">${y}</option>`).join(''));
         $pc('pc-f-program').insertAdjacentHTML('beforeend', d.programs.map(p => `<option value="${pc_esc(p.code)}">${pc_esc(p.code)} — ${pc_esc(p.name)}</option>`).join(''));
         $pc('pc-f-region').insertAdjacentHTML('beforeend', d.regions.map(r => `<option value="${pc_esc(r.id)}">${pc_esc(r.name)}</option>`).join(''));
@@ -176,7 +178,7 @@ async function pc_load() {
     const seq = ++pc.seq;
     $pc('pc-body').innerHTML = '<tr><td colspan="9"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr>';
     try {
-        const r = await pc_req('/project-costing/summary', pc_filters());
+        const r = await pc_req('project-costing/summary', pc_filters());
         if (seq !== pc.seq) return;
         pc.tree = r.data || [];
         pc.totals = r.totals;
@@ -262,7 +264,7 @@ async function pc_openProject(code) {
     $pc('pc-m-body').innerHTML = '<div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div>';
     $pc('pc-overlay').classList.add('open');
     try {
-        const d = (await pc_req('/project-costing/project/' + encodeURIComponent(code), { fiscal_year: $pc('pc-f-fy').value })).data;
+        const d = (await pc_req('project-costing/project/' + encodeURIComponent(code), { fiscal_year: $pc('pc-f-fy').value })).data;
         const p = d.project;
         $pc('pc-m-title').textContent = `${p.code} — ${p.label}`;
         const stat = (l, v) => `<div class="nha-kpi-card nha-kpi-static nha-sc-plain"><div class="nha-kpi-label">${l}</div><div class="nha-kpi-val nha-kpi-val-md u-font-mono">${v}</div></div>`;
