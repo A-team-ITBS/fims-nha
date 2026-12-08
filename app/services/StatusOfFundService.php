@@ -9,7 +9,7 @@ use PHPMaker2024\FIMS as App;
  *
  * There is no fund-source master table in FIMS, so a "fund source" here is one of three groups, the same three the Type of Fund of a budget line tells apart:
  *
- *   NG     NG Subsidy          SARO + NCA records of fims.fund_tracking (whatever their Nature of Fund — there is no separate Supplemental source), and the budget lines
+ *   NG     NG Subsidy          SARO + NCA records of fims.fund_tracking (Supplemental ones included — there is no separate Supplemental source), and the budget lines
  *                              whose Type of Fund is NG SUPPORT … / NG SUBSIDY …
  *   TRUST  Trust Funds         TRUST FUND records and the OR (Official Receipt) records under them, and the budget lines whose Type of Fund is TRUST FUND
  *   CORP   Corporate Receipts  the budget lines whose Type of Fund is CORPORATE RECEIPT (FIMS keeps no receipts record for them, so "available" is the budget itself)
@@ -18,7 +18,7 @@ use PHPMaker2024\FIMS as App;
  * their project, so they count in the source of that Type of Fund like any other line. The SARO such a request is linked to (budget_revision.supp_fund_tracking_id)
  * is only used by the statement (fetchStatement()), to list exactly the RFAs / LAAs that drew on those lines.
  *
- * An NCA has no Nature of Fund of its own on the form, so it follows its SARO (parent_id) for its Program; an NCA with no SARO has none.
+ * An NCA has no Program of its own on the form, so it follows its SARO (parent_id) for it; an NCA with no SARO has none.
  * A record of any other tracking type is not part of any fund source.
  *
  * The figures of one fund source (every one is the sum of the records in the fiscal year asked for, by each record's own fiscal_year — a budget line's is its budget request's):
@@ -312,7 +312,7 @@ class StatusOfFundService
             $parent = $r['parent_id'] !== null ? ($byId[(int) $r['parent_id']] ?? null) : null;
 
             if ($type === 'SARO' || $type === 'NCA') {
-                // every SARO / NCA is NG Subsidy, whatever its Nature of Fund (there is no Supplemental source); an NCA is of its SARO's program
+                // every SARO / NCA is NG Subsidy, Supplemental ones included (there is no Supplemental source); an NCA is of its SARO's program
                 $progRow = ($type === 'NCA' && $parent) ? $parent : $r;
                 $s = &$src['NG'];
 

@@ -14,7 +14,7 @@ $GeneralLedgerService = new GeneralLedgerService();
 
 $glIntOrNull = fn ($v): ?int => $v !== null && $v !== '' ? (int) $v : null;
 
-$journalsFilterKeys = ['fiscal_yr', 'book_id', 'account_code', 'jev_no', 'dv_no'];
+$journalsFilterKeys = ['fiscal_yr', 'book_id', 'account_code', 'jev_no', 'dv_no', 'date_from', 'date_to'];
 
 // Journals (General Journal) register, paged. Optional: page, limit, fiscal_yr, book_id, account_code, jev_no, dv_no
 $app->get('/general_ledger/journals', function ($request, $response, $args) use ($GeneralLedgerService, $journalsFilterKeys) {
@@ -42,7 +42,9 @@ $app->get('/general_ledger/ckdj', function ($request, $response, $args) use ($Ge
         $result = $GeneralLedgerService->fetchCkdj(
             $glIntOrNull($params['fiscal_yr'] ?? null),
             $params['search'] ?? null,
-            $glIntOrNull($params['book_id'] ?? null)
+            $glIntOrNull($params['book_id'] ?? null),
+            trim((string) ($params['date_from'] ?? '')) ?: null,
+            trim((string) ($params['date_to'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
@@ -60,7 +62,9 @@ $app->get('/general_ledger/adadj', function ($request, $response, $args) use ($G
         $result = $GeneralLedgerService->fetchAdadj(
             $glIntOrNull($params['fiscal_yr'] ?? null),
             $params['search'] ?? null,
-            $glIntOrNull($params['book_id'] ?? null)
+            $glIntOrNull($params['book_id'] ?? null),
+            trim((string) ($params['date_from'] ?? '')) ?: null,
+            trim((string) ($params['date_to'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
@@ -78,7 +82,9 @@ $app->get('/general_ledger/crdj', function ($request, $response, $args) use ($Ge
         $result = $GeneralLedgerService->fetchCrdj(
             $glIntOrNull($params['fiscal_yr'] ?? null),
             $params['search'] ?? null,
-            $glIntOrNull($params['book_id'] ?? null)
+            $glIntOrNull($params['book_id'] ?? null),
+            trim((string) ($params['date_from'] ?? '')) ?: null,
+            trim((string) ($params['date_to'] ?? '')) ?: null
         );
 
         return $response->withJson($result, $result['success'] ? 200 : 500);

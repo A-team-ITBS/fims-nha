@@ -136,7 +136,7 @@ documents arrive.
 
 | Step | Log in as | Where (sidebar → page) | Do this | Expected result |
 |---|---|---|---|---|
-| 1 | FMD user | Registry/NCA → SARO Registry (SARO tab) | Add a SARO: number, date, agency, nature of fund, amount | Listed in the SARO tab |
+| 1 | FMD user | Registry/NCA → SARO Registry (SARO tab) | Add a SARO: number, date, agency, amount | Listed in the SARO tab |
 | 2 | FMD user | Registry/NCA → SARO Registry (NCA tab) | Add an NCA under that SARO | Shown under its SARO |
 | 3 | FMD user | Fund Sourcing → Trust Funds | Add a trust fund, then its Official Receipts | ORs listed under the trust fund |
 | 4 | FMD user | Fund Sourcing → Supplemental Funds | Add a supplemental fund request | Status IN_PROCESS |
@@ -146,7 +146,7 @@ documents arrive.
 ```mermaid
 flowchart TD
     START(["Start"]) --> D0{"What fund document<br/>was received?"}
-    D0 -->|"SARO / NCA"| A1["STEP 1 — RECORD THE SARO<br/>FMD — SARO Registry<br/>• Number, date, agency, nature of fund, amount"]
+    D0 -->|"SARO / NCA"| A1["STEP 1 — RECORD THE SARO<br/>FMD — SARO Registry<br/>• Number, date, agency, amount"]
     A1 --> A2["STEP 2 — RECORD THE NCA<br/>FMD — SARO Registry, NCA tab<br/>• Each NCA under its SARO"]
     D0 -->|"Trust fund"| B1["STEP 1 — RECORD THE TRUST FUND<br/>FMD — Trust Funds"]
     B1 --> B2["STEP 2 — RECORD THE OFFICIAL RECEIPTS<br/>FMD — Trust Funds<br/>• ORs under the trust fund"]

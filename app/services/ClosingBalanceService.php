@@ -397,7 +397,8 @@ class ClosingBalanceService
                      WHERE jev.fiscal_yr = {$nextYear}
                        AND jev.book_id = {$bookId}
                        AND jev.jev_classification = 'OPENING'
-                       AND st.name = 'POSTED'",
+                       AND st.name = 'POSTED'
+                       AND " . OpeningBalanceService::LEGACY_JEV_SQL,
                     'DB'
                 );
                 $alreadyLocked = $legacyJev !== false;
@@ -487,7 +488,8 @@ class ClosingBalanceService
                  WHERE jev.fiscal_yr = {$nextYear}
                    AND jev.book_id = {$bookId}
                    AND jev.jev_classification = 'OPENING'
-                   AND st.name = 'POSTED'",
+                   AND st.name = 'POSTED'
+                   AND " . OpeningBalanceService::LEGACY_JEV_SQL,
                 'DB'
             );
             if ($legacyJev) {

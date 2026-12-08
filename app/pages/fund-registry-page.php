@@ -24,16 +24,16 @@ namespace PHPMaker2024\FIMS;
  *
  * Entries: the "+" in the first column's header opens the form for the tab's kind of record (SARO tab → a SARO, Trust Fund → a Trust Fund, NDRRMC → an
  * NDRRMC record); on the All tab it first asks "What are you adding?" (a SARO, a Trust Fund or an NDRRMC record). The "+" beside a SARO's NCA Received
- * amount (once the SARO has a JEV) opens the NCA form with that SARO already picked — the only way to add an NCA — and the "+" beside a Trust Fund's OR Received amount the OR form with that Trust Fund picked — as
+ * amount opens the NCA form with that SARO already picked — the only way to add an NCA — and the "+" beside a Trust Fund's OR Received amount the OR form with that Trust Fund picked — as
  * on the pages above. Two forms, both modals in their own files, included below:
  *   form/saro-processing-form.php   SARO, NCA and OR             window.sarModal.open(id?, { type, parent })   → calls window.sr_reload() after a save
  *   form/trust-fund-form.php        Trust Fund and NDRRMC        window.trustFundModal.open(id?, { type })     → calls window.tfl_reload() after a save
- * Both are shown the same way (a modal, sections, the same fields where a kind has them); a kind shows only the fields it has — a SARO its Nature of Fund and
+ * Both are shown the same way (a modal, sections, the same fields where a kind has them); a kind shows only the fields it has — a SARO its
  * Project (and its Part 2), an NCA its SARO, an OR its Trust Fund. A Trust Fund and an NDRRMC record — the funds received other than a SARO — are the one
  * form: Part 1 General Information, the funding agreement (Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference
  * No., Date of Agreement, Subject to Liquidation → Liquidation Deadline, Approved Funding Amount; "02 - alter_table/91" adds the columns). The SARO form is
  * told which type it opens (the tab or the picker) and so shows no Tracking Type choice ($sarLockType): a record's type cannot be changed from it. Edit opens
- * whichever form fits the row. (An NDRRMC record entered on the SARO form before this — with a Nature of Fund, project and description — keeps them; editing it
+ * whichever form fits the row. (An NDRRMC record entered on the SARO form before this — with a project and description — keeps them; editing it
  * here leaves them as they are, since this form has no such fields.)
  *
  * Data comes from the FIMS API only:
@@ -41,7 +41,7 @@ namespace PHPMaker2024\FIMS;
  *   /fiscal_year/all  /fund-tracking-type/all  /agency/all
  * The list asks for the tab's tracking types (type=…, repeatable); a tree tab adds roots_only=1 so paging walks the parent rows (a parent's children are
  * never split across pages), and the SARO tab root_type=SARO (an NCA with no SARO is on the All tab only). Every request leaves out records whose
- * Nature of Fund is SUPPLEMENTAL — those are listed on supplemental-funds-page.php; a record with no nature of fund (an NCA, a Trust Fund, an OR) always shows.
+ * is_supplemental is set (exclude_supplemental=1) — those are listed on supplemental-funds-page.php.
  * The summary cards and the counts on the tabs come from the one summary request (government_funds, special_funds, ndrrmc_funds, or_funds), so they cover
  * every matching record, not just the page on screen; they follow the Fiscal Year range.
  *
@@ -64,11 +64,11 @@ $_fr_api = Config('API.FIMS_URL');
 // The same rule as FundTrackingAllocationService::canManageFunds (GlobalService::isFmdUser / isSuperAdminUser), which the API enforces: the write routes of
 // app/routes/fund_tracking.php refuse everybody else with a 403, and the approval flags of each row (can_edit / can_submit / can_approve / can_return)
 // are false for them. FAILS CLOSED: a user that cannot be looked up, or a failed lookup, only reads.
-// "Create JEV" (a SARO row's Actions menu) is NOT part of that: it is for the ACCOUNTING DEPARTMENT — the logged-in user's office is the Accounting Department
+// "Create JEV" (an NCA row's Actions menu — the JEV is for the NCA, not the SARO) is NOT part of that: it is for the ACCOUNTING DEPARTMENT — the logged-in user's office is the Accounting Department
 // (rc_code 35-074-0000000-031, rc_id 012 here; compared by rc_code like FMD's, whose rc_id format differs between datasets) — and for the ADMIN (the superadmin: the
 // built-in administrator, or a user whose level list has -1). FMD does not get it by being FMD. An Accounting user therefore sees View Details + Create JEV and none
-// of the fund write actions above. It goes to the Journal Entry Voucher page with that SARO's Reference ID already in the form's Reference No.
-// (`JournalEntryVoucher?new_jev_saro=<Reference ID>`, handled by journal-entry-voucher.php) — the JEV page and its API keep their own permissions.
+// of the fund write actions above. It goes to the Journal Entry Voucher page with that NCA's number already in the form's Reference No.
+// (`JournalEntryVoucher?new_jev_nca=<NCA number>`, handled by journal-entry-voucher.php) — the JEV page and its API keep their own permissions.
 // FAILS CLOSED like the rule above: no RC, or a failed lookup, is no button (the administrator is recognised from the session, so a failed lookup does not lock them out).
 $_fr_userId = (int) CurrentUserID();
 $_fr_isAdmin = $_fr_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
@@ -505,12 +505,12 @@ if ($_fr_userId > 0) {
     // The two entry forms, both modals in their own files (see the docblock above).
     // The SARO processing form is held to SARO, NCA and OR (an NDRRMC record is the Trust Fund form now) and is always told which one it opens ($sarLockType — the tab,
     // or the picker), so it shows no Tracking Type choice and a record's type can't be switched from it; $sarTypeFirst makes a SARO the form with no parent and an NCA the form
-    // whose one link is the SARO it was released under; $sarOrForm makes an OR the form with no Nature of Fund / Bank Account No. whose link is the Trust Fund.
-    // $sarExcludeNatures: SUPPLEMENTAL is not offered as a Nature of Fund — a record saved with it would vanish from this register at once (its own page
-    // lists it). $sarSupplementalFields = false keeps every nature of fund the plain fields. $sarParentTypes: what a Parent Fund search could offer.
+    // whose one link is the SARO it was released under; $sarOrForm makes an OR the form with no Bank Account No. whose link is the Trust Fund.
+    // $sarExcludeSupplemental: a Supplemental fund is not offered as a Parent Fund (its own page lists those). $sarSupplementalFields = false keeps the plain fields.
+    // $sarParentTypes: what a Parent Fund search could offer. There is no Nature of Fund on the form or in this register any more (12-08).
     // A Trust Fund is the other form: trust-fund-form.php. The two call window.sr_reload() / window.tfl_reload() after a save — both defined below.
     $sarAllowedTypes = ['SARO', 'NCA', 'OR'];
-    $sarExcludeNatures = ['SUPPLEMENTAL'];
+    $sarExcludeSupplemental = true;
     $sarSupplementalFields = false;
     $sarParentTypes = ['SARO'];
     $sarTypeFirst = true;
@@ -581,7 +581,7 @@ if ($_fr_userId > 0) {
 
 const FR_API = <?= json_encode($_fr_api) ?>;
 const FR_CAN_MANAGE = <?= json_encode($_fr_canManage) ?>;   // FMD / superadmin: every write action; everybody else View Details only (the API refuses them too)
-const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // the Accounting Department (rc_code 35-074-0000000-031) or the admin — the SARO row's "Create JEV" action
+const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // the Accounting Department (rc_code 35-074-0000000-031) or the admin — the NCA row's "Create JEV" action
 const FR_U = {
     list:     FR_API + '/fund_tracking/list',
     read:     id => FR_API + '/fund_tracking/read/' + encodeURIComponent(id),
@@ -595,8 +595,7 @@ const FR_U = {
     agencies: FR_API + '/agency/all',
 };
 
-// Never a record of this nature of fund: Supplemental Funds have their own page. Sent as exclude_nature_of_fund on every request.
-const FR_EXCLUDE_NATURE = 'SUPPLEMENTAL';
+// Never a Supplemental fund (is_supplemental): Supplemental Funds have their own page. Sent as exclude_supplemental=1 on every request.
 
 /* ── Kinds of record ─────────────────────────────────────────────
    The master list spells the Trust Fund type "TRUST FUND" (older data "TRUST"); the API takes it either way ("TRUST_FUND" too). Every row is compared
@@ -625,7 +624,7 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR' };
    Each tab is one of the old pages: the tracking types it asks for (`types` — a tree tab asks for its children's type too, as `type` also decides
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
-const FR_ALL_COLS = ['ref', 'desc', 'nature', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
+const FR_ALL_COLS = ['ref', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
 // the SARO, Trust Fund and NDRRMC tabs add the record's Status (Draft / For Approval / Approved / Returned) before Actions
 const FR_SARO_COLS = [...FR_ALL_COLS.slice(0, -1), 'status', 'actions'];
 // the kinds that have Part 2 and the approval flow (FundTrackingAllocationService), and the tabs that list them
@@ -636,12 +635,12 @@ const FR_TABS = {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
         recvTitle: 'What a SARO has received as NCAs and what a Trust Fund has received as ORs — an NCA or an OR row shows its own amount',
-        min: 1440, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
+        min: 1330, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
         cols: FR_SARO_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1540, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        min: 1430, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
@@ -781,7 +780,7 @@ const fr_sum = list => list.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0)
 // a parent's own children: the NCAs under a SARO, the ORs under a Trust Fund (children are asked for by type, but /read returns every child)
 const fr_kidsOf = r => { const k = FR_KID_TYPE[fr_typeCode(r)]; return k ? fr_kids(r).filter(c => fr_typeCode(c) === k) : []; };
 // a child that belongs on this register — /read returns every child, a Supplemental one included
-const fr_belongs = r => String(r.nature_of_fund?.name || '').trim().toUpperCase() !== FR_EXCLUDE_NATURE;
+const fr_belongs = r => !r.is_supplemental;
 const fr_agencyName = r => String(r.agency?.name || r.agency_name || '').trim();
 
 function fr_findRecord(id) {
@@ -818,11 +817,6 @@ const fr_agencyCell = r => (fr_agencyName(r) ? `<span class="fr-agency">${fr_esc
 function fr_remarksCell(r) {
     const t = String(r.remarks ?? '').trim();
     return t ? `<span class="fr-remarks-col" title="${fr_esc(t)}">${fr_esc(t)}</span>` : fr_dash;
-}
-// only a SARO and an NDRRMC record have a Nature of Fund (an NCA, a Trust Fund and an OR have none)
-function fr_natureCell(r) {
-    const t = fr_typeCode(r);
-    return r.nature_of_fund && (t === 'SARO' || t === 'NDRRMC') ? `<span class="nha-bdg nha-bdg-navy">${fr_esc(r.nature_of_fund.name)}</span>` : fr_dash;
 }
 const fr_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${fr_esc(r.fiscal_year)}</span>` : fr_dash);
 
@@ -888,8 +882,8 @@ function fr_toolsCell(r) {
         a.can_approve ? item('', FR_CHECK_ICON, 'Approve', `fr_decide(${id}, 'approve')`) : '',
         a.can_return ? item('', FR_RETURN_ICON, 'Return', `fr_decide(${id}, 'return')`) : '',
     ].join('') : '';
-    // Create JEV: a SARO that has no Journal Entry Voucher yet, for the Accounting Department or the admin (FR_CAN_CREATE_JEV) — see fr_createJev
-    const jev = type === 'SARO' && FR_CAN_CREATE_JEV && r.reference_id && !fr_hasJev(r)
+    // Create JEV: an NCA that has no Journal Entry Voucher yet, for the Accounting Department or the admin (FR_CAN_CREATE_JEV) — see fr_createJev
+    const jev = type === 'NCA' && FR_CAN_CREATE_JEV && r.reference_id && !fr_hasJev(r)
         ? `<button type="button" role="menuitem" class="nha-menu-item" data-ref="${fr_esc(r.reference_id)}" onclick="fr_closeMenus();fr_createJev(this.dataset.ref)">${FR_JEV_ICON}Create JEV</button>` : '';
     return `
     <td class="no-print" style="text-align:center;" onclick="event.stopPropagation()">
@@ -914,7 +908,6 @@ function fr_cell(col, r, kids) {
         case 'desc':    return `<td>${fr_descCell(r)}</td>`;
         case 'agency':  return `<td>${fr_agencyCell(r)}</td>`;
         case 'remarks': return `<td>${fr_remarksCell(r)}</td>`;
-        case 'nature':  return `<td>${fr_natureCell(r)}</td>`;
         case 'year':    return `<td>${fr_yearCell(r)}</td>`;
         case 'date':    return fr_dateCell(r);
         case 'amount':  return `<td class="fr-num">${fr_ownAmountCell(r)}</td>`;
@@ -989,7 +982,6 @@ const FR_HEAD = {
                 ${FR_CAN_MANAGE ? `<button type="button" id="fr-add" class="fr-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button>` : ''}</span></th>`,
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
-    nature:  () => '<th>Nature of Fund</th>',
     year:    () => '<th>Fiscal Year</th>',
     date:    t => `<th>${fr_esc(t.dateHead || 'Date')}</th>`,
     amount:  t => `<th style="text-align:right;">${fr_esc(t.amountHead || 'Amount (₱)')}</th>`,
@@ -1090,25 +1082,25 @@ function fr_balanceCell(r) {
     return `<span class="fr-amt"${over ? ' style="color:var(--afims-danger, #DC3545);"' : ''} title="${fr_esc(fr_pesoFull(bal))}${over ? ' — the RFAs charged to it exceed the SARO amount' : ''}">${fr_esc(fr_peso(bal))}</span>`;
 }
 
-// A SARO "has a JEV" once a Journal Entry Voucher carries its SARO ID — picked in the "Reference No." field of the Add / Edit JEV form
-// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.reference_id, matched to this SARO's own SARO ID). /fund_tracking/list and
-// /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every SARO row; an API that does not send it (not migrated /
-// not deployed yet) counts as no JEV, so the "+" stays hidden. Any JEV counts, whatever its status.
+// An NCA "has a JEV" once a Journal Entry Voucher carries its number — picked in the "Reference No." field of the Add / Edit JEV form
+// (journal-entry-voucher.php, saved as the text journal_entry_vouchers.reference_id, matched to this NCA's own number). /fund_tracking/list and
+// /fund_tracking/read/{id} send that as `jev_count` (+ the `jevs` themselves) on every NCA row (a SARO's children included); an API that does not send it
+// (not migrated / not deployed yet) counts as no JEV, so "Create JEV" is offered. Any JEV counts, whatever its status.
 const fr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
 
-// "Create JEV" (the SARO row's Actions menu): leaves for the Journal Entry Voucher page, which opens its Add form with this SARO's Reference ID already in
-// "Reference No." (journal-entry-voucher.php, `new_jev_saro`). A relative address, like the page's other JEV link. Only the Accounting Department and the admin are offered it.
+// "Create JEV" (the NCA row's Actions menu): leaves for the Journal Entry Voucher page, which opens its Add form with this NCA's number already in
+// "Reference No." (journal-entry-voucher.php, `new_jev_nca`). A relative address, like the page's other JEV link. Only the Accounting Department and the admin are offered it.
 function fr_createJev(ref) {
     if (!FR_CAN_CREATE_JEV || !ref) return;
-    window.location.href = 'JournalEntryVoucher?new_jev_saro=' + encodeURIComponent(ref);
+    window.location.href = 'JournalEntryVoucher?new_jev_nca=' + encodeURIComponent(ref);
 }
 
-// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (fr_addNca). Drawn only once the SARO has a
-// JEV (fr_hasJev) — until then it is not there at all (the SARO's details say why). It is switched off when the SARO has nothing left to
-// release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
-// the row, which would expand / collapse it. FMD / the superadmin only (FR_CAN_MANAGE).
+// The "+" beside a SARO's NCA Received amount: opens the NCA form with this SARO already picked (fr_addNca). It is switched off when the SARO has nothing
+// left to release (its amount less its NCAs is zero or less) — the form could not save an NCA against it anyway. It stops the click from reaching
+// the row, which would expand / collapse it. FMD / the superadmin only (FR_CAN_MANAGE). (A SARO does not need a JEV any more: the JEV is made for the NCA,
+// after it is filed — "Create JEV" on the NCA's row.)
 function fr_addNcaButton(r, kids) {
-    if (!FR_CAN_MANAGE || !fr_hasJev(r)) return '';
+    if (!FR_CAN_MANAGE) return '';
     const ref = r.reference_id || '#' + r.id;
     const off = (parseFloat(r.amount) || 0) - fr_sum(kids) <= 0;
     const title = off ? `SARO ${ref} has nothing left to release` : `Add an NCA released under SARO ${ref}`;
@@ -1121,7 +1113,7 @@ const fr_refLink = r =>
 
 /* ── Summary cards and the counts on the tabs ───────────────────
    From /fund_tracking/fund_sourcing_determination — an aggregate by tracking type, not the paginated table data, so the totals cover EVERY matching
-   record, not just the page on screen — except Supplemental ones (exclude_nature_of_fund) and, with approved_only, a SARO / Trust Fund / NDRRMC record that
+   record, not just the page on screen — except Supplemental ones (exclude_supplemental) and, with approved_only, a SARO / Trust Fund / NDRRMC record that
    is not Approved yet (Draft / For Approval / Returned; its NCAs / ORs go with it) — the table still lists those, the totals do not. It follows the Fiscal
    Year range; the search narrows the table only. Total Records follows the open tab (every kind on All); a kind's own tab shows only its card, All shows all three. An API
    that does not send a block (not deployed yet) counts as none. */
@@ -1177,7 +1169,7 @@ async function fr_loadCards() {
         const p = new URLSearchParams();
         if (fr.fyFrom) p.set('fiscal_year_from', fr.fyFrom);
         if (fr.fyTo) p.set('fiscal_year_to', fr.fyTo);
-        p.set('exclude_nature_of_fund', FR_EXCLUDE_NATURE);
+        p.set('exclude_supplemental', '1');
         p.set('approved_only', '1');                      // a SARO / Trust Fund / NDRRMC record that is not Approved yet is not in the totals
         const json = await fr_api(FR_U.summary + '?' + p);
         if (token !== fr.cardsReq) return;                // superseded by a newer request
@@ -1246,7 +1238,7 @@ function fr_renderNotice() {
    (reference_id); the Trust Fund tab's Agency is agency_or_program_search — free text against the agency name. */
 // the filters every list request shares — from the Filters bar, or (for the Export modal) from the filters picked there (f)
 function fr_filterParams(p, f) {
-    p.set('exclude_nature_of_fund', FR_EXCLUDE_NATURE);      // never a Supplemental record — as a row, a child or a total
+    p.set('exclude_supplemental', '1');      // never a Supplemental record — as a row, a child or a total
     if (f.fyFrom) p.set('fiscal_year_from', f.fyFrom);
     if (f.fyTo) p.set('fiscal_year_to', f.fyTo);
     return p;
@@ -1422,7 +1414,7 @@ async function fr_view(id) {
         fr_viewRef = d.reference_id || '#' + d.id;
         const meta = FR_TYPES[type] || { label: type || 'Record', idName: 'Reference No.' };
         const parent = fr_parentOf(d);
-        const kids = fr_kidsOf(d).filter(fr_belongs);   // /read returns every child, whatever its nature of fund
+        const kids = fr_kidsOf(d).filter(fr_belongs);   // /read returns every child, Supplemental ones included
         const kidType = FR_KID_TYPE[type];
         const flow = FR_FLOW_TYPES.includes(type);   // has Part 2 and the approval flow
         const has = v => v !== null && v !== undefined && String(v).trim() !== '';
@@ -1450,8 +1442,6 @@ async function fr_view(id) {
         else if (received) classification.push(fr_vrow('Fund Source', d.fund_source_label ? fr_esc(d.fund_source_label) : fr_dash));
         // "Other External Funds" is named: the external fund the money came from
         if (received && String(d.external_fund_name || '').trim() !== '') classification.push(fr_vrow('External Fund', fr_esc(d.external_fund_name)));
-        // a SARO has a Nature of Fund; so does an NDRRMC record that was entered on the SARO form (the Trust Fund form has none)
-        if (type === 'SARO' || (type === 'NDRRMC' && d.nature_of_fund)) classification.push(fr_vrow('Nature of Fund', d.nature_of_fund ? fr_esc(d.nature_of_fund.name) : fr_dash));
         classification.push(fr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + fr_esc(d.fiscal_year) : fr_dash));
         // the project a SARO / Trust Fund / NDRRMC record was linked to (the register itself does not list it); the form saves its code and its sub-program's code
         // (one that has Part 2 lists all its projects in its own section below instead)
@@ -1539,9 +1529,8 @@ async function fr_view(id) {
                 <tbody>${rows}</tbody></table></div>`);
         }
 
-        // the Journal Entry Vouchers connected to this SARO (their "Reference No." is this SARO's ID). A SARO needs at least one before an
-        // NCA can be added under it (the "+" in the table row), so with none the section says how to connect one.
-        if (type === 'SARO') {
+        // the Journal Entry Vouchers connected to this NCA (their "Reference No." is this NCA's number); with none the section says how to connect one.
+        if (type === 'NCA') {
             const jevs = Array.isArray(d.jevs) ? d.jevs : [];
             const JEV_BDG = { DRAFT: 'nha-bdg-gray', APPROVED: 'nha-bdg-amber', FOR_SECTION_CHIEF: 'nha-bdg-amber', FOR_DIVISION_MANAGER: 'nha-bdg-purple',
                 FOR_DEPARTMENT_MANAGER: 'nha-bdg-navy', POSTED: 'nha-bdg-green', REVERSED: 'nha-bdg-red' };
@@ -1556,7 +1545,7 @@ async function fr_view(id) {
                         <td>${j.particulars ? fr_esc(j.particulars) : fr_dash}</td>
                         <td class="r">${fr_esc(fr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="frv-info"><span class="frv-muted">No Journal Entry Voucher is connected to this SARO yet. Enter this SARO's ID (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher — the "+" to add an NCA under this SARO appears once it has one.</span></div>`);
+                : `<div class="frv-info"><span class="frv-muted">No Journal Entry Voucher is connected to this NCA yet. Use <b>Create JEV</b> in this NCA's Actions menu, or enter this NCA's number (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
@@ -1818,8 +1807,8 @@ async function fr_fetchAll(f) {
     return rows;
 }
 
-const FR_EXPORT_HEAD = ['Reference No.', 'Tracking Type', 'Description / Agency', 'Nature of Fund', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference', 'Remarks'];
-const FR_EXPORT_AMOUNT_COLS = [5];
+const FR_EXPORT_HEAD = ['Reference No.', 'Tracking Type', 'Description / Agency', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference', 'Remarks'];
+const FR_EXPORT_AMOUNT_COLS = [4];   // the Amount column's place in FR_EXPORT_HEAD
 
 // One flat line per record — the table's columns, with full, unabbreviated values. Amount is divided by the chosen unit.
 function fr_exportRows(records, unitKey) {
@@ -1832,7 +1821,6 @@ function fr_exportRows(records, unitKey) {
             fr_label(t),
             t === FR_TRUST || t === 'OR' ? (fr_agencyName(r) || String(r.description || '').trim())
                 : t === 'NDRRMC' ? (String(r.description || '').trim() || fr_agencyName(r)) : String(r.description || '').trim(),
-            r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? fr_fmtDate(r.date) : '',

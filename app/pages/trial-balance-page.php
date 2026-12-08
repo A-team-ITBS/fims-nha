@@ -131,6 +131,8 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
         </tr></table>
     </div>
 
+    <!-- ── OPENING BALANCE NOTE (screen only) — the Opening Balance JEVs these figures include ── -->
+
     <!-- ── TABLE ──────────────────────────────────────────── -->
     <div class="nha-table-wrap fims-report-table-wrap">
         <div class="nha-tbl-scroll fims-report-table-scroll">
@@ -323,8 +325,12 @@ function tb_render(json) {
             lastGroup = r.account_group;
 
             const contra = /^(Accumulated Depreciation|Allowance for Impairment)/i.test(String(r.account_title || ''));
+            // An account with a balance links to its General Ledger (same Fiscal year / Book), whose first line is
+            // the Opening Balance JEV.
+            const hasBal = Number(r.total_debit) || Number(r.total_credit);
+            const title = tb_esc(r.account_title) || '—';
             return header + `<tr class="fims-report-table-row${contra ? ' fims-report-table-contra-row' : ''}">
-                <td>${tb_esc(r.account_title) || '—'}</td>
+                <td>${hasBal ? `<a href="${tb_esc(tb_glUrl(r))}" title="Open this account's General Ledger" style="color:inherit;text-decoration:underline dotted;">${title}</a>` : title}</td>
                 <td class="nha-mono fims-report-table-num">${tb_esc(r.account_code)}</td>
                 <td class="text-end nha-mono fims-report-table-num">${tb_pesoOrDash(r.total_debit)}</td>
                 <td class="text-end nha-mono fims-report-table-num">${tb_pesoOrDash(r.total_credit)}</td>
@@ -333,6 +339,15 @@ function tb_render(json) {
     }
     $tb('tb-total-debit').textContent  = tb_peso(json.total_debit);
     $tb('tb-total-credit').textContent = tb_peso(json.total_credit);
+}
+
+/* The General Ledger page for one account, on this page's Fiscal year / Book (general-ledger-page.php reads these). */
+function tb_glUrl(r) {
+    const p = new URLSearchParams({ account_code: r.account_code, account_title: r.account_title || '' });
+    const fy = $tb('tb-filter-fy').value, book = $tb('tb-filter-book').value;
+    if (fy) p.set('fiscal_yr', fy);
+    if (book) p.set('book_id', book);
+    return 'GeneralLedgerPage?' + p;
 }
 
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────

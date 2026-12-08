@@ -1783,7 +1783,7 @@ class DisbursementVoucherService
             }
             $whereSql = implode(' AND ', $where);
 
-            // + the SARO ID each JEV is for (journal_entry_vouchers.reference_id, "03 - alter_table/87" — text on the JEV itself): filtered inside, joined
+            // + the NCA number each JEV is for (journal_entry_vouchers.reference_id, "03 - alter_table/87" — text on the JEV itself): filtered inside, joined
             // outside, so the filters above keep their unqualified column names
             $select = "SELECT v.*, jj.reference_id
                        FROM (SELECT * FROM {$this->tableViewJev} WHERE {$whereSql}) v
@@ -2260,10 +2260,10 @@ class DisbursementVoucherService
             // DisbursementVoucherService::fetchById()'s file_attachments.
             $jev['file_attachments'] = (new FileUploadServices())->attachmentsFor($jev['multiple_node_id'] ?? null);
 
-            // The SARO this JEV is for: its SARO ID is the row's own `reference_id` (its "Reference No.", "03 - alter_table/87"); `saro` is the live SARO that
-            // has that ID (the newest fiscal year's when several share it) — for the edit form's details line — or null when none has it any more
-            $jev['saro'] = trim((string) ($jev['reference_id'] ?? '')) !== ''
-                ? ($this->findLiveSaroById((string) $jev['reference_id']) ?: null)
+            // The NCA this JEV is for: its NCA number is the row's own `reference_id` (its "Reference No.", "03 - alter_table/87"); `nca` is the live NCA that
+            // has that number (the newest fiscal year's when several share it) — for the edit form's details line — or null when none has it any more
+            $jev['nca'] = trim((string) ($jev['reference_id'] ?? '')) !== ''
+                ? ($this->findLiveNcaByReference((string) $jev['reference_id']) ?: null)
                 : null;
 
             // Review-chain history (who moved it to which status, when, with what remarks) — written by
@@ -2286,20 +2286,20 @@ class DisbursementVoucherService
         }
     }
 
-    /** The join that keeps a fund_tracking row to SAROs only (its tracking type's code is SARO) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
-    private function saroOnlyJoinSql(): string
+    /** The join that keeps a fund_tracking row to NCAs only (its tracking type's code is NCA) — the same test Status of Funds uses. Alias `ft` is the fund_tracking row. */
+    private function ncaOnlyJoinSql(): string
     {
         return "JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'SARO'";
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) = 'NCA'";
     }
 
-    /** The live SARO (a fund_tracking record of tracking type SARO, not deleted) whose SARO ID is $saroId — ignoring case and surrounding spaces; the newest fiscal year's when several share it. Null if none. */
-    private function findLiveSaroById(string $saroId): ?array
+    /** The live NCA (a fund_tracking record of tracking type NCA, not deleted) whose number is $reference — ignoring case and surrounding spaces; the newest fiscal year's when several share it. Null if none. */
+    private function findLiveNcaByReference(string $reference): ?array
     {
         return App\ExecuteRow(
             "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.amount, ft.date
-             FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
-             WHERE ft.deleted_at IS NULL AND LOWER(TRIM(ft.reference_id)) = LOWER(" . $this->str(trim($saroId)) . ')
+             FROM {$this->tableFundTracking} ft {$this->ncaOnlyJoinSql()}
+             WHERE ft.deleted_at IS NULL AND LOWER(TRIM(ft.reference_id)) = LOWER(" . $this->str(trim($reference)) . ')
              ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC
              LIMIT 1',
             'DB'
@@ -2307,20 +2307,20 @@ class DisbursementVoucherService
     }
 
     /**
-     * A JEV's SARO ID ("Reference No.", fims.journal_entry_vouchers.reference_id — text, no link to fund_tracking): optional. Empty = none; anything
-     * else is saved as typed (trimmed) — the SARO does NOT have to exist (yet): a JEV can be made for a SARO that has not been entered in the SARO
-     * Registry, and shows up under it once a SARO with that ID is. When a live SARO already has that ID (ignoring case), the ID is stored as that SARO
+     * A JEV's NCA number ("Reference No.", fims.journal_entry_vouchers.reference_id — text, no link to fund_tracking): optional. Empty = none; anything
+     * else is saved as typed (trimmed) — the NCA does NOT have to exist (yet): a JEV can be made for an NCA that has not been entered in the registry,
+     * and shows up under it once an NCA with that number is. When a live NCA already has that number (ignoring case), it is stored as that NCA
      * spells it, so the two always read the same.
      *
-     * @return array{0: ?string, 1: ?string} [error message or null, the SARO ID to store or null]
+     * @return array{0: ?string, 1: ?string} [error message or null, the NCA number to store or null]
      */
-    private function validateJevSaro(mixed $value): array
+    private function validateJevReference(mixed $value): array
     {
         if ($value === null || $value === '' || $value === false) {
             return [null, null];
         }
         if (!is_scalar($value) || is_bool($value)) {
-            return ['reference_id must be a SARO ID (text).', null];
+            return ['reference_id must be an NCA number (text).', null];
         }
         $text = trim((string) $value);
         if ($text === '') {
@@ -2329,24 +2329,24 @@ class DisbursementVoucherService
         if (mb_strlen($text) > 225) {
             return ['reference_id is too long (225 characters at most).', null];
         }
-        $saro = $this->findLiveSaroById($text);
+        $nca = $this->findLiveNcaByReference($text);
 
-        return [null, $saro ? trim((string) $saro['reference_id']) : $text];
+        return [null, $nca ? trim((string) $nca['reference_id']) : $text];
     }
 
     /**
-     * The SAROs suggested in the Add / Edit JEV form's "Reference No." dropdown: every live SARO that has a SARO ID **and no JEV yet**, newest
-     * fiscal year first — [{ id, reference_id (the SARO ID — what the JEV stores), description, fiscal_year, amount, date }]. A SARO already has a JEV
-     * when any JEV carries its SARO ID (ignoring case; any status). $exceptJevId = the JEV being edited: its own SARO ID does not count, so that
-     * SARO is still offered (and shown as picked) on its own form.
+     * The NCAs suggested in the Add / Edit JEV form's "Reference No." dropdown: every live NCA that has a number **and no JEV yet**, newest
+     * fiscal year first — [{ id, reference_id (the NCA number — what the JEV stores), description, fiscal_year, amount, date }]. An NCA already has a JEV
+     * when any JEV carries its number (ignoring case; any status). $exceptJevId = the JEV being edited: its own number does not count, so that
+     * NCA is still offered (and shown as picked) on its own form.
      */
-    public function fetchSarosForJev(?int $exceptJevId = null): array
+    public function fetchNcasForJev(?int $exceptJevId = null): array
     {
         try {
             $except = $exceptJevId !== null && $exceptJevId > 0 ? ' AND j.jev_id <> ' . (int) $exceptJevId : '';
             $rows = App\ExecuteRows(
                 "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, COALESCE(ft.amount, 0) AS amount, ft.date
-                 FROM {$this->tableFundTracking} ft {$this->saroOnlyJoinSql()}
+                 FROM {$this->tableFundTracking} ft {$this->ncaOnlyJoinSql()}
                  WHERE ft.deleted_at IS NULL AND TRIM(COALESCE(ft.reference_id, '')) <> ''
                    AND NOT EXISTS (SELECT 1 FROM {$this->tableJev} j WHERE LOWER(BTRIM(j.reference_id)) = LOWER(BTRIM(ft.reference_id)){$except})
                  ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
@@ -2354,24 +2354,24 @@ class DisbursementVoucherService
             ) ?: [];
 
             return ['success' => true, 'data' => array_map(static fn (array $r): array => [
-                'id'          => (int) $r['id'],
-                'reference_id'     => trim((string) ($r['reference_id'] ?? '')),
-                'description' => trim((string) ($r['description'] ?? '')),
-                'fiscal_year' => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
-                'amount'      => round((float) $r['amount'], 2),
-                'date'        => $r['date'] ?? null,
+                'id'           => (int) $r['id'],
+                'reference_id' => trim((string) ($r['reference_id'] ?? '')),
+                'description'  => trim((string) ($r['description'] ?? '')),
+                'fiscal_year'  => $r['fiscal_year'] !== null ? (int) $r['fiscal_year'] : null,
+                'amount'       => round((float) $r['amount'], 2),
+                'date'         => $r['date'] ?? null,
             ], $rows)];
         } catch (\Exception $e) {
-            App\LogError('DisbursementVoucherService::fetchSarosForJev ' . $e->getMessage());
+            App\LogError('DisbursementVoucherService::fetchNcasForJev ' . $e->getMessage());
 
-            return ['success' => false, 'message' => 'Failed to load the SAROs.'];
+            return ['success' => false, 'message' => 'Failed to load the NCAs.'];
         }
     }
 
     /**
      * Create a standalone JEV — DRAFT, no dv_id. Accounting Department only (same RC gate as
      * saveJournalEntry()). $body: jev_date, fiscal_yr, book_id, jev_classification, particulars?,
-     * reference_id? (the SARO ID it is for — any text, saved on the JEV as typed even if no such SARO exists yet: "03 - alter_table/87"),
+     * reference_id? (the NCA number it is for — any text, saved on the JEV as typed even if no such NCA exists yet: "03 - alter_table/87"),
      * lines: [{account_code, debit, credit, description?, sl_code?, sl_detail_id?, rc_id?}] (≥2,
      * balanced — always required here, unlike persistJournalEntry()'s optional-prefill case).
      */
@@ -2405,10 +2405,10 @@ class DisbursementVoucherService
 
             $jevClassification = 'REGULAR';
 
-            // The SARO ID this entry is for (optional)
-            [$saroError, $saroId] = $this->validateJevSaro($body['reference_id'] ?? null);
-            if ($saroError !== null) {
-                $errors[] = $saroError;
+            // The NCA number this entry is for (optional)
+            [$refError, $refValue] = $this->validateJevReference($body['reference_id'] ?? null);
+            if ($refError !== null) {
+                $errors[] = $refError;
             }
 
             [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines(is_array($body['lines'] ?? null) ? $body['lines'] : []);
@@ -2446,7 +2446,7 @@ class DisbursementVoucherService
                         (jev_no, jev_date, dv_id, fiscal_yr, book_id, jev_classification, particulars, total_debit, total_credit, status_id, multiple_node_id, reference_id, created_by)
                      VALUES (" . $this->str($jevNo) . ', ' . $this->str($jevDate) . ', NULL, ' . (int) $fiscalYr . ', ' . (int) $bookId . ', '
                         . $this->str($jevClassification) . ', ' . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ", {$totalDebit}, {$totalCredit}, "
-                        . $this->intOrNull($draftStatusId) . ', ' . $this->strOrNull($multipleNodeId) . ', ' . $this->strOrNull($saroId) . ", {$uid})
+                        . $this->intOrNull($draftStatusId) . ', ' . $this->strOrNull($multipleNodeId) . ', ' . $this->strOrNull($refValue) . ", {$uid})
                      RETURNING jev_id",
                     'DB'
                 );
@@ -2519,11 +2519,11 @@ class DisbursementVoucherService
 
             $jevClassification = 'REGULAR';
 
-            // The SARO ID this entry is for — key absent = unchanged; null / '' = taken off; anything else = that SARO ID, as typed
-            $keepSaro = !array_key_exists('reference_id', $body);
-            [$saroError, $saroId] = $keepSaro ? [null, null] : $this->validateJevSaro($body['reference_id']);
-            if ($saroError !== null) {
-                $errors[] = $saroError;
+            // The NCA number this entry is for — key absent = unchanged; null / '' = taken off; anything else = that NCA number, as typed
+            $keepRef = !array_key_exists('reference_id', $body);
+            [$refError, $refValue] = $keepRef ? [null, null] : $this->validateJevReference($body['reference_id']);
+            if ($refError !== null) {
+                $errors[] = $refError;
             }
 
             [$lineErrors, $clean, $totalDebit, $totalCredit] = $this->validateJevLines(is_array($body['lines'] ?? null) ? $body['lines'] : []);
@@ -2561,7 +2561,7 @@ class DisbursementVoucherService
                         particulars = " . $this->strOrNull(trim((string) ($body['particulars'] ?? ''))) . ",
                         total_debit = {$totalDebit}, total_credit = {$totalCredit},
                         multiple_node_id = {$multipleNodeIdSql},
-                        reference_id = " . ($keepSaro ? 'reference_id' : $this->strOrNull($saroId)) . ",
+                        reference_id = " . ($keepRef ? 'reference_id' : $this->strOrNull($refValue)) . ",
                         updated_by = {$uid}, updated_at = CURRENT_TIMESTAMP
                      WHERE jev_id = {$jevId}",
                     'DB'

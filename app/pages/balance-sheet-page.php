@@ -510,6 +510,17 @@ async function bs_load() {
     }
 }
 
+/* An account row's title as a link to that account's General Ledger, on this page's Fiscal year / Book
+   (general-ledger-page.php reads these parameters). Computed rows (Net Value-…) have no account_code: plain text. */
+function bs_accountTitleHtml(title, code, bookId) {
+    if (!code || bs_useSample) return bs_esc(title);
+    const p = new URLSearchParams({ account_code: code, account_title: title || '' });
+    const fy = $bs('bs-filter-fy').value;
+    if (fy) p.set('fiscal_yr', fy);
+    if (bookId) p.set('book_id', bookId);
+    return `<a href="${bs_esc('GeneralLedgerPage?' + p)}" title="Open this account's General Ledger" style="color:inherit;text-decoration:underline dotted;">${bs_esc(title)}</a>`;
+}
+
 function bs_renderTitle(fiscalYr, bookId, view) {
     const d = new Date(Number(fiscalYr), 11, 31);
     const dateText = d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -564,12 +575,13 @@ function bs_renderConsolidated(d, fallbackFy) {
 
     const html = [];
     const amounts = byBook => books.map(b => `<td class="text-end nha-mono fims-report-table-num">${bs_peso(byBook[b.book_id] ?? 0)}</td>`).join('');
-    const row = (cls, title, byBook, total) => {
+    const row = (cls, title, byBook, total, code) => {
         const isAccount = cls === 'fims-report-table-row';
         const netValue = isAccount && /^Net Value-/.test(String(title || ''));
         const contra = isAccount && !netValue && /^(Accumulated Depreciation|Allowance for Impairment)/i.test(String(title || ''));
         const extra = contra ? ' fims-report-table-contra-row' : (netValue ? ' fims-report-table-netvalue-row' : '');
-        return `<tr class="${cls}${extra}"><td>${bs_esc(title)}</td>${amounts(byBook)}<td class="text-end nha-mono fims-report-table-num">${bs_peso(total)}</td></tr>`;
+        const label = isAccount && !netValue && Number(total) ? bs_accountTitleHtml(title, code, '') : bs_esc(title);
+        return `<tr class="${cls}${extra}"><td>${label}</td>${amounts(byBook)}<td class="text-end nha-mono fims-report-table-num">${bs_peso(total)}</td></tr>`;
     };
     const grand = (title, byBook, total) =>
         `<tr class="fims-report-table-grand-row"><td>${bs_esc(title)}</td>${amounts(byBook)}<td class="text-end nha-mono fims-report-table-num">${bs_peso(total)}</td></tr>`;
@@ -580,7 +592,7 @@ function bs_renderConsolidated(d, fallbackFy) {
             html.push(row('fims-report-table-group-row', g.group_title, g.by_book, g.total));
             g.subgroups.forEach(sg => {
                 if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.by_book, sg.total));
-                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.by_book, a.total)));
+                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.by_book, a.total, a.account_code)));
             });
         });
         if (s.key === 'equity' && (d.net_surplus_deficit.total || Object.values(d.net_surplus_deficit.by_book).some(v => v))) {
@@ -626,12 +638,13 @@ function bs_render(d, fallbackFy) {
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(cur)}</td>
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(prev)}</td>
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(cur - prev)}</td>`;
-    const row = (cls, title, cur, prev) => {
+    const row = (cls, title, cur, prev, code) => {
         const isAccount = cls === 'fims-report-table-row';
         const netValue = isAccount && /^Net Value-/.test(String(title || ''));
         const contra = isAccount && !netValue && /^(Accumulated Depreciation|Allowance for Impairment)/i.test(String(title || ''));
         const extra = contra ? ' fims-report-table-contra-row' : (netValue ? ' fims-report-table-netvalue-row' : '');
-        return `<tr class="${cls}${extra}"><td>${bs_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+        const label = isAccount && !netValue && (Number(cur) || Number(prev)) ? bs_accountTitleHtml(title, code, d.book_id) : bs_esc(title);
+        return `<tr class="${cls}${extra}"><td>${label}</td>${amounts(cur, prev)}</tr>`;
     };
     const grand = (title, cur, prev) =>
         `<tr class="fims-report-table-grand-row"><td>${bs_esc(title)}</td>${amounts(cur, prev)}</tr>`;
@@ -642,7 +655,7 @@ function bs_render(d, fallbackFy) {
             html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
             g.subgroups.forEach(sg => {
                 if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
-                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
+                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.balance, a.prev_balance, a.account_code)));
             });
         });
         if (s.key === 'equity' && (d.net_surplus_deficit.balance || d.net_surplus_deficit.prev_balance)) {

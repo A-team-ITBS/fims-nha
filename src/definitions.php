@@ -202,6 +202,8 @@ return [
     "pcf_page" => \DI\create(PcfPage::class),
     "expense_processing_page" => \DI\create(ExpenseProcessingPage::class),
     "special_program_fund_ledger_page" => \DI\create(SpecialProgramFundLedgerPage::class),
+    "fund_adjustment_and_realignment_page" => \DI\create(FundAdjustmentAndRealignmentPage::class),
+    "funding_agency_page" => \DI\create(FundingAgencyPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

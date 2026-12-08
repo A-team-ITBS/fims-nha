@@ -256,6 +256,12 @@ class GeneralLedgerService
         if ($jev['status'] !== 'POSTED') {
             return ['success' => true, 'message' => 'Journal Entry Voucher is not posted — nothing to reverse.', 'data' => ['jev_id' => $jevId, 'status' => $jev['status']]];
         }
+        // A record-only Opening Balance JEV (alter 93) was never written to the GL — its figures live in
+        // fims.opening_balances, which is locked once submitted. Reversing it here would change nothing on the books.
+        if ($jev['jev_classification'] === 'OPENING'
+            && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} WHERE jev_id = {$jevId}", 'DB') === 0) {
+            return ['success' => false, 'message' => "Journal Entry Voucher {$jev['jev_no']} is an Opening Balance record and cannot be reversed — the opening balance it records is locked."];
+        }
         if ($closed = $this->closedPeriodError($jev)) {
             return $closed;
         }
@@ -457,6 +463,12 @@ class GeneralLedgerService
             if (!empty($filters['dv_no'])) {
                 $where[] = 'dv_no = ' . $this->str($filters['dv_no']);
             }
+            if (!empty($filters['date_from']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $filters['date_from'])) {
+                $where[] = 'posting_date >= ' . $this->str($filters['date_from']);
+            }
+            if (!empty($filters['date_to']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $filters['date_to'])) {
+                $where[] = 'posting_date <= ' . $this->str($filters['date_to']);
+            }
             $whereSql = implode(' AND ', $where);
 
             if ($page === null) {
@@ -513,7 +525,7 @@ class GeneralLedgerService
                  ) jev ON TRUE";
     }
 
-    public function fetchCkdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchCkdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -526,6 +538,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(c.check_number ILIKE {$like} OR c.dv_number ILIKE {$like} OR c.payee ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'c.check_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'c.check_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
@@ -553,7 +571,7 @@ class GeneralLedgerService
      * the DV/JEV it pays, same shape as fetchCkdj() but sourced from the ADA table instead of
      * fims.checks (see "01 - table/39"). Optionally filtered by fiscal year / ADA or DV number / payee.
      */
-    public function fetchAdadj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchAdadj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -566,6 +584,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(a.ada_no ILIKE {$like} OR a.dv_number ILIKE {$like} OR a.payee ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'a.ada_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'a.ada_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
@@ -594,7 +618,7 @@ class GeneralLedgerService
      * — these collections aren't posted to the GL until a later JEV journalizes the deposit.
      * Optionally filtered by fiscal year / OR number / payor / collecting officer.
      */
-    public function fetchCrdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null): array
+    public function fetchCrdj(?int $fiscalYr = null, ?string $search = null, ?int $bookId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         try {
             $where = ['1=1'];
@@ -607,6 +631,12 @@ class GeneralLedgerService
             if ($search !== null && $search !== '') {
                 $like    = $this->str('%' . $search . '%');
                 $where[] = "(r.or_no ILIKE {$like} OR r.payor_name ILIKE {$like} OR r.collecting_officer ILIKE {$like})";
+            }
+            if ($dateFrom !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+                $where[] = 'r.or_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+                $where[] = 'r.or_date <= ' . $this->str($dateTo);
             }
 
             $data = App\ExecuteRows(
@@ -694,14 +724,34 @@ class GeneralLedgerService
                      FROM climb
                      ORDER BY leaf_id, depth DESC
                  ),
+                 -- The Trial Balance lists NGAS-level (x-xx-xx-xxx) accounts only. A GL account deeper than that — a
+                 -- sub-account whose NGAS parent is not postable, e.g. bank account 1-01-02-010-01 under the header
+                 -- 1-01-02-010 — reports under that NGAS ancestor; otherwise its balance (an Opening Balance included)
+                 -- was dropped from the report entirely and the Trial Balance didn't balance.
+                 up AS (
+                     SELECT account_id AS from_id, account_id, parent_account_id, account_code
+                     FROM {$this->tableCoa}
+                     UNION ALL
+                     SELECT up.from_id, p.account_id, p.parent_account_id, p.account_code
+                     FROM up JOIN {$this->tableCoa} p ON p.account_id = up.parent_account_id
+                 ),
+                 ngas_of AS (
+                     SELECT gl.gl_account_id,
+                            COALESCE((SELECT up.account_id FROM up
+                                      WHERE up.from_id = gl.gl_account_id
+                                        AND (LENGTH(up.account_code) - LENGTH(REPLACE(up.account_code, '-', ''))) = 3
+                                      LIMIT 1), gl.gl_account_id) AS report_account_id
+                     FROM (SELECT DISTINCT gl_account_id FROM gl_of) gl
+                 ),
                  posted AS (
-                     SELECT gl_of.gl_account_id,
+                     SELECT ngas_of.report_account_id AS gl_account_id,
                             SUM(v.total_debit)  AS total_debit,
                             SUM(v.total_credit) AS total_credit
                      FROM {$source} v
                      JOIN gl_of ON gl_of.leaf_id = v.account_id
+                     JOIN ngas_of ON ngas_of.gl_account_id = gl_of.gl_account_id
                      WHERE {$whereSql}
-                     GROUP BY gl_of.gl_account_id
+                     GROUP BY ngas_of.report_account_id
                  )
                  SELECT gl.account_code, gl.account_id, gl.account_title, gl.account_type,
                         COALESCE(p.total_debit, 0)  AS total_debit,
@@ -713,7 +763,7 @@ class GeneralLedgerService
                         OR (gl.status = 'Active'
                             AND gl.account_id IN (SELECT leaf_id FROM gl_of WHERE leaf_id = gl_account_id)))
                    AND (LENGTH(gl.account_code) - LENGTH(REPLACE(gl.account_code, '-', ''))) = 3
-                   AND gl.account_id IN (SELECT DISTINCT gl_account_id FROM gl_of)
+                   AND (p.gl_account_id IS NOT NULL OR gl.account_id IN (SELECT DISTINCT gl_account_id FROM gl_of))
                    AND gl.account_code NOT IN ('1-00-00-000', '2-00-00-000', '3-00-00-000', '4-00-00-000', '5-00-00-000')
                  ORDER BY gl.account_code",
                 'DB'
@@ -732,12 +782,40 @@ class GeneralLedgerService
 
             $this->attachAccountGroups($data);
 
-            return ['success' => true, 'data' => $data, 'total_debit' => $totalDebit, 'total_credit' => $totalCredit, 'balanced' => abs($totalDebit - $totalCredit) < 0.005];
+            return ['success' => true, 'data' => $data, 'total_debit' => $totalDebit, 'total_credit' => $totalCredit, 'balanced' => abs($totalDebit - $totalCredit) < 0.005,
+                    'opening_jevs' => $this->trialBalanceOpeningJevs($fiscalYr, $bookId)];
         } catch (\Exception $e) {
             App\LogError('GeneralLedgerService::fetchTrialBalance ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to fetch the Trial Balance.'];
         }
+    }
+
+    /**
+     * The Opening Balance JEVs whose figures fetchTrialBalance() folded in (same scope it uses: one fiscal year → that
+     * year's openings; "All Years" → only the earliest opening per book/account), for the page's note above the table.
+     * Record-only OPENING JEVs (alter 93) — their amounts reach the Trial Balance through fims.opening_balances.
+     *
+     * @return array<int, array{jev_id: int, jev_no: string, fiscal_yr: int, book_id: int, book_name: ?string}>
+     */
+    private function trialBalanceOpeningJevs(?int $fiscalYr, ?int $bookId): array
+    {
+        $where = [$fiscalYr !== null
+            ? 'ob.fiscal_yr = ' . (int) $fiscalYr
+            : 'ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2 WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)'];
+        if ($bookId !== null) {
+            $where[] = 'ob.book_id = ' . (int) $bookId;
+        }
+
+        return App\ExecuteRows(
+            "SELECT DISTINCT j.jev_id, j.jev_no, ob.fiscal_yr, ob.book_id, b.name AS book_name
+             FROM fims.opening_balances ob
+             JOIN {$this->tableJev} j ON j.jev_id = ob.jev_id
+             LEFT JOIN fims.books b ON b.book_id = ob.book_id
+             WHERE " . implode(' AND ', $where) . '
+             ORDER BY j.jev_no',
+            'DB'
+        ) ?: [];
     }
 
     /**
@@ -789,8 +867,9 @@ class GeneralLedgerService
     /**
      * General Ledger — one account's ledger card: every posted line for $accountCode, oldest
      * first, with a running balance signed the normal accounting way (see DEBIT_NORMAL_TYPES).
-     * $fiscalYr is optional; when given, the running balance only covers that fiscal year's rows
-     * (there is no brought-forward/beginning balance from a prior system — see §2.8 of the ERD doc).
+     * $fiscalYr is optional; when given, the running balance only covers that fiscal year's rows. The
+     * year's Opening Balance (fims.opening_balances, recorded in its OPENING JEV) is the first line
+     * (is_opening = true) and the running balance starts from it — see openingLedgerRows().
      * $accountCode omitted/blank: every posted account's ledger card at once (see
      * fetchAllGeneralLedgers()) — the page's default view before one account is picked.
      */
@@ -802,19 +881,24 @@ class GeneralLedgerService
             }
 
             $account = App\ExecuteRow(
-                "SELECT account_code, account_title, account_type FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
+                "SELECT account_code, account_title, account_type, posting_allowed FROM {$this->tableCoa} WHERE account_code = " . $this->str($accountCode),
                 'DB'
             );
             if (!$account) {
                 return ['success' => false, 'message' => "Account code '{$accountCode}' does not exist in the chart of accounts."];
             }
+            // A header (not postable, e.g. NGAS 1-01-02-010 over bank account 1-01-02-010-01): its ledger is every account
+            // under it — what the Trial Balance shows on that header's row and links to.
+            $isHeader = !in_array($account['posting_allowed'], [true, 't', 1, '1'], true);
+            unset($account['posting_allowed']);
             $debitNormal = in_array($account['account_type'], self::DEBIT_NORMAL_TYPES, true);
             $sign        = $debitNormal ? '(debit - credit)' : '(credit - debit)';
 
             // The GL account's ledger includes its SL accounts' postings (rolled up, see glRollupCte()) —
             // a picked SL account itself still shows just its own lines.
             $code  = $this->str($accountCode);
-            $where = ["(g.account_code = {$code} OR v.account_code = {$code})"];
+            $where = ["(g.account_code = {$code} OR v.account_code = {$code}"
+                . ($isHeader ? ' OR lc.account_code LIKE ' . $this->str($accountCode . '-%') : '') . ')'];
             if ($fiscalYr !== null) {
                 $where[] = 'v.fiscal_yr = ' . (int) $fiscalYr;
             }
@@ -838,7 +922,12 @@ class GeneralLedgerService
                 'DB'
             ) ?: [];
 
+            // The account's Opening Balance (its record-only OPENING JEV) is the ledger's first line, and the
+            // running balance starts from it.
+            $opening = $this->openingLedgerRows($accountCode, true, $fiscalYr, $bookId, $month, $fund, $asOf, $isHeader);
+            $this->attachJournalInfo($opening);
             $this->attachJournalInfo($data);
+            $data = $this->withOpeningRows($opening, $data, $debitNormal);
             $totalDebit  = round(array_sum(array_column($data, 'debit')), 2);
             $totalCredit = round(array_sum(array_column($data, 'credit')), 2);
 
@@ -1192,6 +1281,84 @@ class GeneralLedgerService
     }
 
     /**
+     * The Opening Balance of each account as a ledger line — dated Jan 1 of its fiscal year, citing its record-only OPENING
+     * JEV (alter 93: never written to fims.general_ledger, so fims.v_journals doesn't have it). Same line shape as the
+     * ledger's own rows, plus is_opening = true and jev_id. $rollup: $accountCode is a GL account and its SL accounts'
+     * openings roll up into it (as fetchGeneralLedger() does with postings); otherwise just that one account's opening.
+     *
+     * Which openings: one fiscal year → that year's; "All Years" → only the earliest per book/account (later years'
+     * openings are carry-forwards of balances already in the GL — same rule as fetchLedgerTree()). None under a Fund
+     * filter (openings carry no fund), a Month filter other than January, or an As-of date before Jan 1 of that year.
+     */
+    private function openingLedgerRows(string $accountCode, bool $rollup, ?int $fiscalYr, ?int $bookId, ?int $month = null, ?string $fund = null, ?string $asOf = null, bool $header = false): array
+    {
+        if (($fund !== null && trim($fund) !== '') || ($month !== null && $month !== 1)) {
+            return [];
+        }
+        $code  = $this->str($accountCode);
+        // $header: a non-postable account — every account under it (same rule as fetchGeneralLedger())
+        $where = [$rollup
+            ? "(g.account_code = {$code} OR ob.account_code = {$code}" . ($header ? ' OR ob.account_code LIKE ' . $this->str($accountCode . '-%') : '') . ')'
+            : "ob.account_code = {$code}"];
+        $where[] = $fiscalYr !== null
+            ? 'ob.fiscal_yr = ' . (int) $fiscalYr
+            : 'ob.fiscal_yr = (SELECT MIN(o2.fiscal_yr) FROM fims.opening_balances o2 WHERE o2.book_id = ob.book_id AND o2.account_code = ob.account_code)';
+        if ($bookId !== null) {
+            $where[] = 'ob.book_id = ' . (int) $bookId;
+        }
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', trim((string) $asOf))) {
+            $where[] = 'make_date(ob.fiscal_yr, 1, 1) <= ' . $this->str(trim((string) $asOf)) . '::date';
+        }
+
+        $rows = App\ExecuteRows(
+            $this->glRollupCte() . "
+             SELECT NULL::int AS gl_id, make_date(ob.fiscal_yr, 1, 1) AS posting_date, j.jev_no, NULL::varchar AS dv_no, j.doc_ref_no,
+                    NULL::varchar AS sl_code, ob.debit, ob.credit, j.jev_no AS reference_no, 'Beginning Balance' AS description,
+                    NULL::int AS reversed_gl_id,
+                    CASE WHEN ob.account_code <> g.account_code THEN ob.account_code END AS sl_account_code,
+                    CASE WHEN ob.account_code <> g.account_code THEN lc.account_title END AS sl_name,
+                    ob.jev_id
+             FROM fims.opening_balances ob
+             JOIN {$this->tableCoa} lc ON lc.account_code = ob.account_code
+             JOIN gl_of ON gl_of.leaf_id = lc.account_id
+             JOIN {$this->tableCoa} g ON g.account_id = gl_of.gl_account_id
+             LEFT JOIN {$this->tableJev} j ON j.jev_id = ob.jev_id
+             WHERE " . implode(' AND ', $where) . '
+             ORDER BY ob.fiscal_yr, ob.book_id, ob.account_code',
+            'DB'
+        ) ?: [];
+        foreach ($rows as &$r) {
+            $r['is_opening'] = true;
+        }
+        unset($r);
+
+        return $rows;
+    }
+
+    /**
+     * Puts the opening lines (openingLedgerRows()) in front of the postings of the same date and re-runs the running
+     * balance over the whole set, so it starts from the beginning balance instead of zero. $rows must already be in
+     * posting order. Call after attachJournalInfo() has tagged both sets.
+     */
+    private function withOpeningRows(array $opening, array $rows, bool $debitNormal): array
+    {
+        if (!$opening) {
+            return $rows;
+        }
+        $all = array_merge($opening, $rows);
+        // usort is stable (PHP 8): same-date lines keep openings first, then the postings in their own order
+        usort($all, fn ($a, $b) => [(string) $a['posting_date'], empty($a['is_opening'])] <=> [(string) $b['posting_date'], empty($b['is_opening'])]);
+        $run = 0.0;
+        foreach ($all as &$r) {
+            $run += $debitNormal ? (float) $r['debit'] - (float) $r['credit'] : (float) $r['credit'] - (float) $r['debit'];
+            $r['running_balance'] = round($run, 2);
+        }
+        unset($r);
+
+        return $all;
+    }
+
+    /**
      * Period (month 1-12) and Fund (the DV's fund_source) filters of the General Ledger page, as an ` AND …` fragment on
      * fims.v_journals ($a = column prefix, e.g. 'v.'). Fund applies to JEVs raised from a DV with that fund_source.
      */
@@ -1275,7 +1442,7 @@ class GeneralLedgerService
                     $obWhere .= ' AND ob.book_id = ' . (int) $bookId;
                 }
                 $openings = App\ExecuteRows(
-                    "SELECT ob.account_code, SUM(ob.debit) AS d, SUM(ob.credit) AS c
+                    "SELECT ob.account_code, COUNT(*) AS n, SUM(ob.debit) AS d, SUM(ob.credit) AS c
                      FROM fims.opening_balances ob WHERE {$obWhere} GROUP BY ob.account_code",
                     'DB'
                 ) ?: [];
@@ -1283,13 +1450,16 @@ class GeneralLedgerService
                 foreach ($posted as $i => $p) {
                     $postedByCode[$p['account_code']] = $i;
                 }
+                // n counts the opening line too (one per book): the account's ledger now lists it as its first line, so an
+                // account with only an opening balance still opens to show it.
                 foreach ($openings as $o) {
                     if (isset($postedByCode[$o['account_code']])) {
                         $i = $postedByCode[$o['account_code']];
+                        $posted[$i]['n'] = (int) $posted[$i]['n'] + (int) $o['n'];
                         $posted[$i]['d'] = (float) $posted[$i]['d'] + (float) $o['d'];
                         $posted[$i]['c'] = (float) $posted[$i]['c'] + (float) $o['c'];
                     } else {
-                        $posted[] = ['account_code' => $o['account_code'], 'n' => 0, 'd' => $o['d'], 'c' => $o['c']];
+                        $posted[] = ['account_code' => $o['account_code'], 'n' => (int) $o['n'], 'd' => $o['d'], 'c' => $o['c']];
                     }
                 }
             }
@@ -1301,8 +1471,18 @@ class GeneralLedgerService
                 $children[(string) ($a['parent_account_id'] ?? '')][] = $a['account_id'];
             }
             $isTrue = fn ($v) => $v === true || $v === 't' || $v === 1 || $v === '1';
-            $glOf = function ($id) use ($byId, $isTrue) {
+            $dashes = fn ($code) => substr_count((string) $code, '-');
+            $glOf = function ($id) use ($byId, $isTrue, $dashes) {
+                // Climb through postable parents (an SL hangs under a postable GL account).
                 while (($p = $byId[$id]['parent_account_id'] ?? null) !== null && isset($byId[$p]) && $isTrue($byId[$p]['posting_allowed'])) {
+                    $id = $p;
+                }
+                // Then settle at the NGAS GL level (x-xx-xx-xxx, 3 dashes): a postable sub-account whose NGAS
+                // parent is NOT postable — e.g. bank account 1-01-02-010-01 under header 1-01-02-010 — rolls up
+                // to that header, which is the real GL account even though it isn't postable (the same rule the
+                // Trial Balance's ngas_of CTE applies). The loop stops at 3 dashes, so it never climbs into the
+                // x-00-00-000 class roots (Assets, Liabilities, …) — those are never treated as a GL account.
+                while ($dashes($byId[$id]['account_code'] ?? '') > 3 && ($p = $byId[$id]['parent_account_id'] ?? null) !== null && isset($byId[$p])) {
                     $id = $p;
                 }
                 return $id;
@@ -1423,7 +1603,10 @@ class GeneralLedgerService
                 'DB'
             ) ?: [];
 
+            $opening = $this->openingLedgerRows($accountCode, false, $fiscalYr, $bookId, $month, $fund, $asOf);
+            $this->attachJournalInfo($opening);
             $this->attachJournalInfo($rows);
+            $rows = $this->withOpeningRows($opening, $rows, $debitNormal);
 
             return ['success' => true, 'debit_normal' => $debitNormal, 'data' => $rows];
         } catch (\Exception $e) {

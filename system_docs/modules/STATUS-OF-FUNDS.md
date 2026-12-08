@@ -60,7 +60,7 @@ Only the **POST** needs the JWT header; the GETs go by the session cookie. The r
 | `type_of_fund` | `NG SUPPORT… / TRUST FUND / CORPORATE RECEIPT` → which fund source a line (and so a voucher share) belongs to (`sourceKeyCaseSql()`) |
 | `budget_revision` | `supp_fund_tracking_id` — the SARO a supplemental budget is linked to (statement only) |
 | `vendors`, `responsibility_code` | the statement's Payee and RC filter |
-| `nature_of_fund`, `agency` | joined by `fund_tracking/list` for the SARO tree — the tree shows the Nature of Fund column; the agency is in the answer but not drawn |
+| `agency` | joined by `fund_tracking/list` for the SARO tree — the agency is in the answer but not drawn (there is no Nature of Fund on a fund-tracking record any more, 12-08) |
 | `information_schema.columns` | feature probes, once per request: `fund_tracking.dv_id`, `budget_allocation.fund_tracking_id`, the supplemental columns — so the page still works before an `alter_table` file is run |
 
 ### The queries — the SQL behind each call
@@ -278,7 +278,7 @@ ORDER BY a.allocation_id
 
 The statement's *disbursed* is worked out in PHP from 7e: `dv_gross × obligated ÷ dv_total` when `dv_status = 'RELEASED'` (the same split as Q2, so a voucher is never counted twice); *accounts payable* = obligated − disbursed.
 
-**The SARO tree** (NG detail) is `fund_tracking/list?…roots_only=1&root_type=SARO` → `FundTrackingServices::fetchFiltered()`: `baseSelect()` (`fund_tracking` + `fund_tracking_type` + `agency` + `nature_of_fund` + the parent row)
+**The SARO tree** (NG detail) is `fund_tracking/list?…roots_only=1&root_type=SARO` → `FundTrackingServices::fetchFiltered()`: `baseSelect()` (`fund_tracking` + `fund_tracking_type` + `agency` + the parent row)
 filtered by `deleted_at IS NULL`, `parent_id IS NULL`, `fiscal_year`, `tracking_type_id IN (SARO, NCA)` and the SARO root type, a `COUNT(*)` of the same WHERE for the pager, `LIMIT 10 OFFSET …`, then `attachChildren()` fetches
 the NCAs of those SAROs in one `WHERE parent_id IN (…)`. It is a general list endpoint (many optional filters), so its SQL is not copied here.
 
@@ -379,7 +379,7 @@ and the **NG Subsidy by program** table (programs sorted by name):
 { "success": true,
   "data": [
     { "id": 1, "reference_id": "SARO-FX-26-0001", "fiscal_year": 2026, "date": "2026-02-15", "amount": "500000000.00", "sub_program": "101-001", "dv_id": 4, "parent_id": null,
-      "tracking_type": { "fund_tracking_code": "SARO", … }, "nature_of_fund": { "name": "Insertions", … }, "parent": [],
+      "tracking_type": { "fund_tracking_code": "SARO", … }, "is_supplemental": false, "parent": [],
       "children": [
         { "id": 2, "reference_id": "NCA-FX-26-0001", "amount": "150000000.00", "date": "2026-03-10", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … },
         { "id": 3, "reference_id": "NCA-FX-26-0002", "amount": "100000000.00", "date": "2026-05-12", "parent_id": 1, "tracking_type": { "fund_tracking_code": "NCA", … }, … } ] },
@@ -389,12 +389,12 @@ and the **NG Subsidy by program** table (programs sorted by name):
 
 Amounts here are **strings** (straight from the column), not numbers as in the service answers — the page runs them through `parseFloat`. The browser works the last two columns out:
 
-| SARO ID | Nature of Fund | FY | Date | Amount | NCA Received | Unreleased |
-|---|---|---|---|---:|---:|---:|
-| ▸ `SARO-FX-26-0001` `SARO` `2 NCA` | Insertions | FY 2026 | Feb 15, 2026 | 500,000,000.00 | 250,000,000.00 | 250,000,000.00 |
-| &nbsp;&nbsp;↳ `NCA-FX-26-0001` `NCA` | — | FY 2026 | Mar 10, 2026 | — | 150,000,000.00 | — |
-| &nbsp;&nbsp;↳ `NCA-FX-26-0002` `NCA` | — | FY 2026 | May 12, 2026 | — | 100,000,000.00 | — |
-| `SARO-FX-26-0002` `SARO` `No NCA yet` | Insertions | FY 2026 | Apr 01, 2026 | 200,000,000.00 | — | 200,000,000.00 |
+| SARO ID | FY | Date | Amount | NCA Received | Unreleased |
+|---|---|---|---:|---:|---:|
+| ▸ `SARO-FX-26-0001` `SARO` `2 NCA` | FY 2026 | Feb 15, 2026 | 500,000,000.00 | 250,000,000.00 | 250,000,000.00 |
+| &nbsp;&nbsp;↳ `NCA-FX-26-0001` `NCA` | FY 2026 | Mar 10, 2026 | — | 150,000,000.00 | — |
+| &nbsp;&nbsp;↳ `NCA-FX-26-0002` `NCA` | FY 2026 | May 12, 2026 | — | 100,000,000.00 | — |
+| `SARO-FX-26-0002` `SARO` `No NCA yet` | FY 2026 | Apr 01, 2026 | 200,000,000.00 | — | 200,000,000.00 |
 
 (*Showing 1–2 of 2 records*. The tree comes from `fund_tracking/list`, not from the service above, so its *Unreleased* is per SARO, while the service's NG `unreleased` — ₱ 450,000,000.00 = 700M − 250M — is the whole source and is not drawn on the page.)
 
@@ -463,7 +463,7 @@ not a source of money (see "Supplemental budgets" below).
 
 | Key | Fund source | Records | Budget lines (by Type of Fund) |
 |---|---|---|---|
-| `NG` | NG Subsidy | every SARO + NCA of `fims.fund_tracking`, **whatever its Nature of Fund** (a SUPPLEMENTAL-nature SARO is NG Subsidy too) | `NG SUPPORT - GAA / NF / UF` (`NG SUPPORT%`, `NG SUBSIDY%`) |
+| `NG` | NG Subsidy | every SARO + NCA of `fims.fund_tracking`, **supplemental or not** (a Supplemental SARO is NG Subsidy too) | `NG SUPPORT - GAA / NF / UF` (`NG SUPPORT%`, `NG SUBSIDY%`) |
 | `TRUST` | Trust Funds | TRUST FUND records and the OR records under them | `TRUST FUND` |
 | `CORP` | Corporate Receipts | none — FIMS keeps no receipts record for them | `CORPORATE RECEIPT` (the COE budget is funded from it) |
 
@@ -527,7 +527,7 @@ A RELEASED disbursement voucher (`disbursement_vouchers.status_id` = RELEASED �
   404 for a key other than `NG` / `TRUST` / `CORP`.
 - `fiscal_year` omitted = every year combined.
 
-The SARO → NCA tree on the page is the existing `GET /fund_tracking/list` (`type=SARO&type=NCA&roots_only=1&root_type=SARO`, plus `fiscal_year`) — every SARO, whatever its Nature of Fund.
+The SARO → NCA tree on the page is the existing `GET /fund_tracking/list` (`type=SARO&type=NCA&roots_only=1&root_type=SARO`, plus `fiscal_year`) — every SARO, Supplemental ones included.
 
 ## The statement (print type `SOF`)
 

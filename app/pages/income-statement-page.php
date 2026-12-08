@@ -340,6 +340,17 @@ async function is_load() {
     }
 }
 
+/* An account row's title as a link to that account's General Ledger, on this page's Fiscal year / Book
+   (general-ledger-page.php reads these parameters). */
+function is_accountTitleHtml(title, code, bookId) {
+    if (!code || is_useSample) return is_esc(title);
+    const p = new URLSearchParams({ account_code: code, account_title: title || '' });
+    const fy = $is('is-filter-fy').value;
+    if (fy) p.set('fiscal_yr', fy);
+    if (bookId) p.set('book_id', bookId);
+    return `<a href="${is_esc('GeneralLedgerPage?' + p)}" title="Open this account's General Ledger" style="color:inherit;text-decoration:underline dotted;">${is_esc(title)}</a>`;
+}
+
 function is_renderTitle(fiscalYr, bookId, view) {
     const line2 = $is('is-title-line2'), line3 = $is('is-title-line3'), peso = $is('is-title-peso');
     if (view === 'consolidated') {
@@ -400,7 +411,9 @@ function is_renderConsolidated(d, fallbackFy) {
             html.push(row('fims-report-table-group-row', g.group_title, g.by_book, g.total));
             g.subgroups.forEach(sg => {
                 if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.by_book, sg.total));
-                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.by_book, a.total)));
+                sg.accounts.forEach(a => html.push(Number(a.total)
+                    ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, '')}</td>${amounts(a.by_book)}<td class="text-end nha-mono fims-report-table-num">${is_peso(a.total)}</td></tr>`
+                    : row('fims-report-table-row', a.account_title, a.by_book, a.total)));
             });
         });
         html.push(row('fims-report-table-subtotal-row', meta.subtotalLabel || ('Total ' + s.label), s.subtotal_by_book, s.subtotal_total));
@@ -441,7 +454,9 @@ function is_render(d, fallbackFy) {
             html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
             g.subgroups.forEach(sg => {
                 if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
-                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
+                sg.accounts.forEach(a => html.push((Number(a.balance) || Number(a.prev_balance))
+                    ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, d.book_id)}</td>${amounts(a.balance, a.prev_balance)}</tr>`
+                    : row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
             });
         });
         html.push(row('fims-report-table-subtotal-row', meta.subtotalLabel || ('Total ' + s.label), s.subtotal, s.prev_subtotal));
