@@ -256,6 +256,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     .nha-root .sar-alloc-grid .nha-fg { margin-bottom: 0; }
     .nha-root .sar-alloc-note { min-height: 16px; margin-top: 6px; font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
     .nha-root .sar-alloc-note.bad { color: var(--afims-danger, #DC3545); }
+    .nha-root .sar-alloc-note.hint { color: #92400E; }
     @media (max-width: 760px) { .nha-root .sar-alloc-grid { grid-template-columns: 1fr 1fr; } }
 
     /* ── Info card ──────────────────────────────────────────── */
@@ -1018,7 +1019,8 @@ $_sar_saro_steps = !empty($sarSaroSteps);
        Only where the host sets $sarSaroSteps, and only for a SARO (stepsOn): the form is then two steps — Part 1 General Information (everything above) and
        Part 2 this: one card per project the SARO is assigned to — Project (Program and Sub-Program fill in), Approved Budget (the project's Approved Amount on the
        COB for the SARO's fiscal year, read-only: GET /fund_tracking/project-budgets) and the Allocated Amount typed in — then the Supporting Documents.
-       A draft can be saved at any time; to SUBMIT, every amount must be above zero and within its project's Approved Budget, and the projects together within the SARO Amount
+       A draft can be saved at any time; to SUBMIT, at least one project is needed, and every Allocated Amount that IS typed must be within its project's Approved Budget and the
+       projects together within the SARO Amount — the amount itself is recommended, not required (a project may be submitted with none: it is stored as 0.00)
        (checked here as the user types, and again by the API, which is the one that decides). The cards are sent as `allocations`, and Save as Draft / Submit for Approval as
        `save_as`. A record that is already approved (or was saved before approvals existed) only sends its cards when they were changed, so editing its wording never asks for
        Part 2. Each card has its own project picker (makeCombo on its own elements); a card that goes away takes its picker with it. */
@@ -1071,7 +1073,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             + '<div class="nha-fg"><label>Program</label><input type="text" class="sa-program" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off"></div>'
             + '<div class="nha-fg"><label>Sub-Program</label><input type="text" class="sa-sub" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off"></div>'
             + '<div class="nha-fg"><label>Approved Budget (COB)</label><input type="text" class="sa-budget" readonly tabindex="-1" placeholder="—" autocomplete="off"></div>'
-            + '<div class="nha-fg"><label>Allocated Amount <span class="nha-req">*</span></label><input type="text" class="sa-amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>'
+            + '<div class="nha-fg"><label>Allocated Amount</label><input type="text" class="sa-amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>'
             + '<div></div></div>'
             + '<div class="sar-alloc-note"></div>';
         const q = sel => card.querySelector(sel);
@@ -1137,13 +1139,16 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             const code = a.code.value, b = budgetOf(code);
             a.budget.value = code && b !== null ? (b > 0 ? fmtMoney(b) : '') : '';
             a.budget.placeholder = !code ? '—' : (b === null ? (S.budgetErr ? 'Could not read the COB' : 'Loading…') : 'None on the COB');
-            let msg = '', bad = false;
-            if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
+            // The Allocated Amount is recommended, not required: with none typed the card only nudges (amber) and nothing is checked against the COB.
+            let msg = '', bad = false, hint = false;
+            if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this SARO goes to this project. Until then nothing is allocated to it (you can still submit).'; hint = true; }
+            else if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
             else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be submitted with an allocation.'; bad = true; }
             else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before submitting.'; bad = true; }
             else if (code && b !== null) msg = 'Approved Amount of this project on the COB for FY ' + c.fy + '.';
             a.note.textContent = msg;
             a.note.classList.toggle('bad', bad);
+            a.note.classList.toggle('hint', hint);
             a.card.classList.toggle('sar-over', bad && a.amt > 0);
         });
         const stat = (label, value, bad) => '<div class="sar-alloc-stat' + (bad ? ' bad' : '') + '"><span>' + esc(label) + '</span><strong>' + value + '</strong></div>';
@@ -1162,7 +1167,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             const code = a.code.value;
             const name = code ? (a.project ? projectLabel(a.project) : code) : 'Project ' + a.n;
             if (!code) { out.push(name + ': choose the project.'); return; }
-            if (!(a.amt > 0)) out.push(name + ': enter the Allocated Amount (more than zero).');
+            if (!(a.amt > 0)) return;   // the Allocated Amount is recommended, not required: a project with none is assigned with nothing to check against the COB
             const b = budgetOf(code);
             if (b === null) out.push('The COB Approved Budget for FY ' + c.fy + ' could not be read, so the allocation cannot be checked.');
             else if (b <= 0) out.push(name + ' has no Approved Budget on the COB for FY ' + c.fy + '.');

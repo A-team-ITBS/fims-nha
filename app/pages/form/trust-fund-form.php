@@ -179,6 +179,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     .nha-root .tf-alloc-grid input[readonly] { background: var(--afims-surface-subtle, #F4F7FA); }
     .nha-root .tf-alloc-note { min-height: 16px; margin-top: 6px; font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
     .nha-root .tf-alloc-note.bad { color: var(--afims-danger, #DC3545); }
+    .nha-root .tf-alloc-note.hint { color: #92400E; }
     .nha-ss-dropdown .tf-opt-sub { font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
     @media (max-width: 760px) { .nha-root .tf-alloc-grid { grid-template-columns: 1fr 1fr; } }
 
@@ -1011,7 +1012,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             + '<div class="nha-fg"><label>Program</label><input type="text" class="ta-program" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off"></div>'
             + '<div class="nha-fg"><label>Sub-Program</label><input type="text" class="ta-sub" readonly tabindex="-1" placeholder="Fills in from the project" autocomplete="off"></div>'
             + '<div class="nha-fg"><label>Approved Budget (COB)</label><input type="text" class="ta-budget" readonly tabindex="-1" placeholder="—" autocomplete="off"></div>'
-            + '<div class="nha-fg"><label>Allocated Amount <span class="nha-req">*</span></label><div class="tf-money"><span>&#8369;</span><input type="text" class="ta-amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></div></div>'
+            + '<div class="nha-fg"><label>Allocated Amount</label><div class="tf-money"><span>&#8369;</span><input type="text" class="ta-amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></div></div>'
             + '<div></div></div>'
             + '<div class="tf-alloc-note"></div>';
         const q = sel => card.querySelector(sel);
@@ -1078,13 +1079,16 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             const code = a.code.value, b = budgetOf(code);
             a.budget.value = code && b !== null ? (b > 0 ? fmtMoney(b) : '') : '';
             a.budget.placeholder = !code ? '—' : (b === null ? (S.budgetErr ? 'Could not read the COB' : 'Loading…') : 'None on the COB');
-            let msg = '', bad = false;
-            if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
+            // The Allocated Amount is recommended, not required: with none typed the card only nudges (amber) and nothing is checked against the COB.
+            let msg = '', bad = false, hint = false;
+            if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this fund goes to this project. Until then nothing is allocated to it (you can still submit).'; hint = true; }
+            else if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
             else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be submitted with an allocation.'; bad = true; }
             else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before submitting.'; bad = true; }
             else if (code && b !== null) msg = 'Approved Amount of this project on the COB for FY ' + c.fy + '.';
             a.note.textContent = msg;
             a.note.classList.toggle('bad', bad);
+            a.note.classList.toggle('hint', hint);
             a.card.classList.toggle('tf-over', bad && a.amt > 0);
         });
         const stat = (label, value, bad) => '<div class="tf-alloc-stat' + (bad ? ' bad' : '') + '"><span>' + esc(label) + '</span><strong>' + value + '</strong></div>';
@@ -1103,7 +1107,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             const code = a.code.value;
             const name = code ? (a.project ? projectLabel(a.project) : code) : 'Project ' + a.n;
             if (!code) { out.push(name + ': choose the project.'); return; }
-            if (!(a.amt > 0)) out.push(name + ': enter the Allocated Amount (more than zero).');
+            if (!(a.amt > 0)) return;   // the Allocated Amount is recommended, not required: a project with none is assigned with nothing to check against the COB
             const b = budgetOf(code);
             if (b === null) out.push('The COB Approved Budget for FY ' + c.fy + ' could not be read, so the allocation cannot be checked.');
             else if (b <= 0) out.push(name + ' has no Approved Budget on the COB for FY ' + c.fy + '.');

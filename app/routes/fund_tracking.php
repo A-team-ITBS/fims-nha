@@ -182,13 +182,13 @@ $app->get('/fund_tracking/project-budgets', function ($request, $response, $args
 
 // -----------------------------------------------------------------------
 // POST /fund_tracking/submit/{id} — Submit for Approval of a SARO / Trust Fund / NDRRMC record: DRAFT / RETURNED -> FOR_APPROVAL (JWT)
-// POST /fund_tracking/approve/{id} — FOR_APPROVAL -> APPROVED, only for an approver (settings_status.next_actors of FOR_APPROVAL) or a superadmin
+// POST /fund_tracking/approve/{id} — FOR_APPROVAL -> APPROVED, only for the FMD (rc_code 35-074-0000000-032) or the admin / superadmin (settings_status.next_actors is no longer consulted)
 // POST /fund_tracking/return/{id} — FOR_APPROVAL -> RETURNED, same actors; body { remarks } is required (the reason)
 // The same checks as Submit for Approval on the form (Part 1 complete — a SARO's General Information, a Trust Fund's / NDRRMC record's funding agreement —,
 // at least one project, each amount > 0 and within the project's COB Approved Budget, all of them within the SARO Amount / Approved Funding Amount).
-// A For Approval record is locked: /update refuses it unless the caller is an approver. The three kinds share the approver (settings_status.next_actors).
+// A For Approval record is locked: /update refuses it unless the caller is an approver. The three kinds share the approvers: the FMD and the admin / superadmin.
 // Every change is written to fims.status_change_log (status_for = 'fund_tracking'). Returns { success, message, id, approval } — 404 no such SARO / Trust Fund / NDRRMC record, 400 any other type of record,
-// 403 not an approver, 409 not in the status the action starts from (or changed meanwhile), 422 the checks failed / no remarks.
+// 403 not the FMD / admin, 409 not in the status the action starts from (or changed meanwhile), 422 the checks failed / no remarks.
 // -----------------------------------------------------------------------
 $app->post('/fund_tracking/submit/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId, $fundTrackingDenied) {
     if ($denied = $fundTrackingDenied($request, $response)) {
@@ -296,7 +296,7 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // not counting the NCA's own saved amount (400 otherwise). The other way round, a SARO's amount cannot be lowered below the NCAs
 // already released under it (400): only a decrease below their total is refused, so saving it unchanged or raising it always works.
 // A SARO / Trust Fund / NDRRMC record takes `allocations` and `save_as` here too (see /add). Save as Draft only works from DRAFT / RETURNED, Submit from
-// DRAFT / RETURNED; a FOR_APPROVAL record is locked (400) unless the caller is its approver; an approved (or legacy) one stays editable. Without
+// DRAFT / RETURNED; a FOR_APPROVAL record is locked (400) unless the caller is of the FMD or the admin; an approved (or legacy) one stays editable. Without
 // `allocations` the record's amount still cannot be lowered below what is already allocated to its projects.
 // -----------------------------------------------------------------------
 $app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
