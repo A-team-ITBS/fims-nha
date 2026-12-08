@@ -26,7 +26,7 @@ routes/
 ├── fmr.php                   # Financial Monitoring Report (FMR) — reports generated on demand from the COB, nothing stored
 ├── expense_processing.php    # Expense Processing — read-only list of expense DVs / JEVs (5-… debits) with status: GET /expense-processing/filters|list
 ├── special_program_fund_ledger.php # Special Program Fund Ledger — read-only cash book of the Subsidy / Trust funds: GET /special-program-fund-ledger/filters|ledger
-├── balance_sheet.php        # Balance Sheet — read-only: GET /balance_sheet, /balance_sheet/consolidated, /balance_sheet/filters
+├── balance_sheet.php        # Balance Sheet — read-only: GET /balance_sheet, /balance_sheet/consolidated
 └── README.md                 # This documentation
 ```
 
@@ -383,10 +383,8 @@ Read-only. A cash book per special program fund, counted by Status of Funds' rul
 
 ### balance_sheet.php (`BalanceSheetService`; page `app/pages/balance-sheet-page.php`, Reports → Balance Sheet)
 Read-only, from POSTED JEVs on `fims.general_ledger`. All routes `->add($accessMiddleware)->add($jwtMiddleware)`.
-- `GET /balance_sheet/filters` - `data.account_types` (the chart's account types in class order: Asset, Liability, Equity, Revenue, Expense)
-- `GET /balance_sheet` - one book (or all) with the prior year-end beside it. Optional: `fiscal_yr`, `book_id`, `view_mode` (`consolidated` | `detailed` | `condensed`), `account_type`
-- `GET /balance_sheet/consolidated` - one column per book + TOTAL. Optional: `fiscal_yr`, `account_type`
-- **Filter** `account_type`: a comma-separated list, none = no filter. It keeps the accounts of those types (Revenue / Expense only feed the Net Surplus / (Deficit) line). The response echoes `filters` `{ account_types }` and `filtered` (bool): a filtered sheet need not balance, so the page shows "Filtered" instead of "Out of balance".
+- `GET /balance_sheet` - one book (or all) with the prior year-end beside it. Optional: `fiscal_yr`, `book_id`, `view_mode` (`consolidated` | `detailed` | `condensed`)
+- `GET /balance_sheet/consolidated` - one column per book + TOTAL. Optional: `fiscal_yr`
 
 ### fund_utilization.php (`FundUtilizationService`, `StatusOfFundService`; page `app/pages/fund-utilization-monitoring-page.php`, menu Monitoring → Fund Utilization Monitoring)
 Read-only. The approved SAROs, Trust Funds and NDRRMC records with how much of each has been used; the details of one are its Status of Funds statement. See `system_docs/modules/FUND-UTILIZATION.md`.
