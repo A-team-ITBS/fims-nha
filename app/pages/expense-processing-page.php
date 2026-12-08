@@ -164,12 +164,14 @@ const ep_status = (status, stage) => status
 function ep_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 4000 }).fire({ icon: type, title: msg });
 }
+// `path` has no leading slash, e.g. ep_req('expense-processing/filters'). The sub-folder shim (_shared/subfolder-prefix.php) adds the
+// sub-folder to any quoted string that starts with a slash, so a leading slash here would request /fims-nha/api/fims-nha/expense-processing/….
 async function ep_req(path, params = {}) {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)).toString();
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
-    const res = await fetch(EP_API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
+    const res = await fetch(EP_API + '/' + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) throw new Error(json.message || 'HTTP ' + res.status);
     return json;
@@ -182,7 +184,7 @@ const ep_filters = () => ({
 // ── filters ──
 async function ep_loadFilters() {
     try {
-        const d = (await ep_req('/expense-processing/filters')).data;
+        const d = (await ep_req('expense-processing/filters')).data;
         $ep('ep-f-fy').insertAdjacentHTML('beforeend', d.fiscal_years.map(y => `<option value="${y}">${y}</option>`).join(''));
         if (d.fiscal_years.length) $ep('ep-f-fy').value = String(d.fiscal_years[0]);   // the latest year with DVs / JEVs
         $ep('ep-f-stage').insertAdjacentHTML('beforeend', d.stages.map(s => `<option value="${ep_esc(s.code)}">${ep_esc(s.name)}</option>`).join(''));
@@ -198,7 +200,7 @@ async function ep_load() {
     const seq = ++ep.seq;
     $ep('ep-body').innerHTML = '<tr><td colspan="9"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr>';
     try {
-        const r = await ep_req('/expense-processing/list', ep_filters());
+        const r = await ep_req('expense-processing/list', ep_filters());
         if (seq !== ep.seq) return;
         ep.rows = r.data || [];
         ep.totals = r.totals;
