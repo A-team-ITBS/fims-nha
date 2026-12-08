@@ -190,7 +190,10 @@ class RfaPrintService
         // Part II rows: ['text', label] or ['field', label, value, prefix].
         $partA = [
             ['text', 'a. Total estimated cost for the'],
-            ['project', PrintService::text($p['program_source_name'] ?? $p['project_name'] ?? '')],
+            // Hidden for now (asked to hide, not remove) — was PrintService::text($p['program_source_name'] ?? $p['project_name'] ?? ''),
+            // the Program Source of the RFA's first COB line, falling back to the Program/Sub-Program/Project's project_name.
+            // Restore by swapping the line below back to that expression.
+            ['project', ''],
             ['field', '   Project', $showSigned($a), 'P'],
             ['text', 'b. Total funds made available'],
             ['field', '   for the year amount to', $showSigned($b), ''],
