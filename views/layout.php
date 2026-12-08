@@ -15,7 +15,6 @@ $basePath = BasePath(true);
 <link rel="stylesheet" href="<?= $basePath ?>css/select2-bootstrap5.min.css?v=24.16.8">
 <link rel="stylesheet" href="<?= $basePath ?><?= Config("FONT_AWESOME_STYLESHEET") ?>?v=24.16.8">
 <link rel="stylesheet" href="<?= $basePath ?>adminlte3/css/<?= CssFile("adminlte.css") ?>?v=24.16.8">
-<link rel="stylesheet" href="<?= $basePath ?><?= CssFile(Config("PROJECT_STYLESHEET_FILENAME")) ?>?v=24.16.8">
 <script data-pace-options='<?= JsonEncode(Config("PACE_OPTIONS")) ?>' src="<?= $basePath ?>js/pace.js?v=24.16.8"></script><!-- Single quotes for data-pace-options -->
 <script src="<?= $basePath ?>js/ewcore.min.js?v=24.16.8"></script>
 <script>

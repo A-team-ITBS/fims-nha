@@ -2,7 +2,6 @@
 -- parent_id links a record to the record it was released/derived from
 -- (self-reference); multiple_node_id groups rows that were saved together.
 --   tracking_type_id   -> fims.fund_tracking_type.fund_tracking_type_id
---   nature_of_fund_id  -> fims.nature_of_fund.nature_of_fund_id
 --   status_id          -> fims.settings_status.id
 -- No FOREIGN KEY constraints are declared here (none were specified); add them
 -- in a later "alter_table" file if wanted.
@@ -13,13 +12,14 @@
 -- fund_source, funding_authority_type, document_reference_no, agreement_date, subject_to_liquidation and liquidation_deadline (Part 1 of a Trust Fund / NDRRMC
 -- record: the funding agreement) come from "03 - alter_table/91" in an existing database; a new database gets them here.
 -- external_fund_name (the name of an "Other External Funds" source) comes from "03 - alter_table/92" in an existing database; a new database gets it here.
+-- nature_of_fund_id is GONE ("03 - alter_table/94" drops it in an existing database); is_supplemental ("03 - alter_table/93") is the only thing it still told the application.
 -- Soft-deleted via deleted_at.
 CREATE TABLE IF NOT EXISTS fims.fund_tracking (
     id SERIAL PRIMARY KEY,
     fiscal_year INT4,
     tracking_type_id INT4,
     reference_id VARCHAR(225),        -- the SARO ID / NCA No. / Trust Fund No. / OR No. / NDRRMC ID of the record (was saro_id, was reference_number)
-    nature_of_fund_id INT4,
+    is_supplemental BOOLEAN NOT NULL DEFAULT FALSE,   -- TRUE = a Supplemental fund (listed on the Supplemental Fund Tracking page, left out of the other registries)
     description TEXT,                  -- was name (VARCHAR 225); long text since "03 - alter_table/46"
     sub_program VARCHAR(225),
     project_code VARCHAR(64),         -- the SARO's Project (fims.project.project_code, soft reference); sub_program holds its sub-program code
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS fims.fund_tracking (
 -- fund_tracking indexes
 CREATE INDEX IF NOT EXISTS idx_fund_tracking_fiscal_year ON fims.fund_tracking (fiscal_year);
 CREATE INDEX IF NOT EXISTS idx_fund_tracking_tracking_type_id ON fims.fund_tracking (tracking_type_id);
-CREATE INDEX IF NOT EXISTS idx_fund_tracking_nature_of_fund_id ON fims.fund_tracking (nature_of_fund_id);
+CREATE INDEX IF NOT EXISTS idx_fund_tracking_is_supplemental ON fims.fund_tracking (is_supplemental) WHERE is_supplemental;
 CREATE INDEX IF NOT EXISTS idx_fund_tracking_parent_id ON fims.fund_tracking (parent_id);
 CREATE INDEX IF NOT EXISTS idx_fund_tracking_multiple_node_id ON fims.fund_tracking (multiple_node_id);
 CREATE INDEX IF NOT EXISTS idx_fund_tracking_deleted_at ON fims.fund_tracking (deleted_at);
