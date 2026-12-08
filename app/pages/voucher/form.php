@@ -2066,6 +2066,26 @@ function vf_recalcAtc() {
 
 /* ── Accounting Entries (optional) — flat list of journal entry lines ──── */
 
+/** A payroll / payroll remittance DV's entry lines carry the DV's own Particulars (PayrollManagementService::dvData(),
+    DeductionRemittanceService::dvData()): editing the Particulars
+    updates every line that still has the old text; a line whose Particular was changed by hand is left alone. */
+(function vf_bindPayrollParticularsSync() {
+    const bind = () => {
+        const el = $vf('vf-particulars');
+        if (!el) return;
+        let prev = '';
+        el.addEventListener('focus', () => { prev = el.value.trim(); });
+        el.addEventListener('input', () => {
+            const now = el.value.trim();
+            if ((vf_payrollPeriodId || vf_remittanceId) && prev !== '') {
+                $vf('vf-jev-tbody').querySelectorAll('tr.vje-line .vje-line-desc').forEach(i => { if (i.value.trim() === prev) i.value = now; });
+            }
+            prev = now;
+        });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 function vf_addJevLine(d = null) {
     const lineId = ++vf_jevSeq;
     const tr = document.createElement('tr');
