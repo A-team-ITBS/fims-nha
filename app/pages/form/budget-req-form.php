@@ -2389,7 +2389,10 @@ async function bgr_postBody(url, method, body, docFiles) {
 // a plain string error message naming this block if something required is missing. `label` is how
 // this block is named in that message: "Program" in 'edit-program' mode (only ever one, no ordinal
 // needed) or "Program N" in 'add' mode (there may be several — see bgr_save).
-function bgr_buildProgramPayload(pblock, label) {
+// `sharedFileList`: 'add' mode posts every Program block in ONE request, so its staged upload Files
+// must share one flat doc_file_N index across ALL of them (bgr_save passes its own array in).
+// Omitted — 'edit-program', one request per block — each block gets its own list, indexed from 0.
+function bgr_buildProgramPayload(pblock, label, sharedFileList = null) {
     const programCode    = pblock.querySelector('.bgr-pblock-program').value;
     const subProgramCode = pblock.querySelector('.bgr-pblock-sub-program').value;
     if (!programCode) return `${label}: select a program.`;
@@ -2399,7 +2402,7 @@ function bgr_buildProgramPayload(pblock, label) {
     const rcId = $bgr('bgr-region').value;
 
     const projects = [];
-    const docFiles = []; // one flat list across every project block under THIS Program — see bgr_getProjectDocPayload()
+    const docFiles = sharedFileList ?? []; // see bgr_getProjectDocPayload()
     const blocks = pblock.querySelectorAll('.bgr-pblock-projects-wrap .bgr-block');
     for (let pi = 0; pi < blocks.length; pi++) {
         const block = blocks[pi];
@@ -2511,24 +2514,27 @@ async function bgr_save(ev) {
         return;
     }
 
-    // 'add' — one or more Program blocks (see "+ Add Program"), each its own POST /budget_req/add
-    // call, run SEQUENTIALLY (not Promise.all): every call targets the same (fiscal year, Region) —
-    // the first one may need to CREATE that header (BudgetReqService::addProgram, now keyed by the
-    // chosen Region's own rc_id, not FMD's own account) before the next can append another Program to
-    // it. Validate every block BEFORE saving any of them, so a mistake in block 3 doesn't leave
-    // blocks 1-2 already saved while block 3 is rejected.
+    // 'add' — one or more Program blocks (see "+ Add Program"), ALL sent in a SINGLE POST
+    // /budget_req/add (programs[]), saved in one server-side transaction. It used to be one call per
+    // block: that silently lost every block after the first whenever the (fiscal year, Region)
+    // header already existed past Draft — its COE side submitted — because block 1's own save stamps
+    // program_submitted_at on the header, which is exactly what the next call's "already submitted"
+    // guard rejects. One call reads that header state once and stamps it once; see
+    // BudgetReqService::addPrograms(). Blocks are still all validated here first, so a mistake in
+    // block 3 is reported before anything is sent.
     const pblocks  = document.querySelectorAll('#bgr-pblocks-wrap .bgr-pblock');
-    const payloads = [];
+    const programs = [];
+    const docFiles = []; // one flat doc_file_N index across EVERY block of this one request
     const seenCombos = new Map(); // "programCode|subProgramCode" -> the label that used it first
     for (let i = 0; i < pblocks.length; i++) {
         const label   = pblocks.length > 1 ? `Program ${i + 1}` : 'Program';
-        const payload = bgr_buildProgramPayload(pblocks[i], label);
+        const payload = bgr_buildProgramPayload(pblocks[i], label, docFiles);
         if (typeof payload === 'string') { bgr_showErr(payload); return; }
 
         // Same Program + Sub-Program can't be used by two blocks of the same request — their
-        // Projects belong under ONE Program block (BudgetReqService::programCombinationExists()
-        // rejects this same combination server-side too, including against Programs already saved
-        // on this header from an earlier submit).
+        // Projects belong under ONE Program block (BudgetReqService::addPrograms() rejects this same
+        // combination server-side too, including against Programs already saved on this header from
+        // an earlier submit).
         const combo = `${payload.programCode}|${payload.subProgramCode}`;
         if (seenCombos.has(combo)) {
             bgr_showErr(`${label} uses the same Program/Sub-Program as ${seenCombos.get(combo)} — add its Projects to that block instead of a new one.`);
@@ -2536,32 +2542,23 @@ async function bgr_save(ev) {
         }
         seenCombos.set(combo, label);
 
-        payloads.push(payload);
+        programs.push({ program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects });
     }
 
     window.PagePreloader?.show();
-    let savedCount = 0;
     try {
-        let lastJson = null;
-        for (const payload of payloads) {
-            const body = { fiscal_yr: fiscalYr, rc_id: regionId, program_code: payload.programCode, sub_program_code: payload.subProgramCode, projects: payload.projects };
-            lastJson = await bgr_postBody(`${BGR_API}/add`, 'POST', body, payload.docFiles);
-            if (!lastJson.success) {
-                // Every Program before this one already committed server-side (each call is its own
-                // transaction) — say so, rather than implying nothing was saved.
-                throw new Error(
-                    (savedCount > 0 ? `${savedCount} program(s) were already saved. ` : '')
-                    + (lastJson.message || `Failed to save program ${savedCount + 1}.`)
-                );
-            }
-            savedCount++;
-        }
-        const message = payloads.length > 1
-            ? `${savedCount} programs added to the budget request.`
-            : (lastJson.created_new_header ? 'Budget request created successfully.' : 'Program added to the existing budget request.');
+        const body = { fiscal_yr: fiscalYr, rc_id: regionId, programs };
+        const json = await bgr_postBody(`${BGR_API}/add`, 'POST', body, docFiles);
+        // One transaction — a failure here saved nothing at all, so there's no partial-save caveat
+        // to report any more.
+        if (!json.success) throw new Error(json.message || 'Failed to save the budget request.');
+
+        const message = programs.length > 1
+            ? `${programs.length} programs added to the budget request.`
+            : (json.created_new_header ? 'Budget request created successfully.' : 'Program added to the existing budget request.');
         bgr_toast(message, 'success');
         bgr_closeModal();
-        window.bgr_afterSave?.(mode, lastJson);
+        window.bgr_afterSave?.(mode, json);
     } catch (e) {
         bgr_showErr(e.message);
     } finally {

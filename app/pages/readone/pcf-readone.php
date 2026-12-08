@@ -149,6 +149,9 @@ let pcfv_currentAmount = 0;
 // The RFA this fund is already linked to (pcf.allocation_id), or 0 — decides whether the footer button
 // opens that RFA or raises a new one for the fund.
 let pcfv_currentAllocationId = 0;
+// The custodian's name, for the same handoff: an RFA raised for a fund is made out to its accountable
+// officer, so pcf_createRfa() carries it into the form's Payee.
+let pcfv_currentOfficerName = '';
 
 (function () {
     const bind = () => {
@@ -165,7 +168,7 @@ let pcfv_currentAllocationId = 0;
         $pcfv('pcfv-btn-rfa')?.addEventListener('click', () => {
             if (!pcfv_currentId) return;
             if (pcfv_currentAllocationId) pcf_viewRfa(pcfv_currentAllocationId);
-            else pcf_createRfa(pcfv_currentAmount, pcfv_currentId);
+            else pcf_createRfa(pcfv_currentAmount, pcfv_currentId, pcfv_currentOfficerName);
         });
         $pcfv('pcfv-btn-delete')?.addEventListener('click', async () => {
             const id = pcfv_currentId;
@@ -190,12 +193,14 @@ function pcfv_close() {
     pcfv_currentId = null;
     pcfv_currentAmount = 0;
     pcfv_currentAllocationId = 0;
+    pcfv_currentOfficerName = '';
 }
 
 async function pcfv_open(id) {
     pcfv_currentId = null;
     pcfv_currentAmount = 0;
     pcfv_currentAllocationId = 0;
+    pcfv_currentOfficerName = '';
     $pcfv('pcfv-title').textContent = 'Petty Cash Fund';
     $pcfv('pcfv-content').style.display = 'none';
     $pcfv('pcfv-content').innerHTML = '';
@@ -216,6 +221,7 @@ async function pcfv_open(id) {
         pcfv_currentId = json.data?.petty_cash_fund_id ?? id;
         pcfv_currentAmount = Number(json.data?.authorized_amount) || 0;
         pcfv_currentAllocationId = Number(json.data?.allocation_id) || 0;
+        pcfv_currentOfficerName = json.data?.officer_name || '';
         $pcfv('pcfv-btn-edit').disabled = false;
         $pcfv('pcfv-btn-rfa').disabled = false;
         $pcfv('pcfv-btn-delete').disabled = false;

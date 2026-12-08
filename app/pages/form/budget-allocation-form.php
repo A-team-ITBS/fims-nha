@@ -2727,6 +2727,19 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		} else {
 			// Default supporting document rows (create mode only)
 			addSupportingDocRow('Memo Proposal');
+
+			// Payee, when the opener named one — cbaModal.open(null, { payeeName }). The Petty Cash Fund
+			// registry's "Create RFA" sends its fund's accountable officer: a petty cash fund is advanced TO
+			// its custodian, so the payee is known before the form is even opened.
+			//
+			// Typed into the same box a user would type into, not a vendor pick: an accountable officer is a
+			// person on fims.accountable_officers, not a row in fims.vendors. postToApi() sends an unmatched
+			// typed name as payee_name (vendor_id null), which is exactly what this is. If the name DOES
+			// happen to match a vendor on file, vendEnsure() resolves it to that vendor — also correct.
+			if (CBA_OPEN_PAYEE) {
+				var payeeEl = vendEl('vendor_search');
+				if (payeeEl) payeeEl.value = CBA_OPEN_PAYEE;
+			}
 		}
 	}
 
@@ -7675,16 +7688,19 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// "wire once" flags and a cached <option> node that belong to one specific copy of the DOM:
 	// left over from a previous open they would point at removed elements, so the combobox
 	// search boxes would never get their listeners again on the second open.
-	// Set by cbaModal.open()'s `directCoe` / `requestedAmount` options, consumed once by
-	// switchToBlockMode(). Reset here so a plain open() after a COE one never inherits either.
+	// Set by cbaModal.open()'s `directCoe` / `requestedAmount` / `payeeName` options — the first two
+	// consumed by switchToBlockMode(), the third by cbaBoot()'s create branch. Reset here so a plain
+	// open() after one of those never inherits them.
 	var CBA_OPEN_DIRECT_COE = false;
 	var CBA_OPEN_REQUESTED_AMOUNT = 0;
+	var CBA_OPEN_PAYEE = '';
 
 	function cbaResetState() {
 		CBA_CREATED_AT = null;
 		CBA_REQUEST_DATE = null;
 		CBA_OPEN_DIRECT_COE = false;
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
+		CBA_OPEN_PAYEE = '';
 		var descHintReset = document.getElementById('project_description_autofill_hint');
 		if (descHintReset) { descHintReset.style.display = 'none'; descHintReset.textContent = ''; }
 		CBA_REQ_RC = Object.assign({ rc_id: '', rc_code: '', rc_name: '', office_type: '' }, CBA_CONFIG.requestingRc || {});   // back to the user's own RC
@@ -7765,6 +7781,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				// After the reset above, before cbaBoot() reads them.
 				CBA_OPEN_DIRECT_COE = !!(opts && opts.directCoe);
 				CBA_OPEN_REQUESTED_AMOUNT = (opts && Number(opts.requestedAmount)) || 0;
+				CBA_OPEN_PAYEE = (opts && typeof opts.payeeName === 'string') ? opts.payeeName.trim() : '';
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's
 				// "create" rendering, so the edit-only parts are switched on (or left off) now.

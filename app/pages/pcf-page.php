@@ -212,6 +212,10 @@ let pcf_officers = [];
 let pcf_rcs      = [];
 let pcf_funds    = [];
 let pcf_statuses = [];
+// The rows currently on screen, kept by pcf_renderTable() so a row action can read its OWN record
+// instead of having its values baked into an onclick — a custodian's name is free text (O'Brien,
+// "Dela Cruz, Jr.") and would need escaping for a JS string inside an HTML attribute to survive.
+let pcf_rows     = [];
 
 const $pcf = id => document.getElementById(id);
 
@@ -388,6 +392,7 @@ function pcf_statusBadge(row) {
 }
 
 function pcf_renderTable(rows, errMsg) {
+    pcf_rows = Array.isArray(rows) ? rows : [];
     const tbody = $pcf('pcf-tbody');
     if (errMsg) {
         tbody.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pcf_esc(errMsg)}</span></div></td></tr>`;
@@ -445,11 +450,11 @@ function pcf_actionMenu(r) {
             <div class="pcf-menu-divider"></div>
             <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();${rfaId
                 ? `pcf_viewRfa(${rfaId});`
-                : `pcf_createRfa(${Number(r.authorized_amount) || 0}, ${id});`}">
+                : `pcf_createRfaForRow(${id});`}">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-3-3v6m-7 7h14a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0015.586 3H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                 ${rfaId ? 'View RFA' : 'Create RFA'}
             </a>
-            ${rfaId ? `<a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_createCashAdvanceDv(${rfaId});">
+            ${rfaId ? `<a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_createCashAdvanceDv(${id});">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
                 Create Cash Advance DV
             </a>` : ''}
@@ -519,7 +524,15 @@ function pcf_view(id) {
    (memo-req-page.php's mrq_openFromUrl()). Same handoff payroll-page.php's own Create RFA uses,
    except that one has a record to open (?open=<allocation id>) and this one does not: a petty cash
    fund has no RFA of its own to continue, so the form opens empty for the user to fill in. */
-function pcf_createRfa(authorizedAmount, fundId) {
+/* Row Actions → Create RFA. Reads the row back out of pcf_rows so the custodian's name travels without
+   being escaped into an onclick attribute — see pcf_rows' own note. */
+function pcf_createRfaForRow(fundId) {
+    const r = pcf_rows.find(x => Number(x.petty_cash_fund_id) === Number(fundId));
+    if (!r) return;
+    pcf_createRfa(r.authorized_amount, r.petty_cash_fund_id, r.officer_name);
+}
+
+function pcf_createRfa(authorizedAmount, fundId, payeeName) {
     // &coe=1: open the form with its first COE Account block already added. A petty cash fund is drawn
     // against a COE account code directly — there is no CBA or Project behind it — so the user would
     // otherwise land on an empty Funding Allocations section and have to press "+ Add COE Account"
@@ -534,11 +547,17 @@ function pcf_createRfa(authorizedAmount, fundId) {
     // actually saves, writes its allocation_id onto the fund (mrq_onMemoSaved() -> PATCH
     // /petty-cash-funds/update/{id}) — which is what turns this action into "View RFA" afterwards.
     // Nothing is written now: a user who abandons the form leaves the fund exactly as it was.
+    //
+    // &payee=: the fund's accountable officer, filled into the RFA's Payee. A petty cash fund is advanced
+    // TO its custodian, so the payee is known before the form is opened — and because the RFA carries it,
+    // the Cash Advance DV raised against that RFA later inherits it rather than being typed twice.
     const amount = Number(authorizedAmount) || 0;
     const id = Number(fundId) || 0;
+    const payee = String(payeeName || '').trim();
     window.location.href = PCF_RFA_URL + '?open=new&coe=1'
         + (amount > 0 ? '&amount=' + encodeURIComponent(amount) : '')
-        + (id > 0 ? '&pcf=' + encodeURIComponent(id) : '');
+        + (id > 0 ? '&pcf=' + encodeURIComponent(id) : '')
+        + (payee ? '&payee=' + encodeURIComponent(payee) : '');
 }
 
 /* Row Actions → View RFA: the fund already has one, so this opens it on the Memo Request page rather
@@ -548,12 +567,15 @@ function pcf_viewRfa(allocationId) {
 }
 
 /* Row Actions → Create Cash Advance DV: the Disbursement Voucher that actually releases the cash to the
-   custodian. Raised on the Voucher page against the fund's own RFA (?rfa=<allocation id> ->
-   vf_openForRfa(), the same shape as its ?po= / ?payroll= / ?remittance= handoffs) — the RFA is the
-   obligation the DV pays out against, so picking it fills the claimant, amount, particulars and entry.
-   Offered only once the fund HAS an RFA: there is nothing to draw against before that. */
-function pcf_createCashAdvanceDv(allocationId) {
-    window.location.href = PCF_VOUCHER_URL + '?rfa=' + encodeURIComponent(allocationId);
+   custodian. Raised on the Voucher page (?pcf=<fund id> -> vf_openForPcf(), the same shape as its ?po= /
+   ?payroll= / ?remittance= handoffs).
+
+   The FUND is sent, not its RFA, because the DV wants both halves of it: the RFA it was established by
+   (the obligation this pays out against, which brings the amount, particulars and entry with it) and its
+   accountable officer. Offered only once the fund HAS an RFA — there is nothing to draw against before
+   that — and the opener reads pcf.allocation_id back out of the fund itself. */
+function pcf_createCashAdvanceDv(fundId) {
+    window.location.href = PCF_VOUCHER_URL + '?pcf=' + encodeURIComponent(fundId);
 }
 
 /* ── Status / delete ───────────────────────────────────────── */

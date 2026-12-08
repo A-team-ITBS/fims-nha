@@ -395,20 +395,23 @@ function mrq_openFromUrl() {
     const id = Number(want);
     if (want !== 'new' && !id) return;   // anything else: leave the address alone and do nothing
     // ?coe=1 alongside ?open=new asks for a COE Account block up front, ?amount= pre-fills that block's
-    // Requested Amount, and ?pcf= names the petty cash fund this RFA is being raised FOR — remembered
-    // here and written onto that fund once the RFA actually saves (mrq_onMemoSaved() below). All three
-    // are dropped from the address with `open`, so a reload is a plain "New" rather than silently
-    // re-seeding a block, an amount, and a link to a fund.
+    // Requested Amount, ?payee= fills the Payee (the fund's accountable officer — the custodian a petty
+    // cash advance is made out to), and ?pcf= names the petty cash fund this RFA is being raised FOR,
+    // remembered here and written onto that fund once the RFA actually saves (mrq_onMemoSaved() below).
+    // All four are dropped from the address with `open`, so a reload is a plain "New" rather than
+    // silently re-seeding a block, an amount, a payee, and a link to a fund.
     const coe = url.searchParams.get('coe') === '1';
     const amount = Number(url.searchParams.get('amount')) || 0;
+    const payee = (url.searchParams.get('payee') || '').trim();
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
     url.searchParams.delete('open');
     url.searchParams.delete('coe');
     url.searchParams.delete('amount');
     url.searchParams.delete('pcf');
+    url.searchParams.delete('payee');
     history.replaceState(null, '', url);
     if (want === 'new') {
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount } : undefined);
+        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee } : undefined);
     } else {
         mrq_edit(id);
     }
@@ -789,9 +792,10 @@ async function mrq_onMemoSaved({ allocationId, edit }) {
 window.mrq_onMemoSaved = mrq_onMemoSaved;
 
 // opts is handed straight to the form modal — { directCoe: true } opens a new RFA/LAA with its first
-// COE Account block already added, and { requestedAmount: n } pre-fills that block's Requested
-// Amount. The Petty Cash Fund registry's "Create RFA" arrives with both (?open=new&coe=1&amount=…,
-// the amount being the fund's Authorized Amount — see mrq_openFromUrl()).
+// COE Account block already added, { requestedAmount: n } pre-fills that block's Requested Amount, and
+// { payeeName } fills the Payee. The Petty Cash Fund registry's "Create RFA" arrives with all three
+// (?open=new&coe=1&amount=…&payee=…): the fund's Authorized Amount and its accountable officer, the
+// custodian the advance is made out to — see mrq_openFromUrl().
 function mrq_new(opts) {
     if (!window.cbaModal) {
         mrq_toast('The memo request form could not be loaded. Please refresh the page.', 'error');

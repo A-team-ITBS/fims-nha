@@ -2357,25 +2357,67 @@ async function vf_openForPo(poNumber) {
 }
 
 /**
- * The Petty Cash Fund registry's "Create Cash Advance DV" (Voucher?rfa={allocation_id}): a new DV with that RFA already
- * picked, which is how a petty cash fund's cash advance is drawn — the fund's establishing RFA (fims.petty_cash_funds
- * .allocation_id) is the obligation the DV pays out against.
+ * A new DV against ONE named RFA (Voucher?rfa={allocation_id}) — the generic handoff for any page that already knows
+ * which RFA a voucher should draw on.
  *
- * Picked by allocation_id, not by hunting for a PO like vf_openForPo() above: the registry already knows exactly which
- * RFA it means. vf_selectRfa() then fills the claimant, amount, particulars and entry the same as a manual pick.
+ * Picked by allocation_id, not by hunting for a PO like vf_openForPo() above: the caller knows exactly which RFA it
+ * means. vf_selectRfa() then fills the amount, particulars and entry the same as a manual pick.
  *
  * An RFA that is not in vf_rfas is one the DV form will not offer — not approved yet, or already carrying a DV — so say
  * which of those it is rather than opening a blank form that silently lost the link.
+ *
+ * Returns whether the RFA was actually picked, so a caller that adds its own fields on top (vf_openForPcf) can stop
+ * rather than decorate a form that has no RFA on it.
  */
 async function vf_openForRfa(allocationId) {
     await vf_open(0);
     const rfa = vf_rfas[Number(allocationId)];
     if (!rfa) {
         vf_showErrors(['That RFA is not available for a new DV — it may not be approved yet, or it may already have a Disbursement Voucher.']);
-        return;
+        return false;
     }
     vf_selectRfa(rfa.allocation_id);                                  // clears the search box and loads the RFA's details…
     $vf('vf-rfa-search').value = $vf('vf-rfa-search').dataset.auto = rfa.allocation_number || '';   // …and shows which RFA it picked
+    return true;
+}
+
+/**
+ * The Petty Cash Fund registry's "Create Cash Advance DV" (Voucher?pcf={petty_cash_fund_id}): the DV that releases the
+ * cash to a Petty Cash Custodian.
+ *
+ * The FUND is handed over rather than its RFA alone, because the DV wants both halves of it:
+ *   · the RFA it was established by (fims.petty_cash_funds.allocation_id) — the obligation this pays out against, which
+ *     vf_openForRfa() above picks exactly as a manual pick would;
+ *   · its accountable officer — the custodian IS the claimant. The RFA raised from the registry already carries that
+ *     name as its payee, so this is belt-and-braces: it fills the box for an RFA that was raised some other way, or
+ *     before the registry started sending the payee at all.
+ *
+ * Only the NAME is set: fims.accountable_officers holds no TIN and no address — those boxes are fed by the vendor list,
+ * and a custodian is not a vendor — so they are left for the preparer rather than filled with the office's details
+ * standing in for the person's.
+ */
+async function vf_openForPcf(fundId) {
+    window.PagePreloader?.show();
+    let fund;
+    try {
+        fund = (await vf_getJson('petty-cash-funds/read/' + Number(fundId))).data || {};
+    } catch (e) {
+        await vf_open(0);
+        vf_showErrors([e.message]);
+        return;
+    } finally {
+        window.PagePreloader?.hide();
+    }
+
+    if (!fund.allocation_id) {
+        await vf_open(0);
+        vf_showErrors([`Petty cash fund ${fund.pcf_number || '#' + Number(fundId)} has no RFA yet — raise one from the registry first.`]);
+        return;
+    }
+    // Resets the form and picks the RFA; false means it said why and there is nothing to add to.
+    if (!await vf_openForRfa(fund.allocation_id)) return;
+    // After the RFA, not before: vf_open(0) clears the claimant on its way through.
+    if (fund.officer_name && !$vf('vf-claimant').value.trim()) $vf('vf-claimant').value = fund.officer_name;
 }
 
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
