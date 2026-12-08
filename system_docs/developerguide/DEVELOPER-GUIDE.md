@@ -158,9 +158,10 @@ route. Recipe, with a real example (`BudgetReqPage`):
    for role-based UI gating (see §5), fetches data client-side with
    `'X-Authorization': 'Bearer ' + ew.API_JWT_TOKEN`. Styling: wrap the page in
    `<div id="<x>-root" class="nha-root">`, start it with the `app-page-header` banner and build it from the
-   global classes in `_shared/css/nha-fims.css` — look for an existing class first and write a page style
-   only when none fits; no new stylesheet, no font `<link>`, no hard-coded font sizes or colours (see
-   **§5 → Global styles**).
+   global classes in `_shared/css/nha-fims.css`. **Required:** use its classes and variables before writing
+   any page `<style>` or inline style, in the order given in **§5 → Global styles** ("REQUIRED: use
+   `nha-fims.css` before you write a custom style"). No new stylesheet, no font `<link>`, no hard-coded font
+   sizes, colours, radii or shadows.
 4. **Page class** — `models/BudgetReqPage.php`. Clone of an existing single-page model
    (e.g. `models/MainDashboard.php`), renaming `PageObjName` / `CurrentPageName` / breadcrumb /
    heading. PSR-4 autoload — no `composer dump-autoload` needed for a new class under `models/`.
@@ -260,14 +261,46 @@ the opt-in `.nha-legacy` form kit → token wiring.
 - Use the **type scale** and **`u-` utilities** instead of hard-coded `font-size` / `font-weight` / `font-family`.
 - Colours: use the `--afims-*` tokens (or the `.nha-root` vars such as `--navy`, `--txt`, `--muted`), never a bare
   hex, so dark mode works by itself. Dark-mode overrides use `html.afims-dark[data-bs-theme="dark"] …`.
-- **Shared classes first — a page style is the last resort.** Before writing any CSS for a page, search
-  `_shared/css/nha-fims.css` for a class that already does it, and use it, together with the `u-` utilities and the
-  tokens. Only when nothing there fits:
-  1. if other pages could use it too, add it to `nha-fims.css` (in section 6, with a comment saying what it is for and
-     its class names) and use it from there;
-  2. only a rule that is truly specific to this one page (for example a table's `min-width`) goes in the page's own
-     `<style>` block, every selector scoped under the page root id (`#bgr-root .my-thing { … }`), using tokens
-     (`var(--fs-sm)`, `var(--font-mono)`, `var(--bdr)`, `--afims-*`), never hard-coded px font sizes, font names or hex colours.
+- **REQUIRED: use `nha-fims.css` before you write a custom style.** Every page must be styled from the classes and
+  variables in `_shared/css/nha-fims.css` (plus the `--afims-*` colour tokens from `_shared/css/custom.css`). A page
+  `<style>` block, an inline `style="…"` attribute or a style set from JavaScript (`el.style.color = …`) is allowed
+  **only after** you have followed these steps in this order:
+  1. **Search the stylesheet for a class.** Look in `_shared/css/nha-fims.css` (the class list is in the comment above
+     section 6, and the table below covers the common needs) and in the `u-` utilities. If one does the job, use it.
+     Combining classes (`nha-btn nha-btn-sm`, `amt-cell u-nowrap`) is the normal way to get a variant.
+  2. **If no class fits but other pages could use it, add it to `nha-fims.css`.** Put it in section 6 with a comment
+     saying what it is for and its class names, build it from the variables below, and use it from there. Don't
+     keep it in the page, even if only one page uses it today.
+  3. **Only a rule that is truly specific to this one page goes in the page's own `<style>` block** (for example
+     one table's `min-width`, or a column width). Every selector is scoped under the page root id
+     (`#bgr-root .my-thing { … }`), and every value comes from a **variable** in the table below: no hard-coded
+     px font sizes, font names, hex / `rgb()` colours, radii or shadows.
+  4. **Inline styles** are only for a value computed at run time (a bar's `width:${pct}%`) and for showing / hiding
+     an element (`display: none`). Anything else is a class.
+
+  When a page does need its own `<style>`, add a short comment above each rule saying why no shared class could do
+  it. Code review sends back a page whose `<style>` repeats something `nha-fims.css` already has.
+
+  **Variables a page style must use** (never write the raw value):
+
+  | For | Use | Defined in |
+  |---|---|---|
+  | Font family | `--font-body`, `--font-heading`, `--font-mono` (inside `.nha-root` also `--font`, `--mono`) | `nha-fims.css` §2 |
+  | Font size | `--fs-2xs` `--fs-xs` `--fs-sm` `--fs-base` `--fs-md` `--fs-lg` `--fs-xl` `--fs-2xl` `--fs-3xl` (table below) | `nha-fims.css` §2 |
+  | Font weight / line height / letter spacing | `--fw-normal` … `--fw-bold`, `--lh-none` … `--lh-relaxed`, `--ls-tight` … `--ls-wider` | `nha-fims.css` §2 |
+  | Text colour | `--txt` (main), `--body` / `--sec` (secondary), `--muted` (disabled), `--navy` (headings) | `.nha-root` (§6) |
+  | Surfaces and borders | `--card`, `--surf`, `--surf2`, `--bdr`, `--bdr-lt`, `--navy-lt`, `--navy-bdr` | `.nha-root` (§6) |
+  | Status colours (text / soft background) | `--green` `--green-bg` `--green-txt`, `--red` `--red-bg` `--red-txt`, `--amber` `--amber-bg` `--amber-txt`, `--blue-bg` `--blue-txt` (also teal / purple / orange) | `.nha-root` (§6) |
+  | Radius / shadow | `--r` (12px), `--rs` (7px), `--rxs` (5px); `--sh-sm`, `--sh-md`, `--sh-hdr` | `.nha-root` (§6) |
+  | Page spacing / modal width | `--page-gutter`, `--page-pad-y`, `--page-max-width`; modal widths only through the `u-modal-*` classes | `nha-fims.css` §2 |
+  | Any other colour (outside `.nha-root`, charts, sidebar) | `--afims-*`, e.g. `--afims-primary`, `--afims-text-muted`, `--afims-border`, `--afims-chart-1` … `-6` | `_shared/css/custom.css` |
+
+  The `.nha-root` variables only exist inside an element with `class="nha-root"`; outside it, use the `--afims-*`
+  token the variable points to. Both switch to the dark palette by themselves, which a raw hex can't do.
+
+  **Before you commit a page, check it:** search the page for `<style`, `style="` and `.style.`, and for `px`, `#` hex
+  colours, `rgb(` and font names inside them. Each hit must be a step-3 or step-4 case above; anything else moves
+  to a shared class.
 
   Common needs and the class to use:
 
@@ -1461,3 +1494,5 @@ person knows what changed and when.
 4. Re-read §4 of this guide before building your first new page, so you pick the right pattern
    (generated CRUD vs. hand-built custom page vs. pure API+page) instead of over- or
    under-building.
+5. Read **§5 → Global styles** before writing any CSS. Styling a page from the classes and variables in
+   `_shared/css/nha-fims.css` is required; a page's own `<style>` is the last step, not the first.
