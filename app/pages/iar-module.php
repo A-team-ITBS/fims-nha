@@ -278,14 +278,13 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                             <th>Project Name</th>
                             <th>Contractor</th>
                             <th>Regional Office/District Office</th>
-                            <th>Category</th>
                             <th style="text-align:right;">Revised Contract Cost</th>
                             <th>% Accomplishment</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody id="ifr-tbody">
-                        <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                        <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                     </tbody>
                 </table>
             </div>

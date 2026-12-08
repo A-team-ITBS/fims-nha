@@ -59,31 +59,39 @@ $_fr_api = Config('API.FIMS_URL');
 // WHO MAY MANAGE FUNDS — decided by the user's office (uac.users.rc_id):
 //   the Financial Management Department (its rc_code 35-074-0000000-032 — compared by rc_code, not rc_id, whose format differs between datasets; rc_id 013 here)
 //   and the superadmin (the built-in administrator, or a user whose level list has -1) get everything: the "+" New Record, the "+" beside a SARO's NCA / a
-//   Trust Fund's OR, Edit, Create JEV, Submit for Approval, Approve / Return (when they are its approver) and Delete.
+//   Trust Fund's OR, Edit, Create JEV, Submit for Approval, Approve / Return (a record that is For Approval — FMD or the admin, 12-08) and Delete.
 //   Everybody else — Accounting, every other office, a user with no RC — gets View Details only.
 // The same rule as FundTrackingAllocationService::canManageFunds (GlobalService::isFmdUser / isSuperAdminUser), which the API enforces: the write routes of
 // app/routes/fund_tracking.php refuse everybody else with a 403, and the approval flags of each row (can_edit / can_submit / can_approve / can_return)
 // are false for them. FAILS CLOSED: a user that cannot be looked up, or a failed lookup, only reads.
-// "Create JEV" (a SARO row's Actions menu) goes to the Journal Entry Voucher page with that SARO's Reference ID already in the form's Reference No.
+// "Create JEV" (a SARO row's Actions menu) is NOT part of that: it is for the ACCOUNTING DEPARTMENT — the logged-in user's office is the Accounting Department
+// (rc_code 35-074-0000000-031, rc_id 012 here; compared by rc_code like FMD's, whose rc_id format differs between datasets) — and for the ADMIN (the superadmin: the
+// built-in administrator, or a user whose level list has -1). FMD does not get it by being FMD. An Accounting user therefore sees View Details + Create JEV and none
+// of the fund write actions above. It goes to the Journal Entry Voucher page with that SARO's Reference ID already in the form's Reference No.
 // (`JournalEntryVoucher?new_jev_saro=<Reference ID>`, handled by journal-entry-voucher.php) — the JEV page and its API keep their own permissions.
+// FAILS CLOSED like the rule above: no RC, or a failed lookup, is no button (the administrator is recognised from the session, so a failed lookup does not lock them out).
 $_fr_userId = (int) CurrentUserID();
-$_fr_canManage = $_fr_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
-if (!$_fr_canManage && $_fr_userId > 0) {
+$_fr_isAdmin = $_fr_userId === -1 || in_array(-1, array_map('intval', explode(',', (string) CurrentUserLevel())), true);
+$_fr_canManage = $_fr_isAdmin;
+$_fr_canCreateJev = $_fr_isAdmin;
+if ($_fr_userId > 0) {
     try {
         $_fr_u = ExecuteRow(
             'SELECT u.user_level_id, rc.rc_code FROM uac.users u LEFT JOIN fims.responsibility_code rc ON rc.rc_id = u.rc_id WHERE u.user_id = '.$_fr_userId,
             'DB'
         ) ?: null;
         if ($_fr_u) {
-            $_fr_canManage = in_array('-1', array_map('trim', explode(',', (string) ($_fr_u['user_level_id'] ?? ''))), true)
-                || trim((string) ($_fr_u['rc_code'] ?? '')) === '35-074-0000000-032';
+            $_fr_rcCode = trim((string) ($_fr_u['rc_code'] ?? ''));
+            $_fr_isAdmin = $_fr_isAdmin || in_array('-1', array_map('trim', explode(',', (string) ($_fr_u['user_level_id'] ?? ''))), true);
+            $_fr_canManage = $_fr_isAdmin || $_fr_rcCode === '35-074-0000000-032';
+            $_fr_canCreateJev = $_fr_isAdmin || $_fr_rcCode === '35-074-0000000-031';
         }
     } catch (\Throwable $e) {
-        $_fr_canManage = false;
+        $_fr_canManage = $_fr_isAdmin;       // what the session alone says: the administrator keeps the page, everybody else only reads
+        $_fr_canCreateJev = $_fr_isAdmin;
         LogError('fund-registry-page: could not look up the current user\'s office / level — '.$e->getMessage());
     }
 }
-$_fr_canCreateJev = $_fr_canManage;
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -573,14 +581,14 @@ $_fr_canCreateJev = $_fr_canManage;
 
 const FR_API = <?= json_encode($_fr_api) ?>;
 const FR_CAN_MANAGE = <?= json_encode($_fr_canManage) ?>;   // FMD / superadmin: every write action; everybody else View Details only (the API refuses them too)
-const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // FMD / superadmin — the SARO row's "Create JEV" action
+const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // the Accounting Department (rc_code 35-074-0000000-031) or the admin — the SARO row's "Create JEV" action
 const FR_U = {
     list:     FR_API + '/fund_tracking/list',
     read:     id => FR_API + '/fund_tracking/read/' + encodeURIComponent(id),
     del:      id => FR_API + '/fund_tracking/delete/' + encodeURIComponent(id),
     submit:   id => FR_API + '/fund_tracking/submit/' + encodeURIComponent(id),     // a SARO / Trust Fund / NDRRMC record: Draft / Returned -> For Approval
-    approve:  id => FR_API + '/fund_tracking/approve/' + encodeURIComponent(id),    // For Approval -> Approved (its approver only)
-    ret:      id => FR_API + '/fund_tracking/return/' + encodeURIComponent(id),     // For Approval -> Returned, body { remarks } (its approver only)
+    approve:  id => FR_API + '/fund_tracking/approve/' + encodeURIComponent(id),    // For Approval -> Approved (FMD or the admin only)
+    ret:      id => FR_API + '/fund_tracking/return/' + encodeURIComponent(id),     // For Approval -> Returned, body { remarks } (FMD or the admin only) — the "reject"
     summary:  FR_API + '/fund_tracking/fund_sourcing_determination',
     years:    FR_API + '/fiscal_year/all',
     types:    FR_API + '/fund-tracking-type/all',
@@ -880,7 +888,7 @@ function fr_toolsCell(r) {
         a.can_approve ? item('', FR_CHECK_ICON, 'Approve', `fr_decide(${id}, 'approve')`) : '',
         a.can_return ? item('', FR_RETURN_ICON, 'Return', `fr_decide(${id}, 'return')`) : '',
     ].join('') : '';
-    // Create JEV: a SARO that has no Journal Entry Voucher yet, for FMD / the superadmin (FR_CAN_CREATE_JEV) — see fr_createJev
+    // Create JEV: a SARO that has no Journal Entry Voucher yet, for the Accounting Department or the admin (FR_CAN_CREATE_JEV) — see fr_createJev
     const jev = type === 'SARO' && FR_CAN_CREATE_JEV && r.reference_id && !fr_hasJev(r)
         ? `<button type="button" role="menuitem" class="nha-menu-item" data-ref="${fr_esc(r.reference_id)}" onclick="fr_closeMenus();fr_createJev(this.dataset.ref)">${FR_JEV_ICON}Create JEV</button>` : '';
     return `
@@ -1089,7 +1097,7 @@ function fr_balanceCell(r) {
 const fr_hasJev = r => (parseInt(r.jev_count, 10) || 0) > 0;
 
 // "Create JEV" (the SARO row's Actions menu): leaves for the Journal Entry Voucher page, which opens its Add form with this SARO's Reference ID already in
-// "Reference No." (journal-entry-voucher.php, `new_jev_saro`). A relative address, like the page's other JEV link. Only FMD / the superadmin are offered it.
+// "Reference No." (journal-entry-voucher.php, `new_jev_saro`). A relative address, like the page's other JEV link. Only the Accounting Department and the admin are offered it.
 function fr_createJev(ref) {
     if (!FR_CAN_CREATE_JEV || !ref) return;
     window.location.href = 'JournalEntryVoucher?new_jev_saro=' + encodeURIComponent(ref);
@@ -1676,8 +1684,8 @@ function fr_addOr(id) {
 }
 
 /* ── The flow of a SARO / Trust Fund / NDRRMC record: Submit for Approval / Approve / Return ──────────────────────────────────────────
-   POST /fund_tracking/submit|approve|return/{id}. The API decides who may (an approver is set in Settings — the For Approval status's next actors, the same for the three kinds;
-   a superadmin always can) and re-checks everything, so a refusal comes back with its reason and is shown as it comes (a submit with an incomplete Part 1 / Part 2 says what is
+   POST /fund_tracking/submit|approve|return/{id}. The API decides who may (the Financial Management Department — rc_code 35-074-0000000-032, rc_id 013 — or the admin / superadmin, the same for the three kinds;
+   the For Approval status's next actors in Settings are no longer consulted) and re-checks everything, so a refusal comes back with its reason and is shown as it comes (a submit with an incomplete Part 1 / Part 2 says what is
    missing — Edit the record and finish it). An approve asks first, a return asks for the reason. After either, the cards and the table refresh, staying on the current page. */
 // what the record is called in the messages: "SARO", "Trust Fund", "NDRRMC"
 function fr_flowName(id) {
