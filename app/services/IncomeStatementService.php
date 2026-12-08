@@ -14,7 +14,8 @@ use PHPMaker2024\FIMS as App;
  *     statement covers ONE fiscal year, so postings are filtered to fiscal_yr = the requested year
  *     exactly (fiscal_yr is nullable on the GL, so posting_date's year is the fallback, same as
  *     BalanceSheetService). The single-entity query also returns the prior year's total for the
- *     comparative column.
+ *     comparative column. The year's Closing Entry (CLOSING JEV) is left out — see NOT_CLOSING_SQL.
+ *   - Opening Balances don't apply: they cover permanent accounts (Asset/Liability/Equity) only.
  *   - Hierarchy: every Revenue (4) / Expense (5) leaf account is tagged with its level-2 "group"
  *     (e.g. "4-02 Service and Business Income", the child of the class root "4-00-00-000 Revenue")
  *     and, where the chart goes one level deeper, its level-3 "subgroup" (e.g. "4-02-01 Service
@@ -58,6 +59,33 @@ class IncomeStatementService
         'losses'                      => ['label' => 'Less: Losses',                                'sign' => -1, 'order' => 5],
         'subsidy_income'              => ['label' => 'Add (Deduct): Subsidy Income',                'sign' => 1,  'order' => 6],
     ];
+
+    // A fiscal year's Closing Entry (ClosingBalanceService — a CLOSING-classified JEV dated Dec 31 of that same year)
+    // zeroes every Revenue/Expense account by sweeping it into Equity. Summed in with the year's other postings, it would
+    // make a closed year's Income Statement read all zeros, so its lines (and a reversal's offsetting lines, which carry
+    // the same jev_id) are left out. Condition on fims.general_ledger aliased `g`.
+    private const NOT_CLOSING_SQL = "NOT EXISTS (SELECT 1 FROM fims.journal_entry_vouchers cj WHERE cj.jev_id = g.jev_id AND cj.jev_classification = 'CLOSING')";
+
+    /**
+     * The POSTED Closing Entry JEVs of these fiscal years (one book, or every book), for the page's note that the statement
+     * leaves them out. A reversed Closing Entry isn't listed — its lines and their reversal cancel out anyway.
+     *
+     * @return array<int, array{jev_id: int, jev_no: string, fiscal_yr: int, book_id: int, book_name: ?string}>
+     */
+    private function closingJevs(array $years, ?int $bookId): array
+    {
+        return App\ExecuteRows(
+            "SELECT j.jev_id, j.jev_no, j.fiscal_yr, j.book_id, b.name AS book_name
+             FROM fims.journal_entry_vouchers j
+             JOIN fims.settings_status st ON st.id = j.status_id AND st.name = 'POSTED'
+             LEFT JOIN fims.books b ON b.book_id = j.book_id
+             WHERE j.jev_classification = 'CLOSING'
+               AND j.fiscal_yr IN (" . implode(', ', array_map('intval', $years)) . ')'
+               . ($bookId !== null ? ' AND j.book_id = ' . (int) $bookId : '') . '
+             ORDER BY j.fiscal_yr DESC, j.jev_no',
+            'DB'
+        ) ?: [];
+    }
 
     /** Same recursive CTEs as BalanceSheetService::hierarchyCte() — see that file for how they work. */
     private function hierarchyCte(): string
@@ -122,6 +150,7 @@ class IncomeStatementService
                      JOIN {$this->tableCoa} c ON c.account_code = g.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
                      WHERE ({$yr} = {$fy} OR {$yr} = {$prev}){$book}
+                       AND " . self::NOT_CLOSING_SQL . "
                      GROUP BY gl_of.gl_account_id
                  )
                  SELECT gl.account_code,
@@ -149,8 +178,10 @@ class IncomeStatementService
             ) ?: [];
 
             $mode = in_array($viewMode, self::VIEW_MODES, true) ? $viewMode : 'consolidated';
+            $data = $this->build($rows, $fy, $prev, $bookId, $mode);
+            $data['closing_jevs'] = $this->closingJevs([$fy, $prev], $bookId);
 
-            return ['success' => true, 'data' => $this->build($rows, $fy, $prev, $bookId, $mode)];
+            return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {
             App\LogError('IncomeStatementService::fetchIncomeStatement ' . $e->getMessage());
 
@@ -180,6 +211,7 @@ class IncomeStatementService
                      JOIN {$this->tableCoa} c ON c.account_code = g.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
                      WHERE {$yr} = {$fy}
+                       AND " . self::NOT_CLOSING_SQL . "
                      GROUP BY gl_of.gl_account_id, g.book_id
                  )
                  SELECT gl.account_code,
@@ -205,7 +237,10 @@ class IncomeStatementService
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $this->buildConsolidated($rows, $fy)];
+            $data = $this->buildConsolidated($rows, $fy);
+            $data['closing_jevs'] = $this->closingJevs([$fy], null);
+
+            return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {
             App\LogError('IncomeStatementService::fetchConsolidatedIncomeStatement ' . $e->getMessage());
 

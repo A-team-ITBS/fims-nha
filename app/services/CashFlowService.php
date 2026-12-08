@@ -11,9 +11,15 @@ use PHPMaker2024\FIMS as App;
  * column, Current Year / Previous Year).
  *
  * Supports both Direct and Indirect methods:
- *   - Direct Method (default): every line is a named cash inflow or outflow, not a reconciliation from surplus.
- *   - Indirect Method: reconciles from Net Income → Operating Cash Flow via adjustments for
- *     non-cash items (depreciation, amortization) and working capital changes.
+ *   - Indirect Method (default): reconciles from Net Income → Operating Cash Flow via adjustments for
+ *     non-cash items (depreciation, amortization) and the year's changes in working capital
+ *     (current receivables/inventories and current liabilities — NOT cash itself, which is the result).
+ *   - Direct Method: every line is a named cash inflow or outflow, not a reconciliation from surplus.
+ *
+ * Year-end Closing Entry: its lines (a CLOSING JEV dated Dec 31 — ClosingBalanceService) are left out
+ * of every movement here (NOT_CLOSING_SQL). It only moves the year's revenue/expense result into
+ * Equity — no cash moves — but it reverses every Revenue/Expense account, so counted in it would zero
+ * the revenue/expense-based lines (and Net Income, which IncomeStatementService already excludes it from).
  *
  * How each line is derived
  *   Unlike the Income Statement/Balance Sheet (which roll up by chart-of-accounts hierarchy),
@@ -35,7 +41,10 @@ use PHPMaker2024\FIMS as App;
  *   two lines use the net movement of those specific cash accounts instead of 0.
  *
  * Cash and Cash Equivalents, Beginning/Ending
- *   Beginning = cumulative balance (all postings before the fiscal year) of every 1-01 account.
+ *   Beginning = the 1-01 accounts' balance at January 1, per book, by the same rule as the Balance
+ *   Sheet (BalanceSheetService::anchorCte()): the book's Opening Balance for that year (its record-only
+ *   OPENING JEV, alter 93) if it has one; else its latest earlier Opening Balance + the GL postings
+ *   since; else every posting before the year. See cashBalanceBefore().
  *   Ending is NOT re-queried — it is Beginning + Net Increase/(Decrease), the statement's own
  *   arithmetic, so the three activity sections and the cash roll-forward always tie out.
  */
@@ -43,6 +52,9 @@ class CashFlowService
 {
     private string $tableGl  = 'fims.general_ledger';
     private string $tableCoa = 'fims.chart_of_accounts';
+
+    // Excludes the year-end Closing Entry's lines (see the class doc comment). Condition on fims.general_ledger aliased `g`.
+    private const NOT_CLOSING_SQL = "NOT EXISTS (SELECT 1 FROM fims.journal_entry_vouchers cj WHERE cj.jev_id = g.jev_id AND cj.jev_classification = 'CLOSING')";
 
     private const SECTIONS = [
         'operating' => 'CASH FLOWS FROM OPERATING ACTIVITIES',
@@ -87,11 +99,11 @@ class CashFlowService
     /**
      * @param int|null $fiscalYr The fiscal year this statement covers (default: current year)
      * @param int|null $bookId   Optional fims.books filter; null = all books
-     * @param string $method     'direct' (default) or 'indirect' cash flow method
+     * @param string $method     'indirect' (default) or 'direct' cash flow method
      */
-    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null, string $method = 'direct'): array
+    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null, string $method = 'indirect'): array
     {
-        if ($method === 'indirect') {
+        if ($method !== 'direct') {
             return $this->fetchCashFlowIndirect($fiscalYr, $bookId);
         }
 
@@ -111,6 +123,7 @@ class CashFlowService
                  FROM {$this->tableGl} g
                  JOIN {$this->tableCoa} c ON c.account_code = g.account_code
                  WHERE ({$yr} = {$fy} OR {$yr} = {$prev}){$book}
+                   AND " . self::NOT_CLOSING_SQL . "
                  GROUP BY g.account_code, c.account_title",
                 'DB'
             ) ?: [];
@@ -118,7 +131,7 @@ class CashFlowService
             $beginCur  = $this->cashBalanceBefore($fy, $bookId);
             $beginPrev = $this->cashBalanceBefore($prev, $bookId);
 
-            return ['success' => true, 'data' => $this->build($rows, $fy, $prev, $bookId, $beginCur, $beginPrev)];
+            return ['success' => true, 'method' => 'direct', 'data' => $this->build($rows, $fy, $prev, $bookId, $beginCur, $beginPrev) + $this->jevNotes($fy, $bookId)];
         } catch (\Exception $e) {
             App\LogError('CashFlowService::fetchCashFlow ' . $e->getMessage());
 
@@ -200,7 +213,7 @@ class CashFlowService
                         'ending_cur'        => round($beginCur + $netCur, 2),
                         'ending_prev'       => round($beginPrev + $netPrev, 2),
                     ],
-                ],
+                ] + $this->jevNotes($fy, $bookId),
             ];
         } catch (\Exception $e) {
             App\LogError('CashFlowService::fetchCashFlowIndirect ' . $e->getMessage());
@@ -220,7 +233,8 @@ class CashFlowService
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
              WHERE {$yr} = {$fy}
-               AND c.is_non_cash_expense = TRUE{$book}",
+               AND c.is_non_cash_expense = TRUE{$book}
+               AND " . self::NOT_CLOSING_SQL,
             'DB'
         );
 
@@ -228,18 +242,15 @@ class CashFlowService
         return (float) ($row['total'] ?? 0);
     }
 
-    /** Calculate working capital change: (Current Assets - Current Liabilities) this year vs prior year */
+    /**
+     * The year's change in working capital, signed as its cash effect: -(increase in current receivables 1-03 and
+     * inventories 1-04) + (increase in current liabilities 2-01..2-05). Taken straight from the year's GL movements on
+     * those accounts — a balance's December 31 minus its January 1 IS the year's postings on it, whatever Opening
+     * Balance January 1 came from, so no Opening Balance (and no earlier year) can leak into the year's change.
+     * Cash and Cash Equivalents (1-01) are left out: the change in cash is what the statement explains, not part of the
+     * reconciliation (counting it would cancel the operating cash flow against itself).
+     */
     private function calculateWorkingCapitalChange(?int $fy, ?int $bookId): float
-    {
-        $wcCur  = $this->currentAssetsMinusCurrentLiabilities($fy, $bookId);
-        $wcPrev = $this->currentAssetsMinusCurrentLiabilities($fy - 1, $bookId);
-
-        // Decrease in WC = more cash (add back); Increase in WC = uses cash (subtract)
-        return $wcPrev - $wcCur;
-    }
-
-    /** Sum current assets (1-01, 1-03, 1-04) minus current liabilities (2-01 to 2-05) as of year-end */
-    private function currentAssetsMinusCurrentLiabilities(?int $fy, ?int $bookId): float
     {
         $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
         $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
@@ -247,8 +258,8 @@ class CashFlowService
         $row = App\ExecuteRow(
             "SELECT COALESCE(SUM(
                         CASE
-                            WHEN c.account_code LIKE '1-01%' OR c.account_code LIKE '1-03%' OR c.account_code LIKE '1-04%'
-                            THEN g.debit - g.credit
+                            WHEN c.account_code LIKE '1-03%' OR c.account_code LIKE '1-04%'
+                            THEN -(g.debit - g.credit)
                             WHEN c.account_code LIKE '2-01%' OR c.account_code LIKE '2-02%' OR c.account_code LIKE '2-03%' OR c.account_code LIKE '2-04%' OR c.account_code LIKE '2-05%'
                             THEN g.credit - g.debit
                             ELSE 0
@@ -256,7 +267,8 @@ class CashFlowService
                     ), 0) AS total
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-             WHERE {$yr} <= {$fy}{$book}",
+             WHERE {$yr} = " . (int) $fy . "{$book}
+               AND " . self::NOT_CLOSING_SQL,
             'DB'
         );
 
@@ -292,6 +304,7 @@ class CashFlowService
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
              WHERE {$yr} = {$fy}{$book}
+               AND " . self::NOT_CLOSING_SQL . "
              GROUP BY g.account_code, c.account_title",
             'DB'
         ) ?: [];
@@ -308,20 +321,66 @@ class CashFlowService
         return $byAccount;
     }
 
-    /** Cumulative balance of every Cash and Cash Equivalents (1-01) account as of the start of $fy. */
+    /**
+     * Cash and Cash Equivalents (1-01 accounts) at January 1 of $fy, per book (see the class doc comment): the book's
+     * anchor = its latest Opening Balance year at or before $fy. Beginning = the anchor's 1-01 Opening Balance + the
+     * 1-01 GL postings from the anchor year up to (not including) $fy — so with an Opening Balance FOR $fy it is exactly
+     * that Opening Balance, and earlier postings already inside an Opening Balance are never added again. No anchor →
+     * every 1-01 posting before $fy (GL rows with no book_id too, when no book is picked, as before).
+     */
     private function cashBalanceBefore(int $fy, ?int $bookId): float
     {
-        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
-        $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+        $yr     = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $book   = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+        $bookOb = $bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '';
 
         $row = App\ExecuteRow(
-            "SELECT COALESCE(SUM(g.debit - g.credit), 0) AS bal
-             FROM {$this->tableGl} g
-             WHERE g.account_code LIKE '1-01%' AND {$yr} < {$fy}{$book}",
+            "WITH anchor AS (
+                 SELECT b.book_id, (SELECT MAX(o.fiscal_yr) FROM fims.opening_balances o WHERE o.book_id = b.book_id AND o.fiscal_yr <= {$fy}) AS a
+                 FROM fims.books b
+             )
+             SELECT (SELECT COALESCE(SUM(ob.debit - ob.credit), 0)
+                       FROM fims.opening_balances ob JOIN anchor an ON an.book_id = ob.book_id AND ob.fiscal_yr = an.a
+                      WHERE ob.account_code LIKE '1-01%'{$bookOb})
+                  + (SELECT COALESCE(SUM(g.debit - g.credit), 0)
+                       FROM {$this->tableGl} g LEFT JOIN anchor an ON an.book_id = g.book_id
+                      WHERE g.account_code LIKE '1-01%' AND {$yr} < {$fy} AND {$yr} >= COALESCE(an.a, 0){$book}) AS bal",
             'DB'
         );
 
         return (float) ($row['bal'] ?? 0);
+    }
+
+    /**
+     * For the page's note: the Opening Balance JEVs that Cash — Beginning of $fy / $fy-1 comes from (only those that
+     * carry a 1-01 line), and the Closing Entries of those years that the statement leaves out.
+     */
+    private function jevNotes(int $fy, ?int $bookId): array
+    {
+        $prev   = $fy - 1;
+        $bookOb = $bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '';
+        $bookJ  = $bookId !== null ? ' AND j.book_id = ' . (int) $bookId : '';
+
+        return [
+            'opening_jevs' => App\ExecuteRows(
+                "SELECT DISTINCT j.jev_id, j.jev_no, ob.fiscal_yr, ob.book_id, b.name AS book_name
+                 FROM fims.opening_balances ob
+                 JOIN fims.journal_entry_vouchers j ON j.jev_id = ob.jev_id
+                 LEFT JOIN fims.books b ON b.book_id = ob.book_id
+                 WHERE ob.fiscal_yr IN ({$fy}, {$prev}) AND ob.account_code LIKE '1-01%'{$bookOb}
+                 ORDER BY ob.fiscal_yr DESC, j.jev_no",
+                'DB'
+            ) ?: [],
+            'closing_jevs' => App\ExecuteRows(
+                "SELECT j.jev_id, j.jev_no, j.fiscal_yr, j.book_id, b.name AS book_name
+                 FROM fims.journal_entry_vouchers j
+                 JOIN fims.settings_status st ON st.id = j.status_id AND st.name = 'POSTED'
+                 LEFT JOIN fims.books b ON b.book_id = j.book_id
+                 WHERE j.jev_classification = 'CLOSING' AND j.fiscal_yr IN ({$fy}, {$prev}){$bookJ}
+                 ORDER BY j.fiscal_yr DESC, j.jev_no",
+                'DB'
+            ) ?: [],
+        ];
     }
 
     /** @return float Signed so positive is always an inflow and negative an outflow. */
