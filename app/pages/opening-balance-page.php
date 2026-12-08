@@ -108,7 +108,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
 
     <!-- INFO BANNER -->
     <div id="ob-info" class="ob-info-box no-print show">
-        ℹ️ Enter debit or credit opening amounts for each account. Totals must balance. Click "Post Opening Balance" to save as this fiscal year's starting figures — shown directly on the Trial Balance, no Journal Entry Voucher is created. This is permanent once submitted: it cannot be edited, reversed, or cleared afterward.
+        ℹ️ Enter debit or credit opening amounts for each account. Totals must balance. Click "Post Opening Balance" to save as this fiscal year's starting figures — shown directly on the Trial Balance, and recorded as an Opening Balance Journal Entry Voucher (JEV) you can view and print. This is permanent once submitted: it cannot be edited, reversed, or cleared afterward.
     </div>
 
     <!-- SUCCESS BANNER — inline, not a JS alert() popup, which browsers can silently suppress -->
@@ -291,8 +291,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
 
             if (isLocked) {
                 document.getElementById('ob-locked-banner').style.display = 'block';
-                document.getElementById('ob-locked-jev').textContent = data.data.legacy_jev?.jev_no
-                    ? `(legacy JEV ${data.data.legacy_jev.jev_no})` : '';
+                renderJevLinks(data.data.opening_jevs || [], data.data.legacy_jev);
                 $postBtn.disabled = true;
             }
 
@@ -302,6 +301,27 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
         } catch (e) {
             console.error('Load form error:', e);
             showError('Failed to load form data.');
+        }
+    }
+
+    // The locked banner names the Opening Balance JEV(s), each a link to the Journal Entry Voucher page.
+    function jevLink(jev) {
+        const a = document.createElement('a');
+        a.href = 'JournalEntryVoucher?view_jev=' + encodeURIComponent(jev.jev_id) + '&status=' + encodeURIComponent(jev.status || 'POSTED');
+        a.textContent = jev.jev_no;
+        a.style.fontWeight = '700';
+        return a;
+    }
+    function renderJevLinks(openingJevs, legacyJev) {
+        const $slot = document.getElementById('ob-locked-jev');
+        $slot.replaceChildren();
+        const jevs = openingJevs.filter(j => j.status !== 'REVERSED');
+        if (jevs.length) {
+            $slot.append(jevs.length > 1 ? 'Recorded in JEVs ' : 'Recorded in JEV ');
+            jevs.forEach((j, i) => { if (i) $slot.append(', '); $slot.append(jevLink(j)); });
+            $slot.append('.');
+        } else if (legacyJev?.jev_no) {
+            $slot.append('(legacy JEV ', jevLink({ ...legacyJev, status: 'POSTED' }), ')');
         }
     }
 
@@ -468,7 +488,7 @@ $_ob_api = preg_match('~/api$~', $_ob_api) ? $_ob_api : $_ob_api . '/api';
 
             if (data.success) {
                 await loadForm();  // Reload to show saved state
-                showSuccess(`Opening balance saved successfully! ${data.data.lines_saved} account(s) set for fiscal year ${data.data.fiscal_yr}.`);
+                showSuccess(`Opening balance saved successfully! ${data.data.lines_saved} account(s) set for fiscal year ${data.data.fiscal_yr}, recorded in JEV ${data.data.jev_no}.`);
             } else {
                 showError(data.message || (data.errors?.join(', ') || 'Failed to post.'));
             }

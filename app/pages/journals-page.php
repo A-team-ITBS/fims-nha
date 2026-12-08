@@ -26,6 +26,12 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
     #jr-root .jr-tab-panel { display: none; }
     #jr-root .jr-tab-panel.active { display: block; }
 
+    /* Period Covered holds two fixed-width date inputs + a dash — let its group size to that
+       content (flex:0 0 auto) instead of the default flex:1, so it can't overflow onto Search. */
+    #jr-root .nha-filter-group.jr-filter-period { flex: 0 0 auto; min-width: 0; }
+    #jr-root .jr-period { display: flex; align-items: center; gap: 6px; }
+    #jr-root .jr-period input[type="date"] { width: 140px; flex: 0 0 auto; }
+    #jr-root .jr-period-dash { color: var(--afims-text-muted, #62657E); }
 </style>
 
 <div id="jr-root" class="nha-root">
@@ -87,6 +93,14 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                     <label class="nha-filter-label">Account Code</label>
                     <input type="text" id="jr-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
                 </div>
+                <div class="nha-filter-group jr-filter-period">
+                    <label class="nha-filter-label">Period Covered</label>
+                    <div class="jr-period">
+                        <input type="date" id="jr-filter-from" class="nha-filter-select" title="From date">
+                        <span class="jr-period-dash">–</span>
+                        <input type="date" id="jr-filter-to" class="nha-filter-select" title="To date">
+                    </div>
+                </div>
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">Search</label>
                     <div class="nha-filter-search-wrap">
@@ -95,6 +109,12 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         </svg>
                         <input type="text" id="jr-filter-search" class="nha-filter-input" placeholder="JEV number or DV number…">
                     </div>
+                </div>
+                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                    <button type="button" class="nha-btn" id="jr-print-gj" title="Print the General Journal in the NGAS sheet format for the current filters">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        Print
+                    </button>
                 </div>
             </div>
         </div>
@@ -144,6 +164,18 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                     <label class="nha-filter-label">Book</label>
                     <select id="ckdj-filter-book" class="nha-filter-select"><option value="">All Books</option></select>
                 </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Account Code</label>
+                    <input type="text" id="ckdj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                </div>
+                <div class="nha-filter-group jr-filter-period">
+                    <label class="nha-filter-label">Period Covered</label>
+                    <div class="jr-period">
+                        <input type="date" id="ckdj-filter-from" class="nha-filter-select" title="From date">
+                        <span class="jr-period-dash">–</span>
+                        <input type="date" id="ckdj-filter-to" class="nha-filter-select" title="To date">
+                    </div>
+                </div>
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">Search</label>
                     <div class="nha-filter-search-wrap">
@@ -152,6 +184,12 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         </svg>
                         <input type="text" id="ckdj-filter-search" class="nha-filter-input" placeholder="Check number, DV number or payee…">
                     </div>
+                </div>
+                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                    <button type="button" class="nha-btn" id="ckdj-print" title="Print the Check Disbursements Journal in the NGAS register format for the current filters">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        Print
+                    </button>
                 </div>
             </div>
         </div>
@@ -193,6 +231,18 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                     <label class="nha-filter-label">Book</label>
                     <select id="adadj-filter-book" class="nha-filter-select"><option value="">All Books</option></select>
                 </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Account Code</label>
+                    <input type="text" id="adadj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                </div>
+                <div class="nha-filter-group jr-filter-period">
+                    <label class="nha-filter-label">Period Covered</label>
+                    <div class="jr-period">
+                        <input type="date" id="adadj-filter-from" class="nha-filter-select" title="From date">
+                        <span class="jr-period-dash">–</span>
+                        <input type="date" id="adadj-filter-to" class="nha-filter-select" title="To date">
+                    </div>
+                </div>
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">Search</label>
                     <div class="nha-filter-search-wrap">
@@ -201,6 +251,12 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         </svg>
                         <input type="text" id="adadj-filter-search" class="nha-filter-input" placeholder="ADA number, DV number or payee…">
                     </div>
+                </div>
+                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                    <button type="button" class="nha-btn" id="adadj-print" title="Print the Advice to Debit Account Disbursements Journal in the NGAS register format for the current filters">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        Print
+                    </button>
                 </div>
             </div>
         </div>
@@ -244,6 +300,18 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                     <label class="nha-filter-label">Book</label>
                     <select id="crdj-filter-book" class="nha-filter-select"><option value="">All Books</option></select>
                 </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Account Code</label>
+                    <input type="text" id="crdj-filter-account" class="nha-filter-select" placeholder="e.g. 2-01-01-010" style="width:160px;">
+                </div>
+                <div class="nha-filter-group jr-filter-period">
+                    <label class="nha-filter-label">Period Covered</label>
+                    <div class="jr-period">
+                        <input type="date" id="crdj-filter-from" class="nha-filter-select" title="From date">
+                        <span class="jr-period-dash">–</span>
+                        <input type="date" id="crdj-filter-to" class="nha-filter-select" title="To date">
+                    </div>
+                </div>
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">Search</label>
                     <div class="nha-filter-search-wrap">
@@ -252,6 +320,12 @@ $_jr_api = preg_match('~/api$~', $_jr_api) ? $_jr_api : $_jr_api . '/api';
                         </svg>
                         <input type="text" id="crdj-filter-search" class="nha-filter-input" placeholder="OR number, payor or collecting officer…">
                     </div>
+                </div>
+                <div class="nha-filter-group" style="margin-left:auto;align-self:flex-end;">
+                    <button type="button" class="nha-btn" id="crdj-print" title="Print the Cash Receipts Register in the NGAS pivot format for the current filters">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2m-12 0v4h12v-4m-12 0h12"/></svg>
+                        Print
+                    </button>
                 </div>
             </div>
         </div>
@@ -322,12 +396,15 @@ function jr_bindEvents() {
     });
 
     $jr('jr-refresh')?.addEventListener('click', () => jr_reloadActiveTab());
+    $jr('jr-print-gj')?.addEventListener('click', jr_printGJ);
     $jr('jr-filter-fy')?.addEventListener('change', () => { jr_page = 1; jr_load(); });
     $jr('jr-filter-book')?.addEventListener('change', () => { jr_page = 1; jr_load(); });
     $jr('jr-filter-account')?.addEventListener('input', () => {
         clearTimeout(jr_searchTimer);
         jr_searchTimer = setTimeout(() => { jr_page = 1; jr_load(); }, 400);
     });
+    $jr('jr-filter-from')?.addEventListener('change', () => { jr_page = 1; jr_load(); });
+    $jr('jr-filter-to')?.addEventListener('change', () => { jr_page = 1; jr_load(); });
     $jr('jr-filter-search')?.addEventListener('input', () => {
         clearTimeout(jr_searchTimer);
         jr_searchTimer = setTimeout(() => { jr_page = 1; jr_load(); }, 400);
@@ -335,13 +412,22 @@ function jr_bindEvents() {
 
     $jr('ckdj-filter-fy')?.addEventListener('change', ckdj_load);
     $jr('ckdj-filter-book')?.addEventListener('change', ckdj_load);
+    $jr('ckdj-filter-from')?.addEventListener('change', ckdj_load);
+    $jr('ckdj-filter-to')?.addEventListener('change', ckdj_load);
     $jr('ckdj-filter-search')?.addEventListener('input', () => { clearTimeout(jr_searchTimer); jr_searchTimer = setTimeout(ckdj_load, 400); });
+    $jr('ckdj-print')?.addEventListener('click', ckdj_print);
     $jr('adadj-filter-fy')?.addEventListener('change', adadj_load);
     $jr('adadj-filter-book')?.addEventListener('change', adadj_load);
+    $jr('adadj-filter-from')?.addEventListener('change', adadj_load);
+    $jr('adadj-filter-to')?.addEventListener('change', adadj_load);
     $jr('adadj-filter-search')?.addEventListener('input', () => { clearTimeout(jr_searchTimer); jr_searchTimer = setTimeout(adadj_load, 400); });
+    $jr('adadj-print')?.addEventListener('click', adadj_print);
     $jr('crdj-filter-fy')?.addEventListener('change', crdj_load);
     $jr('crdj-filter-book')?.addEventListener('change', crdj_load);
+    $jr('crdj-filter-from')?.addEventListener('change', crdj_load);
+    $jr('crdj-filter-to')?.addEventListener('change', crdj_load);
     $jr('crdj-filter-search')?.addEventListener('input', () => { clearTimeout(jr_searchTimer); jr_searchTimer = setTimeout(crdj_load, 400); });
+    $jr('crdj-print')?.addEventListener('click', crdj_print);
 }
 
 /* ── Tabs ──────────────────────────────────────────────────── */
@@ -371,7 +457,15 @@ async function jr_loadFiscalYears(selectIds) {
         if (!json.success) throw new Error(json.message || 'Failed to load fiscal years.');
         const options = '<option value="">All Years</option>' +
             (json.data ?? []).map(r => `<option value="${jr_esc(r.fiscal_yr)}">${jr_esc(r.fiscal_yr)}</option>`).join('');
-        selectIds.forEach(id => { const sel = $jr(id); if (sel) sel.innerHTML = options; });
+        // Default the fiscal-year filter to the current year when that year exists in the list,
+        // so each journal opens on this year's book rather than "All Years".
+        const currentYr = String(new Date().getFullYear());
+        selectIds.forEach(id => {
+            const sel = $jr(id);
+            if (!sel) return;
+            sel.innerHTML = options;
+            if ([...sel.options].some(o => o.value === currentYr)) sel.value = currentYr;
+        });
     } catch (e) {
         jr_showError('Fiscal years: ' + e.message);
     }
@@ -405,6 +499,9 @@ async function jr_load() {
             book_id : $jr('jr-filter-book').value,
             account_code    : $jr('jr-filter-account').value.trim(),
         });
+        const dFrom = $jr('jr-filter-from').value, dTo = $jr('jr-filter-to').value;
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo)   params.set('date_to', dTo);
         // One free-text box covers both jev_no and dv_no — try dv_no only if it looks like one
         // (JEV numbers are JEV-..., DV numbers are not), otherwise send it as jev_no.
         if (search) params.set(/^JEV-/i.test(search) ? 'jev_no' : 'dv_no', search);
@@ -493,6 +590,182 @@ function jr_showError(msg) { $jr('jr-error').style.display = 'flex'; $jr('jr-err
 function jr_hideError()    { $jr('jr-error').style.display = 'none'; }
 
 /* ══════════════════════════════════════════════════════════════
+   GJ — General Journal print  (NGAS "GENERAL JOURNAL" sheet)
+   Pulls every posted line for the CURRENT filters (unpaged — one big
+   limit), groups the lines back into their JEVs (Orig / JEV No. /
+   Particulars print once per JEV, each account line carries its own
+   Account Code + Debit/Credit) and opens a print-ready window.
+═══════════════════════════════════════════════════════════════ */
+async function jr_printGJ() {
+    window.PagePreloader?.show();
+    jr_hideError();
+    try {
+        const search = $jr('jr-filter-search').value.trim();
+        const params = new URLSearchParams({
+            page         : 1,
+            limit        : 100000,              // unpaged — the whole filtered register
+            fiscal_yr    : $jr('jr-filter-fy').value,
+            book_id      : $jr('jr-filter-book').value,
+            account_code : $jr('jr-filter-account').value.trim(),
+        });
+        const dFrom = $jr('jr-filter-from').value, dTo = $jr('jr-filter-to').value;
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo)   params.set('date_to', dTo);
+        if (search) params.set(/^JEV-/i.test(search) ? 'jev_no' : 'dv_no', search);
+
+        const res  = await jr_authFetch(`${JR_API}/journals?${params}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load the Journals register.');
+
+        const rows = json.data ?? [];
+        if (!rows.length) { jr_showError('Nothing to print for the current filters.'); return; }
+        jr_writeGJPrint(rows);
+    } catch (e) {
+        jr_showError('Could not prepare the print: ' + e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+/* Plain grouped amount (no peso sign — matches the printed sheet); blank for zero. */
+function jr_amt(v) {
+    const n = Number(v || 0);
+    return n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+}
+
+/* Period caption: single month → "MARCH 2024", otherwise a date range; falls back to the selected fiscal year. */
+function jr_gjPeriod(rows, fy) {
+    const ds = rows.map(r => r.posting_date).filter(Boolean).map(s => String(s).slice(0, 10)).sort();
+    if (!ds.length) return fy ? String(fy) : '';
+    const first = new Date(ds[0] + 'T00:00:00'), last = new Date(ds[ds.length - 1] + 'T00:00:00');
+    const mY = d => d.toLocaleDateString('en-PH', { month: 'long', year: 'numeric' }).toUpperCase();
+    return mY(first) === mY(last)
+        ? mY(first)
+        : first.toLocaleDateString('en-PH', { month: 'short', day: '2-digit', year: 'numeric' }) +
+          ' – ' + last.toLocaleDateString('en-PH', { month: 'short', day: '2-digit', year: 'numeric' });
+}
+
+/* Report period caption: if the Period Covered dates are set they win (an explicit range the user
+   asked for), otherwise it's derived from the data's own min/max dates. `prefix` is the tab id stem
+   (jr/ckdj/adadj/crdj), `dateField` the row's date column. */
+function jr_printPeriod(prefix, rows, dateField) {
+    const from = $jr(prefix + '-filter-from')?.value || '';
+    const to   = $jr(prefix + '-filter-to')?.value || '';
+    const fy   = $jr(prefix + '-filter-fy')?.value || '';
+    const dates = (from || to)
+        ? [from, to].filter(Boolean).map(s => ({ posting_date: s }))
+        : rows.map(r => ({ posting_date: r[dateField] }));
+    return jr_gjPeriod(dates, fy);
+}
+
+function jr_writeGJPrint(rows) {
+    const bookSel = $jr('jr-filter-book');
+    const period  = jr_printPeriod('jr', rows, 'posting_date');
+    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : '';
+
+    // Fold the per-line rows back into their JEVs (rows arrive ordered by posting_date, gl_id).
+    const groups = [];
+    let cur = null;
+    rows.forEach(r => {
+        const key = r.jev_no || ('#' + (r.dv_no || ''));
+        if (!cur || cur._key !== key) {
+            cur = { _key: key, orig: r.source_module || '', jev_no: r.jev_no || '', lines: [] };
+            groups.push(cur);
+        }
+        cur.lines.push(r);
+    });
+
+    let totDr = 0, totCr = 0, body = '';
+    groups.forEach(g => {
+        // Orig / JEV No. print once per JEV. Particulars is per line (a JEV can bundle several
+        // distinct entries, each with its own narrative) but collapses when a line just repeats the
+        // text directly above it — so a single-narrative JEV still shows its particulars only once.
+        let prevDesc = null;
+        g.lines.forEach((r, i) => {
+            const dr = Number(r.debit) || 0, cr = Number(r.credit) || 0;
+            totDr += dr; totCr += cr;
+            const desc = r.description || r.sl_name || '';
+            const showDesc = desc && desc !== prevDesc;
+            prevDesc = desc;
+            body += `<tr${i === 0 ? ' class="jgrp"' : ''}>
+                <td class="orig">${i === 0 ? jr_esc(g.orig) : ''}</td>
+                <td class="jev">${i === 0 ? jr_esc(g.jev_no) : ''}</td>
+                <td class="part">${showDesc ? jr_esc(desc) : ''}</td>
+                <td class="code">${jr_esc(r.account_code) || ''}</td>
+                <td class="amt">${jr_amt(dr)}</td>
+                <td class="amt">${jr_amt(cr)}</td>
+            </tr>`;
+        });
+    });
+
+    const totFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>General Journal${period ? ' — ' + jr_esc(period) : ''}</title>
+<style>
+ @page { size: portrait; margin: 14mm 12mm; }
+ * { box-sizing: border-box; }
+ body { font-family: 'Times New Roman', Times, serif; color: #000; margin: 0; }
+ .bar { position: sticky; top: 0; background: #2f3336; padding: 10px 24px; display: flex; justify-content: flex-end; gap: 10px; }
+ .bar button { background: #1a73e8; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+ .page { padding: 18px 26px 32px; }
+ .ttl { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: .5px; border-top: 2px solid #000; border-bottom: 1px solid #000; padding: 4px 0; }
+ .org { text-align: center; font-weight: bold; margin-top: 10px; font-size: 13px; }
+ .per { text-align: center; font-size: 13px; }
+ .book { text-align: center; font-size: 11px; font-style: italic; color: #333; }
+ .sheet { text-align: right; font-size: 12px; margin: 8px 0 2px; }
+ table { width: 100%; border-collapse: collapse; font-size: 11px; }
+ th, td { border: 1px solid #000; padding: 3px 5px; vertical-align: top; }
+ thead th { text-align: center; font-weight: bold; background: #f0f0f0; }
+ .orig { width: 7%; }
+ .jev { width: 11%; white-space: nowrap; }
+ .part { width: 44%; }
+ .code { width: 12%; white-space: nowrap; }
+ .amt { width: 13%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+ tr.jgrp td { border-top: 1px solid #000; }
+ tfoot td { font-weight: bold; border-top: 2px solid #000; }
+ .grp-amt { color: #000; }
+ @media print { .bar { display: none; } .page { padding: 0; } thead { display: table-header-group; } }
+</style></head><body>
+<div class="bar"><button id="p">Print</button></div>
+<div class="page">
+  <div class="ttl">GENERAL JOURNAL</div>
+  <div class="org">NATIONAL HOUSING AUTHORITY</div>
+  ${period ? `<div class="per">${jr_esc(period)}</div>` : ''}
+  ${bookName ? `<div class="book">${jr_esc(bookName)}</div>` : ''}
+  <div class="sheet">Sheet No. ______</div>
+  <table>
+    <thead>
+      <tr>
+        <th rowspan="2" class="orig">Orig</th>
+        <th rowspan="2" class="jev">JEV No.</th>
+        <th rowspan="2" class="part">Particulars</th>
+        <th rowspan="2" class="code">Account Code</th>
+        <th colspan="2">Amount</th>
+      </tr>
+      <tr><th class="amt">Debit</th><th class="amt">Credit</th></tr>
+    </thead>
+    <tbody>${body}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4" style="text-align:right;">TOTAL</td>
+        <td class="amt">${totFmt(totDr)}</td>
+        <td class="amt">${totFmt(totCr)}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+<script>document.getElementById('p').onclick=function(){window.print();};<\/script>
+</body></html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) { jr_showError('Please allow pop-ups for this site to print the General Journal.'); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+}
+
+/* ══════════════════════════════════════════════════════════════
    CKDJ — Check Disbursements Journal   prefix: ckdj_
 ═══════════════════════════════════════════════════════════════ */
 async function ckdj_load() {
@@ -506,6 +779,9 @@ async function ckdj_load() {
         if (book) params.set('book_id', book);
         const search = $jr('ckdj-filter-search').value.trim();
         if (search) params.set('search', search);
+        const dFrom = $jr('ckdj-filter-from').value, dTo = $jr('ckdj-filter-to').value;
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo)   params.set('date_to', dTo);
 
         const res  = await jr_authFetch(`${JR_API}/ckdj?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -539,6 +815,240 @@ function ckdj_renderTable(rows) {
 }
 
 /* ══════════════════════════════════════════════════════════════
+   CKDJ — Check Disbursements Journal print  (NGAS register sheet)
+   The on-screen CKDJ list is check-level only; this print needs the
+   per-account Debit/Credit distribution, so it joins each check's JEV
+   to its posted lines (fetched from v_journals for the same filters).
+   Cash in Bank + Due to BIR get their own columns; everything else
+   expands into SUNDRY rows. Closes with a SUNDRY recapitulation and a
+   Certified-Correct block, mirroring the NHA worksheet.
+═══════════════════════════════════════════════════════════════ */
+const CKDJ_BIR_CODE = '2-02-01-010';
+const ckdj_isCash = l => /cash in bank/i.test(l.account_title || '') || /^1-01-0[12]/.test(l.account_code || '');
+const ckdj_isBir  = l => /due to bir/i.test(l.account_title || '') || (l.account_code || '') === CKDJ_BIR_CODE;
+
+async function ckdj_print() {
+    window.PagePreloader?.show();
+    jr_hideError();
+    try {
+        // 1) the checks for the current filters (check-level: serial, date, payee, dv, jev, bank)
+        const cp = new URLSearchParams();
+        const fy = $jr('ckdj-filter-fy').value;      if (fy)   cp.set('fiscal_yr', fy);
+        const bk = $jr('ckdj-filter-book').value;    if (bk)   cp.set('book_id', bk);
+        const sr = $jr('ckdj-filter-search').value.trim(); if (sr) cp.set('search', sr);
+        const df = $jr('ckdj-filter-from').value;    if (df)   cp.set('date_from', df);
+        const dt = $jr('ckdj-filter-to').value;      if (dt)   cp.set('date_to', dt);
+
+        const cRes = await jr_authFetch(`${JR_API}/ckdj?${cp}`);
+        if (!cRes.ok) throw new Error('HTTP ' + cRes.status);
+        const cJson = await cRes.json();
+        if (!cJson.success) throw new Error(cJson.message || 'Failed to load the Check Disbursements Journal.');
+        const checks = cJson.data ?? [];
+        if (!checks.length) { jr_showError('Nothing to print for the current filters.'); return; }
+
+        // 2) the posted journal lines for the same fiscal year / book, mapped JEV → [lines]
+        const jp = new URLSearchParams({ page: 1, limit: 100000 });
+        if (fy) jp.set('fiscal_yr', fy);
+        if (bk) jp.set('book_id', bk);
+        const jRes = await jr_authFetch(`${JR_API}/journals?${jp}`);
+        const jJson = jRes.ok ? await jRes.json() : { data: [] };
+        const jevMap = {};
+        (jJson.data ?? []).forEach(l => { (jevMap[l.jev_no] ??= []).push(l); });
+
+        ckdj_writePrint(checks, jevMap);
+    } catch (e) {
+        jr_showError('Could not prepare the print: ' + e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+function ckdj_writePrint(checks, jevMap) {
+    const bookSel = $jr('ckdj-filter-book');
+    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : '';
+    const period = jr_printPeriod('ckdj', checks, 'check_date');
+
+    // One bank only if every check shares it — otherwise leave the header bank blank.
+    const banks = [...new Set(checks.map(c => (c.bank_name || '') + '|' + (c.bank_account_number || '')).filter(s => s !== '|'))];
+    let bankName = '', bankAcct = '';
+    if (banks.length === 1) { [bankName, bankAcct] = banks[0].split('|'); }
+
+    const num = v => { const n = Number(v || 0); return n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; };
+    const tot = { cashCr: 0, birCr: 0, sunCr: 0, birDr: 0, sunDr: 0 };
+    const recap = {}; // account_code → { title, dr, cr }
+    const addRecap = (l, side, amt) => {
+        const k = l.account_code || l.account_title || '—';
+        (recap[k] ??= { code: l.account_code || '', title: l.account_title || '', dr: 0, cr: 0 })[side] += amt;
+    };
+
+    let body = '';
+    checks.forEach(c => {
+        const lines = jevMap[c.jev_no] || [];
+        let cashCr = 0, birCr = 0, birDr = 0;
+        const sunCr = [], sunDr = [];
+        lines.forEach(l => {
+            const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
+            if (cr > 0) {
+                if (ckdj_isCash(l)) cashCr += cr;
+                else if (ckdj_isBir(l)) birCr += cr;
+                else { sunCr.push(l); addRecap(l, 'cr', cr); }
+            }
+            if (dr > 0) {
+                if (ckdj_isBir(l)) birDr += dr;
+                else { sunDr.push(l); addRecap(l, 'dr', dr); }
+            }
+        });
+        // No posted lines (sparse demo data): fall back to the check amount as the cash credit.
+        if (!lines.length) cashCr = Number(c.amount) || 0;
+
+        tot.cashCr += cashCr; tot.birCr += birCr; tot.birDr += birDr;
+        sunCr.forEach(l => tot.sunCr += Number(l.credit) || 0);
+        sunDr.forEach(l => tot.sunDr += Number(l.debit) || 0);
+
+        const span = Math.max(1, sunCr.length, sunDr.length);
+        for (let i = 0; i < span; i++) {
+            const scL = sunCr[i], sdL = sunDr[i];
+            body += '<tr>';
+            if (i === 0) {
+                const fx = (cls, val) => `<td class="${cls}" rowspan="${span}">${val}</td>`;
+                body +=
+                    fx('c', jr_fmtDate(c.check_date)) +
+                    fx('c mono', jr_esc(c.jev_no) || '') +
+                    fx('c mono', jr_esc(c.dv_number) || '') +
+                    fx('c mono', jr_esc(c.check_number) || '') +
+                    fx('c', jr_fmtDate(c.check_date)) +
+                    fx('nm', jr_esc(c.payee) || '') +
+                    fx('amt', num(cashCr)) +
+                    fx('amt', num(birCr));
+            }
+            body +=
+                `<td class="st">${scL ? jr_esc(scL.account_title) : ''}</td>` +
+                `<td class="c mono">${scL ? jr_esc(scL.account_code) : ''}</td>` +
+                `<td class="amt">${scL ? num(scL.credit) : ''}</td>`;
+            if (i === 0) body += `<td class="amt" rowspan="${span}">${num(birDr)}</td>`;
+            body +=
+                `<td class="st">${sdL ? jr_esc(sdL.account_title) : ''}</td>` +
+                `<td class="c mono">${sdL ? jr_esc(sdL.account_code) : ''}</td>` +
+                `<td class="amt">${sdL ? num(sdL.debit) : ''}</td>`;
+            body += '</tr>';
+        }
+    });
+
+    const totFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const recapRows = Object.values(recap)
+        .sort((a, b) => (a.code || '').localeCompare(b.code || ''))
+        .map(r => `<tr><td>${jr_esc(r.title) || '—'}</td><td class="c mono">${jr_esc(r.code)}</td><td class="amt">${r.dr ? totFmt(r.dr) : '-'}</td><td class="amt">${r.cr ? totFmt(r.cr) : '-'}</td></tr>`)
+        .join('');
+    const recapDr = Object.values(recap).reduce((s, r) => s + r.dr, 0);
+    const recapCr = Object.values(recap).reduce((s, r) => s + r.cr, 0);
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Check Disbursements Journal${period ? ' — ' + jr_esc(period) : ''}</title>
+<style>
+ @page { size: landscape; margin: 10mm; }
+ * { box-sizing: border-box; }
+ body { font-family: 'Times New Roman', Times, serif; color: #000; margin: 0; }
+ .bar { position: sticky; top: 0; background: #2f3336; padding: 10px 24px; display: flex; justify-content: flex-end; gap: 10px; }
+ .bar button { background: #1a73e8; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+ .page { padding: 16px 22px 28px; }
+ .ttl { text-align: center; font-size: 14px; font-weight: bold; }
+ .sub { text-align: center; font-size: 12px; }
+ .meta { display: flex; justify-content: space-between; font-size: 11px; margin-top: 8px; }
+ .meta b { font-weight: bold; }
+ table.reg { width: 100%; border-collapse: collapse; font-size: 9.5px; margin-top: 6px; }
+ table.reg th, table.reg td { border: 1px solid #000; padding: 2px 3px; vertical-align: top; }
+ table.reg thead th { text-align: center; font-weight: bold; background: #f0f0f0; }
+ .c { text-align: center; white-space: nowrap; }
+ .mono { font-family: 'Courier New', monospace; }
+ .nm { width: 120px; }
+ .st { width: 90px; }
+ .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+ tfoot td { font-weight: bold; border-top: 2px solid #000; }
+ .foot { display: flex; justify-content: space-between; margin-top: 20px; gap: 40px; }
+ table.recap { border-collapse: collapse; font-size: 10px; }
+ table.recap th, table.recap td { border: 1px solid #000; padding: 2px 8px; }
+ table.recap th { text-align: center; font-weight: bold; }
+ .cc { text-align: center; font-size: 11px; min-width: 240px; }
+ .cc .sig { margin-top: 44px; font-weight: bold; border-top: 1px solid #000; padding-top: 2px; }
+ .cc .lbl { font-size: 10px; }
+ @media print { .bar { display: none; } .page { padding: 0; } thead { display: table-header-group; } }
+</style></head><body>
+<div class="bar"><button id="p">Print</button></div>
+<div class="page">
+  <div class="ttl">Check Disbursements Journal</div>
+  <div class="sub">Agency: National Housing Authority</div>
+  ${period ? `<div class="sub">Month/Year: ${jr_esc(period)}</div>` : ''}
+  <div class="meta">
+    <div>${bookName ? `<b>Fund:</b> ${jr_esc(bookName)}` : ''}</div>
+    <div style="text-align:right;">
+      ${bankName ? `<div><b>Bank Name:</b> ${jr_esc(bankName)}</div>` : ''}
+      ${bankAcct ? `<div><b>Account No.:</b> ${jr_esc(bankAcct)}</div>` : ''}
+    </div>
+  </div>
+  <table class="reg">
+    <thead>
+      <tr>
+        <th rowspan="3">DATE</th><th rowspan="3">JEV NO.</th><th rowspan="3">DV NO.</th>
+        <th colspan="2">Checks</th>
+        <th rowspan="3">Name of Disbursing<br>Officer / Payee</th>
+        <th colspan="5">CREDIT</th>
+        <th colspan="4">DEBIT</th>
+      </tr>
+      <tr>
+        <th rowspan="2">Serial No.</th><th rowspan="2">Date</th>
+        <th rowspan="2">Cash in Bank<br>1-01-02-020</th>
+        <th rowspan="2">Due to BIR<br>${CKDJ_BIR_CODE}</th>
+        <th colspan="3">SUNDRY</th>
+        <th rowspan="2">Due to BIR<br>${CKDJ_BIR_CODE}</th>
+        <th colspan="3">SUNDRY</th>
+      </tr>
+      <tr>
+        <th>Account Title</th><th>Acct. Code</th><th>Amount</th>
+        <th>Account Title</th><th>Acct. Code</th><th>Amount</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="6" class="amt">TOTAL</td>
+        <td class="amt">${totFmt(tot.cashCr)}</td>
+        <td class="amt">${totFmt(tot.birCr)}</td>
+        <td colspan="2"></td>
+        <td class="amt">${totFmt(tot.sunCr)}</td>
+        <td class="amt">${totFmt(tot.birDr)}</td>
+        <td colspan="2"></td>
+        <td class="amt">${totFmt(tot.sunDr)}</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div class="foot">
+    <div>
+      <div style="font-weight:bold;font-size:11px;margin-bottom:4px;">Recapitulation: SUNDRY ACCOUNTS</div>
+      <table class="recap">
+        <thead><tr><th>Account Title</th><th>Account Code</th><th>Dr</th><th>Cr</th></tr></thead>
+        <tbody>${recapRows || '<tr><td colspan="4" style="text-align:center;">No sundry accounts.</td></tr>'}</tbody>
+        <tfoot><tr><td colspan="2" style="text-align:right;font-weight:bold;">TOTAL</td><td class="amt">${totFmt(recapDr)}</td><td class="amt">${totFmt(recapCr)}</td></tr></tfoot>
+      </table>
+    </div>
+    <div class="cc">
+      Certified Correct:
+      <div class="sig">&nbsp;</div>
+      <div class="lbl">Disbursing Officer</div>
+      <div class="sig">&nbsp;</div>
+      <div class="lbl">Date</div>
+    </div>
+  </div>
+</div>
+<script>document.getElementById('p').onclick=function(){window.print();};<\/script>
+</body></html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) { jr_showError('Please allow pop-ups for this site to print the Check Disbursements Journal.'); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+}
+
+/* ══════════════════════════════════════════════════════════════
    ADADJ — Advice to Debit Account Disbursement Journal   prefix: adadj_
 ═══════════════════════════════════════════════════════════════ */
 async function adadj_load() {
@@ -552,6 +1062,9 @@ async function adadj_load() {
         if (book) params.set('book_id', book);
         const search = $jr('adadj-filter-search').value.trim();
         if (search) params.set('search', search);
+        const dFrom = $jr('adadj-filter-from').value, dTo = $jr('adadj-filter-to').value;
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo)   params.set('date_to', dTo);
 
         const res  = await jr_authFetch(`${JR_API}/adadj?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -586,6 +1099,180 @@ function adadj_renderTable(rows) {
 }
 
 /* ══════════════════════════════════════════════════════════════
+   ADADJ — Advice to Debit Account Disbursements Journal print
+   (NGAS register sheet). Same join strategy as the CKDJ print: the ADA
+   list is release-level, so each ADA's JEV is joined to its posted
+   lines for the Credit/Debit pivot. Credit → Cash in Bank, CA / Due to
+   Other Funds; Debit → Adv. to SDO / Adv. for OPEX, plus Region and
+   Bank Acct. FTLA / RFA / RADAI / Disbursing Officer have no column in
+   fims.ada_releases, so those cells print blank (as the demo does).
+═══════════════════════════════════════════════════════════════ */
+const ADADJ_DUE_OTHER = '2-03-01-050';   // Due to Other Funds
+const ADADJ_SDO_CODE  = '1-99-01-030';   // Advances to Special Disbursing Officer
+const adadj_isDueOther = l => /due to other funds/i.test(l.account_title || '') || (l.account_code || '') === ADADJ_DUE_OTHER;
+const adadj_isSdo      = l => /special disbursing officer|advances? to sdo/i.test(l.account_title || '') || (l.account_code || '') === ADADJ_SDO_CODE;
+
+async function adadj_print() {
+    window.PagePreloader?.show();
+    jr_hideError();
+    try {
+        const ap = new URLSearchParams();
+        const fy = $jr('adadj-filter-fy').value;      if (fy) ap.set('fiscal_yr', fy);
+        const bk = $jr('adadj-filter-book').value;    if (bk) ap.set('book_id', bk);
+        const sr = $jr('adadj-filter-search').value.trim(); if (sr) ap.set('search', sr);
+        const df = $jr('adadj-filter-from').value;    if (df) ap.set('date_from', df);
+        const dt = $jr('adadj-filter-to').value;      if (dt) ap.set('date_to', dt);
+
+        const aRes = await jr_authFetch(`${JR_API}/adadj?${ap}`);
+        if (!aRes.ok) throw new Error('HTTP ' + aRes.status);
+        const aJson = await aRes.json();
+        if (!aJson.success) throw new Error(aJson.message || 'Failed to load the ADA Disbursements Journal.');
+        const adas = aJson.data ?? [];
+        if (!adas.length) { jr_showError('Nothing to print for the current filters.'); return; }
+
+        const jp = new URLSearchParams({ page: 1, limit: 100000 });
+        if (fy) jp.set('fiscal_yr', fy);
+        if (bk) jp.set('book_id', bk);
+        const jRes = await jr_authFetch(`${JR_API}/journals?${jp}`);
+        const jJson = jRes.ok ? await jRes.json() : { data: [] };
+        const jevMap = {};
+        (jJson.data ?? []).forEach(l => { (jevMap[l.jev_no] ??= []).push(l); });
+
+        adadj_writePrint(adas, jevMap);
+    } catch (e) {
+        jr_showError('Could not prepare the print: ' + e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+function adadj_writePrint(adas, jevMap) {
+    const bookSel = $jr('adadj-filter-book');
+    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : '';
+    const period = jr_printPeriod('adadj', adas, 'ada_date');
+
+    const banks = [...new Set(adas.map(a => (a.bank_name || '') + '|' + (a.bank_account_number || '')).filter(s => s !== '|'))];
+    let bankName = '', bankAcct = '';
+    if (banks.length === 1) { [bankName, bankAcct] = banks[0].split('|'); }
+
+    const num = v => { const n = Number(v || 0); return n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; };
+    const tot = { cash: 0, due: 0, sdo: 0, opex: 0 };
+
+    let body = '';
+    adas.forEach(a => {
+        const lines = jevMap[a.jev_no] || [];
+        let cash = 0, due = 0, sdo = 0, opex = 0, particulars = '';
+        lines.forEach(l => {
+            const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
+            if (!particulars && (l.description || l.sl_name)) particulars = l.description || l.sl_name;
+            if (cr > 0) { if (adadj_isDueOther(l)) due += cr; else cash += cr; }
+            if (dr > 0) { if (adadj_isSdo(l)) sdo += dr; else opex += dr; }
+        });
+        // Sparse demo data: Dr advance / Cr cash for the ADA amount.
+        if (!lines.length) { cash = Number(a.amount) || 0; opex = Number(a.amount) || 0; }
+
+        tot.cash += cash; tot.due += due; tot.sdo += sdo; tot.opex += opex;
+
+        body += `<tr>
+            <td class="c">${jr_fmtDate(a.ada_date)}</td>
+            <td class="c mono">${jr_esc(a.jev_no) || ''}</td>
+            <td class="c mono">${jr_esc(a.ada_no) || ''}</td>
+            <td class="c"></td><td class="c"></td>
+            <td class="c"></td><td class="c"></td>
+            <td class="nm"></td>
+            <td class="nm">${jr_esc(a.payee) || ''}</td>
+            <td class="part">${jr_esc(particulars)}</td>
+            <td class="amt">${num(cash)}</td>
+            <td class="amt">${num(due)}</td>
+            <td class="amt">${num(sdo)}</td>
+            <td class="amt">${num(opex)}</td>
+            <td class="c">${jr_esc(a.region) || ''}</td>
+            <td class="c mono">${jr_esc(a.bank_account_number) || ''}</td>
+        </tr>`;
+    });
+
+    const totFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>ADA Disbursements Journal${period ? ' — ' + jr_esc(period) : ''}</title>
+<style>
+ @page { size: landscape; margin: 10mm; }
+ * { box-sizing: border-box; }
+ body { font-family: 'Times New Roman', Times, serif; color: #000; margin: 0; }
+ .bar { position: sticky; top: 0; background: #2f3336; padding: 10px 24px; display: flex; justify-content: flex-end; gap: 10px; }
+ .bar button { background: #1a73e8; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+ .page { padding: 16px 22px 28px; }
+ .ttl { text-align: center; font-size: 14px; font-weight: bold; letter-spacing: .5px; }
+ .sub { text-align: center; font-size: 12px; font-weight: bold; }
+ .per { text-align: center; font-size: 12px; }
+ .bankblk { font-size: 11px; margin-top: 8px; }
+ .bankblk b { font-weight: bold; }
+ table.reg { width: 100%; border-collapse: collapse; font-size: 9px; margin-top: 6px; }
+ table.reg th, table.reg td { border: 1px solid #000; padding: 2px 3px; vertical-align: top; }
+ table.reg thead th { text-align: center; font-weight: bold; background: #f0f0f0; }
+ .c { text-align: center; white-space: nowrap; }
+ .mono { font-family: 'Courier New', monospace; }
+ .nm { width: 90px; }
+ .part { width: 230px; }
+ .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+ tfoot td { font-weight: bold; border-top: 2px solid #000; }
+ @media print { .bar { display: none; } .page { padding: 0; } thead { display: table-header-group; } }
+</style></head><body>
+<div class="bar"><button id="p">Print</button></div>
+<div class="page">
+  <div class="ttl">ADVICE TO DEBIT ACCOUNT DISBURSEMENTS JOURNAL</div>
+  <div class="sub">NATIONAL HOUSING AUTHORITY</div>
+  ${period ? `<div class="per">${jr_esc(period)}</div>` : ''}
+  <div class="bankblk">
+    ${bankAcct ? `<div><b>Bank Account:</b> ${jr_esc(bankName ? bankName + ' ' : '')}${jr_esc(bankAcct)}</div>` : ''}
+    ${bankName ? `<div><b>Bank Name :</b> ${jr_esc(bankName)}</div>` : ''}
+    ${bookName ? `<div><b>Fund:</b> ${jr_esc(bookName)}</div>` : ''}
+  </div>
+  <table class="reg">
+    <thead>
+      <tr>
+        <th rowspan="3">DATE</th><th rowspan="3">J E V<br>No.</th><th rowspan="3">RADAI<br>No.</th>
+        <th colspan="2">FTLA</th><th colspan="2">RFA</th>
+        <th rowspan="3">Name of Disbursing<br>Officer / Cashier</th>
+        <th rowspan="3">PAYEE</th><th rowspan="3">Particulars</th>
+        <th colspan="2">CREDIT</th>
+        <th colspan="4">DEBIT</th>
+      </tr>
+      <tr>
+        <th rowspan="2">No.</th><th rowspan="2">Date</th>
+        <th rowspan="2">No.</th><th rowspan="2">Date</th>
+        <th>Cash in Bank, CA</th><th>Due to Other Funds</th>
+        <th>Adv. to SDO</th><th>Adv. For OPEX</th>
+        <th rowspan="2">Region</th><th rowspan="2">Bank Acct</th>
+      </tr>
+      <tr>
+        <th>1-01-02-020</th><th>${ADADJ_DUE_OTHER}</th>
+        <th>${ADADJ_SDO_CODE}</th><th>1-99-01-010</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="10" class="amt">TOTAL</td>
+        <td class="amt">${totFmt(tot.cash)}</td>
+        <td class="amt">${totFmt(tot.due)}</td>
+        <td class="amt">${totFmt(tot.sdo)}</td>
+        <td class="amt">${totFmt(tot.opex)}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+<script>document.getElementById('p').onclick=function(){window.print();};<\/script>
+</body></html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) { jr_showError('Please allow pop-ups for this site to print the ADA Disbursements Journal.'); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+}
+
+/* ══════════════════════════════════════════════════════════════
    CRDJ — Cash Receipts Journal   prefix: crdj_
    One API row per credited (SUNDRY) line; grouped here so an OR's header
    cells (date/number/officer/payor/total) only print once, on its first line.
@@ -601,6 +1288,9 @@ async function crdj_load() {
         if (book) params.set('book_id', book);
         const search = $jr('crdj-filter-search').value.trim();
         if (search) params.set('search', search);
+        const dFrom = $jr('crdj-filter-from').value, dTo = $jr('crdj-filter-to').value;
+        if (dFrom) params.set('date_from', dFrom);
+        if (dTo)   params.set('date_to', dTo);
 
         const res  = await jr_authFetch(`${JR_API}/crdj?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -635,5 +1325,175 @@ function crdj_renderTable(rows) {
             <td class="text-end nha-mono">${isFirstLine ? jr_peso(r.total_amount) : ''}</td>
         </tr>`;
     }).join('');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CRDJ — Cash Receipts Register print  (NGAS pivot sheet)
+   The API returns one row per credited line; here each receipt is
+   folded back into a single register row — its deposit account becomes
+   a DEBIT column, each credited account a CREDIT column (columns are
+   built dynamically from whatever accounts appear). Rows are grouped by
+   Collecting Officer with a subtotal each, then a Grand Total. JEV# /
+   Balance / Account No. have no source in fims.official_receipts, so
+   those cells print blank. Receipts aren't posted to the GL, so there
+   is no JEV number — matching the on-screen note.
+═══════════════════════════════════════════════════════════════ */
+async function crdj_print() {
+    window.PagePreloader?.show();
+    jr_hideError();
+    try {
+        const params = new URLSearchParams();
+        const fy = $jr('crdj-filter-fy').value;      if (fy) params.set('fiscal_yr', fy);
+        const bk = $jr('crdj-filter-book').value;    if (bk) params.set('book_id', bk);
+        const sr = $jr('crdj-filter-search').value.trim(); if (sr) params.set('search', sr);
+        const df = $jr('crdj-filter-from').value;    if (df) params.set('date_from', df);
+        const dt = $jr('crdj-filter-to').value;      if (dt) params.set('date_to', dt);
+
+        const res  = await jr_authFetch(`${JR_API}/crdj?${params}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load the Cash Receipts Register.');
+
+        const rows = json.data ?? [];
+        if (!rows.length) { jr_showError('Nothing to print for the current filters.'); return; }
+        crdj_writePrint(rows);
+    } catch (e) {
+        jr_showError('Could not prepare the print: ' + e.message);
+    } finally {
+        window.PagePreloader?.hide();
+    }
+}
+
+function crdj_writePrint(rows) {
+    const bookSel = $jr('crdj-filter-book');
+    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : '';
+    const period = jr_printPeriod('crdj', rows, 'or_date');
+
+    // Fold the per-line rows back into one object per receipt.
+    const receipts = {};
+    rows.forEach(r => {
+        const rec = receipts[r.receipt_id] ??= {
+            or_no: r.or_no || '', or_date: r.or_date, officer: r.collecting_officer || '',
+            projects: r.payor_name || '', debitCode: r.debit_account_code || '',
+            debitTitle: r.debit_account_title || '', total: Number(r.total_amount) || 0, credits: {},
+        };
+        if (r.credit_account_code) {
+            const c = rec.credits[r.credit_account_code] ??= { title: r.credit_account_title || '', amt: 0 };
+            c.amt += Number(r.amount) || 0;
+        }
+    });
+    const recList = Object.values(receipts);
+
+    // Dynamic columns: every distinct deposit (debit) account, every distinct credited account.
+    const debitCols = {}, creditCols = {};
+    recList.forEach(rec => {
+        if (rec.debitCode) debitCols[rec.debitCode] = rec.debitTitle;
+        Object.entries(rec.credits).forEach(([code, c]) => { creditCols[code] = c.title; });
+    });
+    const dCodes = Object.keys(debitCols).sort();
+    const cCodes = Object.keys(creditCols).sort();
+
+    // Group by Collecting Officer; within a group, by date.
+    recList.sort((a, b) => (a.officer || '').localeCompare(b.officer || '') || String(a.or_date || '').localeCompare(String(b.or_date || '')));
+
+    const num = v => { const n = Number(v || 0); return n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; };
+    const totFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const zero = () => ({ d: Object.fromEntries(dCodes.map(c => [c, 0])), c: Object.fromEntries(cCodes.map(c => [c, 0])) });
+    const grand = zero();
+
+    const totalRow = (label, t) =>
+        `<tr class="subtot">
+            <td colspan="6" class="rlbl">${jr_esc(label)}</td>
+            ${dCodes.map(c => `<td class="amt">${t.d[c] ? totFmt(t.d[c]) : '-'}</td>`).join('')}
+            ${cCodes.map(c => `<td class="amt">${t.c[c] ? totFmt(t.c[c]) : '-'}</td>`).join('')}
+        </tr>`;
+
+    let body = '';
+    let curOfficer = null, sub = null;
+    recList.forEach(rec => {
+        if (curOfficer !== rec.officer) {
+            if (sub) body += totalRow((curOfficer || '—') + ' Total', sub);
+            curOfficer = rec.officer; sub = zero();
+        }
+        if (rec.debitCode) { sub.d[rec.debitCode] += rec.total; grand.d[rec.debitCode] += rec.total; }
+        Object.entries(rec.credits).forEach(([code, c]) => { sub.c[code] += c.amt; grand.c[code] += c.amt; });
+
+        body += `<tr>
+            <td class="c"></td>
+            <td class="amt"></td>
+            <td class="c">${jr_fmtDate(rec.or_date)}</td>
+            <td>${jr_esc(rec.officer)}</td>
+            <td>${jr_esc(rec.projects)}</td>
+            <td class="c"></td>
+            ${dCodes.map(code => `<td class="amt">${rec.debitCode === code ? num(rec.total) : ''}</td>`).join('')}
+            ${cCodes.map(code => `<td class="amt">${rec.credits[code] ? num(rec.credits[code].amt) : ''}</td>`).join('')}
+        </tr>`;
+    });
+    if (sub) body += totalRow((curOfficer || '—') + ' Total', sub);
+    body += totalRow('Grand Total', grand);
+
+    const acctHead = (code, title) => `<th class="ach">${jr_esc(title) || '—'}<br><span class="code">${jr_esc(code)}</span></th>`;
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Cash Receipts Register${period ? ' — ' + jr_esc(period) : ''}</title>
+<style>
+ @page { size: landscape; margin: 8mm; }
+ * { box-sizing: border-box; }
+ body { font-family: 'Times New Roman', Times, serif; color: #000; margin: 0; }
+ .bar { position: sticky; top: 0; background: #2f3336; padding: 10px 24px; display: flex; justify-content: flex-end; gap: 10px; z-index: 5; }
+ .bar button { background: #1a73e8; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+ .page { padding: 14px 18px 24px; }
+ .ttl { text-align: center; font-size: 14px; font-weight: bold; }
+ .sub { text-align: center; font-size: 11px; }
+ .scroll { overflow-x: auto; margin-top: 8px; }
+ table.reg { border-collapse: collapse; font-size: 8px; width: 100%; }
+ table.reg th, table.reg td { border: 1px solid #000; padding: 1px 3px; vertical-align: top; }
+ table.reg thead th { text-align: center; font-weight: bold; background: #f0f0f0; }
+ th.ach { min-width: 58px; } th.ach .code { font-weight: normal; font-family: 'Courier New', monospace; }
+ .c { text-align: center; white-space: nowrap; }
+ .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+ tr.subtot td { font-weight: bold; background: #f7f7f7; border-top: 1.5px solid #000; }
+ tr.subtot .rlbl { text-align: right; }
+ .foot { display: flex; justify-content: space-between; margin-top: 34px; font-size: 11px; gap: 30px; }
+ .foot .blk { text-align: center; flex: 1; }
+ .foot .nm { margin-top: 40px; font-weight: bold; border-top: 1px solid #000; padding-top: 2px; }
+ @media print { .bar { display: none; } .page { padding: 0; } .scroll { overflow: visible; } thead { display: table-header-group; } }
+</style></head><body>
+<div class="bar"><button id="p">Print</button></div>
+<div class="page">
+  <div class="ttl">CASH RECEIPTS REGISTER</div>
+  <div class="sub">National Housing Authority</div>
+  ${period ? `<div class="sub">${jr_esc(period)}</div>` : ''}
+  ${bookName ? `<div class="sub">${jr_esc(bookName)}</div>` : ''}
+  <div class="scroll">
+  <table class="reg">
+    <thead>
+      <tr>
+        <th rowspan="2">JEV#</th><th rowspan="2">Balance<br>(Deposit)</th><th rowspan="2">Date</th>
+        <th rowspan="2">Collecting Officer</th><th rowspan="2">Projects</th><th rowspan="2">Account No.</th>
+        ${dCodes.length ? `<th colspan="${dCodes.length}">DEBIT</th>` : ''}
+        ${cCodes.length ? `<th colspan="${cCodes.length}">CREDIT</th>` : ''}
+      </tr>
+      <tr>
+        ${dCodes.map(c => acctHead(c, debitCols[c])).join('')}
+        ${cCodes.map(c => acctHead(c, creditCols[c])).join('')}
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+  </table>
+  </div>
+  <div class="foot">
+    <div class="blk">PREPARED BY:<div class="nm">&nbsp;</div><div>Accounting Processor</div></div>
+    <div class="blk">REVIEWED BY:<div class="nm">&nbsp;</div><div>Chief Corporate Accountant</div></div>
+    <div class="blk">CERTIFIED CORRECT:<div class="nm">&nbsp;</div><div>Division Manager</div></div>
+  </div>
+</div>
+<script>document.getElementById('p').onclick=function(){window.print();};<\/script>
+</body></html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) { jr_showError('Please allow pop-ups for this site to print the Cash Receipts Register.'); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
 }
 </script>
