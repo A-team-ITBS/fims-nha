@@ -18,6 +18,7 @@ $_jel_voucherView = 'Voucher';
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
+<script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
     #jel-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
@@ -148,6 +149,21 @@ $_jel_voucherView = 'Voucher';
     html.afims-dark[data-bs-theme="dark"] .nha-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
     html.afims-dark[data-bs-theme="dark"] .nha-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
 
+    /* Entries tables (editable form + read-only view) — light header, account title with a muted sub-line,
+       right-aligned Debit/Credit; same look as the entries table in the voucher view (voucher/readone.php). */
+    #jel-root .jaf-ap-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+    #jel-root .jaf-ap-table thead th { padding: 12px 16px; text-align: left; font-size: var(--fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--afims-text-muted, #475069); background: var(--afims-surface-subtle, #F4F7FA); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+    #jel-root .jaf-ap-table tbody td { padding: 10px 16px; border-bottom: 1px solid var(--afims-border, #E4ECF2); vertical-align: middle; }
+    #jel-root .jaf-ap-table .jaf-col-code { font-variant-numeric: tabular-nums; font-size: var(--fs-base); letter-spacing: .02em; }
+    #jel-root .jaf-ap-table .jaf-col-amt { text-align: right; }
+    #jel-root .jaf-ap-title { color: var(--afims-text, #1e293b); }
+    #jel-root .jaf-ap-title:empty { display: none; }
+    #jel-root .jaf-ap-sub:not(:empty) { font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+    #jel-root .jaf-ap-cr { padding-left: 28px !important; }
+    #jel-root .jaf-ap-table tr.jaf-ap-total td { font-weight: 700; border-bottom: 0; }
+    #jel-root .jaf-ap-table tr.jaf-ap-bad .jaf-col-amt { color: var(--afims-danger-text, #8F222D); }
+    #jel-root #jaf-lines-table .jaf-desc { margin-top: 4px; font-size: var(--fs-sm); }
+    #jel-root .jaf-ro-card { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; overflow: hidden; }
 </style>
 
 <div id="jel-root" class="nha-root">
@@ -295,19 +311,23 @@ $_jel_voucherView = 'Voucher';
                     <div class="jaf-att-list" id="jaf-att-list"></div>
                 </div>
 
+                <!-- Read-only view (non-DRAFT JEV): grouped entries, filled by jaf_renderReadOnlyEntries(). -->
+                <div id="jaf-ro-wrap" class="jaf-ro-card" style="display:none;"></div>
+
+                <div id="jaf-edit-wrap">
                 <div style="overflow-x:auto;">
-                    <table class="nha-tbl" style="min-width:960px;">
+                    <table class="jaf-ap-table" id="jaf-lines-table" style="min-width:880px;">
                         <thead><tr>
                             <th style="width:36px;">#</th>
-                            <th>Account Code / Account Description</th>
-                            <th>Particulars</th>
-                            <th class="text-end" style="width:160px;">Debit (₱)</th>
-                            <th class="text-end" style="width:160px;">Credit (₱)</th>
+                            <th style="width:340px;">Account Code</th>
+                            <th>Account Description</th>
+                            <th class="jaf-col-amt" style="width:150px;">Debit (₱)</th>
+                            <th class="jaf-col-amt" style="width:150px;">Credit (₱)</th>
                             <th style="width:30px;"></th>
                         </tr></thead>
                         <tbody id="jaf-lines-tbody"></tbody>
-                        <tfoot><tr class="jaf-line-total">
-                            <td colspan="3" class="text-end">Total</td>
+                        <tfoot><tr class="jaf-line-total jaf-ap-total">
+                            <td colspan="3" class="text-end" style="padding:10px 16px;">Total</td>
                             <td class="jaf-l-val" id="jaf-total-debit">₱ 0.00</td>
                             <td class="jaf-l-val" id="jaf-total-credit">₱ 0.00</td>
                             <td></td>
@@ -317,6 +337,7 @@ $_jel_voucherView = 'Voucher';
                 <button type="button" id="jaf-btn-addline" class="nha-btn nha-btn-ghost" style="margin-top:8px;" onclick="jaf_addLine()">+ Add Line</button>
                 <div style="margin-top:12px;">
                     <span id="jaf-balance-msg" style="font-weight:600;font-size:var(--fs-base);"></span>
+                </div>
                 </div>
 
                 <!-- Review history — each endorse/approve step with its remarks (read-only; filled by jaf_loadForEdit). -->
@@ -460,7 +481,7 @@ function jel_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const isStandalone = !r.dv_id;
         const rowClick = isStandalone
-            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_viewPrint(${r.jev_id})`)
+            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_loadForEdit(${r.jev_id}, true)`)
             : `jel_print(${r.dv_id}, null, ${r.jev_id})`;
         const actions = jel_actionButtons(r, isStandalone);
         return `<tr style="cursor:pointer;" onclick="${rowClick}">
@@ -501,7 +522,7 @@ function jel_actionButtons(r, isStandalone) {
     const viewItem = isStandalone
         ? (r.jev_status === 'DRAFT'
             ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_openEdit(${r.jev_id});">${JEL_ICON_EDIT}Edit</a>`
-            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_viewPrint(${r.jev_id});">${JEL_ICON_VIEW}View</a>`)
+            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_loadForEdit(${r.jev_id}, true);">${JEL_ICON_VIEW}View</a>`)
         : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jel_print(${r.dv_id}, null, ${r.jev_id});">${JEL_ICON_VIEW}View</a>`;
 
     // Hidden once the current user has already taken a step on this JEV (acted_by_me, from the list
@@ -851,6 +872,9 @@ function jaf_setFieldsDisabled(disabled) {
     jaf_saroClose(); jaf_saroSync();   // read-only: no list, no ×
     $jel('jaf-btn-save').style.display = disabled ? 'none' : '';
     $jel('jaf-btn-addline').disabled = disabled;
+    // Read-only: swap the editable grid for the grouped, static entries table.
+    $jel('jaf-edit-wrap').style.display = disabled ? 'none' : '';
+    $jel('jaf-ro-wrap').style.display   = disabled ? '' : 'none';
     document.querySelectorAll('#jaf-lines-tbody input, #jaf-lines-tbody select, #jaf-lines-tbody button').forEach(el => { el.disabled = disabled; });
     // Supporting Documents: hide the upload/link controls when read-only — the list (with its
     // Remove buttons already suppressed by jaf_renderAttachments()'s own jaf_readOnly check) stays.
@@ -1004,6 +1028,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
         jaf_renderAttachments();
         jaf_renderHistory(jev.status_history ?? []);
 
+        if (readOnly) jaf_renderReadOnlyEntries(jev.lines);
         jaf_setFieldsDisabled(readOnly);
         $jel('jaf-btn-print').style.display = ''; // a saved JEV always has a jev_no to print
         $jel('jaf-overlay').classList.add('open');
@@ -1031,30 +1056,72 @@ function jaf_addLine(line) {
     tr.id = `jaf-line-${id}`;
     tr.innerHTML = `
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
-        <td>
-            <div class="jaf-acct-wrap">
-                <input type="text" class="jaf-acct" autocomplete="off" placeholder="Click or type to search…" value="${jel_esc(line?.account_code)}">
-                <span class="jaf-acct-desc"></span>
-                <i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--afims-text-muted,#99A1B3);pointer-events:none;"></i>
-            </div>
-        </td>
-        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars" value="${jel_esc(line?.description)}"></td>
-        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
-        <td><input type="text" inputmode="decimal" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
+        <td><input type="text" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Select / search account code or name…" value="${jel_esc(jaf_acctLabel(line?.account_code))}"></td>
+        <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars / sub-ledger (optional)" value="${jel_esc(line?.description)}"></td>
+        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
+        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
     tr.querySelectorAll('input').forEach(el => el.addEventListener('input', jaf_recalc));
-    tr._acctDropdown = jaf_wireAcctSearch(tr);
-    // Comma-formatted while not focused (typing raw digits is easier with nothing reformatting mid-
-    // keystroke); shows "20,000,000.00" once the field is left, same as every peso figure elsewhere in
-    // the app — see jaf_formatAmountField()/jaf_unformatAmountField().
-    [tr.querySelector('.jaf-debit'), tr.querySelector('.jaf-credit')].forEach(el => {
-        el.addEventListener('focus', () => jaf_unformatAmountField(el));
-        el.addEventListener('blur', () => jaf_formatAmountField(el));
-        jaf_formatAmountField(el); // format the prefilled/edit value immediately
-    });
+    // Searchable select over the chart of accounts: type a code or part of the name, click a match.
+    // The box then holds "code — name"; anything not picked from the list is left as typed (and
+    // rejected at save time if it isn't a real code).
+    const acctInput = tr.querySelector('.jaf-acct');
+    nhaSearchableSelect(acctInput, JAF_COA.map(a => ({ value: a.account_code, label: a.account_code + JAF_SEP + a.account_title })),
+        (opt, input) => { if (opt) input.value = jaf_acctLabel(opt.value); });
+    // Re-opening a filled box selects its text so typing replaces it, and the list still matches
+    // (each option's label is the same "code — name" string the box holds).
+    acctInput.addEventListener('focus', () => acctInput.select());
     jaf_renumberLines();
+}
+const JAF_SEP = ' — ';
+// The Account Code box holds "code — name"; everything that needs the bare code strips the name.
+function jaf_codeOf(v) { return String(v ?? '').split(JAF_SEP)[0].trim(); }
+function jaf_acctTitle(code) {
+    return JAF_COA.find(a => a.account_code === jaf_codeOf(code))?.account_title || '';
+}
+function jaf_acctLabel(code) {
+    const t = jaf_acctTitle(code);
+    return t ? code + JAF_SEP + t : (code ?? '');
+}
+// Read-only entries (non-DRAFT JEV): one row per account — debit rows first, credit rows indented —
+// the account title on top, the line's own description muted beneath, and a bold Total row.
+function jaf_renderReadOnlyEntries(lines) {
+    const num = n => Number(n) > 0 ? jel_peso(n).replace(/^₱\s*/, '') : '';
+    const groups = [];
+    const byCode = new Map();
+    (lines ?? []).forEach(l => {
+        if (!byCode.has(l.account_code)) {
+            const g = { code: l.account_code, title: l.account_title || jaf_acctTitle(l.account_code), subs: [], debit: 0, credit: 0 };
+            byCode.set(l.account_code, g);
+            groups.push(g);
+        }
+        const g = byCode.get(l.account_code);
+        if (l.description) g.subs.push(l.description);
+        g.debit  += Number(l.debit)  || 0;
+        g.credit += Number(l.credit) || 0;
+    });
+    const isCr = g => !(g.debit > 0) && g.credit > 0;
+    const ordered = groups.filter(g => !isCr(g)).concat(groups.filter(isCr));
+    const totalDebit  = ordered.reduce((s, g) => s + g.debit, 0);
+    const totalCredit = ordered.reduce((s, g) => s + g.credit, 0);
+    const bad = Math.abs(totalDebit - totalCredit) > 0.005;
+    const rows = ordered.map(g => `<tr>
+        <td class="jaf-col-code${isCr(g) ? ' jaf-ap-cr' : ''}">${jel_esc(g.title ? g.code + JAF_SEP + g.title : g.code)}</td>
+        <td>${g.subs.map(s => `<div class="jaf-ap-sub">${jel_esc(s)}</div>`).join('')}</td>
+        <td class="jaf-col-amt">${num(g.debit)}</td>
+        <td class="jaf-col-amt">${num(g.credit)}</td>
+    </tr>`).join('');
+    $jel('jaf-ro-wrap').innerHTML = `<table class="jaf-ap-table">
+        <thead><tr>
+            <th style="width:340px;">Account Code</th><th>Account Description</th>
+            <th class="jaf-col-amt" style="width:170px;">Debit</th><th class="jaf-col-amt" style="width:170px;">Credit</th>
+        </tr></thead>
+        <tbody>${rows}
+            <tr class="jaf-ap-total${bad ? ' jaf-ap-bad' : ''}"><td></td><td>Total</td>
+                <td class="jaf-col-amt">${num(totalDebit)}</td><td class="jaf-col-amt">${num(totalCredit)}</td></tr>
+        </tbody></table>`;
 }
 function jaf_removeLine(id) {
     const tr = $jel(`jaf-line-${id}`);
@@ -1172,7 +1239,7 @@ function jaf_unformatAmountField(el) {
 function jaf_collectLines() {
     const rcId = $jel('jaf-rc').value.trim();
     return [...document.querySelectorAll('#jaf-lines-tbody tr')].map(tr => ({
-        account_code: tr.querySelector('.jaf-acct').value.trim(),
+        account_code: jaf_codeOf(tr.querySelector('.jaf-acct').value),
         description : tr.querySelector('.jaf-desc').value.trim(),
         rc_id       : rcId,
         debit       : jaf_parseAmount(tr.querySelector('.jaf-debit').value),
