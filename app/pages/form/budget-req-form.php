@@ -115,12 +115,25 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
        Sub-Component, Source of Fund, Program Source, Proposed Amount, plus its own remove button) per
        "+ Add Line Item" click; see bgr_addProjectLineItemRow(). */
     .bgr-proj-li-wrap { display:flex;flex-direction:column;gap:14px; }
-    .bgr-proj-li-row { display:grid;grid-template-columns:repeat(6, 1fr) 36px;gap:14px;align-items:start; }
+    .bgr-proj-li-row { display:grid;grid-template-columns:repeat(6, 1fr) 36px;gap:14px;align-items:end; }
+    /* align-items:end (not start + a hardcoded margin-top) so the remove button's bottom edge always
+       lines up with the inputs' bottom edge, even when a narrow column's label wraps to two lines and
+       pushes its input lower than the others'. Height matches the fixed 40px control height set
+       just below. */
     .bgr-proj-li-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
         background:transparent;color:var(--afims-danger, #DC3545);font-size:18px;line-height:1;cursor:pointer;
-        width:36px;height:36px;border-radius:8px;margin-top:20px;transition:background .15s,color .15s; }
+        width:36px;height:40px;box-sizing:border-box;border-radius:8px;margin:0;transition:background .15s,color .15s; }
     .bgr-proj-li-remove:hover { background:var(--afims-danger, #DC3545);color:var(--afims-pure-white, #FFFFFF); }
     .bgr-group { display:flex;flex-direction:column;gap:5px; }
+    /* Fixed control height (not the natural one, which depends on the inherited line-height/font and
+       so never quite matched a 42px button) for every row that has a remove/toggle button beside its
+       fields — and a fixed label line-height (15px + 5px group gap = the 20px margin-top those buttons
+       carry), so the button lines up with the input exactly, whatever font is loaded. */
+    .bgr-block-hd .bgr-label, .bgr-pblock-hd .bgr-label, .bgr-coe-subcomp-hd .bgr-label { line-height:15px; }
+    .bgr-block-hd .bgr-input, .bgr-pblock-hd .bgr-select, .bgr-pblock-hd .bgr-input,
+    .bgr-coe-subcomp-hd .bgr-select, .bgr-proj-li-row .bgr-input, .bgr-proj-li-row .bgr-select { height:40px; }
+    .bgr-proj-li-row .bgr-amt-wrap { height:40px; }
+    .bgr-proj-li-row .bgr-amt-wrap .bgr-input { height:100%; }
     .bgr-group.full { margin-bottom:16px; }
     .bgr-label { font-size:11px;font-weight:700;color:var(--afims-text, #1A1B21);
         text-transform:uppercase;letter-spacing:.05em; }
@@ -156,7 +169,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-pblock-fields { flex:1;min-width:0; }
     .bgr-pblock-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
         background:var(--afims-danger-soft, #FAE1E3);color:var(--afims-danger, #DC3545);
-        font-size:24px;line-height:1;cursor:pointer;width:42px;height:42px;border-radius:8px;margin-top:20px;
+        font-size:24px;line-height:1;cursor:pointer;width:40px;height:40px;border-radius:8px;margin-top:20px;
         transition:background .15s,color .15s; }
     .bgr-pblock-remove:hover { background:var(--afims-danger, #DC3545);color:var(--afims-pure-white, #FFFFFF); }
 
@@ -187,7 +200,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-block-location-wrap { flex:0 0 240px;min-width:0; }
     .bgr-block-toggle { flex-shrink:0;border:1px solid var(--afims-border, #E4ECF2);
         background:var(--afims-surface, #FFFFFF);color:var(--afims-heading-fill, #000E3E);
-        cursor:pointer;width:42px;height:42px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+        cursor:pointer;width:40px;height:40px;border-radius:8px;display:flex;align-items:center;justify-content:center;
         margin-top:20px;transition:transform .15s,background .15s; }
     .bgr-block-toggle:hover { background:var(--afims-surface-subtle, #F4F7FA); }
     .bgr-block.bgr-collapsed .bgr-block-toggle { transform:rotate(-90deg); }
@@ -205,7 +218,7 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-block.bgr-collapsed .bgr-block-body-inner { opacity:0; }
     .bgr-block-remove { flex-shrink:0;border:1px solid var(--afims-danger-soft, #FAE1E3);
         background:var(--afims-danger-soft, #FAE1E3);color:var(--afims-danger, #DC3545);
-        font-size:24px;line-height:1;cursor:pointer;width:42px;height:42px;border-radius:8px;margin-top:20px;
+        font-size:24px;line-height:1;cursor:pointer;width:40px;height:40px;border-radius:8px;margin-top:20px;
         transition:background .15s,color .15s; }
     .bgr-block-remove:hover { background:var(--afims-danger, #DC3545);color:var(--afims-pure-white, #FFFFFF); }
 
