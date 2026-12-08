@@ -5,6 +5,7 @@ Page `app/pages/fund-utilization-monitoring-page.php` (PHPMaker menu **Monitorin
 **SARO's composition** — click a SARO's row and its Status of Funds shows in a dialog (see *The page*; `StatusOfFundService::fetchFundStatement()`, `GET /fund_utilization/statement/{id}`, see
 [STATUS-OF-FUNDS.md](STATUS-OF-FUNDS.md)). The earlier details dialog — the same statement as a server-rendered PDF with Print / Download — was taken off the page on 2026-12-07 at the user's request, and
 the dialog below replaced it the same day; `POST /print/sof` + `fund_label` are still in place, unused by the page.
+The same register (its tabs, filters, cards and table) is also the page of Registry → Status of Funds since 2026-12-08 (`app/pages/status-of-fund-page.php`), where a click on a SARO row prints its Status of Funds as a PDF instead — see [STATUS-OF-FUNDS.md](STATUS-OF-FUNDS.md); this page is unchanged.
 
 The client's request: *"may tab for SARO, TF and NDRRMC · nakalist lahat ng fund na niregister · option na mafilter per year, per region if applicable, per program, per project ·
 may action na pwedeng pindutin para makita ang details per fund · yung layout, pwede yung layout ng Status of Funds."*
