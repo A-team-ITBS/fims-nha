@@ -1012,7 +1012,7 @@ async function vje_init(dv) {
 
     vje_seq = 0;
     $vr('vje-lines-tbody').innerHTML = '';
-    // A monthly Remittance DV's entry (Dr each liability the withholding was credited to / Cr Cash in Bank) is saved with the DV when it is created. When none was
+    // A monthly Remittance DV's entry (Dr each liability the withholding was credited to / Cr Accounts Payable) is saved with the DV when it is created. When none was
     // stored — a DV saved without it — the grid starts from the remittance's own entry (what the Create DV form shows as its Accounting Entry) instead of empty:
     // Accounting only has to pick the Book and save it. Every other DV loads exactly what was saved.
     const jevLines = (dv.jev?.lines ?? []).length ? dv.jev.lines : (dv.dv_remit?.lines ?? []);
