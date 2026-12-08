@@ -382,15 +382,39 @@ async function mrq_bootstrapLoad() {
     mrq_openFromUrl();
 }
 
-// ?open=<allocation id> (e.g. Payroll Management → Create RFA): open that request's form right away. The parameter is
-// then dropped from the address so a refresh doesn't reopen it.
+// ?open= — open the Memo Request form right away, for a page that sent the user here to do exactly that:
+//   ?open=<allocation id>   that request, loaded for editing (e.g. Payroll Management → Create RFA, which
+//                           creates the Draft RFA server-side first and then links to it)
+//   ?open=new               a blank form (e.g. Petty Cash Fund → Create RFA, which has no RFA of its own
+//                           to continue — the user fills it in here)
+// The parameter is dropped from the address either way, so a refresh doesn't reopen the form.
 function mrq_openFromUrl() {
-    const url = new URL(window.location.href);
-    const id  = Number(url.searchParams.get('open'));
-    if (!id) return;
+    const url  = new URL(window.location.href);
+    const want = url.searchParams.get('open');
+    if (!want) return;
+    const id = Number(want);
+    if (want !== 'new' && !id) return;   // anything else: leave the address alone and do nothing
+    // ?coe=1 alongside ?open=new asks for a COE Account block up front, ?amount= pre-fills that block's
+    // Requested Amount, ?payee= fills the Payee (the fund's accountable officer — the custodian a petty
+    // cash advance is made out to), and ?pcf= names the petty cash fund this RFA is being raised FOR,
+    // remembered here and written onto that fund once the RFA actually saves (mrq_onMemoSaved() below).
+    // All four are dropped from the address with `open`, so a reload is a plain "New" rather than
+    // silently re-seeding a block, an amount, a payee, and a link to a fund.
+    const coe = url.searchParams.get('coe') === '1';
+    const amount = Number(url.searchParams.get('amount')) || 0;
+    const payee = (url.searchParams.get('payee') || '').trim();
+    mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
     url.searchParams.delete('open');
+    url.searchParams.delete('coe');
+    url.searchParams.delete('amount');
+    url.searchParams.delete('pcf');
+    url.searchParams.delete('payee');
     history.replaceState(null, '', url);
-    mrq_edit(id);
+    if (want === 'new') {
+        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee } : undefined);
+    } else {
+        mrq_edit(id);
+    }
 }
 
 /* ── Kind of request (CBA / RFA+LAA) ──────────────────────────── */
@@ -468,7 +492,9 @@ function mrq_fillFilters() {
 /* ── Events ────────────────────────────────────────────────── */
 function mrq_bindEvents() {
     $mrq('mrq-refresh')?.addEventListener('click', () => { mrq_page = 1; mrq_load(); });
-    $mrq('mrq-add')?.addEventListener('click', mrq_new);
+    // Wrapped, not passed directly: mrq_new() takes an options object now, and a bare handler would
+    // hand it the click's MouseEvent as that object.
+    $mrq('mrq-add')?.addEventListener('click', () => mrq_new());
 
     ['mrq-filter-fy', 'mrq-filter-status'].forEach(id => {
         $mrq(id)?.addEventListener('change', () => { mrq_page = 1; mrq_load(); });
@@ -734,12 +760,48 @@ function mrq_goTo(page) { if (page >= 1) { mrq_page = page; mrq_load(); } }
 
 /* ── Create / edit ─────────────────────────────────────────── */
 // New: the CBA form pops up as a modal. window.cbaModal comes from the include above.
-function mrq_new() {
+/* The petty cash fund the next saved RFA belongs to, from ?pcf= (mrq_openFromUrl()). Held only until
+   that save: cleared whether the link succeeds or fails, so a later request raised from this same page
+   can never be attached to a fund it has nothing to do with. */
+let mrq_pendingPcfId = null;
+
+/* Called by the form modal after a successful save (budget-allocation-form.php's cbaAfterSave()). The
+   form itself knows nothing about petty cash — this is where that knowledge lives.
+
+   Links the fund to the RFA just raised from it: PATCH /petty-cash-funds/update/{id} { allocation_id }.
+   Only on a CREATE, and only when the arrival carried a ?pcf= — editing some unrelated request later
+   must not re-point a fund.
+
+   Non-fatal: the RFA is saved either way, so a failure here is reported and leaves the fund unlinked
+   rather than implying the request did not go through. */
+async function mrq_onMemoSaved({ allocationId, edit }) {
+    const pcfId = mrq_pendingPcfId;
+    mrq_pendingPcfId = null;
+    if (!pcfId || !allocationId || edit) return;
+    try {
+        await mrq_request(`${MRQ_BASE}/petty-cash-funds/update/${encodeURIComponent(pcfId)}`, {
+            method : 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body   : JSON.stringify({ allocation_id: allocationId }),
+        });
+        mrq_toast('Linked to the petty cash fund.', 'success');
+    } catch (e) {
+        mrq_toast(`The RFA was saved, but it could not be linked to the petty cash fund: ${e.message}`, 'warning');
+    }
+}
+window.mrq_onMemoSaved = mrq_onMemoSaved;
+
+// opts is handed straight to the form modal — { directCoe: true } opens a new RFA/LAA with its first
+// COE Account block already added, { requestedAmount: n } pre-fills that block's Requested Amount, and
+// { payeeName } fills the Payee. The Petty Cash Fund registry's "Create RFA" arrives with all three
+// (?open=new&coe=1&amount=…&payee=…): the fund's Authorized Amount and its accountable officer, the
+// custodian the advance is made out to — see mrq_openFromUrl().
+function mrq_new(opts) {
     if (!window.cbaModal) {
         mrq_toast('The memo request form could not be loaded. Please refresh the page.', 'error');
         return;
     }
-    window.cbaModal.open();
+    window.cbaModal.open(null, opts);
 }
 
 // Edit: the same form modal as "New", opened on that record — window.cbaModal.open(id) loads it and saves it back. It used to

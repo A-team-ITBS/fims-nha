@@ -20,6 +20,13 @@ $_vl_edit = (int) ($_GET['edit_dv'] ?? 0);
 $_vl_payroll = (int) ($_GET['payroll'] ?? 0); // Payroll Management "Create DV": payroll_period_id to open a new DV for
 $_vl_po = preg_match('/^[A-Za-z0-9 _\-\/.]{1,100}$/', (string) ($_GET['po'] ?? '')) ? (string) $_GET['po'] : ''; // Delivery Acceptance notification (GSD): the PO to open a new DV for — see vf_openForPo()
 $_vl_remittance = (int) ($_GET['remittance'] ?? 0); // Deductions & Remittances "Create Remittance DV": payroll_remittance_id
+// ?rfa=<allocation_id>: a new DV already drawing on that one RFA — the generic handoff for any page that knows which
+// RFA a voucher should be raised against. See vf_openForRfa().
+$_vl_rfa = (int) ($_GET['rfa'] ?? 0);
+// Petty Cash Fund registry "Create Cash Advance DV": the petty_cash_fund_id to open a new DV for. The FUND, not its RFA,
+// because the DV needs both halves of it — the RFA it was established by (the obligation this pays against) and its
+// accountable officer (the custodian, who is the claimant) — see vf_openForPcf(), which builds on vf_openForRfa().
+$_vl_pcf = (int) ($_GET['pcf'] ?? 0);
 $_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['remit_period'] ?? '')) ? (string) $_GET['remit_period'] : ''; // Remittance List "Create DV": the month (YYYY-MM) whose withheld taxes (EWT + VAT + Penalty Tax, all vendors) to pay to BIR in one DV
 ?>
 
@@ -160,6 +167,8 @@ const VL_EDIT = <?= (int) $_vl_edit ?>; // dv_id to open in the edit modal on lo
 const VL_PAYROLL = <?= (int) $_vl_payroll ?>; // imported payroll month to open a new DV for on load (0 = none) — see vf_openForPayroll()
 const VL_PO = <?= json_encode($_vl_po) ?>; // PO number to open a new DV for on load ("" = none) — see vf_openForPo()
 const VL_REMITTANCE =<?= (int) $_vl_remittance ?>; // payroll remittance to open a new remittance DV for on load (0 = none) — see vf_openForRemittance()
+const VL_RFA = <?= (int) $_vl_rfa ?>; // RFA (allocation_id) to open a new DV already drawing on it (0 = none) — see vf_openForRfa()
+const VL_PCF = <?= (int) $_vl_pcf ?>; // petty cash fund to open a new cash advance DV for on load (0 = none) — see vf_openForPcf()
 const VL_REMIT_PERIOD = <?= json_encode($_vl_remit_period) ?>; // month (YYYY-MM) whose withheld taxes to remit to BIR on load ("" = none) — see vf_openForDvRemit()
 
 const VL_PAGE_SIZE = 15;
@@ -196,6 +205,12 @@ async function vl_boot() {
     } else if (VL_REMIT_PERIOD) {
         history.replaceState(null, '', location.pathname); // a refresh after saving must not open another remittance DV
         vf_openForDvRemit(VL_REMIT_PERIOD);
+    } else if (VL_RFA > 0) {
+        history.replaceState(null, '', location.pathname); // a refresh after saving must not open another DV for the RFA
+        vf_openForRfa(VL_RFA);
+    } else if (VL_PCF > 0) {
+        history.replaceState(null, '', location.pathname); // a refresh after saving must not open another DV for the fund
+        vf_openForPcf(VL_PCF);
     }
 }
 

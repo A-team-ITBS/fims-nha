@@ -8,8 +8,12 @@ use PHPMaker2024\FIMS as App;
  * Statement of Cash Flows, read-only, built from fims.general_ledger — same one-query-over-the-
  * ledger approach as IncomeStatementService.php / BalanceSheetService.php. Laid out to match NHA's
  * printed "Statements of Cash Flow" exactly (Operating / Investing / Financing Activities, Note
- * column, Current Year / Previous Year), using the Direct Method: every line is a named cash
- * inflow or outflow, not a reconciliation from surplus.
+ * column, Current Year / Previous Year).
+ *
+ * Supports both Direct and Indirect methods:
+ *   - Direct Method (default): every line is a named cash inflow or outflow, not a reconciliation from surplus.
+ *   - Indirect Method: reconciles from Net Income → Operating Cash Flow via adjustments for
+ *     non-cash items (depreciation, amortization) and working capital changes.
  *
  * How each line is derived
  *   Unlike the Income Statement/Balance Sheet (which roll up by chart-of-accounts hierarchy),
@@ -83,9 +87,14 @@ class CashFlowService
     /**
      * @param int|null $fiscalYr The fiscal year this statement covers (default: current year)
      * @param int|null $bookId   Optional fims.books filter; null = all books
+     * @param string $method     'direct' (default) or 'indirect' cash flow method
      */
-    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null): array
+    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null, string $method = 'direct'): array
     {
+        if ($method === 'indirect') {
+            return $this->fetchCashFlowIndirect($fiscalYr, $bookId);
+        }
+
         try {
             $fy   = $fiscalYr ?: (int) date('Y');
             $prev = $fy - 1;
@@ -115,6 +124,188 @@ class CashFlowService
 
             return ['success' => false, 'message' => 'Failed to fetch the Statement of Cash Flows.'];
         }
+    }
+
+    /**
+     * INDIRECT METHOD: Reconciles from Net Income to Operating Cash Flow
+     * Net Income + non-cash adjustments + working capital changes = Operating Cash Flow
+     */
+    private function fetchCashFlowIndirect(?int $fiscalYr, ?int $bookId): array
+    {
+        try {
+            $fy   = $fiscalYr ?: (int) date('Y');
+            $prev = $fy - 1;
+
+            // Get Net Income from Income Statement
+            $incomeService = new IncomeStatementService();
+            $incomeResult = $incomeService->fetchIncomeStatement($fy, $bookId);
+            if (!$incomeResult['success']) {
+                return ['success' => false, 'message' => 'Failed to fetch income data for indirect method.'];
+            }
+            $netIncomeCur = (float) ($incomeResult['data']['totals']['surplus_after_subsidy'] ?? 0);
+
+            $incomeResultPrev = $incomeService->fetchIncomeStatement($prev, $bookId);
+            $netIncomePrev = $incomeResultPrev['success'] ? (float) ($incomeResultPrev['data']['totals']['surplus_after_subsidy'] ?? 0) : 0;
+
+            // Get non-cash adjustments (depreciation, amortization, etc.)
+            $depCur  = $this->sumNonCashExpenses($fy, $bookId);
+            $depPrev = $this->sumNonCashExpenses($prev, $bookId);
+
+            // Get working capital changes (AR, AP, Inventory)
+            $wcChangeCur  = $this->calculateWorkingCapitalChange($fy, $bookId);
+            $wcChangePrev = $this->calculateWorkingCapitalChange($prev, $bookId);
+
+            // Operating Cash Flow = Net Income + Non-Cash Items + WC Changes
+            $operatingCFCur  = round($netIncomeCur + $depCur + $wcChangeCur, 2);
+            $operatingCFPrev = round($netIncomePrev + $depPrev + $wcChangePrev, 2);
+
+            // Investing & Financing activities (same as direct method)
+            $investingCur  = $this->sumSectionFlow('investing', $fy, $bookId);
+            $investingPrev = $this->sumSectionFlow('investing', $prev, $bookId);
+            $financingCur  = $this->sumSectionFlow('financing', $fy, $bookId);
+            $financingPrev = $this->sumSectionFlow('financing', $prev, $bookId);
+
+            $netCur  = round($operatingCFCur + $investingCur + $financingCur, 2);
+            $netPrev = round($operatingCFPrev + $investingPrev + $financingPrev, 2);
+
+            $beginCur  = $this->cashBalanceBefore($fy, $bookId);
+            $beginPrev = $this->cashBalanceBefore($prev, $bookId);
+
+            return [
+                'success' => true,
+                'method' => 'indirect',
+                'data' => [
+                    'fiscal_yr' => $fy,
+                    'prev_year' => $prev,
+                    'book_id'   => $bookId,
+                    'operating_reconciliation' => [
+                        'net_income_cur'       => round($netIncomeCur, 2),
+                        'net_income_prev'      => round($netIncomePrev, 2),
+                        'depreciation_cur'     => round($depCur, 2),
+                        'depreciation_prev'    => round($depPrev, 2),
+                        'working_capital_cur'  => round($wcChangeCur, 2),
+                        'working_capital_prev' => round($wcChangePrev, 2),
+                        'operating_cf_cur'     => $operatingCFCur,
+                        'operating_cf_prev'    => $operatingCFPrev,
+                    ],
+                    'investing_cf_cur'  => round($investingCur, 2),
+                    'investing_cf_prev' => round($investingPrev, 2),
+                    'financing_cf_cur'  => round($financingCur, 2),
+                    'financing_cf_prev' => round($financingPrev, 2),
+                    'totals' => [
+                        'net_increase_cur'  => $netCur,
+                        'net_increase_prev' => $netPrev,
+                        'beginning_cur'     => round($beginCur, 2),
+                        'beginning_prev'    => round($beginPrev, 2),
+                        'ending_cur'        => round($beginCur + $netCur, 2),
+                        'ending_prev'       => round($beginPrev + $netPrev, 2),
+                    ],
+                ],
+            ];
+        } catch (\Exception $e) {
+            App\LogError('CashFlowService::fetchCashFlowIndirect ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the Statement of Cash Flows (Indirect Method).'];
+        }
+    }
+
+    /** Sum of non-cash expense accounts (depreciation, amortization) for the fiscal year */
+    private function sumNonCashExpenses(?int $fy, ?int $bookId): float
+    {
+        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+
+        $row = App\ExecuteRow(
+            "SELECT COALESCE(SUM(g.debit - g.credit), 0) AS total
+             FROM {$this->tableGl} g
+             JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+             WHERE {$yr} = {$fy}
+               AND c.is_non_cash_expense = TRUE{$book}",
+            'DB'
+        );
+
+        // Non-cash expenses are added back (they're deductions from income but don't affect cash)
+        return (float) ($row['total'] ?? 0);
+    }
+
+    /** Calculate working capital change: (Current Assets - Current Liabilities) this year vs prior year */
+    private function calculateWorkingCapitalChange(?int $fy, ?int $bookId): float
+    {
+        $wcCur  = $this->currentAssetsMinusCurrentLiabilities($fy, $bookId);
+        $wcPrev = $this->currentAssetsMinusCurrentLiabilities($fy - 1, $bookId);
+
+        // Decrease in WC = more cash (add back); Increase in WC = uses cash (subtract)
+        return $wcPrev - $wcCur;
+    }
+
+    /** Sum current assets (1-01, 1-03, 1-04) minus current liabilities (2-01 to 2-05) as of year-end */
+    private function currentAssetsMinusCurrentLiabilities(?int $fy, ?int $bookId): float
+    {
+        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+
+        $row = App\ExecuteRow(
+            "SELECT COALESCE(SUM(
+                        CASE
+                            WHEN c.account_code LIKE '1-01%' OR c.account_code LIKE '1-03%' OR c.account_code LIKE '1-04%'
+                            THEN g.debit - g.credit
+                            WHEN c.account_code LIKE '2-01%' OR c.account_code LIKE '2-02%' OR c.account_code LIKE '2-03%' OR c.account_code LIKE '2-04%' OR c.account_code LIKE '2-05%'
+                            THEN g.credit - g.debit
+                            ELSE 0
+                        END
+                    ), 0) AS total
+             FROM {$this->tableGl} g
+             JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+             WHERE {$yr} <= {$fy}{$book}",
+            'DB'
+        );
+
+        return (float) ($row['total'] ?? 0);
+    }
+
+    /** Sum investing or financing section flows for the fiscal year */
+    private function sumSectionFlow(string $section, ?int $fy, ?int $bookId): float
+    {
+        $byAccount = $this->getAccountData($fy, $bookId);
+        $total = 0.0;
+
+        foreach (self::LINE_ITEMS as $meta) {
+            if ($meta['section'] === $section) {
+                $total += $this->lineValue($meta, $byAccount, 'cur');
+            }
+        }
+
+        return $total;
+    }
+
+    /** Fetch GL data for account-based calculations */
+    private function getAccountData(?int $fy, ?int $bookId): array
+    {
+        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+
+        $rows = App\ExecuteRows(
+            "SELECT g.account_code,
+                    c.account_title,
+                    SUM(CASE WHEN {$yr} = {$fy} THEN g.debit ELSE 0 END) AS cur_debit,
+                    SUM(CASE WHEN {$yr} = {$fy} THEN g.credit ELSE 0 END) AS cur_credit
+             FROM {$this->tableGl} g
+             JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+             WHERE {$yr} = {$fy}{$book}
+             GROUP BY g.account_code, c.account_title",
+            'DB'
+        ) ?: [];
+
+        $byAccount = [];
+        foreach ($rows as $r) {
+            $byAccount[$r['account_code']] = [
+                'title'      => $r['account_title'],
+                'cur_debit'  => (float) $r['cur_debit'],
+                'cur_credit' => (float) $r['cur_credit'],
+            ];
+        }
+
+        return $byAccount;
     }
 
     /** Cumulative balance of every Cash and Cash Equivalents (1-01) account as of the start of $fy. */

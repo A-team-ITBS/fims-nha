@@ -1461,6 +1461,8 @@ $cfg['orientation'] ?? 'portrait'`), because the layout depends on the data. Col
 
 - **Title block**: NHA logo | the page's title lines (agency, statement title, book / office or "As at …", date, "(In Philippine
   Peso)") | Pambansang Pabahay + Bagong Pilipinas; then the table, the "I HEREBY CERTIFY …" paragraph and the signature line.
+- **Filter:** when the page's **GL Account** (account types) filter is on, the title block carries one more line after the date,
+  e.g. "GL Account: Asset, Liability". The Excel sheet shows the same line.
 - **Rows** follow the page's own styling (`.fims-report-table-*`): `major` section band, `group` (shaded, uppercase), `subgroup`
   (bold, indented), `account` (indented), `contra` (italic), `netvalue` (bold, ruled above), `subtotal` (bold, ruled above),
   `grand` (shaded, ruled above and below). A zero prints `-`, a negative in brackets.

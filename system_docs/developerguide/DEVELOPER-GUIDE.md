@@ -1263,6 +1263,43 @@ Read-only, system-generated subsidiary ledger per project (added 2026-12-03). No
 - The page caches each project's detail per (FY, book, accounts); Print fetches every project shown, four at a time.
 - Not included: standalone JEVs with no project (no Project field on the JEV form yet), `fims.opening_balances` (per account, not per project).
 
+### 8.14a Expense Processing
+
+**Added 2026-12-04.** Read-only. It is one list of the expense transactions, DVs and JEVs, each with where it is in its chain. There
+are no tables of its own and no schema change. The team creates the PHPMaker scaffold: `views/ExpenseProcessingPage.php`, which
+includes `app/pages/expense-processing-page.php`, plus menu item 993 and the user-level settings.
+
+| Piece | Files |
+|---|---|
+| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the Stage filter. Filters: fiscal year (defaults to the latest), type DV / JEV, stage, expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row |
+| API | `app/routes/expense_processing.php`: `GET /expense-processing/filters`, `GET /expense-processing/list` (rows + totals per stage) |
+| Service | `app/services/ExpenseProcessingService.php` |
+
+**What counts as an expense:** a debit on a 5-… account.
+
+**DV rows:** one row per DV.
+- **Which DVs:** a DV is listed when its SETUP JEV has a 5-… debit line. (Accounting creates that JEV when it saves the DV's entry; it
+  is a draft JEV until the Department Manager posts it.)
+- **Before Accounting has made the entry:** the DV header's `account_code` decides.
+- **Amount:** the sum of those 5-… debits, or the gross amount when there is no entry yet.
+- **Account:** the largest of those debit lines.
+- **On the row:** the SETUP JEV no. / status, the check (not CANCELLED / VOIDED), the FTLA whose `dv_numbers` lists the DV, and the
+  PAYMENT JEV (`dv_id` = the DV, or `doc_ref_no` = that FTLA).
+
+  None of these become rows of their own, so nothing is counted twice.
+
+**JEV rows:** standalone JEVs (`dv_id IS NULL`) that have a 5-… debit line.
+
+**Stages:**
+- DRAFT;
+- IN_PROCESS (every other in-chain status);
+- FOR_PAYMENT (DV FOR_TREASURY);
+- PAID (DV RELEASED / JEV POSTED);
+- CANCELLED (DV REJECTED / CANCELLED, JEV REVERSED).
+
+**SQL:** `rowsSql()` builds the rows. It was checked against rollback-only test rows; a DV whose header is 5-… but whose entry debits
+WIP is left out, because the entry wins.
+
 ---
 
 ### 8.14 Financial Schedules

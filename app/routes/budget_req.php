@@ -21,12 +21,24 @@ $budgetReqParseBody = function ($request) use ($BudgetReqService) {
     $body = isset($raw['data']) ? (json_decode($raw['data'], true) ?? []) : ($raw ?? []);
 
     $uploadedFiles = $request->getUploadedFiles();
-    if (!empty($uploadedFiles) && !empty($body['projects']) && is_array($body['projects'])) {
-        $body['projects'] = $BudgetReqService->uploadSupportingDocFiles(
-            $body['projects'],
-            $uploadedFiles,
-            (string) ($body['budget_reference_number'] ?? $body['fiscal_yr'] ?? '')
-        );
+    if (!empty($uploadedFiles)) {
+        $keyPrefix = (string) ($body['budget_reference_number'] ?? $body['fiscal_yr'] ?? '');
+
+        // /program/update (and the legacy single-Program /add body): projects sit at the top level.
+        if (!empty($body['projects']) && is_array($body['projects'])) {
+            $body['projects'] = $BudgetReqService->uploadSupportingDocFiles($body['projects'], $uploadedFiles, $keyPrefix);
+        }
+        // POST /budget_req/add: every Program block of one save comes in together (programs[]), so
+        // the projects are nested one level deeper. The doc_file_N index stays flat across the WHOLE
+        // request either way — see form/budget-req-form.php's bgr_getProjectDocPayload().
+        if (!empty($body['programs']) && is_array($body['programs'])) {
+            foreach ($body['programs'] as &$program) {
+                if (!empty($program['projects']) && is_array($program['projects'])) {
+                    $program['projects'] = $BudgetReqService->uploadSupportingDocFiles($program['projects'], $uploadedFiles, $keyPrefix);
+                }
+            }
+            unset($program);
+        }
     }
 
     return $body;
@@ -158,18 +170,31 @@ $app->get('/budget_req/project-prior-balance', function ($request, $response, $a
     }
 })->add($jwtMiddleware);
 
-// Add one Program (+ its project blocks + line items) to the budget
+// Add one or more Programs (+ their project blocks + line items) to the budget
 // request for the given (fiscal year, Region) — creates that request (status Draft)
 // if it doesn't exist yet, or appends to it if it does and is still Draft.
 // Rejected if that fiscal year's request has moved past Draft.
-// body: { fiscal_yr, rc_id, program_code, sub_program_code, projects: [ { project_code, line_items: [{ account_id, particulars, proposed_amount }, ...] }, ... ] }
+// body: { fiscal_yr, rc_id, programs: [ { program_code, sub_program_code, projects: [ { project_code, line_items: [{ account_id, particulars, proposed_amount }, ...] }, ... ] }, ... ] }
+// The form's "+ Add Program" blocks are all sent in this ONE call, saved in ONE transaction —
+// posting them one per call would let the first block's own program_submitted_at stamp lock the
+// rest out; see BudgetReqService::addPrograms()'s own doc comment.
+// The older single-Program body ({ program_code, sub_program_code, projects }, no programs[]) is
+// still accepted and treated as a one-block batch.
 $app->post('/budget_req/add', function ($request, $response, $args) use ($BudgetReqService, $budgetReqParseBody) {
     try {
         $body     = $budgetReqParseBody($request);
-        $projects = $body['projects'] ?? [];
+        $programs = $body['programs'] ?? null;
 
-        if (!is_array($projects) || empty($projects)) {
-            return $response->withJson(['success' => false, 'message' => 'projects is required and must be a non-empty array.'], 400);
+        if (!is_array($programs) || empty($programs)) {
+            $projects = $body['projects'] ?? [];
+            if (!is_array($projects) || empty($projects)) {
+                return $response->withJson(['success' => false, 'message' => 'programs is required and must be a non-empty array.'], 400);
+            }
+            $programs = [[
+                'program_code' => $body['program_code'] ?? '',
+                'sub_program_code' => $body['sub_program_code'] ?? '',
+                'projects' => $projects,
+            ]];
         }
 
         // Program/Sub-Program/Project origination is reserved for FMD (or a superadmin) — a Regional / District
@@ -193,7 +218,7 @@ $app->post('/budget_req/add', function ($request, $response, $args) use ($Budget
         }
         $body['rc_id'] = $rcId;
 
-        $result = $BudgetReqService->addProgram($body, $projects);
+        $result = $BudgetReqService->addPrograms($body, $programs);
 
         return $response->withJson($result, $result['success'] ? 201 : 400);
     } catch (\Exception $e) {
