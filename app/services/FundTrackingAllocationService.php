@@ -17,18 +17,21 @@ use PHPMaker2024\FIMS as App;
  *   Approved budget requests that carry the project (CobService::sourcesAndUses(), the COB's own approved_amount — NOT the revised amount).
  *   Two caps hold when a SARO is submitted (or edited after it is approved): a project's allocated amount may not be more than its Approved Budget, and the
  *   amounts of all the projects together may not be more than the SARO's own amount. A Draft is only held to "a project is chosen and an amount is a number".
+ *   The Allocated Amount itself is RECOMMENDED, NOT REQUIRED (12-08): a project can be submitted with none (stored 0.00) and is then not checked against the COB;
+ *   the caps only apply to the amounts that are given. At least one project is still needed to submit.
  *
  * THE FLOW — statuses live in fims.settings_status (status_for = 'fund_tracking', "04 - seed_data/44"):
  *   DRAFT --submit--> FOR_APPROVAL --approve--> APPROVED
  *                          '--return (remarks required)--> RETURNED --submit--> FOR_APPROVAL
  *   A SARO saved before the flow existed (status_id NULL) is "legacy": it is shown as Approved, never goes back to Draft, and stays editable as it always was.
  *   FOR_APPROVAL locks the SARO — only someone who can approve it (or a superadmin) can still change it. Nothing else is held back by the status.
- *   Who approves = settings_status.next_actors of the FOR_APPROVAL row ({"users": [ids], "userLevel": "<name>", "department": "<optional>"}, the convention of
- *   BankReconciliationService). Empty = only a superadmin. Every status change is written to fims.status_change_log (status_for = 'fund_tracking').
+ *   Who approves (12-08) = the Financial Management Department (the user's RC 35-074-0000000-032, rc_id 013) or the admin / superadmin — the same people who manage
+ *   funds (canManageFunds); settings_status.next_actors of the FOR_APPROVAL row is NOT consulted any more (it used to narrow this, and being empty by default it left
+ *   the superadmin as the only approver). Every status change is written to fims.status_change_log (status_for = 'fund_tracking').
  *
  * WHO MAY MANAGE FUNDS — canManageFunds(): the Financial Management Department (GlobalService::isFmdUser — the user's RC, by rc_code) and the superadmin
  *   (GlobalService::isSuperAdminUser — the built-in administrator included). Only they add, edit, submit, delete or import fund records (the write routes of
- *   app/routes/fund_tracking.php refuse everybody else with a 403) and only they can approve / return one (canAct needs it as well as next_actors). Everybody
+ *   app/routes/fund_tracking.php refuse everybody else with a 403) and only they can approve / return one (canAct = canManageFunds). Everybody
  *   else — Accounting, the other offices, a user with no RC — only reads: approvalInfo() gives them no can_edit / can_submit / can_approve / can_return.
  */
 class FundTrackingAllocationService
@@ -173,52 +176,8 @@ class FundTrackingAllocationService
         return GlobalService::isSuperAdminUser($userId) || GlobalService::isFmdUser($userId);
     }
 
-    /**
-     * Does this user match a settings_status.next_actors value — {"users": [ids], "userLevel": "<name>", "department": "<name, optional>"}?
-     * A listed user id matches outright; otherwise the user must hold the named user level (uac.users.user_level_id is a comma list) and, when a
-     * department is given, be in it. Superadmins always match. Empty / NULL actors match nobody else. (Same rule as BankReconciliationService.)
-     */
-    private function userMatchesActors(?array $actors, int $userId): bool
-    {
-        if ($this->isSuperAdmin($userId)) {
-            return true;
-        }
-        if (!$actors || $userId <= 0) {
-            return false;
-        }
-        if (in_array($userId, array_map('intval', (array) ($actors['users'] ?? [])), true)) {
-            return true;
-        }
-        $level = trim((string) ($actors['userLevel'] ?? ''));
-        if ($level === '') {
-            return false;
-        }
-        $dept = trim((string) ($actors['department'] ?? ''));
-        $deptSql = $dept === '' ? '' : ' AND LOWER(TRIM(d.department_name)) = LOWER('.$this->str($dept).')';
-        try {
-            $hit = App\ExecuteScalar(
-                'SELECT 1 FROM uac.users u
-                 LEFT JOIN uac.departments d ON d.department_id = u.department_id
-                 WHERE u.user_id = '.$userId.$deptSql.'
-                   AND EXISTS (
-                     SELECT 1 FROM regexp_split_to_table(COALESCE(u.user_level_id, \'\'), \',\') AS part(id)
-                     JOIN uac.user_levels ul ON part.id ~ \'^\s*-?\d+\s*$\' AND ul.user_level_id = TRIM(part.id)::int
-                     WHERE LOWER(TRIM(ul.name)) = LOWER('.$this->str($level).')
-                   )
-                 LIMIT 1',
-                'DB'
-            );
-        } catch (\Throwable $e) {
-            App\LogError('FundTrackingAllocationService::userMatchesActors '.$e->getMessage());
-
-            return false;
-        }
-
-        return (bool) $hit;
-    }
-
     /** @return array{super:bool,manage:bool,canAct:bool} what this user is, worked out once per request: a superadmin, someone who may manage funds (FMD /
-     *  the superadmin — canManageFunds), and someone who can approve / return a SARO (manages funds AND is its approver — next_actors) */
+     *  the superadmin — canManageFunds), and someone who can approve / return a fund — the same people: FMD or the admin (12-08; not narrowed by next_actors) */
     private function actor(?int $userId): array
     {
         $userId = (int) $userId;
@@ -227,7 +186,7 @@ class FundTrackingAllocationService
             $this->actorCache[$userId] = [
                 'super' => $this->isSuperAdmin($userId),
                 'manage' => $manage,
-                'canAct' => $manage && $this->userMatchesActors($this->statuses()[self::FOR_APPROVAL]['next_actors'] ?? null, $userId),
+                'canAct' => $manage,
             ];
         }
 
@@ -238,7 +197,7 @@ class FundTrackingAllocationService
      * The workflow state of one SARO and what $userId may do with it. `status` is what to show (a legacy SARO shows as APPROVED, `legacy` = true).
      *   can_edit     the form may be saved (everything but a For Approval SARO this user cannot act on) — FMD / the superadmin only (canManageFunds)
      *   can_submit   Draft / Returned — FMD / the superadmin only
-     *   can_approve / can_return   For Approval, and this user is an approver who manages funds (or a superadmin)
+     *   can_approve / can_return   For Approval, and this user is of the FMD or the admin / superadmin (Return = the "reject": its remarks are required)
      *   locked       For Approval and this user cannot act on it — shown, not editable
      *
      * @return array<string, mixed>
@@ -330,7 +289,8 @@ class FundTrackingAllocationService
      * Validates the `allocations` of a request and makes the rows to save.
      *
      * @param mixed $allocations [{ project_code, allocated_amount }, …]
-     * @param bool  $strict      a SARO that is being submitted / is approved: every amount > 0, within the project's COB Approved Budget, and all of them within $sarAmount
+     * @param bool  $strict      a SARO that is being submitted / is approved: every amount that is given (> 0) within the project's COB Approved Budget, and all of them within $sarAmount.
+     *                           An amount left blank / 0 is allowed (recommended, not required) and is not checked.
      * @param bool  $requireOne  at least one project (a submit)
      * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — only the wording of the messages differs
      * @return array{0: ?list<array<string,mixed>>, 1: ?string} [rows, error]
@@ -392,7 +352,10 @@ class FundTrackingAllocationService
 
         $budgets = $fiscalYear ? $this->cobBudgets($fiscalYear) : null;
 
-        if ($strict) {
+        // The Allocated Amount is RECOMMENDED, not required: a project may be assigned with no amount yet (it is stored as 0.00). The caps below only apply to a
+        // project that has an amount — one with none has nothing to check against the COB — and to the total, which is simply 0 when none is given.
+        $anyAmount = count(array_filter($items, static fn (float $a): bool => $a > 0)) > 0;
+        if ($strict && $anyAmount) {
             if (!$fiscalYear) {
                 return [null, 'The Fiscal Year is needed to check the allocation against the COB.'];
             }
@@ -402,7 +365,7 @@ class FundTrackingAllocationService
             $total = 0.0;
             foreach ($items as $code => $amt) {
                 if ($amt <= 0) {
-                    return [null, "Project {$code}: enter the allocated amount (more than zero)."];
+                    continue;   // assigned with no amount yet — nothing to hold to the COB
                 }
                 $cap = $budgets[$code]['approved'] ?? 0.0;
                 if ($cap <= 0) {
