@@ -356,6 +356,12 @@ let mpr_saroPicked = null; // the SARO currently shown (read-only — auto-resol
 let mpr_saroShort = '';    // why the RFA cannot be endorsed / approved on the SARO shown now (more than what is left of it), or '' — see mpr_saroRenderBalance()
 let mpr_budgetShort = '';  // why it cannot be endorsed / approved on its COB line(s) (Balance After would go negative), or '' — see mpr_loadBudgetDetails()
 let mpr_coAccounts = [];  // accounts a CO line's Amount can be split across (Process mode, CO only — see mpr_loadCoAccounts()); [] otherwise
+// CBA's own SARO balance check — warning only (no card, no picker, nothing of the SARO itself ever shown): the
+// SARO silently tagged to a CBA's own project (Process mode, CBA only — see mpr_loadCbaSaro()), kept only to
+// decide mpr_cbaSaroShort. Entirely separate from mpr_saros/mpr_saroPicked/mpr_saroShort above, which are the
+// RFA's own, unrelated SARO concept (fund_tracking_id — the ledger charge, printing, Status of Funds; untouched).
+let mpr_cbaSaro = null;    // the SARO resolved for this CBA's project, or null (none tagged — itself a refusal now)
+let mpr_cbaSaroShort = ''; // why a CBA cannot be endorsed / approved (none tagged, or not enough left on it), or '' — see mpr_cbaSaroRenderWarning()
 
 /* ── Open / close ──────────────────────────────────────────── */
 // viewOnly = true: the read-only "View" (the details, for any user); otherwise "Process" (the details + the decision buttons
@@ -365,6 +371,8 @@ async function mpr_open(id, viewOnly = false) {
     mpr_row    = null;
     mpr_busy   = false;
     mpr_saroShort = '';
+    mpr_cbaSaroShort = '';
+    mpr_cbaSaro = null;
     mpr_budgetShort = '';
     mpr_$('mpr-approve').disabled = false;   // a previous request may have left it off (mpr_saroRenderBalance() / mpr_loadBudgetDetails())
     mpr_viewOnly = viewOnly === true;
@@ -397,11 +405,12 @@ async function mpr_open(id, viewOnly = false) {
         // written straight onto json.data, so there is nothing to destructure for it): it must finish before BOTH
         // mpr_render() and mpr_loadPreview() below, which is what awaiting it here buys — otherwise the number row
         // and the print preview would be drawn from a record that has no number yet.
-        const [cafs, saros, coAccounts] = await Promise.all([mpr_loadCafs(json.data), mpr_loadSaros(json.data), mpr_loadCoAccounts(json.data), mpr_reserveNumber(json.data)]);
+        const [cafs, saros, cbaSaro, coAccounts] = await Promise.all([mpr_loadCafs(json.data), mpr_loadSaros(json.data), mpr_loadCbaSaro(json.data), mpr_loadCoAccounts(json.data), mpr_reserveNumber(json.data)]);
         if (seq !== mpr_seq) return;
         mpr_row  = json.data;
         mpr_cafs = cafs;
         mpr_saros = saros;
+        mpr_cbaSaro = cbaSaro;
         mpr_coAccounts = coAccounts;
         mpr_saroPicked = null; // mpr_render() seeds it from mpr_row.saro, below
         mpr_render(mpr_row);
@@ -444,6 +453,22 @@ async function mpr_loadSaros(row) {
     } catch (e) {
         mrq_toast(`Could not load the project's SARO: ${e.message}`, 'warning');
         return [];
+    }
+}
+
+// The SARO tagged to a CBA's own project — loaded silently (Process mode, CBA only), purely to check its
+// requested amount against the balance (mpr_cbaSaroRenderWarning()): nothing about the SARO itself is ever
+// shown — no card, no picker — unlike mpr_loadSaros() above, which is the RFA's own, unrelated SARO concept.
+async function mpr_loadCbaSaro(row) {
+    if (mpr_viewOnly || !row || String(row.allocation_type || '').toUpperCase() !== 'CBA') return null;
+    const code = row.project_code || '';
+    if (!code) return null;
+    try {
+        const json = await mrq_request(`${MRQ_BASE}/budget_allocation/saros?project_code=${encodeURIComponent(code)}`);
+        return Array.isArray(json.data) && json.data.length ? json.data[0] : null;
+    } catch (e) {
+        mrq_toast(`Could not look up the project's SARO: ${e.message}`, 'warning');
+        return null;
     }
 }
 
@@ -551,6 +576,20 @@ async function mpr_decide(action) {
     if (approve) {
         mpr_saroRenderBalance();
         if (mpr_saroShort) { mpr_showErr(`${mpr_saroShort} Tag the project to a SARO with enough balance (on the SARO's own form), or return the RFA so its amount is lowered.`); return; }
+        // Same deal for a CBA with no SARO tagged to its own project at all, or one that does not fit the SARO it
+        // has (mpr_cbaSaroShort — warning only, no card/picker; mpr_cbaSaroRenderWarning() already shows the
+        // inline banner, this is the SweetAlert2 fallback for Endorse/Approve, same pattern as mpr_budgetShort
+        // just below).
+        if (mpr_cbaSaroShort) {
+            await Swal.fire({
+                title: 'SARO Required',
+                text: `This CBA cannot be endorsed or approved: ${mpr_cbaSaroShort}`,
+                icon: 'warning',
+                confirmButtonText: 'OK',
+                confirmButtonColor: '#dc3545',
+            });
+            return;
+        }
         // A line whose Balance After This <type> (Budget Details) would go negative — the same check
         // mpr_loadBudgetDetails() already disabled the button for; a SweetAlert2 warning here covers anyone who
         // still manages to trigger this (keyboard, a stale tooltip) instead of the quieter inline mpr_showErr().
@@ -790,14 +829,16 @@ function mpr_saroFigures() {
     return { saro: s, requested, left, after: left - requested, short: over > 0.004 ? over : 0 };
 }
 
-// Endorse / Approve are off while the RFA does not fit its SARO, or a budget line it draws from would go negative
-// (Return stays either way); the reason is its tooltip. Despite the name, this now guards on both mpr_saroShort
-// (mpr_saroRenderBalance()) and mpr_budgetShort (mpr_loadBudgetDetails()) — kept under its original name since
-// mpr_setBusy() and mpr_saroRenderBalance() already call it by it.
+// Endorse / Approve are off while the RFA does not fit its SARO, a CBA has none tagged (or does not fit the one
+// it has — mpr_cbaSaroShort, mpr_cbaSaroRenderWarning(), a separate, warning-only check: no card, no picker, see
+// its own comment), or a budget line it draws from would go negative (Return stays either way); the reason is its
+// tooltip. Despite the name, this now guards on mpr_saroShort (mpr_saroRenderBalance()), mpr_cbaSaroShort and
+// mpr_budgetShort (mpr_loadBudgetDetails()) — kept under its original name since mpr_setBusy() and
+// mpr_saroRenderBalance() already call it by it.
 function mpr_saroApplyGuard() {
     const app = mpr_$('mpr-approve');
     if (!app) return;
-    const reason = mpr_saroShort || mpr_budgetShort;
+    const reason = mpr_saroShort || mpr_cbaSaroShort || mpr_budgetShort;
     app.disabled = mpr_busy || reason !== '';
     // the tooltip: why it is off, else what its status becomes (what mpr_setButtons() gave it)
     const rv = mpr_review();
@@ -823,6 +864,34 @@ function mpr_saroRenderBalance() {
     if (alertEl) {
         alertEl.hidden = mpr_saroShort === '';
         alertEl.textContent = mpr_saroShort ? `Not enough balance: ${mpr_saroShort} It cannot be endorsed or approved on this SARO.` : '';
+    }
+    mpr_saroApplyGuard();
+}
+
+// CBA's own SARO balance — warning only (#mpr-cba-saro-alert, rendered only for CBA): no breakdown panel, no
+// picker, nothing about the SARO itself is ever shown, unlike mpr_saroRenderBalance() above (the RFA's own,
+// unrelated concept). mpr_cbaSaro is loaded once, silently, at open() (mpr_loadCbaSaro()); a CBA's requested_total
+// never changes in this modal (it has no editable Budget Allocation Lines here — see mpr_render()'s own comment
+// on isCba above), so this needs no recompute hook the way mpr_saroRenderBalance() needs sarRefreshNote()-style
+// re-triggering. Unlike the RFA check, "no SARO at all" is ITSELF a refusal here, not a pass-through.
+function mpr_cbaSaroRenderWarning() {
+    const el = mpr_$('mpr-cba-saro-alert');
+    const s = mpr_cbaSaro;
+    if (!s) {
+        mpr_cbaSaroShort = 'No SARO is tagged to this project yet.';
+    } else if (s.balance === undefined || s.balance === null || !mpr_row) {
+        mpr_cbaSaroShort = '';
+    } else {
+        const requested = Number(mpr_row.requested_total) || 0;
+        const left = Number(s.balance) || 0;
+        const over = requested - left;
+        mpr_cbaSaroShort = over > 0.004
+            ? `SARO ${s.reference_id || ('#' + s.id)} has only ${mrq_money(Math.max(0, left))} left and this CBA is ${mrq_money(requested)} (${mrq_money(over)} short).`
+            : '';
+    }
+    if (el) {
+        el.hidden = mpr_cbaSaroShort === '';
+        el.textContent = mpr_cbaSaroShort ? `${mpr_cbaSaroShort} It cannot be endorsed or approved on this SARO.` : '';
     }
     mpr_saroApplyGuard();
 }
@@ -1812,6 +1881,14 @@ function mpr_render(r) {
             mpr_row_('Sub-Program', mpr_named(r.sub_program_name, r.sub_program_code)) +
             mpr_row_('Project', mpr_named(r.project_name, r.project_code)))),
         mpr_card('Budget Details (from the approved Budget / COB Proposal)', mpr_budgetDetailsCard(r)),
+        // CBA only, warning only — no card, no picker, nothing about the SARO itself ever shown: whichever SARO
+        // is silently tagged to this CBA's own project (mpr_loadCbaSaro(), Process mode only) is checked — NONE
+        // tagged at all is itself a refusal, same as one that doesn't fit — and this banner appears whenever it
+        // is not clean (mpr_cbaSaroRenderWarning(), called at the bottom of mpr_render()), hidden otherwise.
+        // Endorse / Approve is blocked the same way (mpr_saroApplyGuard()), and mpr_decide() refuses the decision
+        // with a SweetAlert if tried anyway. See BudgetAllocationService::saroShortfall(), the server-side
+        // refusal this mirrors.
+        (!isCba || mpr_viewOnly) ? '' : '<p class="mpr-saro-alert" id="mpr-cba-saro-alert" role="alert" hidden></p>',
         // no Vendor row: the vendor is not part of the request's details, for the requesting office (View) or for FMD (Process)
         // Purchase Documents — commented out (not shown for now); uncomment to bring it back.
         // mpr_card('Purchase Documents',
@@ -1851,6 +1928,7 @@ function mpr_render(r) {
     mpr_coSetupLines(); // CO / COE, Process mode only — a no-op (no #mpr-co-lines-body) otherwise
     mpr_setButtons(canDecide);
     if (!mpr_viewOnly && isRfa) mpr_saroRenderBalance();   // the SARO already tagged to this RFA's project: its balance, and Endorse / Approve off when the RFA does not fit it
+    if (!mpr_viewOnly && isCba) mpr_cbaSaroRenderWarning(); // the SARO silently tagged to this CBA's project: warning only, and Endorse / Approve off when none is tagged or the CBA does not fit it
 
     mpr_renderPrint();
 }
