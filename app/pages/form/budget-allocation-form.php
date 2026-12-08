@@ -4345,6 +4345,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	function cbaSaroRecheckAmount() {
 		if (document.getElementById('allocation_type').value !== 'CBA') return;
+		// No project chosen yet (CBA_SARO_PROJECT_CODE unset — cbaSaroCheck() only sets it once a real project
+		// code resolves): nothing to check yet, so stay quiet — CBA_SARO_LAST is also null in this state, but
+		// that alone doesn't distinguish "not looked up yet" from "looked up, found none", which is exactly what
+		// showed the banner before any project was even picked.
+		if (!CBA_SARO_PROJECT_CODE) { CBA_SARO_MESSAGE = ''; cbaSaroRenderWarning(); return; }
 		cbaSaroRecheck(CBA_SARO_LAST);
 	}
 
