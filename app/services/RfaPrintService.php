@@ -108,7 +108,9 @@ class RfaPrintService
      *   (1a 1a2 1b 2a 2b 2c 2d), filled_out_by / rfa_type (override the variant),
      *   particulars (or description / project_description; one line per row), amount,
      *   cert_correct_name / _title / _office (Part I signatory),
-     *   project_name, cob_line_item_ids (the COB lines the RFA draws on — Part II a, b, c and g
+     *   program_source_name (Part A's own project line — the Program Source of the RFA's first COB line,
+     *   falling back to project_name for a payload that predates this field),
+     *   cob_line_item_ids (the COB lines the RFA draws on — Part II a, b, c and g
      *   are worked out from them, see below), payments_outstanding (e), this_request (f),
      *   adjustment_additive, adjustment_deductive,
      *   funding_source { saro_no, saro_date, or_no, or_date, corporate_receipts,
@@ -188,7 +190,7 @@ class RfaPrintService
         // Part II rows: ['text', label] or ['field', label, value, prefix].
         $partA = [
             ['text', 'a. Total estimated cost for the'],
-            ['project', PrintService::text($p['project_name'] ?? '')],
+            ['project', PrintService::text($p['program_source_name'] ?? $p['project_name'] ?? '')],
             ['field', '   Project', $showSigned($a), 'P'],
             ['text', 'b. Total funds made available'],
             ['field', '   for the year amount to', $showSigned($b), ''],

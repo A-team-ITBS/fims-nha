@@ -219,6 +219,14 @@ class BudgetAllocationService
             if (($excludeId = $this->intFilter($filters, 'exclude_id')) !== null) {
                 $where[] = "a.allocation_id <> {$excludeId}";
             }
+            // with_balance: only CBAs/CFAs that still hold at least one 'active' earmark — a CBA fully drawn by
+            // RFAs/LAAs has every one of its earmark rows flipped to 'converted' (amount 0), so it can fund no
+            // further RFA/LAA (BudgetLineItemService::convertEarmarkForRfaApproval()). Used by the RFA/LAA form's
+            // Parent CBA picker (budget-allocation-form.php) so a depleted CBA never shows up to draw from.
+            if (filter_var($filters['with_balance'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $where[] = "EXISTS (SELECT 1 FROM fims.budget_line_item_earmark e
+                                     WHERE e.allocation_id = a.allocation_id AND e.status = 'active' AND e.amount > 0)";
+            }
             // rc_id: only the requests of this office (requesting_rc_id) AND of the offices under it — a parent office also
             // sees its child offices' requests (a Region 3 user sees Region 3's district offices too), exactly as
             // BudgetReqService::fetchAlls does. '' = every office. The routes fill this from the LOGGED-IN user, never

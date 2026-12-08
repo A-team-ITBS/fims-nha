@@ -1162,6 +1162,17 @@ function mpr_coAccountLabel(code, fallbackTitle) {
     return title ? `${code} — ${title}` : code;
 }
 
+// Comma-formatted display for the editable Amount input (mpr-co-amount) — no currency symbol, since the box
+// is for typing, not just reading (mrq_money() is for that). mpr_coParseAmt() is its inverse, used wherever
+// the raw number is needed back (mpr_coCollectLines(), mpr_coRenderTotal()).
+function mpr_coFormatAmt(n) {
+    if (n === '' || n == null) return '';
+    return Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function mpr_coParseAmt(str) {
+    return Number(String(str || '').replace(/,/g, '')) || 0;
+}
+
 function mpr_coLineRowHtml(l, i, editable) {
     l = l || {};
     const accountLabel = l.account_code ? `${l.account_code}${l.account_title ? ' — ' + l.account_title : ''}` : mpr_dash;
@@ -1187,7 +1198,7 @@ function mpr_coLineRowHtml(l, i, editable) {
                        data-title="${mrq_esc(l.account_title || '')}">
                 <div class="mpr-co-acc-dd" data-idx="${i}"></div>
             </div></td>
-            <td class="mpr-amt"><input type="text" class="mpr-saro-input mpr-co-amount" data-idx="${i}" inputmode="decimal" value="${l.requested_amount != null ? mrq_esc(l.requested_amount) : ''}" placeholder="0.00"></td>
+            <td class="mpr-amt"><input type="text" class="mpr-saro-input mpr-co-amount" data-idx="${i}" inputmode="decimal" value="${l.requested_amount != null ? mrq_esc(mpr_coFormatAmt(l.requested_amount)) : ''}" placeholder="0.00"></td>
             <td>${i > 0 ? `<button type="button" class="mpr-co-remove" data-idx="${i}" aria-label="Remove line">&times;</button>` : ''}</td>
         </tr>`
         : `<tr>
@@ -1229,7 +1240,7 @@ function mpr_coCollectLines() {
             budget_line_item_id: tr.dataset.bliId || null,
             account_code: code,
             account_title: code ? title : '',
-            requested_amount: amt ? (Number(amt.value) || 0) : 0,
+            requested_amount: amt ? mpr_coParseAmt(amt.value) : 0,
         };
     });
 }
@@ -1402,7 +1413,10 @@ function mpr_coWireLine(i) {
     const tr = document.querySelector(`#mpr-co-lines-body tr[data-co-idx="${i}"]`);
     if (!tr) return;
     const amt = tr.querySelector('.mpr-co-amount');
-    if (amt) amt.addEventListener('input', mpr_coRenderTotal);
+    if (amt) {
+        amt.addEventListener('input', mpr_coRenderTotal);
+        amt.addEventListener('blur', () => { amt.value = mpr_coFormatAmt(mpr_coParseAmt(amt.value)); });
+    }
     mpr_coAccWire(tr);
     const rm = tr.querySelector('.mpr-co-remove');
     if (rm) rm.addEventListener('click', () => { mpr_coAccClose(); tr.remove(); mpr_coRenderTotal(); });

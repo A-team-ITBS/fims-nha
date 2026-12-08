@@ -6304,6 +6304,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	// Only CBAs with this status are offered as a parent (a status NAME of the memo-request statuses; the API
 	// resolves it, so no install-specific id is needed here). A name that matches no status offers nothing.
+	// The fetch itself also passes with_balance=1 — a CBA every one of whose earmarks has already been
+	// converted by an RFA/LAA has nothing left to draw, so it is excluded server-side rather than just
+	// shown with a ₱0 balance (see BudgetAllocationService::fetchAlls()).
 	var CBA_PARENT_STATUS = 'Approved';
 
 	// What a CBA is called in the list: its allocation number, else the request reference the database gave it
@@ -6323,7 +6326,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	async function ensureCbaDataLoaded() {
 		if (CBA_LOADED) return CBA_DATA;
 		try {
-			var json = await cba_apiFetch(`${API_BASE}/budget_allocation/all?allocation_type=CBA&status=${encodeURIComponent(CBA_PARENT_STATUS)}`);
+			var json = await cba_apiFetch(`${API_BASE}/budget_allocation/all?allocation_type=CBA&status=${encodeURIComponent(CBA_PARENT_STATUS)}&with_balance=1`);
 			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Bad response');
 			CBA_DATA = json.data;
 			CBA_LOADED = true;
@@ -7605,6 +7608,14 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				// (PrintPayloadService). Nothing is computed in the browser.
 				payload.cob_line_item_ids = BAA_ROWS.map(function(idx) { return baaLineObject(idx).budget_line_item_id; })
 					.filter(function(id, i, all) { return id && all.indexOf(id) === i; });
+				// Part A's own project line reads the Program Source of the FIRST COB line picked, not the
+				// Program/Sub-Program/Project (program_source_name is per-line, so it isn't on baaLineObject() —
+				// read straight off COB_SEL, the same record cobApplyFields() populated the row's own
+				// Program Source box from).
+				(function() {
+					var firstIdx = BAA_ROWS.find(function(idx) { return COB_SEL[idx]; });
+					payload.program_source_name = firstIdx !== undefined ? (COB_SEL[firstIdx].program_source_name || '') : '';
+				})();
 				payload.this_request = v('requested_amount_raw') || '0';
 				// Funding source sub-object (SARO/OR details)
 				payload.funding_source = {

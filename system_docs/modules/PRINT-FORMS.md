@@ -376,7 +376,9 @@ Account Payable and its Disbursement, **summed over every COB line**:
 **a** = COB balance + Account Payable, **b** = RFA amount + Account Payable,
 **c** = a − b, **d** = not filled up (blank), e = `payments_outstanding`,
 f = `this_request` (= amount), **g** = total disbursement of the COB / SARO for the
-year; `project_name` prints on the a row. With no COB line to read, a, b, c and g
+year; `program_source_name` prints on the a row (the Program Source of the RFA's
+first COB line — falls back to `project_name` for an older payload without it).
+With no COB line to read, a, b, c and g
 print blank; a negative c prints with its minus sign), B. Allotment Reference
 (**h** and **j** = the RFA amount, `adjustment_additive/_deductive` for i),
 C. Funding Source (`funding_source`: subsidy,

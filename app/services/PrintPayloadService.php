@@ -92,6 +92,15 @@ class PrintPayloadService
             }
 
             $payload = self::allocationPayload($a, $this->categoryName($a['category_id'] ?? null));
+            // Part A's own project line reads the Program Source (fims.program_source) of the RFA's FIRST COB
+            // line, not the Program/Sub-Program/Project — a different, flat classification (see
+            // _assets/sql/01 - fims/01 - table/58 - fims_program_source.sql). Looked up here, not inside
+            // allocationPayload() itself, for the same reason as "Computed by FIMS" just below: that builder is
+            // deliberately pure (no database).
+            if ($type === 'RFA' && !empty($payload['cob_line_item_ids'][0])) {
+                $firstLine = (new BudgetLineItemService())->fetchByIds([(int) $payload['cob_line_item_ids'][0]]);
+                $payload['program_source_name'] = (string) ($firstLine['data'][0]['program_source_name'] ?? '');
+            }
             // "Computed by FIMS" (readone/memo-process-readone.php's own card, next to Budget Allocation Lines) —
             // the Part II figures, FMD only, same gate the printed form's own show_part2_amounts flag uses
             // (routes/print.php). Added here, not inside allocationPayload() itself, because that builder is
