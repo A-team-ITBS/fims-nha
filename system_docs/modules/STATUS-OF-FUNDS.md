@@ -1,6 +1,8 @@
 # Status of Funds
 
-Registry → **Status of Funds**. Read-only: where each fund source stands — what is available, what has been disbursed — with the
+Registry → **Status of Funds**. Read-only. Since 2026-12-08 the page is the **fund register of Monitoring → Fund Utilization Monitoring** (its tabs, filters, cards and table, copied — see
+[FUND-UTILIZATION.md](FUND-UTILIZATION.md)) where a click on a **SARO row prints that SARO's Status of Funds statement** (a PDF, below). The fund-source overview / per-program split / SARO → NCA tree it showed before are no longer on the
+page (they stay in this file as the API reference — their routes are still served and nothing in the page calls them; the older sections of this file describe that earlier page). Before that: where each fund source stands — what is available, what has been disbursed — with the
 records behind it, and a printable per-SARO statement (PDF). Page `app/pages/status-of-fund-page.php` (view `views/StatusOfFundPage.php`,
 controller `StatusOfFundPageController`, menu item 972 under Registry 551), API `app/routes/status_of_fund.php`, service
 `app/services/StatusOfFundService.php`. **No table of its own** — it reads what the other fund pages keep. The one column it depends on optionally is `budget_allocation.fund_tracking_id` (`03 - alter_table/68`, the SARO an RFA is charged to): with it
@@ -35,14 +37,13 @@ The page never touches the database: it only calls the API. The route files hold
 
 | Page action | Request (`SOF_U.…`) | Route file | Service method | Tables read | What it draws |
 |---|---|---|---|---|---|
-| Open the page · change **Fiscal Year** · **Refresh** (overview) | `GET /status_of_fund/overview?fiscal_year=` (`overview`) | `status_of_fund.php` | `StatusOfFundService::fetchOverview()` → `loadRfaDisbursed()`, `compute()` (`loadRecords()`, `loadCorpBudget()`), `fiscalYears()`, `reconciliation()` | `fund_tracking`, `fund_tracking_type`, `sub_program`, `program`, `disbursement_vouchers`, `settings_status`, `budget_allocation`, `budget_line_item_earmark`, `budget_line_items`, `budget_req`, `budget_req_project`, `budget_req_program`, `type_of_fund` | the 3 cards, the **Fund sources** table + TOTAL row, the amber notice, the Fiscal Year options |
-| Open a fund source (row, eye icon, chip, `#NG` / `#TRUST` / `#CORP`) | `GET /status_of_fund/source/{key}?fiscal_year=` (`source`) | `status_of_fund.php` | `fetchSource()` → the same `compute()` / `reconciliation()`, then picks one source (404 for another key) | same as above | the detail cards and the **by program** (NG / CORP) or **trust funds** (TRUST) table |
-| NG Subsidy detail only: the SARO → NCA tree | `GET /fund_tracking/list?type=SARO&type=NCA&roots_only=1&root_type=SARO&fiscal_year=&page=&limit=10` (`tree`) | `fund_tracking.php` | `FundTrackingServices::fetchFiltered()` (`baseSelect()`, `nestRow()`, `attachChildren()`) | `fund_tracking` (self-join on `parent_id`), `fund_tracking_type`, `nature_of_fund`, `agency` | the expandable SARO rows with their NCAs, the pager |
-| **Print Statement** (opens the modal) | `GET /status_of_fund/saros?fiscal_year=` (`saros`) | `status_of_fund.php` | `fetchSaros()` | `fund_tracking`, `fund_tracking_type`, `sub_program`, `program`, `budget_allocation` (the `connected` count) | the SARO picker |
+| Open the page · **Refresh** (the register — filters, tabs and the Amount Unit are all in the browser, no request) | `GET /fund_utilization/list?with_options=1` (`list`) | `fund_utilization.php` | `FundUtilizationService::fetchList()` — see [FUND-UTILIZATION.md](FUND-UTILIZATION.md) | `fund_tracking` and what the figures are worked out from | the cards, the tabs' counts, the table and the filter options |
+| *(Before 2026-12-08; the page no longer calls these three — the routes are still served)* Open the page · change **Fiscal Year** · **Refresh** (overview) · open a fund source · the SARO → NCA tree | `GET /status_of_fund/overview` · `GET /status_of_fund/source/{key}` · `GET /fund_tracking/list?type=SARO&type=NCA&roots_only=1&root_type=SARO…` | `status_of_fund.php` · `fund_tracking.php` | `fetchOverview()` · `fetchSource()` · `FundTrackingServices::fetchFiltered()` | see the SQL below | the Fund sources table, the per-program split, the tree |
+| **Click a SARO row** (SARO tab; or the header's **Print Statement**) opens the modal | `GET /status_of_fund/saros` (`saros`; a row click lists every SARO, the header button those of the Fiscal Year picked) | `status_of_fund.php` | `fetchSaros()` | `fund_tracking`, `fund_tracking_type`, `sub_program`, `program`, `budget_allocation` (the `connected` count) | the SARO picker |
 | Pick a SARO / an RC | `GET /status_of_fund/statement/{id}?rc_id=` (`stmt`) | `status_of_fund.php` | `fetchStatement()` → `loadObligations()`, `supplementalRequestsOf()`, `connectedCount()` | `fund_tracking`, `budget_allocation`, `budget_line_item_earmark`, `budget_line_items`, `budget_req*`, `type_of_fund`, `vendors`, `responsibility_code`, `disbursement_vouchers`, `settings_status`, `budget_revision` | the info line, the RC options |
 | (right after) render the PDF | `POST /print/sof` with `X-Authorization: Bearer <ew.API_JWT_TOKEN>` and the statement JSON as the body (`print`) | `print.php` | `PrintService::print('SOF', …, 'pdf')` → `StatusOfFundPrintService` | none — it prints the payload it is given (and works the totals out again) | the PDF in the modal's iframe; Print / Download PDF reuse the same blob |
 
-Only the **POST** needs the JWT header; the GETs go by the session cookie. Detail view fires `/source/{key}` and (NG only) `/fund_tracking/list` side by side, each with its own request counter (`sof.req`, `sof.tree.req`, `sof.rp.seq`), so an answer that arrives late never overwrites a newer one.
+Only the **POST** needs the JWT header; the GETs go by the session cookie. The register has one request (`sof.seq`) and the statement dialog its own counter (`sof.rp.seq`, bumped by every load and by closing), so an answer that arrives late never overwrites a newer one.
 
 ### The tables (all in schema `fims`, all read-only here)
 
@@ -574,20 +575,24 @@ again with every RC.
 `mode`, `basis`, `rcs[]`, `obligations[]`, `totals` and `note`; 404 when the id is not a SARO). The page posts what it loaded to `POST /print/sof` (`PrintService`), the way the Trial Balance does; the print
 service works the payable, totals and balances out again from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>].pdf`.
 
-**Trust Funds and NDRRMC records** — the same sheet is printed for them by **Monitoring → Fund Utilization Monitoring** ([FUND-UTILIZATION.md](FUND-UTILIZATION.md)): `StatusOfFundService::fetchFundStatement()`
+**Trust Funds and NDRRMC records** — the same statement is available for them from the API of **Monitoring → Fund Utilization Monitoring** ([FUND-UTILIZATION.md](FUND-UTILIZATION.md); that page shows a SARO's — click its row — as a table in this sheet's layout, in the unit picked in the page's Amount Unit filter — Pesos by default, Million Pesos to match the sheet — and prints nothing): `StatusOfFundService::fetchFundStatement()`
 (`GET /fund_utilization/statement/{id}`) returns the statement of a SARO, a Trust Fund (its ORs take the place of the NCAs; the RFAs / LAAs charged to it on their form are its obligations) or an NDRRMC record
 (no obligations — an RFA cannot be charged to one), and the print takes an optional `fund_label` (`SARO` by default, `Trust Fund`, `NDRRMC`) for its first line. `fetchStatement()` — this page's — is the SARO
 statement it always was (it shares the private `statement()` / `saroObligations()` with the new one; checked byte-identical), and does not count Fund Adjustments; `fetchFundStatement()` does.
 
 ## The page
 
-- **Overview**: three cards (fund sources, funds available, disbursed), filters (Fiscal Year — newest year by default — and Fund Source), the
-  Fund sources table (an open icon per row, a print-statement icon on NG Subsidy only — Trust Funds and Corporate Receipts have no SARO — and a TOTAL row), and the header's **Print Statement**.
-- **Detail** (`#NG`, `#TRUST`, `#CORP` in the URL; the chips switch source): cards, the per-program (or per-trust-fund) table, and — for NG Subsidy — the
-  SARO → NCA tree table (the look of `saro-registry-page.php`, without its Actions column, "+" buttons and forms: this page only reads; paged, 10 SAROs).
-- **A notice** (amber, above the filters, not printed) when released vouchers are counted nowhere: how much, how many have no SARO and no RFA / LAA ("pick the SARO on the voucher, or connect its RFA / LAA"), and how much went through a Type of Fund that is not a fund source here. It is what to look at when a voucher was released and nothing moved.
-- **Statement** (modal, from the header's **Print Statement** or NG Subsidy's print icon): the Status of Funds of ONE SARO as a **PDF** — see "The statement" below.
+- **The register** (since 2026-12-08 — the table of `fund-utilization-monitoring-page.php`, copied with its names re-prefixed `sof_`): tabs **SARO · Trust Fund · NDRRMC** (the URL hash `#SARO` / `#TRUST` / `#NDRRMC` picks one; the old `#NG` / `#CORP` fall back to SARO),
+  filters Fiscal Year (All by default) · Region · Program · Project (narrows to the Program) · Search · **Amount Unit** (Pesos · Thousand · Million, Pesos by default — the cards and the table; the printed statement is always in million pesos) · Per Page · Reset, the summary cards of the open tab,
+  the info line, and the table with a TOTAL row. What the figures mean: [FUND-UTILIZATION.md](FUND-UTILIZATION.md). The register is asked for once and filtered in the browser.
+- **Statement** (modal): **a click anywhere on a SARO row** (its ID is a focusable `span role=button`, Enter / Space; not while text in the row is selected) or the header's **Print Statement** (the first SARO of the list, of the Fiscal Year picked) opens the Status of Funds
+  of ONE SARO as a **PDF** — see "The statement" below. A row opens it on that SARO (the picker lists every SARO and can move to another; if the SARO has been deleted since the register was loaded the dialog says so instead of showing another one); the Region picker keeps one RC's RFAs / LAAs.
+  Trust Fund and NDRRMC rows have no statement (they have no SARO). The title carries the SARO's number; × / Esc / the dim area close it and the focus goes back to the SARO ID.
   There is no Excel / CSV version, and no browser-print version: the preview is the PDF the server renders, and **Print** / **Download PDF** use that same file.
+  The statement is the Status of Funds one (`fetchStatement()`), so it does **not** count Fund Adjustments — the table's Funding Authority does; the two can differ for an adjusted SARO.
+
+*Before 2026-12-08 the page was: an **Overview** of the fund sources (cards, Fiscal Year + Fund Source filters, the Fund sources table with an open icon per row and a print icon on NG Subsidy, a TOTAL row), a **Detail** per source (`#NG`, `#TRUST`, `#CORP`; chips; the
+per-program / per-trust-fund table; for NG Subsidy the SARO → NCA tree table) and an amber **notice** when released vouchers were counted nowhere. The "From the JSON to the screen" and "The data result" sections above describe that page.*
 
 ## Not built (no data behind it)
 
@@ -603,4 +608,4 @@ whatever its nature, the Corporate Receipts budget (approved requests only, a CO
 Fund (NG and TRUST), the RFA / LAA path (released vouchers only, a voucher shared by two RFAs split in proportion), the statements — Sub-Program mode, supplemental mode (approved vs submitted vs declined
 requests; a supplemental line not picked up by another SARO of the same Sub-Program), the RC filter, no Sub-Program, an NCA id (404) — and the PDF itself (rasterized and looked at, a 60-row statement across pages).
 The page's JavaScript in jsdom with the service's payloads (39 checks: the three sources, the Corporate Receipts detail view, the statement modal — SARO / RC pickers, the PDF request, Print / Download PDF,
-closing, stale answers, no SARO). Earlier, with the previous three-source model (NG / Trust / Supplemental), the figures had 53 + 26 checks; the Supplemental parts of those no longer apply.
+closing, stale answers, no SARO). 2026-12-08, the register page (`sof_` copy of the monitoring page + this dialog): jsdom with a stubbed API, 56 checks — the register (one request, tab counts, SARO rows clickable and the TOTAL / Trust Fund rows not, no `<button>` in a cell, `#TRUST` / `#NG` hashes, Amount Unit, Reset), a row click → the SAROs → the statement of THAT SARO → `POST /print/sof` with the JWT → the PDF in the frame, Print / Download enabled, the RC and SARO pickers, Print / Download, Esc / dim-area close and focus back, Enter on the ID, selected text, a SARO gone since, the header button with and without a year, a late answer after closing, a failing statement — plus a headless-Chrome screenshot of the page and the dialog (not against a real PHP / database; the PDF was not rendered in that run — that path is the unchanged one of the earlier page). Earlier, with the previous three-source model (NG / Trust / Supplemental), the figures had 53 + 26 checks; the Supplemental parts of those no longer apply.
