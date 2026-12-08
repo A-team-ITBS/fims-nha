@@ -258,16 +258,16 @@ $app->post('/voucher/{id}/journal-entry', function ($request, $response, $args) 
 // entries Accounting books directly, "03 - alter_table/33"). Separate from the DV-embedded
 // /voucher/{id}/journal-entry above — these never touch a disbursement_vouchers row at all.
 
-// The SAROs suggested in the form's "Reference No." dropdown: every live SARO with a SARO ID that has no JEV yet, newest fiscal year first —
-// [{ id, reference_id (the SARO ID), description, fiscal_year, amount, date }]. ?jev_id=<id> (the JEV being edited) keeps that JEV's own SARO in the list.
+// The NCAs suggested in the form's "Reference No." dropdown: every live NCA with a number that has no JEV yet, newest fiscal year first —
+// [{ id, reference_id (the NCA number), description, fiscal_year, amount, date }]. ?jev_id=<id> (the JEV being edited) keeps that JEV's own NCA in the list.
 // Static, so it never reaches /voucher/journal-entry/{id}.
-$app->get('/voucher/journal-entry/saros', function ($request, $response, $args) use ($VoucherService) {
+$app->get('/voucher/journal-entry/ncas', function ($request, $response, $args) use ($VoucherService) {
     try {
-        $result = $VoucherService->fetchSarosForJev((int) ($request->getQueryParams()['jev_id'] ?? 0) ?: null);
+        $result = $VoucherService->fetchNcasForJev((int) ($request->getQueryParams()['jev_id'] ?? 0) ?: null);
 
         return $response->withJson($result, $result['success'] ? 200 : 500);
     } catch (\Exception $e) {
-        LogError('GET /voucher/journal-entry/saros ' . $e->getMessage());
+        LogError('GET /voucher/journal-entry/ncas ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
