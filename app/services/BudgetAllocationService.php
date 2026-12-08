@@ -2479,21 +2479,29 @@ class BudgetAllocationService
         }
 
         // ── SARO ──────────────────────────────────────────────────────────────
-        // The SARO a CBA's balance is checked against ("03 - alter_table/68"): CBA only, and it has to be a live SARO (saroShortfall() separately
-        // requires one to actually be tagged before a CBA can be saved or approved — this only validates a value that IS sent). Only a value being SET is
-        // checked — the request's own type may change in the same PATCH, so the type it ends up as is what counts. A SARO deleted since it was
-        // picked does not block an unrelated edit: only a change of SARO is checked (an update that leaves it alone sends none).
+        // fund_tracking_id now serves TWO independent purposes, never both at once since a record is only ever one type:
+        //   - RFA (the ORIGINAL use, untouched): the SARO the RFA's own form auto-resolves and shows (the SARO section),
+        //     charged to the ledger on final approval (syncSaroLedger()), printed in the RFA's Funding Source, and what
+        //     Status of Funds / Fund Utilization list the RFA under.
+        //   - CBA (NEW): the SARO the CBA form silently checks the amount against (BudgetAllocationService::saroShortfall()),
+        //     which also requires one to actually be tagged before a CBA can be saved or approved — this here only
+        //     validates a value that IS sent, it has to be a live SARO. Never charged to the ledger, never printed,
+        //     never counted by either report.
+        // Only a value being SET is checked — the request's own type may change in the same PATCH, so the type it ends
+        // up as is what counts. A SARO deleted since it was picked does not block an unrelated edit: only a change of
+        // SARO is checked (an update that leaves it alone sends none).
         $saroId = $clean['fund_tracking_id'] ?? null;
+        $isRfaOrCba = $effectiveType === 'RFA' || $effectiveType === 'CBA';
         if ($saroId !== null) {
-            if ($effectiveType !== 'CBA') {
-                return 'A SARO can only be charged to a CBA.';
+            if (!$isRfaOrCba) {
+                return 'A SARO can only be charged to an RFA or a CBA.';
             }
             if (!$this->isLiveSaro((int) $saroId)) {
                 return "SARO '{$saroId}' does not exist.";
             }
-        } elseif (array_key_exists('fund_tracking_id', $clean) === false && $effectiveType !== 'CBA' && !empty($current['fund_tracking_id'])) {
-            // the type is being changed away from CBA while the SARO is left in place
-            return 'A SARO can only be charged to a CBA — take the SARO off before changing the type.';
+        } elseif (array_key_exists('fund_tracking_id', $clean) === false && !$isRfaOrCba && !empty($current['fund_tracking_id'])) {
+            // the type is being changed away from RFA/CBA while the SARO is left in place
+            return 'A SARO can only be charged to an RFA or a CBA — take the SARO off before changing the type.';
         }
 
         // One pass to collect/validate every distinct parent CBA referenced across this record's blocks,
