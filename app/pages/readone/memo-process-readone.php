@@ -149,8 +149,8 @@
 .mpr-docs { margin:0;padding-left:18px;font-size:13px; }
 .mpr-docs a { color:#1D4ED8;text-decoration:none; }
 .mpr-docs a:hover { text-decoration:underline; }
-/* Purpose / Description is editable in Process mode (any FMD reviewer, not just the current step's actor),
-   read-only in View mode. Saved together with Endorse / Return / Approve — see mpr_decide(). */
+/* Purpose / Description is editable only at the Budget Officer's step (canFmdCheck), read-only for every
+   other reviewer and in View mode. Saved together with Endorse / Return / Approve — see mpr_decide(). */
 .mpr-desc-input { display:block;width:100%;min-height:70px;padding:8px 10px;font:13px/1.55 inherit;color:inherit;
     background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;resize:vertical;box-sizing:border-box; }
 /* Budget Details card (mpr_budgetDetailsCard()) — 3-column grid of read-only boxes, mirroring the Memo Request
@@ -609,9 +609,9 @@ async function mpr_decide(action) {
     mpr_setBusy(true);
     mpr_showErr('');
     try {
-        // Purpose / Description may have been edited in place (any FMD reviewer may fix a missing/wrong
-        // purpose or description — see mpr_render()) — there's no separate Save button for either any more, so
-        // they're saved here, together with this one decision, instead. Only sent if actually changed.
+        // Purpose / Description may have been edited in place (Budget Officer only — see mpr_render()'s
+        // canFmdCheck gate) — there's no separate Save button for either any more, so they're saved here,
+        // together with this one decision, instead. Only sent if actually changed.
         const descEl = mpr_$('mpr-desc-input');
         if (descEl) {
             const descValue = descEl.value.trim();
@@ -1767,18 +1767,18 @@ function mpr_render(r) {
         // at creation, never independently editable, so showing it here would invite "fixing" a value that was
         // never meant to be picked. #mpr-purpose-input simply doesn't exist for these two types; mpr_decide()'s
         // `if (purposeEl)` guard already no-ops when it's missing, so purpose is never touched by this screen for
-        // an RFA/LAA. Editable latitude is UNCHANGED from before (any FMD reviewer currently processing it, same
-        // as Description always was) — only the Purpose control and the two-column layout go away.
+        // an RFA/LAA. Editable latitude is the Budget Officer's step only (canFmdCheck, same gate as the FMD Check
+        // checklist above) — any other reviewer, and View mode, get the read-only rendering.
         (isRfa || isLaa)
             ? mpr_card('Description / Nature of Request',
-                (mpr_viewOnly
+                (!canFmdCheck
                     ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
                     : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>` +
                       `<div class="mpr-hint" style="margin:8px 0 0;">Prefilled from the Originating Unit — you can edit this text.</div>`))
             : mpr_card('Purpose and Description',
                 `<div class="mpr-pd-grid">` +
                     `<div><div class="mpr-pd-label">Purpose</div>` +
-                    (mpr_viewOnly
+                    (!canFmdCheck
                         ? (r.purpose ? `<div class="mpr-v">${mrq_esc(r.purpose)}</div>` : '<div class="mpr-empty">No purpose.</div>')
                         : `<select id="mpr-purpose-input" class="mpr-desc-input" style="min-height:auto;">` +
                             `<option value="">Select purpose</option>` +
@@ -1787,7 +1787,7 @@ function mpr_render(r) {
                           `</select>`) +
                     `</div>` +
                     `<div><div class="mpr-pd-label">Description</div>` +
-                    (mpr_viewOnly
+                    (!canFmdCheck
                         ? (r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>')
                         : `<textarea id="mpr-desc-input" class="mpr-desc-input" rows="3" placeholder="No description.">${mrq_esc(r.description || '')}</textarea>`) +
                     `</div>` +
