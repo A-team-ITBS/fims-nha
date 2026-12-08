@@ -139,7 +139,7 @@ $app->get('/remittance-list/atc-codes', function ($request, $response, $args) us
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-// DV form fill for a month's Remittance DV (Voucher?remit_period=YYYY-MM): claimant = BIR, the month's total, breakdown by tax and rate, entry Dr liabilities / Cr Cash in Bank
+// DV form fill for a month's Remittance DV (Voucher?remit_period=YYYY-MM): claimant = BIR, the month's total, breakdown by tax and rate, entry Dr liabilities / Cr Accounts Payable
 $app->get('/remittance-list/dv-data/{period:[0-9]{4}-[0-9]{2}}', function ($request, $response, $args) use ($RemittanceListService) {
     try {
         $result = $RemittanceListService->dvData((string) $args['period']);

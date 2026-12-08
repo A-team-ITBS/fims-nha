@@ -174,16 +174,18 @@ class BalanceSheetService
             $prev = $fy - 1;
             $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
             $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $bookOb = $bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '';
             [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
             // The single query. Drives off chart_of_accounts (every Active, posting-allowed GL
-            // account), LEFT JOINed to its cumulative postings — same shape as
+            // account), LEFT JOINed to its cumulative postings + opening balances — same shape as
             // GeneralLedgerService::fetchTrialBalance() — so an account with no postings yet still
             // comes back as a row with net_cur/net_prev = 0, instead of being silently absent.
-            // net_* = SUM(debit - credit) cumulative to that year-end.
+            // net_* = SUM(debit - credit) cumulative to that year-end, plus opening_balances from
+            // that year and prior (opening_balances.fiscal_yr <= fiscal_yr requested).
             $rows = App\ExecuteRows(
                 $this->hierarchyCte() . ",
-                 posted AS (
+                 gl_posted AS (
                      SELECT gl_of.gl_account_id,
                             SUM(CASE WHEN {$yr} <= {$fy}   THEN g.debit - g.credit ELSE 0 END) AS net_cur,
                             SUM(CASE WHEN {$yr} <= {$prev} THEN g.debit - g.credit ELSE 0 END) AS net_prev
@@ -192,6 +194,23 @@ class BalanceSheetService
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
                      WHERE {$yr} <= {$fy}{$book}
                      GROUP BY gl_of.gl_account_id
+                 ),
+                 opening AS (
+                     SELECT gl_of.gl_account_id,
+                            SUM(CASE WHEN ob.fiscal_yr = {$fy}   THEN ob.debit - ob.credit ELSE 0 END) AS net_cur,
+                            SUM(CASE WHEN ob.fiscal_yr = {$prev} THEN ob.debit - ob.credit ELSE 0 END) AS net_prev
+                     FROM fims.opening_balances ob
+                     JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
+                     JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     WHERE ob.fiscal_yr IN ({$fy}, {$prev}){$bookOb}
+                     GROUP BY gl_of.gl_account_id
+                 ),
+                 posted AS (
+                     SELECT COALESCE(g.gl_account_id, o.gl_account_id) AS gl_account_id,
+                            COALESCE(g.net_cur, 0) + COALESCE(o.net_cur, 0) AS net_cur,
+                            COALESCE(g.net_prev, 0) + COALESCE(o.net_prev, 0) AS net_prev
+                     FROM gl_posted g
+                     FULL OUTER JOIN opening o ON o.gl_account_id = g.gl_account_id
                  )
                  SELECT gl.account_code,
                         gl.account_title,
@@ -260,11 +279,12 @@ class BalanceSheetService
         try {
             $fy = $fiscalYr ?: (int) date('Y');
             $yr = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+            $bookOb = ''; // consolidated doesn't filter by book_id, includes all books
             [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
             $rows = App\ExecuteRows(
                 $this->hierarchyCte() . ",
-                 posted AS (
+                 gl_posted AS (
                      SELECT gl_of.gl_account_id, g.book_id,
                             SUM(CASE WHEN {$yr} <= {$fy} THEN g.debit - g.credit ELSE 0 END) AS net_cur
                      FROM {$this->tableGl} g
@@ -272,6 +292,22 @@ class BalanceSheetService
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
                      WHERE {$yr} <= {$fy}
                      GROUP BY gl_of.gl_account_id, g.book_id
+                 ),
+                 opening_posted AS (
+                     SELECT gl_of.gl_account_id, ob.book_id,
+                            SUM(CASE WHEN ob.fiscal_yr = {$fy} THEN ob.debit - ob.credit ELSE 0 END) AS net_cur
+                     FROM fims.opening_balances ob
+                     JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
+                     JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     WHERE ob.fiscal_yr = {$fy}{$bookOb}
+                     GROUP BY gl_of.gl_account_id, ob.book_id
+                 ),
+                 posted AS (
+                     SELECT COALESCE(g.gl_account_id, o.gl_account_id) AS gl_account_id,
+                            COALESCE(g.book_id, o.book_id) AS book_id,
+                            COALESCE(g.net_cur, 0) + COALESCE(o.net_cur, 0) AS net_cur
+                     FROM gl_posted g
+                     FULL OUTER JOIN opening_posted o ON o.gl_account_id = g.gl_account_id AND o.book_id = g.book_id
                  )
                  SELECT gl.account_code,
                         gl.account_title,

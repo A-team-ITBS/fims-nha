@@ -17,17 +17,38 @@ A financial system for the **National Housing Authority (NHA)**, also referred t
 
 ## What's built so far
 
-This repo currently implements a slice of NHA's full target financial system:
+> Updated 2026-12-02 from a grep-level re-verification against the live `app/` tree — see
+> [`system_docs/MODULES-VERIFIED-README.md`](system_docs/MODULES-VERIFIED-README.md) for the full
+> module-by-module list (pages + services, by department) and
+> [`system_docs/cross-match-developermodules-srs.md`](system_docs/cross-match-developermodules-srs.md)
+> for how each module lines up against the SRS. **Don't trust older docs/notes over those two** —
+> several previously-claimed features (a Payable Registry, FAR 1–5 reports, Petty Cash, a Cash
+> Advance & Liquidation workflow, a LIBIS data-integration pipeline) turned out not to exist anywhere
+> in this codebase when re-checked.
+
+This repo currently implements substantially more than a planning slice — all three core departments
+have real, wired modules:
 
 - **User Access & Administration** (`uac` schema) — login/session, users, roles, permissions,
   departments, positions, document/header config, file manager, workflow engine, audit logs.
-- **Financial Management Department — Budgeting & Procurement** (`fims` schema) — Budget Request →
-  Revision → Allocation cycle, Chart of Accounts, Responsibility Centers, Programs/Sub-Programs/
-  Projects, Vendors, Purchase Orders.
+- **Financial Management Department** (`fims` schema) — Budget Request → Revision → Allocation
+  cycle, Corporate Operating Budget, Memo Request (CBA/RFA/LAA), Fund Tracking (SARO/NCA/Trust/
+  Supplemental), FMR, BUR, Status of Funds, Chart of Accounts, Responsibility Centers, Programs/
+  Sub-Programs/Projects, Vendors, Purchase Orders.
+- **Accounting Department** — Disbursement Vouchers, Journal Entry Vouchers, General/Subsidiary
+  Ledger (incl. a per-project/per-program ledger view), Trial Balance, Opening/Closing Balance, Bank
+  Reconciliation (with a Draft→Prepared→Reviewed→Certified approval workflow), Financial Statements,
+  Deduction Remittance / Withholding Tax (incl. annualization), Collections, Accountable Officers /
+  Fidelity Bond, Property Records, a PPE/Inventory financial-view cluster (Work-In-Process,
+  Construction-in-Progress, Fixed Assets, Merchandise Inventory, Investment Property,
+  Property-for-Distribution), and a full Payroll system.
+- **Treasury Department** — Check Processing, Bank Account Management, Cash Position, FTLA, Fund
+  Sweeping, Fidelity Bond.
 
-The full target scope (Accounting Department, Treasury Department, Regional/District offices) is
-specified in the SRS documents under `system_docs/modules/*.docx` — treat those as the **roadmap**,
-not current state. See Developer Guide §12 for the gap.
+Known gaps, confirmed absent as of 2026-12-02: a Payable Registry / AP subsidiary ledger, FAR 1–5
+reports, a dedicated Cash Advance & Liquidation workflow, Petty Cash, a real LIBIS data-integration
+pipeline, and Regional/District office scoping. See Developer Guide §12 and the cross-match doc's
+§11/§12 for the full gap list.
 
 ---
 
@@ -131,6 +152,8 @@ docker exec fims-nha-php sh -lc "composer routes"
 | Document | Covers |
 |---|---|
 | **[`system_docs/developerguide/DEVELOPER-GUIDE.md`](system_docs/developerguide/DEVELOPER-GUIDE.md)** | **Start here.** Full architecture, conventions, known issues, feature-by-feature inventory |
+| [`system_docs/MODULES-VERIFIED-README.md`](system_docs/MODULES-VERIFIED-README.md) | Grep-verified module list by department (pages + services), stub pages, and features confirmed not to exist |
+| [`system_docs/cross-match-developermodules-srs.md`](system_docs/cross-match-developermodules-srs.md) | Module-by-module alignment against the SRS docs and the simplified-FIMS proposal |
 | `app/README.md` | Conventions inside `app/` (auto-discovery, namespace prefixes, adding a feature) |
 | `app/routes/README.md` | Authoritative per-endpoint reference for the routes it covers |
 | `_guidelines/page-creation-guidelines.md` | Page body patterns: data loading, modals, DataTables wiring |

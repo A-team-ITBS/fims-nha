@@ -4,7 +4,11 @@
 > `documents`; the Inspection and Acceptance Report module — §8.4 / §7.5 — added 2026-11-10; §8.5–§8.8
 > — Disbursement Vouchers/JEV, Bank Management, Cash Position, Check Processing, Fund Tracking
 > (SARO/NCA/Trust/Supplemental), Pricing Requests, and Printing/Letterhead — added 2026-11-13 once
-> those modules landed in `app/`). It is deliberately narrower than `README.md` at the repo root — see
+> those modules landed in `app/`), **plus later additions noted inline by date**: a Bank Reconciliation
+> module with a Draft→Prepared→Reviewed→Certified approval workflow and SOA line-pairing (§8.6,
+> 2026-12-01), a Per-Project/Per-Program General Ledger view (§8.5, 2026-12-01), and Trial Balance
+> narrowed to postable accounts only (§8.5, 2026-12-02). It is deliberately narrower than `README.md`
+> at the repo root — see
 > [A note on other documentation in this repo](#a-note-on-other-documentation-in-this-repo) for why
 > the two disagree, and don't be misled by the older doc's module list.
 
@@ -876,7 +880,7 @@ apart once the intended module boundary was clarified), all backed by `app/route
 | Journals | `app/pages/journals-page.php` | `GET /general_ledger/journals` | The book of original entry — every posted line, chronological, paged. Filterable by fiscal year/account code/JEV or DV number |
 | General Ledger | `app/pages/general-ledger-page.php` | `GET /general_ledger/ledger?account_code=` | Pick ONE chart-of-accounts account (combobox over `GET /chart_of_accounts/all?postable_only=1`) → every posting to it, oldest first, with a **running balance** signed the normal accounting way (`GeneralLedgerService::DEBIT_NORMAL_TYPES` — Asset/Expense accounts run debit-minus-credit, Liability/Equity/Revenue run credit-minus-debit) |
 | Subsidiary Ledger | `app/pages/subsidiary-ledger-page.php` | `GET /general_ledger/subsidiary-ledger?sl_code=` | Same ledger-card idea as General Ledger, but keyed by SL code (+ optional SL detail, reusing the existing `GET /voucher/sl-codes` / `.../{sl_code}/details` pickers) instead of a GL account — e.g. one vendor's Accounts Payable sub-ledger. Normal-balance side follows the SL master's own control account (`fims.sl_masters.account_code`); falls back to credit-normal if a master has none |
-| Trial Balance | `app/pages/trial-balance-page.php` | `GET /general_ledger/trial-balance` | Total debit/credit per account, as of now, with a Balanced/Out-of-balance badge |
+| Trial Balance | `app/pages/trial-balance-page.php` | `GET /general_ledger/trial-balance` | Total debit/credit per account, as of now, with a Balanced/Out-of-balance badge. As of **2026-12-02** restricted to `posting_allowed = TRUE` accounts only (the query's `WHERE` no longer OR's in non-postable rollup rows unless they themselves have postings), account-group sub-header rows (e.g. "Financial Liabilities") dropped from screen/print/Excel, the book selector's "All Books" option relabelled **"Consolidated"**, and the fiscal-year dropdown now defaults to the current year (falling back to the latest year with data if the current year has none) |
 
 Each page is a full PHPMaker custom page (controller + model + view, DI-bound in
 `src/definitions.php`, registered in `src/userlevelsettings.php`) under a new sidebar group,
@@ -942,6 +946,18 @@ schema-level detail — the summary of what's new, and where each piece lives:
   all four statuses are seeded and badged, `postJev()` currently writes `DRAFT → POSTED` directly (no
   code path writes `APPROVED` yet — see the ERD §2.8 correction note).
 
+**Per-Project / Per-Program ledger (2026-12-01).** `GeneralLedgerService::fetchProjectLedger()` /
+`GET /general_ledger/project-ledger?account_code=` (new page section in `general-ledger-page.php`)
+slices one GL account's postings by the project they belong to, for a "Per Project" print (yearly
+blocks of Beginning Balance → postings → Ending Balance, same shape as the ledger-card pages above).
+No posting table carries a real project FK, so the project is inferred per line: the DV's free-text
+`dept_project` if set, else the SL account title it posted through, else `'Unassigned project'`; that
+project string is then matched (case/space-insensitive) against `fims.project.project_name` to pull
+in its `fims.program` — no match falls back to `'Unassigned program'`. Region/office comes from the
+posting's responsibility center, or the DV creator's RC if the posting itself has none. This is a
+best-effort join over existing free-text fields, not a first-class project dimension on
+`voucher_details` — don't assume it's exact for projects whose name drifted from `fims.project`.
+
 ### 8.6 Treasury operations: Bank Management, Cash Position, Check Processing
 
 These three modules are **ports of the separate `TREASURY` reference project**, adapted to this
@@ -956,6 +972,7 @@ more detailed than this table.
 | Bank Account Management | `app/pages/bank-management-page.php` + `BankManagementService.php` + `app/routes/bank-management.php` | `fims.bank_accounts` (+ `bank_account_documents`) | One row per disbursing bank account; `fund_source` is free text (no `shared.fund_sources` lookup here, unlike TREASURY); Region/Office is a Responsibility Center (`rc_id`, unenforced), not `uac.departments`. `status` (ACTIVE/DORMANT/CLOSED) is kept in sync with the pre-existing `is_active` boolean. Documents are Google-Drive links, not uploads |
 | Cash Position | `app/pages/cash-position-page.php` + `CashPositionService.php` / `CashPositionSoaService.php` / `CashPositionReportsService.php` + `app/routes/cash-position.php` | `fims.cash_position`, `cash_position_activity_log`, `bank_transactions`/`soa_bank_transactions` | 4 tabs, 3 real + 1 mostly stubbed. **Dashboard** and **Position Updates** (manual entries + SOA upload — a verbatim-ported pure-PHP xlsx parser, `ZipArchive`+`SimpleXML`, no PhpSpreadsheet) and **Available Cash Balances Tracking** are fully wired. **Reports** (18 report types off one `report_type` dispatch) has daily/period/working-paper/individual-ledger/new-FY-opening-balance real against this schema; the rest (`cash_flow`, `investment`, `interest_earnings*`, `garnished`, `expropriation*`, `investment_schedule`) are **intentionally stubbed** — each needs a whole TREASURY subsystem (Collections/Investments/FTLA/Garnished/Expropriation Accounts) this project has never built |
 | Check Disbursement Voucher (Check Processing) | `app/pages/check-disbursement-voucher-page.php` + `CheckProcessingService.php` + `app/routes/check-processing.php` | `fims.checks`, `check_booklets`, `check_register`, `check_cancellations`, `check_claimant_releases`, `check_claimant_email_log`, `check_region_releases`, `check_region_email_log` | 7 tabs ported from TREASURY's 7 check-processing pages: **Check Preparation** (only a `FOR_TREASURY` DV can get a check — doing so calls `DisbursementVoucherService::changeStatus()` to flip it `RELEASED`, same auth as every other caller, and then posts a **payment-settlement JEV** via `GeneralLedgerService::postPaymentJev()` — see §8.5's 2026-11-15 note — so Accounts Payable comes down and Cash moves; the bank account must have a Cash `account_code` mapped first), **Check Registry** (`check_booklets`/`check_register`, incl. the RAF inventory tab computed live from `fims.checks` rows in a booklet's number range, not stored), **Released to Claimants**, **Released to Regions/Departments** (both send real SMTP email via `App\SendEmail()`, a PHPMailer wrapper — Regions' Google-Drive attachment is still a `saveRegionDriveLink()` stub), and **Cancellation & Replacements**. All RC-scoped like Bank Management, not department-scoped |
+| Bank Reconciliation | `app/pages/bank-reconciliation-page.php` + `BankReconciliationService.php` + `app/routes/bank-reconciliation.php` | `fims.bank_reconciliations`, `bank_reconciliation_cleared_items`, `fims.settings_status` (`status_for = 'bank_reconciliation'`) | One reconciliation per bank account per period: book-side GL lines matched against uploaded SOA (statement-of-account) transactions. `setCleared()` (2026-12-01) now pairs a GL line to a specific SOA line (not just a bulk "cleared" flag), with check-number-based pairing suggestions. **Approval workflow (2026-12-01):** `Draft → Prepared → Reviewed → Certified` (status rows in `fims.settings_status`, same `next_actors` JSON gate — `{"users":[…],"userLevel":"…","department":"…"}` — used elsewhere; `userMatchesActors()` + an `isSuperAdmin()` fail-closed check decide who may transition a given reconciliation); reaching `Reviewed` or `Certified` locks the record until it's returned to `Draft`. A new `PATCH`-style workflow-action endpoint in `bank-reconciliation.php` drives the transitions from the page |
 
 ### 8.7 Fund Tracking (SARO / NCA / Trust Funds / Supplemental)
 

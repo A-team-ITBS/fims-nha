@@ -437,22 +437,21 @@ class DeductionRemittanceService
                     $l['kind'] === 'EMPLOYER' ? $gov += $amt : $emp += $amt;
                     $gl = $glOf($l['account_code']);
                     $acct = isset($postable[$gl]) ? $gl : (string) $l['account_code'];
-                    $byAcct[$acct] ??= ['account_code' => $acct, 'amount' => 0.0, 'description' => '', 'kind' => 'EMPLOYEE'];
+                    $byAcct[$acct] ??= ['account_code' => $acct, 'amount' => 0.0, 'kind' => 'EMPLOYEE'];
                     $byAcct[$acct]['amount'] += $amt;
                 }
             }
-            if ($byAcct) {   // each line is described by its account's title (Due to GSIS, Due to BIR …)
-                $titles = array_column(App\ExecuteRows(
-                    'SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_code IN ('
-                    . implode(', ', array_map(fn ($c) => App\QuotedValue($c, App\DataType::STRING, 'DB'), array_keys($byAcct))) . ')',
-                    'DB'
-                ) ?: [], 'account_title', 'account_code');
-                foreach ($byAcct as $gl => &$a) {
-                    $a['description'] = ($titles[$gl] ?? $gl) . " — {$label}";
-                }
-                unset($a);
-            }
-            // Dr the agency's Due to … (employee + government share, summed to its 4-part account), Cr Accounts Payable for the total
+            $total = round($emp + $gov, 2);
+            $names = array_map(fn ($g) => self::AGENCIES[$g['remittance_agency']] ?? $g['remittance_agency'], $group);
+            $employees = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}", 'DB');
+            $cosw = App\ExecuteScalar("SELECT payroll_type FROM fims.payroll_periods WHERE payroll_period_id = {$periodId}", 'DB') === 'COSW';
+            $headcount = $employees . ' ' . ($cosw ? ($employees === 1 ? 'worker' : 'workers') : ($employees === 1 ? 'employee' : 'employees'));
+            $ref = $this->payrollRef($periodId);   // shown for reference only: the remittance DV itself takes no RFA
+            $particulars = 'Remittance of the ' . implode(', ', $names) . " deductions and government share for the {$label} payroll"
+                . ' (employee share ₱' . number_format($emp, 2) . ', government share ₱' . number_format($gov, 2) . ", {$headcount}"
+                . ($ref['text'] !== '' ? '; ' . $ref['text'] : '') . ').';
+            // Dr the agency's Due to … (employee + government share, summed to its 4-part account), Cr Accounts Payable for the total;
+            // every line's Particular is the DV's own Particulars (the voucher form keeps them in step when it is edited)
             $lines = [];
             $mainAcct = null;
             $mainAmt  = -1.0;
@@ -461,18 +460,12 @@ class DeductionRemittanceService
                 if (abs($amt) < 0.005) {
                     continue;
                 }
-                $lines[] = ['account_code' => $a['account_code'], 'debit' => $amt > 0 ? $amt : 0.0, 'credit' => $amt < 0 ? -$amt : 0.0, 'description' => $a['description']];
+                $lines[] = ['account_code' => $a['account_code'], 'debit' => $amt > 0 ? $amt : 0.0, 'credit' => $amt < 0 ? -$amt : 0.0, 'description' => $particulars];
                 if ($a['kind'] !== 'EMPLOYER' && $amt > $mainAmt) {
                     [$mainAcct, $mainAmt] = [$a['account_code'], $amt];
                 }
             }
-            $total = round($emp + $gov, 2);
-            $names = array_map(fn ($g) => self::AGENCIES[$g['remittance_agency']] ?? $g['remittance_agency'], $group);
-            $lines[] = ['account_code' => self::AP_ACCOUNT, 'debit' => 0.0, 'credit' => $total, 'description' => 'Remittance payable — ' . implode(', ', $names) . " {$label}"];
-            $employees = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tRecord} WHERE payroll_period_id = {$periodId}", 'DB');
-            $cosw = App\ExecuteScalar("SELECT payroll_type FROM fims.payroll_periods WHERE payroll_period_id = {$periodId}", 'DB') === 'COSW';
-            $headcount = $employees . ' ' . ($cosw ? ($employees === 1 ? 'worker' : 'workers') : ($employees === 1 ? 'employee' : 'employees'));
-            $ref = $this->payrollRef($periodId);   // shown for reference only: the remittance DV itself takes no RFA
+            $lines[] = ['account_code' => self::AP_ACCOUNT, 'debit' => 0.0, 'credit' => $total, 'description' => $particulars];
 
             return ['success' => true, 'data' => [
                 'payroll_remittance_id' => $id,
@@ -483,9 +476,7 @@ class DeductionRemittanceService
                 'claimant_name'  => count($group) === 1
                     ? (self::AGENCY_PAYEE[$group[0]['remittance_agency']] ?? $names[0])
                     : 'Various agencies — ' . implode(', ', $names) . ' (per attached schedule)',
-                'particulars'    => 'Remittance of the ' . implode(', ', $names) . " deductions and government share for the {$label} payroll"
-                    . ' (employee share ₱' . number_format($emp, 2) . ', government share ₱' . number_format($gov, 2) . ", {$headcount}"
-                    . ($ref['text'] !== '' ? '; ' . $ref['text'] : '') . ').',
+                'particulars'    => $particulars,
                 'account_code'   => $mainAcct ?? ($lines[0]['account_code'] ?? null),
                 'gross_amount'   => $total,
                 'employee_share' => round($emp, 2),

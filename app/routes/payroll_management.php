@@ -17,7 +17,7 @@ use PHPMaker2024\FIMS\Service\PayrollManagementService;
  *   GET    /payroll-management/annualization?year=  the year's stored tax annualization per employee + totals
  *   POST   /payroll-management/annualize            { year } — (re)build it from the year's imported payroll
  *   GET    /payroll-management/template-columns     the columns the import recognises (from Payroll Setup)
- *   GET    /payroll-management/template             the actual import form (_shared/template/MONTHLY-PAYROLL-TEMPLATE.xlsx) without employee rows
+ *   GET    /payroll-management/template             the actual import form (_shared/template/MONTHLY-PAYROLL-TEMPLATE.xlsx) without employee rows; ?type=cosw: the empty CoSW payroll form
  */
 $PayrollManagementService = new PayrollManagementService();
 
@@ -145,15 +145,18 @@ $app->get('/payroll-management/template-columns', function ($request, $response,
 
 $app->get('/payroll-management/template', function ($request, $response, $args) use ($PayrollManagementService) {
     try {
-        $bytes = $PayrollManagementService->buildTemplate();
+        // ?type=cosw: the CoSW payroll form (ID NO., TIN … SALARY, EWT …) instead of the monthly one (Regular and Special payrolls)
+        $cosw  = strtolower((string) ($request->getQueryParams()['type'] ?? '')) === 'cosw';
+        $bytes = $cosw ? $PayrollManagementService->buildCoswTemplate() : $PayrollManagementService->buildTemplate();
         if ($bytes === null) {
             return $response->withJson(['success' => false, 'message' => 'Failed to build the payroll template.'], 500);
         }
         $response->getBody()->write($bytes);
+        $file = $cosw ? PayrollManagementService::COSW_TEMPLATE_NAME : 'MONTHLY-PAYROLL-TEMPLATE.xlsx';
 
         return $response
             ->withHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-            ->withHeader('Content-Disposition', 'attachment; filename="MONTHLY-PAYROLL-TEMPLATE.xlsx"')
+            ->withHeader('Content-Disposition', 'attachment; filename="' . $file . '"')
             ->withHeader('Cache-Control', 'no-store');
     } catch (\Exception $e) {
         LogError('GET /payroll-management/template ' . $e->getMessage());

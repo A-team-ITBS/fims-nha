@@ -546,7 +546,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                 <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from sections B/C (see vf_renderAcctPreview()):
                      Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts Payable for the net.
                      Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING.
-                     The monthly Remittance DV shows this same section as "C" (its own entry: Dr the liabilities, Cr Cash in Bank — vf_renderRemitEntry()). ══ -->
+                     The monthly Remittance DV shows this same section as "C" (its own entry: Dr the liabilities, Cr Accounts Payable — vf_renderRemitEntry()). ══ -->
                 <div class="vf-doc-section" id="vf-sec-acct-prev">
                     <p class="vf-doc-section-hdr" id="vf-sec-acct-hdr">D. Accounting Entry (Auto-generated)</p>
                     <div class="vf-card vf-ap-card">
@@ -2066,6 +2066,26 @@ function vf_recalcAtc() {
 
 /* ── Accounting Entries (optional) — flat list of journal entry lines ──── */
 
+/** A payroll / payroll remittance DV's entry lines carry the DV's own Particulars (PayrollManagementService::dvData(),
+    DeductionRemittanceService::dvData()): editing the Particulars
+    updates every line that still has the old text; a line whose Particular was changed by hand is left alone. */
+(function vf_bindPayrollParticularsSync() {
+    const bind = () => {
+        const el = $vf('vf-particulars');
+        if (!el) return;
+        let prev = '';
+        el.addEventListener('focus', () => { prev = el.value.trim(); });
+        el.addEventListener('input', () => {
+            const now = el.value.trim();
+            if ((vf_payrollPeriodId || vf_remittanceId) && prev !== '') {
+                $vf('vf-jev-tbody').querySelectorAll('tr.vje-line .vje-line-desc').forEach(i => { if (i.value.trim() === prev) i.value = now; });
+            }
+            prev = now;
+        });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
 function vf_addJevLine(d = null) {
     const lineId = ++vf_jevSeq;
     const tr = document.createElement('tr');
@@ -2458,7 +2478,7 @@ async function vf_openForRemittance(remittanceId) {
  * Remittance List's "Create DV" (Voucher?remit_period=YYYY-MM): the ONE new DV paying to BIR everything the month's released vouchers withheld —
  * every tax (Withholding Tax, Withholding VAT, Penalty Tax) of every vendor, nothing to pick. GET remittance-list/dv-data/{period}: claimant = BIR,
  * the particulars ("Remittance of … withheld for the month of …" + the breakdown by tax and rate), account, amount (= the month's total) and the
- * entry (Dr Due to BIR / VAT Payable, Cr Cash in Bank). No RFA: the vouchers already obligated it. No FMD step either — "Save & Submit to
+ * entry (Dr Due to BIR / VAT Payable, Cr Accounts Payable). No RFA: the vouchers already obligated it. No FMD step either — "Save & Submit to
  * Accounting". The rate rows and the voucher-by-voucher schedule are listed under the claimant.
  */
 async function vf_openForDvRemit(period) {
@@ -2552,7 +2572,7 @@ function vf_renderRemitSchedule(d, keepOpen) {
 }
 
 /**
- * Section C of the monthly Remittance DV: its accounting entry (Dr each liability the withholding was credited to, Cr Cash in Bank — the `lines` of
+ * Section C of the monthly Remittance DV: its accounting entry (Dr each liability the withholding was credited to, Cr Accounts Payable — the `lines` of
  * remittance-list/dv-data), in the very same table as the other DVs' "Accounting Entry (Auto-generated)" (section D there): Dr rows, then Cr rows, then the Total.
  * Display only, like that one. Hidden when there is no remittance (vf_renderAcctPreview() takes over for every other DV).
  */

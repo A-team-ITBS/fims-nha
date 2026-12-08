@@ -301,6 +301,13 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
     </div>
 
     <div class="pr-pane" id="pr-pane-template">
+        <!-- Which form: the monthly payroll form (Regular / Special payrolls) or the CoSW payroll form -->
+        <div class="pr-t-pills" id="pr-t-forms" role="tablist" style="margin-bottom:12px;">
+            <button type="button" class="pr-t-pill active" data-form="monthly" role="tab">Monthly Payroll (Regular / Special)</button>
+            <button type="button" class="pr-t-pill" data-form="cosw" role="tab">CoSW Payroll</button>
+        </div>
+
+        <div id="pr-t-view-monthly">
         <!-- 1. How to import: three steps, the download first -->
         <div class="pr-card">
             <h4>How to import a monthly payroll</h4>
@@ -309,7 +316,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                     <span class="pr-step-no">1</span>
                     <div>
                         <div class="pr-step-title">Download the import form</div>
-                        <div class="pr-sub">An empty copy of the monthly payroll Excel form (<span class="nha-mono" id="pr-t-file">MONTHLY-PAYROLL-TEMPLATE.xlsx</span>).</div>
+                        <div class="pr-sub">An empty copy of the monthly payroll Excel form (<span class="nha-mono" id="pr-t-file">MONTHLY-PAYROLL-TEMPLATE.xlsx</span>). Used for both Regular and Special payrolls — for a Special one (PBB, Mid-Year Bonus, Anniversary…), fill only its bonus columns.</div>
                         <button type="button" id="pr-t-download" class="nha-btn nha-btn-primary" style="margin-top:10px;">Download Import Form</button>
                     </div>
                 </div>
@@ -324,7 +331,7 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                     <span class="pr-step-no">3</span>
                     <div>
                         <div class="pr-step-title">Upload it in Payroll Imports</div>
-                        <div class="pr-sub">Pick the month and year, check the preview, then click Import.</div>
+                        <div class="pr-sub">Pick the month and year and Payroll Type <b>Regular</b> — or <b>Special</b> and type its name (e.g. PBB 2025) — check the preview, then click Import.</div>
                         <button type="button" class="nha-btn nha-btn-outline" style="margin-top:10px;" onclick="pr_switchTab('imports');pr_open();">Go to Import</button>
                     </div>
                 </div>
@@ -372,6 +379,61 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                 <li>An <strong>Inactive</strong> column can stay blank. If it has amounts, the import stops until the item is set back to Active in Payroll Setup.</li>
             </ul>
         </details>
+        </div>
+
+        <!-- The CoSW payroll form: its own layout (contract of service workers — paid as Other Professional Services) -->
+        <div id="pr-t-view-cosw" style="display:none;">
+        <div class="pr-card">
+            <h4>How to import a CoSW payroll</h4>
+            <div class="pr-steps">
+                <div class="pr-step">
+                    <span class="pr-step-no">1</span>
+                    <div>
+                        <div class="pr-step-title">Download the CoSW form</div>
+                        <div class="pr-sub">An empty CoSW payroll Excel form (<span class="nha-mono" id="pr-t-cosw-file">COSW-PAYROLL-TEMPLATE.xlsx</span>). Row 1 holds the column names, row 2 each amount column's account (Dr / Cr).</div>
+                        <button type="button" id="pr-t-cosw-download" class="nha-btn nha-btn-primary" style="margin-top:10px;">Download CoSW Form</button>
+                    </div>
+                </div>
+                <div class="pr-step">
+                    <span class="pr-step-no">2</span>
+                    <div>
+                        <div class="pr-step-title">Fill in one row per worker</div>
+                        <div class="pr-sub">From row 3. ID No. and name are required; the TIN is the BIR 2307 payee's. Each tax column (EWT / PT) is checked against the worker's pay at its rate.</div>
+                    </div>
+                </div>
+                <div class="pr-step">
+                    <span class="pr-step-no">3</span>
+                    <div>
+                        <div class="pr-step-title">Upload it in Payroll Imports</div>
+                        <div class="pr-sub">Pick the month and year, Payroll Type <b>CoSW</b> and type the cut-off (e.g. 1st Half), check the preview, then click Import. One file per cut-off.</div>
+                        <button type="button" class="nha-btn nha-btn-outline" style="margin-top:10px;" onclick="pr_switchTab('imports');pr_open();">Go to Import</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="pr-card">
+            <h4>Worker details</h4>
+            <div class="pr-sub" style="margin-bottom:10px;">The first columns of the form identify the worker.</div>
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl pr-t-tbl">
+                    <thead><tr><th>Column in the form</th><th>What to enter</th><th>Needed?</th></tr></thead>
+                    <tbody id="pr-t-cosw-identity"><tr><td colspan="3"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="pr-card">
+            <h4>Amount columns</h4>
+            <div class="pr-sub" style="margin-bottom:10px;">Each amount column of the CoSW form, what it is, and the account it is recorded in (Payroll Setup). Paid as Other Professional Services (5-02-11-990, MOOE); no government share; not in the Annualization / BIR 2316.</div>
+            <div class="nha-tbl-scroll pr-t-scroll">
+                <table class="nha-tbl pr-t-tbl">
+                    <thead><tr><th>Column in the form</th><th>Description</th><th>Type</th><th>Recorded in account</th><th>Status</th></tr></thead>
+                    <tbody id="pr-t-cosw-items"><tr><td colspan="5"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+        </div>
+        </div>
     </div>
 
     <!-- Import modal -->
@@ -965,6 +1027,8 @@ async function pr_loadTemplate() {
         const json = await pr_json(await pr_authFetch('payroll-management/template-columns'));
         if (!json.success) throw new Error(json.message || 'Failed to load.');
         if (json.form_file) $pr('pr-t-file').textContent = json.form_file;
+        if (json.cosw_file) $pr('pr-t-cosw-file').textContent = json.cosw_file;
+        pr_renderCoswTemplate(json);
 
         // Employee details
         $pr('pr-t-identity').innerHTML = (json.identity || []).map(c => `<tr>
@@ -1028,14 +1092,34 @@ function pr_renderTemplateCols() {
         : '<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No column matches the search.</span></div></td></tr>';
     $pr('pr-t-count').textContent = `Showing ${list.length} of ${pr_tCols.length} amount columns.`;
 }
-async function pr_downloadTemplate() {
+/** The CoSW payroll form's columns (template-columns: cosw_identity, cosw_columns with their Payroll Setup item). */
+function pr_renderCoswTemplate(json) {
+    $pr('pr-t-cosw-identity').innerHTML = (json.cosw_identity || []).map(c => `<tr>
+            <td class="nha-mono">${pr_esc(c.column)}</td>
+            <td>${pr_esc(c.label)}</td>
+            <td>${c.required ? '<span class="pr-badge req">Required</span>' : '<span class="pr-badge opt">Optional</span>'}</td>
+        </tr>`).join('');
+    const cols = json.cosw_columns || [];
+    $pr('pr-t-cosw-items').innerHTML = cols.length ? cols.map(c => {
+        const st = c.status === 'ACTIVE' || c.status === 'INACTIVE' ? c.status : 'MISSING';
+        return `<tr>
+            <td class="nha-mono">${pr_esc(c.column)}</td>
+            <td>${pr_esc(c.item_name || '—')}</td>
+            <td>${c.category ? `<span class="pr-badge ${pr_esc(c.category)}">${pr_esc(PR_CAT[c.category] || c.category)}</span>` : '—'}</td>
+            <td>${c.account_code ? `<span class="nha-mono">${pr_esc(c.account_code)}</span>${c.account_title ? `<div class="pr-hint" style="margin-top:2px;">${pr_esc(c.account_title)}</div>` : ''}` : '<span class="pr-hint">No account</span>'}</td>
+            <td><span class="pr-badge st-${st}">${PR_T_STATUS[st]}</span></td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="5"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No CoSW columns.</span></div></td></tr>';
+}
+/** Downloads the monthly payroll form (Regular / Special), or the CoSW payroll form when cosw is true. */
+async function pr_downloadTemplate(cosw = false) {
     try {
-        const res = await pr_authFetch('payroll-management/template');
+        const res = await pr_authFetch('payroll-management/template' + (cosw ? '?type=cosw' : ''));
         if (!res.ok) { const j = await pr_json(res); throw new Error(j.message || 'Download failed.'); }
         const blob = await res.blob();
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = 'MONTHLY-PAYROLL-TEMPLATE.xlsx';
+        a.download = cosw ? ($pr('pr-t-cosw-file').textContent || 'COSW-PAYROLL-TEMPLATE.xlsx') : 'MONTHLY-PAYROLL-TEMPLATE.xlsx';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) {
@@ -1170,7 +1254,14 @@ function pr_boot() {
     $pr('pr-y-export').addEventListener('click', pr_exportYtd);
     $pr('pr-y-gcg').addEventListener('click', pr_printGcg);
     $pr('pr-y-gcg-period').value = 'Q' + Math.ceil((new Date().getMonth() + 1) / 3);
-    $pr('pr-t-download').addEventListener('click', pr_downloadTemplate);
+    $pr('pr-t-download').addEventListener('click', () => pr_downloadTemplate(false));
+    $pr('pr-t-cosw-download').addEventListener('click', () => pr_downloadTemplate(true));
+    // File Template: the monthly payroll form (Regular / Special) or the CoSW payroll form
+    $pr('pr-t-forms').querySelectorAll('.pr-t-pill').forEach(b => b.addEventListener('click', () => {
+        $pr('pr-t-forms').querySelectorAll('.pr-t-pill').forEach(x => x.classList.toggle('active', x === b));
+        $pr('pr-t-view-monthly').style.display = b.dataset.form === 'cosw' ? 'none' : '';
+        $pr('pr-t-view-cosw').style.display = b.dataset.form === 'cosw' ? '' : 'none';
+    }));
     $pr('pr-t-search').addEventListener('input', pr_renderTemplateCols);
     $pr('pr-refresh').addEventListener('click', pr_load);
     $pr('pr-f-year').addEventListener('change', pr_load);
