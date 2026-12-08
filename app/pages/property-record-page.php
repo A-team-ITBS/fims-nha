@@ -39,7 +39,11 @@ try {
     .nha-root .nha-sc.prp-clickable.active { outline:2px solid var(--afims-primary, #0035A9);outline-offset:-2px; }
 
     table.prp-reg.nha-tbl { min-width:2700px; }
-    table.prp-reg.prp-don.nha-tbl { min-width:1500px;table-layout:fixed; }   /* the donated assets register: the same width for every column on every page; a long text wraps inside its column */
+    table.prp-reg.prp-don.nha-tbl { width:1920px;min-width:100%;table-layout:fixed; }   /* the donated assets register: the same width for every column on every page (in px, so a narrow screen scrolls sideways, like the property register); a long text wraps inside its column */
+    /* the header: the general table rule keeps it on ONE line (nowrap) — here it wraps at its spaces inside its column, so it never runs into the next one */
+    table.prp-don.nha-tbl thead th { white-space:normal;overflow-wrap:break-word;word-break:normal;padding:11px 8px;line-height:1.35; }
+    /* the amounts stay whole (₱62,955.00 never breaks in two lines) */
+    table.prp-don td.prp-money, table.prp-don td.prp-money strong { white-space:nowrap;overflow-wrap:normal;word-break:normal; }
     table.prp-don th, table.prp-don td { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
     table.prp-don a.prp-doc { color:var(--afims-primary, #0035A9);font-weight:600;text-decoration:none; }
     table.prp-don a.prp-doc:hover { text-decoration:underline; }
@@ -276,6 +280,10 @@ try {
                             <option value="2">Returned: Unserviceable</option>
                             <option value="3">Returned: Serviceable</option>
                             <option value="4">Donation</option>
+                            <option value="5">Dropped: Disposed</option>
+                            <option value="6">Dropped: Destroyed</option>
+                            <option value="7">Dropped: Donation</option>
+                            <option value="8">Dropped: Transfer</option>
                             <option value="SERVICEABLE">Serviceable</option>
                         </select>
                     </div>
@@ -395,7 +403,7 @@ try {
         <!-- Donated Assets tab: the donated assets as a register -->
         <div id="prp-don-reg-wrap" style="display:none;">
             <div class="nha-table-wrap"><div class="nha-tbl-scroll">
-                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:9%"><col style="width:18%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:6%"><col style="width:6%"><col style="width:5%"><col style="width:6%"><col style="width:6%"></colgroup>
+                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:150px"><col style="width:300px"><col style="width:110px"><col style="width:170px"><col style="width:160px"><col style="width:140px"><col style="width:140px"><col style="width:140px"><col style="width:140px"><col style="width:130px"><col style="width:110px"><col style="width:120px"><col style="width:110px"></colgroup>
                     <thead><tr>
                         <th>Responsibility Area</th>
                         <th>Complete description of item</th>
@@ -403,7 +411,7 @@ try {
                         <th>JEV<br>Reference/Date **</th>
                         <th>Property Number</th>
                         <th>Particular<br>document **</th>
-                        <th>Date<br>Acquired/Donated</th>
+                        <th>Date<br>Acquired/<wbr>Donated</th>
                         <th>Total book<br>balance</th>
                         <th>Accumulated<br>Depreciation</th>
                         <th>Book Value</th>
@@ -695,7 +703,7 @@ try {
 
 const PRP_API = '<?php echo $_prp_api; ?>' + '/property-record';
 const PRP_PAGE_SIZE = 15;
-const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED', SERVICEABLE: '#16A34A' };
+const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED', '5': '#DC2626', '6': '#7C2D12', '7': '#7C3AED', '8': '#2563EB', SERVICEABLE: '#16A34A' };
 const PRP_STATUS_LABEL = { SERVICEABLE: 'Serviceable' };   // an item added from the IAR module or as a donation is Serviceable (donated or not)
 
 // saved records

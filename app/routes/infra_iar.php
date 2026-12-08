@@ -322,7 +322,7 @@ $app->get('/infra-iar/transfer-proforma', function ($request, $response, $args) 
 })->add($jwtMiddleware);
 
 // Submit the transfer: Debit the chosen new account, Credit the old WIP account, as a standalone JEV sent for approval (same creation as proforma-submit).
-// body: { id, jev_date, debit_account, amount, particulars? } — the book comes from the original JEV, 409 when already transferred.
+// body: { id, jev_date, debit_account, amount, particulars?, entries?[{account_code, debit, credit}] } — the book comes from the original JEV, 409 when already transferred. entries = the pro-forma as edited.
 $app->post('/infra-iar/transfer-submit', function ($request, $response, $args) use ($InfraIarService) {
     try {
         $body = $request->getParsedBody() ?: [];
@@ -336,14 +336,15 @@ $app->post('/infra-iar/transfer-submit', function ($request, $response, $args) u
         }
         $account = $payload['_account'];
         $amount  = $payload['_amount'];
-        $oldAcct = $payload['lines'][1]['account_code'];   // the Credit = the old WIP account
-        unset($payload['_account'], $payload['_amount']);
+        $oldAcct = $payload['_old'] ?? $payload['lines'][1]['account_code'];   // the Credit = the old WIP account
+        $lines   = $payload['lines'];
+        unset($payload['_account'], $payload['_amount'], $payload['_old']);
         $uid     = (int) $request->getAttribute('user_id');
         $voucher = new \PHPMaker2024\FIMS\Service\DisbursementVoucherService();
         $result  = $voucher->createStandaloneJev($payload, $uid);
         if (!empty($result['success'])) {
             $jevId = (int) $result['data']['jev_id'];
-            $InfraIarService->linkTransfer($id, $jevId, (string) $result['data']['jev_no'], $account, $amount, $oldAcct);
+            $InfraIarService->linkTransfer($id, $jevId, (string) $result['data']['jev_no'], $account, $amount, $oldAcct, $lines);
             $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $uid);   // DRAFT -> FOR_SECTION_CHIEF
             if (!empty($sub['success'])) {
                 $result['data']['status'] = 'FOR_SECTION_CHIEF';
