@@ -2226,6 +2226,52 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-fm-btn-inline:hover:not(:disabled) { background: #2E59B8; border-color: #2E59B8; }
 .nha-fm-btn-inline:disabled { opacity: .5; cursor: not-allowed; }
 
+/* ── Report preview pieces (nha-split / nha-zoom) ───────────────────────────────
+   The "report on the left, pro-forma on the right" window of the asset pages (Asset Disposal, Property Record,
+   Fixed Assets, Investment Property each had their own copy). Two bordered panels side by side, one column under 900px:
+     <div class="nha-split"> <div class="nha-split-panel">…</div> <div class="nha-split-panel">…</div> </div>
+   Add nha-split-7-5 for a wider left panel (7 : 5). The zoom buttons above a preview:
+     <div class="nha-zoom"><button>−</button><button class="nha-zoom-val">100%</button><button>+</button></div> */
+.nha-split { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; align-items: start; }
+.nha-split-7-5 { grid-template-columns: minmax(0,7fr) minmax(0,5fr); }
+@media (max-width: 900px) { .nha-split, .nha-split-7-5 { grid-template-columns: 1fr; } }
+.nha-split-panel { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; padding: 16px; min-width: 0; }
+.nha-zoom { display: inline-flex; align-items: center; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; overflow: hidden; background: var(--afims-surface, #fff); }
+.nha-zoom button { border: 0; background: none; padding: 5px 11px; font-size: var(--fs-base); font-weight: var(--fw-semibold); cursor: pointer; color: var(--afims-text, #1A1B21); }
+.nha-zoom button:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+.nha-zoom .nha-zoom-val { min-width: 56px; border-left: 1px solid var(--afims-border, #E4ECF2); border-right: 1px solid var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
+
+/* ── Category cards (nha-cat-*) ─────────────────────────────────────────────────
+   Clickable cards, one per GL category, with a coloured left edge (Asset Disposal, Property Record). Five across,
+   fewer on smaller screens. The edge colour and the picked state are set per card from JS (style="border-left-color:…").
+     <div class="nha-cat-grid"><div class="nha-cat-card">
+       <div class="nha-cat-card-name">ICT EQUIPMENT</div><div class="nha-cat-card-val">₱0.00</div>
+       <div class="nha-cat-card-sub nha-cat-card-sub-row"><span>Accum: ₱0.00</span><span class="nha-bdg nha-bdg-blue">0 assets</span></div>
+     </div></div>
+   A section title with a short blue bar before it: nha-sec-title. */
+.nha-cat-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 12px; margin-bottom: 20px; }
+@media (max-width: 1400px) { .nha-cat-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (max-width: 1100px) { .nha-cat-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 760px)  { .nha-cat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.nha-cat-card {
+    cursor: pointer; padding: 14px 16px; border: 1px solid var(--afims-border, #E4ECF2); border-left: 4px solid var(--afims-primary, #0035A9);
+    border-radius: 10px; background: var(--afims-surface, #FFFFFF); box-shadow: 0 1px 2px rgba(15,32,69,.05);
+    transition: box-shadow .15s, border-color .15s, background .15s;
+}
+.nha-cat-card:hover { box-shadow: 0 4px 12px rgba(15,32,69,.10); }
+.nha-cat-card-name { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1.35; color: var(--afims-text, #1A1B21); }
+.nha-cat-card-val { font-size: var(--fs-xl); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nha-cat-card-sub { margin-top: 2px; font-size: var(--fs-xs); color: var(--afims-text-muted, #62657E); }
+.nha-cat-card-sub-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.nha-sec-title { margin: 6px 0 10px; font-size: var(--fs-base); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); display: flex; align-items: center; gap: 8px; }
+.nha-sec-title::before { content: ''; width: 4px; height: 15px; border-radius: 2px; background: var(--afims-primary, #0035A9); }
+
+/* ── JEV status pill (nha-jev-st) ───────────────────────────────────────────────
+   The status of a submitted JEV in a list: green when approved / posted, amber (add nha-jev-st-pend) while pending.
+   The greens / ambers are this pill's own (no token has them). Asset Disposal, Property Record. */
+.nha-jev-st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-bold); white-space: nowrap; background: #DCF1E3; color: #166534; }
+.nha-jev-st.nha-jev-st-pend { background: #FEF3C7; color: #92400E; }
+
 /* ════════════════════════════════════════════════════════════════════════════
    7. COMPONENTS — fims-* / app-*  (page header, report tables, User Access, Treasury pages …)  [was app/fims-css/fims.css]
 ════════════════════════════════════════════════════════════════════════════ */
