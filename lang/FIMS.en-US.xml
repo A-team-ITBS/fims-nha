@@ -158,6 +158,9 @@
     <menu id="995">
       <phrase id="menutext" value="Petty Cash Fund" />
     </menu>
+    <menu id="998">
+      <phrase id="menutext" value="Fund Adjustment and Realignment" />
+    </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
     </menu>
@@ -286,6 +289,9 @@
     </menu>
     <menu id="975">
       <phrase id="menutext" value="Administration Fee Rate" />
+    </menu>
+    <menu id="999">
+      <phrase id="menutext" value="Funding Agency" />
     </menu>
     <menu id="330">
       <phrase id="menutext" value="Fund Sourcing" />
@@ -2029,6 +2035,12 @@
     </table>
     <table id="special_program_fund_ledger_page">
       <phrase id="tblcaption" value="Special Program Funds" />
+    </table>
+    <table id="fund_adjustment_and_realignment_page">
+      <phrase id="tblcaption" value="Fund Adjustment and Realignment" />
+    </table>
+    <table id="funding_agency_page">
+      <phrase id="tblcaption" value="Funding Agency" />
     </table>
   </project>
 </ew-language>
