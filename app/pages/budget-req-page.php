@@ -557,7 +557,12 @@ function bgr_actionButtons(flatRow, idx) {
             View
         </a>`
         : '';
-    const editItem = (BGR_CAN_MODIFY && (program || isCoe) && (isDraft || isReturned))
+    // A COE row is gated on its OWN lock column (coe_submitted_at), not the header's overall
+    // status_name — the CO/Program side can already have pushed status_name past Draft/Returned
+    // while the COE side itself is still unsubmitted and should stay editable (same reasoning as
+    // bgr_updateSubmitButton above). A Program row (non-FMD view) still uses the header's own
+    // status_name, same as before.
+    const editItem = (BGR_CAN_MODIFY && (program || isCoe) && (isCoe ? !header.coe_submitted_at : (isDraft || isReturned)))
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="${isCoe ? `bgr_editCoe(${idx})` : `bgr_editProgram(${idx})`};bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
             Edit
@@ -588,7 +593,9 @@ function bgr_actionButtons(flatRow, idx) {
     // way, if that leaves the header with nothing at all, the server removes the header too (see
     // deleteProgram()/deleteCoeLineItems()). A row with no Program and not COE either (the "no
     // programs yet" placeholder) removes the whole request (bgr_delete).
-    const deleteItem = (BGR_CAN_MODIFY && isDraft)
+    // Same coe_submitted_at gating as editItem above for a COE row — a Program row keeps the
+    // original isDraft-only rule.
+    const deleteItem = (BGR_CAN_MODIFY && (isCoe ? !header.coe_submitted_at : isDraft))
         ? (isCoe
             ? `<a class="nha-menu-item danger" href="javascript:void(0);" onclick="bgr_closeMenus();bgr_deleteCoe(${idx});">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -656,21 +663,19 @@ function bgr_fmdActionButtons(flatRow, idx) {
     // submits it themselves from their OWN (non-FMD) page via bgr_updateSubmitButton's toolbar button —
     // FMD submitting on a region's behalf here would bypass that region entirely. A CO row has no such
     // owner but the Budget Officer who created it, so this is the only place it can be submitted from.
-    // Needed for a header that's STILL Draft on both sides (or Draft on COE too) — BudgetReqService::
-    // addProgram() now auto-stamps program_submitted_at the moment a Program is added to a header the
-    // OTHER side already pushed past Draft (see that method's own doc comment), so this button only
-    // ever shows for the case that doesn't cover: a brand-new or still-Draft header, where FMD may
-    // still want to add/edit more before actually submitting. Gated on program_submitted_at (NOT the
-    // header's overall status_name) so a CO Program still shows "Submit for Review" even when the
-    // header's status already moved on because of the COE side — see
-    // "83 - budget_req_add_coe_program_submitted_at.sql" and submitForReview()'s own doc comment. Shown
-    // the same way "+ Add Budget Request" is gated ($_bgr_canAddProgram = isFmd || isAdmin, same
+    // Shown for every CO that hasn't itself been submitted yet (program_submitted_at IS NULL) — saving
+    // (BudgetReqService::addPrograms()) ALWAYS leaves it Draft, even when the header's OTHER side (COE)
+    // already pushed status_name past Draft; this is the one and only place that actually submits it.
+    // Gated on program_submitted_at (NOT the header's overall status_name) so a CO Program still shows
+    // "Submit for Review" however far the header's status already moved on because of the COE side —
+    // see "83 - budget_req_add_coe_program_submitted_at.sql" and submitForReview()'s own doc comment.
+    // Shown the same way "+ Add Budget Request" is gated ($_bgr_canAddProgram = isFmd || isAdmin, same
     // FMD-or-superadmin population already used at bgr_programTotals'/bgr_coeTotals' own call sites
     // below) — NOT BGR_CAN_MODIFY, which is specifically false for the Budget Officer (see its own
     // comment) and would hide this from exactly the user who created the Draft in the first place.
     const isCo = !!(header.programs ?? []).length;
     const submitForReviewItem = ((BGR_FMD || BGR_IS_ADMIN) && isCo && !header.program_submitted_at)
-        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_submitForReview('${header.budget_reference_number}');bgr_closeMenus();">
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_submitForReview('${header.budget_reference_number}','co');bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
             Submit for Review
         </a>`
@@ -699,7 +704,12 @@ function bgr_fmdActionButtons(flatRow, idx) {
             Budget Review
         </a>`
         : '';
-    const deleteItem = (BGR_CAN_MODIFY && isDraft)
+    // Deletes the WHOLE request — gated on NEITHER side having been submitted yet (not on isDraft/
+    // status_name): since submitForReview() now leaves status_id at Draft until EVERY side the header
+    // has is submitted (see that method's own doc comment), a header can still read "Draft" after its
+    // CO side was already submitted and locked, just waiting on COE — isDraft alone would wrongly leave
+    // Delete clickable on that already-submitted CO side.
+    const deleteItem = (BGR_CAN_MODIFY && !header.program_submitted_at && !header.coe_submitted_at)
         ? `<a class="nha-menu-item danger" href="javascript:void(0);" onclick="bgr_closeMenus();bgr_delete('${header.budget_reference_number}', ${header.fiscal_yr});">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             Delete
@@ -882,6 +892,26 @@ function bgr_editProgram(idx) {
 }
 
 /* ── Table — one row per Program ──────────────────────────────────── */
+// A flat-list row's OWN status, as far as the office looking at it is concerned — distinct from the
+// shared header.status_name/status_color, which only moves to "For Review" once BOTH a CO and a COE
+// exist AND are submitted (see BudgetReqService::submitForReview()'s own doc comment). A region that
+// just submitted its COE, with no CO on the header yet, sees the header as still "Draft" even though
+// its own side is done and locked — confusing, since from that office's own point of view there is
+// nothing left for THEM to do. So: if this row's own side has been submitted
+// (coe_submitted_at for a COE row, program_submitted_at for a Program row) but the shared status
+// hasn't moved past Draft yet (still waiting on the other, absent/unsubmitted side), show "For Review"
+// for THIS row anyway — '#2563EB' is "For Review"'s own color (fims_settings_status seed data), kept
+// in sync with it rather than re-derived. Once the shared status itself moves (both sides done), this
+// just defers to it, so it never goes stale on its own.
+function bgr_rowStatus(header, isCoe, program) {
+    const ownSubmittedAt = isCoe ? header.coe_submitted_at : (program ? header.program_submitted_at : null);
+    if (header.status_name === 'Draft' && ownSubmittedAt) {
+        return { name: 'For Review', color: '#2563EB' };
+    }
+
+    return { name: header.status_name, color: header.status_color };
+}
+
 function bgr_renderTable(headers) {
     if (BGR_FMD) { bgr_renderFmdTable(headers); return; }   // FMD: one row per request (see above)
 
@@ -914,7 +944,7 @@ function bgr_renderTable(headers) {
             <td class="text-end">${totals.projectCount}</td>
             <td class="text-end">${totals.lineItemCount}</td>
             <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(totals.amount)}</div></td>
-            <td>${bgr_statusBadge(header.status_name, header.status_color)}</td>
+            <td>${(() => { const s = bgr_rowStatus(header, isCoe, program); return bgr_statusBadge(s.name, s.color); })()}</td>
             <td>${bgr_actionButtons(flatRow, idx)}</td>
         </tr>`;
     }).join('');
@@ -932,11 +962,14 @@ function bgr_openRemarksDialog(header) {
     });
 }
 
-/* ── Top-of-filters "Submit for Review" — acts on whichever single Draft OR
-   Returned request the Fiscal Year filter currently narrows the list down
-   to ('Returned' = the Budget Officer sent it back to this office; it's
-   resubmittable the same way a Draft is — see BudgetReqService::submitForReview()).
-   Disabled unless that filter names exactly one such request. ──────────── */
+/* ── Top-of-filters "Submit for Review" — acts on whichever single request the Fiscal Year
+   filter currently narrows the list down to that still has a COE side with something new to
+   submit (coe_line_items present but coe_submitted_at NULL). Gated on coe_submitted_at, NOT
+   the header's overall status_name — the CO/Program side can already be "For Review" (or even
+   Approved) on this same header while the COE side is still sitting unsubmitted; see
+   BudgetReqService::addCoeRequest()'s and submitForReview()'s own doc comments, and
+   "83 - budget_req_add_coe_program_submitted_at.sql". Disabled unless that filter names
+   exactly one such request. ──────────── */
 function bgr_updateSubmitButton(headers) {
     const btn = $bgr('bgr-submit-review');
     if (!btn) return;
@@ -944,7 +977,7 @@ function bgr_updateSubmitButton(headers) {
     // Enabled whenever the current view (filtered or not) already narrows
     // down to exactly one submittable request — no need to type a fiscal
     // year into the filter first if there's only one to begin with.
-    const submittableHeaders = headers.filter(h => h.status_name === 'Draft' || h.status_name === 'Returned');
+    const submittableHeaders = headers.filter(h => (h.coe_line_items ?? []).length && !h.coe_submitted_at);
     const match = submittableHeaders.length === 1 ? submittableHeaders[0] : null;
 
     btn.disabled = !match;
@@ -952,8 +985,8 @@ function bgr_updateSubmitButton(headers) {
         ? `Submit the fiscal year ${match.fiscal_yr} request for review`
         : submittableHeaders.length > 1
             ? 'Filter by a single fiscal year to submit its request'
-            : 'No Draft or Returned request to submit';
-    btn.onclick = match ? () => bgr_submitForReview(match.budget_reference_number) : null;
+            : 'No COE request to submit';
+    btn.onclick = match ? () => bgr_submitForReview(match.budget_reference_number, 'coe') : null;
 }
 
 /* ── Header "+ Add COE Budget Request" — at most one shared budget_req header per fiscal
@@ -1029,24 +1062,27 @@ function bgr_renderPagination(p) {
 
 function bgr_goTo(page) { bgr_page = page; bgr_load(); }
 
-function bgr_submitForReview(id) {
+// $side is required — 'co' or 'coe' — and only THAT side is submitted: see
+// BudgetReqService::submitForReview()'s own doc comment for why this never submits both at once.
+function bgr_submitForReview(id, side) {
+    const sideLabel = side === 'co' ? 'CO/Program' : 'COE';
     Swal.fire({
         title: 'Submit for Review',
-        text: `Submit budget reference number ${id} for review? No more programs can be added or edited once submitted.`,
+        text: `Submit the ${sideLabel} side of budget reference number ${id} for review? It can no longer be added to or edited once submitted.`,
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: 'Yes, proceed',
         cancelButtonText: 'Cancel',
         confirmButtonColor: '#0f2045',
     }).then(result => {
-        if (result.isConfirmed) bgr_doSubmitForReview(id);
+        if (result.isConfirmed) bgr_doSubmitForReview(id, side);
     });
 }
 
-async function bgr_doSubmitForReview(id) {
+async function bgr_doSubmitForReview(id, side) {
     window.PagePreloader?.show();
     try {
-        const res  = await fetch(`${BGR_API}/submit-for-review/${id}`, { method: 'PUT', credentials: 'same-origin' });
+        const res  = await fetch(`${BGR_API}/submit-for-review/${id}?side=${encodeURIComponent(side)}`, { method: 'PUT', credentials: 'same-origin' });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to submit for review.');
 

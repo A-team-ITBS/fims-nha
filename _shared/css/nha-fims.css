@@ -2105,6 +2105,173 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .vje-auto-tag { display: inline-block; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
     padding: 1px 6px; border-radius: 999px; background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); margin-left: 4px; }
 
+/* ── Form modal (nha-fm-*) ──────────────────────────────────────────────────────
+   The master-data form modal: navy header with a small uppercase tag above the title, a scrolling body of
+   numbered sections, and a grey footer with Cancel / Save. Many pages had their own copy of this design
+   (vendor, responsibility center, chart of accounts, pricing, accountable officer … each with its own prefix);
+   new pages use these classes instead. First user: the Link Sub-Ledger modal on accountable-officer-page.php.
+
+   <div class="nha-fm-overlay" id="x-overlay">                       .open shows it
+     <div class="nha-fm-card u-modal-md">                            size with a u-modal-* class (section 5)
+       <div class="nha-fm-hdr"><div class="nha-fm-hdr-info"><div>
+           <p class="nha-fm-tag">Master Data</p><p class="nha-fm-title">Add Thing</p></div></div>
+         <button type="button" class="nha-fm-close">&times;</button></div>
+       <div class="nha-fm-err"></div>                                hidden; show it with style.display = 'block'
+       <form class="nha-fm-form"><div class="nha-fm-body">
+           <p class="nha-fm-section">1. Section</p>
+           <div class="nha-fm-group"><label class="nha-fm-label">Field</label>
+             <input class="nha-fm-input"><p class="nha-fm-hint">Hint</p></div>
+         </div>
+         <div class="nha-fm-foot"><button class="nha-fm-btn nha-fm-btn-ghost">Cancel</button>
+           <button class="nha-fm-btn nha-fm-btn-navy">Save</button></div></form></div></div>
+
+   Search pickers inside a group: nha-fm-dropdown (list under the input; add nha-fm-dropdown-over when it must sit
+   above a later picker's list), rows nha-fm-option › nha-fm-option-code + nha-fm-option-sub, and the
+   "nothing found" / error rows nha-fm-option-empty / nha-fm-option-error. The picked value: nha-fm-selected.
+   A step that waits for an earlier one: nha-fm-step (spacing) + nha-fm-disabled (greyed out, not clickable).
+   A group set off by a dashed line: nha-fm-group-sep. A red hint: nha-fm-hint nha-fm-hint-danger.
+   A button inside the body, under a field: nha-fm-btn-inline (blue). */
+.nha-fm-overlay {
+    display: none; position: fixed; inset: 0; z-index: 9100;
+    background: rgba(15,32,69,.6); align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(3px);
+}
+.nha-fm-overlay.open { display: flex; }
+.nha-fm-card {
+    background: var(--afims-surface, #FFFFFF); border-radius: 16px;
+    max-height: 85vh; display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 32px 80px rgba(0,0,0,.28); font-family: var(--font-body);
+    animation: nha-fm-in .2s ease;
+}
+@keyframes nha-fm-in { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }
+
+.nha-fm-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 22px; background: var(--afims-heading-fill, #000E3E); flex-shrink: 0;
+}
+.nha-fm-hdr-info { display: flex; align-items: center; gap: 10px; }
+.nha-fm-tag { font-size: var(--fs-2xs); color: var(--afims-text-disabled, #A9AAB8); margin: 0 0 2px; letter-spacing: .06em; text-transform: uppercase; }
+.nha-fm-title { font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--afims-pure-white, #FFFFFF); margin: 0; }
+.nha-fm-close {
+    border: none; background: color-mix(in srgb, var(--afims-surface, #FFFFFF) 12%, transparent); cursor: pointer;
+    width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    color: var(--afims-text-disabled, #A9AAB8); font-size: 18px; line-height: 1; transition: background .15s;
+}
+.nha-fm-close:hover { background: color-mix(in srgb, var(--afims-surface, #FFFFFF) 22%, transparent); color: var(--afims-pure-white, #FFFFFF); }
+
+.nha-fm-err {
+    display: none; margin: 18px 22px -4px; background: var(--afims-danger-soft, #FAE1E3);
+    border: 1px solid var(--afims-danger-soft, #FAE1E3); border-radius: 8px; padding: 10px 14px;
+    font-size: var(--fs-sm); color: var(--afims-danger, #DC3545);
+}
+
+.nha-fm-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; }
+.nha-fm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px; }
+.nha-fm-section {
+    font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--afims-text-muted, #62657E); text-transform: uppercase;
+    letter-spacing: .06em; margin: 0 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--afims-border, #E4ECF2);
+}
+.nha-fm-step { margin-top: 22px; }
+.nha-fm-disabled { opacity: .5; pointer-events: none; }
+.nha-fm-group { position: relative; display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+.nha-fm-group-sep { margin-top: 14px; border-top: 1px dashed var(--afims-border, #E4ECF2); padding-top: 14px; }
+.nha-fm-label { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--afims-text, #1A1B21); text-transform: uppercase; letter-spacing: .05em; }
+.nha-fm-input {
+    width: 100%; padding: 9px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px;
+    font-size: var(--fs-base); color: var(--afims-text, #1A1B21); font-family: var(--font-body);
+    background: var(--afims-surface, #FFFFFF); transition: border-color .15s, box-shadow .15s; box-sizing: border-box;
+}
+.nha-fm-input:focus { outline: none; border-color: var(--afims-heading-fill, #000E3E); box-shadow: 0 0 0 3px rgba(15,32,69,.08); }
+.nha-fm-hint { font-size: var(--fs-xs); color: var(--afims-text-disabled, #A9AAB8); margin: 0; }
+.nha-fm-hint-danger { color: var(--afims-danger, #DC3545); }
+
+/* search picker list under an input (the group is position: relative) */
+.nha-fm-dropdown {
+    position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px;
+    background: var(--afims-surface, #FFFFFF); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px;
+    max-height: 180px; overflow-y: auto; z-index: 1000; box-shadow: 0 4px 12px rgba(0,0,0,.1);
+}
+.nha-fm-dropdown-over { z-index: 1001; }
+.nha-fm-option {
+    padding: 10px 12px; border-bottom: 1px solid var(--afims-border, #E4ECF2); cursor: pointer;
+    font-size: var(--fs-base); transition: background .15s;
+}
+.nha-fm-option:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+.nha-fm-option-code { font-weight: var(--fw-semibold); }
+.nha-fm-option-sub { font-size: var(--fs-xs); color: #999; margin-top: 2px; }
+.nha-fm-option-empty { padding: 10px; color: #999; font-size: var(--fs-sm); }
+.nha-fm-option-error { padding: 10px; color: #d32f2f; font-size: var(--fs-sm); }
+.nha-fm-selected { padding: 10px; background: var(--afims-surface-subtle, #F4F7FA); border-radius: 6px; margin-top: 8px; }
+
+.nha-fm-foot {
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0;
+    padding: 14px 22px; background: var(--afims-surface-subtle, #F4F7FA); border-top: 1px solid var(--afims-border, #E4ECF2);
+}
+.nha-fm-btn {
+    height: 36px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--afims-border, #E4ECF2);
+    font-size: var(--fs-base); font-weight: var(--fw-semibold); font-family: var(--font-body); cursor: pointer; transition: background .15s;
+}
+.nha-fm-btn:disabled { opacity: .5; cursor: not-allowed; }
+.nha-fm-btn-ghost { background: var(--afims-surface, #FFFFFF); color: var(--afims-text, #1A1B21); }
+.nha-fm-btn-ghost:hover:not(:disabled) { background: var(--afims-surface-subtle, #F4F7FA); }
+.nha-fm-btn-navy { background: var(--afims-heading-fill, #000E3E); border-color: var(--afims-heading-fill, #000E3E); color: var(--afims-pure-white, #FFFFFF); }
+.nha-fm-btn-navy:hover:not(:disabled) { opacity: .92; }
+/* a button inside the body, under a field (e.g. "+ Create Sub-Ledger Account"). The blue is fixed in both themes,
+   the same as the Add/Edit form's create button on accountable-officer-form.php (#3861BC is --afims-primary in dark mode only). */
+.nha-fm-btn-inline {
+    align-self: flex-start; margin-top: 8px; display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 16px; border-radius: 8px; border: 1px solid #3861BC;
+    font-size: var(--fs-base); font-weight: var(--fw-semibold); font-family: var(--font-body); cursor: pointer;
+    background: #3861BC; color: var(--afims-pure-white, #FFFFFF); transition: background .15s, border-color .15s;
+}
+.nha-fm-btn-inline:hover:not(:disabled) { background: #2E59B8; border-color: #2E59B8; }
+.nha-fm-btn-inline:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── Report preview pieces (nha-split / nha-zoom) ───────────────────────────────
+   The "report on the left, pro-forma on the right" window of the asset pages (Asset Disposal, Property Record,
+   Fixed Assets, Investment Property each had their own copy). Two bordered panels side by side, one column under 900px:
+     <div class="nha-split"> <div class="nha-split-panel">…</div> <div class="nha-split-panel">…</div> </div>
+   Add nha-split-7-5 for a wider left panel (7 : 5). The zoom buttons above a preview:
+     <div class="nha-zoom"><button>−</button><button class="nha-zoom-val">100%</button><button>+</button></div> */
+.nha-split { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; align-items: start; }
+.nha-split-7-5 { grid-template-columns: minmax(0,7fr) minmax(0,5fr); }
+@media (max-width: 900px) { .nha-split, .nha-split-7-5 { grid-template-columns: 1fr; } }
+.nha-split-panel { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; padding: 16px; min-width: 0; }
+.nha-zoom { display: inline-flex; align-items: center; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; overflow: hidden; background: var(--afims-surface, #fff); }
+.nha-zoom button { border: 0; background: none; padding: 5px 11px; font-size: var(--fs-base); font-weight: var(--fw-semibold); cursor: pointer; color: var(--afims-text, #1A1B21); }
+.nha-zoom button:hover { background: var(--afims-surface-subtle, #F4F7FA); }
+.nha-zoom .nha-zoom-val { min-width: 56px; border-left: 1px solid var(--afims-border, #E4ECF2); border-right: 1px solid var(--afims-border, #E4ECF2); font-size: var(--fs-sm); }
+
+/* ── Category cards (nha-cat-*) ─────────────────────────────────────────────────
+   Clickable cards, one per GL category, with a coloured left edge (Asset Disposal, Property Record). Five across,
+   fewer on smaller screens. The edge colour and the picked state are set per card from JS (style="border-left-color:…").
+     <div class="nha-cat-grid"><div class="nha-cat-card">
+       <div class="nha-cat-card-name">ICT EQUIPMENT</div><div class="nha-cat-card-val">₱0.00</div>
+       <div class="nha-cat-card-sub nha-cat-card-sub-row"><span>Accum: ₱0.00</span><span class="nha-bdg nha-bdg-blue">0 assets</span></div>
+     </div></div>
+   A section title with a short blue bar before it: nha-sec-title. */
+.nha-cat-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 12px; margin-bottom: 20px; }
+@media (max-width: 1400px) { .nha-cat-grid { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (max-width: 1100px) { .nha-cat-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 760px)  { .nha-cat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.nha-cat-card {
+    cursor: pointer; padding: 14px 16px; border: 1px solid var(--afims-border, #E4ECF2); border-left: 4px solid var(--afims-primary, #0035A9);
+    border-radius: 10px; background: var(--afims-surface, #FFFFFF); box-shadow: 0 1px 2px rgba(15,32,69,.05);
+    transition: box-shadow .15s, border-color .15s, background .15s;
+}
+.nha-cat-card:hover { box-shadow: 0 4px 12px rgba(15,32,69,.10); }
+.nha-cat-card-name { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1.35; color: var(--afims-text, #1A1B21); }
+.nha-cat-card-val { font-size: var(--fs-xl); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nha-cat-card-sub { margin-top: 2px; font-size: var(--fs-xs); color: var(--afims-text-muted, #62657E); }
+.nha-cat-card-sub-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.nha-sec-title { margin: 6px 0 10px; font-size: var(--fs-base); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); display: flex; align-items: center; gap: 8px; }
+.nha-sec-title::before { content: ''; width: 4px; height: 15px; border-radius: 2px; background: var(--afims-primary, #0035A9); }
+
+/* ── JEV status pill (nha-jev-st) ───────────────────────────────────────────────
+   The status of a submitted JEV in a list: green when approved / posted, amber (add nha-jev-st-pend) while pending.
+   The greens / ambers are this pill's own (no token has them). Asset Disposal, Property Record. */
+.nha-jev-st { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-bold); white-space: nowrap; background: #DCF1E3; color: #166534; }
+.nha-jev-st.nha-jev-st-pend { background: #FEF3C7; color: #92400E; }
+
 /* ════════════════════════════════════════════════════════════════════════════
    7. COMPONENTS — fims-* / app-*  (page header, report tables, User Access, Treasury pages …)  [was app/fims-css/fims.css]
 ════════════════════════════════════════════════════════════════════════════ */

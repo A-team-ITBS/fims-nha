@@ -6,23 +6,9 @@ $_ao_api = Config('API.FIMS_URL');
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 <style>
-/* ── Actions dropdown menu ──────────────────────────────────── */
-.nha-tools-menu { position:relative;display:inline-block; }
-.nha-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;
-    font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;
-    font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.nha-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.nha-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.nha-tools-dropdown { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);
-    border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
-    z-index:9999;padding:4px 0; }
-.nha-tools-dropdown.open { display:block; }
-.nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;
-    color:var(--afims-text, #1A1B21);text-decoration:none;white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s; }
-.nha-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.nha-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
+/* The Actions menu (nha-tools-menu / nha-menu-trigger / nha-tools-dropdown / nha-menu-item) and the Link Sub-Ledger
+   modal (nha-fm-*) come from _shared/css/nha-fims.css. Only this page's menu width differs: 170px, the shared menu is 165px. */
+#ao-root .nha-tools-dropdown { min-width: 170px; }
 </style>
 
 <div id="ao-root" class="nha-root">
@@ -139,112 +125,64 @@ $_ao_api = Config('API.FIMS_URL');
 
 <!-- ══════════════════════════════════════════════════════════
      SUB-LEDGER ASSIGNMENT MODAL   JS namespace: ao_sl_
+     Styled by the shared form-modal classes (nha-fm-*) in _shared/css/nha-fims.css.
 ══════════════════════════════════════════════════════════ -->
-<style>
-    #ao-sl-overlay { display:none;position:fixed;inset:0;z-index:9100;
-        background:rgba(15,32,69,.6);align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px); }
-    #ao-sl-overlay.open { display:flex; }
-    #ao-sl-card { background:var(--afims-surface, #FFFFFF);border-radius:16px;
-        max-height:85vh;display:flex;flex-direction:column;overflow:hidden;
-        box-shadow:0 32px 80px rgba(0,0,0,.28);font-family:'IBM Plex Sans',sans-serif;
-        animation:aoSlIn .2s ease; }
-    @keyframes aoSlIn { from{opacity:0;transform:translateY(16px) scale(.98);} to{opacity:1;transform:none;} }
-
-    #ao-sl-header { display:flex;align-items:center;justify-content:space-between;
-        padding:16px 22px;background:var(--afims-heading-fill, #000E3E);flex-shrink:0; }
-    #ao-sl-header-info { display:flex;align-items:center;gap:10px; }
-    .ao-sl-hdr-tag { font-size:10px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 2px;letter-spacing:.06em;text-transform:uppercase; }
-    .ao-sl-hdr-title { font-size:14px;font-weight:700;color:var(--afims-pure-white, #FFFFFF);margin:0; }
-    #ao-sl-close { border:none;background:color-mix(in srgb, var(--afims-surface, #FFFFFF) 12%, transparent);cursor:pointer;
-        width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;
-        color:var(--afims-text-disabled, #A9AAB8);font-size:18px;line-height:1;transition:background .15s; }
-    #ao-sl-close:hover { background:color-mix(in srgb, var(--afims-surface, #FFFFFF) 22%, transparent);color:var(--afims-pure-white, #FFFFFF); }
-
-    #ao-sl-err { display:none;margin:18px 22px -4px;background:var(--afims-danger-soft, #FAE1E3);
-        border:1px solid var(--afims-danger-soft, #FAE1E3);border-radius:8px;padding:10px 14px;
-        font-size:12px;color:var(--afims-danger, #DC3545); }
-
-    #ao-sl-form { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin:0; }
-    #ao-sl-body { flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px; }
-    #ao-sl-footer { flex-shrink:0; }
-    .ao-sl-section { font-size:11px;font-weight:700;color:var(--afims-text-muted, #62657E);text-transform:uppercase;
-        letter-spacing:.06em;margin:0 0 12px;padding-bottom:6px;border-bottom:1px solid var(--afims-border, #E4ECF2); }
-    .ao-sl-group { display:flex;flex-direction:column;gap:5px;margin-bottom:14px; }
-    .ao-sl-label { font-size:11px;font-weight:700;color:var(--afims-text, #1A1B21);
-        text-transform:uppercase;letter-spacing:.05em; }
-    .ao-sl-input { width:100%;padding:9px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;
-        font-size:13px;color:var(--afims-text, #1A1B21);font-family:'IBM Plex Sans',sans-serif;
-        background:var(--afims-surface, #FFFFFF);transition:border-color .15s,box-shadow .15s;box-sizing:border-box; }
-    .ao-sl-input:focus { outline:none;border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
-    .ao-sl-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0; }
-
-    #ao-sl-footer { display:flex;align-items:center;justify-content:flex-end;gap:8px;
-        padding:14px 22px;background:var(--afims-surface-subtle, #F4F7FA);border-top:1px solid var(--afims-border, #E4ECF2);flex-shrink:0; }
-    #ao-sl-footer .ao-sl-btn { height:36px;padding:0 20px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
-        font-size:13px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;cursor:pointer;transition:background .15s; }
-    #ao-sl-footer .ao-sl-btn:disabled { opacity:.5;cursor:not-allowed; }
-    #ao-sl-footer .ao-sl-btn-ghost { background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21); }
-    #ao-sl-footer .ao-sl-btn-ghost:hover:not(:disabled) { background:var(--afims-surface-subtle, #F4F7FA); }
-    #ao-sl-footer .ao-sl-btn-navy { background:var(--afims-heading-fill, #000E3E);border-color:var(--afims-heading-fill, #000E3E);color:var(--afims-pure-white, #FFFFFF); }
-    #ao-sl-footer .ao-sl-btn-navy:hover:not(:disabled) { opacity:.92; }
-</style>
-
-<div id="ao-sl-overlay">
-    <div class="u-modal-md" id="ao-sl-card">
-        <div id="ao-sl-header">
-            <div id="ao-sl-header-info">
+<div id="ao-sl-overlay" class="nha-fm-overlay">
+    <div class="nha-fm-card u-modal-md" id="ao-sl-card">
+        <div class="nha-fm-hdr" id="ao-sl-header">
+            <div class="nha-fm-hdr-info" id="ao-sl-header-info">
                 <div>
-                    <p class="ao-sl-hdr-tag">Sub-Ledger Assignment</p>
-                    <p class="ao-sl-hdr-title">Link Sub-Ledger Code</p>
+                    <p class="nha-fm-tag">Sub-Ledger Assignment</p>
+                    <p class="nha-fm-title">Link Sub-Ledger Code</p>
                 </div>
             </div>
-            <button type="button" id="ao-sl-close">&times;</button>
+            <button type="button" class="nha-fm-close" id="ao-sl-close">&times;</button>
         </div>
 
-        <div id="ao-sl-err"></div>
+        <div class="nha-fm-err" id="ao-sl-err"></div>
 
-        <form id="ao-sl-form" novalidate>
-            <div id="ao-sl-body">
+        <form class="nha-fm-form" id="ao-sl-form" novalidate>
+            <div class="nha-fm-body" id="ao-sl-body">
                 <input type="hidden" id="ao-sl-officer-id" value="">
 
-                <p class="ao-sl-section">1. Select GL Account</p>
-                <div class="ao-sl-group" style="position:relative;">
-                    <label class="ao-sl-label">Search GL Account <span class="req">*</span></label>
+                <p class="nha-fm-section">1. Select GL Account</p>
+                <div class="nha-fm-group">
+                    <label class="nha-fm-label">Search GL Account <span class="req">*</span></label>
                     <input type="hidden" id="ao-sl-gl-account-id" value="">
-                    <input type="text" class="ao-sl-input" id="ao-sl-gl-search" maxlength="500" placeholder="Type GL account code or name...">
-                    <div id="ao-sl-gl-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1px solid #E4ECF2;border-radius:8px;max-height:180px;overflow-y:auto;z-index:1001;box-shadow:0 4px 12px rgba(0,0,0,.1);"></div>
-                    <p class="ao-sl-hint">This is the parent GL account for the officer.</p>
+                    <input type="text" class="nha-fm-input" id="ao-sl-gl-search" maxlength="500" placeholder="Type GL account code or name...">
+                    <div class="nha-fm-dropdown nha-fm-dropdown-over" id="ao-sl-gl-dropdown" style="display:none;"></div>
+                    <p class="nha-fm-hint">This is the parent GL account for the officer.</p>
                 </div>
-                <div id="ao-sl-gl-selected" style="padding:10px;background:#F4F7FA;border-radius:6px;display:none;margin-top:8px;">
+                <div class="nha-fm-selected" id="ao-sl-gl-selected" style="display:none;">
                     <strong>GL:</strong> <span id="ao-sl-gl-selected-text"></span>
                 </div>
 
-                <div id="ao-sl-section-2" style="margin-top:22px;opacity:.5;pointer-events:none;">
-                    <p class="ao-sl-section">2. Select or Create Sub-Ledger (Child Account)</p>
-                    <div class="ao-sl-group" style="position:relative;">
-                        <label class="ao-sl-label">Search Sub-Ledger <span class="req">*</span></label>
-                        <input type="text" class="ao-sl-input" id="ao-sl-search" maxlength="500" placeholder="Select a GL account first…" disabled>
-                        <div id="ao-sl-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1px solid #E4ECF2;border-radius:8px;max-height:180px;overflow-y:auto;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,.1);"></div>
-                        <p class="ao-sl-hint">Pick an existing child account under this GL, or create a new one below.</p>
-                        <p id="ao-sl-empty-note" class="ao-sl-hint" style="display:none;color:var(--afims-danger, #DC3545);">No child accounts exist under this GL account yet. Create one below.</p>
+                <div class="nha-fm-step nha-fm-disabled" id="ao-sl-section-2">
+                    <p class="nha-fm-section">2. Select or Create Sub-Ledger (Child Account)</p>
+                    <div class="nha-fm-group">
+                        <label class="nha-fm-label">Search Sub-Ledger <span class="req">*</span></label>
+                        <input type="text" class="nha-fm-input" id="ao-sl-search" maxlength="500" placeholder="Select a GL account first…" disabled>
+                        <div class="nha-fm-dropdown" id="ao-sl-dropdown" style="display:none;"></div>
+                        <p class="nha-fm-hint">Pick an existing child account under this GL, or create a new one below.</p>
+                        <p class="nha-fm-hint nha-fm-hint-danger" id="ao-sl-empty-note" style="display:none;">No child accounts exist under this GL account yet. Create one below.</p>
                     </div>
-                    <div id="ao-sl-selected-item" style="padding:10px;background:#F4F7FA;border-radius:6px;display:none;margin-top:8px;">
+                    <div class="nha-fm-selected" id="ao-sl-selected-item" style="display:none;">
                         <strong>Selected:</strong> <span id="ao-sl-selected-code"></span>
                     </div>
                     <input type="hidden" id="ao-sl-selected-code-value">
 
-                    <div class="ao-sl-group" style="margin-top:14px;border-top:1px dashed var(--afims-border, #E4ECF2);padding-top:14px;">
-                        <label class="ao-sl-label">New Sub-Ledger Title</label>
-                        <input type="text" class="ao-sl-input" id="ao-sl-new-title" maxlength="255" placeholder="e.g., 0213 CONSTRUCTION AND SUPPLIES OPC">
-                        <p class="ao-sl-hint">Not in the list above? Type a title and click Create.</p>
-                        <button type="button" class="ao-sl-btn ao-sl-btn-ghost" id="ao-sl-create-btn" style="margin-top:8px;align-self:flex-start;">+ Create Sub-Ledger Account</button>
+                    <div class="nha-fm-group nha-fm-group-sep">
+                        <label class="nha-fm-label">New Sub-Ledger Title</label>
+                        <input type="text" class="nha-fm-input" id="ao-sl-new-title" maxlength="255" placeholder="e.g., 0213 CONSTRUCTION AND SUPPLIES OPC">
+                        <p class="nha-fm-hint">Not in the list above? Type a title and click Create.</p>
+                        <button type="button" class="nha-fm-btn-inline" id="ao-sl-create-btn">+ Create Sub-Ledger Account</button>
                     </div>
                 </div>
             </div>
 
-            <div id="ao-sl-footer">
-                <button type="button" class="ao-sl-btn ao-sl-btn-ghost" id="ao-sl-cancel">Cancel</button>
-                <button type="submit" class="ao-sl-btn ao-sl-btn-navy" id="ao-sl-save">Assign Sub-Ledger</button>
+            <div class="nha-fm-foot" id="ao-sl-footer">
+                <button type="button" class="nha-fm-btn nha-fm-btn-ghost" id="ao-sl-cancel">Cancel</button>
+                <button type="submit" class="nha-fm-btn nha-fm-btn-navy" id="ao-sl-save">Assign Sub-Ledger</button>
             </div>
         </form>
     </div>
@@ -413,7 +351,7 @@ function ao_renderTable(rows) {
     const offset = (ao_page - 1) * AO_PAGE_SIZE;
     tbody.innerHTML = rows.map((r, i) => `<tr>
         <td class="nha-td-seq">${offset + i + 1}</td>
-        <td><div style="font-weight:600;">${ao_esc(r.officer_name)}</div></td>
+        <td><div class="u-font-semibold">${ao_esc(r.officer_name)}</div></td>
         <td>${r.rc_code ? `<span class="nha-bdg nha-bdg-blue">${ao_esc(r.rc_code)} — ${ao_esc(r.rc_name)}</span>` : '—'}</td>
         <td><code class="nha-code">${ao_esc(r.coa_account_code || '—')}</code></td>
         <td>
@@ -660,26 +598,24 @@ async function ao_searchCoaAccounts(ev) {
             const json = await res.json();
 
             if (!json.success || !json.data?.length) {
-                dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No accounts found.</div>';
+                dropdown.innerHTML = '<div class="nha-fm-option-empty">No accounts found.</div>';
                 dropdown.style.display = 'block';
                 return;
             }
 
             dropdown.innerHTML = json.data.map(account =>
-                `<div class="ao-coa-item" data-id="${account.account_id}" data-code="${ao_esc(account.account_code)}" data-name="${ao_esc(account.account_title)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-                    <div style="font-weight:600;">${ao_esc(account.account_code)}</div>
-                    <div style="font-size:11px;color:#999;margin-top:2px;">${ao_esc(account.account_title)}</div>
+                `<div class="ao-coa-item nha-fm-option" data-id="${account.account_id}" data-code="${ao_esc(account.account_code)}" data-name="${ao_esc(account.account_title)}">
+                    <div class="nha-fm-option-code">${ao_esc(account.account_code)}</div>
+                    <div class="nha-fm-option-sub">${ao_esc(account.account_title)}</div>
                 </div>`
             ).join('');
 
             dropdown.style.display = 'block';
             dropdown.querySelectorAll('.ao-coa-item').forEach(item => {
-                item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                item.addEventListener('mouseout', () => item.style.background = 'transparent');
                 item.addEventListener('click', () => ao_selectCoaAccount(item));
             });
         } catch (e) {
-            dropdown.innerHTML = `<div style="padding:10px;color:#d32f2f;font-size:12px;">Error: ${ao_esc(e.message)}</div>`;
+            dropdown.innerHTML = `<div class="nha-fm-option-error">Error: ${ao_esc(e.message)}</div>`;
             dropdown.style.display = 'block';
         }
     }, 300);
@@ -725,8 +661,7 @@ function ao_openSlModal(officerId, accountId, currentSl) {
     $ao('ao-sl-dropdown').style.display = 'none';
     $ao('ao-sl-empty-note').style.display = 'none';
     $ao('ao-sl-new-title').value = '';
-    $ao('ao-sl-section-2').style.opacity = '.5';
-    $ao('ao-sl-section-2').style.pointerEvents = 'none';
+    $ao('ao-sl-section-2').classList.add('nha-fm-disabled');
 
     ao_slHideErr();
     $ao('ao-sl-overlay').classList.add('open');
@@ -788,19 +723,17 @@ $ao('ao-sl-gl-search')?.addEventListener('input', (ev) => {
             .then(json => {
                 if (json.success && json.data?.length) {
                     dropdown.innerHTML = json.data.map(a =>
-                        `<div class="ao-sl-gl-item" data-id="${a.account_id}" data-code="${ao_escAttr(a.account_code)}" data-name="${ao_escAttr(a.account_title)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-                            <div style="font-weight:600;">${ao_esc(a.account_code)}</div>
-                            <div style="font-size:11px;color:#999;margin-top:2px;">${ao_esc(a.account_title)}</div>
+                        `<div class="ao-sl-gl-item nha-fm-option" data-id="${a.account_id}" data-code="${ao_escAttr(a.account_code)}" data-name="${ao_escAttr(a.account_title)}">
+                            <div class="nha-fm-option-code">${ao_esc(a.account_code)}</div>
+                            <div class="nha-fm-option-sub">${ao_esc(a.account_title)}</div>
                         </div>`
                     ).join('');
                     dropdown.style.display = 'block';
                     dropdown.querySelectorAll('.ao-sl-gl-item').forEach(item => {
-                        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                        item.addEventListener('mouseout', () => item.style.background = 'transparent');
                         item.addEventListener('click', () => ao_selectGlAccount(item));
                     });
                 } else {
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No accounts found.</div>';
+                    dropdown.innerHTML = '<div class="nha-fm-option-empty">No accounts found.</div>';
                     dropdown.style.display = 'block';
                 }
             })
@@ -827,8 +760,7 @@ function ao_selectGlAccount(item) {
     $ao('ao-sl-search').value = '';
     $ao('ao-sl-search').disabled = false;
     $ao('ao-sl-search').placeholder = 'Type account code or description...';
-    $ao('ao-sl-section-2').style.opacity = '1';
-    $ao('ao-sl-section-2').style.pointerEvents = 'auto';
+    $ao('ao-sl-section-2').classList.remove('nha-fm-disabled');
 
     ao_loadSlCodesForAccount('ao-sl-', accountId);
 }
@@ -885,16 +817,14 @@ function ao_renderSlList(prefix, items) {
     const ids = ao_slIds(prefix);
     const dropdown = $ao(ids.dropdown);
     dropdown.innerHTML = items.map(item =>
-        `<div class="ao-sl-item" data-code="${ao_escAttr(item.account_id)}" data-display="${ao_escAttr(item.account_code)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-            <div style="font-weight:600;">${ao_esc(item.account_code)}</div>
-            ${item.account_title ? `<div style="font-size:11px;color:#999;margin-top:2px;">${ao_esc(item.account_title)}</div>` : ''}
+        `<div class="ao-sl-item nha-fm-option" data-code="${ao_escAttr(item.account_id)}" data-display="${ao_escAttr(item.account_code)}">
+            <div class="nha-fm-option-code">${ao_esc(item.account_code)}</div>
+            ${item.account_title ? `<div class="nha-fm-option-sub">${ao_esc(item.account_title)}</div>` : ''}
         </div>`
     ).join('');
 
     dropdown.style.display = 'block';
     dropdown.querySelectorAll('.ao-sl-item').forEach(item => {
-        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-        item.addEventListener('mouseout', () => item.style.background = 'transparent');
         item.addEventListener('click', () => ao_selectSlCode(prefix, item));
     });
 }
@@ -932,7 +862,7 @@ $ao('ao-sl-search')?.addEventListener('input', (ev) => {
                     ao_renderSlList('ao-sl-', json.data);
                 } else {
                     const dropdown = $ao('ao-sl-dropdown');
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No matching sub-ledgers. Try creating one below.</div>';
+                    dropdown.innerHTML = '<div class="nha-fm-option-empty">No matching sub-ledgers. Try creating one below.</div>';
                     dropdown.style.display = 'block';
                 }
             })
@@ -985,7 +915,7 @@ $ao('ao-coa-sl-search')?.addEventListener('input', (ev) => {
                     ao_renderSlList('ao-coa-sl-', json.data);
                 } else {
                     const dropdown = $ao('ao-coa-sl-dropdown');
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No matching sub-ledgers. Try creating one below.</div>';
+                    dropdown.innerHTML = '<div class="nha-fm-option-empty">No matching sub-ledgers. Try creating one below.</div>';
                     dropdown.style.display = 'block';
                 }
             })

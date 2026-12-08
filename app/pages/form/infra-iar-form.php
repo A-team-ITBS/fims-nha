@@ -407,7 +407,7 @@ function ifr_renderTable(rows) {
     const tbody = ifr_$('ifr-tbody');
     ifr_rows = rows;
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No infrastructure records found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No infrastructure records found.</span></div></td></tr>';
         return;
     }
     const offset = (ifr_page - 1) * IFR_PAGE_SIZE;
@@ -418,7 +418,6 @@ function ifr_renderTable(rows) {
         <td style="vertical-align:top;">${ifr_dash(r.project_name)}</td>
         <td style="vertical-align:top;">${ifr_dash(r.contractor)}</td>
         <td style="vertical-align:top;">${ifr_dash(r.requesting_office)}</td>
-        <td style="vertical-align:top;">${r.category ? amp_esc(r.category) : '<span title="Set when the pro-forma JEV is submitted" style="color:#9ca3af;">—</span>'}</td>
         <td style="vertical-align:top;text-align:right;white-space:nowrap;"><strong>${ifr_money(r.contract_cost)}</strong></td>
         <td style="vertical-align:top;white-space:nowrap;">${ifr_bar(r.accomplishment)}</td>
         <td style="white-space:nowrap;vertical-align:top;">

@@ -48,6 +48,10 @@ class PropertyRecordService
         '2' => 'Returned: Unserviceable',
         '3' => 'Returned: Serviceable',
         '4' => 'Donation',
+        '5' => 'Dropped: Disposed',      // 5-8: set by Asset Disposal → Transfer (the item keeps its disposal details, DISP_*, in line_transaction)
+        '6' => 'Dropped: Destroyed',
+        '7' => 'Dropped: Donation',
+        '8' => 'Dropped: Transfer',
         'SERVICEABLE' => 'Serviceable',   // an item with no status of its own (added from the IAR module / a donation / saved without one)
     ];
 
@@ -157,6 +161,34 @@ class PropertyRecordService
                     }
                 }
             }
+            // an IAR item reaches the property records only once the JEV of its delivery (the pro-forma submitted in the IAR module) is POSTED — not while it is a draft, for approval or approved.
+            // (a delivery without a JEV has no item here either)
+            $jevIds = array_values(array_unique(array_filter(array_map(fn($x) => (int) ($x['jev_id'] ?? 0), $out))));
+            $posted = [];
+            if ($jevIds) {
+                foreach (App\ExecuteRows("SELECT j.jev_id FROM fims.journal_entry_vouchers j JOIN fims.settings_status st ON st.id = j.status_id AND st.name = 'POSTED' WHERE j.jev_id IN (" . implode(',', $jevIds) . ')', 'DB') ?: [] as $pj) {
+                    $posted[(int) $pj['jev_id']] = true;
+                }
+            }
+            $out = array_values(array_filter($out, fn($x) => isset($posted[(int) ($x['jev_id'] ?? 0)])));
+            // NO DUPLICATE with the PIS: the IAR module's items (deliveries of a PO) have no PIS id, so the PROPERTY NUMBER (PAR no., e.g. AC-01-(95)) is what they share with the PIS items.
+            // An IAR item whose property number is already saved from the PIS — a property record OR a donated asset (the donations come from the PIS too) — is the SAME physical item: only the PIS
+            // one is listed (counted once in the register, the cards, the depreciation and the reports). The comparison ignores capitals, spaces and punctuation (AC-01-(95) = ac-01-95).
+            // An IAR item with no property number is always listed.
+            $pisNos = [];
+            foreach (App\ExecuteRows("SELECT DISTINCT REGEXP_REPLACE(UPPER(e.elem ->> 'PROPNO'), '[^A-Z0-9]', '', 'g') AS no FROM {$this->t} p CROSS JOIN LATERAL " . self::ELEMENTS . " AS e(elem)
+                                        WHERE COALESCE(BTRIM(e.elem ->> 'PROPNO'), '') <> ''", 'DB') ?: [] as $pn) {
+                if ((string) $pn['no'] !== '') {
+                    $pisNos[(string) $pn['no']] = true;
+                }
+            }
+            if ($pisNos) {
+                $out = array_values(array_filter($out, function ($x) use ($pisNos) {
+                    $no = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) ($x['property_no'] ?? '')));
+
+                    return $no === '' || !isset($pisNos[$no]);
+                }));
+            }
             // the Disbursement Voucher created for the PO of an item (not a rejected / cancelled one): shown under the JEV reference, and the particular document is then the DV
             $dvByPo = [];
             $pos = array_values(array_unique(array_filter(array_map(fn($x) => strtoupper(trim((string) $x['po_number'])), $out))));
@@ -201,6 +233,9 @@ class PropertyRecordService
                     $docNames[$node] = $names;
                 }
                 foreach ($this->itemsOf($d['line_transaction']) as $ki => $k) {
+                    if ($this->isDropped($k)) {
+                        continue;   // dropped (Asset Disposal: its JEV is posted): no longer a donated asset
+                    }
                     $code = trim((string) ($det['accounts'][0]['account_code'] ?? $k['GL'] ?? ''));
                     $gl   = preg_match('/^(\d+-\d+-\d+-\d+)/', $code, $mt) ? $mt[1] : $code;
                     if (!isset(self::CATEGORIES[$gl])) {
@@ -695,14 +730,15 @@ class PropertyRecordService
                   LEFT JOIN fims.responsibility_code rc ON rc.rc_id = p.rc_id
                   LEFT JOIN fims.journal_entry_vouchers j ON j.jev_id = NULLIF(p.donation_details ->> 'jev_id', '')::int
                   LEFT JOIN fims.settings_status st ON st.id = j.status_id
-                 WHERE p.donation_details IS NOT NULL {$where}";
+                 WHERE p.donation_details IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.line_transaction) = 'array' THEN p.line_transaction ELSE '[]'::jsonb END) e WHERE e ->> 'DISP_JEV' IS NULL OR NOT EXISTS (SELECT 1 FROM fims.journal_entry_vouchers dj JOIN fims.settings_status ds ON ds.id = dj.status_id AND ds.name = 'POSTED' WHERE dj.jev_id = NULLIF(e ->> 'DISP_JEV', '')::int)) {$where}";
     }
 
     private function donatedShape(array $r): array
     {
         $d     = is_string($r['donation_details']) ? json_decode($r['donation_details'], true) : $r['donation_details'];
         $d     = is_array($d) ? $d : [];
-        $items = $this->itemsOf($r['line_transaction']);
+        $items = array_values(array_filter($this->itemsOf($r['line_transaction']), fn($k) => !$this->isDropped($k)));   // the dropped items (Asset Disposal, JEV posted) are not shown
         $names = array_values(array_unique(array_filter(array_map(fn($k) => trim($this->text($k['MODELNO'] ?? '') . ' ' . $this->text($k['ITEMDESC'] ?? '')), $items))));
 
         return [
@@ -806,6 +842,9 @@ class PropertyRecordService
         }
         foreach (App\ExecuteRows("SELECT p.line_transaction, rc.rc_name FROM {$this->t} p LEFT JOIN fims.responsibility_code rc ON rc.rc_id = p.rc_id WHERE p.donation_details IS NULL", 'DB') ?: [] as $p) {
             foreach ($this->itemsOf($p['line_transaction']) as $k) {
+                if ($this->isDropped($k)) {
+                    continue;   // a dropped item (its disposal JEV posted) no longer depreciates
+                }
                 $out[] = ['gl' => (string) ($k['GL'] ?? ''), 'code' => (string) ($k['GL'] ?? ''), 'cost' => (float) ($k['COST'] ?? 0), 'date' => (string) ($k['DATEACQD'] ?? ''),
                           'description' => trim($this->text($k['MODELNO'] ?? '') . ' ' . $this->text($k['ITEMDESC'] ?? '')), 'property_no' => $this->text($k['PROPNO'] ?? ''), 'serial_no' => $this->text($k['SNO'] ?? ''),
                           'rc_name' => (string) ($p['rc_name'] ?? ''), 'donated' => false, 'sub_category' => $this->text($k['inv_glcode_sub'] ?? ''), 'end_user' => $this->text($k['DEPTCD'] ?? '')];
@@ -1410,6 +1449,34 @@ class PropertyRecordService
         return array_fill_keys(array_map(fn($r) => (int) $r['inv_id'], $rows), true);
     }
 
+    /** The Asset Disposal JEVs (DISP_JEV of the items) that are POSTED — cached for the request. */
+    private ?array $postedDisp = null;
+
+    /**
+     * An item DROPPED by Asset Disposal leaves the property records / the donated assets only when the JEV of its disposal is POSTED (until then it stays listed, with its dropped status).
+     * The disposal sits on the item: DISP_JEV = the JEV id (see AssetDisposalService).
+     */
+    private function isDropped(array $k): bool
+    {
+        $id = (int) ($k['DISP_JEV'] ?? 0);
+        if ($id <= 0) {
+            return false;
+        }
+        if ($this->postedDisp === null) {
+            $this->postedDisp = [];
+            foreach (App\ExecuteRows("SELECT j.jev_id FROM fims.journal_entry_vouchers j JOIN fims.settings_status st ON st.id = j.status_id AND st.name = 'POSTED'
+                                        WHERE j.jev_id IN (SELECT (e.elem ->> 'DISP_JEV')::int FROM {$this->t} p CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(p.line_transaction) = 'array' THEN p.line_transaction ELSE '[]'::jsonb END) AS e(elem)
+                                                            WHERE e.elem ->> 'DISP_JEV' IS NOT NULL)", 'DB') ?: [] as $r) {
+                $this->postedDisp[(int) $r['jev_id']] = true;
+            }
+        }
+
+        return isset($this->postedDisp[$id]);
+    }
+
+    /** SQL of the items of every property record row (rows whose line_transaction is not an array have none). */
+    private const ELEMENTS = "jsonb_array_elements(CASE WHEN jsonb_typeof(p.line_transaction) = 'array' THEN p.line_transaction ELSE '[]'::jsonb END)";
+
     private function itemsOf($json): array
     {
         $a = is_string($json) ? json_decode($json, true) : $json;
@@ -1572,6 +1639,9 @@ class PropertyRecordService
             $items = [];
             foreach ($rows as $r) {
                 foreach ($this->itemsOf($r['line_transaction']) as $k) {
+                    if ($this->isDropped($k)) {
+                        continue;   // dropped (Asset Disposal: its JEV is posted): it is no longer a property record
+                    }
                     $ek = 'PIS|' . $r['po_number'] . '|' . ($k['inv_id'] ?? '');
                     $u = $this->display($k, true) + [
                         'edit_key'      => $ek,

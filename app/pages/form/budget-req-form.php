@@ -77,6 +77,16 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         animation:bgrIn .2s ease; }
     @keyframes bgrIn { from{opacity:0;transform:translateY(16px) scale(.98);} to{opacity:1;transform:none;} }
 
+    /* Wider than the shared .u-modal-2xl's 70vw (nha-fims.css, --modal-desktop — every other 2XL modal
+       in the app still gets that) — same treatment as budget-allocation-form.php's .cba-modal, so the
+       Project line-item rows (Type of Fund / Component / Sub-Component / Source of Fund / Program
+       Source / Proposed Amount, 6 columns + remove button) get more room before labels wrap. Scoped to
+       desktop (matches nha-fims.css's own 992px breakpoint) so it doesn't fight that file's narrower
+       tablet/phone overrides. !important to outrank .u-modal-2xl's own !important. */
+    @media (min-width: 992px) {
+        #bgr-card.u-modal-2xl { max-width: 92vw !important; }
+    }
+
     #bgr-header { display:flex;align-items:center;justify-content:space-between;
         padding:16px 22px;background:var(--afims-heading-fill, #000E3E);flex-shrink:0; }
     #bgr-header-info { display:flex;align-items:center;gap:10px; }
@@ -255,11 +265,11 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
         text-overflow:ellipsis; }
     /* Starts at the same compact height as the other row inputs; drag the
        handle to grow it for longer text. Table row height isn't forced to
-       keep up (td has no max-height), so it just grows with it normally —
-       except the separate .bgr-li-remove-cell sibling (a plain div, not a
-       real table row, used for the split remove-button column) stays fixed
-       at 44px and won't follow a resized row. Minor known mismatch, not
-       worth a per-row ResizeObserver for. */
+       keep up (td has no max-height), so it just grows with it normally.
+       The separate .bgr-li-remove-cell sibling (a plain div, not a real
+       table row, used for the split remove-button column) has its height
+       synced to its row by a per-row ResizeObserver in bgr_addLineItemRow;
+       the 44px below is only the pre-measure fallback. */
     textarea.bgr-li-particulars { resize:vertical;min-height:30px;max-height:200px;line-height:1.3;font-family:inherit; }
     .bgr-li-amt { text-align:right;font-family:'IBM Plex Mono',monospace; }
 
@@ -279,7 +289,9 @@ $_bgr_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     .bgr-li-remove-cell { height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;
         border-bottom:1px solid var(--afims-border, #E4ECF2); }
     .bgr-li-remove { border:none;background:transparent;color:var(--afims-danger, #DC3545);
-        font-size:18px;line-height:1;cursor:pointer;width:26px;height:26px;border-radius:6px; }
+        cursor:pointer;width:32px;height:32px;padding:0;border-radius:6px;
+        display:inline-flex;align-items:center;justify-content:center; }
+    .bgr-li-remove svg { width:14px;height:14px;display:block;pointer-events:none; }
     .bgr-li-remove:hover { background:var(--afims-danger-soft, #FAE1E3); }
     .bgr-block-add-li { margin-top:12px; }
 
@@ -2056,10 +2068,24 @@ function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
     const removeCell = document.createElement('div');
     removeCell.className = 'bgr-li-remove-cell';
     removeCell.dataset.seq = seq;
-    removeCell.innerHTML = '<button type="button" class="bgr-li-remove" title="Remove">&times;</button>';
+    removeCell.innerHTML = '<button type="button" class="bgr-li-remove" title="Remove" aria-label="Remove line item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     removeCell.querySelector('.bgr-li-remove').addEventListener('click', () => bgr_removeLineItemRow(blockEl, seq));
     const removeCol = blockEl.querySelector('.bgr-block-li-remove-col');
     removeCol.insertBefore(removeCell, removeCol.querySelector('.bgr-li-remove-foot'));
+
+    // Keep this × cell exactly as tall as its table row, now and whenever the row
+    // grows/shrinks (textarea drag-resize, wrapped text, font load, modal reflow).
+    // Without it the fixed 44px cell drifts out of line with taller rows.
+    const syncHeight = () => {
+        const h = tr.getBoundingClientRect().height;
+        if (h > 0) removeCell.style.height = h + 'px';
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(syncHeight);
+        ro.observe(tr);
+        removeCell._bgrRo = ro;
+    }
 
     bgr_syncRemoveColGap(blockEl);
     bgr_updateLineItemTotal(blockEl);
@@ -2068,7 +2094,9 @@ function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
 function bgr_removeLineItemRow(blockEl, seq) {
     const tbody = blockEl.querySelector('.bgr-block-li-tbody');
     if (tbody.rows.length <= 1) { bgr_toast('At least one line item is required.', 'error'); return; }
-    blockEl.querySelector(`.bgr-li-remove-cell[data-seq="${seq}"]`)?.remove();
+    const removeCell = blockEl.querySelector(`.bgr-li-remove-cell[data-seq="${seq}"]`);
+    removeCell?._bgrRo?.disconnect();
+    removeCell?.remove();
     const row = tbody.querySelector(`tr[data-seq="${seq}"]`);
     if (row) bgr_cleanupAccountMenus(row);
     row?.remove();
@@ -2129,11 +2157,28 @@ function bgr_initAccountPicker($input, coeMode = false) {
     BGR_ACCT_MENUS.set(menu, input);
     $input.data('bgr-acct-menu', menu);
 
+    // Within one component/sub-component block, the same account code can't be picked on
+    // more than one line item row — collect every OTHER row's already-resolved account_id
+    // in this block so renderOptions can hide them (this row's own current selection stays
+    // selectable, so re-opening the menu on an already-matched row doesn't hide its own value).
+    function usedAccountIdsInBlock() {
+        const block = input.closest('.bgr-block');
+        const used = new Set();
+        block?.querySelectorAll('.bgr-block-li-tbody tr').forEach((row) => {
+            if (row === input.closest('tr')) return;
+            const id = row.querySelector('.bgr-li-account-id')?.value;
+            if (id) used.add(String(id));
+        });
+        return used;
+    }
+
     function renderOptions(query) {
         const q = query.trim().toLowerCase();
         const prefix = coeMode ? bgr_coeBlockAccountPrefix(input.closest('.bgr-block')) : null;
+        const used = usedAccountIdsInBlock();
         const base = BGR_COA_OPTIONS.filter(a => bgr_isCoeEligibleAccount(a.account_code) === coeMode
-            && (!prefix || a.account_code.startsWith(prefix)));
+            && (!prefix || a.account_code.startsWith(prefix))
+            && !used.has(String(a.account_id)));
         const matches = base
             .filter(a => !q || a.account_code.toLowerCase().includes(q) || a.account_title.toLowerCase().includes(q))
             .slice(0, 50);
