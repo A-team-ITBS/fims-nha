@@ -197,12 +197,12 @@ class BalanceSheetService
                  ),
                  opening AS (
                      SELECT gl_of.gl_account_id,
-                            SUM(CASE WHEN ob.fiscal_yr <= {$fy}   THEN ob.debit - ob.credit ELSE 0 END) AS net_cur,
-                            SUM(CASE WHEN ob.fiscal_yr <= {$prev} THEN ob.debit - ob.credit ELSE 0 END) AS net_prev
+                            SUM(CASE WHEN ob.fiscal_yr = {$fy}   THEN ob.debit - ob.credit ELSE 0 END) AS net_cur,
+                            SUM(CASE WHEN ob.fiscal_yr = {$prev} THEN ob.debit - ob.credit ELSE 0 END) AS net_prev
                      FROM fims.opening_balances ob
                      JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
-                     WHERE ob.fiscal_yr <= {$fy}{$bookOb}
+                     WHERE ob.fiscal_yr IN ({$fy}, {$prev}){$bookOb}
                      GROUP BY gl_of.gl_account_id
                  ),
                  posted AS (
@@ -295,11 +295,11 @@ class BalanceSheetService
                  ),
                  opening_posted AS (
                      SELECT gl_of.gl_account_id, ob.book_id,
-                            SUM(CASE WHEN ob.fiscal_yr <= {$fy} THEN ob.debit - ob.credit ELSE 0 END) AS net_cur
+                            SUM(CASE WHEN ob.fiscal_yr = {$fy} THEN ob.debit - ob.credit ELSE 0 END) AS net_cur
                      FROM fims.opening_balances ob
                      JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
-                     WHERE ob.fiscal_yr <= {$fy}{$bookOb}
+                     WHERE ob.fiscal_yr = {$fy}{$bookOb}
                      GROUP BY gl_of.gl_account_id, ob.book_id
                  ),
                  posted AS (
