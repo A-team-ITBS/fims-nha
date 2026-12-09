@@ -1541,6 +1541,14 @@ const VJE_AP_ROOT = '2-01-01-010';
 function vje_apDefaultCode() { return vje_dv?.vendor_ap_account_code || VJE_AP_ROOT; }
 function vje_isApSl(code) { return String(code || '').startsWith(VJE_AP_ROOT + '-'); }
 
+/* A DV with a PO / Contract (typed on the DV, or carried by any of its RFAs) pays a liability already booked when the PO's delivery
+   / the contract's accomplishment was accepted (IAR / Infra IAR pro-forma: Dr the expense or asset, Cr "Accounts Payable 1"). So its
+   debit is that payable — GL 2-01-01-010, SL 2-01-01-010-01 Accounts Payable 1 — not the RFA's expense account again. */
+const VJE_AP1_SL = '2-01-01-010-01';
+function vje_hasPoContract(dv) {
+    return !!(String(dv?.po_number || '').trim() || (dv?.rfas ?? []).some(r => String(r.po_number || '').trim()));
+}
+
 /** Sets a line's account: an Accounts Payable sub-ledger code goes into slCode (the box shows its GL), anything else goes in the box. */
 function vje_setLineAccount(tr, code) {
     const input = tr.querySelector('.vje-acct-code');
@@ -1659,7 +1667,9 @@ function vje_syncAutoLines() {
     }
     const gross = Number(vje_dv?.gross_amount) || 0;
 
-    vje_upsertAutoLine('dr', { account_code: vje_dv?.account_code || '', debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
+    // PO / Contract: Dr Accounts Payable 1 (see VJE_AP1_SL), else the DV's own Account Code.
+    const drCode = vje_hasPoContract(vje_dv) ? VJE_AP1_SL : (vje_dv?.account_code || '');
+    vje_upsertAutoLine('dr', { account_code: drCode, debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
 
     // Reads the LIVE Deduction grid (vje_vatEditor()/vje_taxesEditor()), not a static vje_dv.deductions snapshot —
     // Accounting can now add/change/remove rows here, see vje_addDeductionLine()'s doc comment.
@@ -2130,6 +2140,8 @@ function vr_acctEntryHtml(dv) {
     });
     if (!drs.length && gross > 0) drs.push({ code: dv.account_code || '', desc: dv.account_title || title(dv.account_code) || dv.claimant_name || '', amt: gross });
     if (!drs.length) return '';
+    // PO / Contract: every RFA line debits Accounts Payable 1 instead (one row once grouped) — see VJE_AP1_SL.
+    if (vje_hasPoContract(dv)) drs.forEach(d => { d.code = VJE_AP1_SL; d.desc = title(VJE_AP1_SL) || 'Accounts Payable 1'; });
 
     let credited = 0;
     (dv.deductions ?? []).forEach(d => {
@@ -2171,13 +2183,20 @@ function vr_acctEntryHtml(dv) {
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((x, d) => x + d.amt, 0), totalCr = crs.reduce((x, d) => x + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
+    // An Accounts Payable sub-ledger (e.g. 2-01-01-010-01 Accounts Payable 1): the GL on the line, the SL under it — as in the grid (vje_renderSlLine()).
+    const acctCells = (r, cr) => {
+        const code = String(r.code || '');
+        if (!vje_isApSl(code)) return `<td>${vr_esc(code)}</td><td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(r.desc)}</td>`;
+        return `<td>${VJE_AP_ROOT}<div class="vje-sl-line"><span>SL</span>${vr_esc(code)}</div></td>`
+            + `<td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(title(VJE_AP_ROOT) || 'Accounts Payable')}<div class="vje-sl-line"><em>${vr_esc(r.desc)}</em></div></td>`;
+    };
     return `<div class="vr-doc-section">
         <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>
-                ${drsGrouped.map(d => `<tr><td>${vr_esc(d.code)}</td><td>${vr_esc(d.desc)}</td><td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
-                ${crsGrouped.map(c => `<tr><td>${vr_esc(c.code)}</td><td class="vr-ap-cr">${vr_esc(c.desc)}</td><td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
+                ${drsGrouped.map(d => `<tr>${acctCells(d, false)}<td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
+                ${crsGrouped.map(c => `<tr>${acctCells(c, true)}<td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
                 <tr class="vr-ap-total${bad ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(totalDr)}</td><td>${vr_fmtNum(totalCr)}</td></tr>
             </tbody>
         </table></div>
