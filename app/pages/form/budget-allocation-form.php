@@ -1245,6 +1245,15 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				</div>
 			</div>
 
+			<!-- CBA only, warning only — no picker, no display box: whichever SARO is tagged to this CBA's own
+			     project (fims.fund_tracking.project_code) is checked, silently, against the Total Requested
+			     Amount above (cbaSaroCheck()); this banner appears when NONE is tagged yet, or when the amount
+			     does not fit the one that is — and stays hidden otherwise. Unlike the RFA's own SARO section
+			     above, nothing about the SARO itself (its number, its balance) is ever shown here. Submitting
+			     over it is blocked with a SweetAlert too (cbaSubmit()). See
+			     BudgetAllocationService::saroShortfall(), the server-side refusal this mirrors. -->
+			<div class="error-box" id="cba_saro_warning"></div>
+
 			<!-- Summed totals of the lines (requested_amount / allocated_amount). The itemized lines, each with its COB,
 			     are submitted separately as `line_transaction` (jsonb) — see collectBaaLines() / buildPayload(). -->
 			<input type="hidden" id="requested_amount_raw" name="requested_amount" value="">
@@ -2577,6 +2586,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		document.getElementById('allocation_type').addEventListener('change', updateSubmitLabel);
 		document.getElementById('allocation_type').addEventListener('change', pcrApplyMode); // PR ↔ PO fields
 		document.getElementById('allocation_type').addEventListener('change', sarApplyMode); // the SARO section: RFA only
+		document.getElementById('allocation_type').addEventListener('change', cbaSaroApplyMode); // the SARO balance warning: CBA only — registered after sarApplyMode(), see its own comment
 		// RFA / LAA printing is paused (PRP_PAUSED in readone/print-preview-readone.php): the Print button is disabled
 		// while the type is RFA or LAA. Also re-checked when the button is pointed at / focused, since edit mode sets the
 		// type without a change event.
@@ -2667,6 +2677,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		applyAllocationTypeOptionsForDocType();
 		pcrApplyMode(); // so is the allocation type (a preset RFA / LAA shows the Purchase Order fields)
 		sarApplyMode(); // … and a preset RFA shows the SARO section
+		cbaSaroApplyMode(); // … and a preset CBA silently checks its SARO balance
 		cfaApplyMode(); // … and the CFA section for a CFA
 
 		applyProgramProjectVisibilityForDocType();
@@ -2783,6 +2794,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		pcrApplyMode();
 		cfaApplyMode();
 		sarApplyMode();
+		cbaSaroApplyMode();
 
 		// 2. Allocation number — locked to the value loaded from the server
 		//    (generateCBANumber() is a no-op in edit mode). If the existing
@@ -2878,6 +2890,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 		// 14b2. SARO (RFA only — the section is shown by sarApplyMode(), above)
 		sarSelectFromRecord(a);
+		cbaSaroSelectFromRecord(a); // CBA only — the warning-only check (cbaSaroApplyMode(), above)
 
 		// 14c. Purchase Request / Purchase Order (number + amount)
 		pcrPopulate(a);
@@ -4280,6 +4293,124 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		}
 	}
 
+	// ── CBA SARO balance check (warning only — no picker, no display) ────────────
+	// A CBA's requested amount is checked, silently, against whichever SARO is tagged to its own project
+	// (fims.fund_tracking.project_code — same lookup the RFA SARO section above uses,
+	// GET /budget_allocation/saros?project_code=): nothing about the SARO is ever shown — only a warning banner
+	// (#cba_saro_warning, below the Budget Allocation Lines totals) when none is tagged yet, or when the amount
+	// does not fit the one that is — and a submit-time refusal (cbaSubmit()) mirroring the server's own
+	// (BudgetAllocationService::saroShortfall()). Entirely separate from the RFA's own sar*() functions above
+	// (their own fund_tracking_id use is a different, unrelated concern — the ledger charge / print / Status of
+	// Funds, still RFA/LAA only) even though both write the same #fund_tracking_id hidden field: only one of
+	// RFA / CBA is ever the current allocation_type, and sarApplyMode() (RFA) already clears that field on every
+	// type change away from RFA — including into CBA — right before cbaSaroApplyMode() (below, registered after
+	// it on the same 'change' listener) fills it back in for CBA. Never both at once.
+	var CBA_SARO_PROJECT_CODE = null; // the project code last resolved — a repeat resolve for the same code is skipped
+	var CBA_SARO_LOOKUP_SEQ = 0;      // a stale lookup (the project changed again before the first one answered) must not clobber a newer one
+	var CBA_SARO_LAST = null;         // the SARO last resolved (or null, meaning none is tagged) — re-used by cbaSaroRecheckAmount() when only the amount changed
+	var CBA_SARO_ORIGINAL = '';       // the SARO this record was SAVED with (edit mode): taking it off has to be said (null) on save, not just left out
+	var CBA_SARO_MESSAGE = '';        // the current refusal message (none tagged, or not enough), or '' when it fits — read by cbaSubmit()
+	var CBA_SARO_PENDING = null;      // the in-flight lookup promise, if any — awaited by cbaSubmit() so Submit never races a resolve still in flight
+
+	function cbaSaroRenderWarning() {
+		var box = document.getElementById('cba_saro_warning');
+		if (!box) return;
+		if (CBA_SARO_MESSAGE) { box.textContent = CBA_SARO_MESSAGE; box.classList.add('visible'); }
+		else { box.textContent = ''; box.classList.remove('visible'); }
+	}
+
+	// Re-checks the amount above against the last-resolved SARO (or the lack of one) — called whenever the Total
+	// Requested Amount changes but the project (and so the SARO) did not.
+	function cbaSaroRecheck(saro) {
+		if (!saro) {
+			CBA_SARO_MESSAGE = 'No SARO is tagged to this project yet — tag one on the SARO\'s own form before this CBA can be submitted.';
+			cbaSaroRenderWarning();
+			return;
+		}
+		var reqEl = document.getElementById('requested_amount_raw');
+		var requested = reqEl ? (parseFloat(reqEl.value) || 0) : 0;
+		if (saro.balance === undefined || saro.balance === null) {
+			CBA_SARO_MESSAGE = '';
+			cbaSaroRenderWarning();
+			return;
+		}
+		var left = Number(saro.balance) || 0;
+		var over = requested - left;
+		CBA_SARO_MESSAGE = over > 0.004
+			? ('SARO ' + (saro.reference_id || ('#' + saro.id)) + ' has only ' + sarMoney(Math.max(0, left)) + ' left and this CBA is ' +
+				sarMoney(requested) + ' (' + sarMoney(over) + ' short). Lower the requested amount.')
+			: '';
+		cbaSaroRenderWarning();
+	}
+
+	function cbaSaroRecheckAmount() {
+		if (document.getElementById('allocation_type').value !== 'CBA') return;
+		// No project chosen yet (CBA_SARO_PROJECT_CODE unset — cbaSaroCheck() only sets it once a real project
+		// code resolves): nothing to check yet, so stay quiet — CBA_SARO_LAST is also null in this state, but
+		// that alone doesn't distinguish "not looked up yet" from "looked up, found none", which is exactly what
+		// showed the banner before any project was even picked.
+		if (!CBA_SARO_PROJECT_CODE) { CBA_SARO_MESSAGE = ''; cbaSaroRenderWarning(); return; }
+		cbaSaroRecheck(CBA_SARO_LAST);
+	}
+
+	// Looks up whichever SARO is tagged to this CBA's own project (the FIRST project block's own resolved
+	// project — CBA always has exactly one) and silently stores its id as fund_tracking_id. A no-op outside CBA,
+	// and when it is already resolved for this exact project code.
+	function cbaSaroCheck() {
+		if (document.getElementById('allocation_type').value !== 'CBA') return;
+		var code = (typeof PROJECT_BLOCKS !== 'undefined' && PROJECT_BLOCKS[0]) ? (PROJECT_BLOCKS[0].projectCode || null) : null;
+		var hidden = document.getElementById('fund_tracking_id');
+		if (!code) {
+			CBA_SARO_PROJECT_CODE = null;
+			CBA_SARO_LAST = null;
+			if (hidden) hidden.value = '';
+			CBA_SARO_MESSAGE = '';
+			cbaSaroRenderWarning();
+			return;
+		}
+		if (code === CBA_SARO_PROJECT_CODE) return;
+		CBA_SARO_PROJECT_CODE = code;
+		var seq = ++CBA_SARO_LOOKUP_SEQ;
+		CBA_SARO_PENDING = (async function() {
+			try {
+				var json = await cba_apiFetch(API_BASE + '/budget_allocation/saros?project_code=' + encodeURIComponent(code));
+				if (seq !== CBA_SARO_LOOKUP_SEQ) return; // a newer lookup has already landed — this answer is stale
+				if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Unexpected response format');
+				var saro = json.data.length ? json.data[0] : null;
+				CBA_SARO_LAST = saro;
+				if (hidden) hidden.value = saro ? saro.id : '';
+				cbaSaroRecheck(saro);
+			} catch (err) {
+				console.error('[cbaSaroCheck]', err);
+			} finally {
+				if (seq === CBA_SARO_LOOKUP_SEQ) CBA_SARO_PENDING = null;
+			}
+		})();
+	}
+
+	// Runs the lookup for a CBA; for any other type, clears whatever this check last put in #fund_tracking_id and
+	// drops the warning (sarApplyMode() already clears that same field on every change away from RFA, including
+	// into CBA — this only matters when LEAVING CBA, since sarApplyMode() only acts when the type is/was RFA).
+	function cbaSaroApplyMode() {
+		if (document.getElementById('allocation_type').value === 'CBA') {
+			cbaSaroCheck();
+		} else {
+			CBA_SARO_PROJECT_CODE = null;
+			CBA_SARO_LAST = null;
+			CBA_SARO_MESSAGE = '';
+			cbaSaroRenderWarning();
+			var hidden = document.getElementById('fund_tracking_id');
+			if (hidden) hidden.value = '';
+		}
+	}
+
+	// Edit mode: the saved CBA's own SARO id, read once so buildPayload() can tell the server "take it off"
+	// (null) if the project's tag has since changed to none — leaving the field out would otherwise keep the
+	// stale one (array_key_exists is how the server tells "unchanged" from "cleared").
+	function cbaSaroSelectFromRecord(a) {
+		CBA_SARO_ORIGINAL = a && a.fund_tracking_id ? String(a.fund_tracking_id) : '';
+	}
+
 	// ── Purchase Request / Purchase Order ────────────────────────────────────────
 	// Its Number field lives in the Vendor Details row (vendor_row) — RFA / LAA → Purchase Order Number
 	// (po_number); anything else (CBA, CFA, or no type chosen yet — the same default getTypeLabel() uses) →
@@ -4731,6 +4862,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// one call here covers all of them. A no-op whenever this isn't block 0, or isn't an RFA at all
 		// (sarAutoResolveFromProject() checks both).
 		sarAutoResolveFromProject();
+		cbaSaroCheck(); // CBA only — same choke point, silently checks the SARO balance instead of showing it
 
 		cobChainChangedForBlock(blockId).then(function() {
 			return autoExpandBlockCobLines(blockId);
@@ -4747,6 +4879,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		var hidden = document.getElementById('project_code_' + blockId);
 		if (hidden) hidden.value = '';
 		sarAutoResolveFromProject(); // same choke point as blockProjSelect() above — the block may have been block 0
+		cbaSaroCheck(); // CBA only — same choke point
 	}
 
 	// PROJ_MINE_DATA (the logged-in user's own-RC projects — see loadMyProjects()) minus whatever project
@@ -6221,6 +6354,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (reqMirror) reqMirror.value = totalReq > 0 ? totalReq.toFixed(2) : '';
 		if (allocMirror) allocMirror.value = totalAlloc > 0 ? totalAlloc.toFixed(2) : '';
 		if (typeof sarRefreshNote === 'function') sarRefreshNote();   // the SARO's balance panel follows this total (red, and Submit is refused, when it is more than the SARO has left)
+		if (typeof cbaSaroRecheckAmount === 'function') cbaSaroRecheckAmount();   // CBA's own SARO warning follows this total the same way
 	}
 
 	// Collects every row into the itemized array sent as `line_transaction`. A line keeps the Type of Fund and
@@ -6304,6 +6438,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 	// Only CBAs with this status are offered as a parent (a status NAME of the memo-request statuses; the API
 	// resolves it, so no install-specific id is needed here). A name that matches no status offers nothing.
+	// The fetch itself also passes with_balance=1 — a CBA every one of whose earmarks has already been
+	// converted by an RFA/LAA has nothing left to draw, so it is excluded server-side rather than just
+	// shown with a ₱0 balance (see BudgetAllocationService::fetchAlls()).
 	var CBA_PARENT_STATUS = 'Approved';
 
 	// What a CBA is called in the list: its allocation number, else the request reference the database gave it
@@ -6323,7 +6460,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	async function ensureCbaDataLoaded() {
 		if (CBA_LOADED) return CBA_DATA;
 		try {
-			var json = await cba_apiFetch(`${API_BASE}/budget_allocation/all?allocation_type=CBA&status=${encodeURIComponent(CBA_PARENT_STATUS)}`);
+			var json = await cba_apiFetch(`${API_BASE}/budget_allocation/all?allocation_type=CBA&status=${encodeURIComponent(CBA_PARENT_STATUS)}&with_balance=1`);
 			if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Bad response');
 			CBA_DATA = json.data;
 			CBA_LOADED = true;
@@ -7143,6 +7280,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// An existing RFA that had a SARO and has none now: leaving the field out would keep the old one, so say it (null clears it).
 		// Not sent for a record that never had one — on a database that has not got the column yet that would be an error for nothing.
 		if (CBA_EDIT_MODE && SARO_ORIGINAL && payload.fund_tracking_id === undefined) payload.fund_tracking_id = null;
+		// Same deal for an existing CBA whose silently-checked SARO (cbaSaroCheck()) is now none — its own, separate bookkeeping (CBA_SARO_ORIGINAL).
+		if (CBA_EDIT_MODE && CBA_SARO_ORIGINAL && payload.fund_tracking_id === undefined) payload.fund_tracking_id = null;
 
 		// payload no longer carries a top-level parent_id at all — buildPayload() stopped sending it; each
 		// RFA/LAA project block carries its own parent_allocation_id instead (collectProjectBlocks()).
@@ -7352,6 +7491,15 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		var saroShort = sarShortMessage();
 		if (saroShort) {
 			await cbaNotify('Not Enough SARO Balance', saroShort + ' Lower the requested amount or pick another SARO.', 'warning');
+			return;
+		}
+
+		// A CBA must have a SARO tagged to its project, and fit what is left on it — silently checked
+		// (cbaSaroCheck(), #cba_saro_warning banner); awaited here so Submit never races a lookup still in
+		// flight. The server refuses it too (BudgetAllocationService::saroShortfall()).
+		if (CBA_SARO_PENDING) await CBA_SARO_PENDING;
+		if (CBA_SARO_MESSAGE) {
+			await cbaNotify('SARO Required', CBA_SARO_MESSAGE, 'warning');
 			return;
 		}
 
@@ -7605,6 +7753,14 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				// (PrintPayloadService). Nothing is computed in the browser.
 				payload.cob_line_item_ids = BAA_ROWS.map(function(idx) { return baaLineObject(idx).budget_line_item_id; })
 					.filter(function(id, i, all) { return id && all.indexOf(id) === i; });
+				// Part A's own project line reads the Program Source of the FIRST COB line picked, not the
+				// Program/Sub-Program/Project (program_source_name is per-line, so it isn't on baaLineObject() —
+				// read straight off COB_SEL, the same record cobApplyFields() populated the row's own
+				// Program Source box from).
+				(function() {
+					var firstIdx = BAA_ROWS.find(function(idx) { return COB_SEL[idx]; });
+					payload.program_source_name = firstIdx !== undefined ? (COB_SEL[firstIdx].program_source_name || '') : '';
+				})();
 				payload.this_request = v('requested_amount_raw') || '0';
 				// Funding source sub-object (SARO/OR details)
 				payload.funding_source = {

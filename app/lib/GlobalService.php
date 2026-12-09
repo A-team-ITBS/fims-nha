@@ -594,14 +594,18 @@ class GlobalService
      *  - a superadmin / user without an RC may narrow by the rc_id query parameter;
      *  - the central review RC (isCentralReviewRc) sees every RC, but only when the request says
      *    central=1 (the FMD list). The parameter alone grants nothing: the caller's own RC is
-     *    checked here, server-side, so any other user who sends it stays scoped.
+     *    checked here, server-side, so any other user who sends it stays scoped. A central reviewer MAY
+     *    also narrow that already-unrestricted view down to one office via rc_id (e.g. readone/budget-
+     *    req-readone.php's "Detailed" card, which requires picking a single Regional office before
+     *    printing — see bgrv_printRegionGo()) — strictly less access than what central=1 alone already
+     *    grants, so honoring it here is safe; omitted, it still falls back to '' (every RC), same as before.
      */
     public static function resolveBudgetReqRcFilter(array $scope, array $params): string
     {
         $scopeRcId = $scope['rc_id'] ?? null;
 
         if (self::isCentralReviewRc($scopeRcId) && (string) ($params['central'] ?? '') === '1') {
-            return '';
+            return (string) ($params['rc_id'] ?? '');
         }
 
         return (string) ($scopeRcId ?? ($params['rc_id'] ?? ''));

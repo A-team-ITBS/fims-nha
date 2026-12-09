@@ -587,11 +587,14 @@ class CobService
      *   fund_balance     the COB's current balance — its Remaining Balance (Revised - CBA Requested - RFA / LAA drawn)
      *   account_payable  RFA / LAA Amount - Disbursement: what RFAs / LAAs have drawn from the line that has not been disbursed yet
      *   disbursement     what the disbursement vouchers of the line's RFAs / LAAs have disbursed
+     *   rfa_approved     the total of every APPROVED RFA's own draw against the line (RFA only — not LAA; a live SUM over 'converted' earmark
+     *                    rows, same expression the COB sheet's own rfa_approved column uses, NOT the stored budget_line_items.obligation
+     *                    column, which combines RFA + LAA together)
      * A line counts once however many times it is listed (an RFA with several project blocks can name the same COB twice). Unlike the COB pages,
      * no 'Approved request' or office filter is applied: the ids are the ones the RFA itself drew on, and printing is FMD's.
      *
      * @param array<int, int|string> $budgetLineItemIds fims.budget_line_items ids
-     * @return array{lines: int, fund_balance: float, account_payable: float, disbursement: float}|null null when no id is given or none is found
+     * @return array{lines: int, fund_balance: float, account_payable: float, disbursement: float, rfa_approved: float}|null null when no id is given or none is found
      */
     public function figuresForLines(array $budgetLineItemIds): ?array
     {
@@ -625,6 +628,7 @@ class CobService
             'fund_balance' => $a['remaining_balance'],
             'account_payable' => $a['account_payable'],
             'disbursement' => $a['disbursement'],
+            'rfa_approved' => $a['rfa_approved'],
         ];
     }
 

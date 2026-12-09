@@ -136,7 +136,7 @@ class BudgetAllocationService
     ];
 
     /**
-     * fund_tracking_id is the SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, a live fims.fund_tracking SARO — see validateReferences(). Sending it
+     * fund_tracking_id is the SARO a CBA's balance is checked against ("03 - alter_table/68"): CBA only, a live fims.fund_tracking SARO — see validateReferences(). Sending it
      * empty (or null) on an update takes the SARO off the request.
      */
     private const INT_FIELDS = [
@@ -218,6 +218,14 @@ class BudgetAllocationService
             }
             if (($excludeId = $this->intFilter($filters, 'exclude_id')) !== null) {
                 $where[] = "a.allocation_id <> {$excludeId}";
+            }
+            // with_balance: only CBAs/CFAs that still hold at least one 'active' earmark — a CBA fully drawn by
+            // RFAs/LAAs has every one of its earmark rows flipped to 'converted' (amount 0), so it can fund no
+            // further RFA/LAA (BudgetLineItemService::convertEarmarkForRfaApproval()). Used by the RFA/LAA form's
+            // Parent CBA picker (budget-allocation-form.php) so a depleted CBA never shows up to draw from.
+            if (filter_var($filters['with_balance'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $where[] = "EXISTS (SELECT 1 FROM fims.budget_line_item_earmark e
+                                     WHERE e.allocation_id = a.allocation_id AND e.status = 'active' AND e.amount > 0)";
             }
             // rc_id: only the requests of this office (requesting_rc_id) AND of the offices under it — a parent office also
             // sees its child offices' requests (a Region 3 user sees Region 3's district offices too), exactly as
@@ -454,7 +462,7 @@ class BudgetAllocationService
 
             $this->insertProjectBlocks($allocationId, $blocks);
 
-            // an RFA over what is left on its SARO is not created (saroShortfall()) — nothing of it is kept
+            // a CBA with no SARO tagged, or over what is left on the one it names, is not created (saroShortfall()) — nothing of it is kept
             if ($err = $this->saroShortfall($allocationId, 'save')) {
                 App\Execute('ROLLBACK', 'DB');
                 $inTransaction = false;
@@ -570,8 +578,8 @@ class BudgetAllocationService
                 $this->replaceProjectBlocks($id, $blocks);
             }
 
-            // A SARO being set, or the blocks (the amount) being sent: the RFA has to fit what is left on its SARO (saroShortfall()). A save that touches neither
-            // (a remark, the status) is not held to it, so a request that was already over its SARO before this rule can still be worked on.
+            // A SARO being set, or the blocks (the amount) being sent: the CBA has to have one tagged and fit what is left on it (saroShortfall()). A save that touches neither
+            // (a remark, the status) is not held to it, so an old request with no SARO tagged yet, or one already over its SARO, can still be worked on without this rule blocking it.
             if (($blocks !== null || !empty($clean['fund_tracking_id'])) && ($err = $this->saroShortfall($id, 'save'))) {
                 App\Execute('ROLLBACK', 'DB');
                 $inTransaction = false;
@@ -909,6 +917,10 @@ class BudgetAllocationService
      * the last reviewer approves (process() calls this at that moment, inside its transaction). Only the DIFFERENCE from what the ledger already holds is written, so it is safe to
      * call after every create / update / delete / approval; call it inside their transaction, after the row and its blocks are written. The SARO's own amount is never touched: its
      * balance is worked out from the ledger.
+     *
+     * Deliberately still RFA only — unlike saroShortfall() (the SARO-tagged-and-fits check, moved to CBA), the actual charge against a SARO, the Status of Funds
+     * statement and the Fund Utilization report all still read an RFA/LAA's own fund_tracking_id: a CBA's SARO (checked by saroShortfall()) is never charged here or counted
+     * in either report.
      */
     private function syncSaroLedger(int $allocationId, ?int $userId = null): void
     {
@@ -929,16 +941,21 @@ class BudgetAllocationService
     }
 
     /**
-     * Whether this RFA's amount fits what is left on the SARO it names: '' when it does — or when there is nothing to check (no SARO, a SARO deleted since it was picked, a
-     * request that is not an RFA, a deleted one, an amount of 0) — else the reason, in words, for a refusal. $action ('save' | 'approve') only words it.
+     * Whether a CBA is good against a SARO: '' when it is — or when there is nothing to check (not a CBA, a deleted
+     * row) — else the reason, in words, for a refusal. $action ('save' | 'approve') only words it. Two refusals,
+     * both new (moved here from RFA, which never required one at all — see saveToSaro's own history):
+     *   - NO SARO tagged to the CBA's own project at all (fund_tracking_id empty, or the SARO it names has since
+     *     been deleted) — a CBA cannot be saved or approved without one, full stop, whatever its amount.
+     *   - the CBA's amount is MORE than what is left on the SARO it names (checked only once an amount exists —
+     *     requested_total 0 has nothing yet to size up).
      *
-     * "Left" for THIS RFA = the SARO's own amount less what the OTHER RFAs charged to it (SaroTransactionService::chargedByOthers()): an RFA that is already Approved has its own charge
-     * in the ledger, which is not held against it here. A Draft / under-review RFA has none yet (the SARO is charged at the final approval — syncSaroLedger()), so two
-     * RFAs can each fit the SARO while pending; the one that is approved second is refused at ITS approval when the first one took the money. The SARO's row is locked
+     * "Left" = the SARO's own amount less what OTHER requests charged to it (SaroTransactionService::chargedByOthers()) — a CBA that is already Approved has its own charge
+     * in the ledger, which is not held against it here. A Draft / under-review CBA has none yet (the SARO ledger is only ever charged by an Approved RFA/LAA —
+     * syncSaroLedger() — never by a CBA itself), so two CBAs can each fit the SARO while pending. The SARO's row is locked
      * (FOR UPDATE) so two approvals racing for the same SARO are decided one after the other — call this inside the transaction that will write the change.
      *
      * Applied to a save (create(); update() when the SARO or the project blocks — the amount — are in the body) and to every APPROVE of the review chain (process());
-     * a Return is never held back. Before this an RFA over its SARO was only warned about (the SARO then showed a negative balance).
+     * a Return is never held back.
      */
     private function saroShortfall(int $allocationId, string $action): string
     {
@@ -947,16 +964,25 @@ class BudgetAllocationService
              FROM {$this->table} a WHERE a.allocation_id = {$allocationId}",
             'DB'
         );
-        if (!$row || $row['deleted_at'] !== null || strtoupper(trim((string) ($row['allocation_type'] ?? ''))) !== 'RFA' || empty($row['fund_tracking_id'])) {
+        if (!$row || $row['deleted_at'] !== null || strtoupper(trim((string) ($row['allocation_type'] ?? ''))) !== 'CBA') {
             return '';
         }
+        if (empty($row['fund_tracking_id'])) {
+            return $action === 'approve'
+                ? 'This CBA cannot be approved: no SARO is tagged to its project yet. Tag one on the SARO\'s own form, or return the CBA.'
+                : 'No SARO is tagged to this CBA\'s project yet — it cannot be saved. Tag one on the SARO\'s own form first.';
+        }
+
         $required = round((float) $row['total'], 2);
         $saroId = (int) $row['fund_tracking_id'];
-        $saro = $required > 0
-            ? App\ExecuteRow("SELECT ft.reference_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB')
-            : null;
+        $saro = App\ExecuteRow("SELECT ft.reference_id, COALESCE(ft.amount, 0) AS amount FROM {$this->tableFundTracking} ft WHERE ft.id = {$saroId} AND ft.deleted_at IS NULL FOR UPDATE", 'DB');
         if (!$saro) {
-            return '';
+            return $action === 'approve'
+                ? 'This CBA cannot be approved: the SARO tagged to its project has since been deleted. Tag another on the SARO\'s own form, or return the CBA.'
+                : 'The SARO tagged to this CBA\'s project has since been deleted — it cannot be saved. Tag another on the SARO\'s own form first.';
+        }
+        if ($required <= 0) {
+            return ''; // nothing to size up yet (no amount entered) — the SARO itself is tagged and live
         }
 
         $available = round((float) $saro['amount'] - (new SaroTransactionService())->chargedByOthers($saroId, $allocationId), 2);
@@ -967,11 +993,11 @@ class BudgetAllocationService
 
         $money = static fn (float $v): string => '₱'.number_format($v, 2);
         $no = trim((string) ($saro['reference_id'] ?? '')) !== '' ? 'SARO '.trim((string) $saro['reference_id']) : 'the SARO';
-        $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this RFA is '.$money($required).' ('.$money($short).' short)';
+        $facts = "{$no} has only ".$money(max(0.0, $available)).' left and this CBA is '.$money($required).' ('.$money($short).' short)';
 
         return $action === 'approve'
-            ? "This RFA cannot be approved: {$facts}. Pick a SARO with enough balance, or return the RFA so its amount is lowered."
-            : "Not enough balance on the SARO: {$facts}. Lower the requested amount or pick another SARO — the RFA is not saved.";
+            ? "This CBA cannot be approved: {$facts}. Pick a SARO with enough balance, or return the CBA so its amount is lowered."
+            : "Not enough balance on the SARO: {$facts}. Lower the requested amount or pick another SARO — the CBA is not saved.";
     }
 
     private function fail(string $message): array
@@ -1059,7 +1085,7 @@ class BudgetAllocationService
             App\Execute('BEGIN', 'DB');
             $inTransaction = true;
 
-            // Every APPROVE (an endorsement too, not only the last one) needs the RFA to fit what is left on its SARO — a Return does not (saroShortfall())
+            // Every APPROVE (an endorsement too, not only the last one) needs the CBA to have a SARO tagged and fit what is left on it — a Return does not (saroShortfall())
             if ($decision === 'approve' && ($err = $this->saroShortfall($id, 'approve'))) {
                 App\Execute('ROLLBACK', 'DB');
                 $inTransaction = false;
@@ -2453,20 +2479,29 @@ class BudgetAllocationService
         }
 
         // ── SARO ──────────────────────────────────────────────────────────────
-        // The SARO an RFA is charged to ("03 - alter_table/68"): optional, RFA only, and it has to be a live SARO. Only a value being SET is
-        // checked — the request's own type may change in the same PATCH, so the type it ends up as is what counts. A SARO deleted since it was
-        // picked does not block an unrelated edit: only a change of SARO is checked (an update that leaves it alone sends none).
+        // fund_tracking_id now serves TWO independent purposes, never both at once since a record is only ever one type:
+        //   - RFA (the ORIGINAL use, untouched): the SARO the RFA's own form auto-resolves and shows (the SARO section),
+        //     charged to the ledger on final approval (syncSaroLedger()), printed in the RFA's Funding Source, and what
+        //     Status of Funds / Fund Utilization list the RFA under.
+        //   - CBA (NEW): the SARO the CBA form silently checks the amount against (BudgetAllocationService::saroShortfall()),
+        //     which also requires one to actually be tagged before a CBA can be saved or approved — this here only
+        //     validates a value that IS sent, it has to be a live SARO. Never charged to the ledger, never printed,
+        //     never counted by either report.
+        // Only a value being SET is checked — the request's own type may change in the same PATCH, so the type it ends
+        // up as is what counts. A SARO deleted since it was picked does not block an unrelated edit: only a change of
+        // SARO is checked (an update that leaves it alone sends none).
         $saroId = $clean['fund_tracking_id'] ?? null;
+        $isRfaOrCba = $effectiveType === 'RFA' || $effectiveType === 'CBA';
         if ($saroId !== null) {
-            if ($effectiveType !== 'RFA') {
-                return 'A SARO can only be charged to an RFA.';
+            if (!$isRfaOrCba) {
+                return 'A SARO can only be charged to an RFA or a CBA.';
             }
             if (!$this->isLiveSaro((int) $saroId)) {
                 return "SARO '{$saroId}' does not exist.";
             }
-        } elseif (array_key_exists('fund_tracking_id', $clean) === false && $effectiveType !== 'RFA' && !empty($current['fund_tracking_id'])) {
-            // the type is being changed away from RFA while the SARO is left in place
-            return 'A SARO can only be charged to an RFA — take the SARO off before changing the type.';
+        } elseif (array_key_exists('fund_tracking_id', $clean) === false && !$isRfaOrCba && !empty($current['fund_tracking_id'])) {
+            // the type is being changed away from RFA/CBA while the SARO is left in place
+            return 'A SARO can only be charged to an RFA or a CBA — take the SARO off before changing the type.';
         }
 
         // One pass to collect/validate every distinct parent CBA referenced across this record's blocks,

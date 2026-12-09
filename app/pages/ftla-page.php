@@ -652,7 +652,10 @@ async function ftlreq_fetch(endpoint) {
 async function ftlreq_loadBankAccounts() {
     const sel = ftlreq$('ftlreq_bank_account_id');
     try {
-        const res = await ftlreq_fetch('ftla/bank-accounts');
+        // all=1 — same reason as the main FTLA form's _populateSelects(): an existing
+        // record's bank account may no longer be is_active, and would otherwise silently
+        // fail to auto-fill (no matching <option> for the select's .value assignment).
+        const res = await ftlreq_fetch('ftla/bank-accounts?all=1');
         ftlreq_banks = res.data || [];
         if (sel) {
             sel.innerHTML = '<option value="">— Select —</option>' +
@@ -1399,7 +1402,12 @@ document.addEventListener('DOMContentLoaded', () => {
         async _populateSelects() {
             // ── Bank accounts — fetched from API ──────────────────────────────
             try {
-                const res = await this.fetchApi('ftla/bank-accounts');
+                // all=1: an existing FTLA's to_bank_account_id can point at a bank account
+                // that's since gone DORMANT/CLOSED (is_active=false) — without all=1 this
+                // select's <option> list excludes it, so _fillForm()'s set('f-to-bank', ...)
+                // silently no-ops (assigning .value with no matching <option> does nothing),
+                // which is exactly "destination bank not auto-filling" when editing that record.
+                const res = await this.fetchApi('ftla/bank-accounts?all=1');
                 this.bankAccounts = res.data || [];
             } catch (e) {
                 console.error('[FTLA] Could not load bank accounts:', e.message);

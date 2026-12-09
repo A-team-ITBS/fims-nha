@@ -295,7 +295,9 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}fund_adjustment_and_realignment_page.php","-2","0"],
     ["{FIMS}fund_adjustment_and_realignment_page.php","0","0"],
     ["{FIMS}funding_agency_page.php","-2","0"],
-    ["{FIMS}funding_agency_page.php","0","0"]];
+    ["{FIMS}funding_agency_page.php","0","0"],
+    ["{FIMS}inventory-management-page.php","-2","0"],
+    ["{FIMS}inventory-management-page.php","0","0"]];
 
 /**
  * Tables
@@ -444,4 +446,5 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["expense-processing-page.php","expense_processing_page","Expense Processing",true,"{FIMS}","ExpenseProcessingPage"],
     ["special-program-fund-ledger-page.php","special_program_fund_ledger_page","Special Program Funds",true,"{FIMS}","SpecialProgramFundLedgerPage"],
     ["fund_adjustment_and_realignment_page.php","fund_adjustment_and_realignment_page","Fund Adjustment and Realignment",true,"{FIMS}","FundAdjustmentAndRealignmentPage"],
-    ["funding_agency_page.php","funding_agency_page","Funding Agency",true,"{FIMS}","FundingAgencyPage"]];
+    ["funding_agency_page.php","funding_agency_page","Funding Agency",true,"{FIMS}","FundingAgencyPage"],
+    ["inventory-management-page.php","inventory_management_page","Inventory Management",true,"{FIMS}","InventoryManagementPage"]];

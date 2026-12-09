@@ -233,37 +233,166 @@ class BudgetReqCobReportService
         return ['ps' => $ps, 'mooe' => $mooe, 'total' => $total];
     }
 
+    /**
+     * The CAPITAL OUTLAY (by Component/Sub-Component) + COE (PS/MOOE) breakdown behind "Per Component"
+     * (buildComponent() — the only caller now; "Per Region" moved to the same shape as "Detailed" instead,
+     * see buildRegion()'s own doc comment). $fyWhere / $scopeWhere are the already-built
+     * ' AND br.xxx = …' fragments (possibly '').
+     *
+     * Row tree (labels exactly as shown — see xlsxComponent()/htmlComponentBreakdownRows()):
+     *   CAPITAL OUTLAY                              every CO line
+     *     PROJECT RELATED                           component_type.name = 'CAPITAL OUTLAY'
+     *       Project Development                     synthetic subtotal — the next two rows
+     *         New Works                             sub_component_type.name = 'PROJECT DEVELOPMENT - NEW WORKS'
+     *         Carry-over Works                      'PROJECT DEVELOPMENT - CARRY-OVER WORKS'
+     *       Housing Support                         'HOUSING SUPPORT'
+     *       Land Acquisition/Assembly                'LAND ACQUISITION/ASSEMBLY'
+     *       Other Project Related Capital Outlay     'OTHER PROJECT RELATED CAPITAL OUTLAY'
+     *       Unclassified                             anything else under this Component — hidden if zero
+     *     OTHER CAPITAL OUTLAY                      component_type.name = 'OTHER-CAPITAL OUTLAY'
+     *       NHA Building Construction and Repair     'NHA BUILDING CONSTRUCTION AND REPAIR'
+     *       Equipment Outlay                         'EQUIPMENT OUTLAY'
+     *       Unclassified                             hidden if zero
+     *     Unclassified                               no Component picked (a line saved before this field
+     *                                                 existed) or a name this split doesn't recognize —
+     *                                                 hidden if zero; keeps the grand total reconciling regardless
+     *   COE                                         li.budget_req_project_id IS NULL (same headless rule
+     *                                                 every other mode here uses)
+     *     Personnel Services / MOOE                 same account-code-prefix split as coeBreakdown() —
+     *                                                 see coeComponentBreakdown()'s own doc comment for
+     *                                                 why their Beginning Balance/New Funds/Accounts
+     *                                                 Payable always show 0 for now
+     *
+     * @return array{grand: array, capital_outlay_total: array, project_related_total: array,
+     *               project_development: array, project_related: array, other_capital_outlay_total: array,
+     *               other_capital_outlay: array, capital_unclassified: array, coe_total: array, ps: array,
+     *               mooe: array}
+     */
+    private function componentBreakdown(string $fyWhere, string $scopeWhere): array
+    {
+        $rows = App\ExecuteRows(
+            "SELECT ct.name AS component_name, sct.name AS sub_component_name,
+                    COALESCE(SUM(li.proposed_amount), 0) AS proposed_budget,
+                    COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'BEGINNING BALANCE'), 0) AS beginning_balance,
+                    COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'NEW FUNDS'), 0) AS new_funds,
+                    COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'ACCOUNTS PAYABLE'), 0) AS accounts_payable
+             FROM {$this->tableLineItems} li
+             JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
+             JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
+             JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = brp.budget_reference_number
+             LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
+             LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
+             WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}{$scopeWhere}
+             GROUP BY ct.name, sct.name",
+            'DB'
+        ) ?: [];
+
+        $projectRelated = [
+            'New Works' => self::zeroComponent(),
+            'Carry-over Works' => self::zeroComponent(),
+            'Housing Support' => self::zeroComponent(),
+            'Land Acquisition/Assembly' => self::zeroComponent(),
+            'Other Project Related Capital Outlay' => self::zeroComponent(),
+            'Unclassified' => self::zeroComponent(),
+        ];
+        $otherCapitalOutlay = [
+            'NHA Building Construction and Repair' => self::zeroComponent(),
+            'Equipment Outlay' => self::zeroComponent(),
+            'Unclassified' => self::zeroComponent(),
+        ];
+        $capitalUnclassified = self::zeroComponent();
+
+        foreach ($rows as $row) {
+            $a = self::amtComponent($row);
+            $componentName = strtoupper(trim((string) ($row['component_name'] ?? '')));
+            $subComponentName = strtoupper(trim((string) ($row['sub_component_name'] ?? '')));
+
+            if ($componentName === 'CAPITAL OUTLAY') {
+                $key = match ($subComponentName) {
+                    'PROJECT DEVELOPMENT - NEW WORKS' => 'New Works',
+                    'PROJECT DEVELOPMENT - CARRY-OVER WORKS' => 'Carry-over Works',
+                    'HOUSING SUPPORT' => 'Housing Support',
+                    'LAND ACQUISITION/ASSEMBLY' => 'Land Acquisition/Assembly',
+                    'OTHER PROJECT RELATED CAPITAL OUTLAY' => 'Other Project Related Capital Outlay',
+                    default => 'Unclassified',
+                };
+                $projectRelated[$key] = self::addComponent($projectRelated[$key], $a);
+            } elseif ($componentName === 'OTHER-CAPITAL OUTLAY') {
+                $key = match ($subComponentName) {
+                    'NHA BUILDING CONSTRUCTION AND REPAIR' => 'NHA Building Construction and Repair',
+                    'EQUIPMENT OUTLAY' => 'Equipment Outlay',
+                    default => 'Unclassified',
+                };
+                $otherCapitalOutlay[$key] = self::addComponent($otherCapitalOutlay[$key], $a);
+            } else {
+                // No Component picked (a line saved before this field existed) or a name this split
+                // doesn't recognize — still counted toward the grand total, just under its own
+                // catch-all so nothing silently vanishes from the total.
+                $capitalUnclassified = self::addComponent($capitalUnclassified, $a);
+            }
+        }
+
+        $sumOf = function (array $rows): array {
+            $total = self::zeroComponent();
+            foreach ($rows as $row) {
+                $total = self::addComponent($total, $row);
+            }
+
+            return $total;
+        };
+
+        $projectDevelopment = self::addComponent($projectRelated['New Works'], $projectRelated['Carry-over Works']);
+        $projectRelatedTotal = $sumOf($projectRelated);
+        $otherCapitalOutlayTotal = $sumOf($otherCapitalOutlay);
+        $capitalOutlayTotal = self::addComponent(self::addComponent($projectRelatedTotal, $otherCapitalOutlayTotal), $capitalUnclassified);
+
+        $coe = $this->coeComponentBreakdown($fyWhere, $scopeWhere);
+        $grand = self::addComponent($capitalOutlayTotal, $coe['total']);
+
+        return [
+            'grand' => $grand,
+            'capital_outlay_total' => $capitalOutlayTotal,
+            'project_related_total' => $projectRelatedTotal,
+            'project_development' => $projectDevelopment,
+            'project_related' => $projectRelated,
+            'other_capital_outlay_total' => $otherCapitalOutlayTotal,
+            'other_capital_outlay' => $otherCapitalOutlay,
+            'capital_unclassified' => $capitalUnclassified,
+            'coe_total' => $coe['total'],
+            'ps' => $coe['ps'],
+            'mooe' => $coe['mooe'],
+        ];
+    }
+
     // -------------------------------------------------------------------------
     // Per Region — model
     // -------------------------------------------------------------------------
 
     /**
-     * DBM's own short labels for the 17 Regional offices (fims.responsibility_code, office_type =
-     * 'Regional'), keyed by rc_id (stable regardless of rc_name text) — confirmed against the live table:
-     * Region 1/2 fold their CAR counterpart's figures in silently (no separate "/CAR2" label — only
-     * Region I keeps the "/CAR" suffix), Region 9 gets "/ARMM" appended, and the four NCR sector offices
-     * drop the "NCR " prefix and "- Regional Office" suffix entirely. A Regional office this map doesn't
-     * recognize (a future new one) falls back to its own rc_name instead — see buildRegion() below.
+     * Each region's own "REGION {n} - APPROVED CORPORATE OPERATING BUDGET" section heading — same phrasing
+     * buildDetailed() uses for its own region_title once a single region is picked there. rc_code is an
+     * unrelated long numeric string (e.g. "35-074-0000009-000", not a short "R09" one), so the label comes
+     * off rc_name instead — every Regional office's own name ends in some form of "Regional Office" (see
+     * seed data _assets/sql/01 - fims/04 - seed_data/03 - fims_responsibility_code.sql: "Region 9 -
+     * Regional Office", "Region 3 Regional Office" — no dash at all for R01-R07, "NCR North Sector-
+     * Regional Office" — no space before ITS dash), so splitting on a fixed separator breaks on at least
+     * one of the 17 real rows. Stripping that trailing "Regional Office" (plus whatever, if anything,
+     * precedes it) off the END instead handles all 17 the same way.
      */
-    private const REGION_LABELS = [
-        'R01' => 'Region I/CAR', 'R02' => 'Region II', 'R03' => 'Region III', 'R04' => 'Region IV',
-        'R05' => 'Region V', 'R06' => 'Region VI', 'R07' => 'Region VII', 'R08' => 'Region VIII',
-        'R09' => 'Region IX/ARMM', 'R10' => 'Region X', 'R11' => 'Region XI', 'R12' => 'Region XII',
-        'R13' => 'Region XIII', 'NES' => 'East Sector', 'NNS' => 'North Sector', 'NWS' => 'West Sector',
-        'NSS' => 'South Sector',
-    ];
+    private static function regionTitleFromName(string $rcName): string
+    {
+        $label = trim((string) preg_replace('/\s*-?\s*Regional Office\s*$/i', '', $rcName)) ?: 'REGION';
+
+        return strtoupper($label).' - APPROVED CORPORATE OPERATING BUDGET';
+    }
 
     /**
-     * "Per Region" — a DBM submission report, same shape as "Per Component" (see buildComponent()'s own
-     * doc comment for the shared CAPITAL OUTLAY/PROJECT RELATED/OTHER CAPITAL OUTLAY/COE structure and the
-     * Proposed Budget/Beginning Balance/New Funds/Accounts Payable columns), EXCEPT the "Project
-     * Development" row breaks down by Region (see REGION_LABELS above) instead of by New Works/Carry-over
-     * Works — every other row (Housing Support, Land Acquisition/Assembly, Other Project Related Capital
-     * Outlay, OTHER CAPITAL OUTLAY's own two rows, COE's Personnel Services/MOOE) stays a single flat
-     * total, same as "Per Component". A Region's own total is its own requests PLUS every descendant
-     * office's (its Districts, via parent_rc_id — any depth) — the same descendant-closure rollup the
-     * previous "Per Region" report used, just restricted to Project Development's own two Sub-Components
-     * now instead of the whole CAPITAL OUTLAY total.
+     * "Per Region" — the SAME report as "Detailed" (detailedBreakdown() — Particulars/Proposed Amount/
+     * Amendment/Approved Amount, full Program -> Sub-Program -> Project tree, COE itemized by real account
+     * code), run ONCE PER Regional office instead of once across whatever scope is in effect — each region
+     * gets its own section (xlsxRegion()/htmlRegion()), led by its own regionTitleFromName() heading. A
+     * region's own section is its own requests PLUS every descendant office's (its Districts, via
+     * parent_rc_id — any depth).
      *
      * @param string $fiscalYr '' = every fiscal year
      * @param string $scopeRcId the RC the caller is limited to ('' = every RC), as resolved by
@@ -278,149 +407,33 @@ class BudgetReqCobReportService
             $scopeIds = trim($scopeRcId) !== '' ? (GlobalService::getRcIdsInScope($scopeRcId) ?: [$scopeRcId]) : null;
 
             $fyWhere = $fy !== null ? ' AND br.fiscal_yr = '.$fy : '';
-            $scopeWhere = $scopeIds !== null ? ' AND br.rc_id IN ('.self::inList($scopeIds).')' : '';
 
-            // Every CAPITAL OUTLAY Sub-Component EXCEPT Project Development (that one's broken down by
-            // Region below instead) — same categorization query/logic buildComponent() uses.
-            $rows = App\ExecuteRows(
-                "SELECT ct.name AS component_name, sct.name AS sub_component_name,
-                        COALESCE(SUM(li.proposed_amount), 0) AS proposed_budget,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'BEGINNING BALANCE'), 0) AS beginning_balance,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'NEW FUNDS'), 0) AS new_funds,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'ACCOUNTS PAYABLE'), 0) AS accounts_payable
-                 FROM {$this->tableLineItems} li
-                 JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
-                 JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
-                 JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = brp.budget_reference_number
-                 LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
-                 LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
-                 WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}{$scopeWhere}
-                   AND COALESCE(UPPER(sct.name), '') NOT IN ('PROJECT DEVELOPMENT - NEW WORKS', 'PROJECT DEVELOPMENT - CARRY-OVER WORKS')
-                 GROUP BY ct.name, sct.name",
-                'DB'
-            ) ?: [];
-
-            $projectRelatedOther = [
-                'Housing Support' => self::zeroComponent(),
-                'Land Acquisition/Assembly' => self::zeroComponent(),
-                'Other Project Related Capital Outlay' => self::zeroComponent(),
-                'Unclassified' => self::zeroComponent(),
-            ];
-            $otherCapitalOutlay = [
-                'NHA Building Construction and Repair' => self::zeroComponent(),
-                'Equipment Outlay' => self::zeroComponent(),
-                'Unclassified' => self::zeroComponent(),
-            ];
-            $capitalUnclassified = self::zeroComponent();
-
-            foreach ($rows as $row) {
-                $a = self::amtComponent($row);
-                $componentName = strtoupper(trim((string) ($row['component_name'] ?? '')));
-                $subComponentName = strtoupper(trim((string) ($row['sub_component_name'] ?? '')));
-
-                if ($componentName === 'CAPITAL OUTLAY') {
-                    $key = match ($subComponentName) {
-                        'HOUSING SUPPORT' => 'Housing Support',
-                        'LAND ACQUISITION/ASSEMBLY' => 'Land Acquisition/Assembly',
-                        'OTHER PROJECT RELATED CAPITAL OUTLAY' => 'Other Project Related Capital Outlay',
-                        default => 'Unclassified',
-                    };
-                    $projectRelatedOther[$key] = self::addComponent($projectRelatedOther[$key], $a);
-                } elseif ($componentName === 'OTHER-CAPITAL OUTLAY') {
-                    $key = match ($subComponentName) {
-                        'NHA BUILDING CONSTRUCTION AND REPAIR' => 'NHA Building Construction and Repair',
-                        'EQUIPMENT OUTLAY' => 'Equipment Outlay',
-                        default => 'Unclassified',
-                    };
-                    $otherCapitalOutlay[$key] = self::addComponent($otherCapitalOutlay[$key], $a);
-                } else {
-                    $capitalUnclassified = self::addComponent($capitalUnclassified, $a);
-                }
-            }
-
-            // Project Development, by Region — every Regional office the caller may see (rc_code order,
-            // same list/order the previous "Per Region" report used).
+            // Every Regional office the caller may see (rc_code order, same list/order the previous "Per
+            // Region" report used).
             $regionWhere = "WHERE office_type = 'Regional'".($scopeIds !== null ? ' AND rc_id IN ('.self::inList($scopeIds).')' : '');
             $regions = App\ExecuteRows(
-                "SELECT rc_id, rc_name, rc_code FROM fims.responsibility_code {$regionWhere} ORDER BY rc_code ASC NULLS LAST, rc_name ASC",
+                "SELECT rc_id, rc_name FROM fims.responsibility_code {$regionWhere} ORDER BY rc_code ASC NULLS LAST, rc_name ASC",
                 'DB'
             ) ?: [];
 
-            // Same descendant-closure rollup the previous "Per Region" report used (a Region's own
-            // requests PLUS every descendant office's, via parent_rc_id, any depth) — restricted to
-            // Project Development's own two Sub-Components instead of the whole CAPITAL OUTLAY total.
-            // $scopeWhere is NOT applied here (same as before): the region_tree starts from every Regional
-            // office unconditionally, and scoping instead happens below, by only iterating $regions (which
-            // IS scoped).
-            $pdRows = App\ExecuteRows(
-                "WITH RECURSIVE region_tree AS (
-                    SELECT rc_id AS region_id, rc_id FROM fims.responsibility_code WHERE office_type = 'Regional'
-                    UNION ALL
-                    SELECT rt.region_id, child.rc_id
-                    FROM fims.responsibility_code child
-                    JOIN region_tree rt ON child.parent_rc_id = rt.rc_id
-                 )
-                 SELECT rt.region_id,
-                        COALESCE(SUM(li.proposed_amount), 0) AS proposed_budget,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'BEGINNING BALANCE'), 0) AS beginning_balance,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'NEW FUNDS'), 0) AS new_funds,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'ACCOUNTS PAYABLE'), 0) AS accounts_payable
-                 FROM region_tree rt
-                 JOIN {$this->tableBudgetReq} br ON br.rc_id = rt.rc_id
-                 JOIN {$this->tableLineItems} li ON li.budget_reference_number = br.budget_reference_number
-                 LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
-                 LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
-                 WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}
-                   AND UPPER(ct.name) = 'CAPITAL OUTLAY'
-                   AND UPPER(sct.name) IN ('PROJECT DEVELOPMENT - NEW WORKS', 'PROJECT DEVELOPMENT - CARRY-OVER WORKS')
-                 GROUP BY rt.region_id",
-                'DB'
-            ) ?: [];
-            $pdByRegion = [];
-            foreach ($pdRows as $row) {
-                $pdByRegion[(string) $row['region_id']] = self::amtComponent($row);
-            }
-
-            $regionRows = [];
-            $projectDevelopment = self::zeroComponent();
+            // One full detailedBreakdown() PER region, scoped to that region's own descendant closure
+            // (getRcIdsInScope() walks parent_rc_id DOWN from the region's own rc_id, so this is the
+            // region itself plus every District under it) — not intersected with the caller's own scope
+            // again: $regions above is already limited to it, so only a region the caller may see ever
+            // reaches this loop in the first place.
+            $regionSections = [];
             foreach ($regions as $rg) {
-                $a = $pdByRegion[(string) $rg['rc_id']] ?? self::zeroComponent();
-                $label = self::REGION_LABELS[(string) $rg['rc_id']] ?? (string) $rg['rc_name'];
-                $regionRows[] = ['label' => $label] + $a;
-                $projectDevelopment = self::addComponent($projectDevelopment, $a);
+                $rgIds = GlobalService::getRcIdsInScope((string) $rg['rc_id']) ?: [(string) $rg['rc_id']];
+                $rgScopeWhere = ' AND br.rc_id IN ('.self::inList($rgIds).')';
+                $regionSections[] = [
+                    'title' => self::regionTitleFromName((string) $rg['rc_name']),
+                ] + $this->detailedBreakdown($fyWhere, $rgScopeWhere);
             }
-
-            $sumOf = function (array $rows): array {
-                $total = self::zeroComponent();
-                foreach ($rows as $row) {
-                    $total = self::addComponent($total, $row);
-                }
-
-                return $total;
-            };
-
-            $projectRelatedTotal = self::addComponent($projectDevelopment, $sumOf($projectRelatedOther));
-            $otherCapitalOutlayTotal = $sumOf($otherCapitalOutlay);
-            $capitalOutlayTotal = self::addComponent(self::addComponent($projectRelatedTotal, $otherCapitalOutlayTotal), $capitalUnclassified);
-
-            $coe = $this->coeComponentBreakdown($fyWhere, $scopeWhere);
-            $grand = self::addComponent($capitalOutlayTotal, $coe['total']);
 
             return ['success' => true, 'data' => [
                 'fiscal_yr' => $fy,
                 'generated' => date('F j, Y'),
-                'grand' => $grand,
-                'capital_outlay_total' => $capitalOutlayTotal,
-                'project_related_total' => $projectRelatedTotal,
-                'project_development' => $projectDevelopment,
-                'regions' => $regionRows,
-                'project_related_other' => $projectRelatedOther,
-                'other_capital_outlay_total' => $otherCapitalOutlayTotal,
-                'other_capital_outlay' => $otherCapitalOutlay,
-                'capital_unclassified' => $capitalUnclassified,
-                'coe_total' => $coe['total'],
-                'ps' => $coe['ps'],
-                'mooe' => $coe['mooe'],
+                'regions' => $regionSections,
             ]];
         } catch (\Throwable $e) {
             App\LogError('BudgetReqCobReportService::buildRegion '.$e->getMessage());
@@ -430,87 +443,33 @@ class BudgetReqCobReportService
     }
 
     /**
-     * Its own header/row layout — NOT xlsxCommon()/xlsxHeader() (hardcoded to the Proposed/Approved
-     * two-column shape; see xlsxComponent()'s own doc comment, which this mirrors — same four columns,
-     * in Millions). Same REGION/PROGRAM/PROJECT LOCATION label column and date row as every other mode.
+     * One xlsxHeader() + xlsxDetailedRows() block PER region (buildRegion() — see its own doc comment),
+     * each led by its own section-title row (xlsxHeader()'s own $title param) in place of the usual bare
+     * FY/date label, with a blank gap row before every region after the first. Same Proposed/Amendment/
+     * Approved columns xlsxDetailed() uses (NOT the Millions-based four-column shape xlsxComponent() uses)
+     * — this report IS "Detailed", just repeated once per region.
      */
     public function xlsxRegion(array $m): string
     {
         $x = new XlsxWriter('Per Region');
+        [$s, $amountRow] = $this->xlsxCommon($x);
 
-        $s = [
-            'date' => $x->style(['font' => $this->font(['bold' => true, 'color' => self::HEAD])]),
-            'th' => $x->style(['font' => $this->font(['bold' => true, 'color' => 'FFFFFF']), 'fill' => self::HEAD, 'border' => 'FFFFFF',
-                'align' => ['h' => 'center', 'v' => 'center', 'wrap' => true]]),
-            'labelHead' => $x->style(['font' => $this->font(['bold' => true]), 'border' => self::LINE, 'align' => ['h' => 'left', 'v' => 'center', 'wrap' => true]]),
-        ];
-        $totalBase = ['font' => $this->font(['bold' => true]), 'fill' => self::TOTAL_FILL, 'border' => self::LINE];
-        $s['totalLabel'] = $x->style($totalBase + ['align' => ['h' => 'left', 'v' => 'center']]);
-        $s['totalNum'] = $x->style($totalBase + ['align' => ['h' => 'right', 'v' => 'center'], 'numFmt' => self::NUM_FMT_MILLIONS]);
-        $s['labelBold'] = $x->style(['font' => $this->font(['bold' => true]), 'border' => self::LINE, 'align' => ['h' => 'left', 'v' => 'center']]);
-        $s['numBold'] = $x->style(['font' => $this->font(['bold' => true]), 'border' => self::LINE, 'align' => ['h' => 'right', 'v' => 'center'], 'numFmt' => self::NUM_FMT_MILLIONS]);
         $sLabelLvl = [];
-        foreach ([1, 2, 3] as $lvl) {
+        foreach ([1, 2, 3, 4] as $lvl) {
             $sLabelLvl[$lvl] = $x->style(['font' => $this->font(), 'border' => self::LINE, 'align' => ['h' => 'left', 'v' => 'center', 'indent' => $lvl]]);
         }
-        $sNum = $x->style(['font' => $this->font(), 'border' => self::LINE, 'align' => ['h' => 'right', 'v' => 'center'], 'numFmt' => self::NUM_FMT_MILLIONS]);
-
-        $amountRow = function (int &$r, string $label, array $a, int $labelStyle, int $numStyle) use ($x): void {
-            $x->set($r, 0, $label, $labelStyle);
-            $x->set($r, 1, $a['proposed_budget'] / self::MILLION, $numStyle);
-            $x->set($r, 2, $a['beginning_balance'] / self::MILLION, $numStyle);
-            $x->set($r, 3, $a['new_funds'] / self::MILLION, $numStyle);
-            $x->set($r, 4, $a['accounts_payable'] / self::MILLION, $numStyle);
-            $r++;
-        };
+        $sNum = $x->style(['font' => $this->font(), 'border' => self::LINE, 'align' => ['h' => 'right', 'v' => 'center'], 'numFmt' => self::NUM_FMT]);
 
         $r = 0;
-        $x->set($r, 0, $m['fiscal_yr'] !== null ? 'FY '.$m['fiscal_yr'].'   |   '.$m['generated'] : 'All Fiscal Years   |   '.$m['generated'], $s['date']);
-        $x->set($r, 1, 'PROPOSED BUDGET (in Millions)', $s['th']);
-        $x->set($r, 2, 'BEGINNING BALANCE (in Millions)', $s['th']);
-        $x->set($r, 3, 'NEW FUNDS (in Millions)', $s['th']);
-        $x->set($r, 4, 'ACCOUNTS PAYABLE (in Millions)', $s['th']);
-        $x->rowHeight($r, 32);
-        $r++;
-
-        $x->set($r, 0, "REGION/PROGRAM/PROJECT\nLOCATION (City/Municipality)", $s['labelHead']);
-        $x->rowHeight($r, 32);
-        $r++;
-
-        $x->rowHeight($r++, 8);   // spacer rows, same as every other mode's xlsxHeader()
-        $x->rowHeight($r++, 8);
-
-        $amountRow($r, 'TOTAL', $m['grand'], $s['totalLabel'], $s['totalNum']);
-        $amountRow($r, 'CAPITAL OUTLAY', $m['capital_outlay_total'], $s['labelBold'], $s['numBold']);
-        $amountRow($r, 'PROJECT RELATED', $m['project_related_total'], $sLabelLvl[1], $sNum);
-        $amountRow($r, 'Project Development', $m['project_development'], $sLabelLvl[2], $sNum);
-        foreach ($m['regions'] as $rg) {
-            $amountRow($r, $rg['label'], $rg, $sLabelLvl[3], $sNum);
+        foreach ($m['regions'] as $i => $rg) {
+            if ($i > 0) {
+                $x->rowHeight($r++, 10);   // gap row between one region's section and the next
+            }
+            $r = $this->xlsxHeader($x, $m, $s, $r, $rg['title']);
+            $this->xlsxDetailedRows($r, $rg, $amountRow, $s, $sLabelLvl, $sNum);
         }
-        $amountRow($r, 'Housing Support', $m['project_related_other']['Housing Support'], $sLabelLvl[2], $sNum);
-        $amountRow($r, 'Land Acquisition/Assembly', $m['project_related_other']['Land Acquisition/Assembly'], $sLabelLvl[2], $sNum);
-        $amountRow($r, 'Other Project Related Capital Outlay', $m['project_related_other']['Other Project Related Capital Outlay'], $sLabelLvl[2], $sNum);
-        if (abs($m['project_related_other']['Unclassified']['proposed_budget']) >= 0.005) {
-            $amountRow($r, 'Unclassified', $m['project_related_other']['Unclassified'], $sLabelLvl[2], $sNum);
-        }
-        $amountRow($r, 'OTHER CAPITAL OUTLAY', $m['other_capital_outlay_total'], $sLabelLvl[1], $sNum);
-        $amountRow($r, 'NHA Building Construction and Repair', $m['other_capital_outlay']['NHA Building Construction and Repair'], $sLabelLvl[2], $sNum);
-        $amountRow($r, 'Equipment Outlay', $m['other_capital_outlay']['Equipment Outlay'], $sLabelLvl[2], $sNum);
-        if (abs($m['other_capital_outlay']['Unclassified']['proposed_budget']) >= 0.005) {
-            $amountRow($r, 'Unclassified', $m['other_capital_outlay']['Unclassified'], $sLabelLvl[2], $sNum);
-        }
-        if (abs($m['capital_unclassified']['proposed_budget']) >= 0.005) {
-            $amountRow($r, 'Unclassified', $m['capital_unclassified'], $sLabelLvl[1], $sNum);
-        }
-        $amountRow($r, 'COE', $m['coe_total'], $s['labelBold'], $s['numBold']);
-        $amountRow($r, 'Personnel Services', $m['ps'], $sLabelLvl[1], $sNum);
-        $amountRow($r, 'MOOE', $m['mooe'], $sLabelLvl[1], $sNum);
 
-        $x->colWidth(0, 48);
-        $x->colWidth(1, 20);
-        $x->colWidth(2, 20);
-        $x->colWidth(3, 20);
-        $x->colWidth(4, 20);
+        $this->xlsxColWidths($x, 60);
 
         return $x->render();
     }
@@ -921,10 +880,10 @@ class BudgetReqCobReportService
     }
 
     /**
-     * Its own header/row layout — same reasoning as xlsxComponent()/xlsxRegion() (this report's own four
-     * columns, in Millions, not xlsxCommon()/xlsxHeader()'s Proposed/Approved shape). "Project Development"
-     * nests one level deeper than xlsxRegion() (Program -> Sub-Program -> Project, 3 levels, vs. a flat
-     * Region list), so this uses indent levels 1-5 instead of 1-3.
+     * Its own header/row layout — same reasoning as xlsxComponent() (this report's own four columns, in
+     * Millions, not xlsxCommon()/xlsxHeader()'s Proposed/Approved shape). "Project Development" nests a
+     * full Program -> Sub-Program -> Project tree (3 levels) instead of xlsxComponent()'s flat New Works/
+     * Carry-over Works split, so this uses indent levels 1-5 instead of 1-3.
      */
     public function xlsxProgramSummary(array $m): string
     {
@@ -1038,138 +997,216 @@ class BudgetReqCobReportService
             $fyWhere = $fy !== null ? ' AND br.fiscal_yr = '.$fy : '';
             $scopeWhere = $scopeIds !== null ? ' AND br.rc_id IN ('.self::inList($scopeIds).')' : '';
 
-            // CO: one row per line item, carrying its Program/Sub-Program/Project AND its own account code/title.
-            $rows = App\ExecuteRows(
-                "SELECT brp.program_code, pg.program_name,
-                        brp.sub_program_code, sp.sub_program_name,
-                        bprj.project_code, pj.project_name,
-                        coa.account_code, coa.account_title,
-                        li.proposed_amount, li.adjustment, li.suggested_amount, li.revised_amount
-                 FROM {$this->tableLineItems} li
-                 JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
-                 JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
-                 JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = brp.budget_reference_number
-                 LEFT JOIN {$this->tableProgram} pg ON pg.program_code = brp.program_code
-                 LEFT JOIN {$this->tableSubProgram} sp ON sp.sub_program_code = brp.sub_program_code
-                 LEFT JOIN {$this->tableProject} pj ON pj.project_code = bprj.project_code
-                 LEFT JOIN fims.chart_of_accounts coa ON coa.account_id = li.account_id
-                 WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}{$scopeWhere}
-                 ORDER BY brp.program_code ASC NULLS LAST, brp.sub_program_code ASC NULLS LAST,
-                          bprj.project_code ASC NULLS LAST, coa.account_code ASC NULLS LAST",
-                'DB'
-            ) ?: [];
-
-            $programs = [];
-            foreach ($rows as $row) {
-                $progCode = (string) ($row['program_code'] ?? '');
-                $subCode = (string) ($row['sub_program_code'] ?? '');
-                $projCode = (string) ($row['project_code'] ?? '');
-                $amt = [
-                    'proposed' => (float) $row['proposed_amount'],
-                    'amendment' => (float) $row['adjustment'],
-                    'approved' => (float) $row['suggested_amount'],
-                    'amended' => (float) $row['revised_amount'],
-                ];
-
-                if (!isset($programs[$progCode])) {
-                    $programs[$progCode] = [
-                        'label' => (string) ($row['program_name'] ?: ($progCode !== '' ? $progCode : 'No Program')),
-                    ] + self::zero() + ['subPrograms' => []];
-                }
-                if (!isset($programs[$progCode]['subPrograms'][$subCode])) {
-                    $programs[$progCode]['subPrograms'][$subCode] = [
-                        'label' => (string) ($row['sub_program_name'] ?: ($subCode !== '' ? $subCode : 'No Sub-Program')),
-                    ] + self::zero() + ['projects' => []];
-                }
-                if (!isset($programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode])) {
-                    $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode] = [
-                        'label' => (string) ($row['project_name'] ?: ($projCode !== '' ? $projCode : 'Untitled Project')),
-                    ] + self::zero() + ['lineItems' => []];
-                }
-
-                $accountCode = (string) ($row['account_code'] ?? '');
-                $accountTitle = (string) ($row['account_title'] ?? '');
-                $lineLabel = trim($accountCode.' '.$accountTitle) !== '' ? trim($accountCode.' — '.$accountTitle) : 'Unassigned Account';
-                $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode]['lineItems'][] = ['label' => $lineLabel] + $amt;
-
-                foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
-                    $programs[$progCode][$k] += $amt[$k];
-                    $programs[$progCode]['subPrograms'][$subCode][$k] += $amt[$k];
-                    $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode][$k] += $amt[$k];
+            // When this report is scoped to ONE specific Regional office (readone/budget-req-readone.php's
+            // "Detailed" card, which requires a region pick before printing — see bgrv_printRegionGo()),
+            // its title becomes e.g. "REGION 9 - APPROVED CORPORATE OPERATING BUDGET" instead of the plain
+            // "Detailed" every other caller (the Consolidated path, no scope at all) still gets — see
+            // htmlDetailed()'s own use of 'region_title' below. $scopeRcId here is the single rc_id the
+            // caller picked, BEFORE getRcIdsInScope() above expands it to include District descendants —
+            // exactly the row to look up. See regionTitleFromName()'s own doc comment for why rc_name
+            // (not rc_code) is the source, and why its trailing "Regional Office" has to be stripped rather
+            // than split on a fixed separator.
+            $regionTitle = null;
+            if (trim($scopeRcId) !== '') {
+                $regionRow = App\ExecuteRow(
+                    'SELECT rc_name FROM fims.responsibility_code WHERE rc_id = '
+                    .self::str($scopeRcId)." AND office_type = 'Regional'",
+                    'DB'
+                );
+                if ($regionRow) {
+                    $regionTitle = self::regionTitleFromName((string) ($regionRow['rc_name'] ?? ''));
                 }
             }
-
-            $programRows = [];
-            $coTotal = self::zero();
-            foreach ($programs as $p) {
-                $subPrograms = [];
-                foreach ($p['subPrograms'] as $sub) {
-                    $sub['projects'] = array_values($sub['projects']);
-                    $subPrograms[] = $sub;
-                }
-                $p['subPrograms'] = $subPrograms;
-                $programRows[] = $p;
-                foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
-                    $coTotal[$k] += $p[$k];
-                }
-            }
-
-            // COE: every headless line, itemized, grouped PS / MOOE / Other (same account-code prefix rule as coeBreakdown()).
-            $coeRows = App\ExecuteRows(
-                "SELECT CASE WHEN coa.account_code LIKE '5-01%' THEN 'PS' WHEN coa.account_code LIKE '5-02%' THEN 'MOOE' ELSE 'OTHER' END AS cls,
-                        coa.account_code, coa.account_title,
-                        li.proposed_amount, li.adjustment, li.suggested_amount, li.revised_amount
-                 FROM {$this->tableLineItems} li
-                 JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = li.budget_reference_number
-                 LEFT JOIN fims.chart_of_accounts coa ON coa.account_id = li.account_id
-                 WHERE li.budget_req_project_id IS NULL{$fyWhere}{$scopeWhere}
-                 ORDER BY cls ASC, coa.account_code ASC NULLS LAST",
-                'DB'
-            ) ?: [];
-
-            $coeGroups = ['PS' => self::zero() + ['items' => []], 'MOOE' => self::zero() + ['items' => []], 'OTHER' => self::zero() + ['items' => []]];
-            $coeTotal = self::zero();
-            foreach ($coeRows as $row) {
-                $cls = (string) ($row['cls'] ?? 'OTHER');
-                if (!isset($coeGroups[$cls])) {
-                    $cls = 'OTHER';
-                }
-                $amt = [
-                    'proposed' => (float) $row['proposed_amount'],
-                    'amendment' => (float) $row['adjustment'],
-                    'approved' => (float) $row['suggested_amount'],
-                    'amended' => (float) $row['revised_amount'],
-                ];
-                $accountCode = (string) ($row['account_code'] ?? '');
-                $accountTitle = (string) ($row['account_title'] ?? '');
-                $lineLabel = trim($accountCode.' '.$accountTitle) !== '' ? trim($accountCode.' — '.$accountTitle) : 'Unassigned Account';
-                $coeGroups[$cls]['items'][] = ['label' => $lineLabel] + $amt;
-                foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
-                    $coeGroups[$cls][$k] += $amt[$k];
-                    $coeTotal[$k] += $amt[$k];
-                }
-            }
-
-            $grand = [
-                'proposed' => $coTotal['proposed'] + $coeTotal['proposed'],
-                'amendment' => $coTotal['amendment'] + $coeTotal['amendment'],
-                'approved' => $coTotal['approved'] + $coeTotal['approved'],
-                'amended' => $coTotal['amended'] + $coeTotal['amended'],
-            ];
 
             return ['success' => true, 'data' => [
                 'fiscal_yr' => $fy,
                 'generated' => date('F j, Y'),
-                'grand' => $grand,
-                'co_total' => $coTotal,
-                'coe_total' => $coeTotal,
-                'programs' => $programRows,
-                'coe_groups' => $coeGroups,
-            ]];
+                'region_title' => $regionTitle,
+            ] + $this->detailedBreakdown($fyWhere, $scopeWhere)];
         } catch (\Throwable $e) {
             App\LogError('BudgetReqCobReportService::buildDetailed '.$e->getMessage());
 
             return ['success' => false, 'httpCode' => 500, 'message' => 'Failed to build the Detailed report.'];
+        }
+    }
+
+    /**
+     * The actual CO (Program -> Sub-Program -> Project -> line item) + COE (itemized by real account code)
+     * breakdown — shared by buildDetailed() (one aggregate across whatever scope is in effect) and
+     * buildRegion() (called once per Regional office, each with that region's own descendant-closure
+     * scope — see buildRegion()'s own doc comment for why "Per Region" is now exactly this report, just
+     * repeated). $fyWhere / $scopeWhere are the already-built ' AND br.xxx = …' fragments (possibly '').
+     *
+     * @return array{grand: array, co_total: array, coe_total: array, programs: array, coe_groups: array}
+     */
+    private function detailedBreakdown(string $fyWhere, string $scopeWhere): array
+    {
+        // CO: one row per line item, carrying its Program/Sub-Program/Project AND its own account code/title.
+        $rows = App\ExecuteRows(
+            "SELECT brp.program_code, pg.program_name,
+                    brp.sub_program_code, sp.sub_program_name,
+                    bprj.project_code, pj.project_name,
+                    coa.account_code, coa.account_title,
+                    li.proposed_amount, li.adjustment, li.suggested_amount, li.revised_amount
+             FROM {$this->tableLineItems} li
+             JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
+             JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
+             JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = brp.budget_reference_number
+             LEFT JOIN {$this->tableProgram} pg ON pg.program_code = brp.program_code
+             LEFT JOIN {$this->tableSubProgram} sp ON sp.sub_program_code = brp.sub_program_code
+             LEFT JOIN {$this->tableProject} pj ON pj.project_code = bprj.project_code
+             LEFT JOIN fims.chart_of_accounts coa ON coa.account_id = li.account_id
+             WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}{$scopeWhere}
+             ORDER BY brp.program_code ASC NULLS LAST, brp.sub_program_code ASC NULLS LAST,
+                      bprj.project_code ASC NULLS LAST, coa.account_code ASC NULLS LAST",
+            'DB'
+        ) ?: [];
+
+        $programs = [];
+        foreach ($rows as $row) {
+            $progCode = (string) ($row['program_code'] ?? '');
+            $subCode = (string) ($row['sub_program_code'] ?? '');
+            $projCode = (string) ($row['project_code'] ?? '');
+            $amt = [
+                'proposed' => (float) $row['proposed_amount'],
+                'amendment' => (float) $row['adjustment'],
+                'approved' => (float) $row['suggested_amount'],
+                'amended' => (float) $row['revised_amount'],
+            ];
+
+            if (!isset($programs[$progCode])) {
+                $programs[$progCode] = [
+                    'label' => (string) ($row['program_name'] ?: ($progCode !== '' ? $progCode : 'No Program')),
+                ] + self::zero() + ['subPrograms' => []];
+            }
+            if (!isset($programs[$progCode]['subPrograms'][$subCode])) {
+                $programs[$progCode]['subPrograms'][$subCode] = [
+                    'label' => (string) ($row['sub_program_name'] ?: ($subCode !== '' ? $subCode : 'No Sub-Program')),
+                ] + self::zero() + ['projects' => []];
+            }
+            if (!isset($programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode])) {
+                $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode] = [
+                    'label' => (string) ($row['project_name'] ?: ($projCode !== '' ? $projCode : 'Untitled Project')),
+                ] + self::zero() + ['lineItems' => []];
+            }
+
+            $accountCode = (string) ($row['account_code'] ?? '');
+            $accountTitle = (string) ($row['account_title'] ?? '');
+            $lineLabel = trim($accountCode.' '.$accountTitle) !== '' ? trim($accountCode.' — '.$accountTitle) : 'Unassigned Account';
+            $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode]['lineItems'][] = ['label' => $lineLabel] + $amt;
+
+            foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
+                $programs[$progCode][$k] += $amt[$k];
+                $programs[$progCode]['subPrograms'][$subCode][$k] += $amt[$k];
+                $programs[$progCode]['subPrograms'][$subCode]['projects'][$projCode][$k] += $amt[$k];
+            }
+        }
+
+        $programRows = [];
+        $coTotal = self::zero();
+        foreach ($programs as $p) {
+            $subPrograms = [];
+            foreach ($p['subPrograms'] as $sub) {
+                $sub['projects'] = array_values($sub['projects']);
+                $subPrograms[] = $sub;
+            }
+            $p['subPrograms'] = $subPrograms;
+            $programRows[] = $p;
+            foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
+                $coTotal[$k] += $p[$k];
+            }
+        }
+
+        // COE: every headless line, itemized, grouped PS / MOOE / Other (same account-code prefix rule as coeBreakdown()).
+        $coeRows = App\ExecuteRows(
+            "SELECT CASE WHEN coa.account_code LIKE '5-01%' THEN 'PS' WHEN coa.account_code LIKE '5-02%' THEN 'MOOE' ELSE 'OTHER' END AS cls,
+                    coa.account_code, coa.account_title,
+                    li.proposed_amount, li.adjustment, li.suggested_amount, li.revised_amount
+             FROM {$this->tableLineItems} li
+             JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = li.budget_reference_number
+             LEFT JOIN fims.chart_of_accounts coa ON coa.account_id = li.account_id
+             WHERE li.budget_req_project_id IS NULL{$fyWhere}{$scopeWhere}
+             ORDER BY cls ASC, coa.account_code ASC NULLS LAST",
+            'DB'
+        ) ?: [];
+
+        $coeGroups = ['PS' => self::zero() + ['items' => []], 'MOOE' => self::zero() + ['items' => []], 'OTHER' => self::zero() + ['items' => []]];
+        $coeTotal = self::zero();
+        foreach ($coeRows as $row) {
+            $cls = (string) ($row['cls'] ?? 'OTHER');
+            if (!isset($coeGroups[$cls])) {
+                $cls = 'OTHER';
+            }
+            $amt = [
+                'proposed' => (float) $row['proposed_amount'],
+                'amendment' => (float) $row['adjustment'],
+                'approved' => (float) $row['suggested_amount'],
+                'amended' => (float) $row['revised_amount'],
+            ];
+            $accountCode = (string) ($row['account_code'] ?? '');
+            $accountTitle = (string) ($row['account_title'] ?? '');
+            $lineLabel = trim($accountCode.' '.$accountTitle) !== '' ? trim($accountCode.' — '.$accountTitle) : 'Unassigned Account';
+            $coeGroups[$cls]['items'][] = ['label' => $lineLabel] + $amt;
+            foreach (['proposed', 'amendment', 'approved', 'amended'] as $k) {
+                $coeGroups[$cls][$k] += $amt[$k];
+                $coeTotal[$k] += $amt[$k];
+            }
+        }
+
+        $grand = [
+            'proposed' => $coTotal['proposed'] + $coeTotal['proposed'],
+            'amendment' => $coTotal['amendment'] + $coeTotal['amendment'],
+            'approved' => $coTotal['approved'] + $coeTotal['approved'],
+            'amended' => $coTotal['amended'] + $coeTotal['amended'],
+        ];
+
+        return [
+            'grand' => $grand,
+            'co_total' => $coTotal,
+            'coe_total' => $coeTotal,
+            'programs' => $programRows,
+            'coe_groups' => $coeGroups,
+        ];
+    }
+
+    /**
+     * One detailedBreakdown() array's worth of rows (TOTAL down through COE's itemized PS/MOOE/Other
+     * groups) — shared by xlsxDetailed() (one call) and xlsxRegion() (called once per region, right after
+     * that region's own xlsxHeader() section — see xlsxRegion()'s own doc comment).
+     */
+    private function xlsxDetailedRows(int &$r, array $m, \Closure $amountRow, array $s, array $sLabelLvl, int $sNum): void
+    {
+        $amountRow($r, 'TOTAL', $m['grand'], $s['totalLabel'], $s['totalNum']);
+        $amountRow($r, 'CAPITAL OUTLAY', $m['co_total'], $s['labelBold'], $s['numBold']);
+        foreach ($m['programs'] as $prog) {
+            $amountRow($r, $prog['label'], $prog, $sLabelLvl[1], $sNum);
+            foreach ($prog['subPrograms'] as $sub) {
+                $amountRow($r, $sub['label'], $sub, $sLabelLvl[2], $sNum);
+                foreach ($sub['projects'] as $proj) {
+                    $amountRow($r, $proj['label'], $proj, $sLabelLvl[3], $sNum);
+                    // CO line items are never shown past the Project level — every one of them is saved
+                    // under the same "Work-in-Process Inventory" placeholder account (account_id 214,
+                    // see bgr_buildProgramPayload() in form/budget-req-form.php) until Budget Processing
+                    // re-codes it, so itemizing them here would only surface that internal placeholder,
+                    // not a real account breakdown — unlike COE below, whose line items DO carry the
+                    // office's own real PS/MOOE account. detailedBreakdown() still computes
+                    // $proj['lineItems'] (needed for the Project's own totals); this just doesn't render them.
+                    // foreach ($proj['lineItems'] as $li) {
+                    //     $amountRow($r, $li['label'], $li, $sLabelLvl[4], $sNum);
+                    // }
+                }
+            }
+        }
+        $amountRow($r, 'CORPORATE OPERATING EXPENDITURE', $m['coe_total'], $s['labelBold'], $s['numBold']);
+        foreach (['PS' => 'Personnel Services', 'MOOE' => 'MOOE', 'OTHER' => 'Other'] as $key => $groupLabel) {
+            $group = $m['coe_groups'][$key] ?? null;
+            if (!$group || !$group['items']) {
+                continue;
+            }
+            $amountRow($r, $groupLabel, $group, $sLabelLvl[2], $sNum);
+            foreach ($group['items'] as $li) {
+                $amountRow($r, $li['label'], $li, $sLabelLvl[3], $sNum);
+            }
         }
     }
 
@@ -1188,32 +1225,7 @@ class BudgetReqCobReportService
         $sNum = $x->style(['font' => $this->font(), 'border' => self::LINE, 'align' => ['h' => 'right', 'v' => 'center'], 'numFmt' => self::NUM_FMT]);
 
         $r = $this->xlsxHeader($x, $m, $s);
-
-        $amountRow($r, 'TOTAL', $m['grand'], $s['totalLabel'], $s['totalNum']);
-        $amountRow($r, 'CAPITAL OUTLAY', $m['co_total'], $s['labelBold'], $s['numBold']);
-        foreach ($m['programs'] as $prog) {
-            $amountRow($r, $prog['label'], $prog, $sLabelLvl[1], $sNum);
-            foreach ($prog['subPrograms'] as $sub) {
-                $amountRow($r, $sub['label'], $sub, $sLabelLvl[2], $sNum);
-                foreach ($sub['projects'] as $proj) {
-                    $amountRow($r, $proj['label'], $proj, $sLabelLvl[3], $sNum);
-                    foreach ($proj['lineItems'] as $li) {
-                        $amountRow($r, $li['label'], $li, $sLabelLvl[4], $sNum);
-                    }
-                }
-            }
-        }
-        $amountRow($r, 'CORPORATE OPERATING EXPENDITURE', $m['coe_total'], $s['labelBold'], $s['numBold']);
-        foreach (['PS' => 'Personnel Services', 'MOOE' => 'MOOE', 'OTHER' => 'Other'] as $key => $groupLabel) {
-            $group = $m['coe_groups'][$key] ?? null;
-            if (!$group || !$group['items']) {
-                continue;
-            }
-            $amountRow($r, $groupLabel, $group, $sLabelLvl[2], $sNum);
-            foreach ($group['items'] as $li) {
-                $amountRow($r, $li['label'], $li, $sLabelLvl[3], $sNum);
-            }
-        }
+        $this->xlsxDetailedRows($r, $m, $amountRow, $s, $sLabelLvl, $sNum);
 
         $this->xlsxColWidths($x, 60);
 
@@ -1278,100 +1290,10 @@ class BudgetReqCobReportService
             $fyWhere = $fy !== null ? ' AND br.fiscal_yr = '.$fy : '';
             $scopeWhere = $scopeIds !== null ? ' AND br.rc_id IN ('.self::inList($scopeIds).')' : '';
 
-            $rows = App\ExecuteRows(
-                "SELECT ct.name AS component_name, sct.name AS sub_component_name,
-                        COALESCE(SUM(li.proposed_amount), 0) AS proposed_budget,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'BEGINNING BALANCE'), 0) AS beginning_balance,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'NEW FUNDS'), 0) AS new_funds,
-                        COALESCE(SUM(li.proposed_amount) FILTER (WHERE li.source_of_fund = 'ACCOUNTS PAYABLE'), 0) AS accounts_payable
-                 FROM {$this->tableLineItems} li
-                 JOIN {$this->tableBudgetReqProject} bprj ON bprj.budget_req_project_id = li.budget_req_project_id
-                 JOIN {$this->tableBudgetReqProgram} brp ON brp.budget_req_program_id = bprj.budget_req_program_id
-                 JOIN {$this->tableBudgetReq} br ON br.budget_reference_number = brp.budget_reference_number
-                 LEFT JOIN {$this->tableComponentType} ct ON ct.component_type_id = li.component_id
-                 LEFT JOIN {$this->tableSubComponentType} sct ON sct.sub_component_type_id = li.sub_component_id
-                 WHERE li.budget_req_project_id IS NOT NULL{$this->noSuppSql()}{$fyWhere}{$scopeWhere}
-                 GROUP BY ct.name, sct.name",
-                'DB'
-            ) ?: [];
-
-            $projectRelated = [
-                'New Works' => self::zeroComponent(),
-                'Carry-over Works' => self::zeroComponent(),
-                'Housing Support' => self::zeroComponent(),
-                'Land Acquisition/Assembly' => self::zeroComponent(),
-                'Other Project Related Capital Outlay' => self::zeroComponent(),
-                'Unclassified' => self::zeroComponent(),
-            ];
-            $otherCapitalOutlay = [
-                'NHA Building Construction and Repair' => self::zeroComponent(),
-                'Equipment Outlay' => self::zeroComponent(),
-                'Unclassified' => self::zeroComponent(),
-            ];
-            $capitalUnclassified = self::zeroComponent();
-
-            foreach ($rows as $row) {
-                $a = self::amtComponent($row);
-                $componentName = strtoupper(trim((string) ($row['component_name'] ?? '')));
-                $subComponentName = strtoupper(trim((string) ($row['sub_component_name'] ?? '')));
-
-                if ($componentName === 'CAPITAL OUTLAY') {
-                    $key = match ($subComponentName) {
-                        'PROJECT DEVELOPMENT - NEW WORKS' => 'New Works',
-                        'PROJECT DEVELOPMENT - CARRY-OVER WORKS' => 'Carry-over Works',
-                        'HOUSING SUPPORT' => 'Housing Support',
-                        'LAND ACQUISITION/ASSEMBLY' => 'Land Acquisition/Assembly',
-                        'OTHER PROJECT RELATED CAPITAL OUTLAY' => 'Other Project Related Capital Outlay',
-                        default => 'Unclassified',
-                    };
-                    $projectRelated[$key] = self::addComponent($projectRelated[$key], $a);
-                } elseif ($componentName === 'OTHER-CAPITAL OUTLAY') {
-                    $key = match ($subComponentName) {
-                        'NHA BUILDING CONSTRUCTION AND REPAIR' => 'NHA Building Construction and Repair',
-                        'EQUIPMENT OUTLAY' => 'Equipment Outlay',
-                        default => 'Unclassified',
-                    };
-                    $otherCapitalOutlay[$key] = self::addComponent($otherCapitalOutlay[$key], $a);
-                } else {
-                    // No Component picked (a line saved before this field existed) or a name this split
-                    // doesn't recognize — still counted toward the grand total, just under its own
-                    // catch-all so nothing silently vanishes from TOTAL.
-                    $capitalUnclassified = self::addComponent($capitalUnclassified, $a);
-                }
-            }
-
-            $sumOf = function (array $rows): array {
-                $total = self::zeroComponent();
-                foreach ($rows as $row) {
-                    $total = self::addComponent($total, $row);
-                }
-
-                return $total;
-            };
-
-            $projectDevelopment = self::addComponent($projectRelated['New Works'], $projectRelated['Carry-over Works']);
-            $projectRelatedTotal = $sumOf($projectRelated);
-            $otherCapitalOutlayTotal = $sumOf($otherCapitalOutlay);
-            $capitalOutlayTotal = self::addComponent(self::addComponent($projectRelatedTotal, $otherCapitalOutlayTotal), $capitalUnclassified);
-
-            $coe = $this->coeComponentBreakdown($fyWhere, $scopeWhere);
-            $grand = self::addComponent($capitalOutlayTotal, $coe['total']);
-
             return ['success' => true, 'data' => [
                 'fiscal_yr' => $fy,
                 'generated' => date('F j, Y'),
-                'grand' => $grand,
-                'capital_outlay_total' => $capitalOutlayTotal,
-                'project_related_total' => $projectRelatedTotal,
-                'project_development' => $projectDevelopment,
-                'project_related' => $projectRelated,
-                'other_capital_outlay_total' => $otherCapitalOutlayTotal,
-                'other_capital_outlay' => $otherCapitalOutlay,
-                'capital_unclassified' => $capitalUnclassified,
-                'coe_total' => $coe['total'],
-                'ps' => $coe['ps'],
-                'mooe' => $coe['mooe'],
-            ]];
+            ] + $this->componentBreakdown($fyWhere, $scopeWhere)];
         } catch (\Throwable $e) {
             App\LogError('BudgetReqCobReportService::buildComponent '.$e->getMessage());
 
@@ -1506,10 +1428,14 @@ class BudgetReqCobReportService
             . '</tr>';
     }
 
-    /** Wraps $bodyRows (<tr>…) in a full HTML document — title, date, the amount column headers, ready for Dompdf. */
-    private function htmlDoc(string $title, array $m, string $bodyRows): string
+    /** Wraps $bodyRows (<tr>…) in a full HTML document — title, date, the amount column headers, ready for
+     *  Dompdf. $standaloneTitle = true prints $title verbatim as the <h1> (e.g. htmlDetailed()'s own
+     *  "REGION 3 APPROVED CORPORATE OPERATING BUDGET" once a single region is picked) instead of the usual
+     *  "$title — National Housing Authority" every other caller still gets. */
+    private function htmlDoc(string $title, array $m, string $bodyRows, bool $standaloneTitle = false): string
     {
         $dateLine = $m['fiscal_yr'] !== null ? 'FY ' . $m['fiscal_yr'] : 'All Fiscal Years';
+        $h1 = $standaloneTitle ? self::esc($title) : self::esc($title) . ' — National Housing Authority';
 
         return '<!doctype html><html><head><meta charset="utf-8"><title>' . self::esc($title) . '</title><style>'
             . 'body{font-family:Arial,Helvetica,sans-serif;font-size:9pt;color:#1A1B21;margin:0}'
@@ -1526,9 +1452,9 @@ class BudgetReqCobReportService
             . 'thead{display:table-header-group}'
             . '@page{margin:10mm}'
             . '</style></head><body>'
-            . '<h1>' . self::esc($title) . ' — National Housing Authority</h1>'
+            . '<h1>' . $h1 . '</h1>'
             . '<p class="meta">' . self::esc($dateLine) . ' &nbsp;|&nbsp; Generated ' . self::esc($m['generated']) . '</p>'
-            . '<table><thead><tr><th>Region/Program/Project</th><th class="n">Proposed Amount</th><th class="n">Amendment</th><th class="n">Approved Amount</th>'
+            . '<table><thead><tr><th>Particulars</th><th class="n">Proposed Amount</th><th class="n">Amendment</th><th class="n">Approved Amount</th>'
             // TEMP: Amended Amount column hidden for now — uncomment the next line (together with the
             // amended <td> in htmlRow()) to restore it.
             // . '<th class="n">Amended Amount</th>'
@@ -1538,39 +1464,19 @@ class BudgetReqCobReportService
     }
 
     /**
-     * "Per Region" — same shape as htmlComponent() (see buildRegion()'s own doc comment), not built on
-     * htmlDoc() for the same reason htmlComponent() isn't: this report's own four "(in Millions)" columns,
-     * not the Proposed/Amendment/Approved/Amended shape htmlDoc() is hardcoded to.
+     * "Per Region" — one full htmlDetailedRows() + its own title/meta/table section PER region
+     * (buildRegion() — see its own doc comment), stacked one after another, each starting a fresh printed
+     * page (CSS page-break, see htmlMultiDoc()) — the SAME report as "Detailed", just repeated once per
+     * region instead of run once across whatever scope is in effect.
      */
     public function htmlRegion(array $m): string
     {
-        $rows = self::htmlComponentRow('TOTAL', $m['grand'], 0, true, true)
-            . self::htmlComponentRow('CAPITAL OUTLAY', $m['capital_outlay_total'], 0, true)
-            . self::htmlComponentRow('PROJECT RELATED', $m['project_related_total'], 1)
-            . self::htmlComponentRow('Project Development', $m['project_development'], 2);
+        $sections = '';
         foreach ($m['regions'] as $rg) {
-            $rows .= self::htmlComponentRow($rg['label'], $rg, 3);
+            $sections .= $this->htmlDetailedSection($rg['title'], $rg, $m);
         }
-        $rows .= self::htmlComponentRow('Housing Support', $m['project_related_other']['Housing Support'], 2)
-            . self::htmlComponentRow('Land Acquisition/Assembly', $m['project_related_other']['Land Acquisition/Assembly'], 2)
-            . self::htmlComponentRow('Other Project Related Capital Outlay', $m['project_related_other']['Other Project Related Capital Outlay'], 2);
-        if (abs($m['project_related_other']['Unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['project_related_other']['Unclassified'], 2);
-        }
-        $rows .= self::htmlComponentRow('OTHER CAPITAL OUTLAY', $m['other_capital_outlay_total'], 1)
-            . self::htmlComponentRow('NHA Building Construction and Repair', $m['other_capital_outlay']['NHA Building Construction and Repair'], 2)
-            . self::htmlComponentRow('Equipment Outlay', $m['other_capital_outlay']['Equipment Outlay'], 2);
-        if (abs($m['other_capital_outlay']['Unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['other_capital_outlay']['Unclassified'], 2);
-        }
-        if (abs($m['capital_unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['capital_unclassified'], 1);
-        }
-        $rows .= self::htmlComponentRow('COE', $m['coe_total'], 0, true)
-            . self::htmlComponentRow('Personnel Services', $m['ps'], 1)
-            . self::htmlComponentRow('MOOE', $m['mooe'], 1);
 
-        return $this->htmlComponentDoc('Per Region', $m, $rows);
+        return $this->htmlMultiDoc('Per Region', $sections);
     }
 
     public function htmlProgram(array $m): string
@@ -1635,9 +1541,12 @@ class BudgetReqCobReportService
         return $this->htmlComponentDoc('Program', $m, $rows);
     }
 
-    /** Same tree as htmlProgram(), one level deeper (each Project's own line items), and the CORPORATE
-     *  OPERATING EXPENDITURE section itemized by PS/MOOE/Other group instead of just its subtotal. */
-    public function htmlDetailed(array $m): string
+    /**
+     * One detailedBreakdown() array's worth of <tr> rows (TOTAL down through COE's itemized PS/MOOE/Other
+     * groups) — shared by htmlDetailed() (one call) and htmlRegion() (called once per region, inside its
+     * own htmlDetailedSection() — see htmlRegion()'s own doc comment).
+     */
+    private static function htmlDetailedRows(array $m): string
     {
         $rows = self::htmlRow('TOTAL', $m['grand'], 0, true, true)
             . self::htmlRow('CAPITAL OUTLAY', $m['co_total'], 0, true);
@@ -1647,9 +1556,10 @@ class BudgetReqCobReportService
                 $rows .= self::htmlRow($sub['label'], $sub, 2);
                 foreach ($sub['projects'] as $proj) {
                     $rows .= self::htmlRow($proj['label'], $proj, 3);
-                    foreach ($proj['lineItems'] as $li) {
-                        $rows .= self::htmlRow($li['label'], $li, 4);
-                    }
+                    // CO line items hidden past the Project level — see the same comment in xlsxDetailedRows().
+                    // foreach ($proj['lineItems'] as $li) {
+                    //     $rows .= self::htmlRow($li['label'], $li, 4);
+                    // }
                 }
             }
         }
@@ -1665,7 +1575,66 @@ class BudgetReqCobReportService
             }
         }
 
-        return $this->htmlDoc('Detailed', $m, $rows);
+        return $rows;
+    }
+
+    /** Same tree as htmlProgram(), one level deeper (each Project's own line items), and the CORPORATE
+     *  OPERATING EXPENDITURE section itemized by PS/MOOE/Other group instead of just its subtotal. */
+    public function htmlDetailed(array $m): string
+    {
+        $rows = self::htmlDetailedRows($m);
+
+        // 'region_title' (set by buildDetailed() above) is only present when this report is scoped to ONE
+        // specific Regional office — the Consolidated path (no region picked) still gets the plain
+        // "Detailed — National Housing Authority" title every other mode uses.
+        return $m['region_title'] !== null
+            ? $this->htmlDoc($m['region_title'], $m, $rows, true)
+            : $this->htmlDoc('Detailed', $m, $rows);
+    }
+
+    /**
+     * One region's own "{title}" heading + meta line + its own full table (htmlDetailedRows()) — the
+     * per-region building block htmlRegion() stacks one after another. $topM carries the shared fiscal_yr/
+     * generated (same for every region in one "Per Region" run); $rg is that one region's own
+     * detailedBreakdown() + 'title'.
+     */
+    private function htmlDetailedSection(string $title, array $rg, array $topM): string
+    {
+        $dateLine = $topM['fiscal_yr'] !== null ? 'FY '.$topM['fiscal_yr'] : 'All Fiscal Years';
+
+        return '<div class="region-section">'
+            . '<h1>'.self::esc($title).'</h1>'
+            . '<p class="meta">'.self::esc($dateLine).' &nbsp;|&nbsp; Generated '.self::esc($topM['generated']).'</p>'
+            . '<table><thead><tr><th>Particulars</th><th class="n">Proposed Amount</th><th class="n">Amendment</th><th class="n">Approved Amount</th></tr></thead>'
+            . '<tbody>'.self::htmlDetailedRows($rg).'</tbody></table>'
+            . '</div>';
+    }
+
+    /**
+     * Wraps several htmlDetailedSection() blocks (already-complete <h1>/<p>/<table> markup) in one HTML
+     * document — htmlRegion() only. Same page shell/CSS htmlDoc() uses, minus the single hardcoded title/
+     * table (there isn't just one here), plus a page-break before every section but the first so each
+     * region prints starting on its own page, same as if it had been its own separate "Detailed" export.
+     */
+    private function htmlMultiDoc(string $docTitle, string $sectionsHtml): string
+    {
+        return '<!doctype html><html><head><meta charset="utf-8"><title>'.self::esc($docTitle).'</title><style>'
+            . 'body{font-family:Arial,Helvetica,sans-serif;font-size:9pt;color:#1A1B21;margin:0}'
+            . 'h1{font-size:14pt;margin:0 0 2px;color:#1F497D}'
+            . 'p.meta{margin:0 0 12px;color:#62657E;font-size:9pt}'
+            . 'table{border-collapse:collapse;width:100%}'
+            . 'th{background:#1F497D;color:#fff;text-align:left;padding:5px 6px;font-size:8.5pt}'
+            . 'th.n{text-align:right;white-space:nowrap}'
+            . 'td{padding:4px 6px;border-bottom:1px solid #D9D9D9;vertical-align:top}'
+            . 'td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
+            . 'tr.b td{font-weight:bold}'
+            . 'tr.fill td{background:#D9D9D9}'
+            . 'tr{page-break-inside:avoid}'
+            . 'thead{display:table-header-group}'
+            . '.region-section{page-break-before:always}'
+            . '.region-section:first-child{page-break-before:auto}'
+            . '@page{margin:10mm}'
+            . '</style></head><body>'.$sectionsHtml.'</body></html>';
     }
 
     /** Same shape as fmtAmt(), but divided into Millions first and shown to 3 decimals instead of 2 — "Per
@@ -1706,37 +1675,51 @@ class BudgetReqCobReportService
     public function htmlComponent(array $m): string
     {
         $rows = self::htmlComponentRow('TOTAL', $m['grand'], 0, true, true)
-            . self::htmlComponentRow('CAPITAL OUTLAY', $m['capital_outlay_total'], 0, true)
-            . self::htmlComponentRow('PROJECT RELATED', $m['project_related_total'], 1)
-            . self::htmlComponentRow('Project Development', $m['project_development'], 2)
-            . self::htmlComponentRow('New Works', $m['project_related']['New Works'], 3)
-            . self::htmlComponentRow('Carry-over Works', $m['project_related']['Carry-over Works'], 3)
-            . self::htmlComponentRow('Housing Support', $m['project_related']['Housing Support'], 2)
-            . self::htmlComponentRow('Land Acquisition/Assembly', $m['project_related']['Land Acquisition/Assembly'], 2)
-            . self::htmlComponentRow('Other Project Related Capital Outlay', $m['project_related']['Other Project Related Capital Outlay'], 2);
-        if (abs($m['project_related']['Unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['project_related']['Unclassified'], 2);
-        }
-        $rows .= self::htmlComponentRow('OTHER CAPITAL OUTLAY', $m['other_capital_outlay_total'], 1)
-            . self::htmlComponentRow('NHA Building Construction and Repair', $m['other_capital_outlay']['NHA Building Construction and Repair'], 2)
-            . self::htmlComponentRow('Equipment Outlay', $m['other_capital_outlay']['Equipment Outlay'], 2);
-        if (abs($m['other_capital_outlay']['Unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['other_capital_outlay']['Unclassified'], 2);
-        }
-        if (abs($m['capital_unclassified']['proposed_budget']) >= 0.005) {
-            $rows .= self::htmlComponentRow('Unclassified', $m['capital_unclassified'], 1);
-        }
-        $rows .= self::htmlComponentRow('COE', $m['coe_total'], 0, true)
-            . self::htmlComponentRow('Personnel Services', $m['ps'], 1)
-            . self::htmlComponentRow('MOOE', $m['mooe'], 1);
+            . self::htmlComponentBreakdownRows($m);
 
         return $this->htmlComponentDoc('Per Component', $m, $rows);
     }
 
     /**
-     * Shared by htmlComponent()/htmlRegion() — NOT htmlDoc() (that one's <thead> is hardcoded to the
-     * Proposed/Amendment/Approved/Amended shape every other mode shows); this is the same page shell,
-     * just with this report's own four "(in Millions)" column headers instead.
+     * One componentBreakdown() array's worth of rows (CAPITAL OUTLAY down through COE's Personnel
+     * Services/MOOE) — htmlComponent() only now ("Per Region" moved to the same shape as "Detailed"
+     * instead, see buildRegion()'s own doc comment, so this no longer needs a base-indent to nest under a
+     * per-region heading row).
+     */
+    private static function htmlComponentBreakdownRows(array $b): string
+    {
+        $rows = self::htmlComponentRow('CAPITAL OUTLAY', $b['capital_outlay_total'], 0, true)
+            . self::htmlComponentRow('PROJECT RELATED', $b['project_related_total'], 1)
+            . self::htmlComponentRow('Project Development', $b['project_development'], 2)
+            . self::htmlComponentRow('New Works', $b['project_related']['New Works'], 3)
+            . self::htmlComponentRow('Carry-over Works', $b['project_related']['Carry-over Works'], 3)
+            . self::htmlComponentRow('Housing Support', $b['project_related']['Housing Support'], 2)
+            . self::htmlComponentRow('Land Acquisition/Assembly', $b['project_related']['Land Acquisition/Assembly'], 2)
+            . self::htmlComponentRow('Other Project Related Capital Outlay', $b['project_related']['Other Project Related Capital Outlay'], 2);
+        if (abs($b['project_related']['Unclassified']['proposed_budget']) >= 0.005) {
+            $rows .= self::htmlComponentRow('Unclassified', $b['project_related']['Unclassified'], 2);
+        }
+        $rows .= self::htmlComponentRow('OTHER CAPITAL OUTLAY', $b['other_capital_outlay_total'], 1)
+            . self::htmlComponentRow('NHA Building Construction and Repair', $b['other_capital_outlay']['NHA Building Construction and Repair'], 2)
+            . self::htmlComponentRow('Equipment Outlay', $b['other_capital_outlay']['Equipment Outlay'], 2);
+        if (abs($b['other_capital_outlay']['Unclassified']['proposed_budget']) >= 0.005) {
+            $rows .= self::htmlComponentRow('Unclassified', $b['other_capital_outlay']['Unclassified'], 2);
+        }
+        if (abs($b['capital_unclassified']['proposed_budget']) >= 0.005) {
+            $rows .= self::htmlComponentRow('Unclassified', $b['capital_unclassified'], 1);
+        }
+        $rows .= self::htmlComponentRow('COE', $b['coe_total'], 0, true)
+            . self::htmlComponentRow('Personnel Services', $b['ps'], 1)
+            . self::htmlComponentRow('MOOE', $b['mooe'], 1);
+
+        return $rows;
+    }
+
+    /**
+     * htmlComponent() only now ("Per Region" moved off this shape entirely, see buildRegion()'s own doc
+     * comment — htmlRegion() builds its own page shell, htmlMultiDoc()) — NOT htmlDoc() (that one's
+     * <thead> is hardcoded to the Proposed/Amendment/Approved/Amended shape every other mode shows); this
+     * is the same page shell, just with this report's own four "(in Millions)" column headers instead.
      */
     private function htmlComponentDoc(string $title, array $m, string $rows): string
     {
@@ -1811,10 +1794,23 @@ class BudgetReqCobReportService
         return [$s, $amountRow];
     }
 
-    /** Date (col A) + the three amount headers, the Region/Program/Project label row, two spacer rows. Returns the next row index. */
-    private function xlsxHeader(XlsxWriter $x, array $m, array $s): int
+    /**
+     * Date (col A) + the three amount headers, the Region/Program/Project label row, two spacer rows.
+     * Returns the next row index. $rStart / $title: xlsxRegion() only — writing this starting partway
+     * down an already-in-progress sheet (one call per region) instead of always at row 0, with $title (a
+     * region's own "REGION {n} - APPROVED CORPORATE OPERATING BUDGET" heading, regionTitleFromName())
+     * written as its own bold/filled row first. Every other caller leaves both at their defaults —
+     * unchanged, row 0, no extra heading row.
+     */
+    private function xlsxHeader(XlsxWriter $x, array $m, array $s, int $rStart = 0, ?string $title = null): int
     {
-        $r = 0;
+        $r = $rStart;
+        if ($title !== null) {
+            $x->set($r, 0, $title, $s['totalLabel']);
+            $x->merge($r, 0, $r, 2);
+            $x->rowHeight($r, 22);
+            $r++;
+        }
         $x->set($r, 0, $m['fiscal_yr'] !== null ? 'FY '.$m['fiscal_yr'].'   |   '.$m['generated'] : 'All Fiscal Years   |   '.$m['generated'], $s['date']);
         $x->set($r, 1, 'PROPOSED AMOUNT', $s['th']);
         $x->set($r, 2, 'APPROVED AMOUNT', $s['th']);
