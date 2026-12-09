@@ -496,7 +496,9 @@ class FundTrackingServices
 
     // -----------------------------------------------------------------------
     // Resolve an agency NAME for the Trust Fund import (e.g. "DPWH"): the
-    // canonical name of the matching fims.agency row (exact, case-insensitive —
+    // canonical name of the matching fims.agency row (exact, case-insensitive,
+    // on its name first and then on its acronym — the Funding Agency register
+    // lists "Department of Public Works and Highways (DPWH)" with acronym DPWH —
     // no fuzzy match, since agency names in the source registry are short
     // codes/acronyms where a partial match would be too eager). If no row
     // matches, the agency is auto-created (fims.agency.name is its only
@@ -514,8 +516,8 @@ class FundTrackingServices
         $safe = str_replace("'", "''", trim($agencyName));
 
         $lookup = "SELECT name FROM {$this->tableAgency}
-                    WHERE UPPER(name) = UPPER('{$safe}')
-                    ORDER BY (name = '{$safe}') DESC, agency_id ASC
+                    WHERE UPPER(name) = UPPER('{$safe}') OR UPPER(acronym) = UPPER('{$safe}')
+                    ORDER BY (name = '{$safe}') DESC, (UPPER(name) = UPPER('{$safe}')) DESC, agency_id ASC
                     LIMIT 1";
 
         $found = App\ExecuteScalar($lookup, 'DB');

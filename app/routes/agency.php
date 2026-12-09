@@ -16,7 +16,13 @@ use PHPMaker2024\FIMS\Service\AgencyServices;
 //  GET    /agency/read/{id}    Read one
 //  POST   /agency/add          Create
 //  PATCH  /agency/update/{id}  Update
-//  DELETE /agency/delete/{id}  Delete (hard delete — no deleted_at column)
+//  DELETE /agency/delete/{id}  Delete (hard delete — no deleted_at column; refused while a fund record names the agency)
+//
+// The Funding Agency page (Agency -> General Ledger -> Subsidiary Ledger) — all JWT:
+//  GET    /agency/register                 The register: ?search & status (active|inactive|all) & page & limit; rows carry the agency's GL / SL account (gl_account_*, sl_account_*) + fund_count, and a summary
+//  GET    /agency/gl-options               GL accounts to pick from (?search): Active chart-of-accounts accounts whose code has 4 segments (x-xx-xx-xxx)
+//  GET    /agency/sl-options/{gl_id}       SL accounts of that GL account (?search): its Active children with the 5th segment (x-xx-xx-xxx-xx); {gl_id} = the GL's chart_of_accounts.account_id
+//  The agency's GL / SL are saved with POST /agency/add and PATCH /agency/update/{id}: coa_account_id (the GL's account_id) and sl_code (the SL's account_id), both optional; fund_cluster is free text.
 // =============================================================================
 
 $Services = new AgencyServices();
@@ -108,5 +114,36 @@ $app->delete('/agency/delete/{id}', function ($request, $response, $args) use ($
             'success' => false,
             'message' => $e->getMessage(),
         ], 400);
+    }
+})->add($jwtMiddleware);
+
+// ─── Funding Agency page: register ──────────────────────────────────────────
+$app->get('/agency/register', function ($request, $response, $args) use ($Services) {
+    try {
+        return $response->withJson($Services->fetchRegister($request->getQueryParams()));
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// ─── Funding Agency page: the GL / SL pickers (chart of accounts, by account code) ──────────────────
+$app->get('/agency/gl-options', function ($request, $response, $args) use ($Services) {
+    try {
+        $p = $request->getQueryParams();
+
+        return $response->withJson($Services->glOptions((string) ($p['search'] ?? '')));
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+$app->get('/agency/sl-options/{id}', function ($request, $response, $args) use ($Services) {
+    try {
+        $p = $request->getQueryParams();
+        $result = $Services->slOptions((string) $args['id'], (string) ($p['search'] ?? ''));
+
+        return $response->withJson($result, $result['success'] ? 200 : 422);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     }
 })->add($jwtMiddleware);

@@ -840,8 +840,10 @@ const fr_ownAmountCell = r => (['NCA', 'OR'].includes(fr_typeCode(r)) ? '—' : 
 // The "+" beside a Trust Fund's OR Received amount: opens the OR form with this Trust Fund already picked (fr_addOr) — the way the "+" beside a SARO's NCA
 // Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund is never "full": an OR is a
 // receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
+// HIDDEN FOR NOW (user's request, 12-09): set FR_SHOW_ADD_OR to true to bring the "+" back — nothing else changes (fr_addOr and the OR form are untouched).
+const FR_SHOW_ADD_OR = false;
 function fr_addOrButton(r) {
-    if (!FR_CAN_MANAGE) return '';
+    if (!FR_SHOW_ADD_OR || !FR_CAN_MANAGE) return '';
     const title = `Add an OR received under Trust Fund ${r.reference_id || '#' + r.id}`;
     return `<button type="button" class="fr-add-nca fr-add-or" title="${fr_esc(title)}" aria-label="${fr_esc(title)}"
         onclick="event.stopPropagation();fr_addOr(${Number(r.id)})">${FR_PLUS_ICON}</button>`;

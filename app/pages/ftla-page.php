@@ -614,11 +614,26 @@ let ftlreq_memoId       = null;
 let ftlreq_memoLocked   = false;
 // The Administration Fee billings this memo requests (?admin_fee_ids= from the Admin Fee page) — linked on Submit (AdminFeeService::linkMemo()).
 let ftlreq_adminFeeIds  = [];
-// The user's default memo Type (by RC: Accounting → ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) — loaded once.
-let ftlreq_typeReady    = null;
+// One shared fetch of ftla/memo/defaults — the user's default memo Type (by RC: Accounting →
+// ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) AND is_region (whether to even show the
+// "FTLA Request" button/tab at all — see ftlreq_gateByRegion()), loaded once and shared.
+let ftlreq_defaultsReady = null;
+function ftlreq_defaults() {
+    ftlreq_defaultsReady ??= ftlreq_fetch('ftla/memo/defaults').then(r => r.data || {}).catch(() => ({}));
+    return ftlreq_defaultsReady;
+}
 function ftlreq_defaultType() {
-    ftlreq_typeReady ??= ftlreq_fetch('ftla/memo/defaults').then(r => r.data?.transfer_type || 'REGIONAL_FUND_TRANSFER').catch(() => 'REGIONAL_FUND_TRANSFER');
-    return ftlreq_typeReady;
+    return ftlreq_defaults().then(d => d.transfer_type || 'REGIONAL_FUND_TRANSFER');
+}
+// The "FTLA Request" button/tab is a regional office's own self-service tool (request funds
+// FROM Treasury) — only shown to users whose own RC is a Regional office; everyone else (Main
+// Office/Accounting/HQ) uses the regular FTLA register directly instead.
+function ftlreq_gateByRegion() {
+    ftlreq_defaults().then(function (d) {
+        if (d.is_region) return;
+        ftlreq$('btn-new-ftla-request')?.style.setProperty('display', 'none');
+        document.querySelector('#ftla-tabs [data-tab="requests"]')?.style.setProperty('display', 'none');
+    });
 }
 
 function ftlreq$(id) { return document.getElementById(id); }
@@ -1041,6 +1056,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     ftlreq_openFromUrl();
+    ftlreq_gateByRegion();
 });
 </script>
 

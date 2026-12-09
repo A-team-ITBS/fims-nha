@@ -19,7 +19,8 @@
  * Trust Fund has them, so an NDRRMC record is a flat row.
  *
  * Part 1 — General Information (the client's Funding Authority and Agreement fields; "02 - alter_table/91" adds the columns):
- *   Reference ID → reference_id        Fiscal Year → fiscal_year        Funding Agency → agency_name (typed, or picked — see below)
+ *   Reference ID → reference_id        Fiscal Year → fiscal_year        Funding Agency → agency_name (typed, or picked — see below). An NDRRMC record has NO
+ *                                       Funding Agency (12-08): the field is hidden, not required and agency_name is never sent (an edit leaves a stored one as it is)
  *   Fund Source → fund_source           TF - NGA · TF - LGU · NDRRMC · Other External Funds. An NDRRMC record's is NDRRMC (fixed); a Trust Fund's is one of the
  *                                       others (the NDRRMC option is switched off there: an NDRRMC fund is added as an NDRRMC record, from its own tab)
  *   Name of External Fund → external_fund_name   shown only for "Other External Funds" ("02 - alter_table/92"): the outside fund's name, required then. It is picked from the
@@ -232,12 +233,12 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 </div>
 
                 <div class="nha-fg-row">
-                    <div class="nha-fg">
+                    <div class="nha-fg" id="tf-source-group">
                         <label for="tf-source">Fund Source <span class="nha-req">*</span></label>
                         <select id="tf-source"></select>
                         <span class="tf-hint" id="tf-source-hint"></span>
                     </div>
-                    <div class="nha-fg">
+                    <div class="nha-fg" id="tf-agency-group">
                         <label for="tf-agency">Funding Agency <span class="nha-req">*</span></label>
                         <input type="text" id="tf-agency" maxlength="200" placeholder="Search agency, or type a new one…">
                         <input type="hidden" id="tf-agency-name" value="">
@@ -1255,6 +1256,10 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         else if (src.value === 'NDRRMC') src.value = '';
         src.disabled = ndrrmc;
         $('tf-source-hint').textContent = KINDS[S.kind].sourceHint;
+        // an NDRRMC record has no Funding Agency: the field goes (Fund Source takes the whole row); the Trust Fund keeps it
+        $('tf-agency-group').hidden = ndrrmc;
+        $('tf-source-group').style.gridColumn = ndrrmc ? '1 / -1' : '';
+        if (ndrrmc) { agencyCombo.hide(); $('tf-agency').classList.remove('tf-invalid'); }
         syncAgencyHint();
         syncExtFund();
     }
@@ -1336,7 +1341,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         $('tf-ref').value = r.reference_id || '';
         $('tf-ref-hint').style.display = r.reference_id ? 'none' : '';   // only a new record is "assigned when saved"
 
-        const agency = r.agency_name || (r.agency && r.agency.name) || '';
+        const agency = S.kind === 'NDRRMC' ? '' : (r.agency_name || (r.agency && r.agency.name) || '');   // an NDRRMC record has no Funding Agency field (a stored one is left as it is)
         S.origAgency = agency;                              // saved as it is unless the user changes it — never "created" afresh
         if (agency) agencyCombo.set(agency, agency);        // even a name that is no longer on the agency list
         syncAgencyHint();
@@ -1444,7 +1449,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         const otherExternal = $('tf-source').value === 'OTHER_EXTERNAL';
         need('tf-source', 'Fund Source', $('tf-source').value === '');
         need('tf-extfund', 'Name of External Fund', otherExternal && $('tf-extfund-name').value === '');
-        need('tf-agency', 'Funding Agency', $('tf-agency-name').value === '');
+        need('tf-agency', 'Funding Agency', S.kind !== 'NDRRMC' && $('tf-agency-name').value === '');
         need('tf-authority', 'Type of Funding Authority', $('tf-authority').value === '');
         need('tf-docref', 'Document Reference No.', v('tf-docref') === '');
         need('tf-agreed', 'Date of Agreement', !isDay(v('tf-agreed')));
@@ -1486,8 +1491,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         let addedAgency = '';            // the agency created by THIS save, so a failure after it can say so
         const newExtFund = otherExternal && isNewExtFund() ? $('tf-extfund-name').value : '';   // an external fund nobody has used yet: this save adds it
         try {
-            // an agency that is not on the list yet is added to it first; the trust fund is then saved with that agency
-            const agency = await ensureAgency($('tf-agency-name').value);
+            // an agency that is not on the list yet is added to it first; the trust fund is then saved with that agency (an NDRRMC record has none)
+            const agency = S.kind === 'NDRRMC' ? { name: '', created: false } : await ensureAgency($('tf-agency-name').value);
             if (agency.created) addedAgency = agency.name;
             syncAgencyHint();            // it exists now: the "new agency" note goes
 
@@ -1508,6 +1513,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 amount: parseMoney(v('tf-amount')),
                 remarks: v('tf-remarks'),
             };
+            if (S.kind === 'NDRRMC') delete payload.agency_name;   // no Funding Agency on an NDRRMC record: not sent (an edit leaves a stored one untouched)
             // The Reference No. the form showed (refPreview) goes back as a SUGGESTION: the API keeps it when it is still free, else issues the next one. A saved
             // record sends none (its number stays as it is), and neither does a new one whose number could not be shown — the API generates it then.
             if (!S.editId && S.ref.suggested) { payload.reference_id = S.ref.suggested; payload.reference_suggested = true; }

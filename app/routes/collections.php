@@ -38,6 +38,13 @@ $app->get("/collections/lookup/responsibility-centers", function ($request, $res
     return $response->withHeader('Content-Type', 'application/json')->write($service->getResponsibilityCenters());
 });
 
+// The logged-in user's own Region/Office — pre-fills the Register Collection & Deposit
+// modal's Region select so picking your own region every time isn't necessary.
+$app->get("/collections/my-rc", function ($request, $response) {
+    $service = new Service\CollectionsService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getCurrentUserRc((int) $request->getAttribute('user_id')));
+});
+
 $app->get("/collections/lookup/gl-accounts", function ($request, $response) {
     $service = new Service\CollectionsService();
     $showAll = !empty($request->getQueryParams()['all']);

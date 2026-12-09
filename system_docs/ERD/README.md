@@ -1119,7 +1119,7 @@ erDiagram
     }
 ```
 
-- **Fund Adjustment and Realignment — modify a released funding authority and the fund assignment of its projects, with approval (client spec 12-05)** (`fims.fund_adjustment` / `fund_adjustment_line` / `fund_adjustment_attachment`, `01 - table/62 - fims_fund_adjustment.sql`; `02 - alter_table/90 - saro_transaction_add_authority_type.sql`; service `app/services/FundAdjustmentService.php`; routes `app/routes/fund_adjustment.php`; UI = the **Fund Adjustment & Realignment** tab of `budget-revision-page.php` (`form/fund-adjustment.php`, JS prefix `fad_`) — a tab of the Budget Amendment page because a new PHPMaker menu page cannot be registered from the repo; it is a separate register, and the COB-level Realignment tab of that page is a different thing). It **never touches the COB**: approving writes no `budget_*` row (checked by a before / after signature of the COB tables).
+- **Fund Adjustment and Realignment — modify a released funding authority and the fund assignment of its projects, with approval (client spec 12-05)** (`fims.fund_adjustment` / `fund_adjustment_line` / `fund_adjustment_attachment`, `01 - table/62 - fims_fund_adjustment.sql`; `02 - alter_table/90 - saro_transaction_add_authority_type.sql`; service `app/services/FundAdjustmentService.php`; routes `app/routes/fund_adjustment.php`; UI = its own page, the **Fund Adjustment and Realignment** menu item (`views/FundAdjustmentAndRealignmentPage.php` → `app/pages/fund_adjustment_and_realignment_page.php`, JS prefix `fad_`; until 12-08 it was a second tab of `budget-revision-page.php`, which now holds only the Budget Amendments). It is a separate register, and the COB-level Realignment request of the Budget Amendment page is a different thing). The form has two kinds (12-09) — Fund Realignment, and Increase / Reduction in one form with an Increase | Reduction switch; the stored `adjustment_type` is still `REALIGNMENT` / `INCREASE` / `REDUCTION`, so no schema change. It **never touches the COB**: approving writes no `budget_*` row (checked by a before / after signature of the COB tables).
   - **The request** — Part 1 General Information: Adjustment Ref. No. (`adjustment_no`, generated: `ADJ-<year of the adjustment date>-<NNNN>`, a per-year running number under `pg_advisory_xact_lock(7731202)`, a deleted number is not reused), Adjustment Date, Adjustment Type (`REALIGNMENT` / `INCREASE` / `REDUCTION`), the funding to amend (`fund_tracking_id`, a soft link — a SARO, Trust Fund or NDRRMC record; its fund source and funding agency are read from it), Reason / Justification, Document Reference No., Supporting Documents (`fund_adjustment_attachment`: an uploaded file under `fund-adjustment-attachments/` or a pasted link). Part 2 Current Funding Status is **not stored while the request is open** — it is read live (and snapshotted into `funding_snapshot` JSONB when the request is approved, which is what the details show afterwards). Part 3 Proposed Adjustment = `fund_adjustment_line` rows: a realignment has a `FROM` and a `TO` line (the TO amount equals the FROM amount, server-side), an increase / reduction one `TARGET` line; each line keeps the project, its sub-program, `current_assignment`, `amount`, the signed `delta` and `revised_assignment` (current − / + the amount).
   - **Status** is a VARCHAR column with a CHECK (`DRAFT` → `FOR_APPROVAL` → `APPROVED`, or `FOR_APPROVAL` → `RETURNED` → `FOR_APPROVAL`), **not** a `settings_status` row; each step is written with `GlobalService::logStatusChange('fund_adjustment', …)` (the History in the details; Return needs remarks). **Approvers = FMD (`GlobalService::isFmdUser`) and a superadmin**; everyone else files and follows. A draft is lenient, **submit and approve are strict** and re-check against the live data inside a transaction with the funding row locked `FOR UPDATE`.
   - **Eligible fundings** — an Approved SARO (or a legacy one with no flow status), any Trust Fund, any NDRRMC record. A Draft / For Approval / Returned SARO, an NCA and an OR are not.
@@ -1172,8 +1172,20 @@ erDiagram
     agency {
         serial agency_id PK
         varchar name UK
+        varchar10 uacs_code UK "department code 01-40 (alter 95)"
+        varchar50 acronym "alter 95"
+        varchar100 fund_cluster "alter 96, free text"
+        varchar10 coa_account_id FK "alter 96 - the GL (chart_of_accounts.account_id)"
+        varchar10 sl_code FK "alter 96 - the SL (chart_of_accounts.account_id)"
         bool is_active
     }
+    chart_of_accounts {
+        varchar10 account_id PK
+        varchar30 account_code UK "GL = 4 segments, SL = 5th segment"
+        varchar10 parent_account_id FK
+    }
+    agency }o--o| chart_of_accounts : "coa_account_id = the GL"
+    agency }o--o| chart_of_accounts : "sl_code = the SL (an account_id)"
     file_attachments {
         serial id PK
         uuid multiple_node_id
@@ -1191,7 +1203,8 @@ erDiagram
   - fims.fund_tracking (`01 - table/29`): one table holds SARO, NCA, Trust Fund and OR records, told apart by tracking_type_id. `03 - alter_table/61` adds `dv_id` (the DV a SARO is drawn into — set by the Disbursement Voucher, not this page) and `bank_account_id` (the SARO's bank account by id; `bank_account_no` stays as text). It has **no FOREIGN KEYs**, so the service checks references in code (`validateReferences`). Alter 41 dropped `unreleased` and `sub_program_code` and set `date` to default CURRENT_DATE; both came back: `unreleased` (NUMERIC 18,2, alter 47, backfilled by 48) is a SARO's balance (its amount less its NCAs), kept up to date by `fund_trackingServices::refreshSaroUnreleased()`, NULL on other records; `sub_program` (VARCHAR 225, alter 45) holds a `fims.sub_program.sub_program_code` with no DB FK. Alter 46 renamed `reference_number`/`name` to `reference_id`/`description` (TEXT). `date` is entered on the SARO / NCA / Supplemental form; without one it is the creation day. Other columns: `remarks`, `purpose`, `user_id`, `created_at/updated_at`.
   - fims.fund_tracking_type (`26`): seeded with SARO, NCA, TRUST FUND, OR. Soft delete.
   - fims.nature_of_fund (`27`): seeded with Insertions, Equity, GAAAO, Unprogrammed, SUPPLEMENTAL. **No longer referenced by fund tracking (2026-12-08)** — `fund_tracking.nature_of_fund_id` was dropped (`02 - alter_table/94`); the table, its API (`/nature-of-fund`) and its settings page stay but nothing reads them. What the SUPPLEMENTAL value used to do (route a record to the Supplemental Funds page) is now the boolean `fund_tracking.is_supplemental` (`02 - alter_table/93`, backfilled from the old SUPPLEMENTAL nature; run 93 BEFORE deploying the new API and 94 AFTER).
-  - fims.agency (`28`): a pick-list only. fund_tracking stores the agency **name** as text, not agency_id.
+  - fims.agency (`28`): the pick-list of agencies. fund_tracking stores the agency **name** as text, not agency_id.
+  - fims.agency (`28`, + `02 - alter_table/95` and `96`) is also the **Funding Agency** master — `uacs_code` (the 40 UACS departments, seed `04 - seed_data/47`, from the client's "Unified Accounts Code Structure" PDF: 23 DOTC and 28 JLEC are Inactive; an agency that already exists is *adopted* by UACS code / name instead of duplicated, so the seed is safe to re-run), `acronym`, `fund_cluster` (free text) and the agency's **GL / SL taken from the chart of accounts by account code, with no tables of their own**: `coa_account_id` → `fims.chart_of_accounts.account_id` of a 4-segment account (the General Ledger, e.g. `1-06-03-010`) and `sl_code` → the `account_id` of a child of it with the 5th segment (the Subsidiary Ledger, e.g. `1-06-03-010-01`) — the same convention as `fims.vendors` / `bank_accounts`; both FKs are `ON DELETE SET NULL`, both optional, checked by `AgencyServices::checkLedgers()`. `fims.sl_masters` / `sl_details` stay retired (alter 37): the sub-ledger *is* a chart-of-accounts child row. A rename cascades to `fund_tracking.agency_name`; delete is refused while a fund record names it. (An earlier draft kept `fims.agency_gl_account` / `agency_sl_account` link tables; alter 96 drops them if a database has them.)
   - fims.ip_filemeta / fims.file_attachments (`17`, `18`): a generic attachment store. A record's documents are grouped by `multiple_node_id`.
 
 ### Check Registry
@@ -2009,6 +2022,11 @@ erDiagram
     agency {
         serial agency_id PK
         varchar name UK
+        varchar10 uacs_code UK "department code 01-40 (alter 95)"
+        varchar50 acronym "alter 95"
+        varchar100 fund_cluster "alter 96, free text"
+        varchar10 coa_account_id FK "alter 96 - the GL (chart_of_accounts.account_id)"
+        varchar10 sl_code FK "alter 96 - the SL (chart_of_accounts.account_id)"
         bool is_active
     }
     fund_tracking_type {
