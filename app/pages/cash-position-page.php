@@ -502,11 +502,15 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         if (subtitle) subtitle.textContent = accountName + '  ·  ' + positionDate;
         if (totalEl) totalEl.textContent = peso(0);
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
-        // Keep '/updates/' directly after "API + ": the sub-folder shim
-        // (_shared/subfolder-prefix.php) prefixes any other quoted "/path",
-        // which doubled the base path (/fims-nha/api/.../fims-nha/updates/...).
-        const endpoint = cpsTxSide === 'receipts' ? 'receipts' : 'transactions';
-        fetch(API + '/updates/' + endpoint + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
+        // Built as one inline API + '/literal' concatenation (not a separately-assigned
+        // '/literal' variable) — the sub-folder deployment shim (_shared/subfolder-prefix.php)
+        // only recognizes a URL fragment as "already carries the prefix via its base" when the
+        // string literal is immediately preceded by "+ " in the raw source; a bare `cond ? '/a' :
+        // '/b'` assigned to its own variable doesn't match that, so the shim prefixes it a SECOND
+        // time independently of API, producing a doubled "/fims-nha/.../fims-nha/..." path (seen
+        // live as a 401 on a malformed URL on a sub-folder deployment).
+        const url = cpsTxSide === 'receipts' ? (API + '/updates/receipts') : (API + '/updates/transactions');
+        fetch(url + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
