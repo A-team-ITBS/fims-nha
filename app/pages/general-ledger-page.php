@@ -323,7 +323,22 @@ async function gl_boot() {
     gl_setHead(true);
     await Promise.all([gl_loadFiscalYears(), gl_loadBooks()]);
     gl_bindEvents();
+    gl_applyUrlParams();
     gl_load();
+}
+// Opened from another page (e.g. a Trial Balance account): ?account_code=…&account_title=…&fiscal_yr=…&book_id=… picks that
+// account and those filters, so the page lands straight on the account's ledger.
+function gl_applyUrlParams() {
+    const q = new URLSearchParams(window.location.search);
+    const setSel = (id, v) => { const s = $gl(id); if (s && v !== null && [...s.options].some(o => o.value === v)) s.value = v; };
+    if (q.has('fiscal_yr')) setSel('gl-filter-fy', q.get('fiscal_yr'));
+    if (q.has('book_id')) setSel('gl-filter-book', q.get('book_id'));
+    const code = (q.get('account_code') || '').trim();
+    if (!code) return;
+    const title = (q.get('account_title') || '').trim();
+    gl_selectedAccount = { account_code: code, account_title: title };
+    gl_syncKindLock();
+    $gl('gl-account-search').value = title ? `${code} — ${title}` : code;
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', gl_boot);
 else gl_boot();
@@ -620,7 +635,7 @@ function gl_monthlyRowsHtml(blocks, dn, hdr) {
     let html = hdr || '';
     blocks.forEach(b => {
         html += `<tr class="gl-group-row"><td colspan="8" style="font-weight:700;background:var(--afims-surface-2,#F1F5F9);">${gl_esc(b.year)}</td></tr>`;
-        html += `<tr><td class="nha-mono">Jan 1</td><td>Balance</td><td></td><td></td><td></td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(b.beg, dn)}</td></tr>`;
+        html += `<tr><td class="nha-mono">Jan 1</td><td>Balance</td><td></td><td class="nha-mono">${gl_esc(b.begRef || '')}</td><td></td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(b.beg, dn)}</td></tr>`;
         b.months.forEach((mo, i) => {
             mo.cats.forEach((cat, ci) => {
                 const dateCell = ci === 0 ? `${GL_MON[mo.m - 1]} ${mo.day}` : String(mo.day);
@@ -646,18 +661,20 @@ async function gl_ledgerHtml(rows, dn, code) {
         <td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(bal, dn)}</td></tr>`;
     const groupBy = keyOf => { const m = new Map(); rows.forEach(r => { const k = keyOf(String(r.posting_date || '')); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
     let html = '';
-    const fy = $gl('gl-filter-fy').value, sign = dn ? 1 : -1;
-    let bal = fy && code ? Number((await gl_openings([code], fy, $gl('gl-filter-book').value, sign))[code] || 0) : 0;
+    const sign = dn ? 1 : -1;
+    let bal = 0;
     groupBy(s => s.slice(0, 4)).forEach(([y, rs]) => {
+        const op = gl_openOf(rs, dn);   // the year's Opening Balance JEV → its Beginning Balance line
+        bal = Math.round((bal + op.amt) * 100) / 100;
         const beg = bal;
         let d = 0, c = 0;
-        const lines = rs.map(r => {
+        const lines = rs.filter(r => !r.is_opening).map(r => {
             const dr = Number(r.debit) || 0, cr = Number(r.credit) || 0;
             d += dr; c += cr; bal = Math.round((bal + sign * (dr - cr)) * 100) / 100;
             return gl_rowHtml({ ...r, running_balance: bal }, dn);
         }).join('');
         html += hdr('Year ' + y)
-            + `<tr><td colspan="5" class="text-end" style="font-style:italic;">Beginning Balance</td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(beg, dn)}</td></tr>`
+            + `<tr><td colspan="5" class="text-end" style="font-style:italic;">Beginning Balance${op.ref ? ` <span class="nha-mono" style="font-style:normal;">(${gl_esc(op.ref)})</span>` : ''}</td><td></td><td></td><td class="text-end nha-mono u-tabular-nums u-text-sm gl-bal-col">${gl_balHtml(beg, dn)}</td></tr>`
             + lines + foot('Ending Balance', d, c, bal);
     });
     return html;
@@ -838,6 +855,14 @@ const GL_HEAD = ['DATE', 'ITEMS', 'FOLIO', 'DEBITS', 'CREDITS', 'BALANCE'];
 // which already tags every /ledger row with its journal), fixed order, not individual transactions.
 const GL_JOURNAL_ORDER = ['CKDJ', 'CRDJ', 'ADADJ', 'GJ'];
 const GL_JOURNAL_LABEL = { CKDJ: 'Disbursements', CRDJ: 'Collections & Deposits', ADADJ: 'Advice to Debit Account Disb.', GJ: 'Various Adjustments' };
+// The Opening Balance lines (is_opening — the year's OPENING JEV, see GeneralLedgerService::openingLedgerRows()) of a
+// year's rows: { amt: their total on the normal side, ref: their JEV numbers }. The blocks below fold them into the
+// year's Beginning Balance instead of listing them as postings.
+const gl_openOf = (rs, dn) => {
+    const op = rs.filter(r => r.is_opening);
+    return { amt: op.reduce((a, r) => a + (dn ? 1 : -1) * ((Number(r.debit) || 0) - (Number(r.credit) || 0)), 0),
+             ref: [...new Set(op.map(r => r.jev_no).filter(Boolean))].join(', ') };
+};
 // the opening balance before `rows[0]`, inferred from its own running_balance (no extra API call) — same trick gl_ledgerSection uses
 const gl_inferOpen = (rows, dn) => {
     if (!rows.length) return 0;
@@ -863,16 +888,18 @@ function gl_monthlyBlocks(rows, dn, open) {
     });
     let bal = r2(open || 0);
     return [...byYear.keys()].sort().map(y => {
+        const op = gl_openOf(byYear.get(y).flatMap(ym => byYM.get(ym) || []), dn);
+        bal = r2(bal + op.amt);
         const beg = bal;
         const months = byYear.get(y).map(ym => {
-            const m = Number(ym.slice(5, 7)), rs = byYM.get(ym) || [], monBeg = bal;
+            const m = Number(ym.slice(5, 7)), rs = (byYM.get(ym) || []).filter(r => !r.is_opening), monBeg = bal;
             const sums = {}; GL_JOURNAL_ORDER.forEach(j => sums[j] = { d: 0, c: 0 });
             rs.forEach(r => { const j = GL_JOURNAL_ORDER.includes(r.journal) ? r.journal : 'GJ'; sums[j].d += Number(r.debit) || 0; sums[j].c += Number(r.credit) || 0; });
             const td = GL_JOURNAL_ORDER.reduce((a, j) => a + sums[j].d, 0), tc = GL_JOURNAL_ORDER.reduce((a, j) => a + sums[j].c, 0);
             bal = r2(bal + sg * (td - tc));
             return { m, day: new Date(Number(y), m, 0).getDate(), beg: monBeg, cats: GL_JOURNAL_ORDER.map(j => ({ code: j, label: GL_JOURNAL_LABEL[j], d: r2(sums[j].d), c: r2(sums[j].c) })), bal };
         });
-        return { year: y, beg, months };
+        return { year: y, beg, begRef: op.ref, months };
     });
 }
 const gl_monYr = (y, m) => y && m ? `${GL_MON[m - 1]}-${String(y).slice(2)}` : '';
@@ -896,7 +923,18 @@ function gl_ledgerSection(rows, debitNormal, balOf) {
             const open = year === null ? b - mv(r) : last;
             if (year !== null) { close(); out.push({ t: 'gap' }); }
             year = y;
-            if (Math.abs(open) >= 0.005) out.push({ t: 'beg', c: [gl_monYr(y, 1), 'Beginning Balance', '/', ...side(open), Math.round(open * 100) / 100] });
+            if (Math.abs(open) >= 0.005) out.push({ t: 'beg', yr: y, c: [gl_monYr(y, 1), 'Beginning Balance', '/', ...side(open), Math.round(open * 100) / 100] });
+        }
+        // The Opening Balance line (its OPENING JEV) IS the year's Beginning Balance: shown as that line, its JEV in
+        // FOLIO; several (one per book / SL) merge into one line carrying the running total.
+        if (r.is_opening) {
+            const prev = out[out.length - 1], ref = r.jev_no || '/';
+            const folio = prev && prev.t === 'beg' && prev.yr === y && prev.c[2] !== '/'
+                ? (prev.c[2].split(', ').includes(ref) ? prev.c[2] : prev.c[2] + ', ' + ref) : ref;
+            const line = { t: 'beg', yr: y, c: [gl_monYr(y, 1), 'Beginning Balance', folio, ...side(b), Math.round(b * 100) / 100] };
+            if (prev && prev.t === 'beg' && prev.yr === y) out[out.length - 1] = line; else out.push(line);
+            last = b;
+            return;
         }
         last = b;
         out.push({ t: 'post', c: [
@@ -1166,8 +1204,8 @@ function gl_excelTxns(d = gl_txnData) {
 /* ── Print ▾ format choice: Detailed (every transaction) and Ledger card ─────────────────────────────────────────────────
    Detailed = DATE | PARTICULARS | REF | JEV / DV # | CHECK NO. / CHECK DATE | DEBIT | CREDIT | BALANCE, a running balance per
    posting, yearly blocks (Beginning Balance … Ending Balance). Ledger card = the NHA card the list view's Print GL / SL uses.
-   Both come from GET /general_ledger/ledger; the Detailed beginning balance is the book's Opening Balance for the year
-   (GET /print/gl-opening), only when one fiscal year is picked. */
+   Both come from GET /general_ledger/ledger; the beginning balance is the book's Opening Balance, which that response
+   already carries as its first line(s) (is_opening, citing the OPENING JEV — see gl_openOf). */
 // Raw picked value — '' until the user actually chooses one (the select starts on a disabled "Select Format" placeholder).
 // Callers that need a sensible default when nothing's picked yet (showing an account's own transactions) default locally;
 // callers gating "has the user actually picked a format" (the no-account list view) must NOT silently default here.
@@ -1178,15 +1216,6 @@ const gl_chkDate = iso => { const [y, m, d] = String(iso || '').slice(0, 10).spl
 function gl_dispatchPrint(kind, code, pick) {
     const fmt = gl_fmt();
     return fmt === 'card' ? gl_printCard(kind, code, pick) : fmt === 'monthly' ? gl_printMonthly(kind, code, pick) : gl_printDetail(kind, code, pick);
-}
-async function gl_openings(codes, year, bookId, sign) {
-    if (!year || !codes.length) return {};
-    try {
-        const p = new URLSearchParams({ codes: codes.join(','), fiscal_yr: year, sign });
-        if (bookId) p.set('book_id', bookId);
-        const json = await gl_authFetch(`${GL_BASE.replace(/\/$/, '')}/print/gl-opening?${p}`).then(r => r.json());
-        return json.success ? (json.data || {}) : {};
-    } catch (e) { return {}; }   // no opening → the sheet starts from its first posting
 }
 // the account's ledger rows (GL with its SLs rolled in, journal / check fields included)
 async function gl_fetchLedger(code, opts) {
@@ -1216,9 +1245,11 @@ function gl_detailBlocks(rows, dn, open, year) {
     if (!byYear.size && Math.abs(open) >= 0.005 && year) byYear.set(String(year), []);
     let bal = r2(open || 0);
     return [...byYear.keys()].sort().map(y => {
-        const beg = bal;
+        const op = gl_openOf(byYear.get(y), dn);   // the year's Opening Balance JEV → its Beginning Balance line
+        bal = r2(bal + op.amt);
+        const beg = bal, begRef = op.ref;
         let td = 0, tc = 0;
-        const lines = byYear.get(y).map(r => {
+        const lines = byYear.get(y).filter(r => !r.is_opening).map(r => {
             const d = Number(r.debit) || 0, c = Number(r.credit) || 0, ds = String(r.posting_date).slice(0, 10);
             td += d; tc += c; bal = r2(bal + sg * (d - c));
             return { date: `${GL_MON[Number(ds.slice(5, 7)) - 1].toUpperCase()} ${Number(ds.slice(8, 10))}`,
@@ -1227,25 +1258,24 @@ function gl_detailBlocks(rows, dn, open, year) {
                 chk: r.check_no ? r.check_no + (r.check_date ? ' / ' + gl_chkDate(r.check_date) : '') : '',
                 d, c, bal };
         });
-        return { year: y, beg, lines, td: r2(td), tc: r2(tc), end: bal };
+        return { year: y, beg, begRef, lines, td: r2(td), tc: r2(tc), end: bal };
     });
 }
 // the Detailed cards of one /ledger response: kind 'gl' → one card; 'sl' → one per SL with postings (or an opening balance)
+// The Opening Balance arrives inside the rows (is_opening lines, see gl_openOf), so the blocks start from 0.
 async function gl_detailCards(kind, json, opts, sls) {
-    const dn = json.debit_normal !== false, gl = json.account, rows = json.data ?? [], sign = dn ? 1 : -1;
+    const dn = json.debit_normal !== false, gl = json.account, rows = json.data ?? [];
     const meta = { dn, gl, fund: opts.fund || 'Consolidated' };
     if (kind === 'gl') {
-        const op = (await gl_openings([gl.account_code], opts.fiscal_year, opts.book_id, sign))[gl.account_code] || 0;
-        const blocks = gl_detailBlocks(rows, dn, op, opts.fiscal_year);
+        const blocks = gl_detailBlocks(rows, dn, 0, opts.fiscal_year);
         return blocks.length ? [{ ...meta, kind: 'GL', blocks }] : [];
     }
     const byCode = {};
     rows.forEach(r => { if (r.sl_account_code) (byCode[r.sl_account_code] ||= []).push(r); });
     const list = (sls && sls.length ? sls : gl_slNodesOf(gl.account_code, rows)).map(n => ({ code: n.account_code, title: n.account_title }));
-    const ops = await gl_openings(list.map(o => o.code), opts.fiscal_year, opts.book_id, sign);
     return list
-        .filter(o => byCode[o.code] || Math.abs(ops[o.code] || 0) >= 0.005)
-        .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_detailBlocks(byCode[o.code] || [], dn, ops[o.code] || 0, opts.fiscal_year) }));
+        .filter(o => byCode[o.code])
+        .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_detailBlocks(byCode[o.code], dn, 0, opts.fiscal_year) }));
 }
 // a balance as the printed reports show it: "-" for zero, else the amount and the side it sits on (no leading +/-)
 const gl_dBal = (v, dn) => Math.abs(v) < 0.005 ? '-' : gl_num(Math.abs(v)) + ((v > 0) === !!dn ? ' Dr' : ' Cr');
@@ -1273,7 +1303,7 @@ function gl_detailCard(c, brk, excel) {
         const endD = Math.abs(b.end) >= 0.005 && (b.end > 0) === !!dn ? Math.abs(b.end) : 0;
         const endC = Math.abs(b.end) >= 0.005 && !endD ? Math.abs(b.end) : 0;
         return `<tr><td class="d"><b>${gl_esc(b.year)}</b></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
-<tr><td class="d">JAN 1</td><td>Beginning Balance</td><td></td><td></td><td></td>${dashAmt(begD)}${dashAmt(begC)}<td class="n">${gl_dBal(b.beg, dn)}</td></tr>`
+<tr><td class="d">JAN 1</td><td>Beginning Balance</td><td class="c">${b.begRef ? 'GJ' : ''}</td><td>${gl_esc(b.begRef || '')}</td><td></td>${dashAmt(begD)}${dashAmt(begC)}<td class="n">${gl_dBal(b.beg, dn)}</td></tr>`
             + b.lines.map(l => `<tr><td class="d">${gl_esc(l.date)}</td><td>${gl_esc(l.part)}</td><td class="c">${gl_esc(l.ref)}</td><td>${gl_esc(l.jd)}</td><td>${gl_esc(l.chk)}</td>`
                 + `<td class="n"${xf(l.d)}>${show(l.d)}</td><td class="n"${xf(l.c)}>${show(l.c)}</td><td class="n">${gl_dBal(l.bal, dn)}</td></tr>`).join('')
             + `<tr class="end"><td class="d">DEC 31</td><td>Ending Balance</td><td></td><td></td><td></td>${dashAmt(endD)}${dashAmt(endC)}<td class="n">${gl_dBal(b.end, dn)}</td></tr>`;
@@ -1313,20 +1343,18 @@ async function gl_printDetail(kind, code, pick = null) {
 }
 // the Monthly cards of one /ledger response — same shape as gl_detailCards, but each block is month x journal totals
 async function gl_monthlyCards(kind, json, opts, sls) {
-    const dn = json.debit_normal !== false, gl = json.account, rows = json.data ?? [], sign = dn ? 1 : -1;
+    const dn = json.debit_normal !== false, gl = json.account, rows = json.data ?? [];
     const meta = { dn, gl };
     if (kind === 'gl') {
-        const op = (await gl_openings([gl.account_code], opts.fiscal_year, opts.book_id, sign))[gl.account_code] || 0;
-        const blocks = gl_monthlyBlocks(rows, dn, op);
+        const blocks = gl_monthlyBlocks(rows, dn, 0);
         return blocks.length ? [{ ...meta, kind: 'GL', blocks }] : [];
     }
     const byCode = {};
     rows.forEach(r => { if (r.sl_account_code) (byCode[r.sl_account_code] ||= []).push(r); });
     const list = (sls && sls.length ? sls : gl_slNodesOf(gl.account_code, rows)).map(n => ({ code: n.account_code, title: n.account_title }));
-    const ops = await gl_openings(list.map(o => o.code), opts.fiscal_year, opts.book_id, sign);
     return list
-        .filter(o => byCode[o.code] || Math.abs(ops[o.code] || 0) >= 0.005)
-        .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_monthlyBlocks(byCode[o.code] || [], dn, ops[o.code] || 0) }));
+        .filter(o => byCode[o.code])
+        .map(o => ({ ...meta, kind: 'SL', sl: o, blocks: gl_monthlyBlocks(byCode[o.code], dn, 0) }));
 }
 const GL_MONTHLY_CSS = `<style>
 .gm-wrap{font-family:Arial,Helvetica,sans-serif;color:#000;margin-bottom:26px} .gm-wrap.pb{page-break-before:always;break-before:page}
@@ -1345,7 +1373,7 @@ function gl_monthlyCard(c, brk, excel) {
     const dashAmt = v => `<td class="n"${xf(v)}>${v ? show(v) : '-'}</td>`;
     const body = c.blocks.map(b => {
         let rows = `<tr class="yr"><td class="d" colspan="6">${gl_esc(b.year)}</td></tr>
-<tr><td class="d">Jan 1</td><td>Balance</td><td></td><td class="n">-</td><td class="n">-</td><td class="n">${gl_dBal(b.beg, dn)}</td></tr>`;
+<tr><td class="d">Jan 1</td><td>Balance</td><td class="c">${gl_esc(b.begRef || '')}</td><td class="n">-</td><td class="n">-</td><td class="n">${gl_dBal(b.beg, dn)}</td></tr>`;
         b.months.forEach((mo, i) => {
             mo.cats.forEach((cat, ci) => {
                 rows += `<tr><td class="d">${ci === 0 ? gl_esc(`${GL_MON[mo.m - 1]} ${mo.day}`) : mo.day}</td>`
@@ -1891,7 +1919,8 @@ async function gl_openSlTxns(id) {
         }));
         if (req !== gl_txnReq) return;
         const dn = jsons[0].debit_normal;
-        const rows = jsons.flatMap(j => j.data ?? []).sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)));
+        // oldest first; on the same date the Opening Balance lines come before the postings
+        const rows = jsons.flatMap(j => j.data ?? []).sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)) || (b.is_opening ? 1 : 0) - (a.is_opening ? 1 : 0));
         let run = 0, td = 0, tc = 0;
         rows.forEach(r => { const d = Number(r.debit) || 0, c = Number(r.credit) || 0; td += d; tc += c; run += dn ? d - c : c - d; r.running_balance = run; });
         const endNet = Math.round((td - tc) * 100) / 100;
@@ -1977,13 +2006,19 @@ function gl_rowHtml(r, debitNormal, groupId) {
     const styles = [];
     if (groupId) styles.push('display:none');
     if (r.reversed_gl_id) styles.push('opacity:.7');
+    if (r.is_opening) styles.push('font-style:italic');
     const attrs = (groupId ? ` class="gl-sl-rows" data-group="${groupId}"` : '') + (styles.length ? ` style="${styles.join(';')}"` : '');
     const chk = r.check_no ? r.check_no + (r.check_date ? ' / ' + gl_chkDate(r.check_date) : '') : '';
+    // The Opening Balance line: "Beginning Balance", and its OPENING JEV number links to that JEV
+    const part = r.is_opening ? 'Beginning Balance' : (gl_esc(r.jev_particulars) || gl_esc(r.description) || gl_esc(r.sl_name) || '—');
+    const ref = r.is_opening && r.jev_id
+        ? `<a href="JournalEntryVoucher?view_jev=${encodeURIComponent(r.jev_id)}&status=POSTED" title="Open the Opening Balance JEV" style="font-style:normal;">${gl_esc(r.jev_no)}</a>`
+        : (gl_esc([r.jev_no, r.dv_no].filter(Boolean).join(' / ')) || '—');
     return `<tr${attrs}>
         <td class="nha-td-date">${gl_fmtDate(r.posting_date)}</td>
-        <td>${r.sl_account_code ? `<span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);margin-right:6px;" title="Posted to this subsidiary ledger">${gl_esc(r.sl_account_code)}</span>` : ''}${gl_esc(r.jev_particulars) || gl_esc(r.description) || gl_esc(r.sl_name) || '—'}${r.reference_no && r.reference_no.endsWith('-REV') ? ' <span class="nha-bdg nha-bdg-orange" style="margin-left:4px;">Reversal</span>' : ''}</td>
+        <td>${r.sl_account_code ? `<span class="nha-mono" style="font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);margin-right:6px;" title="Posted to this subsidiary ledger">${gl_esc(r.sl_account_code)}</span>` : ''}${part}${r.is_opening ? ' <span class="nha-bdg nha-bdg-blue" style="margin-left:4px;font-style:normal;">Opening</span>' : ''}${r.reference_no && r.reference_no.endsWith('-REV') ? ' <span class="nha-bdg nha-bdg-orange" style="margin-left:4px;">Reversal</span>' : ''}</td>
         <td class="nha-mono">${gl_esc(r.journal) || ''}</td>
-        <td class="nha-mono">${gl_esc([r.jev_no, r.dv_no].filter(Boolean).join(' / ')) || '—'}</td>
+        <td class="nha-mono">${ref}</td>
         <td class="nha-mono">${gl_esc(chk)}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${Number(r.debit) > 0 ? gl_peso(r.debit) : ''}</td>
         <td class="text-end nha-mono u-tabular-nums u-text-sm">${Number(r.credit) > 0 ? gl_peso(r.credit) : ''}</td>

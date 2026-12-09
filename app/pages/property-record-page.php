@@ -1661,13 +1661,13 @@ async function prp_recLapsing() {
         .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
         .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
         .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
-        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:none;border-radius:3px;background:transparent;font-family:inherit;font-size:6pt;color:#000; }
         .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
         @media print { .frp-pagebreak { border-bottom:none; } .rpt-sig-tbl input.rpt-sig-input { border:none !important;background:transparent !important;padding:0 !important; } body, .frp-title div, .frp-tbl, .rpt-sig-tbl td, .rpt-sig-tbl input.rpt-sig-input { font-size:4pt !important; } }
         </style></head><body>
-            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span>
                 <button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>
             ${pages.join('')}
         </body></html>`);
@@ -1773,13 +1773,13 @@ async function prp_donLapsing() {
         .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
         .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
         .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
-        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:none;border-radius:3px;background:transparent;font-family:inherit;font-size:6pt;color:#000; }
         .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
         @media print { .frp-pagebreak { border-bottom:none; } .rpt-sig-tbl input.rpt-sig-input { border:none !important;background:transparent !important;padding:0 !important; } body, .frp-title div, .frp-tbl, .rpt-sig-tbl td, .rpt-sig-tbl input.rpt-sig-input { font-size:4pt !important; } }
         </style></head><body>
-            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>${cats.length > 1 ? cats.length + ' pages (one per category). ' : ''}The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span>
                 <button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>
             ${pages.join('')}
         </body></html>`);
@@ -2460,7 +2460,7 @@ const PRP_QD_CSS = `
         .rpt-sig-tbl td { padding:3px 6px;font-size:6pt;vertical-align:top;text-align:center; }
         .rpt-sig-tbl tr:first-child td { font-weight:700;padding-top:20px; }
         .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px;vertical-align:bottom; }
-        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:1px dashed #90caf9;border-radius:3px;background:#f5faff;font-family:inherit;font-size:6pt;color:#000; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%;padding:2px 4px;text-align:center;box-sizing:border-box;border:none;border-radius:3px;background:transparent;font-family:inherit;font-size:6pt;color:#000; }
         .rpt-sig-tbl input.rpt-sig-input:focus { outline:none;border-color:#0d47a1;background:#fff; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-weight:700;text-transform:uppercase; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { color:#374151; }
@@ -2523,7 +2523,7 @@ function prp_printQuarterlyAll(win, items, categories, meta) {
     if (!html) { win.close(); prp_toast('No property records in the ' + PRP_QUARTERS[meta.quarter][0] + ' quarter ' + meta.year + '.', 'warning'); return; }
     const doc = win.document;
     doc.open();
-    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Depreciation Schedule — Print for Signature</title><style>' + PRP_QD_CSS + '</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
+    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Depreciation Schedule — Print for Signature</title><style>' + PRP_QD_CSS + '</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
     doc.close();
 }
 /* the same schedule shown on the LEFT of the Create JEV window (an isolated frame; readable sizes on screen) */
@@ -2569,7 +2569,7 @@ async function prp_fullyDepr() {
     const html = pages.join('');
     const doc = win.document;
     doc.open();
-    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>List of Fully Depreciated — Print for Signature</title><style>' + PRP_QD_CSS + '@media print { .no-print { display:none !important; } .frp-pagebreak { page-break-after:always;break-after:page; } } .frp-pagebreak { border-bottom:2px dashed #90caf9; } @media print { .frp-pagebreak { border-bottom:none; } } .frp-fd .frp-cat-total-row .frp-grand-blank, .frp-fd.frp-lapsing .frp-cat-total-row .frp-grand-blank:last-child { border:none !important; } .frp-fd .frp-cat-total-row .frp-cat-total-amt { border-top:1px solid #000 !important; border-bottom:3px double #000 !important; border-left:none !important; border-right:none !important; }</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>' + pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' (one per category). Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
+    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>List of Fully Depreciated — Print for Signature</title><style>' + PRP_QD_CSS + '@media print { .no-print { display:none !important; } .frp-pagebreak { page-break-after:always;break-after:page; } } .frp-pagebreak { border-bottom:2px dashed #90caf9; } @media print { .frp-pagebreak { border-bottom:none; } } .frp-fd .frp-cat-total-row .frp-grand-blank, .frp-fd.frp-lapsing .frp-cat-total-row .frp-grand-blank:last-child { border:none !important; } .frp-fd .frp-cat-total-row .frp-cat-total-amt { border-top:1px solid #000 !important; border-bottom:3px double #000 !important; border-left:none !important; border-right:none !important; }</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>' + pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' (one per category). The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + html + '</body></html>');
     doc.close();
 }
 /* Quarterly Depreciation report (beside the Lapsing Schedule): the Year + the quarter, then the Depreciation Schedule of the quarter — mode 'all' = the property records with the donated assets, 'donated' = the donated assets only */
@@ -2594,7 +2594,7 @@ function prp_sigOk() {
 function prp_sigHtml() {
     const d = prp_sig || [{ n: '', p: '' }, { n: '', p: '' }, { n: '', p: '' }];
     const e = prp_esc;
-    const row = (cls, ph, key) => '<tr>' + d.map(x => '<td><input type="text" class="rpt-sig-input ' + cls + '" placeholder="' + ph + '" value="' + e(x[key]) + '"></td>').join('') + '</tr>';
+    const row = (cls, ph, key) => '<tr>' + d.map(x => '<td><input type="text" class="rpt-sig-input ' + cls + '" readonly tabindex="-1" value="' + e(x[key]) + '"></td>').join('') + '</tr>';
     return '<table class="rpt-sig-tbl"><tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr><tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>' + row('rpt-sig-name', 'Name', 'n') + row('rpt-sig-title', 'Position/Title', 'p') + '</table>';
 }
 function prp_qdOpen(mode) {

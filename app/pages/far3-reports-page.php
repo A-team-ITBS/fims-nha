@@ -13,70 +13,16 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    #far-root .far-about { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 14px; padding: 12px 16px; border-radius: 10px;
-        background: var(--afims-primary-soft, #EAF0FB); border: 1px solid var(--afims-border, #E4ECF2); font-size: 13px; line-height: 1.55;
-        color: var(--afims-text, #1A1B21); }
-    #far-root .far-about b { display: block; font-size: 14px; margin-bottom: 2px; }
-    #far-root .far-about .far-badge { flex-shrink: 0; padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 12px;
-        background: var(--afims-heading-fill, #000E3E); color: #fff; }
-    #far-root .far-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
-    @media (max-width: 900px) { #far-root .far-summary { grid-template-columns: repeat(2, 1fr); } }
-    #far-root .nha-tbl th, #far-root .nha-tbl td { white-space: nowrap; }
-    /* FAR tables: bigger than the shared 11px / 12px — grows from .875rem (narrow screens) to 1rem (wide screens) */
-    /* !important + the full table.nha-tbl path: the shared .nha-root .nha-tbl th / td sizes (11px / 12px) kept winning */
-    #far-root table.nha-tbl,
-    #far-root table.nha-tbl > thead > tr > th,
-    #far-root table.nha-tbl > tbody > tr > td,
-    #far-root table.nha-tbl > tfoot > tr > td { font-size: clamp(.875rem, .8rem + .2vw, 1rem) !important; }
-    #far-root table.nha-tbl :is(.nha-td-sub, .nha-mono) { font-size: .85em !important; }
-    @media print {
-        #far-root table.nha-tbl > thead > tr > th,
-        #far-root table.nha-tbl > tbody > tr > td,
-        #far-root table.nha-tbl > tfoot > tr > td { font-size: 10px !important; }
-    }
-    #far-root .nha-tbl td.num, #far-root .nha-tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    #far-root .far-section td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; text-transform: uppercase; font-size: 12px; }
-    #far-root .nha-tbl tfoot td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-top: 2px solid var(--afims-border, #E4ECF2); }
-    #far-root .far-neg { color: var(--afims-danger, #DC3545); }
-    #far-root .far-zero { color: var(--afims-text-disabled, #A9AAB8); }
-    #far-root .far-note { font-size: 12px; color: var(--afims-text-muted, #62657E); margin: 8px 2px 0; }
-    #far-root .far-print-title { display: none; text-align: center; margin-bottom: 14px; font-weight: 700; line-height: 1.6; }
-
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-about { background: #0F2456; border-color: #2E3656; color: #E4ECF2; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-about .far-badge { background: #3861BC; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-section td,
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl tfoot td { background: var(--afims-surface-subtle, #22294A); color: #fff; border-color: var(--afims-border-strong, #4A5270); }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-neg { color: #F87171; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-zero { color: #6B7390; }
-    html.afims-dark[data-bs-theme="dark"] #far-root { color-scheme: dark; }
-    /* filters: the select took the browser's light defaults */
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-select {
-        background-color: var(--afims-surface, #1A1F38) !important; border-color: var(--afims-border-strong, #4A5270) !important; color: #E4ECF2 !important; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-select option { background: var(--afims-surface, #1A1F38); color: #E4ECF2; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-select:focus {
-        border-color: #3861BC !important; box-shadow: 0 0 0 3px rgba(56,97,188,.3); outline: none; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-filter-label { color: #AAAFBE; }
-    /* table: body text, two-row group header, sub lines, row borders */
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl td { color: #E4ECF2; border-color: #2E3656; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl thead th { background: #1B2B6B; color: #FFFFFF; border-color: #2E4A8F; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-tbl tbody tr:hover td { background: rgba(56,97,188,.12); }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-td-sub { color: #9AA3B5; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-td-bold { color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-section td { background: #2E4A8F; color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-mono { color: #94AADB; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-note { color: #9AA3B5; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .far-about b { color: #FFFFFF; }
-    /* header buttons on the navy banner */
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-btn-hdr { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #far-root .nha-btn-hdr:hover { background: rgba(255,255,255,.22); }
-
-    @media print {
-        #far-root .far-print-title { display: block; }
-        #far-root .nha-tbl th, #far-root .nha-tbl td { font-size: 10px; padding: 4px 6px; }
-    }
+    /* The page uses the kit of _shared/css/nha-fims.css (nha-fs, nha-summary, nha-filters, fims-report-table*, nha-pop*, nha-xp-*), as the
+       Trial Balance page does; the kit carries the dark theme too. Only this page's Excel preview differs: a wider sheet (10 columns),
+       a fixed row-number column, and two-line cells that keep their line break. */
+    #far-root table.nha-xp-xl { min-width: 1300px; }
+    #far-root table.nha-xp-xl td.rn { width: 34px; }
+    #far-root table.nha-xp-xl td { white-space: nowrap; }
+    #far-root table.nha-xp-xl td.w { white-space: pre-line; }
 </style>
 
-<div id="far-root" class="nha-root">
+<div id="far-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
@@ -89,21 +35,52 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             <p class="app-page-subtitle">DBM Financial Accountability Report No. 3: the obligations (RFAs and LAAs) that are still unpaid on a date, grouped by how long they have been due.</p>
         </div>
         <div class="app-page-header-actions">
-            <button id="far-print" type="button" class="nha-btn-hdr" title="Print this report">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                Print
-            </button>
             <button id="far-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
+            <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 3 — PDF or Excel" aria-haspopup="true" aria-expanded="false">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+                Print / Export &#9662;
+            </button>
         </div>
     </div>
 
-    <!-- ── WHAT THIS REPORT SHOWS ─────────────────────────── -->
-    <div class="far-about no-print">
-        <span class="far-badge">FAR 3</span>
-        <div><b>Aging of Due and Demandable Obligations</b>Every approved obligation (RFA or LAA), from any fiscal year, that is still unpaid on the chosen date, and how long it has been waiting.</div>
+    <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
+    <div id="far-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
+    </div>
+
+    <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
+    <div id="far-overlay" class="nha-overlay no-print">
+        <div class="nha-modal nha-modal-xl" role="dialog" aria-modal="true" aria-labelledby="far-x-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="far-x-title">FAR 3</h3>
+                <button type="button" class="nha-modal-close" id="far-x-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div class="nha-xp-bar">
+                    <span class="nha-xp-info" id="far-x-info"></span>
+                    <span class="nha-xp-actions">
+                        <button type="button" class="nha-btn nha-btn-outline" id="far-x-print" disabled>Print</button>
+                        <button type="button" class="nha-btn nha-btn-primary" id="far-x-download" disabled>Download</button>
+                    </span>
+                </div>
+                <div class="nha-xp-stage">
+                    <div class="nha-xp-msg" id="far-x-msg">Loading preview&hellip;</div>
+                    <iframe class="nha-xp-frame" id="far-x-frame" title="FAR 3 PDF preview" hidden></iframe>
+                    <div class="nha-xp-sheet" id="far-x-sheet" hidden></div>
+                </div>
+                <div class="nha-xp-err" id="far-x-err" role="alert" hidden></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Error banner -->
+    <div id="far-error" class="nha-error" style="display:none;">
+        <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        <span id="far-error-msg">Failed to load data.</span>
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
@@ -111,57 +88,68 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
         <div class="nha-filter-row">
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="far-asof">Unpaid as of</label>
-                <input type="date" id="far-asof" class="nha-filter-select">
+                <input type="date" id="far-asof" class="nha-filter-input">
             </div>
         </div>
     </div>
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->
-    <div class="far-summary" id="far-cards"></div>
+    <div class="nha-summary" id="far-cards"></div>
 
     <!-- ── REPORT TABLE ───────────────────────────────────── -->
-    <div class="far-print-title" id="far-print-title"></div>
-    <div class="nha-table-wrap">
-        <div class="nha-tbl-scroll">
-            <table class="nha-tbl">
-                <thead id="far-thead"></thead>
+    <div class="nha-table-wrap fims-report-table-wrap">
+        <div class="nha-tbl-scroll fims-report-table-scroll">
+            <table class="nha-tbl fims-report-table">
+                <thead>
+                    <tr>
+                        <th>Payee / Contractor</th><th>RFA / LAA No.</th><th>PO / DV</th><th>Obligated on</th><th>Due since</th>
+                        <th class="text-end">Days</th><th>Age</th><th class="text-end">RFA / LAA amount</th><th class="text-end">Paid</th><th class="text-end">Unpaid</th>
+                    </tr>
+                </thead>
                 <tbody id="far-tbody">
-                    <tr><td><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
                 <tfoot id="far-tfoot"></tfoot>
             </table>
         </div>
     </div>
-    <p class="far-note">Unpaid = what the RFA / LAA obligated less its DV once Treasury has released it · Due since = the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved · Days = from that date to the chosen date.</p>
+    <p class="nha-fs-hint">Grouped by program, then office · RFA / LAA amount = what it obligated · Paid = its DV's share once Treasury has released it · Unpaid = amount less paid · Due since = the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved · Days = from that date to the chosen date.</p>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
-const FAR_API = <?= json_encode($_far_api) ?> + '/far_report/far3';
+const FAR_BASE = <?= json_encode($_far_api) ?>;
+const FAR_API = FAR_BASE + '/far_report/far3';
+const FAR_PRINT_API = FAR_BASE + '/print/far3';
 const $far = id => document.getElementById(id);
+/* The table / sheet: 10 columns — Payee · RFA / LAA No. · PO / DV · Obligated on · Due since · Days · Age · RFA / LAA amount · Paid · Unpaid.
+   A banner / total row spans the first FAR_LABEL_SPAN columns with its label, then the 3 money columns follow. */
+const FAR_N = 10, FAR_LABEL_SPAN = 7;
+const FAR_MONEY_COLS = [7, 8, 9], FAR_DAYS_COL = 5, FAR_AGE_COL = 6;
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function far_money(v) {
-    const n = Number(v || 0);
-    const s = '₱' + Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return n < 0 ? `<span class="far-neg">(${s})</span>` : (n === 0 ? `<span class="far-zero">${s}</span>` : s);
-}
-const far_plain = v => far_money(v).replace(/<[^>]+>/g, '');   // money as plain text, for the cards' sub lines
-const far_num = v => `<td class="num">${far_money(v)}</td>`;
+const far_peso = v => '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* an empty amount shows "-" instead of ₱ 0.00, as on the Trial Balance */
+const far_pesoOrDash = v => Math.abs(Number(v || 0)) < 0.005 ? '-' : far_peso(v);
+const far_num = v => `<td class="text-end nha-mono fims-report-table-num">${far_pesoOrDash(v)}</td>`;
 function far_card(color, label, value, sub) {
     return `<div class="nha-sc nha-sc-${color}"><div class="nha-sc-top"><div>
-        <div class="nha-sc-label">${far_esc(label)}</div><div class="nha-sc-val">${value}</div></div></div>
+        <div class="nha-sc-label">${far_esc(label)}</div><div class="nha-sc-val">${far_esc(value)}</div></div></div>
         <p class="nha-kpi-sub">${far_esc(sub)}</p></div>`;
 }
 function far_empty(cols, msg = 'No data for the selected period.') {
-    return `<tr><td colspan="${cols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${msg}</span></div></td></tr>`;
+    return `<tr><td colspan="${cols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${far_esc(msg)}</span></div></td></tr>`;
 }
-function far_fetch(url) {
-    const headers = {};
+function far_showError(msg) { $far('far-error').style.display = 'flex'; $far('far-error-msg').textContent = msg; }
+function far_hideError()    { $far('far-error').style.display = 'none'; }
+function far_authFetch(url, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
-    return fetch(url, { credentials: 'same-origin', headers }).then(r => r.json());
+    return fetch(url, { credentials: 'same-origin', ...opts, headers });
 }
+const far_fetch = url => far_authFetch(url).then(r => r.json());
 
 /* ── Boot ─────────────────────────────────────────────── */
 function far_boot() {
@@ -170,7 +158,7 @@ function far_boot() {
     $far('far-asof').value = [n.getFullYear(), String(n.getMonth() + 1).padStart(2, '0'), String(n.getDate()).padStart(2, '0')].join('-');
     $far('far-asof').addEventListener('change', far_load);
     $far('far-refresh').addEventListener('click', far_load);
-    $far('far-print').addEventListener('click', () => window.print());
+    far_bindExport();
     far_load();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', far_boot);
@@ -180,55 +168,376 @@ else far_boot();
 let far_seq = 0;
 async function far_load() {
     const seq = ++far_seq;
-    $far('far-tbody').innerHTML = '<tr><td><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
+    window.PagePreloader?.show();
+    far_hideError();
+    $far('far-tbody').innerHTML = `<tr><td colspan="${FAR_N}"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     $far('far-tfoot').innerHTML = '';
     try {
         const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ as_of: $far('far-asof').value }));
-        if (seq !== far_seq) return;   // a newer request (another year / refresh) is already running
+        if (seq !== far_seq) return;   // a newer request (another date / refresh) is already running
         if (!json || !json.success) throw new Error(json?.message || 'Could not load the report.');
         far_render3(json);
-        $far('far-print-title').innerHTML = `National Housing Authority<br>FAR 3 — Aging of Due and Demandable Obligations<br>
-            <span style="font-weight:400">Unpaid as of ${far_esc(json.as_of)}</span>`;
     } catch (e) {
         if (seq !== far_seq) return;
+        far_last = { as_of: $far('far-asof').value, data: [], totals: {} };   // nothing to export after a failed load
         $far('far-cards').innerHTML = '';
-        $far('far-thead').innerHTML = '';
-        $far('far-tbody').innerHTML = far_empty(1, far_esc(e.message));
+        $far('far-tbody').innerHTML = far_empty(FAR_N, 'Nothing to show.');
+        far_showError('Could not load data: ' + e.message);
+    } finally {
+        if (seq === far_seq) window.PagePreloader?.hide();
     }
 }
 
 /* ── FAR 3 ────────────────────────────────────────────── */
+let far_last = { as_of: '', data: [], totals: {} };   // last loaded report, reused by the PDF / Excel export
 function far_render3(json) {
+    far_last = json;
     const t = json.totals || {};
     $far('far-cards').innerHTML =
-        far_card('green', '0 – 30 days', far_money(t['0_30']), 'Recently due') +
-        far_card('amber', '31 – 90 days', far_money(t['31_90']), 'Follow up') +
-        far_card('orange', '91 – 365 days', far_money(t['91_365']), 'Overdue') +
-        far_card('red', 'Over 1 year', far_money(t.over_365), `Total unpaid: ${far_money(t.total).replace(/<[^>]+>/g, '')} (${t.count || 0})`);
+        far_card('green', '0 – 30 days', far_peso(t['0_30']), 'Recently due') +
+        far_card('amber', '31 – 90 days', far_peso(t['31_90']), 'Follow up') +
+        far_card('orange', '91 – 365 days', far_peso(t['91_365']), 'Overdue') +
+        far_card('red', 'Over 1 year', far_peso(t.over_365), `Total unpaid: ${far_peso(t.total)} (${t.count || 0})`);
 
-    $far('far-thead').innerHTML = `<tr><th>RFA / LAA No.</th><th>Payee</th><th>Office</th><th>PO / DV</th><th>Obligated</th><th>Due since</th>
-        <th class="num">Days</th><th>Age</th><th class="num">Unpaid</th></tr>`;
     const BADGE = { '0_30': ['green', '0 – 30 days'], '31_90': ['amber', '31 – 90 days'], '91_365': ['orange', '91 – 365 days'], over_365: ['red', 'Over 1 year'] };
-    const DV = { RELEASED: 'released', 'IN PROCESS': 'in process', CANCELLED: 'cancelled' };
     const rows = json.data || [];
-    if (!rows.length) { $far('far-tbody').innerHTML = far_empty(9, 'No unpaid obligations on this date.'); return; }
+    if (!rows.length) { $far('far-tbody').innerHTML = far_empty(FAR_N, 'No unpaid obligations on this date.'); return; }
 
-    $far('far-tbody').innerHTML = rows.map(r => {
+    const itemRow = r => {
         const [color, label] = BADGE[r.age_bucket];
-        const dv = r.dv_no ? 'DV ' + far_esc(r.dv_no) + ' (' + far_esc(DV[r.dv_status] || String(r.dv_status || '').toLowerCase()) + ')' : 'No DV yet';
-        const part = r.paid_amount > 0 ? `<div class="nha-td-sub">of ${far_money(r.obligated_amount).replace(/<[^>]+>/g, '')} obligated</div>` : '';
-        return `<tr>
+        return `<tr class="fims-report-table-row">
+            <td>${far_esc(r.payee || '—')}</td>
             <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code>
                 <div class="nha-td-sub">${far_esc(r.allocation_type || '')}${r.project_code ? ' · ' + far_esc(r.project_code) : ''}</div></td>
-            <td>${far_esc(r.payee || '—')}</td>
-            <td>${far_esc(r.rc_name || '—')}</td>
-            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${dv}</div></td>
+            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${far_esc(far_dvText(r))}</div></td>
             <td class="nha-td-date">${far_esc(r.obligated_date)}</td>
             <td class="nha-td-date">${far_esc(r.due_date)}</td>
-            <td class="num">${r.days_outstanding}</td>
+            <td class="text-end nha-mono fims-report-table-num">${far_esc(r.days_outstanding)}</td>
             <td><span class="nha-bdg nha-bdg-${color}">${label}</span></td>
-            <td class="num">${far_money(r.amount)}${part}</td></tr>`;
+            ${far_num(r.obligated_amount)}${far_num(r.paid_amount)}${far_num(r.amount)}</tr>`;
+    };
+    const sumRow = (cls, label, s) => `<tr class="${cls}"><td colspan="${FAR_LABEL_SPAN}">${far_esc(label)}</td>${far_num(s.ob)}${far_num(s.pd)}${far_num(s.up)}</tr>`;
+
+    // Program banner (with its total) → Office banner → its rows → Office total, as in the GAD FAR 3; the kit's report-table rows, as in the Trial Balance
+    $far('far-tbody').innerHTML = far_group(rows).map(p =>
+        sumRow('fims-report-table-major-row', p.program, p.tot)
+        + p.regions.map(g =>
+            `<tr class="fims-report-table-group-row"><td colspan="${FAR_N}">${far_esc(g.region)}</td></tr>`
+            + g.rows.map(itemRow).join('')
+            + sumRow('fims-report-table-subtotal-row', 'Total ' + g.region, g.tot)).join('')
+    ).join('');
+    $far('far-tfoot').innerHTML = sumRow('fims-report-table-total-row', 'Total (' + (t.count != null ? t.count : rows.length) + ')', far_sum(rows));
+}
+
+/* Rows → [{ program, tot, regions: [{ region, tot, rows }] }], programs and regions A–Z (the GAD FAR 3 groups by Program → Region). */
+const far_sum = rs => ({
+    ob: rs.reduce((s, r) => s + Number(r.obligated_amount || 0), 0),
+    pd: rs.reduce((s, r) => s + Number(r.paid_amount || 0), 0),
+    up: rs.reduce((s, r) => s + Number(r.amount || 0), 0),
+});
+function far_group(rows) {
+    const progs = new Map();
+    rows.forEach(r => {
+        const p = String(r.program_code || 'No program').toUpperCase(), g = r.rc_name || 'No office';
+        if (!progs.has(p)) progs.set(p, new Map());
+        if (!progs.get(p).has(g)) progs.get(p).set(g, []);
+        progs.get(p).get(g).push(r);
+    });
+    const az = (a, b) => a[0].localeCompare(b[0]);
+    return [...progs.entries()].sort(az).map(([program, regs]) => {
+        const regions = [...regs.entries()].sort(az).map(([region, rs]) => ({ region, rows: rs, tot: far_sum(rs) }));
+        return { program, regions, tot: far_sum(regions.flatMap(g => g.rows)) };
+    });
+}
+const FAR_DV = { RELEASED: 'released', 'IN PROCESS': 'in process', CANCELLED: 'cancelled' };
+const far_dvText = r => r.dv_no ? 'DV ' + r.dv_no + ' (' + (FAR_DV[r.dv_status] || String(r.dv_status || '').toLowerCase()) + ')' : 'No DV yet';
+
+/* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
+   PDF   — the server renders it (POST /print/far3 → PrintService 'FAR3' → Far3PrintService, Dompdf, A4 landscape); the preview IS
+           that PDF, so Print and Download give exactly what is shown.
+   Excel — built here with ExcelJS from far_sheet(); the preview draws the SAME sheet model, so the two cannot drift.
+   Look and structure follow the GAD FAR export: title block, Program → Office banner rows with totals, a coloured Age column,
+   a purple GRAND TOTAL row. */
+const far_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
+
+function far_bindExport() {
+    $far('far-export').addEventListener('click', e => { e.stopPropagation(); far_toggleMenu($far('far-export-menu').style.display === 'none'); });
+    $far('far-export-menu').addEventListener('click', e => {
+        e.stopPropagation();
+        const item = e.target.closest('.nha-pop-item');
+        if (!item) return;
+        far_toggleMenu(false);
+        far_openExport(item.dataset.format);
+    });
+    document.addEventListener('click', () => far_toggleMenu(false));
+    window.addEventListener('scroll', () => far_toggleMenu(false), true);
+    window.addEventListener('resize', () => far_toggleMenu(false));
+    $far('far-x-close').addEventListener('click', far_closeExport);
+    $far('far-overlay').addEventListener('click', e => { if (e.target === $far('far-overlay')) far_closeExport(); });
+    $far('far-x-print').addEventListener('click', far_printPdf);
+    $far('far-x-download').addEventListener('click', far_downloadFile);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && $far('far-overlay').classList.contains('open')) { e.preventDefault(); far_closeExport(); }
+    });
+}
+
+function far_toggleMenu(open) {
+    const menu = $far('far-export-menu'), btn = $far('far-export');
+    if (!open) { menu.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); return; }
+    menu.style.display = '';
+    const r = btn.getBoundingClientRect(), w = menu.offsetWidth || 230, h = menu.offsetHeight || 90;
+    menu.style.left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) + 'px';
+    menu.style.top  = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+}
+
+/* The file name stem both formats share: FAR-3_<date> (the server builds the same one for the PDF). */
+const far_fileStem = () => 'FAR-3_' + (far_last.as_of || $far('far-asof').value);
+
+function far_xState(msg, err) {
+    $far('far-x-msg').hidden = !msg;
+    if (msg) $far('far-x-msg').textContent = msg;
+    $far('far-x-err').hidden = !err;
+    if (err) $far('far-x-err').textContent = err;
+}
+function far_xReady(on) { $far('far-x-print').disabled = $far('far-x-download').disabled = !on; }
+function far_releaseFile() {
+    if (far_x.url) URL.revokeObjectURL(far_x.url);
+    far_x.url = null; far_x.file = null;
+}
+
+async function far_openExport(format) {
+    if (!(far_last.data || []).length) { alert('Nothing to export — FAR 3 has no unpaid obligations on this date.'); return; }
+    if (format === 'xlsx' && !window.ExcelJS) { alert('Excel library failed to load. Check your internet connection and reload.'); return; }
+
+    const my = ++far_x.seq;
+    far_releaseFile();
+    far_x.format = format === 'xlsx' ? 'xlsx' : 'pdf';
+    const pdf = far_x.format === 'pdf';
+    $far('far-x-title').textContent = 'FAR 3 — ' + (pdf ? 'PDF' : 'Excel');
+    $far('far-x-info').textContent = 'Unpaid as of ' + far_last.as_of;
+    $far('far-x-print').hidden = !pdf;                       // an Excel file is downloaded, not printed
+    $far('far-x-download').textContent = pdf ? 'Download PDF' : 'Download Excel';
+    far_xReady(false);
+    $far('far-x-frame').hidden = true; $far('far-x-frame').removeAttribute('src');
+    $far('far-x-sheet').hidden = true;
+    far_xState('Loading preview…', '');
+    $far('far-overlay').classList.add('open');
+
+    try {
+        if (pdf) await far_loadPdf(my); else await far_loadExcel(my);
+    } catch (e) {
+        if (my !== far_x.seq) return;                        // closed or reopened while loading
+        far_xState('The preview could not be loaded.', e.message);
+    }
+}
+
+function far_closeExport() {
+    far_x.seq++;
+    $far('far-overlay').classList.remove('open');
+    $far('far-x-frame').hidden = true; $far('far-x-frame').removeAttribute('src');
+    $far('far-x-sheet').innerHTML = '';
+    far_releaseFile();
+}
+
+async function far_loadPdf(my) {
+    const res = await far_authFetch(FAR_PRINT_API, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ as_of: far_last.as_of, rows: far_last.data, format: 'pdf' }),
+    });
+    let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
+    if (!res.ok || !json || json.success === false) throw new Error((json && json.message) || ('HTTP ' + res.status));
+    if (my !== far_x.seq) return;
+
+    const bin = atob(json.data), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    far_x.file = { blob: new Blob([bytes], { type: json.mime || 'application/pdf' }), filename: json.filename || (far_fileStem() + '.pdf') };
+    far_x.url  = URL.createObjectURL(far_x.file.blob);
+
+    $far('far-x-frame').src = far_x.url + '#toolbar=0&navpanes=0';   // the viewer's own toolbar is hidden: Print / Download are above
+    $far('far-x-frame').hidden = false;
+    far_xState('', '');
+    far_xReady(true);
+}
+
+async function far_loadExcel(my) {
+    const buf = await far_buildWorkbook().xlsx.writeBuffer();
+    if (my !== far_x.seq) return;
+    far_x.file = { blob: new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename: far_fileStem() + '.xlsx' };
+    $far('far-x-sheet').innerHTML = far_excelPreviewHtml();
+    $far('far-x-sheet').hidden = false;
+    far_xState('', '');
+    far_xReady(true);
+}
+
+/* Print the PDF shown in the preview; if the browser won't print from the frame, open it in a tab (its viewer prints). */
+function far_printPdf() {
+    const frame = $far('far-x-frame');
+    try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+    } catch (e) {
+        if (far_x.url) window.open(far_x.url, '_blank');
+    }
+}
+
+function far_downloadFile() {
+    if (!far_x.file) return;
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(far_x.file.blob);
+    a.href = url;
+    a.download = far_x.file.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ── The sheet (shared by the Excel file and its preview) ───────────────────────────────────── */
+const FAR_AGE = {   // age bucket → label, soft fill, text colour (the page's green / amber / orange / red badges)
+    '0_30':   { label: '0 – 30 days',   fill: 'E8F5E9', color: '2E7D32' },
+    '31_90':  { label: '31 – 90 days',  fill: 'FFF8E1', color: 'F57F17' },
+    '91_365': { label: '91 – 365 days', fill: 'FFF3E0', color: 'E65100' },
+    over_365: { label: 'Over 1 year',   fill: 'FFEBEE', color: 'C62828' },
+};
+const FAR_KIND = {   // the GAD FAR export's looks: purple title, lavender program row, softer region row, purple total
+    org:   { b: 1, sz: 12, color: '4A148C', h: 'center' },
+    title: { b: 1, sz: 14, color: '4A148C', h: 'center' },
+    sub:   { i: 1, sz: 10, color: '6B7280', h: 'center' },
+    meta:  { sz: 10, color: '333333', h: 'left' },
+    blank: {},
+    head:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1, wrap: 1 },
+    prog:  { b: 1, sz: 10, color: '4A148C', fill: 'EDE7F6', box: 1, wrap: 1 },
+    reg:   { b: 1, sz: 10, color: '4527A0', fill: 'F3E5F5', box: 1, wrap: 1 },
+    item:  { sz: 10, box: 1, wrap: 1 },
+    sumr:  { b: 1, sz: 10, fill: 'F8FAFC', box: 1 },
+    total: { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', box: 1 },
+};
+const FAR_ROW_H = { org: 18, title: 22, head: 24, prog: 18, reg: 16, item: 28, sumr: 16, total: 20 };
+/* Look of one cell: { b, i, sz, color, fill, h, box, wrap } from its row kind + column. */
+function far_cellStyle(kind, c) {
+    const st = { ...(FAR_KIND[kind] || {}) };
+    if (['item', 'prog', 'sumr', 'total'].includes(kind)) {
+        st.h = FAR_MONEY_COLS.includes(c) || c === FAR_DAYS_COL ? 'right' : (c === 3 || c === 4 || c === FAR_AGE_COL) ? 'center' : 'left';
+    }
+    if (kind === 'head' && c <= 2) st.h = 'left';
+    return st;
+}
+/* "2026-03-31" → "March 31, 2026" */
+function far_longDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : String(iso || '');
+}
+
+/* The report as a grid: { grid[r][c], kinds[r], merges [[r1, c1, r2, c2]] (0-based, inclusive), over {"r,c": style override}, headEnd }. */
+function far_sheet() {
+    const rows = far_last.data || [], t = far_last.totals || {}, N = FAR_N;
+    const grid = [], kinds = [], merges = [], over = {};
+    const add = (kind, cells) => { const r = cells.slice(); while (r.length < N) r.push(''); grid.push(r); kinds.push(kind); return grid.length - 1; };
+    const band = (kind, text) => { const r = add(kind, [text]); merges.push([r, 0, r, N - 1]); };
+
+    band('org', 'NATIONAL HOUSING AUTHORITY');
+    band('title', 'AGING OF DUE AND DEMANDABLE OBLIGATIONS');
+    band('sub', 'FAR No. 3   |   Unpaid as of ' + far_longDate(far_last.as_of));
+    band('meta', 'Agency: NATIONAL HOUSING AUTHORITY');   // the GAD export's meta line (its Department / Operating Unit come from a config table this app doesn't have)
+    add('blank', []);
+    const h = add('head', ['Payee / Contractor', 'RFA / LAA No.', 'PO / DV', 'Obligated on', 'Due since', 'Days', 'Age', 'RFA / LAA amount', 'Paid', 'Unpaid']);
+
+    // a banner / total row: the label merged over the first FAR_LABEL_SPAN columns, then the three money columns
+    const sumRow = (kind, label, s) => {
+        const r = add(kind, [label, '', '', '', '', '', '', Number(s.ob.toFixed(2)), Number(s.pd.toFixed(2)), Number(s.up.toFixed(2))]);
+        merges.push([r, 0, r, FAR_LABEL_SPAN - 1]);
+    };
+    far_group(rows).forEach(p => {
+        sumRow('prog', p.program, p.tot);
+        p.regions.forEach(g => {
+            band('reg', g.region);
+            g.rows.forEach(r => {
+                const sub = [r.allocation_type || '', r.project_code || ''].filter(Boolean).join(' · ');
+                const age = FAR_AGE[r.age_bucket];
+                const i = add('item', [
+                    r.payee || '—', (r.allocation_number || r.request_referrence_no || '—') + (sub ? '\n' + sub : ''), (r.po_number || '—') + '\n' + far_dvText(r),
+                    r.obligated_date || '', r.due_date || '', Number(r.days_outstanding || 0), age ? age.label : '',
+                    Number(r.obligated_amount || 0), Number(r.paid_amount || 0), Number(r.amount || 0),
+                ]);
+                if (age) over[i + ',' + FAR_AGE_COL] = { fill: age.fill, color: age.color, b: 1 };
+            });
+            sumRow('sumr', 'Total ' + g.region, g.tot);
+        });
+    });
+    sumRow('total', 'GRAND TOTAL (' + (t.count != null ? t.count : rows.length) + ')', far_sum(rows));
+
+    return { grid, kinds, merges, over, headEnd: h + 1 };
+}
+
+/* ── Excel workbook (ExcelJS) ──────────────────────────────── */
+function far_buildWorkbook() {
+    const S = far_sheet();
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('FAR 3', {
+        pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },   // 9 = A4
+    });
+    ws.columns = [{ width: 36 }, { width: 26 }, { width: 30 }, { width: 13 }, { width: 13 }, { width: 8 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 18 }];
+    const NUM = '#,##0.00;(#,##0.00);"-"';
+    const thin = { style: 'thin', color: { argb: 'FFBFC7DB' } };
+    const HEIGHT = FAR_ROW_H;
+
+    S.grid.forEach((vals, r) => {
+        const kind = S.kinds[r];
+        const row = ws.addRow(vals);
+        if (HEIGHT[kind]) row.height = HEIGHT[kind];
+        vals.forEach((v, c) => {
+            const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
+            const cell = row.getCell(c + 1);
+            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, ...(st.color ? { color: { argb: 'FF' + st.color } } : {}) };
+            if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + st.fill } };
+            cell.alignment = { horizontal: st.h, vertical: kind === 'item' ? 'top' : 'middle', wrapText: !!st.wrap };
+            if (st.box) cell.border = { top: thin, bottom: thin, left: thin, right: thin };
+            if (typeof v === 'number') cell.numFmt = FAR_MONEY_COLS.includes(c) ? NUM : '0';   // Days is a whole number, the rest is money
+        });
+    });
+    S.merges.forEach(([r1, c1, r2, c2]) => ws.mergeCells(r1 + 1, c1 + 1, r2 + 1, c2 + 1));
+    ws.views = [{ state: 'frozen', ySplit: S.headEnd }];   // the header rows stay put
+    return wb;
+}
+
+/* The Excel preview: the sheet model drawn as a spreadsheet (merged cells, fills, borders, number format as the file has them). */
+function far_excelPreviewHtml() {
+    const S = far_sheet();
+    const money = v => {
+        if (Math.abs(v) < 0.005) return '-';
+        const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return v < 0 ? `(${s})` : s;
+    };
+    const span = {}, covered = new Set();
+    S.merges.forEach(([r1, c1, r2, c2]) => {
+        span[r1 + ',' + c1] = [r2 - r1 + 1, c2 - c1 + 1];
+        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(r + ',' + c);
+    });
+    const css = (st, kind) => [
+        st.fill && 'background:#' + st.fill, st.color && 'color:#' + st.color, st.b && 'font-weight:700', st.i && 'font-style:italic',
+        st.sz && 'font-size:' + st.sz + 'pt', st.h && 'text-align:' + st.h, st.box && 'border:1px solid #BFC7DB',
+        kind === 'item' ? 'vertical-align:top' : (st.h === 'center' && 'vertical-align:middle'),
+        kind === 'head' && 'height:30px', kind === 'title' && 'height:26px',
+    ].filter(Boolean).join(';');
+
+    const body = S.grid.map((vals, r) => {
+        const kind = S.kinds[r];
+        const cells = vals.map((v, c) => {
+            if (covered.has(r + ',' + c)) return '';
+            const [rs, cs] = span[r + ',' + c] || [1, 1];
+            const isNum = typeof v === 'number';
+            const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
+            const cls = (isNum ? 'n ' : '') + (kind === 'item' && typeof v === 'string' && v.includes('\n') ? 'w' : '');
+            const text = isNum ? (FAR_MONEY_COLS.includes(c) ? money(v) : String(v)) : far_esc(v);
+            return `<td${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}${cls.trim() ? ` class="${cls.trim()}"` : ''} style="${css(st, kind)}">${text}</td>`;
+        }).join('');
+        return `<tr><td class="rn">${r + 1}</td>${cells}</tr>`;
     }).join('');
-    $far('far-tfoot').innerHTML = `<tr><td colspan="8">TOTAL UNPAID (${t.count || 0})</td>${far_num(t.total)}</tr>`;
+
+    const widths = [200, 190, 220, 90, 90, 60, 110, 130, 120, 130];
+    const letters = widths.map((_, c) => `<th>${String.fromCharCode(65 + c)}</th>`).join('');
+    return `<table class="nha-xp-xl"><colgroup><col style="width:34px">${widths.map(w => `<col style="width:${w}px">`).join('')}</colgroup>`
+        + `<thead><tr><th></th>${letters}</tr></thead><tbody>${body}</tbody></table>`;
 }
 </script>

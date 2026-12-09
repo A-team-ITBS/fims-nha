@@ -1433,6 +1433,71 @@ the choice opens a preview modal with **Print** (PDF only) and **Download** on a
 - **Excel** — still built in the browser with ExcelJS (`tb_buildWorkbook()`); the preview (`tb_excelPreviewHtml()`) is an
   imitation of that sheet — keep the two in step when the workbook changes.
 
+## FAR1 — FAR No. 1 (Statement of Appropriations, Allotments, Obligations, Disbursements and Balances)
+
+`FarPrintService` (print type `FAR1`). **Legal landscape**, Arial 6.5pt, no letterhead, no signature block. **HTML / PDF only**
+(no `script`, so `format: 'docx'` answers 400). It is the FAR 1 Reports page's table, in the colours of the GAD FAR export:
+
+- **Title block**: NATIONAL HOUSING AUTHORITY / STATEMENT OF APPROPRIATIONS, ALLOTMENTS, OBLIGATIONS, DISBURSEMENTS AND BALANCES /
+  `FAR No. 1 | Fiscal Year <year>` (purple), with a boxed `FAR No. 1` at the right.
+- **Table** — two-row grouped heading (Program / Project · Appropriation · Allotment · Obligations Q1–Q4 + Total · Disbursements
+  Q1–Q4 + Total · Balances: Not yet released / obligated / paid; obligations amber, disbursements red, balances teal): a purple band
+  per Program, its Projects under it (name, code beneath), then a purple **GRAND TOTAL** row. A zero prints `-`, a negative in brackets.
+
+**Payload**: `fiscal_year`, `rows [{ program_code, program_name, project_code, project_name, appropriation, allotment,
+obligation_q1..q4, obligation, disbursement_q1..q4, disbursement, unreleased_appropriation, unobligated_allotment, unpaid_obligation }]`
+in print order (the `data` of `GET /far_report/far1`). The grand total is summed from the rows. File name `FAR-1_<year>`.
+
+**Data / UI** — `app/pages/far1-reports-page.php`: the header button **Print / Export ▾** (Excel | PDF) opens the preview modal
+(**Print** for PDF only, **Download**). PDF = `POST /print/far1`; Excel is built in the browser (ExcelJS) from `far_sheet()`, the
+same sheet model the preview (`far_excelPreviewHtml()`) draws, so the file and its preview cannot drift.
+
+## FAR1A — FAR No. 1-A (Summary by Object of Expenditures)
+
+`Far1aPrintService` (print type `FAR1A`). **A4 landscape**, Arial 7.5pt, no letterhead, no signature block. **HTML / PDF only**.
+FAR 1's look (see FAR1 above) for the FAR 1-A Reports page's table: title block (`FAR No. 1-A | Fiscal Year <year>`), heading
+Account · Appropriation · Allotment · Obligation · Disbursement · Not yet released / obligated / paid, a purple band per object class
+(PS / MOOE / CO / Others) with its accounts (code + title) and a **Subtotal** row, then a purple **GRAND TOTAL**.
+
+**Payload**: `fiscal_year`, `groups [{ object_class, accounts [{ account_code, account_title, appropriation, allotment, obligation,
+disbursement, unreleased_appropriation, unobligated_allotment, unpaid_obligation }] }]` (the `data` of `GET /far_report/far1a`).
+Subtotals and the grand total are summed from the accounts. File name `FAR-1A_<year>`.
+
+**Data / UI** — `app/pages/far1a-reports-page.php`: same **Print / Export ▾** → preview modal as FAR 1; PDF = `POST /print/far1a`;
+Excel built in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
+
+## FAR3 — FAR No. 3 (Aging of Due and Demandable Obligations)
+
+`Far3PrintService` (print type `FAR3`). **A4 landscape**, Arial 7.5pt, no letterhead, no signature block. **HTML / PDF only**.
+The GAD FAR 3 export's structure on the FAR 3 Reports page's own data (unpaid RFAs / LAAs): title block (`FAR No. 3 | Unpaid as of <date>`, Agency),
+then a lavender **program** banner (`program_code`, with its total) → a softer **office** banner (`rc_name`) → one row per RFA / LAA → the office **Total**,
+programs and offices A–Z, and a purple **GRAND TOTAL (n)**. Columns: Payee / Contractor · RFA / LAA No. (type · project beneath) · PO / DV (DV no. and status
+beneath) · Obligated on · Due since · Days · Age (0–30 green, 31–90 amber, 91–365 orange, over a year red) · RFA / LAA amount · Paid · Unpaid.
+(GAD's Particulars, SARO and carry-over / current disbursement columns are not here: this data has no particulars / SARO, and Paid is one figure as of the date.)
+
+**Payload**: `as_of` (YYYY-MM-DD), `rows [{ allocation_number | request_referrence_no, allocation_type, project_code, program_code, payee, rc_name,
+po_number, dv_no, dv_status, obligated_date, due_date, days_outstanding, age_bucket, obligated_amount, paid_amount, amount }]` (the `data` of `GET /far_report/far3`).
+Grouping and all totals are worked out from the rows. File name `FAR-3_<date>`.
+
+**Data / UI** — `app/pages/far3-reports-page.php`: same **Print / Export ▾** (Excel | PDF) → preview modal as FAR 1; PDF =
+`POST /print/far3`; Excel built in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
+
+## FAR4 — FAR No. 4 (Monthly Report of Disbursements)
+
+`Far4PrintService` (print type `FAR4`). **A4 landscape**, Arial 7.5pt, no letterhead, no signature block. **HTML / PDF only**.
+The GAD FAR export's look on the FAR 4 Reports page's data: title block (`FAR No. 4 | For the month of <month year>`, Agency), a two-row heading coloured by
+group (Paid this month **by** Check / ADA — lavender · **for** PS / MOOE / CO / Others — orange · Total this Month and Paid Year to Date — red · NCA Balance —
+teal), one row per bank account (name, number beneath) with NCA Received · Check · ADA · PS · MOOE · CO · Others · Total this Month · Paid Year to Date ·
+NCA Balance, a purple **PAYMENTS THIS MONTH (n)** banner with one row per check / ADA (mode, document no. and date · payee and DV no. · object class · amount),
+and a purple **TOTAL** row. (GAD's FAR 4 is a per-programme budget layout — Current / Prior Year's Budget, Accounts Payable, Payment Mode; this form keeps the page's own columns.)
+
+**Payload**: `fiscal_year`, `month` (1–12), `rows [{ account_name | bank_name, account_number, nca_received, checks, ada, ps, mooe, co, others,
+total_month, disbursed_to_date, nca_balance }]`, `details [{ mode CHECK | ADA, doc_no, doc_date, payee, dv_no, object_class, amount }]` (the `data` and
+`details` of `GET /far_report/far4`). The total row is summed from the rows. File name `FAR-4_<year>-<month>`.
+
+**Data / UI** — `app/pages/far4-reports-page.php`: same **Print / Export ▾** (PDF | Excel) → preview modal as FAR 3; PDF = `POST /print/far4`; Excel built
+in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
+
 ## SOF — Status of Funds (one SARO)
 
 `StatusOfFundPrintService` (print type `SOF`). A4 portrait, Helvetica 8pt, no letterhead (its own title block). **HTML / PDF only** — registered without a `script`, so
@@ -1550,6 +1615,10 @@ calls the same helper.
 | General Ledger — `general-ledger-page.php` (header Print ▾ → **Subsidiary Ledger** — lists the book + year sheets with SL data; or the SL popup's Print SL) | Subsidiary Ledger / Print SL | SL | `GET /general_ledger/ledger-sl` (that book and year) → `prp_glSlPayload`: a sheet per SL with postings, plus the GL account's own postings; Book → Fund |
 | Subsidiary Ledger — `subsidiary-ledger-page.php` (not in the sidebar; header, shown once one SL code is picked) | Print | SL | the loaded ledger (`GET /general_ledger/subsidiary-ledger`) → `prp_slPayload`: one SL, one sheet; Book → Fund; GL account = the SL account's parent (looked up) |
 | Trial Balance — `trial-balance-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | TB (PDF) | the rows the page loaded (`GET /general_ledger/trial-balance`) → `POST /print/tb`; Excel is built in the browser (ExcelJS) from the same rows |
+| FAR 1 — `far1-reports-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | FAR1 (PDF) | the rows the page loaded (`GET /far_report/far1`) → `POST /print/far1`; Excel is built in the browser (ExcelJS) from the same rows |
+| FAR 1-A — `far1a-reports-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | FAR1A (PDF) | the groups the page loaded (`GET /far_report/far1a`) → `POST /print/far1a`; Excel is built in the browser (ExcelJS) from the same data |
+| FAR 3 — `far3-reports-page.php` (header **Print / Export ▾**) | Excel / PDF → preview → Print / Download | FAR3 (PDF) | the rows the page loaded (`GET /far_report/far3`) → `POST /print/far3`; Excel is built in the browser (ExcelJS) from the same rows |
+| FAR 4 — `far4-reports-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | FAR4 (PDF) | the accounts + payments the page loaded (`GET /far_report/far4`) → `POST /print/far4`; Excel is built in the browser (ExcelJS) from the same data |
 | Status of Funds — `status-of-fund-page.php` (a click on a SARO row, or the header **Print Statement**) | the SARO clicked (the picker can change it; optionally an RC) → preview → Print / Download PDF | SOF (PDF) | `GET /status_of_fund/statement/{id}?rc_id=` → `POST /print/sof`; no Excel |
 | Balance Sheet — `balance-sheet-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | BS (PDF) | the table on screen (any View) via `bs_sheetModel()` → `POST /print/bs`; Excel is built in the browser (ExcelJS) from the same model |
 | Income Statement — `income-statement-page.php` (header **Print / Export ▾**) | PDF / Excel → preview → Print / Download | IS (PDF) | the table on screen (any View) via `is_sheetModel()` → `POST /print/is`; Excel is built in the browser (ExcelJS) from the same model |
