@@ -88,53 +88,6 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             </div>
         </div>
 
-        <!-- ══════════════════════════════════════════════
-             All Transactions — every receipt/disbursement across EVERY bank
-             account at once (CashPositionService::getAllTransactions()),
-             unlike the Cash Position Records row-click drill-down above
-             (which is scoped to one account/date).
-        ══════════════════════════════════════════════ -->
-        <div class="fims-table-panel" style="margin-top:14px;">
-            <div class="fims-toolbar">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <select class="fims-select fims-input-sm" id="txFilterBank" style="width:190px"><option value="">All Accounts</option></select>
-                    <select class="fims-select fims-input-sm" id="txFilterType" style="width:150px">
-                        <option value="">Receipts + Disbursements</option>
-                        <option value="RECEIPT">Receipts only</option>
-                        <option value="DISBURSEMENT">Disbursements only</option>
-                    </select>
-                    <input type="date" class="fims-input fims-input-sm" id="txFilterFrom" title="Date From">
-                    <input type="date" class="fims-input fims-input-sm" id="txFilterTo" title="Date To">
-                    <input type="text" class="fims-input fims-input-sm" id="txFilterSearch" placeholder="Reference / description / account" style="width:220px">
-                    <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="txFilterBtn"><i class="fas fa-filter mr-1"></i>Apply</button>
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txResetBtn">Reset</button>
-                </div>
-            </div>
-            <div class="fims-panel-header">
-                <div class="fims-panel-title">All Transactions</div>
-                <div id="txSummary" style="font-size:12px;color:var(--fims-text-subtle);"></div>
-            </div>
-            <div class="fims-table-wrap">
-                <table class="fims-table" id="txTable">
-                    <thead>
-                        <tr>
-                            <th>Date</th><th>Bank Account</th><th>Transaction ID</th><th>Reference No.</th>
-                            <th>Type</th><th>Movement</th><th>Description</th><th>Counterpart</th>
-                            <th class="text-right">Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody><tr class="fims-empty"><td colspan="9">Loading…</td></tr></tbody>
-                </table>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;font-size:12px;">
-                <span id="txPageInfo">Showing 0 records</span>
-                <div style="display:flex;gap:6px;">
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txPrevBtn">‹ Prev</button>
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txNextBtn">Next ›</button>
-                </div>
-            </div>
-        </div>
-
         <div style="display:flex;gap:14px;margin-top:14px;align-items:stretch;">
             <div class="fims-table-panel" style="flex:2 1 0;min-width:0;margin-top:0;display:flex;flex-direction:column;">
                 <div class="fims-panel-header">
@@ -459,7 +412,6 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
             .then(function (json) {
                 (json.data || []).forEach(function (b) { bankAccountsById[b.bank_account_id] = b; });
                 fillSelect('#updFilterBank', json.data, 'All Banks', 'bank_account_id', i => i.account_name);
-                fillSelect('#txFilterBank', json.data, 'All Accounts', 'bank_account_id', i => i.account_name);
             }).catch(() => {});
         fetch(API + '/lookup/fund-sources', { headers: authHeaders() })
             .then(r => r.json()).then(json => fillSelect('#updFilterFundSource', (json.data || []).map(f => ({ v: f })), 'All Fund Sources', 'v', i => i.v)).catch(() => {});
@@ -519,7 +471,6 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
                 tbody.querySelectorAll('.cps-upd-row').forEach(function (tr) {
                     tr.addEventListener('click', function () {
                         cpsOpenTransactions(this.dataset.bankAccountId, this.dataset.positionDate, this.dataset.accountName);
-                        cpsFilterAllTransactionsByBank(this.dataset.bankAccountId);
                     });
                 });
             })
@@ -594,79 +545,6 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         loadUpdatesList();
     });
 
-    // ══════════════════════ ALL TRANSACTIONS (every account at once) ══════════════════════
-    let txPage = 1;
-    const txPageSize = 25;
-    // Clicking a Cash Position Records row (cpsOpenTransactions() above) also scopes the All
-    // Transactions panel below to that same bank account — no more hunting through every
-    // account's transactions to find the ones behind a specific row's numbers.
-    function cpsFilterAllTransactionsByBank(bankAccountId) {
-        const sel = document.getElementById('txFilterBank');
-        if (!sel) return;
-        sel.value = bankAccountId;
-        txPage = 1;
-        loadAllTransactions();
-        document.getElementById('txTable')?.closest('.fims-table-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    function loadAllTransactions() {
-        const tbody = document.querySelector('#txTable tbody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
-        const params = new URLSearchParams({ page: txPage, page_size: txPageSize });
-        const bank = document.getElementById('txFilterBank').value;
-        const type = document.getElementById('txFilterType').value;
-        const from = document.getElementById('txFilterFrom').value;
-        const to = document.getElementById('txFilterTo').value;
-        const search = document.getElementById('txFilterSearch').value.trim();
-        if (bank) params.set('bank_account_id', bank);
-        if (type) params.set('movement_type', type);
-        if (from) params.set('date_from', from);
-        if (to) params.set('date_to', to);
-        if (search) params.set('search', search);
-        fetch(API + '/transactions?' + params, { headers: authHeaders() })
-            .then(r => r.json())
-            .then(function (json) {
-                const rows = (json && json.data) ? json.data : [];
-                const total = (json && json.total) || 0;
-                const summary = document.getElementById('txSummary');
-                if (!from && !to && summary) summary.textContent = 'Showing this month by default — set Date From/To for a wider range.';
-                else if (summary) summary.textContent = '';
-                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No transactions found.</td></tr>'; }
-                else {
-                    tbody.innerHTML = rows.map(function (t) {
-                        const isReceipt = t.movement_type === 'RECEIPT';
-                        return '<tr>' +
-                            '<td>' + escapeHtml((t.posting_date || '').slice(0, 10)) + '</td>' +
-                            '<td>' + escapeHtml(t.account_name || '') + (t.bank_name ? ' <small style="color:var(--fims-text-subtle)">(' + escapeHtml(t.bank_name) + ')</small>' : '') + '</td>' +
-                            '<td>' + escapeHtml(t.transaction_id || '') + '</td>' +
-                            '<td>' + escapeHtml(t.reference_number || '—') + '</td>' +
-                            '<td>' + escapeHtml(t.transaction_type || '') + '</td>' +
-                            '<td><span style="color:' + (isReceipt ? '#16a34a' : '#dc2626') + ';font-weight:600;">' + (isReceipt ? '+ Receipt' : '− Disbursement') + '</span></td>' +
-                            '<td>' + escapeHtml(t.description || '—') + '</td>' +
-                            '<td>' + escapeHtml(t.counterpart || '—') + '</td>' +
-                            '<td class="text-right">' + peso(t.amount) + '</td>' +
-                            '</tr>';
-                    }).join('');
-                }
-                const from2 = total ? (txPage - 1) * txPageSize + 1 : 0;
-                const to2 = Math.min(txPage * txPageSize, total);
-                document.getElementById('txPageInfo').textContent = total ? ('Showing ' + from2 + '–' + to2 + ' of ' + total + ' records') : 'Showing 0 records';
-                document.getElementById('txPrevBtn').disabled = txPage <= 1;
-                document.getElementById('txNextBtn').disabled = txPage * txPageSize >= total;
-            })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Could not reach the server.</td></tr>'; });
-    }
-    document.getElementById('txFilterBtn')?.addEventListener('click', function () { txPage = 1; loadAllTransactions(); });
-    document.getElementById('txResetBtn')?.addEventListener('click', function () {
-        document.getElementById('txFilterBank').value = '';
-        document.getElementById('txFilterType').value = '';
-        document.getElementById('txFilterFrom').value = '';
-        document.getElementById('txFilterTo').value = '';
-        document.getElementById('txFilterSearch').value = '';
-        txPage = 1;
-        loadAllTransactions();
-    });
-    document.getElementById('txPrevBtn')?.addEventListener('click', function () { if (txPage > 1) { txPage--; loadAllTransactions(); } });
-    document.getElementById('txNextBtn')?.addEventListener('click', function () { txPage++; loadAllTransactions(); });
     function loadActivityLog() {
         const list = document.getElementById('updActivityList');
         fetch(API + '/updates/activity-log?limit=10', { headers: authHeaders() })
@@ -1018,7 +896,7 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
             .finally(() => { btn.disabled = false; });
     });
 
-    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadSoaGroups(); loadAllTransactions(); }
+    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadSoaGroups(); }
 
     // ── Cash Position Entry modal — shared by two entry points,
     // openAddEntryModal() (a bank account with no entry yet) and
