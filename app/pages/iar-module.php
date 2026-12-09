@@ -937,7 +937,7 @@ async function amp_submitJev(active) {
     if (btn) btn.disabled = true;
     window.PagePreloader?.show();
     try {
-        const res  = await fetch((infra ? AMP_API.replace(/\/po-dr$/, '/infra-iar') : AMP_API) + '/proforma-submit', {
+        const res  = await fetch((infra ? AMP_API.replace(/\/po-dr$/, '') + '/infra-iar' : AMP_API) + '/proforma-submit', {
             method: 'POST', credentials: 'same-origin',
             headers: amp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body),
         });
