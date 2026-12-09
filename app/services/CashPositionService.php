@@ -182,15 +182,27 @@ class CashPositionService
     // ── Position Updates ──
     public function getUpdatesKpis()
     {
+        // Same live-v_journals overlay (and same prior-closing rollforward for a date that has no
+        // manual entry yet) as getUpdatesList() — otherwise these KPI totals double down on the
+        // same "frozen at save time" staleness bug.
+        $openingExpr = "COALESCE(CASE WHEN cp.position_date = CURRENT_DATE THEN cp.opening_balance ELSE cp.closing_balance END, 0)";
         $row = App\ExecuteRow(
             "SELECT
-                COALESCE(SUM(cp.opening_balance), 0) AS total_opening,
-                COALESCE(SUM(cp.closing_balance), 0) AS total_ending,
+                COALESCE(SUM({$openingExpr}), 0) AS total_opening,
+                COALESCE(SUM({$openingExpr} + COALESCE(lj.live_receipts, cp.total_receipts, 0) - COALESCE(lj.live_disbursements, cp.total_disbursements, 0)), 0) AS total_ending,
                 COALESCE(SUM(cp.restricted_amount), 0) AS total_restricted,
-                COALESCE(SUM(cp.available_balance), 0) AS total_available,
+                COALESCE(SUM({$openingExpr} + COALESCE(lj.live_receipts, cp.total_receipts, 0) - COALESCE(lj.live_disbursements, cp.total_disbursements, 0) - COALESCE(cp.restricted_amount,0)), 0) AS total_available,
                 COUNT(DISTINCT ba.bank_account_id) AS total_accounts
              FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              {$this->cashPositionJoin('')}
+             LEFT JOIN LATERAL (
+                    SELECT SUM(v.debit) AS live_receipts, SUM(v.credit) AS live_disbursements
+                    FROM {$this->tableViewJournals} v
+                    WHERE v.account_code = COALESCE(sl.account_code, ba.account_code)
+                      AND v.posting_date = CURRENT_DATE
+                    HAVING COUNT(*) > 0
+             ) lj ON TRUE
              WHERE ba.status = 'ACTIVE'",
             'DB'
         );
@@ -214,15 +226,46 @@ class CashPositionService
             $where .= " AND (ba.account_name ILIKE {$needle} OR ba.account_number ILIKE {$needle} OR ba.bank_name ILIKE {$needle})";
         }
 
+        // total_receipts/total_disbursements/closing_balance stored on cp are frozen at whatever
+        // the Manual Entry form was saved with — they never move again afterward even once real
+        // GL-posted transactions (checks, FTLA transfers, collection deposits) land against this
+        // account/date, which is the "records are not updating based on the transactions" bug.
+        // lj overlays the SAME live fims.v_journals sum getComputedBalance() now uses (credit =
+        // disbursement, debit = receipt, resolved through the account's sl_code the same way as
+        // resolveBankAccountCode()); COALESCE falls back to the stored cp values only when that
+        // date has no GL activity at all (e.g. a purely manual adjustment entry).
+        //
+        // effDate is the date this row is actually reporting on. With an explicit filter it's
+        // just that date (unchanged). With no filter (the default "current position" view),
+        // cashPositionJoin('') may still only find an OLDER cp row (nothing posted today's manual
+        // entry yet) — effDate forces "today" regardless, and openingExpr rolls that older row's
+        // closing_balance forward as today's opening (same PRIOR_CLOSING rule getComputedBalance()
+        // uses), so today's real GL activity shows up immediately without waiting on a manual save.
+        $effDate = $asOfDate !== '' ? $this->str($asOfDate) : 'CURRENT_DATE';
+        $openingExpr = $asOfDate !== ''
+            ? 'COALESCE(cp.opening_balance,0)'
+            : "COALESCE(CASE WHEN cp.position_date = {$effDate}::date THEN cp.opening_balance ELSE cp.closing_balance END, 0)";
+
         $rows = App\ExecuteRowsAssociative(
-            "SELECT cp.cash_position_id, COALESCE(cp.position_date, " . ($asOfDate !== '' ? $this->str($asOfDate) : 'CURRENT_DATE') . "::date) AS position_date,
+            "SELECT cp.cash_position_id, {$effDate}::date AS position_date,
                     ba.bank_account_id, ba.account_number, ba.account_name, ba.bank_name, ba.bank_branch, ba.fund_source,
-                    COALESCE(cp.opening_balance,0) AS opening_balance, COALESCE(cp.total_receipts,0) AS total_receipts,
-                    COALESCE(cp.total_disbursements,0) AS total_disbursements, COALESCE(cp.closing_balance,0) AS closing_balance,
+                    {$openingExpr} AS opening_balance,
+                    COALESCE(lj.live_receipts, cp.total_receipts, 0) AS total_receipts,
+                    COALESCE(lj.live_disbursements, cp.total_disbursements, 0) AS total_disbursements,
+                    {$openingExpr} + COALESCE(lj.live_receipts, cp.total_receipts, 0) - COALESCE(lj.live_disbursements, cp.total_disbursements, 0) AS closing_balance,
                     cp.bank_statement_balance, COALESCE(cp.restricted_amount,0) AS restricted_amount,
-                    COALESCE(cp.available_balance,0) AS available_balance, cp.reconciled, cp.reference_number, cp.remarks
+                    {$openingExpr} + COALESCE(lj.live_receipts, cp.total_receipts, 0) - COALESCE(lj.live_disbursements, cp.total_disbursements, 0) - COALESCE(cp.restricted_amount,0) AS available_balance,
+                    cp.reconciled, cp.reference_number, cp.remarks
              FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
              {$this->cashPositionJoin($asOfDate)}
+             LEFT JOIN LATERAL (
+                    SELECT SUM(v.debit) AS live_receipts, SUM(v.credit) AS live_disbursements
+                    FROM {$this->tableViewJournals} v
+                    WHERE v.account_code = COALESCE(sl.account_code, ba.account_code)
+                      AND v.posting_date = {$effDate}::date
+                    HAVING COUNT(*) > 0
+             ) lj ON TRUE
              WHERE {$where}
              ORDER BY ba.bank_name, ba.account_name",
             'DB'
@@ -369,98 +412,6 @@ class CashPositionService
         return $this->ok($rows);
     }
 
-    /**
-     * Every real transaction (both receipts and disbursements) across EVERY bank account at
-     * once — the same fims.v_journals-backed logic as getDisbursementTransactions()/
-     * getReceiptTransactions(), just not scoped to one bank_account_id/position_date. Filters:
-     * bank_account_id, movement_type (RECEIPT|DISBURSEMENT|'' for both), date_from, date_to
-     * (defaults to the current month when neither is given — this view spans every account, so
-     * an unbounded query would otherwise scan the whole GL), search (reference/description/
-     * account name), page/page_size.
-     */
-    public function getAllTransactions(array $params): string
-    {
-        $where = ['(v.debit > 0 OR v.credit > 0)'];
-
-        $bankAccountId = (int) ($params['bank_account_id'] ?? 0);
-        if ($bankAccountId > 0) {
-            $where[] = "ba.bank_account_id = {$bankAccountId}";
-        }
-        $movementType = strtoupper(trim((string) ($params['movement_type'] ?? '')));
-        if ($movementType === 'RECEIPT') {
-            $where[] = 'v.debit > 0';
-        } elseif ($movementType === 'DISBURSEMENT') {
-            $where[] = 'v.credit > 0';
-        }
-        $dateFrom = trim((string) ($params['date_from'] ?? ''));
-        $dateTo = trim((string) ($params['date_to'] ?? ''));
-        if ($dateFrom === '' && $dateTo === '') {
-            // Unbounded across every account would otherwise scan the whole GL history —
-            // default to the current month, same as every other dated list in this module.
-            $where[] = "v.posting_date >= date_trunc('month', CURRENT_DATE)";
-        } else {
-            if ($dateFrom !== '') {
-                $where[] = 'v.posting_date >= ' . $this->str($dateFrom);
-            }
-            if ($dateTo !== '') {
-                $where[] = 'v.posting_date <= ' . $this->str($dateTo);
-            }
-        }
-        $search = trim((string) ($params['search'] ?? ''));
-        if ($search !== '') {
-            $needle = $this->str('%' . $search . '%');
-            $where[] = "(v.reference_no ILIKE {$needle} OR v.description ILIKE {$needle} OR ba.account_name ILIKE {$needle} OR ba.bank_name ILIKE {$needle} OR ft.ftla_number ILIKE {$needle} OR chk.check_number ILIKE {$needle})";
-        }
-        $whereSql = implode(' AND ', $where);
-
-        // Matches each GL line back to its bank account via the SAME resolveBankAccountCode()
-        // precedence (SL code first, else the bare GL code) — joining on ba.account_code alone
-        // would miss every account with an sl_code configured (see resolveBankAccountCode()'s
-        // own comment), which here is all of them. Resolved once per account in this derived
-        // table rather than correlated per journal row.
-        $sql = "FROM {$this->tableViewJournals} v
-                 JOIN (
-                     SELECT ba0.bank_account_id, ba0.account_name, ba0.bank_name,
-                            COALESCE(sl0.account_code, ba0.account_code) AS effective_code
-                     FROM {$this->tableBankAccounts} ba0
-                     LEFT JOIN {$this->tableChartOfAccounts} sl0 ON sl0.account_id = ba0.sl_code
-                 ) ba ON ba.effective_code = v.account_code
-                 LEFT JOIN {$this->tableFundTransfers} ft ON ft.ftla_number = v.doc_ref_no
-                 LEFT JOIN {$this->tableChecks} chk ON chk.dv_number = v.dv_no AND chk.bank_account_id = ba.bank_account_id
-                 LEFT JOIN {$this->tableCollectionReportDeposits} dep
-                        ON dep.bank_account_id = ba.bank_account_id
-                       AND v.posting_date BETWEEN COALESCE(dep.period_from, v.posting_date) AND COALESCE(dep.period_to, v.posting_date)
-                 WHERE {$whereSql}";
-
-        $page = max(1, (int) ($params['page'] ?? 1));
-        $limit = max(1, (int) ($params['page_size'] ?? 25));
-        $total = (int) App\ExecuteScalar("SELECT COUNT(*) {$sql}", 'DB');
-        $rows = App\ExecuteRowsAssociative(
-            "SELECT v.gl_id, v.posting_date, v.jev_no, v.reference_no, v.description, v.debit, v.credit,
-                    ba.bank_account_id, ba.account_name, ba.bank_name,
-                    chk.check_number, chk.payee, ft.ftla_number, ft.purpose AS ftla_purpose, dep.collection_report_id
-             {$sql}
-             ORDER BY v.posting_date DESC, v.gl_id DESC
-             LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
-            'DB'
-        ) ?: [];
-
-        foreach ($rows as &$row) {
-            $isReceipt = (float) $row['debit'] > 0;
-            $row['movement_type'] = $isReceipt ? 'RECEIPT' : 'DISBURSEMENT';
-            $row['amount'] = $this->num($isReceipt ? $row['debit'] : $row['credit']);
-            $row['transaction_id'] = $row['jev_no'] ?: ('GL-' . $row['gl_id']);
-            $row['reference_number'] = $row['reference_no'] ?: $row['jev_no'];
-            $row['transaction_type'] = $row['check_number'] ? 'CHECK' : ($row['ftla_number'] ? 'FTLA' : ($row['collection_report_id'] ? 'COLLECTION' : 'GL'));
-            $row['counterpart'] = $row['payee'] ?: ($row['ftla_purpose'] ?: ($row['collection_report_id'] ? "Collection Report #{$row['collection_report_id']}" : null));
-            unset($row['gl_id'], $row['jev_no'], $row['reference_no'], $row['debit'], $row['credit'],
-                $row['check_number'], $row['payee'], $row['ftla_number'], $row['ftla_purpose'], $row['collection_report_id']);
-        }
-        unset($row);
-
-        return json_encode(['success' => true, 'data' => $rows, 'total' => $total]);
-    }
-
     public function getCashPositionById($id)
     {
         $row = App\ExecuteRow(
@@ -523,13 +474,23 @@ class CashPositionService
             }
         }
 
-        $ledger = App\ExecuteRow(
-            "SELECT COALESCE(SUM(amount) FILTER (WHERE direction = 'INFLOW'), 0) AS total_receipts,
-                    COALESCE(SUM(amount) FILTER (WHERE direction != 'INFLOW'), 0) AS total_disbursements
-             FROM {$this->tableBankTransactions}
-             WHERE bank_account_id = {$bankAccountId} AND transaction_date = " . $this->str($positionDate),
-            'DB'
-        );
+        // fims.bank_transactions is dead (see getDisbursementTransactions()'s own comment —
+        // nothing has written to it since CashPositionSoaService::confirmUpload()'s old
+        // auto-post was removed, confirmed empty via a live row count), so this always summed
+        // to 0 regardless of real activity — the actual root cause of "cash position records
+        // not updating based on the transactions." Sum fims.v_journals instead, the same
+        // GL-backed source getDisbursementTransactions()/getReceiptTransactions() already use
+        // for this exact account/date (credit = disbursement, debit = receipt).
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
+        $ledger = $accountCode === ''
+            ? ['total_receipts' => 0, 'total_disbursements' => 0]
+            : App\ExecuteRow(
+                "SELECT COALESCE(SUM(debit), 0) AS total_receipts, COALESCE(SUM(credit), 0) AS total_disbursements
+                 FROM {$this->tableViewJournals}
+                 WHERE account_code = " . $this->str($accountCode) . '
+                   AND posting_date = ' . $this->str($positionDate),
+                'DB'
+            );
 
         return $this->ok([
             'opening_balance' => $openingBalance,
