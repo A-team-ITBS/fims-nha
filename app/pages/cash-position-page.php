@@ -519,6 +519,7 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
                 tbody.querySelectorAll('.cps-upd-row').forEach(function (tr) {
                     tr.addEventListener('click', function () {
                         cpsOpenTransactions(this.dataset.bankAccountId, this.dataset.positionDate, this.dataset.accountName);
+                        cpsFilterAllTransactionsByBank(this.dataset.bankAccountId);
                     });
                 });
             })
@@ -596,6 +597,17 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
     // ══════════════════════ ALL TRANSACTIONS (every account at once) ══════════════════════
     let txPage = 1;
     const txPageSize = 25;
+    // Clicking a Cash Position Records row (cpsOpenTransactions() above) also scopes the All
+    // Transactions panel below to that same bank account — no more hunting through every
+    // account's transactions to find the ones behind a specific row's numbers.
+    function cpsFilterAllTransactionsByBank(bankAccountId) {
+        const sel = document.getElementById('txFilterBank');
+        if (!sel) return;
+        sel.value = bankAccountId;
+        txPage = 1;
+        loadAllTransactions();
+        document.getElementById('txTable')?.closest('.fims-table-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     function loadAllTransactions() {
         const tbody = document.querySelector('#txTable tbody');
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
