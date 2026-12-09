@@ -1013,14 +1013,16 @@ function bgr_addCoeSubComponentBlock(prefill = null) {
             <div class="bgr-block-li-wrap">
                 <table class="bgr-block-li-tbl">
                     <thead><tr>
-                        <th style="width:30%;">Account Code - Account Name</th>
-                        <th style="width:33%;">Particulars</th>
+                        <th style="width:40%;">Account Code - Account Name</th>
+                        <th style="width:40%;">Particulars</th>
+                        <!-- Source of Fund column hidden per request — markup kept (bgr_addLineItemRow below) for an easy revert.
                         <th style="width:19%;">Source of Fund</th>
-                        <th style="width:18%;">Proposed Amount</th>
+                        -->
+                        <th style="width:20%;">Proposed Amount</th>
                     </tr></thead>
                     <tbody class="bgr-block-li-tbody"></tbody>
                     <tfoot><tr class="bgr-block-li-total-row">
-                        <td colspan="3">Total</td>
+                        <td colspan="2">Total</td>
                         <td class="bgr-block-li-total-amt">0.00</td>
                     </tr></tfoot>
                 </table>
@@ -2042,11 +2044,17 @@ function bgr_addLineItemRow(blockEl, prefill = {}, coeMode = false) {
             </div>
         </td>
         <td><textarea class="bgr-li-input bgr-li-particulars" placeholder="Particulars" maxlength="2000" rows="1">${bgr_esc(prefill.particulars)}</textarea></td>
-        <td>
+        <!-- Source of Fund column hidden per request (its own <td> below, not the <thead>/<tfoot> one — see
+             bgr_addCoeSubComponentBlock above) — kept in the DOM, just not shown, since bgr_saveCoe() still
+             reads tr.querySelector('.bgr-li-source-of-fund').value and requires it non-empty; defaulting
+             to "NEW FUNDS" here (same default bgr_addProjectLineItemRow uses for Type of Fund) keeps that
+             passing with no field left for the user to fill in. Un-hide by removing style="display:none"
+             below and restoring the <th>/colspan this <td> was paired with. -->
+        <td style="display:none;">
             <select class="bgr-li-input bgr-li-source-of-fund">
                 <option value="">— Select —</option>
                 <option value="BEGINNING BALANCE"${prefill.source_of_fund === 'BEGINNING BALANCE' ? ' selected' : ''}>Beginning Balance</option>
-                <option value="NEW FUNDS"${prefill.source_of_fund === 'NEW FUNDS' ? ' selected' : ''}>New Funds</option>
+                <option value="NEW FUNDS"${(prefill.source_of_fund === 'NEW FUNDS' || !prefill.source_of_fund) ? ' selected' : ''}>New Funds</option>
                 <option value="ACCOUNTS PAYABLE"${prefill.source_of_fund === 'ACCOUNTS PAYABLE' ? ' selected' : ''}>Accounts Payable</option>
             </select>
         </td>
