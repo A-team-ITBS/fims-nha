@@ -109,7 +109,8 @@ class PrintPayloadService
             if ($type === 'RFA' && GlobalService::canPrintAllocationForm($userId)) {
                 $payload['computed_by_fims'] = RfaPrintService::computedByFims(
                     $payload['cob_line_item_ids'] ?? [],
-                    (float) ($payload['requested_amount_raw'] ?? 0)
+                    (float) ($payload['requested_amount_raw'] ?? 0),
+                    (string) ($payload['project_code'] ?? '')
                 );
             }
 

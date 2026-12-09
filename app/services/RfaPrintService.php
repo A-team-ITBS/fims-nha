@@ -45,10 +45,10 @@ class RfaPrintService
     }
 
     /**
-     * The COB figures Part II is worked out from — the payload's `cob_line_item_ids` (the budget line items / COBs the RFA draws on, any
-     * number of them) read through CobService::figuresForLines(), summed over the lines. null when there are none to read.
+     * The COB figures Part II's b, c and g are worked out from — the payload's `cob_line_item_ids` (the budget line items / COBs THIS RFA itself
+     * draws on, any number of them) read through CobService::figuresForLines(), summed over just those lines. null when there are none to read.
      *
-     * @return array{fund_balance: float, account_payable: float, disbursement: float}|null
+     * @return array{fund_balance: float, account_payable: float, disbursement: float, rfa_approved: float}|null
      */
     private function cobFigures(array $p): ?array
     {
@@ -61,6 +61,28 @@ class RfaPrintService
     }
 
     /**
+     * Part II's a ("Total estimated cost for the Project") — the WHOLE project's own Total Revised Amount plus its Account Payable, summed
+     * across every budget_line_items row tagged to the payload's `project_code` (CobService::summary()), not just the COB line(s) this RFA
+     * itself draws on (cobFigures(), above, is per-RFA; this is per-PROJECT) — this is the project's overall cost, not what is left for this one
+     * request. null when there is no project_code to look up, or the project has no COB lines at all.
+     */
+    private static function projectCostFigures(array $p): ?float
+    {
+        $code = trim((string) ($p['project_code'] ?? ''));
+        if ($code === '') {
+            return null;
+        }
+        $res = (new CobService())->summary(['project_code' => $code]);
+        if (empty($res['success']) || empty($res['data']['line_items'])) {
+            return null;
+        }
+        $revised = (float) ($res['data']['revised_amount'] ?? 0);
+        $payable = (float) ($res['data']['account_payable'] ?? 0);
+
+        return round($revised + $payable, 2);
+    }
+
+    /**
      * The "Computed by FIMS" figures — readone/memo-process-readone.php's own card next to Budget Allocation
      * Lines, FMD only (PrintPayloadService::forAllocation() gates it there, by GlobalService::canPrintAllocationForm()
      * before ever calling this). The SAME Part II math model() already works out from the COB lines an RFA draws
@@ -68,17 +90,19 @@ class RfaPrintService
      * in the review screen without opening the print preview. Keyed by MEANING, not the print form's own
      * a/b/c/g/h/j letters (which do not line up 1:1 with what each row's printed label actually says — that
      * mismatch is the legal paper form's own long-standing wording, not something to "fix" here):
-     *   funds_available     = model()'s $a  (fund balance + account payable)
-     *   contracted_planned  = model()'s $b  (this RFA's amount + account payable)
-     *   balance             = model()'s $c  (funds_available − contracted_planned)
-     *   payments_for_year   = model()'s $g  (the COB's disbursement for the year)
+     *   funds_available     = model()'s $a  (the WHOLE PROJECT's Total Revised Amount + Account Payable — projectCostFigures(), by
+     *                         $projectCode — not just the COB line(s) this RFA itself draws on)
+     *   contracted_planned  = model()'s $b  (Total Approved RFA + account payable, over its own COB line(s) only)
+     *   balance             = model()'s $c  (funds_available − contracted_planned; null whenever funds_available is)
+     *   payments_for_year   = model()'s $g  (the COB's disbursement for the year, over its own COB line(s) only)
      *   rfa_amount          = model()'s $h  (this RFA's own requested amount)
      *   total_allotment     = model()'s $j  (rfa_amount ± adjustment — no adjustment in this live, read-only
      *                         context, since e/f/i are typed fresh on each print and never saved to the
      *                         database, so total_allotment always equals rfa_amount here)
-     * null when there is no COB line to read — same as model()'s own a/b/c/g, which print blank in that case.
+     * null when there is no COB line to read at all (cobLineItemIds) — same gate as before; funds_available / balance
+     * can still be null on their own (no $projectCode, or a project with no COB lines), same as model()'s own $a / $c.
      */
-    public static function computedByFims(array $cobLineItemIds, float $requestedAmount): ?array
+    public static function computedByFims(array $cobLineItemIds, float $requestedAmount, string $projectCode = ''): ?array
     {
         if (!$cobLineItemIds) {
             return null;
@@ -87,13 +111,13 @@ class RfaPrintService
         if (!$cob) {
             return null;
         }
-        $fundsAvailable = round($cob['fund_balance'] + $cob['account_payable'], 2);
-        $contractedPlanned = round($requestedAmount + $cob['account_payable'], 2);
+        $fundsAvailable = self::projectCostFigures(['project_code' => $projectCode]);
+        $contractedPlanned = round($cob['rfa_approved'] + $cob['account_payable'], 2);
 
         return [
             'funds_available' => $fundsAvailable,
             'contracted_planned' => $contractedPlanned,
-            'balance' => round($fundsAvailable - $contractedPlanned, 2),
+            'balance' => $fundsAvailable !== null ? round($fundsAvailable - $contractedPlanned, 2) : null,
             'payments_for_year' => round((float) ($cob['disbursement'] ?? 0), 2),
             'rfa_amount' => round($requestedAmount, 2),
             'total_allotment' => round($requestedAmount, 2),
@@ -110,8 +134,9 @@ class RfaPrintService
      *   cert_correct_name / _title / _office (Part I signatory),
      *   program_source_name (Part A's own project line — the Program Source of the RFA's first COB line,
      *   falling back to project_name for a payload that predates this field),
-     *   cob_line_item_ids (the COB lines the RFA draws on — Part II a, b, c and g
-     *   are worked out from them, see below), payments_outstanding (e), this_request (f),
+     *   cob_line_item_ids (the COB lines the RFA draws on — Part II b, c and g
+     *   are worked out from them, see below), project_code (a is worked out from the WHOLE project's own COB
+     *   lines instead — projectCostFigures()), payments_outstanding (e), this_request (f),
      *   adjustment_additive, adjustment_deductive,
      *   funding_source { saro_no, saro_date, or_no, or_date, corporate_receipts,
      *                    subsidy, equity, agency_name },
@@ -145,6 +170,12 @@ class RfaPrintService
         // Money that may be negative (c = a − b is, when the request is more than the COB has left): shown whenever it is not zero.
         $showSigned = fn (?float $v) => $v !== null && abs($v) >= 0.005 ? PrintService::money($v) : '';
 
+        // Like $showSigned, but a GENUINE zero prints "0.00" instead of a blank line (b: Total Approved RFA + Account
+        // Payable can legitimately BE zero — no RFA approved against the line yet — which is worth stating outright,
+        // not left looking unfilled). Still blank when there is nothing to compute at all (null: show_part2_amounts
+        // off, or no COB line to read).
+        $showOrZero = fn (?float $v) => $v !== null ? PrintService::money($v) : '';
+
         // Part II's amounts are for FMD only (see the doc above): without show_part2_amounts every Part II slot prints blank — the
         // COB is not even read, and e / f are not taken from the payload. Part I's AMOUNT is untouched.
         $p2Amounts = filter_var($p['show_part2_amounts'] ?? false, FILTER_VALIDATE_BOOLEAN);
@@ -156,19 +187,22 @@ class RfaPrintService
         $thisReq   = $p2Amounts ? $num('this_request', $amount) : 0.0;
 
         // Part II is the Finance Unit's, and it is filled from the COB the RFA draws on (cobFigures(): the COB's current
-        // balance, its Account Payable and its Disbursement — summed over every COB line when the RFA has several):
-        //   a = COB balance + Account Payable          (per SARO / COB line)
-        //   b = this RFA's amount + Account Payable
+        // balance, its Account Payable and its Disbursement — summed over every COB line when the RFA has several) —
+        // EXCEPT a, which instead reads the WHOLE PROJECT's own Total Revised Amount + Account Payable
+        // (projectCostFigures(), by `project_code`, every budget_line_items row of the project, not just the ones
+        // this RFA itself draws on):
+        //   a = the PROJECT's Total Revised Amount + Account Payable       (whole project, not just this RFA's own COB line(s))
+        //   b = Total Approved RFA (RFA only, not LAA) + Account Payable   (this RFA's own COB line(s) only)
         //   c = a − b
         //   d = not filled up
-        //   g = the total disbursement of the SARO / COB for the year
+        //   g = the total disbursement of the SARO / COB for the year     (this RFA's own COB line(s) only)
         //   h = j = this RFA's amount
         // e (payments & outstanding payable), f (this request) and i (adjustments) keep their own fields. With no COB line to read,
-        // a, b, c and g print blank — they cannot be worked out.
+        // b and g print blank (cannot be worked out); a prints blank with no project_code, or a project with no COB lines; c needs both a and b.
         $cob = $p2Amounts ? $this->cobFigures($p) : null;
-        $a   = $cob ? round($cob['fund_balance'] + $cob['account_payable'], 2) : null;
-        $b   = $cob ? round($amount + $cob['account_payable'], 2) : null;
-        $c   = $cob ? round($a - $b, 2) : null;
+        $a   = $p2Amounts ? self::projectCostFigures($p) : null;
+        $b   = $cob ? round($cob['rfa_approved'] + $cob['account_payable'], 2) : null;
+        $c   = ($a !== null && $b !== null) ? round($a - $b, 2) : null;
         $g   = $cob ? $cob['disbursement'] : null;
 
         $particulars = array_values(array_filter(array_map(
@@ -196,7 +230,7 @@ class RfaPrintService
             ['project', ''],
             ['field', '   Project', $showSigned($a), 'P'],
             ['text', 'b. Total funds made available'],
-            ['field', '   for the year amount to', $showSigned($b), ''],
+            ['field', '   for the year amount to', $showOrZero($b), ''],
             ['text', 'c. To date, contracted and/or'],
             ['text', '   planned works had been'],
             ['field', '   funded in the amount of', $showSigned($c), ''],
