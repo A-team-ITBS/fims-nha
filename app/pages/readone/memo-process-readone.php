@@ -1880,7 +1880,13 @@ function mpr_render(r) {
             mpr_row_('Program', mpr_named(r.program_name, r.program_code)) +
             mpr_row_('Sub-Program', mpr_named(r.sub_program_name, r.sub_program_code)) +
             mpr_row_('Project', mpr_named(r.project_name, r.project_code)))),
-        mpr_card('Budget Details (from the approved Budget / COB Proposal)', mpr_budgetDetailsCard(r)),
+        // Shown for a CBA only — hidden (not dropped) for an RFA/LAA: the card still renders into a
+        // display:none wrapper, so #mpr-bd-body still exists for mpr_loadBudgetDetails() to fill in and still
+        // computes mpr_budgetShort off it (Endorse/Approve is still blocked, and mpr_decide() still warns with a
+        // SweetAlert, if a COB line this request draws on would go negative) — only the visible card is gone.
+        (isCba ? '' : '<div style="display:none">')
+            + mpr_card('Budget Details (from the approved Budget / COB Proposal)', mpr_budgetDetailsCard(r))
+            + (isCba ? '' : '</div>'),
         // CBA only, warning only — no card, no picker, nothing about the SARO itself ever shown: whichever SARO
         // is silently tagged to this CBA's own project (mpr_loadCbaSaro(), Process mode only) is checked — NONE
         // tagged at all is itself a refusal, same as one that doesn't fit — and this banner appears whenever it
