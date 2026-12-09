@@ -140,18 +140,10 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
             </button>
             <button id="brv-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="File a budget amendment or realignment request">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                <span id="brv-add-label">Add Request</span>
+                Add Request
             </button>
         </div>
     </div>
-
-    <!-- ── TABS: Budget Amendments (COB-level) | Fund Adjustment & Realignment (funding-level, never touches the COB) ── -->
-    <div class="nha-tabs no-print" id="brv-tabs" role="tablist" aria-label="Budget amendment sections" style="margin-bottom:14px;">
-        <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="amend">Budget Amendments</button>
-        <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="fund">Fund Adjustment &amp; Realignment</button>
-    </div>
-
-    <div id="brv-pane-amend">
 
     <!-- ── KPI CARDS (cover every request matching the filters, not just this page) ── -->
     <div class="nha-summary brv-summary-2col">
@@ -221,11 +213,6 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
             <div id="brv-pagination" class="nha-pag-btns"></div>
         </div>
     </div>
-
-    </div><!-- /#brv-pane-amend -->
-
-    <!-- Fund Adjustment & Realignment: its own pane + modals + JS (form/fund-adjustment.php). Inside .nha-root like the modals below. -->
-    <?php include __DIR__ . '/form/fund-adjustment.php'; ?>
 
     <!-- Modal must live inside .nha-root — every .nha-overlay / .nha-modal rule in nha-fims.css is scoped to it -->
     <?php include __DIR__ . '/form/budget-rev-form.php'; ?>
@@ -368,9 +355,8 @@ async function brv_refreshBudgetReqs() {
 }
 
 function brv_bindEvents() {
-    // the header buttons belong to whichever tab is showing (window.fadPage is the Fund Adjustment tab — form/fund-adjustment.php)
-    $brv('brv-refresh')?.addEventListener('click', () => { if (window.fadPage?.active()) { window.fadPage.refresh(); return; } brv_page = 1; brv_load(); });
-    $brv('brv-add')?.addEventListener('click', () => { if (window.fadPage?.active()) { window.fadPage.add(); return; } brv_openModal('add'); });
+    $brv('brv-refresh')?.addEventListener('click', () => { brv_page = 1; brv_load(); });
+    $brv('brv-add')?.addEventListener('click', () => brv_openModal('add'));
     $brv('brv-modal-close')?.addEventListener('click', brv_closeModal);
     $brv('brv-cancel')?.addEventListener('click', brv_closeModal);
     $brv('brv-form')?.addEventListener('submit', brv_save);
