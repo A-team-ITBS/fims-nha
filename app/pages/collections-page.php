@@ -795,6 +795,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         hidden.value = this.dataset.id;
                         search.value = colDepBankLabel(bank);
                         dropdown.style.display = 'none';
+                        colApplyBankRegion(bank);
                     });
                 });
             }
@@ -1205,11 +1206,43 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     // Collection-only/Deposit-only mode) — both sections always show; either can still be left
     // empty, since CollectionsService::store() only requires AT LEAST ONE of the two sections to
     // have a line, not both (see its own comment).
+    // Pre-fills Region/Office with the logged-in user's own RC (uac.users.rc_id) so the common
+    // case — registering against your own region — doesn't need picking it every time. Still a
+    // plain, unlocked <select>; picking a different region afterward works exactly as before.
+    function colApplyMyRc() {
+        const sel = document.getElementById('col_rc_id');
+        if (!sel || sel.value) return; // don't clobber a value already set (e.g. a fast double-click)
+        fetch(API + '/my-rc', { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const rcId = json && json.data && json.data.rc_id;
+                if (rcId && !sel.value) {
+                    sel.value = rcId;
+                    if (sel.value === rcId) colOnRegionChange();
+                }
+            })
+            .catch(() => {});
+    }
+
+    // A Deposit row's bank account is itself tagged to a region (fims.bank_accounts.rc_id —
+    // see getBankAccounts()'s own comment); picking one is a stronger signal of which region
+    // this report belongs to than whatever colApplyMyRc() guessed from the logged-in user, so
+    // this is allowed to override an already-set Region/Office (unlike colApplyMyRc(), which
+    // only fills a blank select).
+    function colApplyBankRegion(bank) {
+        const sel = document.getElementById('col_rc_id');
+        const rcId = bank && bank.rc_id != null ? String(bank.rc_id) : '';
+        if (!sel || !rcId || sel.value === rcId) return;
+        sel.value = rcId;
+        if (sel.value === rcId) colOnRegionChange();
+    }
+
     window.openReportModal = function () {
         clearReportModal();
         addColLineRow('', 0);
         addColDepositRow('', '', '', 0);
         openModal('m-col-report');
+        colApplyMyRc();
     };
 
     document.getElementById('colRegisterBtn').addEventListener('click', openReportModal);

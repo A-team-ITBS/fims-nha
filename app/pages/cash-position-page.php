@@ -544,6 +544,7 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         document.getElementById('updFilterSearch').value = '';
         loadUpdatesList();
     });
+
     function loadActivityLog() {
         const list = document.getElementById('updActivityList');
         fetch(API + '/updates/activity-log?limit=10', { headers: authHeaders() })
