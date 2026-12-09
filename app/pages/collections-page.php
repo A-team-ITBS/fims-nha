@@ -233,12 +233,6 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 </div>
                 <div class="fims-modal-body">
                     <div id="colPreviewBody"></div>
-                    <!-- JEVs are created together with the report on Confirm & Save, so the Book
-                         they post under has to be picked here (same Book field as the JEV modal). -->
-                    <div class="fims-form-group" style="max-width:320px;margin-top:14px;">
-                        <label class="fims-label">Book for the Journal Entry Vouchers *</label>
-                        <select class="fims-select" id="colPreviewBook"><option value="">Select a book…</option></select>
-                    </div>
                 </div>
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost" data-close="m-col-preview">Back to Edit</button>
@@ -363,6 +357,42 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         return '₱' + (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    // Amount inputs are plain text (not type="number") so they can show a comma-grouped value —
+    // a number input rejects commas outright. parseAmount() strips them back out for actual use.
+    function parseAmount(s) { return parseFloat(String(s ?? '').replace(/,/g, '')) || 0; }
+    function formatAmountInput(el) {
+        if (!el) return;
+        const n = parseAmount(el.value);
+        el.value = n ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+    }
+    // Re-groups the integer part with commas on every keystroke (not just on blur) — blur still
+    // pads to exactly 2 decimals via formatAmountInput() above; this just keeps the thousands
+    // separators live while the user is still typing. Caret position is preserved by digit count
+    // (not raw character index), since inserting/removing commas shifts everything after them.
+    function liveFormatAmount(el) {
+        const caret = el.selectionStart;
+        const digitsBeforeCaret = (el.value.slice(0, caret).match(/[0-9]/g) || []).length;
+
+        let cleaned = el.value.replace(/[^0-9.]/g, '');
+        const firstDot = cleaned.indexOf('.');
+        if (firstDot !== -1) {
+            cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+        }
+        const dotIndex = cleaned.indexOf('.');
+        const intPart = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex);
+        const decPart = dotIndex === -1 ? null : cleaned.slice(dotIndex + 1);
+        const formattedInt = intPart ? Number(intPart).toLocaleString('en-US') : '';
+        el.value = decPart !== null ? formattedInt + '.' + decPart : formattedInt;
+
+        let count = 0;
+        let pos = el.value.length;
+        for (let i = 0; i < el.value.length; i++) {
+            if (/[0-9]/.test(el.value[i])) count++;
+            if (count >= digitsBeforeCaret) { pos = i + 1; break; }
+        }
+        el.setSelectionRange(pos, pos);
+    }
+
     function openModal(id) {
         const m = document.getElementById(id);
         if (m) m.style.display = 'flex';
@@ -450,9 +480,11 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     '<i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--fims-text-subtle,#99A1B3);pointer-events:none;"></i>' +
                 '</div>' +
             '</td>' +
-            '<td><input type="number" step="0.01" class="fims-input fims-input-sm col-line-amount" value="' + (amount || 0) + '"></td>' +
+            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-line-amount" style="text-align:right;" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"></td>' +
             '<td><button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-remove-col-line><i class="fas fa-trash"></i></button></td>';
-        tr.querySelector('.col-line-amount').addEventListener('input', recalcColLinesTotal);
+        const lineAmountEl = tr.querySelector('.col-line-amount');
+        lineAmountEl.addEventListener('input', function () { liveFormatAmount(lineAmountEl); recalcColLinesTotal(); });
+        lineAmountEl.addEventListener('blur', function () { formatAmountInput(lineAmountEl); recalcColLinesTotal(); });
         const dropdown = wireColLineCoaSearch(tr);
         tr.querySelector('[data-remove-col-line]').addEventListener('click', function () {
             dropdown.remove();
@@ -596,14 +628,14 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     }
     function recalcColLinesTotal() {
         const total = Array.from(document.querySelectorAll('#col-lines-body .col-line-amount'))
-            .reduce((sum, el) => sum + (parseFloat(el.value) || 0), 0);
+            .reduce((sum, el) => sum + parseAmount(el.value), 0);
         document.getElementById('col-lines-total').textContent = fmtPeso(total);
     }
     function getColLines() {
         return Array.from(document.querySelectorAll('#col-lines-body tr')).map(function (tr) {
             return {
                 coa_account_id: tr.querySelector('.col-line-coa').value,
-                amount: parseFloat(tr.querySelector('.col-line-amount').value) || 0,
+                amount: parseAmount(tr.querySelector('.col-line-amount').value),
             };
         }).filter(l => l.coa_account_id && l.amount > 0);
     }
@@ -639,7 +671,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             '</td>' +
             '<td><input type="date" class="fims-input fims-input-sm col-dep-from" value="' + (periodFrom || '') + '"' + disabledAttr + '></td>' +
             '<td><input type="date" class="fims-input fims-input-sm col-dep-to" value="' + (periodTo || '') + '"' + disabledAttr + '></td>' +
-            '<td><input type="number" step="0.01" class="fims-input fims-input-sm col-dep-amount" value="' + (amount || 0) + '"' + disabledAttr + '></td>' +
+            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-dep-amount" style="text-align:right;" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"' + disabledAttr + '></td>' +
             // Real file upload (POST /api/upload/file — same pattern as
             // fidelity-bond-page.php's initFbUpload()), not a pasted link —
             // col-dep-slip (hidden) holds the stable object key to resubmit;
@@ -663,7 +695,9 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         } else {
             wireColDepSlipUpload(tr);
             dropdown = wireColDepBankSearch(tr);
-            tr.querySelector('.col-dep-amount').addEventListener('input', recalcColDepositsTotal);
+            const depAmountEl = tr.querySelector('.col-dep-amount');
+            depAmountEl.addEventListener('input', function () { liveFormatAmount(depAmountEl); recalcColDepositsTotal(); });
+            depAmountEl.addEventListener('blur', function () { formatAmountInput(depAmountEl); recalcColDepositsTotal(); });
             tr.querySelector('.col-dep-from').addEventListener('change', function () { colOnDepositPeriodChange(tr); });
             tr.querySelector('.col-dep-to').addEventListener('change', function () { colOnDepositPeriodChange(tr); });
             tr.querySelector('[data-remove-col-dep]').addEventListener('click', function () {
@@ -789,7 +823,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     }
     function recalcColDepositsTotal() {
         const total = Array.from(document.querySelectorAll('#col-deposits-body .col-dep-amount'))
-            .reduce((sum, el) => sum + (parseFloat(el.value) || 0), 0);
+            .reduce((sum, el) => sum + parseAmount(el.value), 0);
         document.getElementById('col-deposits-total').textContent = fmtPeso(total);
     }
     // Swept rows are excluded — they're read-only and the backend leaves
@@ -802,7 +836,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     bank_account_id: tr.querySelector('.col-dep-bank').value,
                     period_from: tr.querySelector('.col-dep-from').value,
                     period_to: tr.querySelector('.col-dep-to').value,
-                    amount: parseFloat(tr.querySelector('.col-dep-amount').value) || 0,
+                    amount: parseAmount(tr.querySelector('.col-dep-amount').value),
                     deposit_slip_url: tr.querySelector('.col-dep-slip').value.trim(),
                 };
             }).filter(d => d.bank_account_id && d.amount > 0);
@@ -910,7 +944,13 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 colCollectedForRegion = rows;
                 colDepositedRangesForRegion = ((depositsJson && depositsJson.data) ? depositsJson.data : [])
                     .filter(function (d) { return d.period_from || d.period_to; })
-                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || null }; });
+                    // A blank Period To on an already-saved Deposit must NOT be read as "covers every
+                    // collection from Period From onward, forever" — a Deposit can only ever cover
+                    // collections that already existed when it was recorded, so an open end here just
+                    // means "this one day" (defaults to Period From), not an open-ended claim on
+                    // collections dated after it. Without this, a later/newer collection sharing (or
+                    // following) that date gets wrongly shown as "already deposited" too.
+                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null }; });
                 // "Already deposited" nets against every Deposit ever recorded for this Region/Office
                 // regardless of is_swept — see getUndepositedSummary()'s own comment for why the full
                 // collected-lines list below is still shown as-is (never hidden), only this summary
@@ -991,7 +1031,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         const to = tr.querySelector('.col-dep-to').value;
         if (!from && !to) return;
         const sum = colSumCollectedForPeriod(from, to);
-        tr.querySelector('.col-dep-amount').value = sum ? sum.toFixed(2) : '';
+        tr.querySelector('.col-dep-amount').value = sum ? sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
         recalcColDepositsTotal();
     }
 
@@ -1203,7 +1243,6 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         colPendingSave = { url: id ? (API + '/' + id + '/update') : (API + '/store'), payload: payload };
         renderColPreview(payload);
         openModal('m-col-preview');
-        colJevLoadBooks(); // fills the preview's Book picker too
     });
 
     // ── Preview before save ──
@@ -1267,16 +1306,30 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 '<table class="fims-table"><thead><tr><th>Bank</th><th>Period Covered</th><th class="text-right" style="width:160px">Amount</th></tr></thead><tbody>' + depRows +
                 '</tbody><tfoot><tr style="font-weight:700;"><td colspan="2">Total</td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr></tfoot></table>' : '') +
             jevHtml +
-            '<div style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-top:10px;">Confirm &amp; Save registers the report and creates the Journal Entry Vouchers above as Drafts under the Book you pick below.</div>';
+            '<div style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-top:10px;">Confirm &amp; Save registers the report and creates the Journal Entry Vouchers above as Drafts under the Main Office book.</div>';
+    }
+
+    // The Preview no longer asks which Book to post under — every Collection/Deposit JEV it
+    // creates goes under the same "MAIN-OFFICE" book fims.books already seeds (same default
+    // FtlaService's own no-DV JEV builders use for a book-less transfer), resolved once and cached.
+    let colMainOfficeBookId = null;
+    function colGetMainOfficeBookId() {
+        if (colMainOfficeBookId) return Promise.resolve(colMainOfficeBookId);
+        return fetch('/api/books/all', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
+            const books = (json && json.data) ? json.data : [];
+            const main = books.find(b => b.code === 'MAIN-OFFICE') || books[0];
+            colMainOfficeBookId = main ? main.book_id : null;
+            return colMainOfficeBookId;
+        });
     }
 
     document.getElementById('colConfirmSaveBtn').addEventListener('click', function () {
         if (!colPendingSave) return;
-        const bookId = document.getElementById('colPreviewBook').value;
-        if (!bookId) { toast('Select a Book for the Journal Entry Vouchers.', true); return; }
         const btn = this;
         const pending = colPendingSave;
         btn.disabled = true;
+        colGetMainOfficeBookId().then(function (bookId) {
+        if (!bookId) { toast('No Book is configured to post the Journal Entry Vouchers under.', true); btn.disabled = false; return; }
 
         // Creates the report, then one JEV (DRAFT, via the same server-built lines the JEV
         // modal reviews) per section that has lines. If the report saves but a JEV doesn't, the
@@ -1318,6 +1371,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 }
             })
             .catch(function () { toast('Could not reach the server.', true); btn.disabled = false; });
+        });
     });
 
     // ── Journal Entry Voucher prefill modal (Collection leg / Deposit leg) ──
@@ -1331,7 +1385,6 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             const opts = '<option value="">Select a book…</option>' +
                 books.map(b => '<option value="' + b.book_id + '">' + escapeHtml(b.name) + '</option>').join('');
             document.getElementById('colJevBook').innerHTML = opts;
-            document.getElementById('colPreviewBook').innerHTML = opts;
         });
         return colJevBooksLoaded;
     }
