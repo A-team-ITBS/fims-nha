@@ -765,8 +765,11 @@ class CollectionsService
     // rejected on save.
     public function getBankAccounts()
     {
+        // rc_id (fims.bank_accounts.rc_id) tags which region/office a bank account belongs to —
+        // carried along so the Deposit row's bank picker can auto-fill the Register modal's
+        // Region/Office select to match the chosen account (see wireColDepBankSearch()).
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, bank_name, account_code FROM {$this->tableBankAccounts}
+            "SELECT bank_account_id, account_name, bank_name, account_code, rc_id FROM {$this->tableBankAccounts}
              WHERE status = 'ACTIVE' AND is_main_depository = FALSE AND main_depository_account_id IS NOT NULL
              ORDER BY account_name",
             'DB'

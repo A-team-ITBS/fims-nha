@@ -626,13 +626,24 @@ function ftlreq_defaultType() {
     return ftlreq_defaults().then(d => d.transfer_type || 'REGIONAL_FUND_TRANSFER');
 }
 // The "FTLA Request" button/tab is a regional office's own self-service tool (request funds
-// FROM Treasury) — only shown to users whose own RC is a Regional office; everyone else (Main
-// Office/Accounting/HQ) uses the regular FTLA register directly instead.
+// FROM Treasury); the plain "FTLA" register/bank-letter tab is Treasury's own side of that same
+// workflow. A regional user only ever needs the Request side — show ONLY FTLA Request there, and
+// the reverse (only the plain FTLA register, no Request) for everyone else (Main Office/
+// Accounting/HQ/Treasury).
 function ftlreq_gateByRegion() {
     ftlreq_defaults().then(function (d) {
-        if (d.is_region) return;
-        ftlreq$('btn-new-ftla-request')?.style.setProperty('display', 'none');
-        document.querySelector('#ftla-tabs [data-tab="requests"]')?.style.setProperty('display', 'none');
+        const isRegion = !!d.is_region;
+        const hide = (sel) => document.querySelector(sel)?.style.setProperty('display', 'none');
+        if (isRegion) {
+            hide('#btn-new-ftla');
+            hide('#ftla-tabs [data-tab="list"]');
+            // The register tab defaults active — switch to Requests so a regional user doesn't
+            // land on a tab (and its now-hidden button) they can't use.
+            document.querySelector('#ftla-tabs [data-tab="requests"]')?.click();
+        } else {
+            hide('#btn-new-ftla-request');
+            hide('#ftla-tabs [data-tab="requests"]');
+        }
     });
 }
 
