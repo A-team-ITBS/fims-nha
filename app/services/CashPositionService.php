@@ -60,6 +60,8 @@ class CashPositionService
     private string $tableOpeningBalances = 'fims.opening_balances';
     private string $tableChecks = 'fims.checks';
     private string $tableFundTransfers = 'fims.fund_transfers';
+    private string $tableCollectionReports = 'fims.collection_reports';
+    private string $tableCollectionReportDeposits = 'fims.collection_report_deposits';
 
     private const UPDATE_TYPES = ['RECEIPT', 'DISBURSEMENT', 'TRANSFER', 'ADJUSTMENT', 'COLLECTION', 'SOA_UPLOAD'];
     // Same normal-balance convention as GeneralLedgerService::DEBIT_NORMAL_TYPES —
@@ -290,6 +292,63 @@ class CashPositionService
             $row['status'] = 'POSTED';
             $row['amount'] = $this->num($row['amount']);
             unset($row['gl_id'], $row['jev_no'], $row['reference_no'], $row['check_number'], $row['payee'], $row['ftla_number'], $row['ftla_purpose']);
+        }
+        unset($row);
+
+        return $this->ok($rows);
+    }
+
+    // Same drill-down as getDisbursementTransactions(), for the opposite side: every real
+    // receipt/inflow posted to this account's tagged Cash GL code on this exact date — a
+    // collection swept in via Fund Sweeping/a Deposit, an FTLA transfer landing here, or any
+    // other GL-posted debit. A receipt is a DEBIT to the account's Cash GL code (an asset
+    // account — debit increases it), the mirror image of getDisbursementTransactions()'s own
+    // "credit = disbursement" rule.
+    //
+    // counterpart/transaction_type inference: doc_ref_no matched to fims.fund_transfers names
+    // an incoming FTLA; reference_no matched to fims.collection_report_deposits (by bank
+    // account + the deposit's own Period Covered range, since a deposit has no single date of
+    // its own — see that table's own docblock) names an incoming collection deposit. Neither
+    // join firing falls back to 'GL', same as the disbursement side.
+    public function getReceiptTransactions(int $bankAccountId, string $positionDate): string
+    {
+        if ($bankAccountId <= 0 || $positionDate === '') {
+            return $this->ok([]);
+        }
+        $account = App\ExecuteRow(
+            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
+            'DB'
+        );
+        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        if ($accountCode === '') {
+            return $this->ok([]);
+        }
+
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT v.gl_id, v.jev_no, v.reference_no, v.description, v.debit AS amount,
+                    ft.ftla_number, ft.purpose AS ftla_purpose,
+                    dep.collection_report_id, cr.rc_id AS deposit_rc_id
+             FROM {$this->tableViewJournals} v
+             LEFT JOIN {$this->tableFundTransfers} ft ON ft.ftla_number = v.doc_ref_no
+             LEFT JOIN {$this->tableCollectionReportDeposits} dep
+                    ON dep.bank_account_id = {$bankAccountId}
+                   AND " . $this->str($positionDate) . ' BETWEEN COALESCE(dep.period_from, ' . $this->str($positionDate) . ') AND COALESCE(dep.period_to, ' . $this->str($positionDate) . ")
+             LEFT JOIN {$this->tableCollectionReports} cr ON cr.collection_report_id = dep.collection_report_id
+             WHERE v.account_code = " . $this->str($accountCode) . '
+               AND v.posting_date = ' . $this->str($positionDate) . '
+               AND v.debit > 0
+             ORDER BY v.gl_id',
+            'DB'
+        ) ?: [];
+
+        foreach ($rows as &$row) {
+            $row['transaction_id'] = $row['jev_no'] ?: ('GL-' . $row['gl_id']);
+            $row['reference_number'] = $row['reference_no'] ?: $row['jev_no'];
+            $row['transaction_type'] = $row['ftla_number'] ? 'FTLA' : ($row['collection_report_id'] ? 'COLLECTION' : 'GL');
+            $row['counterpart'] = $row['ftla_purpose'] ?: ($row['collection_report_id'] ? "Collection Report #{$row['collection_report_id']}" : null);
+            $row['status'] = 'POSTED';
+            $row['amount'] = $this->num($row['amount']);
+            unset($row['gl_id'], $row['jev_no'], $row['reference_no'], $row['ftla_number'], $row['ftla_purpose'], $row['collection_report_id'], $row['deposit_rc_id']);
         }
         unset($row);
 
