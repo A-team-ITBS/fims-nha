@@ -795,6 +795,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         hidden.value = this.dataset.id;
                         search.value = colDepBankLabel(bank);
                         dropdown.style.display = 'none';
+                        colApplyBankRegion(bank);
                     });
                 });
             }
@@ -1221,6 +1222,19 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 }
             })
             .catch(() => {});
+    }
+
+    // A Deposit row's bank account is itself tagged to a region (fims.bank_accounts.rc_id —
+    // see getBankAccounts()'s own comment); picking one is a stronger signal of which region
+    // this report belongs to than whatever colApplyMyRc() guessed from the logged-in user, so
+    // this is allowed to override an already-set Region/Office (unlike colApplyMyRc(), which
+    // only fills a blank select).
+    function colApplyBankRegion(bank) {
+        const sel = document.getElementById('col_rc_id');
+        const rcId = bank && bank.rc_id != null ? String(bank.rc_id) : '';
+        if (!sel || !rcId || sel.value === rcId) return;
+        sel.value = rcId;
+        if (sel.value === rcId) colOnRegionChange();
     }
 
     window.openReportModal = function () {
