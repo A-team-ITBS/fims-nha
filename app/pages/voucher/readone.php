@@ -133,6 +133,8 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate { grid-column: 2; grid-row: 1; padding-right: 14px; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] .vr-vat-rate input, #vr-root .vje-ded-row[data-vat="1"] .vr-vat-wamt input { text-align: right; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: vje_recalcDeductions reads them) */
+#vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate, #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt, #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { display: none; }
 #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
 #vr-root .vr-vat-info input { width: 110px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent !important; font-size:var(--fs-sm); text-align: right; color: inherit; }

@@ -208,6 +208,8 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt { padding: 4px 10px; font-size:var(--fs-sm); }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate { grid-column: 2; grid-row: 1; margin: 0; padding-right: 14px; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: the deduction recalc reads them) */
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt, #vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { display: none; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate input, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt input {
     width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
 }
