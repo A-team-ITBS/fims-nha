@@ -123,7 +123,7 @@ class FtlaService
         'transfer_type', 'request_reference', 'for_name', 'for_title', 'thru_name', 'thru_title',
         'subject', 'signatory_name_memo', 'signatory_position_memo', 'remarks',
     ];
-    private const INT_FIELDS     = ['laa_id', 'rfa_id', 'fund_source_id', 'reviewed_by', 'approved_by', 'prepared_by', 'pool_id'];
+    private const INT_FIELDS     = ['laa_id', 'rfa_id', 'fund_source_id', 'reviewed_by', 'approved_by', 'prepared_by', 'pool_id', 'reverses_transfer_id'];
     private const BOOL_FIELDS    = ['is_temporary'];
     private const DATE_FIELDS    = ['transfer_date', 'repayment_due_date'];
     private const JSON_FIELDS    = ['supporting_documents', 'signatories', 'bank_officers'];
@@ -997,7 +997,7 @@ class FtlaService
                     from_accounts, to_accounts, transfer_amount,
                     is_temporary, repayment_due_date, purpose, request_reference, dv_numbers,
                     supporting_documents, signatories, bank_officers,
-                    laa_id, rfa_id, fund_source_id, pool_id,
+                    laa_id, rfa_id, fund_source_id, pool_id, reverses_transfer_id,
                     for_name, for_title, thru_name, thru_title, subject,
                     signatory_name_memo, signatory_position_memo,
                     prepared_by, status, created_by, created_at{$extraCol}
@@ -1013,6 +1013,7 @@ class FtlaService
                     {$this->jsonb($body['bank_officers'] ?? null, '{}')},
                     {$this->intOrNull($body['laa_id'] ?? null)}, {$this->intOrNull($body['rfa_id'] ?? null)},
                     {$this->intOrNull($body['fund_source_id'] ?? null)}, {$this->intOrNull($body['pool_id'] ?? null)},
+                    {$this->intOrNull($body['reverses_transfer_id'] ?? null)},
                     {$this->strOrNull($body['for_name'] ?? null)}, {$this->strOrNull($body['for_title'] ?? null)},
                     {$this->strOrNull($body['thru_name'] ?? null)}, {$this->strOrNull($body['thru_title'] ?? null)},
                     {$this->strOrNull($body['subject'] ?? null)},

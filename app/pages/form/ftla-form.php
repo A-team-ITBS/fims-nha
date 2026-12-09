@@ -1885,7 +1885,15 @@ function ftlm_fillForm(d) {
     set('ftlm_from_bank_account_id', d.to_bank_account_id);
     ftlm_updateFundSourceDisplay();
     ftlm_setAmount(d.transfer_amount);
-    ftlm_setDebitAccounts((d.from_accounts || []).map((r, idx) => ({
+    // Legacy/scalar-only records (from_bank_account_id set directly — e.g. every Cross Access/
+    // Inter-Account/Reversion movement, created via FtlaService::create()'s non-paired branch)
+    // never populate from_accounts at all, so (d.from_accounts || []) is empty and the single
+    // Debit (Source) Bank Account select below was never getting filled. Same fallback
+    // FtlaService::_buildPrintPayload() already uses for the print letter.
+    const debitRows = (d.from_accounts && d.from_accounts.length)
+        ? d.from_accounts
+        : (d.from_bank_account_id ? [{ bank_account_id: d.from_bank_account_id, amount: d.transfer_amount }] : []);
+    ftlm_setDebitAccounts(debitRows.map((r, idx) => ({
         ...r,
         to_bank_account_id: (d.to_accounts || [])[idx]?.bank_account_id || '',
     })));
