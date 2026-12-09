@@ -212,6 +212,8 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
 /* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: the deduction recalc reads them) */
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt, #vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { display: none; }
+/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
+#vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wamt { display: block; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate input, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt input {
     width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
 }
@@ -1845,6 +1847,11 @@ function vf_addVatLine(idx, d, saved) {
     div.querySelector('.vf-ded-rate').addEventListener('input', () => vf_recalc());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
+        // Exclusive shows Rate/Amount and defaults the rate to the statutory 12%; leaving Exclusive
+        // clears it, since the Rate/Amount inputs are hidden for the other options.
+        const rateEl = div.querySelector('.vf-ded-rate');
+        if (r.value === 'exclusive') { if (!rateEl.value) rateEl.value = VF_VAT_RATE; }
+        else rateEl.value = '';
         vf_recalc(); // vf_syncVat() + vf_syncAtcBases(): the ATC rows follow the new base, keeping their split
     }));
     vf_recalc();
