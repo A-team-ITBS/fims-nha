@@ -678,6 +678,23 @@ class CollectionsService
     }
 
     // ── Lookups ──
+
+    /** The logged-in user's own Region/Office (uac.users.rc_id) — pre-fills "Register Collection
+     *  & Deposit"'s Region select so the common case (your own region) doesn't need picking every
+     *  time, same idea as FtlaService::memoDefaults(). Null when the user has none set, or isn't
+     *  a real logged-in user (userId <= 0) — the caller just leaves the select on its placeholder. */
+    public function getCurrentUserRc(int $userId): array
+    {
+        $rcId = null;
+        try {
+            $rcId = $userId > 0 ? GlobalService::getUserRcId($userId) : null;
+        } catch (\Exception $e) {
+            $rcId = null;
+        }
+
+        return ['success' => true, 'data' => ['rc_id' => $rcId]];
+    }
+
     public function getResponsibilityCenters()
     {
         $rows = App\ExecuteRowsAssociative(

@@ -66,6 +66,13 @@ $app->get("/cash-position/updates/receipts", function ($request, $response) {
     return $response->withHeader('Content-Type', 'application/json')->write($service->getReceiptTransactions((int) ($p['bank_account_id'] ?? 0), $p['position_date'] ?? ''));
 });
 
+// Every real transaction (receipts AND disbursements) across EVERY bank account at once —
+// not scoped to one row's bank_account_id/position_date like the two drill-downs above.
+$app->get("/cash-position/transactions", function ($request, $response) {
+    $service = new Service\CashPositionService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getAllTransactions($request->getQueryParams()));
+});
+
 $app->get("/cash-position/updates/{id}", function ($request, $response, $args) {
     $service = new Service\CashPositionService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->getCashPositionById($args['id']));
