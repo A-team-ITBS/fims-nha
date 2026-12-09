@@ -140,6 +140,128 @@ class CrossAccessService
         }
     }
 
+    // ══════════════════════════════════════════════════════
+    // REVERSION MONITORING — is_temporary CROSS_ACCESS/INTER_ACCOUNT transfers that still need
+    // a REVERSION movement sent back. "Reversed" is determined by a REAL link (fims.fund_
+    // transfers.reverses_transfer_id — "02 - alter_table/90"), not by guessing from matching
+    // accounts/amounts/dates (same reasoning as the Collections duplicate-detection fix).
+    // ══════════════════════════════════════════════════════
+
+    private const REVERSION_DUE_SOON_DAYS = 7;
+
+    /** 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK' | 'NO_DUE_DATE' | 'REVERSED' for one row from the query both methods below share. */
+    private function reversionUrgency(array $row): string
+    {
+        if (!empty($row['reversed_by_id'])) {
+            return 'REVERSED';
+        }
+        if (empty($row['repayment_due_date'])) {
+            return 'NO_DUE_DATE';
+        }
+        $due = substr((string) $row['repayment_due_date'], 0, 10);
+        $today = date('Y-m-d');
+        if ($due < $today) {
+            return 'OVERDUE';
+        }
+
+        return $due <= date('Y-m-d', strtotime("+" . self::REVERSION_DUE_SOON_DAYS . ' days')) ? 'DUE_SOON' : 'ON_TRACK';
+    }
+
+    private function reversionMonitoringSql(): string
+    {
+        return "SELECT ft.fund_transfer_id, ft.ftla_number, ft.transfer_type, ft.transfer_date, ft.transfer_amount,
+                        ft.repayment_due_date, ft.purpose, ft.from_bank_account_id, ft.to_bank_account_id,
+                        fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
+                        tb.account_name AS to_account_name, tb.bank_name AS to_bank_name,
+                        rev.fund_transfer_id AS reversed_by_id, rev.ftla_number AS reversed_by_ftla_number
+                 FROM {$this->tableFt} ft
+                 LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = ft.from_bank_account_id
+                 LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = ft.to_bank_account_id
+                 LEFT JOIN {$this->tableFt} rev ON rev.reverses_transfer_id = ft.fund_transfer_id AND rev.status <> 'CANCELLED'
+                 WHERE ft.is_temporary = TRUE
+                   AND ft.transfer_type IN ('CROSS_ACCESS', 'INTER_ACCOUNT')
+                   AND ft.status <> 'CANCELLED'";
+    }
+
+    /** "Needs Reversion" stat card: counts/amounts of OVERDUE + DUE_SOON (REVERSED/ON_TRACK/NO_DUE_DATE excluded). */
+    public function getReversionStats(): array
+    {
+        try {
+            $rows = App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: [];
+            $overdue = ['count' => 0, 'amount' => 0.0];
+            $dueSoon = ['count' => 0, 'amount' => 0.0];
+            foreach ($rows as $r) {
+                $urgency = $this->reversionUrgency($r);
+                if ($urgency === 'OVERDUE') {
+                    $overdue['count']++;
+                    $overdue['amount'] += (float) $r['transfer_amount'];
+                } elseif ($urgency === 'DUE_SOON') {
+                    $dueSoon['count']++;
+                    $dueSoon['amount'] += (float) $r['transfer_amount'];
+                }
+            }
+
+            return ['success' => true, 'data' => [
+                'overdue' => $overdue, 'due_soon' => $dueSoon,
+                'needs_reversion_count' => $overdue['count'] + $dueSoon['count'],
+                'needs_reversion_amount' => $overdue['amount'] + $dueSoon['amount'],
+            ]];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getReversionStats ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Reversion Monitoring stats.'];
+        }
+    }
+
+    /** $params['urgency']: OVERDUE | DUE_SOON | ON_TRACK | NO_DUE_DATE | REVERSED | '' (all). */
+    public function getReversionMonitoring(array $params): array
+    {
+        try {
+            $rows = App\ExecuteRowsAssociative(
+                $this->reversionMonitoringSql() . ' ORDER BY ft.repayment_due_date ASC NULLS LAST, ft.transfer_date ASC',
+                'DB'
+            ) ?: [];
+            foreach ($rows as &$r) {
+                $r['urgency'] = $this->reversionUrgency($r);
+            }
+            unset($r);
+
+            $urgencyFilter = strtoupper(trim((string) ($params['urgency'] ?? '')));
+            if ($urgencyFilter !== '') {
+                $rows = array_values(array_filter($rows, fn ($r) => $r['urgency'] === $urgencyFilter));
+            }
+
+            $page  = max(1, (int) ($params['page'] ?? 1));
+            $limit = max(1, (int) ($params['page_size'] ?? 15));
+            $total = count($rows);
+            $rows  = array_slice($rows, ($page - 1) * $limit, $limit);
+
+            return ['success' => true, 'data' => $rows, 'total' => $total];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getReversionMonitoring ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Reversion Monitoring.'];
+        }
+    }
+
+    /**
+     * Outstanding (not yet reversed) temporary transfers — feeds the "Reverses Transfer" picker
+     * shown when Transfer Type = REVERSION in the Cash Movements modal.
+     */
+    public function getOutstandingTemporaryTransfers(): array
+    {
+        try {
+            $rows = App\ExecuteRowsAssociative($this->reversionMonitoringSql(), 'DB') ?: [];
+            $rows = array_values(array_filter($rows, fn ($r) => empty($r['reversed_by_id'])));
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getOutstandingTemporaryTransfers ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load outstanding temporary transfers.'];
+        }
+    }
+
     /**
      * Same fims.cash_position latest-day lookup as CheckProcessingService::getCashAvailability(),
      * scoped to one account — backs the New Movement/Pool Movement modal's balance hint.
@@ -448,5 +570,296 @@ class CrossAccessService
         }
 
         return $result;
+    }
+
+    // ══════════════════════════════════════════════════════
+    // MOVEMENT REQUESTS — Cash Movements (CROSS_ACCESS/INTER_ACCOUNT/
+    // REVERSION) no longer get created directly; "Request Movement" sits
+    // here as PENDING until an Approve action actually creates the
+    // fims.fund_transfers row (via FtlaService::create(), same delegation
+    // createPoolMovement() above already uses). Only the initial creation is
+    // gated — editing an existing movement is untouched.
+    // ══════════════════════════════════════════════════════
+
+    private string $tableMovementRequests = 'fims.cross_access_requests';
+    private string $tablePoolRequests     = 'fims.cash_pool_requests';
+
+    public function getMovementRequests(array $params): array
+    {
+        try {
+            $where = ['1=1'];
+            if (!empty($params['status'])) {
+                $where[] = 'r.status = ' . $this->str(strtoupper((string) $params['status']));
+            }
+            if (!empty($params['transfer_type'])) {
+                $where[] = 'r.transfer_type = ' . $this->str(strtoupper((string) $params['transfer_type']));
+            }
+            $whereSql = implode(' AND ', $where);
+
+            $page  = max(1, (int) ($params['page'] ?? 1));
+            $limit = max(1, (int) ($params['page_size'] ?? 15));
+            $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableMovementRequests} r WHERE {$whereSql}", 'DB');
+            $rows  = App\ExecuteRowsAssociative(
+                "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
+                        tb.account_name AS to_account_name, tb.bank_name AS to_bank_name
+                 FROM {$this->tableMovementRequests} r
+                 LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
+                 LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
+                 WHERE {$whereSql}
+                 ORDER BY r.status = 'PENDING' DESC, r.requested_at DESC
+                 LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows, 'total' => $total];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getMovementRequests ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Movement Requests.'];
+        }
+    }
+
+    public function requestMovement(array $body, int $userId): array
+    {
+        $transferType = strtoupper(trim((string) ($body['transfer_type'] ?? '')));
+        if (!in_array($transferType, ['CROSS_ACCESS', 'INTER_ACCOUNT', 'REVERSION'], true)) {
+            return ['success' => false, 'message' => 'Transfer Type must be Cross Access, Inter-Account Transfer, or Reversion.'];
+        }
+        $toId = (int) ($body['to_bank_account_id'] ?? 0);
+        if ($toId <= 0) {
+            return ['success' => false, 'message' => 'To Account is required.'];
+        }
+        $fromId = (int) ($body['from_bank_account_id'] ?? 0);
+        $amount = $body['transfer_amount'] ?? null;
+        if (!is_numeric($amount) || (float) $amount <= 0) {
+            return ['success' => false, 'message' => 'Transfer Amount must be greater than zero.'];
+        }
+        $purpose = trim((string) ($body['purpose'] ?? ''));
+        if ($purpose === '') {
+            return ['success' => false, 'message' => 'Purpose is required.'];
+        }
+        $justification = trim((string) ($body['justification'] ?? ''));
+        if ($justification === '') {
+            return ['success' => false, 'message' => 'A justification for this request is required.'];
+        }
+        $reversesId = (int) ($body['reverses_transfer_id'] ?? 0);
+        if ($transferType === 'REVERSION' && $reversesId <= 0) {
+            return ['success' => false, 'message' => 'Select which outstanding transfer this Reversion reverses.'];
+        }
+
+        try {
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->tableMovementRequests}
+                    (transfer_type, from_bank_account_id, to_bank_account_id, transfer_date,
+                     transfer_amount, purpose, justification, reverses_transfer_id, status, requested_by, requested_at)
+                 VALUES (
+                    {$this->str($transferType)}, {$this->intOrNull($fromId ?: null)}, {$toId},
+                    {$this->dateOrNull($body['transfer_date'] ?? null)}, {$this->decimal($amount)},
+                    {$this->str($purpose)}, {$this->str($justification)}, {$this->intOrNull($reversesId ?: null)},
+                    'PENDING', {$userId}, CURRENT_TIMESTAMP
+                 ) RETURNING request_id",
+                'DB'
+            );
+
+            return ['success' => true, 'message' => 'Movement Request submitted for approval.', 'data' => ['request_id' => (int) $row['request_id']], 'httpCode' => 201];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::requestMovement ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to submit the Movement Request.'];
+        }
+    }
+
+    public function approveMovementRequest(int $id, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT * FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'PENDING') {
+            return ['success' => false, 'message' => "Movement Request #{$id} is already {$req['status']}."];
+        }
+
+        $ftla = new FtlaService();
+        $result = $ftla->create([
+            'transfer_type'        => $req['transfer_type'],
+            'transfer_date'        => $req['transfer_date'] ?: date('Y-m-d'),
+            'from_bank_account_id' => $req['from_bank_account_id'],
+            'to_bank_account_id'   => $req['to_bank_account_id'],
+            'transfer_amount'      => $req['transfer_amount'],
+            'purpose'              => $req['purpose'],
+            'reverses_transfer_id' => $req['reverses_transfer_id'],
+            // Same convention as Cash Movements/Pool Movement's own direct-create path — always
+            // DRAFT so it lands in FTLA Preparation for review before anyone submits it onward.
+            'status'               => 'DRAFT',
+        ], $userId);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'APPROVED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
+                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => 'Movement Request approved — FTLA ' . ($result['data']['ftla_number'] ?? '') . ' created.', 'data' => $result['data']];
+    }
+
+    public function rejectMovementRequest(int $id, array $body, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'PENDING') {
+            return ['success' => false, 'message' => "Movement Request #{$id} is already {$req['status']}."];
+        }
+        $reason = trim((string) ($body['rejection_reason'] ?? ''));
+        if ($reason === '') {
+            return ['success' => false, 'message' => 'A reason is required to reject this request.'];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'REJECTED', rejection_reason = {$this->str($reason)},
+                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => "Movement Request #{$id} rejected."];
+    }
+
+    // ══════════════════════════════════════════════════════
+    // POOL REQUESTS — "New Pool" no longer creates fims.cash_pools directly;
+    // it sits here as PENDING until Approve calls createPool() with the
+    // stored data. Editing an existing pool is untouched.
+    // ══════════════════════════════════════════════════════
+
+    public function getPoolRequests(array $params): array
+    {
+        try {
+            $where = ['1=1'];
+            if (!empty($params['status'])) {
+                $where[] = 'status = ' . $this->str(strtoupper((string) $params['status']));
+            }
+            $whereSql = implode(' AND ', $where);
+
+            $page  = max(1, (int) ($params['page'] ?? 1));
+            $limit = max(1, (int) ($params['page_size'] ?? 15));
+            $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tablePoolRequests} WHERE {$whereSql}", 'DB');
+            $rows  = App\ExecuteRowsAssociative(
+                "SELECT *, jsonb_array_length(member_accounts) AS member_count
+                 FROM {$this->tablePoolRequests}
+                 WHERE {$whereSql}
+                 ORDER BY status = 'PENDING' DESC, requested_at DESC
+                 LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows, 'total' => $total];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getPoolRequests ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Pool Requests.'];
+        }
+    }
+
+    public function requestPool(array $body, int $userId): array
+    {
+        $poolName = trim((string) ($body['pool_name'] ?? ''));
+        if ($poolName === '') {
+            return ['success' => false, 'message' => 'Pool Name is required.'];
+        }
+        $members = $this->normalizeMembers($body['member_accounts'] ?? []);
+        if (!array_filter($members, static fn ($m) => $m['role'] === 'MASTER')) {
+            return ['success' => false, 'message' => 'At least one member account must be assigned the Master role.'];
+        }
+        $justification = trim((string) ($body['justification'] ?? ''));
+        if ($justification === '') {
+            return ['success' => false, 'message' => 'A justification for this request is required.'];
+        }
+
+        try {
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->tablePoolRequests}
+                    (pool_name, fund_source, description, member_accounts, authorized_approvers,
+                     effective_date, justification, status, requested_by, requested_at)
+                 VALUES (
+                    {$this->str($poolName)}, {$this->strOrNull($body['fund_source'] ?? null)},
+                    {$this->strOrNull($body['description'] ?? null)}, {$this->jsonb($members, '[]')},
+                    {$this->strOrNull($body['authorized_approvers'] ?? null)}, {$this->dateOrNull($body['effective_date'] ?? null)},
+                    {$this->str($justification)}, 'PENDING', {$userId}, CURRENT_TIMESTAMP
+                 ) RETURNING request_id",
+                'DB'
+            );
+
+            return ['success' => true, 'message' => "Pool Request \"{$poolName}\" submitted for approval.", 'data' => ['request_id' => (int) $row['request_id']], 'httpCode' => 201];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::requestPool ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to submit the Pool Request.'];
+        }
+    }
+
+    public function approvePoolRequest(int $id, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT * FROM {$this->tablePoolRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Pool Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'PENDING') {
+            return ['success' => false, 'message' => "Pool Request #{$id} is already {$req['status']}."];
+        }
+
+        $members = is_array($req['member_accounts']) ? $req['member_accounts'] : (json_decode((string) $req['member_accounts'], true) ?: []);
+        $result = $this->createPool([
+            'pool_name'             => $req['pool_name'],
+            'fund_source'           => $req['fund_source'],
+            'description'           => $req['description'],
+            'member_accounts'       => $members,
+            'authorized_approvers'  => $req['authorized_approvers'],
+            'effective_date'        => $req['effective_date'],
+        ], $userId);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        App\Execute(
+            "UPDATE {$this->tablePoolRequests} SET
+                status = 'APPROVED', pool_id = " . (int) ($result['data']['pool_id'] ?? 0) . ",
+                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => "Pool Request approved — Cash Pool \"{$req['pool_name']}\" created.", 'data' => $result['data']];
+    }
+
+    public function rejectPoolRequest(int $id, array $body, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tablePoolRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Pool Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'PENDING') {
+            return ['success' => false, 'message' => "Pool Request #{$id} is already {$req['status']}."];
+        }
+        $reason = trim((string) ($body['rejection_reason'] ?? ''));
+        if ($reason === '') {
+            return ['success' => false, 'message' => 'A reason is required to reject this request.'];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tablePoolRequests} SET
+                status = 'REJECTED', rejection_reason = {$this->str($reason)},
+                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => "Pool Request #{$id} rejected."];
     }
 }

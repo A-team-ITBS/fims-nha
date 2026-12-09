@@ -29,6 +29,20 @@ $app->get('/cross-access/accounts/{id:[0-9]+}/balance', function ($request, $res
     return $caReply($response, $CrossAccessService->getAccountBalance((int) $args['id']));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// ── Reversion Monitoring — is_temporary CROSS_ACCESS/INTER_ACCOUNT transfers overdue or due
+// soon for their own REVERSION movement back. ──
+$app->get('/cross-access/reversion-stats', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getReversionStats());
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get('/cross-access/reversion-monitoring', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getReversionMonitoring($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->get('/cross-access/outstanding-temporary-transfers', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getOutstandingTemporaryTransfers());
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // ── Cash Pooling Arrangements (fims.cash_pools) ──
 $app->get('/cross-access/pools', function ($request, $response) use ($CrossAccessService, $caReply) {
     return $caReply($response, $CrossAccessService->getPools($request->getQueryParams()));
@@ -57,4 +71,40 @@ $app->delete('/cross-access/pools/{id:[0-9]+}', function ($request, $response, $
 // ── Pool Movement — validated here, created as a fund_transfers row via FtlaService::create() ──
 $app->post('/cross-access/pool-movements', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
     return $caReply($response, $CrossAccessService->createPoolMovement($caBody($request), $caUser($request)), 201);
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// ── Movement Requests (Cash Movements: CROSS_ACCESS/INTER_ACCOUNT/REVERSION) — "Request
+// Movement" no longer creates the fund_transfers row directly; Approve does. ──
+$app->get('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getMovementRequests($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    return $caReply($response, $CrossAccessService->requestMovement($caBody($request), $caUser($request)), 201);
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/movement-requests/{id:[0-9]+}/approve', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->approveMovementRequest((int) $args['id'], $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/movement-requests/{id:[0-9]+}/reject', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    return $caReply($response, $CrossAccessService->rejectMovementRequest((int) $args['id'], $caBody($request), $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// ── Pool Requests (Cash Pooling) — "New Pool" no longer creates fims.cash_pools directly;
+// Approve does, via the same createPool() a direct create would have gone through. ──
+$app->get('/cross-access/pool-requests', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getPoolRequests($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/pool-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    return $caReply($response, $CrossAccessService->requestPool($caBody($request), $caUser($request)), 201);
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/pool-requests/{id:[0-9]+}/approve', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->approvePoolRequest((int) $args['id'], $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+$app->post('/cross-access/pool-requests/{id:[0-9]+}/reject', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    return $caReply($response, $CrossAccessService->rejectPoolRequest((int) $args['id'], $caBody($request), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);

@@ -426,6 +426,53 @@ class CollectionsService
         return ['deposits' => $clean, 'total' => $total];
     }
 
+    // A real duplicate-entry guard: the same Region/Office + Date + Collecting
+    // Officer + GL Account + Amount already recorded on a DIFFERENT report is
+    // almost certainly the same transaction re-entered (double submit, page
+    // refresh, or just re-keying the same slip) — nothing used to catch this,
+    // so the same Collection line could be saved any number of times. $excludeReportId
+    // is only set from update(), so editing a report doesn't flag it against itself.
+    private function findDuplicateLine(string $rcId, string $reportDate, string $collectingOfficerId, string $coaAccountId, float $amount, ?int $excludeReportId = null): ?array
+    {
+        $officerSql = $collectingOfficerId !== '' ? 'r.collecting_officer_id = ' . (int) $collectingOfficerId : 'r.collecting_officer_id IS NULL';
+        $excludeSql = $excludeReportId ? ' AND r.collection_report_id <> ' . $excludeReportId : '';
+
+        // ExecuteRow() returns false (DBAL's fetchAssociative() default), not null, when no row
+        // matches — the ?: here converts that to a real null so the ?array return type holds.
+        $row = App\ExecuteRow(
+            "SELECT r.collection_report_id FROM {$this->tableLines} l
+             JOIN {$this->tableReports} r ON r.collection_report_id = l.collection_report_id
+             WHERE r.rc_id = {$this->str($rcId)} AND r.report_date = {$this->str($reportDate)}
+               AND {$officerSql} AND l.coa_account_id = {$this->str($coaAccountId)} AND l.amount = {$this->num($amount)}
+               {$excludeSql}
+             LIMIT 1",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
+    // Same idea for a Deposit line: same Region/Office + Bank Account +
+    // Period Covered (From/To) + Amount already on file elsewhere.
+    private function findDuplicateDeposit(string $rcId, string $bankAccountId, string $periodFrom, string $periodTo, float $amount, ?int $excludeReportId = null): ?array
+    {
+        $fromSql = $periodFrom !== '' ? 'd.period_from = ' . $this->str($periodFrom) : 'd.period_from IS NULL';
+        $toSql = $periodTo !== '' ? 'd.period_to = ' . $this->str($periodTo) : 'd.period_to IS NULL';
+        $excludeSql = $excludeReportId ? ' AND r.collection_report_id <> ' . $excludeReportId : '';
+
+        $row = App\ExecuteRow(
+            "SELECT r.collection_report_id FROM {$this->tableDeposits} d
+             JOIN {$this->tableReports} r ON r.collection_report_id = d.collection_report_id
+             WHERE r.rc_id = {$this->str($rcId)} AND d.bank_account_id = {$this->str($bankAccountId)}
+               AND {$fromSql} AND {$toSql} AND d.amount = {$this->num($amount)}
+               {$excludeSql}
+             LIMIT 1",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
     private function insertLines(int $reportId, array $lines): void
     {
         foreach ($lines as $i => $line) {
@@ -486,6 +533,23 @@ class CollectionsService
         $collectingOfficerId = trim((string) ($data['collecting_officer_id'] ?? ''));
         if ($collectingOfficerId !== '' && !$this->collectingOfficerIdExists($collectingOfficerId)) {
             return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
+        }
+
+        // Duplicate-entry guard — see findDuplicateLine()/findDuplicateDeposit()'s
+        // own docblocks. Checked only now (not inside validateLines()/
+        // validateDeposits()) since it needs rcId/reportDate/collectingOfficerId,
+        // which aren't part of a single line/deposit's own data.
+        foreach ($lineResult['lines'] as $line) {
+            $dupe = $this->findDuplicateLine($rcId, $reportDate, $collectingOfficerId, $line['coa_account_id'], $line['amount']);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Collection line for this Region/Office, Date, GL Account, and Amount already exists (Report #{$dupe['collection_report_id']}). Edit that report instead of creating a duplicate."]);
+            }
+        }
+        foreach ($depositResult['deposits'] as $dep) {
+            $dupe = $this->findDuplicateDeposit($rcId, $dep['bank_account_id'], $dep['period_from'], $dep['period_to'], $dep['amount']);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Deposit with the same Region/Office, Bank Account, Period Covered, and Amount already exists (Report #{$dupe['collection_report_id']}). Edit that report instead of creating a duplicate."]);
+            }
         }
 
         $userId = (int) App\CurrentUserID();
@@ -560,6 +624,21 @@ class CollectionsService
         $collectingOfficerId = trim((string) ($data['collecting_officer_id'] ?? ''));
         if ($collectingOfficerId !== '' && !$this->collectingOfficerIdExists($collectingOfficerId)) {
             return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
+        }
+
+        // Same duplicate-entry guard as store() — excludeReportId so editing a
+        // report's own lines/deposits in place never flags them against themselves.
+        foreach ($lineResult['lines'] as $line) {
+            $dupe = $this->findDuplicateLine($rcId, $reportDate, $collectingOfficerId, $line['coa_account_id'], $line['amount'], $reportId);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Collection line for this Region/Office, Date, GL Account, and Amount already exists on a different report (#{$dupe['collection_report_id']})."]);
+            }
+        }
+        foreach ($depositResult['deposits'] as $dep) {
+            $dupe = $this->findDuplicateDeposit($rcId, $dep['bank_account_id'], $dep['period_from'], $dep['period_to'], $dep['amount'], $reportId);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Deposit with the same Region/Office, Bank Account, Period Covered, and Amount already exists on a different report (#{$dupe['collection_report_id']})."]);
+            }
         }
 
         $collectingOffice = trim((string) ($data['collecting_office'] ?? ''));
