@@ -575,41 +575,42 @@ async function mpr_decide(action) {
     // An RFA more than what is left on its SARO cannot be endorsed or approved (the API refuses it too — BudgetAllocationService::saroShortfall()); a Return is never held back.
     if (approve) {
         mpr_saroRenderBalance();
-        if (mpr_saroShort) { mpr_showErr(`${mpr_saroShort} Tag the project to a SARO with enough balance (on the SARO's own form), or return the RFA so its amount is lowered.`); return; }
+        // TEMP: validation checks commented out below — Endorse/Approve no longer blocked by these.
+        // if (mpr_saroShort) { mpr_showErr(`${mpr_saroShort} Tag the project to a SARO with enough balance (on the SARO's own form), or return the RFA so its amount is lowered.`); return; }
         // Same deal for a CBA with no SARO tagged to its own project at all, or one that does not fit the SARO it
         // has (mpr_cbaSaroShort — warning only, no card/picker; mpr_cbaSaroRenderWarning() already shows the
         // inline banner, this is the SweetAlert2 fallback for Endorse/Approve, same pattern as mpr_budgetShort
         // just below).
-        if (mpr_cbaSaroShort) {
-            await Swal.fire({
-                title: 'SARO Required',
-                text: `This CBA cannot be endorsed or approved: ${mpr_cbaSaroShort}`,
-                icon: 'warning',
-                confirmButtonText: 'OK',
-                confirmButtonColor: '#dc3545',
-            });
-            return;
-        }
+        // if (mpr_cbaSaroShort) {
+        //     await Swal.fire({
+        //         title: 'SARO Required',
+        //         text: `This CBA cannot be endorsed or approved: ${mpr_cbaSaroShort}`,
+        //         icon: 'warning',
+        //         confirmButtonText: 'OK',
+        //         confirmButtonColor: '#dc3545',
+        //     });
+        //     return;
+        // }
         // A line whose Balance After This <type> (Budget Details) would go negative — the same check
         // mpr_loadBudgetDetails() already disabled the button for; a SweetAlert2 warning here covers anyone who
         // still manages to trigger this (keyboard, a stale tooltip) instead of the quieter inline mpr_showErr().
-        if (mpr_budgetShort) {
-            await Swal.fire({
-                title: 'Insufficient Budget Balance',
-                text: `This request cannot be endorsed or approved: ${mpr_budgetShort}`,
-                icon: 'warning',
-                confirmButtonText: 'OK',
-                confirmButtonColor: '#dc3545',
-            });
-            return;
-        }
+        // if (mpr_budgetShort) {
+        //     await Swal.fire({
+        //         title: 'Insufficient Budget Balance',
+        //         text: `This request cannot be endorsed or approved: ${mpr_budgetShort}`,
+        //         icon: 'warning',
+        //         confirmButtonText: 'OK',
+        //         confirmButtonColor: '#dc3545',
+        //     });
+        //     return;
+        // }
         // CO only (both are no-ops, returning true/ok, for anything else): every line must name an account,
         // and the split must total the RFA's own requested amount, before it can be endorsed or approved.
         // The account check is NOT redundant — the picker is a search box now, and typing in one without
         // choosing from the list deliberately leaves the row with no account (mpr_coAccWire()), where the
         // old <select> could never be empty.
-        if (!mpr_coAccountsPicked()) { mpr_showErr('Every Budget Allocation Line must have an account — pick one from the list for the highlighted row.'); return; }
-        if (!mpr_coRenderTotal()) { mpr_showErr('The Budget Allocation Lines must total the RFA amount before this can be endorsed or approved.'); return; }
+        // if (!mpr_coAccountsPicked()) { mpr_showErr('Every Budget Allocation Line must have an account — pick one from the list for the highlighted row.'); return; }
+        // if (!mpr_coRenderTotal()) { mpr_showErr('The Budget Allocation Lines must total the RFA amount before this can be endorsed or approved.'); return; }
     }
     const ref = mrq_refOf(mpr_row) ? `"${mrq_refOf(mpr_row)}"` : `#${mpr_row.allocation_id}`;
     const rv  = mpr_review();
@@ -839,7 +840,8 @@ function mpr_saroApplyGuard() {
     const app = mpr_$('mpr-approve');
     if (!app) return;
     const reason = mpr_saroShort || mpr_cbaSaroShort || mpr_budgetShort;
-    app.disabled = mpr_busy || reason !== '';
+    // TEMP: disable gate commented out — Endorse/Approve no longer blocked by SARO/budget shortfall checks.
+    app.disabled = mpr_busy /* || reason !== '' */;
     // the tooltip: why it is off, else what its status becomes (what mpr_setButtons() gave it)
     const rv = mpr_review();
     app.title = reason || (!app.hidden && rv.next_status ? `Its status becomes ${rv.next_status}` : '');

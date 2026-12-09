@@ -664,7 +664,13 @@ class FtlaService
     private const NO_DV_TRANSFER_TYPES = ['SETTLEMENT_TO_MAIN', 'CROSS_ACCESS', 'INTER_ACCOUNT', 'POOL_MOVEMENT', 'REVERSION'];
     private const RC_ACCOUNTING = '012';   // Accounting Department (same as AdminFeeService::RC_ACCOUNTING)
 
-    /** The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee Fund Transfer, else Regional. */
+    /**
+     * The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee
+     * Fund Transfer, else Regional. Also resolves is_region (fims.responsibility_code.office_type
+     * = 'Regional' for the user's own RC) — the "FTLA Request" button/tab is a regional office's
+     * own self-service tool (request funds FROM Treasury), so it's only shown to regional users;
+     * see ftla-page.php's own use of this same call.
+     */
     public function memoDefaults(int $userId): array
     {
         $rcId = null;
@@ -673,11 +679,20 @@ class FtlaService
         } catch (\Exception $e) {
             $rcId = null;
         }
+        $isRegion = false;
+        if ($rcId !== null) {
+            $officeType = App\ExecuteScalar(
+                'SELECT office_type FROM fims.responsibility_code WHERE rc_id = ' . $this->str($rcId),
+                'DB'
+            );
+            $isRegion = trim((string) $officeType) === 'Regional';
+        }
         $types = array_map(fn ($v) => ['value' => $v, 'label' => self::TRANSFER_TYPES[$v]], self::MEMO_TRANSFER_TYPES);
 
         return ['success' => true, 'data' => [
             'transfer_type' => $rcId === self::RC_ACCOUNTING ? 'ADMIN_FEE_FUND_TRANSFER' : 'REGIONAL_FUND_TRANSFER',
             'rc_id'         => $rcId,
+            'is_region'     => $isRegion,
             'types'         => $types,
         ]];
     }

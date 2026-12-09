@@ -568,8 +568,37 @@ class CollectionsService
 
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits']);
+        $this->autoJournalize($reportId, $userId);
 
         return $this->ok(['collection_report_id' => $reportId]);
+    }
+
+    // Auto-generates both JEV legs (see submitJev()'s own docblock for what each books) right
+    // after a report is saved — Collections used to be "record first, journalize later" by
+    // design (this class's own docblock), requiring Accounting to manually open each report and
+    // submit its JEV, but in practice reports were piling up unjournalized since nobody did that
+    // follow-up step. Always books to the Main Office book (fims.books code MAIN-OFFICE), same
+    // book FtlaService::submitSettlementJev() defaults Settlement-to-Main to — Collections has no
+    // per-report book picker of its own to ask the user instead.
+    //
+    // Best-effort, not fatal: submitJev() already refuses (without side effects) when a leg has
+    // no lines yet or was already journalized (collection_jev_id/deposit_jev_id already set), both
+    // completely normal here (e.g. a report with only a Deposit section, or update() re-running
+    // this after the Collection leg was already journalized on a prior save) — those "failures"
+    // are swallowed silently rather than surfaced as a save error.
+    private function autoJournalize(int $reportId, int $userId): void
+    {
+        $bookId = App\ExecuteScalar("SELECT book_id FROM fims.books WHERE code = 'MAIN-OFFICE'", 'DB');
+        if (!$bookId) {
+            return;
+        }
+        foreach (['collection', 'deposit'] as $leg) {
+            try {
+                $this->submitJev($reportId, $leg, ['book_id' => $bookId], $userId);
+            } catch (\Exception $e) {
+                // Swallowed — see this method's own docblock.
+            }
+        }
     }
 
     // ── Update ── (lines are replaced wholesale — delete then reinsert.
@@ -661,6 +690,7 @@ class CollectionsService
         App\Execute("DELETE FROM {$this->tableDeposits} WHERE collection_report_id = {$reportId} AND is_swept = FALSE", 'DB');
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits'], $sweptMaxLine + 1);
+        $this->autoJournalize($reportId, (int) App\CurrentUserID());
 
         return $this->ok(['collection_report_id' => $reportId]);
     }
@@ -678,6 +708,23 @@ class CollectionsService
     }
 
     // ── Lookups ──
+
+    /** The logged-in user's own Region/Office (uac.users.rc_id) — pre-fills "Register Collection
+     *  & Deposit"'s Region select so the common case (your own region) doesn't need picking every
+     *  time, same idea as FtlaService::memoDefaults(). Null when the user has none set, or isn't
+     *  a real logged-in user (userId <= 0) — the caller just leaves the select on its placeholder. */
+    public function getCurrentUserRc(int $userId): array
+    {
+        $rcId = null;
+        try {
+            $rcId = $userId > 0 ? GlobalService::getUserRcId($userId) : null;
+        } catch (\Exception $e) {
+            $rcId = null;
+        }
+
+        return ['success' => true, 'data' => ['rc_id' => $rcId]];
+    }
+
     public function getResponsibilityCenters()
     {
         $rows = App\ExecuteRowsAssociative(
@@ -748,8 +795,11 @@ class CollectionsService
     // rejected on save.
     public function getBankAccounts()
     {
+        // rc_id (fims.bank_accounts.rc_id) tags which region/office a bank account belongs to —
+        // carried along so the Deposit row's bank picker can auto-fill the Register modal's
+        // Region/Office select to match the chosen account (see wireColDepBankSearch()).
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, bank_name, account_code FROM {$this->tableBankAccounts}
+            "SELECT bank_account_id, account_name, bank_name, account_code, rc_id FROM {$this->tableBankAccounts}
              WHERE status = 'ACTIVE' AND is_main_depository = FALSE AND main_depository_account_id IS NOT NULL
              ORDER BY account_name",
             'DB'
