@@ -231,6 +231,28 @@ class CashPositionService
         return $this->dataTable($params['draw'] ?? 1, $rows);
     }
 
+    // The account_code actually posted to fims.general_ledger for this bank account — its own
+    // SL (sl_code -> chart_of_accounts.account_code) when one is configured, else its bare GL
+    // account_code, same COALESCE(sl.account_code, ba.account_code) precedence FtlaService::
+    // submitSettlementJev()/BankManagementService's fund-sweep JEV builder already use. Every
+    // bank account here has its own sl_code configured (see "09 - fims_bank_accounts_check_
+    // booklets_sample.sql"'s BSP01-14), so GL postings always use the SL-specific code (e.g.
+    // "1-01-02-010-0007"), never the shared, generic GL code (e.g. "1-01-02-010") all of them
+    // carry on their own bare account_code column — matching on ba.account_code alone (as this
+    // method used to) would silently never find anything.
+    private function resolveBankAccountCode(int $bankAccountId): string
+    {
+        $row = App\ExecuteRow(
+            "SELECT COALESCE(sl.account_code, ba.account_code) AS account_code
+             FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
+             WHERE ba.bank_account_id = {$bankAccountId}",
+            'DB'
+        );
+
+        return trim((string) ($row['account_code'] ?? ''));
+    }
+
     // Row-click drill-down from the Position Updates list: every real
     // disbursement this system itself recorded against this bank account on
     // this exact date — checks released, FTLA fund transfers, any other
@@ -262,11 +284,7 @@ class CashPositionService
         if ($bankAccountId <= 0 || $positionDate === '') {
             return $this->ok([]);
         }
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return $this->ok([]);
         }
@@ -315,11 +333,7 @@ class CashPositionService
         if ($bankAccountId <= 0 || $positionDate === '') {
             return $this->ok([]);
         }
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return $this->ok([]);
         }
@@ -353,6 +367,98 @@ class CashPositionService
         unset($row);
 
         return $this->ok($rows);
+    }
+
+    /**
+     * Every real transaction (both receipts and disbursements) across EVERY bank account at
+     * once — the same fims.v_journals-backed logic as getDisbursementTransactions()/
+     * getReceiptTransactions(), just not scoped to one bank_account_id/position_date. Filters:
+     * bank_account_id, movement_type (RECEIPT|DISBURSEMENT|'' for both), date_from, date_to
+     * (defaults to the current month when neither is given — this view spans every account, so
+     * an unbounded query would otherwise scan the whole GL), search (reference/description/
+     * account name), page/page_size.
+     */
+    public function getAllTransactions(array $params): string
+    {
+        $where = ['(v.debit > 0 OR v.credit > 0)'];
+
+        $bankAccountId = (int) ($params['bank_account_id'] ?? 0);
+        if ($bankAccountId > 0) {
+            $where[] = "ba.bank_account_id = {$bankAccountId}";
+        }
+        $movementType = strtoupper(trim((string) ($params['movement_type'] ?? '')));
+        if ($movementType === 'RECEIPT') {
+            $where[] = 'v.debit > 0';
+        } elseif ($movementType === 'DISBURSEMENT') {
+            $where[] = 'v.credit > 0';
+        }
+        $dateFrom = trim((string) ($params['date_from'] ?? ''));
+        $dateTo = trim((string) ($params['date_to'] ?? ''));
+        if ($dateFrom === '' && $dateTo === '') {
+            // Unbounded across every account would otherwise scan the whole GL history —
+            // default to the current month, same as every other dated list in this module.
+            $where[] = "v.posting_date >= date_trunc('month', CURRENT_DATE)";
+        } else {
+            if ($dateFrom !== '') {
+                $where[] = 'v.posting_date >= ' . $this->str($dateFrom);
+            }
+            if ($dateTo !== '') {
+                $where[] = 'v.posting_date <= ' . $this->str($dateTo);
+            }
+        }
+        $search = trim((string) ($params['search'] ?? ''));
+        if ($search !== '') {
+            $needle = $this->str('%' . $search . '%');
+            $where[] = "(v.reference_no ILIKE {$needle} OR v.description ILIKE {$needle} OR ba.account_name ILIKE {$needle} OR ba.bank_name ILIKE {$needle} OR ft.ftla_number ILIKE {$needle} OR chk.check_number ILIKE {$needle})";
+        }
+        $whereSql = implode(' AND ', $where);
+
+        // Matches each GL line back to its bank account via the SAME resolveBankAccountCode()
+        // precedence (SL code first, else the bare GL code) — joining on ba.account_code alone
+        // would miss every account with an sl_code configured (see resolveBankAccountCode()'s
+        // own comment), which here is all of them. Resolved once per account in this derived
+        // table rather than correlated per journal row.
+        $sql = "FROM {$this->tableViewJournals} v
+                 JOIN (
+                     SELECT ba0.bank_account_id, ba0.account_name, ba0.bank_name,
+                            COALESCE(sl0.account_code, ba0.account_code) AS effective_code
+                     FROM {$this->tableBankAccounts} ba0
+                     LEFT JOIN {$this->tableChartOfAccounts} sl0 ON sl0.account_id = ba0.sl_code
+                 ) ba ON ba.effective_code = v.account_code
+                 LEFT JOIN {$this->tableFundTransfers} ft ON ft.ftla_number = v.doc_ref_no
+                 LEFT JOIN {$this->tableChecks} chk ON chk.dv_number = v.dv_no AND chk.bank_account_id = ba.bank_account_id
+                 LEFT JOIN {$this->tableCollectionReportDeposits} dep
+                        ON dep.bank_account_id = ba.bank_account_id
+                       AND v.posting_date BETWEEN COALESCE(dep.period_from, v.posting_date) AND COALESCE(dep.period_to, v.posting_date)
+                 WHERE {$whereSql}";
+
+        $page = max(1, (int) ($params['page'] ?? 1));
+        $limit = max(1, (int) ($params['page_size'] ?? 25));
+        $total = (int) App\ExecuteScalar("SELECT COUNT(*) {$sql}", 'DB');
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT v.gl_id, v.posting_date, v.jev_no, v.reference_no, v.description, v.debit, v.credit,
+                    ba.bank_account_id, ba.account_name, ba.bank_name,
+                    chk.check_number, chk.payee, ft.ftla_number, ft.purpose AS ftla_purpose, dep.collection_report_id
+             {$sql}
+             ORDER BY v.posting_date DESC, v.gl_id DESC
+             LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
+            'DB'
+        ) ?: [];
+
+        foreach ($rows as &$row) {
+            $isReceipt = (float) $row['debit'] > 0;
+            $row['movement_type'] = $isReceipt ? 'RECEIPT' : 'DISBURSEMENT';
+            $row['amount'] = $this->num($isReceipt ? $row['debit'] : $row['credit']);
+            $row['transaction_id'] = $row['jev_no'] ?: ('GL-' . $row['gl_id']);
+            $row['reference_number'] = $row['reference_no'] ?: $row['jev_no'];
+            $row['transaction_type'] = $row['check_number'] ? 'CHECK' : ($row['ftla_number'] ? 'FTLA' : ($row['collection_report_id'] ? 'COLLECTION' : 'GL'));
+            $row['counterpart'] = $row['payee'] ?: ($row['ftla_purpose'] ?: ($row['collection_report_id'] ? "Collection Report #{$row['collection_report_id']}" : null));
+            unset($row['gl_id'], $row['jev_no'], $row['reference_no'], $row['debit'], $row['credit'],
+                $row['check_number'], $row['payee'], $row['ftla_number'], $row['ftla_purpose'], $row['collection_report_id']);
+        }
+        unset($row);
+
+        return json_encode(['success' => true, 'data' => $rows, 'total' => $total]);
     }
 
     public function getCashPositionById($id)
