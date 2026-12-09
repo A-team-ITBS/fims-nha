@@ -18,11 +18,15 @@ namespace PHPMaker2024\FIMS;
  * are the slow part, so a filter never goes back to the server. Refresh asks again. NDRRMC has no Released / Obligated / Disbursed columns: an RFA / LAA cannot be charged to an NDRRMC
  * record, so there is nothing of it to monitor but its authority.
  *
+ * The modal has a "Go to Report" button: it goes to Registry → Status of Funds (StatusOfFundPage?saro=<id>), which opens the printable Status of Funds statement of that same SARO
+ * (status-of-fund-page.php, sof_openFromLink()). Only offered to a user who may open that page (the sidebar's own check).
+ *
  *   /fund_utilization/list?with_options=1   (app/routes/fund_utilization.php)
  *   /fund_utilization/statement/{id}        the composition of the SARO clicked
  */
 @session_start();
 $_fu_api = Config('API.FIMS_URL');
+$_fu_canReport = function_exists(__NAMESPACE__ . '\AllowListMenu') ? (bool) AllowListMenu('{FIMS}status-of-fund-page.php') : false;
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -212,7 +216,12 @@ $_fu_api = Config('API.FIMS_URL');
         <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="fu-st-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="fu-st-title">Status of Funds</h3>
-                <button type="button" class="nha-modal-close" id="fu-st-close" aria-label="Close">&times;</button>
+                <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
+                    <?php if ($_fu_canReport) { ?>
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="fu-st-goto" title="Open this SARO's printable Status of Funds report in Registry → Status of Funds">Go to Report</button>
+                    <?php } ?>
+                    <button type="button" class="nha-modal-close" id="fu-st-close" aria-label="Close">&times;</button>
+                </div>
             </div>
             <div class="nha-modal-body fu-st-body" id="fu-st-body">
                 <div class="fu-st-msg" id="fu-st-msg">Loading…</div>
@@ -240,6 +249,7 @@ $_fu_api = Config('API.FIMS_URL');
 
 const FU_API = <?= json_encode($_fu_api) ?>;
 const FU_U = {
+    report: id => 'StatusOfFundPage?saro=' + encodeURIComponent(id),   // Registry → Status of Funds, which opens the statement of that SARO (a relative address, like the other pages' links)
     list:  FU_API + '/fund_utilization/list?with_options=1',
     stmt:  id => FU_API + '/fund_utilization/statement/' + encodeURIComponent(id),
 };
@@ -265,7 +275,7 @@ const fu = {
     limit: 10,
     loaded: false,
     seq: 0,                   // bumped per load so a stale response never overwrites a newer one
-    st: { seq: 0, opener: null },   // the Status of Funds modal: seq is bumped by every open and by closing; opener = the SARO link to give the focus back to
+    st: { seq: 0, opener: null, id: null },   // the Status of Funds modal: seq is bumped by every open and by closing; opener = the SARO link to give the focus back to; id = the SARO it shows
 };
 
 /* ── API helpers ────────────────────────────────────────────── */
@@ -588,6 +598,7 @@ function fu_stFoot(d) {
 async function fu_openStatement(id, opener) {
     const st = fu.st, my = ++st.seq;
     st.opener = opener || null;
+    st.id = id;
     const row = fu.rows.find(r => String(r.id) === String(id));
     $fu('fu-st-title').textContent = 'Status of Funds' + (row ? ' — ' + (row.reference || '#' + row.id) : '');
     fu_stMsg('Loading the statement…');
@@ -709,6 +720,9 @@ function fu_bind() {
         fu_openStatement(b.closest('tr').dataset.id, b);
     });
     $fu('fu-st-close').addEventListener('click', fu_closeStatement);
+    // "Go to Report": the Status of Funds page, with the SARO of this modal opened in its statement (the button is not on the page for a user who may not open that page)
+    const goto = $fu('fu-st-goto');
+    if (goto) goto.addEventListener('click', () => { if (fu.st.id !== null && fu.st.id !== undefined && fu.st.id !== '') window.location.href = FU_U.report(fu.st.id); });
     $fu('fu-st-ov').addEventListener('click', e => { if (e.target === e.currentTarget) fu_closeStatement(); });   // the dim area around the box
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $fu('fu-st-ov').classList.contains('open')) fu_closeStatement(); });
 }

@@ -29,6 +29,9 @@ namespace PHPMaker2024\FIMS;
  *   /status_of_fund/saros  /status_of_fund/statement/{id}?rc_id=   (app/routes/status_of_fund.php)   the statement of the SARO clicked
  *   POST /print/sof                                the PDF
  *
+ * A link from elsewhere can open the statement of one SARO straight away: StatusOfFundPage?saro=<id> (the "Go to Report" button of the Status of Funds dialog in Monitoring → Fund Utilization
+ * Monitoring) — see sof_openFromLink(). The address is cleaned afterwards, so a refresh does not open it again.
+ *
  * (The fund-source overview / per-program split / SARO → NCA tree this page used to show are gone from it; GET /status_of_fund/overview and /source/{key} are still served.)
  */
 @session_start();
@@ -784,10 +787,24 @@ function sof_bind() {
 }
 
 /* ── Bootstrap ──────────────────────────────────────────────── */
+// ?saro=<id> (a link from Monitoring → Fund Utilization Monitoring): the SARO tab, with the statement of that SARO open and selected. It does not wait for the register (the slow part) — the
+// dialog asks for the SAROs and the statement itself; a SARO that is not there any more says so in it. The parameter is taken off the address, the rest of it (and the #tab) is kept.
+function sof_openFromLink() {
+    const url = new URL(window.location.href);
+    const id = (url.searchParams.get('saro') || '').trim();
+    if (!url.searchParams.has('saro')) return;
+    url.searchParams.delete('saro');
+    if (window.history && history.replaceState) history.replaceState(null, '', url.pathname + url.search + url.hash);
+    if (!/^\d+$/.test(id)) return;
+    sof.tab = 'SARO';
+    sof_openReport(id);
+}
+
 async function sof_boot() {
     sof_bind();
     const hash = (location.hash || '').replace('#', '').toUpperCase();
     if (SOF_KINDS[hash]) sof.tab = hash;
+    sof_openFromLink();
     sof_render();
     await sof_load();
 }
