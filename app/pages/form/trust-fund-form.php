@@ -362,6 +362,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         multi:    API + '/upload/multi-upload',                 // groups document rows (document_name + link) under a new multiple_node_id
         projects: API + '/project/all',                         // Part 2: the projects a fund can be assigned to (each carries its Program and Sub-Program)
         budgets:  API + '/fund_tracking/project-budgets',       // Part 2: a project's COB Approved Budget for a fiscal year (loadBudgets)
+        held:     API + '/fund_tracking/projects-held',         // Part 2: the projects that already belong to ANOTHER fund of this kind — the pickers leave them out (loadHeld)
     };
     const MAX_BYTES = 25 * 1024 * 1024;                         // a larger file is given as a link instead
     const STEPS = <?= json_encode($_tf_steps) ?>;               // true → the form is two steps (General Information, Fund Allocation and Assignment) with Save as Draft / Submit for Approval
@@ -435,6 +436,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         approval: null,      // the edited record's { status, label, legacy, locked, remarks, … } (GET /fund_tracking/read) — null for a new one
         projects: null,      // every project (GET /project/all), once read
         projectsPromise: null, projectsErr: '',
+        held: null,          // Map project_code → { reference_id, … } of the projects another fund of this kind has (GET /fund_tracking/projects-held), read on every open; null until then
         budgets: null,       // { project_code: COB Approved Budget } for the Fiscal Year on the form; null = not known (loadBudgets)
         budgetFy: '', budgetsPromise: null, budgetErr: '',
         allocs: [],          // the project cards on Part 2
@@ -974,6 +976,16 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         return S.projectsPromise;
     }
 
+    // The projects that already belong to ANOTHER Trust Fund (NDRRMC record): a project is funded by one fund of a kind only, so the Part 2 pickers do not offer them (the API refuses them too, so a
+    // list that cannot be read stays empty). Read on every open — for the record being edited, whose own projects are not "held" — and the open pickers redraw when it arrives.
+    function loadHeld() {
+        const seq = (S.heldSeq = (S.heldSeq || 0) + 1);
+        return api(U.held + '?kind=' + S.kind + (S.editId ? '&except_id=' + S.editId : ''))
+            .then(json => new Map((json.data || []).map(h => [h.project_code, h])))
+            .catch(() => new Map())
+            .then(map => { if (seq === S.heldSeq) { S.held = map; S.allocs.forEach(a => a.combo.redraw()); } });
+    }
+
     // The Approved Budget of every project for the Fiscal Year on the form: S.budgets = { project_code: amount }, or null when it is not known (not read yet, or it failed)
     function loadBudgets() {
         const fy = $('tf-year').value.trim();
@@ -1031,7 +1043,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         a.combo = makeCombo({
             input: q('.ta-project'), hidden: a.code,
             // a project already on another card is not offered again (the API refuses a duplicate too)
-            items: () => { const used = allocUsed(a); return (S.projects || []).filter(p => !used.has(p.project_code)); },
+            // …nor one that belongs to another fund of this kind (S.held)
+            items: () => { const used = allocUsed(a); return (S.projects || []).filter(p => !used.has(p.project_code) && (!S.held || !S.held.has(p.project_code) || p.project_code === a.code.value)); },
             match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
             key: p => p.project_code,
             label: projectLabel,
@@ -1382,6 +1395,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         try {
             S.editId = id ? Number(id) : null;
             S.kind = kindOfCode(opts && opts.type) || 'TRUST';
+            S.held = null; S.heldSeq = (S.heldSeq || 0) + 1;   // the last open's list of projects another fund has is not this one's
             resetForm();
             setMode();
             // a new entry starts in the current year — type over it for another one (set at once, not after the lookups, so the field is never seen empty)
@@ -1417,6 +1431,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             } else {
                 refPreview(true);                           // a new entry: the number it would get (the year is already filled in)
             }
+            if (STEPS) loadHeld();                          // Part 2: the projects another fund of this kind has (not waited for: the pickers redraw when it arrives)
         } finally {
             S.opening = false;
             window.PagePreloader?.hide();

@@ -20,6 +20,10 @@ use PHPMaker2024\FIMS as App;
  *   The Allocated Amount itself is RECOMMENDED, NOT REQUIRED (12-08): a project can be submitted with none (stored 0.00) and is then not checked against the COB;
  *   the caps only apply to the amounts that are given. At least one project is still needed to submit.
  *
+ * ONE FUND PER PROJECT (12-09): a project is funded by ONE SARO — and by one Trust Fund, one NDRRMC record. A Part 2 (or a submit) that includes a project that already belongs to ANOTHER fund of the same kind
+ *   is refused, a draft too (prepare(), $fundId = the fund being saved; a project already in its own saved Part 2 is never refused). projectsHeld() says which projects belong to which fund; the forms'
+ *   Part 2 pickers leave them out (GET /fund_tracking/projects-held) and Fund Adjustment & Realignment holds its To / increase project to the same rule. A SARO and a Trust Fund may share a project.
+ *
  * THE FLOW — statuses live in fims.settings_status (status_for = 'fund_tracking', "04 - seed_data/44"):
  *   DRAFT --submit--> FOR_APPROVAL --approve--> APPROVED
  *                          '--return (remarks required)--> RETURNED --submit--> FOR_APPROVAL
@@ -48,6 +52,9 @@ class FundTrackingAllocationService
         'TRUST'  => ['label' => 'Trust Fund', 'amount' => 'Approved Funding Amount'],
         'NDRRMC' => ['label' => 'NDRRMC record', 'amount' => 'Approved Funding Amount'],
     ];
+
+    /** the tracking type codes (UPPER, "_" read as a space) of each kind's funds */
+    private const KIND_CODES = ['SARO' => ['SARO'], 'TRUST' => ['TRUST FUND', 'TRUST'], 'NDRRMC' => ['NDRRMC']];
 
     /** NUMERIC(18,2) — more than this cannot be stored */
     private const MAX_AMOUNT = 9999999999999999.0;
@@ -292,10 +299,12 @@ class FundTrackingAllocationService
      * @param bool  $strict      a SARO that is being submitted / is approved: every amount that is given (> 0) within the project's COB Approved Budget, and all of them within $sarAmount.
      *                           An amount left blank / 0 is allowed (recommended, not required) and is not checked.
      * @param bool  $requireOne  at least one project (a submit)
-     * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — only the wording of the messages differs
+     * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — the wording of the messages, and which funds a project may not already belong to
+     * @param ?int   $fundId     the fund being saved (null = a new one): a project is funded by ONE fund of a kind, so one that already belongs to ANOTHER fund of this kind is refused
+     *                           (projectsHeld()), a draft too — unless the fund already has it in its saved Part 2 (an older duplicate does not stop it being saved)
      * @return array{0: ?list<array<string,mixed>>, 1: ?string} [rows, error]
      */
-    public function prepare(mixed $allocations, ?int $fiscalYear, float $sarAmount, bool $strict, bool $requireOne, string $kind = 'SARO'): array
+    public function prepare(mixed $allocations, ?int $fiscalYear, float $sarAmount, bool $strict, bool $requireOne, string $kind = 'SARO', ?int $fundId = null): array
     {
         if (!is_array($allocations)) {
             return [null, 'allocations must be a list of { project_code, allocated_amount }.'];
@@ -350,6 +359,21 @@ class FundTrackingAllocationService
             }
         }
 
+        // one project, one fund of this kind: it may not already belong to another SARO (Trust Fund, NDRRMC record) — see projectsHeld()
+        $held = $this->projectsHeld($kind, $fundId);
+        if ($held) {
+            $mine = $fundId ? array_column($this->forSaro($fundId), 'project_code') : [];
+            foreach ($codes as $c) {
+                if (isset($held[$c]) && !in_array($c, $mine, true)) {
+                    $who = ($found[$c]['project_name'] ?? '') !== '' ? "{$c} — {$found[$c]['project_name']}" : $c;
+                    $by = $held[$c]['reference_id'] !== '' ? $held[$c]['reference_id'] : '#'.$held[$c]['fund_id'];
+                    $label = self::kindLabel($kind);
+
+                    return [null, "Project {$who} is already assigned to {$label} {$by}. A project is funded by one {$label} only — choose another project, or take it off {$by} first."];
+                }
+            }
+        }
+
         $budgets = $fiscalYear ? $this->cobBudgets($fiscalYear) : null;
 
         // The Allocated Amount is RECOMMENDED, not required: a project may be assigned with no amount yet (it is stored as 0.00). The caps below only apply to a
@@ -394,6 +418,47 @@ class FundTrackingAllocationService
         }
 
         return [$rows, null];
+    }
+
+    /**
+     * The projects that already belong to a fund of $kind ('SARO' | 'TRUST' | 'NDRRMC'), other than $exceptFundId: project_code => { fund_id, reference_id, label } — the first such fund.
+     * A project belongs to a fund when it is in the fund's Part 2 (fims.fund_tracking_allocation), is the project_code of a fund that has no Part 2 (saved before there was one), or was
+     * given to it by an approved Fund Adjustment of THAT fund (fims.fund_adjustment_line — left out when table 62 has not been run). Any status of the fund counts (a Draft that has
+     * the project has claimed it); a deleted fund does not, nor does an NCA / OR. A project is funded by one SARO only — a Trust Fund and a SARO may still share one.
+     * Used by prepare() (the Part 2 save), by Fund Adjustment (FundAdjustmentService) and by GET /fund_tracking/projects-held (what the Part 2 pickers leave out).
+     *
+     * @return array<string, array{fund_id:int,reference_id:string,label:string}>
+     */
+    public function projectsHeld(string $kind, ?int $exceptFundId = null): array
+    {
+        $codes = implode(', ', array_map(fn (string $c): string => $this->str($c), self::KIND_CODES[$kind] ?? []));
+        if ($codes === '') {
+            return [];
+        }
+        $except = (int) $exceptFundId;
+        $legs = [
+            "SELECT TRIM(a.project_code) AS project_code, a.fund_tracking_id AS fund_id FROM {$this->tableAlloc} a",
+            "SELECT TRIM(f.project_code), f.id FROM {$this->tableFt} f
+              WHERE COALESCE(TRIM(f.project_code), '') <> '' AND NOT EXISTS (SELECT 1 FROM {$this->tableAlloc} a WHERE a.fund_tracking_id = f.id)",
+        ];
+        if ((int) App\ExecuteScalar("SELECT CASE WHEN to_regclass('fims.fund_adjustment') IS NOT NULL AND to_regclass('fims.fund_adjustment_line') IS NOT NULL THEN 1 ELSE 0 END", 'DB') === 1) {
+            $legs[] = "SELECT TRIM(l.project_code), x.fund_tracking_id FROM fims.fund_adjustment_line l JOIN fims.fund_adjustment x ON x.id = l.fund_adjustment_id
+                        WHERE x.status = 'APPROVED' AND x.deleted_at IS NULL AND COALESCE(TRIM(l.project_code), '') <> ''";
+        }
+        $out = [];
+        foreach (App\ExecuteRows(
+            'SELECT h.project_code, h.fund_id, ft.reference_id FROM ('.implode(' UNION ', $legs).")  h
+               JOIN {$this->tableFt} ft ON ft.id = h.fund_id AND ft.deleted_at IS NULL
+               JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
+              WHERE h.fund_id <> {$except} AND COALESCE(h.project_code, '') <> ''
+                AND UPPER(REPLACE(COALESCE(tt.fund_tracking_code, ''), '_', ' ')) IN ({$codes})
+              ORDER BY h.fund_id, h.project_code",
+            'DB'
+        ) ?: [] as $r) {
+            $out[(string) $r['project_code']] ??= ['fund_id' => (int) $r['fund_id'], 'reference_id' => trim((string) ($r['reference_id'] ?? '')), 'label' => self::kindLabel($kind)];
+        }
+
+        return $out;
     }
 
     /** Replaces a SARO's allocations with these rows. Runs inside the caller's transaction (it throws on a failed statement). */
@@ -747,7 +812,7 @@ class FundTrackingAllocationService
                 return ['success' => false, 'message' => $m, 'httpCode' => 422];
             }
             $saved = array_map(static fn (array $a): array => ['project_code' => $a['project_code'], 'allocated_amount' => $a['allocated_amount']], $this->forSaro($id));
-            [, $error] = $this->prepare($saved, (int) $row['fiscal_year'], (float) $row['amount'], true, true, $kind);
+            [, $error] = $this->prepare($saved, (int) $row['fiscal_year'], (float) $row['amount'], true, true, $kind, $id);
             if ($error !== null) {
                 return ['success' => false, 'message' => $error, 'httpCode' => 422];
             }

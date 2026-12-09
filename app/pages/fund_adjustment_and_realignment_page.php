@@ -677,16 +677,18 @@ function fad_loadProjects() {
     if (!FAD.projects) FAD.projects = fad_req(`${FAD_BASE}/project/all`).then(j => j.data || []).catch(e => { FAD.projects = null; fad_toast('Could not load the projects: ' + e.message, 'error'); return []; });
     return FAD.projects;
 }
-// the projects a card can offer: the ones that hold funds under this funding (a From / reduction project must give something), or any project (To / increase), each with its current assignment
+// the projects a card can offer: the ones that hold funds under this funding (a From / reduction project must give something), or (To / increase) any project that no OTHER funding of this kind
+// has — a project is funded by one SARO only, so one that belongs to another SARO is left out (FAD.ctx.elsewhere; the API refuses it too). Each with its current assignment
 async function fad_projectItems(role) {
     if (!FAD.ctx) return [];
     const assigned = new Map((FAD.ctx.assignments || []).map(a => [a.project_code, a]));
+    const held = new Set((FAD.ctx.elsewhere || []).map(e => e.project_code));
     const takes = role === 'from' || (role === 'tg' && FAD.type === 'REDUCTION');
     let items;
     if (takes) items = [...assigned.values()].filter(a => Number(a.current) > 0);
-    else items = (await fad_loadProjects()).map(p => ({ project_code: p.project_code, project_name: p.project_name, program_code: p.program_code, program_name: p.program_name, sub_program_code: p.sub_program_code, sub_program_name: p.sub_program_name, current: assigned.get(p.project_code)?.current ?? 0 }));
+    else items = (await fad_loadProjects()).filter(p => assigned.has(p.project_code) || !held.has(p.project_code)).map(p => ({ project_code: p.project_code, project_name: p.project_name, program_code: p.program_code, program_name: p.program_name, sub_program_code: p.sub_program_code, sub_program_name: p.sub_program_name, current: assigned.get(p.project_code)?.current ?? 0, charged: assigned.get(p.project_code)?.charged ?? 0 }));
     const other = role === 'from' ? FAD.sel.to : (role === 'to' ? FAD.sel.from : null);
-    return items.filter(p => !other || p.project_code !== other.project_code).map(p => ({ ...p, current: Number(p.current) || 0 }));
+    return items.filter(p => !other || p.project_code !== other.project_code).map(p => ({ ...p, current: Number(p.current) || 0, charged: Number(p.charged) || 0 }));
 }
 function fad_buildCombos() {
     FAD.combos.fund = fad_combo({
@@ -701,10 +703,10 @@ function fad_buildCombos() {
     ['from', 'to', 'tg'].forEach(k => {
         FAD.combos[k] = fad_combo({
             input: `fad-${k}-project`, list: `fad-${k}-list`,
-            empty: () => !FAD.ctx ? 'Select the funding first' : (k === 'from' || (k === 'tg' && FAD.type === 'REDUCTION') ? 'No project holds a fund assignment under this funding' : 'No project to select'),
+            empty: () => !FAD.ctx ? 'Select the funding first' : (k === 'from' || (k === 'tg' && FAD.type === 'REDUCTION') ? 'No project holds a fund assignment under this funding' : `No project to select — a project that belongs to another ${FAD.ctx.fund?.type_label || 'funding'} is not offered`),
             items: () => fad_projectItems(k),
             label: p => p.project_name || p.project_code,
-            sub: p => `${p.project_code}${p.sub_program_code ? ' · ' + p.sub_program_code : ''} · assigned ${fad_money(p.current)}`,
+            sub: p => `${p.project_code}${p.sub_program_code ? ' · ' + p.sub_program_code : ''} · assigned ${fad_money(p.current)}${p.charged > 0 ? ' · ' + fad_money(p.charged) + ' used by RFAs' : ''}`,
             key: p => p.project_code,
             match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
             onPick: p => { FAD.sel[k] = p; fad_calc(); },
@@ -764,6 +766,8 @@ function fad_calc() {
         $fad(`fad-${k}-program`).value = p ? fad_codeName(p.program_code, p.program_name) : '';
         $fad(`fad-${k}-sub`).value = p ? fad_codeName(p.sub_program_code, p.sub_program_name) : '';
         $fad(`fad-${k}-current`).value = p ? fad_money(p.current) : '';
+        // what the project was given, less what the RFAs charged to this funding have already used of it
+        $fad(`fad-${k}-current`).title = p && Number(p.charged) > 0 ? `${fad_money(p.current + p.charged)} given to this project, less ${fad_money(p.charged)} already used by RFAs` : '';
         const rev = $fad(`fad-${k}-revised`), warn = $fad(`fad-${k}-warn`);
         rev.classList.remove('is-neg', 'is-up');
         warn.hidden = true;
@@ -838,8 +842,9 @@ async function fad_openForm(mode, row = null) {
     const byRole = Object.fromEntries((row.lines || []).map(l => [l.line_role, l]));
     const fill = (k, l) => {
         if (!l) return;
-        const cur = (FAD.ctx?.assignments || []).find(a => a.project_code === l.project_code)?.current ?? 0;
-        const p = { project_code: l.project_code, project_name: l.project_name, program_code: l.program_code, program_name: l.program_name, sub_program_code: l.sub_program_code, sub_program_name: l.sub_program_name, current: Number(cur) };
+        const asg = (FAD.ctx?.assignments || []).find(a => a.project_code === l.project_code);
+        const cur = asg?.current ?? 0;
+        const p = { project_code: l.project_code, project_name: l.project_name, program_code: l.program_code, program_name: l.program_name, sub_program_code: l.sub_program_code, sub_program_name: l.sub_program_name, current: Number(cur), charged: Number(asg?.charged) || 0 };
         FAD.sel[k] = p;
         FAD.combos[k].set(p);
         $fad(`fad-${k}-amount`).value = Number(l.amount) ? Number(l.amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';

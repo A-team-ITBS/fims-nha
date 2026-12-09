@@ -1570,12 +1570,66 @@ class FundTrackingServices
                     $nested['allocations'] = $nested['allocations'] ?? [];
                     $nested['status_history'] = [];
                 }
+                // …and what approved Fund Adjustments & Realignments (and the RFAs charged to a SARO) have done to it since: the revised authority, the revised assignment of each project, the adjustments
+                $nested = $this->attachFundAdjustments($nested, $id);
             }
 
             return ['success' => true, 'data' => $nested];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * The View Details of a SARO / Trust Fund / NDRRMC record shows what its approved Fund Adjustments & Realignments changed (FundAdjustmentService::registryView()):
+     *   authority_adjustment / funding_authority   its authority after the approved increases / reductions (amount itself is never rewritten)
+     *   allocations[]  each Part 2 project gains `adjusted` (approved adjustments), `rfa_used` (what the RFAs charged to a SARO have used of it) and `current_assignment` (what it has left);
+     *                  a project the fund only reached through an approved adjustment is added (allocated_amount = what it was given, 0; `from_adjustment` true)
+     *   fund_adjustments[]  the approved requests, with their lines
+     * Nothing is added when there are no approved adjustments and no RFA use, or when table 62 is not there yet.
+     *
+     * @param array<string,mixed> $nested
+     * @return array<string,mixed>
+     */
+    private function attachFundAdjustments(array $nested, int $id): array
+    {
+        $view = (new FundAdjustmentService())->registryView($id);
+        if (!$view) {
+            return $nested;
+        }
+        $nested['authority_adjustment'] = $view['authority_adjustment'];
+        $nested['funding_authority'] = $view['funding_authority'];
+        $nested['fund_adjustments'] = $view['adjustments'];
+
+        $byCode = [];
+        foreach ($view['assignments'] as $a) {
+            $byCode[$a['project_code']] = $a;
+        }
+        $alloc = is_array($nested['allocations'] ?? null) ? $nested['allocations'] : [];
+        $part2 = $alloc !== [];
+        $have = [];
+        foreach ($alloc as &$x) {
+            $a = $byCode[$x['project_code']] ?? null;
+            $have[$x['project_code']] = true;
+            $x['adjusted'] = $a['adjusted'] ?? 0.0;
+            $x['rfa_used'] = $a['charged'] ?? 0.0;
+            $x['current_assignment'] = $a['current'] ?? (float) $x['allocated_amount'];
+        }
+        unset($x);
+        foreach ($view['assignments'] as $a) {
+            // a project the fund reached through an approved adjustment (or, with no Part 2, its one legacy project) — one the Part 2 already lists is above
+            if (isset($have[$a['project_code']]) || ($a['adjusted'] == 0 && ($part2 || $a['base'] == 0))) {
+                continue;
+            }
+            $alloc[] = [
+                'id' => null, 'project_code' => $a['project_code'], 'project_name' => $a['project_name'], 'program_code' => $a['program_code'], 'program_name' => $a['program_name'],
+                'sub_program_code' => $a['sub_program_code'], 'sub_program_name' => $a['sub_program_name'], 'approved_budget' => null, 'allocated_amount' => $a['base'],
+                'sort_order' => 9999, 'adjusted' => $a['adjusted'], 'rfa_used' => $a['charged'], 'current_assignment' => $a['current'], 'from_adjustment' => true,
+            ];
+        }
+        $nested['allocations'] = $alloc;
+
+        return $nested;
     }
 
     // -----------------------------------------------------------------------
@@ -2269,7 +2323,7 @@ class FundTrackingServices
                 static fn (array $a): array => ['project_code' => $a['project_code'], 'allocated_amount' => $a['allocated_amount']],
                 $isNew ? [] : $alloc->forSaro((int) $existing['id'])
             );
-            [$rows, $error] = $alloc->prepare($input, $fiscalYear, $amount, $plan['strict'], $plan['require_one'], $kind);
+            [$rows, $error] = $alloc->prepare($input, $fiscalYear, $amount, $plan['strict'], $plan['require_one'], $kind, $isNew ? null : (int) $existing['id']);
             if ($error !== null) {
                 return [null, null, $error];
             }

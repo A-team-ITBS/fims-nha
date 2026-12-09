@@ -199,6 +199,31 @@ $app->get('/fund_tracking/project-budgets', function ($request, $response, $args
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
+// GET /fund_tracking/projects-held?kind=SARO|TRUST|NDRRMC[&except_id=12] — the projects that already belong to another fund of that kind (JWT)
+// A project is funded by ONE SARO (Trust Fund, NDRRMC record): Part 2 of the forms leaves these out of their project pickers, and the save refuses them anyway
+// (FundTrackingAllocationService::prepare). `except_id` = the fund being edited (its own projects are not "held"). `kind` also takes "TRUST FUND".
+// `data`: [{ project_code, fund_id, reference_id, label }, …] — label = "SARO" / "Trust Fund" / "NDRRMC record"
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/projects-held', function ($request, $response, $args) use ($Allocations) {
+    try {
+        $q = $request->getQueryParams();
+        $kind = FundTrackingAllocationService::kindOfTypeCode((string) ($q['kind'] ?? ''));
+        if ($kind === null) {
+            return $response->withJson(['success' => false, 'message' => 'kind must be SARO, TRUST or NDRRMC.'], 400);
+        }
+        $except = isset($q['except_id']) && ctype_digit((string) $q['except_id']) ? (int) $q['except_id'] : null;
+        $rows = [];
+        foreach ($Allocations->projectsHeld($kind, $except) as $code => $h) {
+            $rows[] = ['project_code' => (string) $code] + $h;
+        }
+
+        return $response->withJson(['success' => true, 'data' => $rows]);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
 // POST /fund_tracking/submit/{id} — Submit for Approval of a SARO / Trust Fund / NDRRMC record: DRAFT / RETURNED -> FOR_APPROVAL (JWT)
 // POST /fund_tracking/approve/{id} — FOR_APPROVAL -> APPROVED, only for the FMD (rc_code 35-074-0000000-032) or the admin / superadmin (settings_status.next_actors is no longer consulted)
 // POST /fund_tracking/return/{id} — FOR_APPROVAL -> RETURNED, same actors; body { remarks } is required (the reason)

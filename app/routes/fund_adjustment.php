@@ -41,7 +41,7 @@ $app->get('/fund_adjustment/funds', function ($request, $response, $args) use ($
     }
 })->add($jwtMiddleware);
 
-// GET /fund_adjustment/fund/{id} — one funding as the form shows it: `fund` (details), `status` (Part 2, Current Funding Status), `assignments` (its projects and what each is assigned now)
+// GET /fund_adjustment/fund/{id} — one funding as the form shows it: `fund` (details), `status` (Part 2, Current Funding Status), `assignments` (its projects and what each is assigned now), `elsewhere` (the projects that belong to another funding of the same kind — not offered as a To / increase project)
 $app->get('/fund_adjustment/fund/{id}', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
         return $fundAdjustmentReply($response, $fundAdjustmentService($request)->fundContext((int) $args['id']));

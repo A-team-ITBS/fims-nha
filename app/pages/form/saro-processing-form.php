@@ -565,6 +565,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         subs:    API + '/sub_program/all',
         projects: API + '/project/all',
         budgets: API + '/fund_tracking/project-budgets',   // a project's COB Approved Budget for a fiscal year — SARO Part 2 (loadBudgets)
+        held:    API + '/fund_tracking/projects-held',     // the projects that already belong to ANOTHER SARO — Part 2's pickers leave them out (loadHeld)
         nextRef: API + '/fund_tracking/next-reference',   // the Reference No. a new record of a type / Fiscal Year would get — shown, not reserved (refPreview)
         regions: API + '/responsibility-center/all?office_type=Regional',
         banks:   API + '/bank-management/all',
@@ -588,6 +589,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         types: [],             // [{id, code, name}]
         subs: [],              // sub-programs [{sub_program_code, sub_program_name, program_code, program_name}] — names a saved sub-program (setProject)
         projectsPromise: null, // the Project list (GET /project/all), read once per open
+        heldPromise: null,     // Map of the projects another SARO already has (GET /fund_tracking/projects-held), read once per open
         banks: [],             // bank accounts [{account_number, account_name, bank_name, status, …}] — the Bank Account No. list
         parentMode: 'search',  // 'search' (any record, by reference) | 'trust' (OR → pick a Trust Fund)
         parentKind: '',        // what the parent field is for: 'none' (hidden — a SARO) | 'saro' (an NCA's SARO) | 'search' | 'trust'
@@ -951,6 +953,17 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         return S.projectsPromise;
     }
 
+    // The projects that already belong to ANOTHER SARO: Map project_code → { reference_id, … }. A project is funded by one SARO only, so Part 2's pickers do not offer them (the API refuses
+    // them too, so a list that cannot be read is simply empty). Read once per open, for the SARO being edited (its own projects are not "held").
+    function loadHeld() {
+        if (!S.heldPromise) {
+            S.heldPromise = api(U.held + '?kind=SARO' + (S.editId ? '&except_id=' + S.editId : ''))
+                .then(json => new Map((json.data || []).map(h => [h.project_code, h])))
+                .catch(() => new Map());
+        }
+        return S.heldPromise;
+    }
+
     // Fill the read-only Program and Sub-Program boxes from `p` — {program_code, program_name, sub_program_code, sub_program_name}, a
     // project row — or empty them (null). The sub-program code also goes into the hidden sar-sub-code, which is what is saved.
     function showParents(p) {
@@ -1067,8 +1080,8 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         a.combo = makeCombo({
             input: q('.sa-project'), hidden: a.code,
             minChars: () => 0, local: () => true,
-            // a project already on another card is not offered again (the API refuses a duplicate too)
-            source: () => loadProjects().then(list => { const used = allocUsed(a); return list.filter(p => !used.has(p.project_code)); }),
+            // a project already on another card is not offered again (the API refuses a duplicate too) — nor one that belongs to another SARO (a project is funded by one SARO only)
+            source: () => Promise.all([loadProjects(), loadHeld()]).then(([list, held]) => { const used = allocUsed(a); return list.filter(p => !used.has(p.project_code) && (!held.has(p.project_code) || p.project_code === a.code.value)); }),
             match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
             key: p => p.project_code,
             label: projectLabel,
@@ -1906,6 +1919,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         parentCombo.reset();
         clearProject();
         S.projectsPromise = null;                        // the Project list is read again for this open: projects may have been added since
+        S.heldPromise = null;                            // …and so is the list of the projects another SARO has
         bankCombo.reset();
         $('sar-bank-id').value = '';
         $('sar-docs').innerHTML = '';

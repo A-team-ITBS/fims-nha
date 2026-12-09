@@ -1389,6 +1389,12 @@ const FR_DOC_ICON = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" 
 
 const fr_vrow = (label, valueHtml) => `<div class="frv-row"><div class="frv-k">${label}</div><div class="frv-v">${valueHtml}</div></div>`;
 const fr_vsec = (title, innerHtml) => `<div class="frv-sec"><h4 class="frv-sec-hd">${title}</h4>${innerHtml}</div>`;
+// a signed amount for the View modal: green +₱… for an increase, red −₱… for a decrease, plain ₱0.00 for nothing
+const fr_signedPeso = v => {
+    const n = parseFloat(v) || 0;
+    return n < 0 ? `<span style="color:var(--afims-danger, #DC3545);">−${fr_esc(fr_pesoFull(-n))}</span>`
+        : n > 0 ? `<span style="color:var(--afims-success, #11A752);">+${fr_esc(fr_pesoFull(n))}</span>` : fr_esc(fr_pesoFull(0));
+};
 const fr_vstat = (label, v) => `<div class="frv-stat"><div class="frv-stat-l">${label}</div><div class="frv-stat-v">${fr_esc(fr_pesoFull(v))}</div></div>`;
 
 /* ── View modal ─────────────────────────────────────────────────
@@ -1429,7 +1435,10 @@ async function fr_view(id) {
 
         // a parent with children: what it has received, and (a SARO) what it has left once they are deducted
         const received = type === FR_TRUST || type === 'NDRRMC';   // a fund received other than a SARO — its Part 1 is the funding agreement
-        let html = `<div class="frv-stats">${fr_vstat(type === 'SARO' ? 'SARO Amount' : type === 'NCA' ? 'NCA Amount' : received ? 'Approved Funding Amount' : 'Amount', d.amount)}${kids.length ? fr_vstat(type === 'SARO' ? 'NCA Received' : 'OR Received', fr_sum(kids)) : ''}`
+        // what approved Fund Adjustments & Realignments changed: the amount above stays what was approved at first; the authority is that plus the approved increases / reductions
+        const authorityChanged = flow && Number(d.authority_adjustment) !== 0 && d.funding_authority !== undefined;
+        const adjs = flow && Array.isArray(d.fund_adjustments) ? d.fund_adjustments : [];   // the approved requests
+        let html = `<div class="frv-stats">${fr_vstat(type === 'SARO' ? 'SARO Amount' : type === 'NCA' ? 'NCA Amount' : received ? 'Approved Funding Amount' : 'Amount', d.amount)}${authorityChanged ? fr_vstat('Funding Authority (revised)', d.funding_authority) : ''}${kids.length ? fr_vstat(type === 'SARO' ? 'NCA Received' : 'OR Received', fr_sum(kids)) : ''}`
             + `${type === 'SARO' && kids.length ? fr_vstat('Unreleased', (parseFloat(d.amount) || 0) - fr_sum(kids)) : ''}`
             + `${alloc.length ? fr_vstat('Allocated to Projects', d.allocated_total) : ''}`
             // what the RFAs attached to this SARO have taken off it, and what is left (the API works both out of the SARO's ledger; the Amount above is the original)
@@ -1487,19 +1496,40 @@ async function fr_view(id) {
             const fundAmount = type === 'SARO' ? 'SARO Amount' : 'Approved Funding Amount';
             const total = parseFloat(d.allocated_total) || alloc.reduce((t, x) => t + (parseFloat(x.allocated_amount) || 0), 0);
             const left = (parseFloat(d.amount) || 0) - total;
+            // an approved adjustment, or an RFA charged to the SARO, has changed what some project has: show what it was given, what changed, what the RFAs used and what it has now
+            const revised = alloc.some(x => Number(x.adjusted || 0) !== 0 || Number(x.rfa_used || 0) !== 0);   // (an API that sends neither key — table 62 not run yet — leaves the view as it was)
+            const sumOf = k => alloc.reduce((t, x) => t + (parseFloat(x[k]) || 0), 0);
             html += fr_vsec(`Fund Allocation and Assignment (${alloc.length})`, alloc.length
                 ? `<div class="frv-nca-wrap"><table class="frv-nca">
-                    <thead><tr><th>Project</th><th>Program › Sub-Program</th><th class="r">Approved Budget (COB)</th><th class="r">Allocated Amount</th></tr></thead>
+                    <thead><tr><th>Project</th><th>Program › Sub-Program</th><th class="r">Approved Budget (COB)</th><th class="r">Allocated Amount</th>${revised
+                        ? '<th class="r" title="What approved Fund Adjustments & Realignments added to (+) or took off (−) the project">Adjusted</th><th class="r" title="What the RFAs charged to this SARO have used of the project">Used by RFAs</th><th class="r" title="Allocated Amount + Adjusted − Used by RFAs: what the project has now">Current Fund Assignment</th>' : ''}</tr></thead>
                     <tbody>${alloc.map(x => `<tr>
-                        <td>${fr_esc(x.project_name || x.project_code)}<div class="frv-muted nha-mono" style="font-size:11px;">${fr_esc(x.project_code)}</div></td>
+                        <td>${fr_esc(x.project_name || x.project_code)}${x.from_adjustment ? ' <span class="frv-muted" style="font-size:11px;">via adjustment</span>' : ''}<div class="frv-muted nha-mono" style="font-size:11px;">${fr_esc(x.project_code)}</div></td>
                         <td>${fr_esc([x.program_name || x.program_code, x.sub_program_name || x.sub_program_code].filter(Boolean).join(' › ')) || fr_dash}</td>
                         <td class="r">${x.approved_budget === null || x.approved_budget === undefined ? '—' : fr_esc(fr_pesoFull(x.approved_budget))}</td>
-                        <td class="r">${fr_esc(fr_pesoFull(x.allocated_amount))}</td>
+                        <td class="r">${fr_esc(fr_pesoFull(x.allocated_amount))}</td>${revised
+                            ? `<td class="r">${fr_signedPeso(x.adjusted)}</td><td class="r">${Number(x.rfa_used) ? fr_signedPeso(-Number(x.rfa_used)) : '—'}</td><td class="r"><strong>${fr_esc(fr_pesoFull(x.current_assignment))}</strong></td>` : ''}
                     </tr>`).join('')}
-                    <tr class="frv-total"><td colspan="3">Total allocated</td><td class="r">${fr_esc(fr_pesoFull(total))}</td></tr>
-                    <tr class="frv-total muted"><td colspan="3">Not yet allocated (${fundAmount} less the total)</td><td class="r">${fr_esc(fr_pesoFull(left))}</td></tr>
+                    <tr class="frv-total"><td colspan="3">Total allocated</td><td class="r">${fr_esc(fr_pesoFull(total))}</td>${revised
+                        ? `<td class="r">${fr_signedPeso(sumOf('adjusted'))}</td><td class="r">${sumOf('rfa_used') ? fr_signedPeso(-sumOf('rfa_used')) : '—'}</td><td class="r">${fr_esc(fr_pesoFull(sumOf('current_assignment')))}</td>` : ''}</tr>
+                    <tr class="frv-total muted"><td colspan="3">Not yet allocated (${fundAmount} less the total)</td><td class="r">${fr_esc(fr_pesoFull(left))}</td>${revised ? '<td colspan="3"></td>' : ''}</tr>
                     </tbody></table></div>`
                 : `<div class="frv-info"><span class="frv-muted">No project has been assigned to this ${fr_esc(fr_label(type))} yet${d.approval && d.approval.legacy ? ' — it was saved before the Fund Allocation and Assignment existed. Edit it to add them' : ''}.</span></div>`);
+
+            // the approved Fund Adjustments & Realignments of this fund — each with what it did to the projects' fund assignment (before → after, as it was approved)
+            if (adjs.length) {
+                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber' };
+                html += fr_vsec(`Fund Adjustments & Realignments (${adjs.length})`, `<div class="frv-nca-wrap"><table class="frv-nca">
+                    <thead><tr><th>Adjustment No.</th><th>Approved</th><th>Type</th><th>Project Fund Assignment</th><th class="r">Amount</th><th>Reason</th></tr></thead>
+                    <tbody>${adjs.map(a => `<tr>
+                        <td><span class="nha-mono">${fr_esc(a.adjustment_no)}</span>${a.document_ref_no ? `<div class="frv-muted" style="font-size:11px;">${fr_esc(a.document_ref_no)}</div>` : ''}</td>
+                        <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(a.decided_at || a.adjustment_date))}</td>
+                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span></td>
+                        <td>${(a.lines || []).map(l => `<div>${fr_esc(l.project_name || l.project_code)} <span class="frv-muted nha-mono" style="font-size:11px;">${fr_esc(fr_pesoFull(l.current_assignment))} → ${fr_esc(fr_pesoFull(l.revised_assignment))}</span></div>`).join('') || fr_dash}</td>
+                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' ? -a.amount : a.amount)}</td>
+                        <td>${a.reason ? `<span style="white-space:pre-line;">${fr_esc(a.reason)}</span>` : fr_dash}</td>
+                    </tr>`).join('')}</tbody></table></div>`);
+            }
 
             const ap = d.approval, hist = Array.isArray(d.status_history) ? d.status_history : [];
             if (ap) {
