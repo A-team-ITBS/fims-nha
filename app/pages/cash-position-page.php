@@ -550,8 +550,11 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         if (subtitle) subtitle.textContent = accountName + '  ·  ' + positionDate;
         if (totalEl) totalEl.textContent = peso(0);
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
-        const endpoint = cpsTxSide === 'receipts' ? '/updates/receipts' : '/updates/transactions';
-        fetch(API + endpoint + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
+        // Keep '/updates/' directly after "API + ": the sub-folder shim
+        // (_shared/subfolder-prefix.php) prefixes any other quoted "/path",
+        // which doubled the base path (/fims-nha/api/.../fims-nha/updates/...).
+        const endpoint = cpsTxSide === 'receipts' ? 'receipts' : 'transactions';
+        fetch(API + '/updates/' + endpoint + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
