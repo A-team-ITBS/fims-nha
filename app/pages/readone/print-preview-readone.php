@@ -416,7 +416,9 @@ async function prp_open(payload, opts = {}) {
     delete prp_payload.letterhead;   // letterhead edits belong to one open preview only
     // RFA, for an FMD user / superadmin (the opener says so — opts.partTwoChoice; the API decides again): the Full RFA | Part II only switch
     const modeChoice = prp_type === 'RFA' && opts.partTwoChoice === true;
-    if (prp_type === 'RFA') prp_payload.part2_only = false;   // opens on the full RFA; the switch flips it
+    // opts.forcePart2 (the Budget Officer, per mrq_openPrint()): opens straight on Part II with no switch at all
+    // to flip back — Part I is the originating office's own part, never offered here. Nobody else sets this.
+    if (prp_type === 'RFA') prp_payload.part2_only = opts.forcePart2 === true;
     else delete prp_payload.part2_only;
     $prp('prp-mode').hidden = !modeChoice;
     const pdfOnly = !!PRP_TYPES[prp_type].pdfOnly;

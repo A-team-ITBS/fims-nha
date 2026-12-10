@@ -911,21 +911,37 @@ class BudgetAllocationService
     // -----------------------------------------------------------------------
 
     /**
-     * Brings the SARO ledger (fims.saro_transaction — SaroTransactionService) in line with this request: an RFA that is live, names a SARO (fund_tracking_id) AND HAS HAD ITS FINAL
-     * APPROVAL (status Approved) charges that SARO its amount — the total of the requested amounts of its project blocks, the same figure as `requested_total` — and anything else
-     * (no SARO, another type, deleted, or not approved yet) charges none. Picking a SARO on a Draft / under-review RFA therefore deducts nothing: the SARO's balance only moves when
-     * the last reviewer approves (process() calls this at that moment, inside its transaction). Only the DIFFERENCE from what the ledger already holds is written, so it is safe to
-     * call after every create / update / delete / approval; call it inside their transaction, after the row and its blocks are written. The SARO's own amount is never touched: its
-     * balance is worked out from the ledger.
+     * Brings the SARO ledger (fims.saro_transaction — SaroTransactionService) in line with this request. WHAT
+     * charges, and HOW MUCH, now depends on allocation_type — the reservation happens once, at the CBA, not
+     * twice:
+     *   - CBA: charges its full amount (requestedTotalSql() — every one of its blocks; a CBA's blocks never
+     *     have a parent) the moment it gets its final approval. This IS the reservation against the SARO.
+     *   - RFA (LAA stays excluded, as before this change — see the next paragraph): an RFA/LAA block is EITHER
+     *     a direct COE draw (is_direct_draw, no parent — see validateReferences()) OR a child of an Approved
+     *     parent CBA (parent_allocation_id) that ALREADY charged the SARO for that block's money when IT was
+     *     approved (BudgetLineItemService::convertEarmarkForRfaApproval() converts that same earmark — this
+     *     is not a second, independent draw on it). So an RFA charges only directDrawTotalSql() — the sum of
+     *     its OWN direct-draw blocks' requested amounts — never the parent-drawing ones, or the same money
+     *     would be deducted from the SARO twice (once for the CBA, again for the RFA that converts it). A
+     *     fully parent-drawing RFA therefore charges 0 (nothing left for it to charge on its own); a fully
+     *     direct-draw RFA charges the same as requestedTotalSql() would (no parent blocks to exclude); a mixed
+     *     RFA charges only its direct-draw portion.
+     *   - Anything else (CFA, LAA, no SARO tagged, deleted, or not approved yet) charges none.
+     * Picking a SARO on a Draft / under-review CBA or RFA therefore deducts nothing: the SARO's balance only
+     * moves once the last reviewer approves (process() calls this at that moment, inside its transaction).
+     * Only the DIFFERENCE from what the ledger already holds is written, so it is safe to call after every
+     * create / update / delete / approval; call it inside their transaction, after the row and its blocks are
+     * written. The SARO's own amount is never touched: its balance is worked out from the ledger.
      *
-     * Deliberately still RFA only — unlike saroShortfall() (the SARO-tagged-and-fits check, moved to CBA), the actual charge against a SARO, the Status of Funds
-     * statement and the Fund Utilization report all still read an RFA/LAA's own fund_tracking_id: a CBA's SARO (checked by saroShortfall()) is never charged here or counted
-     * in either report.
+     * LAA is deliberately still excluded, same as before this change (unrelated to the CBA/RFA double-charge
+     * fix above) — the Status of Funds statement and the Fund Utilization report's own SARO figures still
+     * read only a CBA's or RFA's own fund_tracking_id, not an LAA's.
      */
     private function syncSaroLedger(int $allocationId, ?int $userId = null): void
     {
         $row = App\ExecuteRow(
-            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, st.name AS status_name, {$this->requestedTotalSql()} AS total
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, st.name AS status_name,
+                    {$this->requestedTotalSql()} AS total, {$this->directDrawTotalSql()} AS direct_draw_total
              FROM {$this->table} a
              LEFT JOIN {$this->tableStatus} st ON st.id = a.status_id
              WHERE a.allocation_id = {$allocationId}",
@@ -936,8 +952,15 @@ class BudgetAllocationService
         }
         $deleted = $row['deleted_at'] !== null;
         $approved = strtolower(trim((string) ($row['status_name'] ?? ''))) === strtolower(self::STATUS_APPROVED);
-        $charges = !$deleted && $approved && strtoupper(trim((string) ($row['allocation_type'] ?? ''))) === 'RFA' && !empty($row['fund_tracking_id']);
-        (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, (float) $row['total'], $userId, $deleted);
+        $allocationType = strtoupper(trim((string) ($row['allocation_type'] ?? '')));
+        $hasSaro = !empty($row['fund_tracking_id']);
+
+        $charges = !$deleted && $approved && $hasSaro && in_array($allocationType, ['CBA', 'RFA'], true);
+        // CBA reserves its whole amount; an RFA charges only the slice it draws directly (not via a parent
+        // CBA, which already charged this same money at its own approval — see this method's own doc comment).
+        $amount = $allocationType === 'CBA' ? (float) $row['total'] : (float) $row['direct_draw_total'];
+
+        (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, $amount, $userId, $deleted);
     }
 
     /**
@@ -950,8 +973,9 @@ class BudgetAllocationService
      *     requested_total 0 has nothing yet to size up).
      *
      * "Left" = the SARO's own amount less what OTHER requests charged to it (SaroTransactionService::chargedByOthers()) — a CBA that is already Approved has its own charge
-     * in the ledger, which is not held against it here. A Draft / under-review CBA has none yet (the SARO ledger is only ever charged by an Approved RFA/LAA —
-     * syncSaroLedger() — never by a CBA itself), so two CBAs can each fit the SARO while pending. The SARO's row is locked
+     * in the ledger (syncSaroLedger() charges a CBA its full amount on its own final approval — the reservation happens there, not when a child RFA later draws it
+     * down), which is not held against it here, specifically so re-validating an already-Approved CBA (e.g. on a later save) never fails against its own charge. A
+     * Draft / under-review CBA has none yet, so two CBAs can each fit the SARO while both are pending — only one of them actually charges it once approved. The SARO's row is locked
      * (FOR UPDATE) so two approvals racing for the same SARO are decided one after the other — call this inside the transaction that will write the change.
      *
      * Applied to a save (create(); update() when the SARO or the project blocks — the amount — are in the body) and to every APPROVE of the review chain (process());
@@ -1222,9 +1246,10 @@ class BudgetAllocationService
                     }
                 }
 
-                // The LAST approval is what takes an RFA's amount off its SARO: until now the SARO ledger held nothing for it, however long the SARO had been picked on the
-                // form (see syncSaroLedger()). The status above is already Approved inside this transaction, so the ledger follows it — and a refusal / failure above
-                // or here rolls the charge back with the approval. Does nothing for a CBA / LAA, or an RFA with no SARO.
+                // The LAST approval is what charges the SARO: until now the SARO ledger held nothing for this row, however long the SARO had been picked on the form
+                // (see syncSaroLedger()). The status above is already Approved inside this transaction, so the ledger follows it — and a refusal / failure above or
+                // here rolls the charge back with the approval. For a CBA, this IS the reservation; for an RFA/LAA it only charges whatever direct-draw portion isn't
+                // already covered by a parent CBA's own charge (syncSaroLedger()'s own doc comment). Does nothing for an LAA, a CFA, or a row with no SARO.
                 $this->syncSaroLedger($id, $userId);
             }
 
@@ -1620,6 +1645,26 @@ class BudgetAllocationService
     private function requestedTotalSql(): string
     {
         return $this->lineAmountTotalSql('requested_amount');
+    }
+
+    /**
+     * Same as requestedTotalSql(), but summed over only this allocation's DIRECT-DRAW blocks
+     * (budget_allocation_project.parent_allocation_id IS NULL — a block drawing from a parent CBA is
+     * excluded). Used by syncSaroLedger() so an RFA/LAA never re-charges the SARO for money its parent
+     * CBA already charged at its own approval — see that method's own doc comment. Meaningless for a CBA
+     * (its blocks never have a parent, so this equals requestedTotalSql() for one) — only called for that
+     * case defensively, syncSaroLedger() itself never uses this result for a CBA row.
+     */
+    private function directDrawTotalSql(): string
+    {
+        return "COALESCE((
+                    SELECT SUM({$this->lineAmountExprSql('requested_amount')})
+                    FROM {$this->tableAllocationProject} bap
+                    CROSS JOIN LATERAL jsonb_array_elements({$this->lineArraySql()}) AS ln(value)
+                    WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
+                      AND bap.parent_allocation_id IS NULL
+                      AND jsonb_typeof(ln.value) = 'object'
+                ), 0)";
     }
 
     /** The same sum over the lines' `allocated_amount` — what FMD allocated against what was requested (the COE dashboard). */

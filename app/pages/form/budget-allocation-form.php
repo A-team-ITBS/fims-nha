@@ -75,6 +75,11 @@ try {
     // can't read the user's level: not a Budget Officer, never an error page
 }
 $cbaCanFmdCheck = $cbaIsAdmin || $cbaIsBudgetOfficer;
+// Who may add/edit/retire a Requirements Checklist item itself (the "Manage Requirements" button, not the
+// per-request ticks above) — FMD (Budget Officer/admin) AND the originating office filing this very form, i.e.
+// anyone who can open it at all. Deliberately wider than $cbaCanFmdCheck: a missing requirement is just as
+// often noticed by the office preparing the request as by FMD processing it.
+$cbaCanManageRequirements = true;
 // An RFA is ALSO printed by the office that raised it and by the Region above it: any user with an office. Kept apart from
 // $cbaCanPrintForm, which stays FMD-or-admin because it also decides who sees the SARO section (FMD's own call).
 // POST /print/rfa checks it again (GlobalService::canPrintRfa).
@@ -2014,7 +2019,12 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			     Original and/or Photocopy. Not every requirement needs both columns (see the blank cells below) —
 			     mirrors readone/memo-process-readone.php's read-only copy and CBA_REQUIREMENTS there. -->
 			<div class="form-section" id="cba_requirements_section" style="display:none;margin-top:18px;">
-				<h2 class="section-header">Requirements Checklist</h2>
+				<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+					<h2 class="section-header">Requirements Checklist</h2>
+					<?php if ($cbaCanManageRequirements) { ?>
+					<button type="button" class="nha-btn-act edit" onclick="reqchkOpenAdmin('CBA')">Manage Requirements</button>
+					<?php } ?>
+				</div>
 				<p class="input-hint" style="margin-bottom:12px;">
 					Issuance of Certificate of Budget Allocation (CBA) — mark which of these are attached, as Original
 					and/or Photocopy.
@@ -2096,7 +2106,12 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			     data read-only (readone/memo-process-readone.php, mpr_cafContextHtml()). Mirrors that file's
 			     read-only copy, RFA_REQUIREMENTS there. -->
 			<div class="form-section" id="rfa_requirements_section" style="display:none;margin-top:18px;">
-				<h2 class="section-header">Requirements Checklist</h2>
+				<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+					<h2 class="section-header">Requirements Checklist</h2>
+					<?php if ($cbaCanManageRequirements) { ?>
+					<button type="button" class="nha-btn-act edit" onclick="reqchkOpenAdmin('RFA')">Manage Requirements</button>
+					<?php } ?>
+				</div>
 				<p class="input-hint" style="margin-bottom:12px;">
 					Processing of Request for Fund Allotment (RFA) and Issuance of Certificate as to Availability of
 					Funds (CAF) — mark which of these are attached, as Original and/or Photocopy.
@@ -2127,7 +2142,12 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			<!-- Issuance of Letter of Advice of Allotment (LAA). Mirrors readone/memo-process-readone.php's
 			     read-only copy, LAA_REQUIREMENTS there. -->
 			<div class="form-section" id="laa_requirements_section" style="display:none;margin-top:18px;">
-				<h2 class="section-header">Requirements Checklist</h2>
+				<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+					<h2 class="section-header">Requirements Checklist</h2>
+					<?php if ($cbaCanManageRequirements) { ?>
+					<button type="button" class="nha-btn-act edit" onclick="reqchkOpenAdmin('LAA')">Manage Requirements</button>
+					<?php } ?>
+				</div>
 				<p class="input-hint" style="margin-bottom:12px;">
 					Issuance of Letter of Advice of Allotment (LAA) — mark which of these are attached, as Original
 					and/or Photocopy.
@@ -2154,6 +2174,37 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 				</div>
 			</div>
 		</div>
+
+		<!-- ── Requirements Checklist — Manage (shared by the CBA/RFA/LAA "Manage Requirements" buttons
+		     above; add/edit/retire an item without a code change, same data every Memo Request form and the
+		     Process/View modal read from — see app/services/RequirementsChecklistService.php). Budget
+		     FMD and the originating office alike — see $cbaCanManageRequirements. ── -->
+		<?php if ($cbaCanManageRequirements) { ?>
+		<div id="reqchk-admin-overlay" class="cba-overlay" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.4);align-items:center;justify-content:center;">
+			<div style="background:var(--afims-surface, #fff);border-radius:10px;max-width:640px;width:92%;max-height:84vh;overflow:auto;padding:20px;">
+				<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+					<h2 id="reqchk-admin-title" class="section-header" style="margin:0;">Manage Requirements</h2>
+					<button type="button" class="nha-btn-act" onclick="reqchkCloseAdmin()">Close</button>
+				</div>
+				<div class="reqchk-wrap">
+					<table class="reqchk-form-tbl">
+						<thead>
+							<tr>
+								<th style="width:60px;">Key</th>
+								<th>Requirement</th>
+								<th style="width:90px;">Status</th>
+								<th style="width:140px;">Actions</th>
+							</tr>
+						</thead>
+						<tbody id="reqchk-admin-tbody">
+							<tr><td colspan="4">Loading…</td></tr>
+						</tbody>
+					</table>
+				</div>
+				<button type="button" class="nha-btn-act edit" style="margin-top:12px;" onclick="reqchkAdminEdit(0)">+ Add Requirement</button>
+			</div>
+		</div>
+		<?php } ?>
 
 		<!-- ── Remarks ────────────────────────────────────────────────── -->
 		<div class="form-section">
@@ -2242,14 +2293,22 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// true when the logged-in user is of the Financial Management Department or an administrator — the only ones who print the
 	// CBA / RFA / LAA forms (the allocation types in CBA_PRINT_RESTRICTED_TYPES; a CFA is not restricted)
 	const CBA_CAN_PRINT_FORM = <?php echo $cbaCanPrintForm ? 'true' : 'false'; ?>;
+	// true for the Budget Officer specifically (not just any FMD user) — narrower than CBA_CAN_PRINT_FORM,
+	// used only to force an RFA's preview onto Part II with no Full RFA option (Part I is never FMD's part).
+	const CBA_IS_BUDGET_OFFICER = <?php echo $cbaIsBudgetOfficer ? 'true' : 'false'; ?>;
+	// true for a superadmin (user level -1) — lets one override CBA_IS_BUDGET_OFFICER's own restriction above.
+	const CBA_IS_ADMIN = <?php echo $cbaIsAdmin ? 'true' : 'false'; ?>;
 	// true when the user may print an RFA: FMD / an administrator, or any user with an office (the office that raised it, or the Region above it)
 	const CBA_CAN_PRINT_RFA = <?php echo $cbaCanPrintRfa ? 'true' : 'false'; ?>;
 	const CBA_PRINT_RESTRICTED_TYPES = ['CBA', 'RFA', 'LAA'];
 	// Whether the user may print the form of this allocation type: CFA (and any type not restricted) always; an RFA by
-	// CBA_CAN_PRINT_RFA; a CBA / LAA only by CBA_CAN_PRINT_FORM (FMD or an administrator).
+	// CBA_CAN_PRINT_RFA (unchanged — the office that raised it, or FMD, keep printing a Full RFA here); a CBA / LAA by
+	// Budget Officer/admin specifically, not CBA_CAN_PRINT_FORM alone (any FMD user) — same restriction as the Process
+	// modal's own Print buttons (readone/memo-process-readone.php's mpr_renderPrint()), at the user's own request.
+	// CBA_CAN_PRINT_FORM itself is untouched — it also decides who sees the SARO section.
 	function cbaMayPrintType(type) {
 		if (CBA_PRINT_RESTRICTED_TYPES.indexOf(type) < 0) return true;
-		return type === 'RFA' ? CBA_CAN_PRINT_RFA : CBA_CAN_PRINT_FORM;
+		return type === 'RFA' ? CBA_CAN_PRINT_RFA : (CBA_IS_BUDGET_OFFICER || CBA_IS_ADMIN);
 	}
 	// created_at of the allocation being edited (set by populateEditForm). Stays
 	// null in add mode — nothing is saved yet, so the RFA print date is today's.
@@ -2352,19 +2411,143 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// not three columns with one unusable).
 	const CBA_CAN_FMD_CHECK = <?php echo $cbaCanFmdCheck ? 'true' : 'false'; ?>;
 
-	// ── Requirements Checklist (CBA only) ─────────────────────────────────────────
-	// "Issuance of Certificate of Budget Allocation (CBA)" — id and text (%YEAR% is replaced with the Fiscal Year
-	// field's value); every requirement is checkable as both Original and Photocopy. Kept in step with
-	// readone/memo-process-readone.php's read-only copy (MPR_CBA_REQUIREMENTS) — same ids, same text, same order —
-	// so a saved checklist renders identically in both places.
-	const CBA_REQUIREMENTS = [
-		{ id: 1, text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-		{ id: 2, text: 'Approved Budget for the Contract (ABC) for Bid-Out Projects or Project Profile for Community Based Initiative Approach (CBIA)/LGU Implemented Projects' },
-		{ id: 3, text: 'Cost Estimates (for Insurance Premium, Security/Janitorial Services, etc)' },
-		{ id: 4, text: 'Management Approved Annual Procurement Plan' },
-		{ id: 5, text: 'Project Proposal' },
-		{ id: 6, text: 'For Variation Order (VO), endorsement from the HTTRD or POSDD' },
-	];
+	// ── Requirements Checklist (CBA / RFA / LAA) ──────────────────────────────────
+	// Items live in fims.requirements_checklist_items (app/services/RequirementsChecklistService.php,
+	// app/routes/requirements_checklist.php) now, not hand-kept JS arrays — an admin can add, reorder or retire
+	// one from the "Manage Requirements" button on each section (reqchkOpenAdmin()) without a code change.
+	// These three stay var-backed (not const) and start empty: loadRequirementsChecklists() fills them from
+	// one GET /requirements_checklist/all and (re-)renders all three sections once it resolves. id/text keep
+	// the same shape the render functions below always expected (item_key -> id, label -> text), so readone/
+	// memo-process-readone.php's read-only mirror (which loads from the same API) renders identically.
+	var CBA_REQUIREMENTS = [];
+	var RFA_REQUIREMENTS = [];
+	var LAA_REQUIREMENTS = [];
+	let REQCHK_LOADED = false;
+	let REQCHK_LOAD_PROMISE = null;
+
+	async function loadRequirementsChecklists() {
+		if (REQCHK_LOADED) return;
+		if (REQCHK_LOAD_PROMISE) return REQCHK_LOAD_PROMISE;
+		REQCHK_LOAD_PROMISE = (async function() {
+			try {
+				var json = await cba_apiFetch(API_BASE + '/requirements_checklist/all');
+				var rows = (json && json.success && Array.isArray(json.data)) ? json.data : [];
+				var byType = { CBA: [], RFA: [], LAA: [] };
+				rows.filter(function(r) { return r.status === 'ACTIVE'; }).forEach(function(r) {
+					if (byType[r.doc_type]) byType[r.doc_type].push({ id: r.item_key, text: r.label });
+				});
+				CBA_REQUIREMENTS = byType.CBA;
+				RFA_REQUIREMENTS = byType.RFA;
+				LAA_REQUIREMENTS = byType.LAA;
+				REQCHK_LOADED = true;
+			} catch (err) {
+				console.error('[loadRequirementsChecklists]', err);
+			}
+			renderRequirementsChecklist();
+			renderRfaRequirementsChecklist();
+			renderLaaRequirementsChecklist();
+		})();
+		return REQCHK_LOAD_PROMISE;
+	}
+
+	// ── Requirements Checklist — Manage modal (Budget Officer/admin only) ─────────
+	// "+ Manage Requirements" on each section opens this same modal, scoped to that section's own doc_type
+	// (CBA/RFA/LAA). Add/edit inline, one row at a time, same shape as Payroll Setup's De Minimis Limits table
+	// (app/pages/payroll-setup-page.php, pyr_dm*). Retiring is just Status -> Inactive, never a hard delete —
+	// a request that already ticked that item keeps showing it (see RequirementsChecklistService::save()).
+	let reqchkAdminDocType = null;
+	let reqchkAdminItems = [];
+	let reqchkAdminEditing = null; // requirements_checklist_item_id being edited, 0 = the new row, null = none
+
+	function reqchkOpenAdmin(docType) {
+		reqchkAdminDocType = docType;
+		reqchkAdminEditing = null;
+		document.getElementById('reqchk-admin-title').textContent = docType + ' Requirements — Manage';
+		document.getElementById('reqchk-admin-overlay').style.display = 'flex';
+		reqchkAdminLoad();
+	}
+
+	function reqchkCloseAdmin() {
+		document.getElementById('reqchk-admin-overlay').style.display = 'none';
+	}
+
+	async function reqchkAdminLoad() {
+		var tbody = document.getElementById('reqchk-admin-tbody');
+		tbody.innerHTML = '<tr><td colspan="4">Loading…</td></tr>';
+		try {
+			var json = await cba_apiFetch(API_BASE + '/requirements_checklist/all?doc_type=' + encodeURIComponent(reqchkAdminDocType));
+			if (!json.success) throw new Error(json.message || 'Failed to load.');
+			reqchkAdminItems = json.data || [];
+		} catch (e) {
+			tbody.innerHTML = '<tr><td colspan="4">Could not load: ' + escSdoc(e.message) + '</td></tr>';
+			return;
+		}
+		reqchkAdminRender();
+	}
+
+	function reqchkAdminRow(it) {
+		return '<tr>' +
+			'<td><code>' + escSdoc(it.item_key) + '</code></td>' +
+			'<td>' + escSdoc(it.label) + '</td>' +
+			'<td>' + (it.status === 'ACTIVE' ? 'Active' : 'Inactive') + '</td>' +
+			'<td><button type="button" class="nha-btn-act edit" onclick="reqchkAdminEdit(' + Number(it.requirements_checklist_item_id) + ')">Edit</button></td>' +
+			'</tr>';
+	}
+
+	function reqchkAdminEditRow(it) {
+		var id = it ? Number(it.requirements_checklist_item_id) : 0;
+		return '<tr data-reqchk-row="' + id + '">' +
+			'<td>' + (it ? '<code>' + escSdoc(it.item_key) + '</code>' : '<span class="input-hint">auto</span>') + '</td>' +
+			'<td><input type="text" class="form-input" style="width:100%;" data-f="label" value="' + escSdoc(it ? it.label : '') + '" placeholder="Requirement text"></td>' +
+			'<td><select class="form-select" data-f="status">' +
+				'<option value="ACTIVE"' + (it && it.status === 'INACTIVE' ? '' : ' selected') + '>Active</option>' +
+				'<option value="INACTIVE"' + (it && it.status === 'INACTIVE' ? ' selected' : '') + '>Inactive</option>' +
+			'</select></td>' +
+			'<td style="white-space:nowrap;">' +
+				'<button type="button" class="nha-btn-act edit" onclick="reqchkAdminSave(' + id + ')">Save</button> ' +
+				'<button type="button" class="nha-btn-act" onclick="reqchkAdminEdit(null)">Cancel</button>' +
+			'</td></tr>';
+	}
+
+	function reqchkAdminRender() {
+		var tbody = document.getElementById('reqchk-admin-tbody');
+		var rows = reqchkAdminItems.map(function(it) {
+			return reqchkAdminEditing === Number(it.requirements_checklist_item_id) ? reqchkAdminEditRow(it) : reqchkAdminRow(it);
+		});
+		if (reqchkAdminEditing === 0) rows.push(reqchkAdminEditRow(null));
+		tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">No requirements yet — use "+ Add Requirement".</td></tr>';
+	}
+
+	function reqchkAdminEdit(id) {
+		reqchkAdminEditing = id;
+		reqchkAdminRender();
+	}
+
+	async function reqchkAdminSave(id) {
+		var row = document.querySelector('#reqchk-admin-tbody [data-reqchk-row="' + id + '"]');
+		if (!row) return;
+		var body = {};
+		row.querySelectorAll('[data-f]').forEach(function(el) { body[el.dataset.f] = el.value.trim(); });
+		if (!body.label) { cbaNotify('Error', 'Enter the requirement text.', 'error'); return; }
+		if (!id) body.doc_type = reqchkAdminDocType;
+		try {
+			var res = await fetch(id ? API_BASE + '/requirements_checklist/update/' + id : API_BASE + '/requirements_checklist/add', {
+				method: id ? 'PUT' : 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json', ...(CBA_TOKEN ? { 'X-Authorization': 'Bearer ' + CBA_TOKEN } : {}) },
+				body: JSON.stringify(body),
+			});
+			var json = await res.json().catch(function() { return {}; });
+			if (!res.ok || !json.success) throw new Error(json.message || 'HTTP ' + res.status);
+			reqchkAdminEditing = null;
+			await reqchkAdminLoad();
+			REQCHK_LOADED = false; // the live checklist on the form itself must re-fetch to pick this up
+			REQCHK_LOAD_PROMISE = null;
+			await loadRequirementsChecklists();
+		} catch (e) {
+			cbaNotify('Error', e.message, 'error');
+		}
+	}
 
 	// Renders the 6 fixed rows into #cba_requirements_tbody — called once at boot and again whenever the Fiscal Year
 	// changes (so requirement #1's "CY %YEAR%" stays current); re-rendering never loses what is already checked
@@ -2402,7 +2585,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// Restores a saved checklist (budget_allocation.requirements_checklist, as fetched — an object keyed by requirement
 	// id) onto the checkboxes; re-renders first so the rows exist (edit mode loads before the boot-time render might
 	// have run with the record's own Fiscal Year).
-	function cbaRestoreRequirementsChecklist(saved) {
+	async function cbaRestoreRequirementsChecklist(saved) {
+		await loadRequirementsChecklists();
 		renderRequirementsChecklist();
 		if (!saved || typeof saved !== 'object') return;
 		document.querySelectorAll('#cba_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
@@ -2418,19 +2602,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// Bid-Out Projects", "For LGU-Implemented Project", EHAP, COE/MOOE), which asked for the SAME documents
 	// several times over — CBIA's and Bid-Out's four items were identical, and "Issued CBA for the Project"
 	// appeared under three headings. The headings are gone and each document is asked for once.
-	// Kept in step with readone/memo-process-readone.php's read-only copy (MPR_RFA_REQUIREMENTS) — same ids,
-	// text and order.
-	const RFA_REQUIREMENTS = [
-		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-		{ id: '2a', text: 'Issued CBA for the Project' },
-		{ id: '2b', text: 'Notice of Award (NOA)' },
-		{ id: '2c', text: 'Board Resolution' },
-		{ id: '2d', text: 'Approved ABC/Project Proposal duly approved by the GM' },
-		{ id: '4b', text: 'Notarized Memorandum of Agreement (MOA)' },
-		{ id: '5a', text: 'Project Proposal duly approved by the Regional Manager' },
-		{ id: '6a', text: 'Memorandum for funding to be approved by the General Manager' },
-	];
-
+	// Items themselves now come from loadRequirementsChecklists() (see RFA_REQUIREMENTS's declaration above) —
+	// same ids, text and order as before, and still kept in step with readone/memo-process-readone.php's
+	// read-only copy (it loads from the same API).
+	//
 	// Ids each flat row absorbed when the group headings were removed. The rows themselves are keyed by the id
 	// that ALREADY held that requirement ("2b" was CBIA's Notice of Award, and still is), so a saved checklist
 	// restores onto the new list untouched; these are the OTHER ids that asked for the very same document under
@@ -2483,7 +2658,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		return (legacyIds[id] || []).some(function(old) { return !!(saved[old] && saved[old][col]); });
 	}
 
-	function cbaRestoreRfaRequirementsChecklist(saved) {
+	async function cbaRestoreRfaRequirementsChecklist(saved) {
+		await loadRequirementsChecklists();
 		renderRfaRequirementsChecklist();
 		if (!saved || typeof saved !== 'object') return;
 		document.querySelectorAll('#rfa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
@@ -2496,16 +2672,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// RFA_REQUIREMENTS and the CBA's own. The project-type headings it used to carry ("For Bid-Out Projects" /
 	// "For LGU-Implemented Project" / EHAP) are gone; "Issued CBA for the Project" was asked for under BOTH
 	// the Bid-Out and the LGU heading and is one row now.
-	// Kept in step with readone/memo-process-readone.php's copy (MPR_LAA_REQUIREMENTS).
-	const LAA_REQUIREMENTS = [
-		{ id: '1', text: 'The above Project is included in the Board Approved Corporate Operating Budget (COB) for CY %YEAR%' },
-		{ id: '2a', text: 'Issued CBA for the Project' },
-		{ id: '2b', text: 'NOA' },
-		{ id: '2c', text: 'Board Resolution' },
-		{ id: '3c', text: 'Notarized MOA' },
-		{ id: '4a', text: 'Project Proposal duly approved by the Regional Manager' },
-	];
-
+	// Items themselves come from loadRequirementsChecklists() too (same as RFA_REQUIREMENTS above).
+	//
 	// "3a" was the LGU heading's own "Issued CBA for the Project" — the same document "2a" asks for, so a
 	// checklist ticked before the flattening still shows. See RFA_MERGED_LEGACY_IDS for the full reasoning.
 	const LAA_MERGED_LEGACY_IDS = { '2a': ['3a'] };
@@ -2541,7 +2709,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		return out;
 	}
 
-	function cbaRestoreLaaRequirementsChecklist(saved) {
+	async function cbaRestoreLaaRequirementsChecklist(saved) {
+		await loadRequirementsChecklists();
 		renderLaaRequirementsChecklist();
 		if (!saved || typeof saved !== 'object') return;
 		document.querySelectorAll('#laa_requirements_tbody input[type="checkbox"]').forEach(function(cb) {
@@ -2577,9 +2746,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 		generateCBANumber();
 		addBudgetAllocationLine(); // render the first Budget Allocation Amount row
-		renderRequirementsChecklist(); // Requirements Checklist rows (CBA only — section itself stays hidden until cbaApplyAllocationTypeVisibility)
-		renderRfaRequirementsChecklist(); // Requirements Checklist rows (RFA only — same deal)
-		renderLaaRequirementsChecklist(); // Requirements Checklist rows (LAA only — same deal)
+		loadRequirementsChecklists(); // fetches CBA/RFA/LAA_REQUIREMENTS, then renders all three sections (each stays hidden until cbaApplyAllocationTypeVisibility)
 
 		document.getElementById('allocation_type').addEventListener('change', generateCBANumber);
 		document.getElementById('allocation_type').addEventListener('change', toggleCbaIdRow);
@@ -2871,9 +3038,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (a.remarks) g('remarks').value = a.remarks;
 		if (g('purpose')) g('purpose').value = a.purpose || '';
 		switch (String(a.allocation_type || '').toUpperCase()) {
-			case 'RFA': cbaRestoreRfaRequirementsChecklist(a.requirements_checklist); break;
-			case 'LAA': cbaRestoreLaaRequirementsChecklist(a.requirements_checklist); break;
-			default: cbaRestoreRequirementsChecklist(a.requirements_checklist);
+			case 'RFA': await cbaRestoreRfaRequirementsChecklist(a.requirements_checklist); break;
+			case 'LAA': await cbaRestoreLaaRequirementsChecklist(a.requirements_checklist); break;
+			default: await cbaRestoreRequirementsChecklist(a.requirements_checklist);
 		}
 
 		// 14. Category (by id, from the loaded /budget_category/all list)
@@ -7805,8 +7972,15 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			// ── The shared print preview: HTML preview, Download PDF / DOCX, letterhead.
 			// The signatory (FMD Department Manager) is filled in server-side when blank.
 			// An RFA, for an FMD user / superadmin (CBA_CAN_PRINT_FORM): the preview offers Full RFA | Part II only (FMD's part, to print onto the
-			// originating office's printed copy); the API honours it for no one else.
-			await prp_open(payload, { type: printType, partTwoChoice: printType === 'RFA' && CBA_CAN_PRINT_FORM });
+			// originating office's printed copy); the API honours it for no one else. The Budget Officer specifically (not admin) gets no
+			// choice at all — forced straight onto Part II, since Part I is never FMD's own part to print (same as memo-req-page.php's
+			// mrq_openPrint()).
+			const cbaBudgetOfficerOnly = printType === 'RFA' && CBA_IS_BUDGET_OFFICER && !CBA_IS_ADMIN;
+			await prp_open(payload, {
+				type: printType,
+				partTwoChoice: printType === 'RFA' && CBA_CAN_PRINT_FORM && !cbaBudgetOfficerOnly,
+				forcePart2: cbaBudgetOfficerOnly,
+			});
 
 		} catch (err) {
 			console.error('[printCBA]', err);
