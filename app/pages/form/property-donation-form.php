@@ -9,6 +9,7 @@
  */
 $_pdn_api = $_amp_api ?? \PHPMaker2024\FIMS\Config('API.FIMS_URL');
 ?>
+<?php include __DIR__ . '/donation-shared.php'; ?>
 
     <!-- ═════════ ADD DONATED ASSET (property): LEFT = the Deed of Donation (upload + preview), RIGHT = the donated items, the details and the pro-forma JEV — like the Infrastructure donated asset ═════════ -->
     <style>
