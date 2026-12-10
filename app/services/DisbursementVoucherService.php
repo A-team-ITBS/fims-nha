@@ -2369,8 +2369,8 @@ class DisbursementVoucherService
     }
 
     /**
-     * Create a standalone JEV — DRAFT, no dv_id. Accounting Department only (same RC gate as
-     * saveJournalEntry()). $body: jev_date, fiscal_yr, book_id, jev_classification, particulars?,
+     * Create a standalone JEV — DRAFT, no dv_id. Open to any authenticated user with page access (no RC
+     * gate — editing, deleting, reviewing and posting stay Accounting-only). $body: jev_date, fiscal_yr, book_id, jev_classification, particulars?,
      * reference_id? (the NCA number it is for — any text, saved on the JEV as typed even if no such NCA exists yet: "03 - alter_table/87"),
      * lines: [{account_code, debit, credit, description?, sl_code?, sl_detail_id?, rc_id?}] (≥2,
      * balanced — always required here, unlike persistJournalEntry()'s optional-prefill case).
@@ -2378,10 +2378,6 @@ class DisbursementVoucherService
     public function createStandaloneJev(array $body, int $userId): array
     {
         try {
-            if (!GlobalService::getUserRcScope()['is_admin'] && $this->currentUserRcId() !== self::STAGE_HOLDER_RC['FOR_ACCOUNTING']) {
-                return ['success' => false, 'message' => 'Only Accounting Department staff can prepare a Journal Entry Voucher.', 'httpCode' => 403];
-            }
-
             $errors = [];
             $jevDate = trim((string) ($body['jev_date'] ?? ''));
             if (!$this->validDate($jevDate)) {

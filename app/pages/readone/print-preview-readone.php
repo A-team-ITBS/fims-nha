@@ -1243,6 +1243,10 @@ function prp_dvPayload(dv) {
         payee_tin: dv.employee_no_tin || '',
         particulars: dv.particulars || '',
         gross_amount: dv.gross_amount,
+        // The DV's amount (AMOUNT column, Box B, Box C + words): what THIS DV charges to its RFA — a payroll DV uses up gross + the
+        // government share its JEV books (PayrollManagementService::forDv() total_payroll); any other DV its gross.
+        // Not dv.obligation_amount: that is the RFA's whole budget.
+        obligation_amount: dv.payroll?.total_payroll ?? dv.gross_amount,
         // listed under the particulars: the deductions, then the withholding taxes (ATC lines)
         deductions: [
             ...(dv.deductions || []).map(d => ({ description: (d.name || 'Deduction') + pct(d.rate), amount: d.deduction_amount })),

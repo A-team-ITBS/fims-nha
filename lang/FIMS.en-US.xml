@@ -1,4 +1,4 @@
-<ew-language date="2026/12/9" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/10" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -59,26 +59,11 @@
     <menu id="974">
       <phrase id="menutext" value="Administration Fees" />
     </menu>
-    <menu id="390">
-      <phrase id="menutext" value="Inventory" />
+    <menu id="1134">
+      <phrase id="menutext" value="Property, Plant and Equipment" />
     </menu>
-    <menu id="91">
-      <phrase id="menutext" value="IAR Module" />
-    </menu>
-    <menu id="333">
-      <phrase id="menutext" value="Property Record" />
-    </menu>
-    <menu id="984">
-      <phrase id="menutext" value="Asset Disposal" />
-    </menu>
-    <menu id="766">
-      <phrase id="menutext" value="Work-In-Process" />
-    </menu>
-    <menu id="870">
-      <phrase id="menutext" value="Merchandise Inventory" />
-    </menu>
-    <menu id="868">
-      <phrase id="menutext" value="Property and equipment for Distribution" />
+    <menu id="1135">
+      <phrase id="menutext" value="Certificate of Accomplishment" />
     </menu>
     <menu id="867">
       <phrase id="menutext" value="Construction In Progress" />
@@ -89,8 +74,29 @@
     <menu id="976">
       <phrase id="menutext" value="Investment Property" />
     </menu>
-    <menu id="1000">
-      <phrase id="menutext" value="Inventory Management" />
+    <menu id="333">
+      <phrase id="menutext" value="Property Record" />
+    </menu>
+    <menu id="984">
+      <phrase id="menutext" value="Asset Disposal" />
+    </menu>
+    <menu id="390">
+      <phrase id="menutext" value="Inventory" />
+    </menu>
+    <menu id="91">
+      <phrase id="menutext" value="Deliveries" />
+    </menu>
+    <menu id="766">
+      <phrase id="menutext" value="Work-In-Process" />
+    </menu>
+    <menu id="870">
+      <phrase id="menutext" value="Merchandise Inventory" />
+    </menu>
+    <menu id="868">
+      <phrase id="menutext" value="Property and equipment for Distribution" />
+    </menu>
+    <menu id="1136">
+      <phrase id="menutext" value="Supplies &amp; Materials" />
     </menu>
     <menu id="755">
       <phrase id="menutext" value="Monitoring" />
@@ -127,6 +133,9 @@
     </menu>
     <menu id="981">
       <phrase id="menutext" value="Cross Access and Reversion" />
+    </menu>
+    <menu id="1000">
+      <phrase id="menutext" value="Inventory Management" />
     </menu>
     <menu id="551">
       <phrase id="menutext" value="Fund Management" />
@@ -2047,6 +2056,12 @@
     </table>
     <table id="inventory_management_page">
       <phrase id="tblcaption" value="Inventory Management" />
+    </table>
+    <table id="certificate_of_accomplishment_page">
+      <phrase id="tblcaption" value="Certificate of Accomplishment" />
+    </table>
+    <table id="supplies_and_materials_page">
+      <phrase id="tblcaption" value="Supplies &amp; Materials" />
     </table>
   </project>
 </ew-language>

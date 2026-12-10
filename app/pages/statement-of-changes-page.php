@@ -14,53 +14,17 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
 
 
 <style>
-    #sc-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    /* Table styling (.fims-report-table*) lives in _shared/css/nha-fims.css. Only page-specific, non-table rules remain here. */
-    #sc-root .sc-report-title { text-align: center; margin: 0 0 18px; }
-    #sc-root .sc-report-title div { font-weight: 700; font-size:var(--fs-md); line-height: 1.6; }
-    #sc-root .sc-report-title .sc-report-date { font-weight: 400; }
-    #sc-root .sc-sample { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 6px; font-size:var(--fs-base); background: var(--afims-warning-soft); color: var(--afims-warning-text); border: 1px solid var(--afims-warning); }
-
-    #sc-root .nha-hint { padding: 0 16px; margin: 0 0 14px; color: var(--afims-text-muted); }
-
-
-    html.afims-dark[data-bs-theme="dark"] #sc-root .sc-sample { background: #3A2F10; color: #F5D98A; border-color: #6B5A22; }
-    /* Print / Export — one header button → PDF | Excel menu → preview modal (Print / Download on a bar above the preview) */
-    #sc-root .sc-menu-item { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font-family: inherit; }
-    #sc-root .sc-menu-item:hover, #sc-root .sc-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); outline: none; }
-    #sc-root .sc-menu-item strong { display: block; font-size:var(--fs-base); color: var(--afims-text, #1e293b); }
-    #sc-root .sc-menu-item small  { display: block; font-size:var(--fs-xs); color: var(--afims-text-muted, #62657E); }
-    #sc-root .scx-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-    #sc-root .scx-info { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-    #sc-root .scx-actions { display: flex; gap: 8px; }
-    #sc-root .scx-actions [hidden] { display: none !important; }
-    #sc-root .scx-stage { position: relative; height: 68vh; overflow: auto; background: var(--afims-surface-subtle); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; }
-    #sc-root .scx-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--afims-surface-subtle); }
-    #sc-root .scx-msg { padding: 60px 20px; text-align: center; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
-    #sc-root .scx-err { margin-top: 10px; padding: 8px 12px; border-radius: 7px; background: var(--afims-danger-soft); color: var(--afims-danger-text); font-size:var(--fs-base); }
-    #sc-root .scx-msg[hidden], #sc-root .scx-err[hidden], #sc-root .scx-frame[hidden], #sc-root .scx-sheet[hidden] { display: none; }
-    /* the Excel preview: the sheet the .xlsx will contain, with a spreadsheet's column letters / row numbers, centred in the stage */
-    #sc-root .scx-sheet { padding: 14px; }
-    #sc-root table.scx-xl { margin: 0 auto; border-collapse: collapse; background: #fff; font: 12px Calibri, Arial, sans-serif; box-shadow: 0 1px 6px rgba(15, 32, 69, .18); }
-    #sc-root table.scx-xl th { padding: 2px 8px; border: 1px solid #d0d3d6; background: #f1f3f4; color: #5f6368; font-weight: 500; text-align: center; }
-    #sc-root table.scx-xl td { height: 20px; padding: 2px 6px; border: 1px solid #e1e3e6; }
-    #sc-root table.scx-xl td.rn { background: #f1f3f4; color: #5f6368; text-align: center; padding: 2px 4px; }
-    #sc-root table.scx-xl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-    /* SCNAE tab */
+    /* The page uses the financial statement kit of _shared/css/nha-fims.css (nha-fs-*, nha-pop*, nha-xp-*) and the
+       report table (fims-report-table*). Only the SCNAE tab (this page's own) has rules here: one block per entity,
+       its name above the table, indented lines, the gap between the two years, the empty message. */
     #sc-root .sc-eq-entity { margin: 0 0 22px; }
-    #sc-root .sc-eq-name { margin: 0 0 6px; padding: 0 4px; font-size:var(--fs-md); font-weight: 700; color: var(--afims-heading, #000E3E); }
+    #sc-root .sc-eq-name { margin: 0 0 6px; padding: 0 4px; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); }
     #sc-root .sc-eq-label { padding-left: 24px; }
-    #sc-root .sc-eq-note { font-style: italic; }
-
-    @media print {
-        #sc-root .sc-letterhead,
-        #sc-root .sc-cert { display: block !important; }
-        #sc-root .sc-sample { display: none !important; }
-    }
+    #sc-root .sc-eq-gap > td { height: 10px; }
+    #sc-root .sc-eq-empty { padding: 16px; }
 </style>
 
-<div id="sc-root" class="nha-root">
+<div id="sc-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
@@ -94,9 +58,9 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
     </div>
 
     <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
-    <div id="sc-export-menu" role="menu" class="no-print" style="display:none;position:fixed;z-index:1060;min-width:230px;background:var(--afims-surface,#fff);border:1px solid var(--afims-border,#E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:6px;">
-        <button type="button" role="menuitem" class="sc-menu-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
-        <button type="button" role="menuitem" class="sc-menu-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
+    <div id="sc-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
+        <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -107,24 +71,24 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
                 <button type="button" class="nha-modal-close" id="sc-x-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="scx-bar">
-                    <span class="scx-info" id="sc-x-info"></span>
-                    <span class="scx-actions">
+                <div class="nha-xp-bar">
+                    <span class="nha-xp-info" id="sc-x-info"></span>
+                    <span class="nha-xp-actions">
                         <button type="button" class="nha-btn nha-btn-outline" id="sc-x-print" disabled>Print</button>
                         <button type="button" class="nha-btn nha-btn-primary" id="sc-x-download" disabled>Download</button>
                     </span>
                 </div>
-                <div class="scx-stage">
-                    <div class="scx-msg" id="sc-x-msg">Loading preview&hellip;</div>
-                    <iframe class="scx-frame" id="sc-x-frame" title="Statement of Changes PDF preview" hidden></iframe>
-                    <div class="scx-sheet" id="sc-x-sheet" hidden></div>
+                <div class="nha-xp-stage">
+                    <div class="nha-xp-msg" id="sc-x-msg">Loading preview&hellip;</div>
+                    <iframe class="nha-xp-frame" id="sc-x-frame" title="Statement of Changes PDF preview" hidden></iframe>
+                    <div class="nha-xp-sheet" id="sc-x-sheet" hidden></div>
                 </div>
-                <div class="scx-err" id="sc-x-err" role="alert" hidden></div>
+                <div class="nha-xp-err" id="sc-x-err" role="alert" hidden></div>
             </div>
         </div>
     </div>
 
-    <div id="sc-sample" class="sc-sample no-print">
+    <div id="sc-sample" class="nha-fs-alert nha-fs-alert-warn no-print" style="display:none;">
         <strong>Sample data.</strong> These figures are made up to show the layout. They are not from the General Ledger.
     </div>
 
@@ -155,30 +119,28 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
     </div>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
-    <div class="sc-letterhead" style="display:none;border:1px solid #000;padding:8px 10px;margin-bottom:0;">
-        <table style="width:100%;border-collapse:collapse;"><tr>
-            <td style="width:14%;vertical-align:middle;">
-                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;margin:0 auto;object-fit:contain;">
+    <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
+        <table><tr>
+            <td class="nha-fs-lh-l">
+                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" class="nha-fs-lh-logo">
             </td>
-            <td class="sc-report-title" style="width:51%;text-align:center;vertical-align:middle;">
-                <div style="font-weight:700;">NATIONAL HOUSING AUTHORITY</div>
-                <div id="sc-title-line2" style="font-weight:700;">STATEMENT OF CHANGES IN NET ASSETS/EQUITY</div>
-                <div id="sc-title-line3" style="font-weight:700;">MAIN OFFICE</div>
-                <div class="sc-report-date"><span id="sc-report-date">—</span></div>
-                <div id="sc-title-peso" style="display:none;font-weight:400;">(In Philippine Peso)</div>
+            <td class="nha-fs-title nha-fs-lh-c">
+                <div>NATIONAL HOUSING AUTHORITY</div>
+                <div id="sc-title-line2">STATEMENT OF CHANGES IN NET ASSETS/EQUITY</div>
+                <div id="sc-title-line3">MAIN OFFICE</div>
+                <div class="nha-fs-title-sub"><span id="sc-report-date">—</span></div>
+                <div id="sc-title-peso" class="nha-fs-title-sub" style="display:none;">(In Philippine Peso)</div>
             </td>
-            <td style="width:35%;text-align:center;vertical-align:middle;white-space:nowrap;">
-                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
-                     style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
-                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
-                     style="height:46px;vertical-align:middle;object-fit:contain;">
+            <td class="nha-fs-lh-r">
+                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay" class="nha-fs-lh-seal">
+                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas" class="nha-fs-lh-seal">
             </td>
         </tr></table>
     </div>
 
     <!-- ── SCNAE TAB: equity components as columns, prior year above current year, one block per entity ── -->
     <div id="sc-pane-scnae" style="display:none;">
-        <p class="nha-hint" id="sc-eq-hint"></p>
+        <p class="nha-fs-hint" id="sc-eq-hint"></p>
         <div id="sc-eq-wrap"></div>
     </div>
 
@@ -202,12 +164,12 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
     </div>
 
     <!-- ── CERTIFICATION (shown only on print) ───────────── -->
-    <div class="sc-cert" style="display:none;margin-top:28px;font-size:9.5pt;">
-        <p style="margin:0 0 30px;">I HEREBY CERTIFY that the foregoing Statement of Changes in Net Assets/Equity is a true and
+    <div class="nha-fs-cert nha-fs-print-only" style="display:none;">
+        <p>I HEREBY CERTIFY that the foregoing Statement of Changes in Net Assets/Equity is a true and
             complete statement of the changes in the net assets/equity as shown in the books of accounts, prepared and
             presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div style="width:260px;text-align:center;">
-            <div style="border-top:1px solid #000;padding-top:4px;">Signature Over Printed Name</div>
+        <div class="nha-fs-cert-sig">
+            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
             <div>Head of Accounting Department</div>
         </div>
     </div>
@@ -276,7 +238,7 @@ function sc_bindEvents() {
     $sc('sc-export')?.addEventListener('click', e => { e.stopPropagation(); sc_toggleMenu($sc('sc-export-menu').style.display === 'none'); });
     $sc('sc-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
-        const item = e.target.closest('.sc-menu-item');
+        const item = e.target.closest('.nha-pop-item');
         if (!item) return;
         sc_toggleMenu(false);
         sc_openExport(item.dataset.format);
@@ -502,7 +464,7 @@ async function sc_loadEquity(fy, book) {
     const entities = (d.entities || []).filter(e => !e.book_id || book || e.has_activity);
     $sc('sc-eq-wrap').innerHTML = entities.length
         ? entities.map(e => sc_equityBlock(e, d.columns)).join('')
-        : '<div class="nha-table-wrap fims-report-table-wrap"><p class="text-center" style="padding:16px;">No data available.</p></div>';
+        : '<div class="nha-table-wrap fims-report-table-wrap"><p class="text-center sc-eq-empty">No data available.</p></div>';
 }
 
 function sc_equityAmt(v) {
@@ -519,12 +481,12 @@ function sc_equityBlock(entity, columns) {
 
     const body = (entity.periods || []).map((p, i) => {
         const rows = [];
-        if (i > 0) rows.push(`<tr><td colspan="${span}" style="height:10px;"></td></tr>`);
+        if (i > 0) rows.push(`<tr class="sc-eq-gap"><td colspan="${span}"></td></tr>`);
         rows.push(`<tr class="fims-report-table-subtotal-row"><td>${sc_esc(p.opening_label)}</td>${cells(p.opening)}</tr>`);
         rows.push(`<tr class="fims-report-table-group-row"><td colspan="${span}">${sc_esc(p.changes_label)}</td></tr>`);
         (p.rows || []).forEach(r => {
             rows.push(r.type === 'label'
-                ? `<tr class="fims-report-table-row"><td colspan="${span}" class="sc-eq-label sc-eq-note">${sc_esc(r.label)}</td></tr>`
+                ? `<tr class="fims-report-table-row"><td colspan="${span}" class="sc-eq-label u-italic">${sc_esc(r.label)}</td></tr>`
                 : `<tr class="fims-report-table-row"><td class="sc-eq-label">${sc_esc(r.label)}</td>${cells(r)}</tr>`);
         });
         rows.push(`<tr class="fims-report-table-grand-row"><td>${sc_esc(p.closing_label)}</td>${cells(p.closing)}</tr>`);
@@ -770,7 +732,7 @@ function sc_excelPreviewHtml() {
 
     const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 420 : 140}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
-    return `<table class="scx-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
+    return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */

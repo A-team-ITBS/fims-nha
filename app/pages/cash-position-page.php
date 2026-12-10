@@ -22,9 +22,8 @@
  * disbursements, so those are plain editable fields; no WEEKLY
  * aggregation).
  *
- * Markup/CSS classes match _shared/css/nha-fims.css, same dark-blue scoped
- * theme convention as check-disbursement-voucher-page.php (#cpModule) and
- * bank-management-page.php (#bamModule).
+ * Markup/CSS classes match _shared/css/nha-fims.css; the dark-blue Treasury
+ * look is its fims-treasury kit, the same as bank-management-page.php.
  */
 
 namespace PHPMaker2024\FIMS;
@@ -33,7 +32,7 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $cpsCssVer ?>" />
 
-<div class="fims-wrap" id="cashPositionModule">
+<div class="fims-wrap fims-treasury fims-treasury-dark" id="cashPositionModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -85,53 +84,6 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     </thead>
                     <tbody><tr class="fims-empty"><td colspan="8">Loading…</td></tr></tbody>
                 </table>
-            </div>
-        </div>
-
-        <!-- ══════════════════════════════════════════════
-             All Transactions — every receipt/disbursement across EVERY bank
-             account at once (CashPositionService::getAllTransactions()),
-             unlike the Cash Position Records row-click drill-down above
-             (which is scoped to one account/date).
-        ══════════════════════════════════════════════ -->
-        <div class="fims-table-panel" style="margin-top:14px;">
-            <div class="fims-toolbar">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <select class="fims-select fims-input-sm" id="txFilterBank" style="width:190px"><option value="">All Accounts</option></select>
-                    <select class="fims-select fims-input-sm" id="txFilterType" style="width:150px">
-                        <option value="">Receipts + Disbursements</option>
-                        <option value="RECEIPT">Receipts only</option>
-                        <option value="DISBURSEMENT">Disbursements only</option>
-                    </select>
-                    <input type="date" class="fims-input fims-input-sm" id="txFilterFrom" title="Date From">
-                    <input type="date" class="fims-input fims-input-sm" id="txFilterTo" title="Date To">
-                    <input type="text" class="fims-input fims-input-sm" id="txFilterSearch" placeholder="Reference / description / account" style="width:220px">
-                    <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="txFilterBtn"><i class="fas fa-filter mr-1"></i>Apply</button>
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txResetBtn">Reset</button>
-                </div>
-            </div>
-            <div class="fims-panel-header">
-                <div class="fims-panel-title">All Transactions</div>
-                <div id="txSummary" style="font-size:12px;color:var(--fims-text-subtle);"></div>
-            </div>
-            <div class="fims-table-wrap">
-                <table class="fims-table" id="txTable">
-                    <thead>
-                        <tr>
-                            <th>Date</th><th>Bank Account</th><th>Transaction ID</th><th>Reference No.</th>
-                            <th>Type</th><th>Movement</th><th>Description</th><th>Counterpart</th>
-                            <th class="text-right">Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody><tr class="fims-empty"><td colspan="9">Loading…</td></tr></tbody>
-                </table>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 16px;font-size:12px;">
-                <span id="txPageInfo">Showing 0 records</span>
-                <div style="display:flex;gap:6px;">
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txPrevBtn">‹ Prev</button>
-                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="txNextBtn">Next ›</button>
-                </div>
             </div>
         </div>
 
@@ -204,7 +156,7 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         <input type="number" step="0.01" id="meTotalDisbursements" value="0">
                     </div>
 
-                    <div class="fims-form-section-title">Restricted Funds (itemized — leave empty to use a flat amount)</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Restricted Funds (itemized — leave empty to use a flat amount)</div>
                     <table class="fims-table" id="meRestrictedTable">
                         <thead><tr><th>Label</th><th style="width:150px">Amount</th><th style="width:40px"></th></tr></thead>
                         <tbody id="meRestrictedBody"></tbody>
@@ -283,14 +235,14 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 <div class="fims-modal-body">
                     <div class="fims-alert fims-alert-info"><div class="fims-alert-body">Pre-select the bank accounts you're uploading statements for, or add blank rows and pick accounts one at a time. Rows are processed one at a time.</div></div>
 
-                    <div class="fims-form-section-title">Pre-select Bank Accounts</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Pre-select Bank Accounts</div>
                     <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
                         <input type="text" class="fims-input fims-input-sm" id="batchSoaAccountSearch" placeholder="Search accounts..." style="max-width:260px;">
                         <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="batchSoaAddSelectedBtn"><i class="fas fa-plus mr-1"></i>Add Selected</button>
                     </div>
                     <div id="batchSoaAccountPicker" style="max-height:140px;overflow-y:auto;border:1px solid var(--fims-border);border-radius:6px;padding:8px;margin-bottom:14px;"></div>
 
-                    <div class="fims-form-section-title">Upload Rows</div>
+                    <div class="fims-form-section-title fims-form-section-caps">Upload Rows</div>
                     <div class="fims-table-wrap" style="max-height:260px;overflow-y:auto;">
                         <table class="fims-table">
                             <thead><tr><th style="width:220px">Bank Account</th><th>File</th><th style="width:220px">Status</th><th style="width:40px"></th></tr></thead>
@@ -355,53 +307,14 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 </div>
 
 <style>
-#cashPositionModule .fims-card-blue,
-#cashPositionModule .fims-card-green,
-#cashPositionModule .fims-card-amber,
-#cashPositionModule .fims-card-red,
-#cashPositionModule .fims-card-gray,
-#cashPositionModule .fims-card-indigo { --fims-card-color: #000E3E; }
-
-#cashPositionModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#cashPositionModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#cashPositionModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#cashPositionModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
-
-/* .fims-modal-content has no flex layout globally (just border-radius/border —
-   see _shared/css/nha-fims.css) — the display:flex/flex-direction:column below
-   only controls how ITS OWN children (header/body/footer) lay out; it does
-   NOT, by itself, make .fims-modal-content stretch to fill its PARENT
-   (.fims-modal-dialog)'s available height — only a direct <form> child gets
-   that globally (.fims-modal-dialog > form { flex:1 1 auto; min-height:0 }),
-   and this page's modals use a plain <div class="fims-modal-content">, not a
-   form. Without flex:1 1 auto/min-height:0 here too, .fims-modal-content
-   sizes to its own content and content just stacks past .fims-modal-dialog's
-   max-height, clipped by that dialog's own overflow:hidden instead of
-   scrolling — the footer (and its Save button) disappears off-screen with no
-   way to reach it. (The identical #colModule/#bamModule overrides in
-   collections-page.php/bank-management-page.php are missing this same
-   flex:1 1 auto/min-height:0 too — likely masked there by shorter content,
-   not actually fixed.) */
-#cashPositionModule .fims-modal-content { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow:hidden; }
-
-.fims-form-section-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:8px; }
-.cps-group-header { cursor:pointer; background:var(--fims-table-head-bg, #f4f6fb); }
-
-/* ── Dark mode ──
-   The page hard-codes navy (#000E3E) for its primary / outline buttons and the active step (navy on dark), the fund-source
-   group rows fall back to a light #f4f6fb (light text on near-white), and the selects use the browser's native grey. */
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule { color-scheme:dark; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-primary { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-outline { color:#94AADB; border-color:#5B7FCF; background:transparent; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-outline:hover { background:#3861BC; border-color:#3861BC; color:#fff; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .fims-btn-ghost { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule :is(select.fims-select, .fims-input) {
-    background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule select.fims-select option { background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); }
+/* The Treasury look (navy accent, scrolling modals, dark-mode buttons / inputs) is the fims-treasury / fims-treasury-dark kit on the
+   page root, in _shared/css/nha-fims.css. Only the SOA upload group rows are this page's own: a clickable header row, and in
+   dark mode a dark row (the light #f4f6fb would leave light text on near-white). */
+#cashPositionModule .cps-group-header { cursor: pointer; background: var(--fims-table-head-bg, #f4f6fb); }
 html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header,
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header > td { background:var(--afims-surface-subtle, #22294A) !important; color:var(--afims-text, #E4ECF2) !important; }
-html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(span, strong, small, td *) { color:inherit; }
+html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header > td { background: var(--afims-surface-subtle, #22294A) !important; color: var(--afims-text, #E4ECF2) !important; }
+html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(span, strong, small, td *) { color: inherit; }
+html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionModule) .fims-btn-ghost { color: var(--afims-text, #E4ECF2); }   /* lighter ghost-button text in dark mode (:where keeps it below the header buttons' rule) */
 </style>
 
 <script>
@@ -459,7 +372,6 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
             .then(function (json) {
                 (json.data || []).forEach(function (b) { bankAccountsById[b.bank_account_id] = b; });
                 fillSelect('#updFilterBank', json.data, 'All Banks', 'bank_account_id', i => i.account_name);
-                fillSelect('#txFilterBank', json.data, 'All Accounts', 'bank_account_id', i => i.account_name);
             }).catch(() => {});
         fetch(API + '/lookup/fund-sources', { headers: authHeaders() })
             .then(r => r.json()).then(json => fillSelect('#updFilterFundSource', (json.data || []).map(f => ({ v: f })), 'All Fund Sources', 'v', i => i.v)).catch(() => {});
@@ -550,8 +462,15 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         if (subtitle) subtitle.textContent = accountName + '  ·  ' + positionDate;
         if (totalEl) totalEl.textContent = peso(0);
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
-        const endpoint = cpsTxSide === 'receipts' ? '/updates/receipts' : '/updates/transactions';
-        fetch(API + endpoint + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
+        // Built as one inline API + '/literal' concatenation (not a separately-assigned
+        // '/literal' variable) — the sub-folder deployment shim (_shared/subfolder-prefix.php)
+        // only recognizes a URL fragment as "already carries the prefix via its base" when the
+        // string literal is immediately preceded by "+ " in the raw source; a bare `cond ? '/a' :
+        // '/b'` assigned to its own variable doesn't match that, so the shim prefixes it a SECOND
+        // time independently of API, producing a doubled "/fims-nha/.../fims-nha/..." path (seen
+        // live as a 401 on a malformed URL on a sub-folder deployment).
+        const url = cpsTxSide === 'receipts' ? (API + '/updates/receipts') : (API + '/updates/transactions');
+        fetch(url + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
@@ -593,68 +512,6 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
         loadUpdatesList();
     });
 
-    // ══════════════════════ ALL TRANSACTIONS (every account at once) ══════════════════════
-    let txPage = 1;
-    const txPageSize = 25;
-    function loadAllTransactions() {
-        const tbody = document.querySelector('#txTable tbody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
-        const params = new URLSearchParams({ page: txPage, page_size: txPageSize });
-        const bank = document.getElementById('txFilterBank').value;
-        const type = document.getElementById('txFilterType').value;
-        const from = document.getElementById('txFilterFrom').value;
-        const to = document.getElementById('txFilterTo').value;
-        const search = document.getElementById('txFilterSearch').value.trim();
-        if (bank) params.set('bank_account_id', bank);
-        if (type) params.set('movement_type', type);
-        if (from) params.set('date_from', from);
-        if (to) params.set('date_to', to);
-        if (search) params.set('search', search);
-        fetch(API + '/transactions?' + params, { headers: authHeaders() })
-            .then(r => r.json())
-            .then(function (json) {
-                const rows = (json && json.data) ? json.data : [];
-                const total = (json && json.total) || 0;
-                const summary = document.getElementById('txSummary');
-                if (!from && !to && summary) summary.textContent = 'Showing this month by default — set Date From/To for a wider range.';
-                else if (summary) summary.textContent = '';
-                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No transactions found.</td></tr>'; }
-                else {
-                    tbody.innerHTML = rows.map(function (t) {
-                        const isReceipt = t.movement_type === 'RECEIPT';
-                        return '<tr>' +
-                            '<td>' + escapeHtml((t.posting_date || '').slice(0, 10)) + '</td>' +
-                            '<td>' + escapeHtml(t.account_name || '') + (t.bank_name ? ' <small style="color:var(--fims-text-subtle)">(' + escapeHtml(t.bank_name) + ')</small>' : '') + '</td>' +
-                            '<td>' + escapeHtml(t.transaction_id || '') + '</td>' +
-                            '<td>' + escapeHtml(t.reference_number || '—') + '</td>' +
-                            '<td>' + escapeHtml(t.transaction_type || '') + '</td>' +
-                            '<td><span style="color:' + (isReceipt ? '#16a34a' : '#dc2626') + ';font-weight:600;">' + (isReceipt ? '+ Receipt' : '− Disbursement') + '</span></td>' +
-                            '<td>' + escapeHtml(t.description || '—') + '</td>' +
-                            '<td>' + escapeHtml(t.counterpart || '—') + '</td>' +
-                            '<td class="text-right">' + peso(t.amount) + '</td>' +
-                            '</tr>';
-                    }).join('');
-                }
-                const from2 = total ? (txPage - 1) * txPageSize + 1 : 0;
-                const to2 = Math.min(txPage * txPageSize, total);
-                document.getElementById('txPageInfo').textContent = total ? ('Showing ' + from2 + '–' + to2 + ' of ' + total + ' records') : 'Showing 0 records';
-                document.getElementById('txPrevBtn').disabled = txPage <= 1;
-                document.getElementById('txNextBtn').disabled = txPage * txPageSize >= total;
-            })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Could not reach the server.</td></tr>'; });
-    }
-    document.getElementById('txFilterBtn')?.addEventListener('click', function () { txPage = 1; loadAllTransactions(); });
-    document.getElementById('txResetBtn')?.addEventListener('click', function () {
-        document.getElementById('txFilterBank').value = '';
-        document.getElementById('txFilterType').value = '';
-        document.getElementById('txFilterFrom').value = '';
-        document.getElementById('txFilterTo').value = '';
-        document.getElementById('txFilterSearch').value = '';
-        txPage = 1;
-        loadAllTransactions();
-    });
-    document.getElementById('txPrevBtn')?.addEventListener('click', function () { if (txPage > 1) { txPage--; loadAllTransactions(); } });
-    document.getElementById('txNextBtn')?.addEventListener('click', function () { txPage++; loadAllTransactions(); });
     function loadActivityLog() {
         const list = document.getElementById('updActivityList');
         fetch(API + '/updates/activity-log?limit=10', { headers: authHeaders() })
@@ -1006,7 +863,7 @@ html.afims-dark[data-bs-theme="dark"] #cashPositionModule .cps-group-header :is(
             .finally(() => { btn.disabled = false; });
     });
 
-    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadSoaGroups(); loadAllTransactions(); }
+    function initUpdates() { loadUpdatesFilters(); loadUpdatesKpis(); loadUpdatesList(); loadActivityLog(); loadSoaComparison(); loadSoaGroups(); }
 
     // ── Cash Position Entry modal — shared by two entry points,
     // openAddEntryModal() (a bank account with no entry yet) and
