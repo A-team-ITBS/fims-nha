@@ -46,6 +46,29 @@ $app->post('/closing_balance', function ($request, $response, $args) use ($Closi
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// POST /closing_balance/announce
+// Announces an intent to close FY/book on a target date, notifies Accounting with the pending-JEV list, and
+// records the deadline. The close itself stays the separate POST /closing_balance step.
+// Body: {fiscal_yr, book_id, target_date}
+$app->post('/closing_balance/announce', function ($request, $response, $args) use ($ClosingBalanceService) {
+    try {
+        $body = $request->getParsedBody() ?: [];
+        $userId = CurrentUserID() ?? 0;
+        $result = $ClosingBalanceService->announceClosing(
+            (int) ($body['fiscal_yr'] ?? 0),
+            (int) ($body['book_id'] ?? 0),
+            trim((string) ($body['target_date'] ?? '')),
+            $userId
+        );
+
+        return $response->withJson($result, $result['success'] ? 201 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /closing_balance/announce ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // POST /closing_balance/reverse
 // Reverses the POSTED CLOSING JEV for a fiscal_yr/book_id, unlocking the preview again.
 // Body: {fiscal_yr, book_id}

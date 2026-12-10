@@ -23,6 +23,10 @@ use PHPMaker2024\FIMS as App;
  *
  * FUND ASSIGNMENT of a project under a funding = what the funding gave it when it was saved — its Part 2 (fims.fund_tracking_allocation; a SARO, a Trust Fund or an NDRRMC record has one); a funding with none but a project_code is
  * assigned wholly to that project — + the SUM of `delta` of the lines of every APPROVED adjustment of that funding. The original rows are never rewritten.
+ * ONE FUNDING PER PROJECT: a project that already belongs to another funding — a SARO, a Trust Fund or an NDRRMC record, of ANY type (12-10; it used to be the same type only) — cannot receive funds from this one — a realignment's TO project and an
+ * increase's project must be one of this funding's own or one that no funding has (projectsHeldElsewhere(); check() refuses it, and the form does not offer it).
+ * What the RFAs have USED: for a SARO, the requested amounts of the approved RFAs charged to it are taken off the project they were for (BudgetAllocationService::chargedByProject(), by each RFA's project
+ *   block), so a project's CURRENT fund assignment = given + approved adjustments − used by RFAs — what it has left to give away. The SARO's own balance has always followed the RFAs (the ledger); the projects now do too.
  * FUNDING AUTHORITY = fund_tracking.amount + the SUM of the AUTHORITY rows of the SARO ledger (SaroTransactionService, fims.saro_transaction): approving an INCREASE / REDUCTION appends one, so
  * the SARO's balance and the RFA over-balance check follow by themselves, and fund_tracking.amount is never rewritten.
  *
@@ -179,7 +183,7 @@ class FundAdjustmentService
     }
 
     /**
-     * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record that is Approved (or has no flow status — saved before the flow existed).
+     * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record.
      * Each: { id, type ('SARO' | 'TRUST FUND' | 'NDRRMC'), type_label, reference_id, description, fiscal_year, date, amount (its own), authority (amount + approved authority changes),
      * agency_name }.
      */
@@ -191,9 +195,7 @@ class FundAdjustmentService
                         {$this->typeCodeSql()} AS type_code
                    FROM {$this->tableFt} ft
                    JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                   LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
                   WHERE ft.deleted_at IS NULL AND {$this->typeCodeSql()} IN ('SARO', 'TRUST FUND', 'NDRRMC')
-                    AND (st.id IS NULL OR UPPER(st.name) = 'APPROVED')
                   ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
@@ -217,7 +219,7 @@ class FundAdjustmentService
     }
 
     /**
-     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, not a SARO / Trust Fund / NDRRMC record, or one that is not Approved yet).
+     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, or not a SARO / Trust Fund / NDRRMC record).
      *
      * @return array<string,mixed>|null
      */
@@ -225,20 +227,15 @@ class FundAdjustmentService
     {
         $row = App\ExecuteRow(
             "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name, ft.project_code, ft.status_id,
-                    {$this->typeCodeSql()} AS type_code, UPPER(COALESCE(st.name, '')) AS status_name
+                    {$this->typeCodeSql()} AS type_code
                FROM {$this->tableFt} ft
                JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-               LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
               WHERE ft.id = {$id} AND ft.deleted_at IS NULL".($lock ? ' FOR UPDATE OF ft' : ''),
             'DB'
         );
         if (!$row || !isset(self::FUND_TYPES[$row['type_code']])) {
             return null;
         }
-        if ($row['status_name'] !== '' && $row['status_name'] !== self::APPROVED) {
-            return null;   // a fund still in its own Draft / For Approval / Returned is not an authority yet
-        }
-
         return $row;
     }
 
@@ -262,10 +259,11 @@ class FundAdjustmentService
 
     /**
      * The fund assignment of every project of a funding: project_code => { base, adjusted, current } — `base` is what the funding gave it when it was saved (the SARO's Part 2; a funding with
-     * none but a project_code is assigned wholly to that project), `adjusted` the SUM of `delta` of the APPROVED adjustments (except $exceptId), `current` = base + adjusted. A project the funding
-     * only reaches through an approved adjustment is in it too (base 0).
+     * none but a project_code is assigned wholly to that project), `adjusted` the SUM of `delta` of the APPROVED adjustments (except $exceptId), `charged` what the RFAs charged to a SARO have used of it
+     * (BudgetAllocationService::chargedByProject() — only for a project the funding already has, and only a SARO is ever charged), `current` = base + adjusted − charged: what the project has left. A project
+     * the funding only reaches through an approved adjustment is in it too (base 0).
      *
-     * @return array<string, array{base:float,adjusted:float,current:float}>
+     * @return array<string, array{base:float,adjusted:float,charged:float,current:float}>
      */
     private function assignmentMap(array $fund, ?int $exceptId = null): array
     {
@@ -294,6 +292,51 @@ class FundAdjustmentService
             $out[$code] ??= ['base' => 0.0, 'adjusted' => 0.0, 'current' => 0.0];
             $out[$code]['adjusted'] = round((float) $r['d'], 2);
             $out[$code]['current'] = round($out[$code]['base'] + $out[$code]['adjusted'], 2);
+        }
+
+        // what the RFAs charged to this SARO have used of each project is no longer there to be given away (the SARO's balance goes down with it; so does the project's)
+        $charged = [];
+        if ((string) ($fund['type_code'] ?? '') === 'SARO') {
+            try {
+                $charged = (new BudgetAllocationService())->chargedByProject($id);
+            } catch (\Throwable $e) {
+                App\LogError('FundAdjustmentService::assignmentMap (RFA charges) '.$e->getMessage());
+            }
+        }
+        foreach ($out as $code => $a) {
+            $used = round((float) ($charged[(string) $code] ?? 0), 2);
+            $out[$code]['charged'] = $used;
+            $out[$code]['current'] = round($a['base'] + $a['adjusted'] - $used, 2);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The projects that already belong to ANOTHER funding (a SARO, a Trust Fund or an NDRRMC record — any of the three): project_code => { fund_id, reference_id,
+     * type_label } — the first such funding; type_label is THAT funding's own type. What counts as "belongs" is FundTrackingAllocationService::projectsHeld() (its Part 2, a legacy project_code, an approved adjustment of that
+     * funding; any status, never a deleted one) — the same rule the SARO / Trust Fund / NDRRMC forms hold their Part 2 to. A project belongs to one funding only: a realignment / increase
+     * cannot hand it to a second one.
+     *
+     * @return array<string, array{fund_id:int,reference_id:string,type_label:string}>
+     */
+    private function projectsHeldElsewhere(array $fund): array
+    {
+        $kind = FundTrackingAllocationService::kindOfTypeCode((string) $fund['type_code']);
+        if ($kind === null) {
+            return [];
+        }
+        $out = [];
+        try {
+            foreach ((new FundTrackingAllocationService())->projectsHeld((int) $fund['id']) as $code => $h) {
+                $out[(string) $code] = [
+                    'fund_id' => $h['fund_id'],
+                    'reference_id' => $h['reference_id'],
+                    'type_label' => $h['label'],
+                ];
+            }
+        } catch (\Throwable $e) {
+            App\LogError('FundAdjustmentService::projectsHeldElsewhere '.$e->getMessage());
         }
 
         return $out;
@@ -415,14 +458,58 @@ class FundAdjustmentService
 
     /**
      * GET /fund_adjustment/fund/{id} — everything the form shows once a funding is picked: `fund` (Part 1 details), `status` (Part 2) and `assignments` (the projects that have a fund
-     * assignment under it, with program, sub-program and the current assignment — what the From / reduction pickers offer; the To / increase pickers take any project, and 0 when it has none).
+     * assignment under it, with program, sub-program and the current assignment — what the From / reduction pickers offer; the To / increase pickers take any project that is not in `elsewhere` —
+     * the projects that belong to another funding (any type), each with that funding's reference — and 0 when it has no assignment yet).
      */
     public function fundContext(int $id): array
     {
         try {
             $row = $this->fundRow($id);
             if (!$row) {
-                return $this->fail("Funding {$id} cannot be amended — it does not exist, is not a SARO / Trust Fund / NDRRMC record, or is a SARO that is not approved yet.", 404);
+                return $this->fail("Funding {$id} cannot be amended — it does not exist or is not a SARO / Trust Fund / NDRRMC record.", 404);
+            }
+            $adj = (new SaroTransactionService())->authorityBySaro([$id])[$id] ?? 0.0;
+            $map = $this->assignmentMap($row);
+            $info = $this->projectInfo(array_keys($map));
+            $assignments = [];
+            foreach ($map as $code => $a) {
+                $assignments[] = ['project_code' => (string) $code] + ($info[$code] ?? ['project_name' => '', 'program_code' => '', 'program_name' => '', 'sub_program_code' => '', 'sub_program_name' => '']) + $a;
+            }
+            usort($assignments, static fn (array $a, array $b): int => strcmp($a['project_code'], $b['project_code']));
+            // the projects that belong to another funding (any type): the To / increase pickers leave them out (check() refuses them too), unless this funding has them as well
+            $elsewhere = [];
+            foreach ($this->projectsHeldElsewhere($row) as $code => $h) {
+                if (!isset($map[$code])) {
+                    $elsewhere[] = ['project_code' => (string) $code] + $h;
+                }
+            }
+
+            return ['success' => true, 'data' => [
+                'fund' => $this->fundPayload($row, $adj),
+                'status' => $this->fundingStatus($row, $adj),
+                'assignments' => $assignments,
+                'elsewhere' => $elsewhere,
+            ]];
+        } catch (\Throwable $e) {
+            return $this->failure($e, 'loaded');
+        }
+    }
+
+    /**
+     * What the Funding Registry's View Details shows of a funding's APPROVED adjustments (read by FundTrackingServices::fetchById): `authority_adjustment` (what approved increases / reductions
+     * added to / took off its authority), `funding_authority` (its amount + that), `assignments` — every project the funding has with `base` (what it was given), `adjusted` (approved
+     * adjustments), `charged` (used by RFAs) and `current` (what is left) — and `adjustments`: each approved request, oldest decision first, with its lines as they were approved
+     * (project, the assignment before, the amount, the change, the revised assignment). Empty when the funding cannot be amended (not an Approved SARO / Trust Fund / NDRRMC record) or table 62 has
+     * not been run; a failed lookup never blocks reading the record.
+     *
+     * @return array<string,mixed>
+     */
+    public function registryView(int $id): array
+    {
+        try {
+            $row = $this->fundRow($id);
+            if (!$row) {
+                return [];
             }
             $adj = (new SaroTransactionService())->authorityBySaro([$id])[$id] ?? 0.0;
             $map = $this->assignmentMap($row);
@@ -433,13 +520,39 @@ class FundAdjustmentService
             }
             usort($assignments, static fn (array $a, array $b): int => strcmp($a['project_code'], $b['project_code']));
 
-            return ['success' => true, 'data' => [
-                'fund' => $this->fundPayload($row, $adj),
-                'status' => $this->fundingStatus($row, $adj),
+            $adjustments = [];
+            foreach (App\ExecuteRows(
+                "SELECT a.id, a.adjustment_no, a.adjustment_date, a.adjustment_type, a.amount, a.reason, a.document_ref_no, a.decided_at, {$this->userNameSql('d')} AS decided_by_name
+                   FROM {$this->table} a LEFT JOIN uac.users d ON d.user_id = a.decided_by
+                  WHERE a.fund_tracking_id = {$id} AND a.status = 'APPROVED' AND a.deleted_at IS NULL
+                  ORDER BY a.decided_at NULLS LAST, a.id",
+                'DB'
+            ) ?: [] as $r) {
+                $adjustments[] = [
+                    'id' => (int) $r['id'],
+                    'adjustment_no' => (string) $r['adjustment_no'],
+                    'adjustment_date' => $r['adjustment_date'],
+                    'adjustment_type' => (string) $r['adjustment_type'],
+                    'type_label' => self::typeLabel($r['adjustment_type']),
+                    'amount' => round((float) $r['amount'], 2),
+                    'reason' => trim((string) ($r['reason'] ?? '')),
+                    'document_ref_no' => trim((string) ($r['document_ref_no'] ?? '')),
+                    'decided_at' => $r['decided_at'],
+                    'decided_by_name' => trim((string) ($r['decided_by_name'] ?? '')),
+                    'lines' => $this->linesOf((int) $r['id']),
+                ];
+            }
+
+            return [
+                'authority_adjustment' => round($adj, 2),
+                'funding_authority' => round((float) $row['amount'] + $adj, 2),
                 'assignments' => $assignments,
-            ]];
+                'adjustments' => $adjustments,
+            ];
         } catch (\Throwable $e) {
-            return $this->failure($e, 'loaded');
+            App\LogError('FundAdjustmentService::registryView '.$e->getMessage());
+
+            return [];
         }
     }
 
@@ -818,7 +931,7 @@ class FundAdjustmentService
     {
         $fund = $this->fundRow($d['fund_tracking_id']);
         if (!$fund) {
-            return [null, "The funding cannot be amended — it does not exist, is not a SARO / Trust Fund / NDRRMC record, or is a SARO that is not approved yet."];
+            return [null, "The funding cannot be amended — it does not exist or is not a SARO / Trust Fund / NDRRMC record."];
         }
         $type = $d['adjustment_type'];
         $adj = (new SaroTransactionService())->authorityBySaro([(int) $fund['id']])[(int) $fund['id']] ?? 0.0;
@@ -832,6 +945,25 @@ class FundAdjustmentService
         foreach ($codes as $c) {
             if (!isset($info[$c])) {
                 return [null, "Project '{$c}' does not exist."];
+            }
+        }
+        // A project is funded by one SARO (Trust Fund, NDRRMC record) only: the project that receives funds — a realignment's TO, an increase's TARGET — must not belong to another funding of this
+        // kind. A project this funding already has (its Part 2, or an earlier approved adjustment) is fine. Held to this for a draft too: it would be refused on submit anyway.
+        $receiving = [];
+        foreach ($d['lines'] as $l) {
+            if ($l['project_code'] !== '' && ($l['line_role'] === 'TO' || ($l['line_role'] === 'TARGET' && $type === self::INCREASE)) && !isset($map[$l['project_code']])) {
+                $receiving[] = $l['project_code'];
+            }
+        }
+        if ($receiving) {
+            $held = $this->projectsHeldElsewhere($fund);
+            foreach ($receiving as $c) {
+                if (isset($held[$c])) {
+                    $who = ($info[$c]['project_name'] ?? '') !== '' ? "{$c} — {$info[$c]['project_name']}" : $c;
+                    $by = $held[$c]['reference_id'] !== '' ? $held[$c]['reference_id'] : '#'.$held[$c]['fund_id'];
+
+                    return [null, "Project {$who} already belongs to {$held[$c]['type_label']} {$by}, so it cannot be given funds from this one — a project belongs to only one SARO, Trust Fund or NDRRMC record. Choose a project of this funding, or one that no funding has yet."];
+                }
             }
         }
 
@@ -873,7 +1005,10 @@ class FundAdjustmentService
             if ($strict && $code !== '' && ($l['line_role'] === 'FROM' || ($l['line_role'] === 'TARGET' && $type === self::REDUCTION)) && $amt > round($cur, 2) + 0.004) {
                 $who = ($info[$code]['project_name'] ?? '') !== '' ? "{$code} — {$info[$code]['project_name']}" : $code;
 
-                return [null, ($type === self::REALIGNMENT ? 'Cannot realign ' : 'Cannot take off ').self::money($amt)." from {$who}: its current fund assignment under this funding is only ".self::money($cur).'.'];
+                $used = (float) ($map[$code]['charged'] ?? 0);
+
+                return [null, ($type === self::REALIGNMENT ? 'Cannot realign ' : 'Cannot take off ').self::money($amt)." from {$who}: its current fund assignment under this funding is only ".self::money($cur)
+                    .($used > 0 ? ' (RFAs have already used '.self::money($used).' of what it was given)' : '').'.'];
             }
         }
         if ($strict && $type === self::REDUCTION) {

@@ -2403,7 +2403,15 @@ class DisbursementVoucherService
                 $errors[] = "Book #{$bookId} does not exist.";
             }
 
-            $jevClassification = 'REGULAR';
+            // Nature of this standalone entry (the Add JEV form's Classification selector). REGULAR by
+            // default; ACCRUAL / DEPRECIATION / PREPAYMENTS / CLOSING are the period-end adjusting and
+            // closing entries that make the Trial Balance's Pre-Closing / Adjusted / Post-Closing stages
+            // differ (see GeneralLedgerService::fetchTrialBalance). OPENING is reserved for the Opening
+            // Balance feature, not raised here.
+            $jevClassification = strtoupper(trim((string) ($body['jev_classification'] ?? 'REGULAR'))) ?: 'REGULAR';
+            if (!in_array($jevClassification, self::JEV_CLASSIFICATIONS, true) || $jevClassification === 'OPENING') {
+                $errors[] = 'jev_classification must be one of: REGULAR, ACCRUAL, DEPRECIATION, PREPAYMENTS, CLOSING.';
+            }
 
             // The NCA number this entry is for (optional)
             [$refError, $refValue] = $this->validateJevReference($body['reference_id'] ?? null);
@@ -2517,7 +2525,11 @@ class DisbursementVoucherService
                 $errors[] = "Book #{$bookId} does not exist.";
             }
 
-            $jevClassification = 'REGULAR';
+            // Classification — same selector as createStandaloneJev(); editable while the JEV is still a draft.
+            $jevClassification = strtoupper(trim((string) ($body['jev_classification'] ?? 'REGULAR'))) ?: 'REGULAR';
+            if (!in_array($jevClassification, self::JEV_CLASSIFICATIONS, true) || $jevClassification === 'OPENING') {
+                $errors[] = 'jev_classification must be one of: REGULAR, ACCRUAL, DEPRECIATION, PREPAYMENTS, CLOSING.';
+            }
 
             // The NCA number this entry is for — key absent = unchanged; null / '' = taken off; anything else = that NCA number, as typed
             $keepRef = !array_key_exists('reference_id', $body);

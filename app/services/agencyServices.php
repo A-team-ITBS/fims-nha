@@ -10,10 +10,9 @@ use PHPMaker2024\FIMS\DataType;
 // Table   : fims.agency
 // Columns : agency_id (PK), name (varchar, NOT NULL, UNIQUE), is_active (bool,
 //           default true), created_at (timestamptz, default now — not
-//           client-settable), uacs_code (varchar(10), UNIQUE when set — the UACS
-//           department code, e.g. 18 = DPWH), acronym (varchar(50)) — both from
-//           "02 - alter_table/95", both optional; coa_account_id / sl_code /
-//           fund_cluster ("02 - alter_table/96", all optional)
+//           client-settable), acronym (varchar(50), "02 - alter_table/95", optional);
+//           coa_account_id / sl_code / fund_cluster ("02 - alter_table/96", all
+//           optional). (uacs_code was removed — "02 - alter_table/98".)
 //
 // The Funding Agency page (app/pages/funding_agency_page.php) reads the register
 // with fetchRegister(). An agency's General Ledger / Subsidiary Ledger accounts
@@ -75,7 +74,7 @@ class AgencyServices
 
     // -----------------------------------------------------------------------
     // The Funding Agency register — /agency/register
-    // Query: search (name / acronym / UACS code / GL or SL code), status (active |
+    // Query: search (name / acronym / GL or SL code), status (active |
     //        inactive | all), page, limit. Every row also carries its GL / SL account
     //        (gl_account_code / _title / _status, sl_account_code / _title / _status —
     //        read from the chart of accounts) and fund_count (the fund records —
@@ -93,7 +92,7 @@ class AgencyServices
             $search = trim((string) ($q['search'] ?? ''));
             if ($search !== '') {
                 $kw = App\QuotedValue('%'.$search.'%', DataType::STRING, 'DB');
-                $where[] = "(a.name ILIKE {$kw} OR a.acronym ILIKE {$kw} OR a.uacs_code ILIKE {$kw} OR gl.account_code ILIKE {$kw} OR sl.account_code ILIKE {$kw})";
+                $where[] = "(a.name ILIKE {$kw} OR a.acronym ILIKE {$kw} OR gl.account_code ILIKE {$kw} OR sl.account_code ILIKE {$kw})";
             }
             $status = strtolower(trim((string) ($q['status'] ?? '')));
             if ($status === 'active') {
@@ -115,7 +114,7 @@ class AgencyServices
                         sl.account_code AS sl_account_code, sl.account_title AS sl_account_title, sl.status AS sl_account_status,
                         ({$fund}) AS fund_count
                    FROM {$from} {$w}
-                  ORDER BY (a.uacs_code IS NULL), a.uacs_code, a.name
+                  ORDER BY a.name
                   LIMIT {$limit} OFFSET {$offset}",
                 'DB'
             ) ?: [];
@@ -154,11 +153,11 @@ class AgencyServices
         }
     }
 
-    // The checks create() and update() share on a name / UACS code / acronym. Returns an error message, or null when they are fine.
-    // $fields is normalised IN PLACE: a blank uacs_code / acronym / fund_cluster becomes null (stored as NULL).
+    // The checks create() and update() share on a name / acronym / fund cluster. Returns an error message, or null when they are fine.
+    // $fields is normalised IN PLACE: a blank acronym / fund_cluster becomes null (stored as NULL).
     private function checkIdentity(array &$fields, ?int $selfId): ?string
     {
-        foreach (['uacs_code', 'acronym', 'fund_cluster'] as $k) {
+        foreach (['acronym', 'fund_cluster'] as $k) {
             if (array_key_exists($k, $fields)) {
                 $v = trim((string) ($fields[$k] ?? ''));
                 $fields[$k] = $v === '' ? null : $v;
@@ -179,18 +178,6 @@ class AgencyServices
                 return "An agency named \"{$dup}\" already exists.";
             }
         }
-        if (isset($fields['uacs_code'])) {
-            if (!preg_match('/^[0-9A-Za-z][0-9A-Za-z \-]{0,9}$/', $fields['uacs_code'])) {
-                return 'The UACS Code is up to 10 letters, digits, spaces or hyphens — for example 18.';
-            }
-            $used = App\ExecuteScalar(
-                "SELECT name FROM {$this->table} WHERE uacs_code = ".App\QuotedValue($fields['uacs_code'], DataType::STRING, 'DB')." {$selfSql} LIMIT 1",
-                'DB'
-            );
-            if ($used) {
-                return "UACS Code {$fields['uacs_code']} is already used by {$used}.";
-            }
-        }
         if (isset($fields['acronym']) && mb_strlen($fields['acronym']) > 50) {
             return 'The Acronym is too long (50 characters at most).';
         }
@@ -205,6 +192,9 @@ class AgencyServices
     //   GL = an Active account whose code has 4 segments (1-06-03-010); SL = an Active child of it with the 5th segment (1-06-03-010-01).
     private const GL_CODE = '/^[0-9]-[0-9]{2}-[0-9]{2}-[0-9]{3}$/';
     private const GL_CODE_SQL = '^[0-9]-[0-9]{2}-[0-9]{2}-[0-9]{3}$';
+    // The GL account the pick list suggests FIRST: Accounts Payable (the parent payables account — what a vendor's sub-ledger goes under on the Vendors page). It is only a
+    // suggestion: glOptions() lists it first and flags it `recommended`; nothing is picked for the user and any other 4-segment GL account can still be chosen.
+    private const RECOMMENDED_GL_CODE = '2-01-01-010';
 
     private function coaRow(string $accountId): ?array
     {
@@ -212,6 +202,48 @@ class AgencyServices
             'SELECT account_id, account_code, account_title, account_type, status, TRIM(parent_account_id) AS parent_account_id FROM fims.chart_of_accounts WHERE account_id = '.App\QuotedValue($accountId, DataType::STRING, 'DB'),
             'DB'
         ) ?: null;
+    }
+
+    // The recommended GL (Accounts Payable, RECOMMENDED_GL_CODE) when it is there and Active — null otherwise. checkLedgers() still validates whatever is used.
+    private function recommendedGlRow(): ?array
+    {
+        return App\ExecuteRow(
+            "SELECT account_id, account_code FROM fims.chart_of_accounts WHERE account_code = ".App\QuotedValue(self::RECOMMENDED_GL_CODE, DataType::STRING, 'DB')." AND status = 'Active' LIMIT 1",
+            'DB'
+        ) ?: null;
+    }
+
+    // The sub-ledger a new agency gets under its GL account (create() with auto_ledger): an existing Active sub-ledger of that GL with the SAME title (any case) that no
+    // agency and no vendor already holds is reused — so an agency that is deleted and added again does not leave a second "DPWH" behind (deleting an agency never touches the
+    // chart of accounts) — otherwise the next GL-NN is created, as "+ Create Sub-Ledger Account" does (AccountingService::createChildAccount). Returns the account row
+    // + `created`, or an error message. Call it INSIDE the transaction that inserts the agency.
+    private function ledgerFor(string $glAccountId, string $title): array|string
+    {
+        $gl = $this->coaRow($glAccountId);
+        if (!$gl) {
+            return 'The GL account was not found in the chart of accounts.';
+        }
+        $q = static fn (string $v): string => App\QuotedValue($v, DataType::STRING, 'DB');
+        $hit = App\ExecuteRow(
+            'SELECT c.account_id, c.account_code, c.account_title FROM fims.chart_of_accounts c'
+            .' WHERE TRIM(c.parent_account_id) = '.$q((string) $gl['account_id'])
+            ." AND c.status = 'Active'"
+            .' AND c.account_code ~ '.$q('^'.$gl['account_code'].'-[^-]+$')
+            .' AND UPPER(TRIM(c.account_title)) = UPPER('.$q($title).')'
+            ." AND NOT EXISTS (SELECT 1 FROM {$this->table} a WHERE a.sl_code = c.account_id)"
+            .' AND NOT EXISTS (SELECT 1 FROM fims.vendors v WHERE v.sl_code = c.account_id)'
+            .' ORDER BY c.account_code LIMIT 1',
+            'DB'
+        );
+        if ($hit) {
+            return $hit + ['created' => false];
+        }
+        $made = (new AccountingService())->createChildAccount((string) $gl['account_id'], $title);
+        if (!($made['success'] ?? false) || empty($made['data'])) {
+            return (string) ($made['message'] ?? 'The sub-ledger could not be created.');
+        }
+
+        return $made['data'] + ['created' => true];
     }
 
     // The checks create() and update() share on coa_account_id / sl_code. $fields is normalised IN PLACE (blank → null; a changed GL without
@@ -275,7 +307,8 @@ class AgencyServices
 
     // -----------------------------------------------------------------------
     // The GL account picker — /agency/gl-options?search=
-    // Active accounts whose code has 4 segments (x-xx-xx-xxx), by code or title.
+    // Active accounts whose code has 4 segments (x-xx-xx-xxx), by code or title. Accounts Payable (RECOMMENDED_GL_CODE) comes first, flagged `recommended: true`
+    // (when it matches the search); the rest follow in code order.
     // -----------------------------------------------------------------------
     public function glOptions(string $search = '', int $limit = 30): array
     {
@@ -287,10 +320,15 @@ class AgencyServices
                 $kw = App\QuotedValue('%'.$search.'%', DataType::STRING, 'DB');
                 $where[] = "(account_code ILIKE {$kw} OR account_title ILIKE {$kw})";
             }
+            $rec = App\QuotedValue(self::RECOMMENDED_GL_CODE, DataType::STRING, 'DB');
             $rows = App\ExecuteRows(
-                'SELECT account_id, account_code, account_title, account_type FROM fims.chart_of_accounts WHERE '.implode(' AND ', $where)." ORDER BY account_code LIMIT {$limit}",
+                'SELECT account_id, account_code, account_title, account_type FROM fims.chart_of_accounts WHERE '.implode(' AND ', $where)." ORDER BY (account_code = {$rec}) DESC, account_code LIMIT {$limit}",
                 'DB'
             ) ?: [];
+            foreach ($rows as &$row) {
+                $row['recommended'] = trim((string) $row['account_code']) === self::RECOMMENDED_GL_CODE;
+            }
+            unset($row);
 
             return ['success' => true, 'data' => $rows];
         } catch (\Exception $e) {
@@ -361,11 +399,11 @@ class AgencyServices
     // -----------------------------------------------------------------------
     public function create(array $body): array
     {
+        $inTx = false;
         try {
             $allowedFields = [
                 'name',
                 'is_active',
-                'uacs_code',
                 'acronym',
                 'fund_cluster',
                 'coa_account_id',
@@ -383,8 +421,41 @@ class AgencyServices
             }
             $fields['name'] = trim((string) $fields['name']);
 
+            // `auto_ledger: true` (the Funding Agency page sends it for a NEW agency that has a GL picked and no SL): the agency gets its own sub-ledger under its GL account,
+            // titled with its name (or `sl_title`) — and, when the request names no GL at all, under Accounts Payable. Off unless asked for, so the other callers (the Trust Fund
+            // form's "new agency", the importers) never create accounts in the chart behind anyone's back.
+            $autoSl = false;
+            $slTitle = '';
+            if (filter_var($body['auto_ledger'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                if (trim((string) ($fields['coa_account_id'] ?? '')) === '' && ($ap = $this->recommendedGlRow())) {
+                    $fields['coa_account_id'] = $ap['account_id'];
+                }
+                if (trim((string) ($fields['coa_account_id'] ?? '')) !== '' && trim((string) ($fields['sl_code'] ?? '')) === '') {
+                    $slTitle = trim((string) ($body['sl_title'] ?? '')) ?: $fields['name'];
+                    if (mb_strlen($slTitle) > 255) {
+                        return ['success' => false, 'message' => 'The sub-ledger title must be 255 characters or fewer.'];
+                    }
+                    $autoSl = true;
+                }
+            }
+
             if ($msg = $this->checkIdentity($fields, null) ?? $this->checkLedgers($fields, null)) {
                 return ['success' => false, 'message' => $msg];
+            }
+
+            // the sub-ledger and the agency go in together: a refused agency (the name was taken a moment ago…) must not leave an account behind
+            $ledger = null;
+            if ($autoSl) {
+                App\Execute('BEGIN', 'DB');
+                $inTx = true;
+                $ledger = $this->ledgerFor((string) $fields['coa_account_id'], $slTitle);
+                if (is_string($ledger)) {
+                    App\Execute('ROLLBACK', 'DB');
+                    $inTx = false;
+
+                    return ['success' => false, 'message' => $ledger];
+                }
+                $fields['sl_code'] = $ledger['account_id'];
             }
 
             // Separate boolean fields from string fields
@@ -412,13 +483,36 @@ class AgencyServices
                     RETURNING agency_id";
 
             $row = App\ExecuteRow($sql, 'DB');
+            if ($inTx) {
+                App\Execute('COMMIT', 'DB');
+                $inTx = false;
+            }
 
-            return [
+            $out = [
                 'success' => true,
                 'message' => 'Agency created successfully.',
                 'agency_id' => $row['agency_id'] ?? null,
             ];
+            if ($ledger !== null) {
+                $out['coa_account_id'] = $fields['coa_account_id'];
+                $out['sl_code'] = $ledger['account_id'];
+                $out['sl_account_code'] = $ledger['account_code'];
+                $out['sl_created'] = $ledger['created'];
+                $out['message'] .= $ledger['created']
+                    ? " Sub-ledger {$ledger['account_code']} — {$ledger['account_title']} was created for it."
+                    : " It uses the existing sub-ledger {$ledger['account_code']} — {$ledger['account_title']}.";
+            }
+
+            return $out;
         } catch (\Exception $e) {
+            if ($inTx) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $rollbackError) {
+                    // the connection is already gone — nothing more to undo
+                }
+            }
+
             return ['success' => false, 'message' => $e->getMessage()];
         }
     }
@@ -437,7 +531,6 @@ class AgencyServices
             $allowedFields = [
                 'name',
                 'is_active',
-                'uacs_code',
                 'acronym',
                 'fund_cluster',
                 'coa_account_id',

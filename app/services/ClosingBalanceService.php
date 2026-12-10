@@ -27,6 +27,7 @@ class ClosingBalanceService
     private string $tableBooks     = 'fims.books';
     private string $tableSettingsStatus = 'fims.settings_status';
     private string $tableOpeningBalances = 'fims.opening_balances';
+    private string $tableClosingSchedule = 'fims.closing_schedule';
 
     // Government Equity — the Closing counterpart to Opening Balance's own offsetting account.
     private const EQUITY_ACCOUNT_CODE = '3-01-01-020';
@@ -79,6 +80,7 @@ class ClosingBalanceService
                     'is_locked' => $isLocked,
                     'unposted_jevs' => $unpostedJevs,
                     'unposted_count' => $unpostedCount,
+                    'schedule' => $this->activeSchedule($fy, $bid),
                 ],
             ];
         } catch (\Exception $e) {
@@ -227,6 +229,18 @@ class ClosingBalanceService
                 // now includes the net income we just swept).
                 $carryForward = $this->carryForwardToNextYear($fiscalYr, $bookId, $userId);
 
+                // Tell Accounting the book is closed and the closing JEV is posted, with a deep link to the
+                // Post-Closing Trial Balance for this same fiscal year / book. Best-effort and after the commit:
+                // the close already succeeded, so a notification hiccup must never turn it into a failure.
+                $this->notifyAccountingClosed($fiscalYr, $bookId, (string) $jev['jev_no'], $netIncome, $userId);
+
+                // Retire any open "closing scheduled" announcement for this FY/book — the deadline has been met.
+                App\Execute(
+                    "UPDATE {$this->tableClosingSchedule} SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP
+                     WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId} AND status = 'SCHEDULED'",
+                    'DB'
+                );
+
                 return [
                     'success' => true,
                     'message' => 'Fiscal year ' . $fiscalYr . ' closed successfully.',
@@ -246,6 +260,208 @@ class ClosingBalanceService
             App\LogError('ClosingBalanceService::closeFiscalYear ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to close the fiscal year.'];
+        }
+    }
+
+    /** The Accounting user levels notified when a fiscal year is closed: Officer, Section Chief, Division Manager,
+     *  Department Manager — the same roles that prepare/review/post the closing JEV (uac.user_levels). */
+    private const ACCOUNTING_LEVELS = [10, 13, 14, 15];
+
+    /**
+     * Notify Accounting that the book has been closed and its CLOSING JEV posted. User levels in this system are
+     * stored as a CSV on uac.users.user_level_id (uac.user_level_assignments is unused), so — like
+     * NotificationService::toNextActors() — we resolve the ACTIVE users holding an Accounting level and fan out one
+     * per-user notification each, deduped per (year, book, user) via event_key so re-closing a reversed year can't
+     * double-notify. Best-effort and wrapped: a notification problem can never affect the already-committed close.
+     */
+    /** The ACTIVE users holding an Accounting level — the notification audience for both the "closing scheduled"
+     *  heads-up and the "books closed" announcement. Levels live as a CSV on uac.users.user_level_id (the
+     *  uac.user_level_assignments table is unused here), same resolution as NotificationService::toNextActors(). */
+    private function accountingUserIds(): array
+    {
+        $levels = implode(',', self::ACCOUNTING_LEVELS);
+        $rows = App\ExecuteRows(
+            "SELECT DISTINCT u.user_id
+             FROM uac.users u
+             WHERE COALESCE(u.is_active, TRUE)
+               AND EXISTS (
+                 SELECT 1 FROM regexp_split_to_table(COALESCE(u.user_level_id, ''), ',') AS part(id)
+                 WHERE part.id ~ '^\\s*-?\\d+\\s*\$' AND TRIM(part.id)::int IN ({$levels})
+               )",
+            'DB'
+        ) ?: [];
+
+        return array_values(array_filter(array_map(static fn ($r) => (int) ($r['user_id'] ?? 0), $rows), static fn ($v) => $v > 0));
+    }
+
+    private function notifyAccountingClosed(int $fiscalYr, int $bookId, string $jevNo, float $netIncome, int $userId): void
+    {
+        try {
+            $ids = $this->accountingUserIds();
+            if (!$ids) {
+                return;
+            }
+
+            $bookName = (string) App\ExecuteScalar("SELECT name FROM {$this->tableBooks} WHERE book_id = {$bookId}", 'DB');
+            $result   = $netIncome >= 0
+                ? 'Net Income of ' . number_format($netIncome, 2)
+                : 'Net Loss of ' . number_format(abs($netIncome), 2);
+            $subject  = "Books closed — FY {$fiscalYr}" . ($bookName !== '' ? " ({$bookName})" : '');
+            $body     = "The books for fiscal year {$fiscalYr}" . ($bookName !== '' ? " — {$bookName}" : '')
+                . " have been closed. Closing Journal Entry Voucher {$jevNo} is posted, sweeping the year's {$result} to Government Equity. "
+                . "Open the Post-Closing Trial Balance to review.";
+            // Must start with "/" — NotificationService::safeLink() drops anything that isn't a relative same-origin path.
+            $link     = "/TrialBalancePage?stage=postclosing&fiscal_yr={$fiscalYr}&book_id={$bookId}";
+
+            foreach ($ids as $uid) {
+                NotificationService::toUser($uid, $subject, $body, $link, [
+                    'sender_id' => $userId > 0 ? $userId : null,
+                    'event_key' => "closing:{$fiscalYr}:{$bookId}:{$uid}",
+                ]);
+            }
+        } catch (\Throwable $e) {
+            App\LogError('ClosingBalanceService::notifyAccountingClosed ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * POST /closing_balance/announce
+     * Announce an intent to close FY/book on a target cut-off date, giving Accounting a grace window to post or
+     * approve still-pending JEVs before then. Supersedes any earlier SCHEDULED announcement for the same FY/book,
+     * records the deadline (fims.closing_schedule), and notifies the Accounting team (with the pending-JEV list).
+     * The actual close stays a separate, manual step (closeFiscalYear).
+     */
+    public function announceClosing(int $fiscalYr, int $bookId, string $targetDate, int $userId): array
+    {
+        try {
+            if ($fiscalYr <= 0 || (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableFiscal} WHERE fiscal_yr = {$fiscalYr}", 'DB') === 0) {
+                return ['success' => false, 'message' => 'Valid fiscal_yr is required.'];
+            }
+            if ($bookId <= 0 || (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableBooks} WHERE book_id = {$bookId}", 'DB') === 0) {
+                return ['success' => false, 'message' => 'Valid book_id is required.'];
+            }
+            // Accept "YYYY-MM-DD", "YYYY-MM-DDTHH:MM" or "… HH:MM(:SS)"; must be a real, future moment.
+            $ts = strtotime(str_replace('T', ' ', trim($targetDate)));
+            if ($ts === false) {
+                return ['success' => false, 'message' => 'A valid target close date is required.'];
+            }
+            if ($ts <= time()) {
+                return ['success' => false, 'message' => 'The target close date must be in the future.'];
+            }
+            $targetSql = date('Y-m-d H:i:s', $ts);
+
+            $alreadyClosed = App\ExecuteRow(
+                "SELECT jev.jev_no FROM {$this->tableJev} jev
+                 JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+                 WHERE jev.fiscal_yr = {$fiscalYr} AND jev.book_id = {$bookId}
+                   AND jev.jev_classification = 'CLOSING' AND st.name = 'POSTED'",
+                'DB'
+            );
+            if ($alreadyClosed) {
+                return ['success' => false, 'message' => "Fiscal year {$fiscalYr} is already closed for this book ({$alreadyClosed['jev_no']})."];
+            }
+
+            App\Execute('BEGIN', 'DB');
+            try {
+                App\Execute(
+                    "UPDATE {$this->tableClosingSchedule} SET status = 'CANCELLED'
+                     WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId} AND status = 'SCHEDULED'",
+                    'DB'
+                );
+                $row = App\ExecuteRow(
+                    "INSERT INTO {$this->tableClosingSchedule} (fiscal_yr, book_id, target_date, status, announced_by)
+                     VALUES ({$fiscalYr}, {$bookId}, " . App\QuotedValue($targetSql, App\DataType::STRING, 'DB') . ", 'SCHEDULED', "
+                        . ($userId > 0 ? (int) $userId : 'NULL') . ')
+                     RETURNING id',
+                    'DB'
+                );
+                App\Execute('COMMIT', 'DB');
+            } catch (\Exception $e) {
+                App\Execute('ROLLBACK', 'DB');
+                throw $e;
+            }
+            $scheduleId = (int) ($row['id'] ?? 0);
+
+            [$unpostedJevs, $unpostedCount] = $this->findUnpostedJevs($fiscalYr, $bookId);
+            $this->notifyAccountingClosingScheduled($fiscalYr, $bookId, $ts, $scheduleId, $unpostedJevs, $unpostedCount, $userId);
+
+            return [
+                'success' => true,
+                'message' => 'Closing announced for ' . date('M j, Y g:i A', $ts) . '. Accounting has been notified.',
+                'data' => [
+                    'schedule_id' => $scheduleId,
+                    'target_date' => $targetSql,
+                    'unposted_jevs' => $unpostedJevs,
+                    'unposted_count' => $unpostedCount,
+                ],
+            ];
+        } catch (\Exception $e) {
+            App\LogError('ClosingBalanceService::announceClosing ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to announce the closing.'];
+        }
+    }
+
+    /** The active SCHEDULED announcement for this FY/book (for the preview banner), or null. */
+    private function activeSchedule(int $fiscalYr, ?int $bookId): ?array
+    {
+        if (!$bookId) {
+            return null;
+        }
+        // target_date_fmt is formatted here (e.g. "Dec 20, 2026 5:00 PM") so the page never has to parse Postgres'
+        // "+08" timezone text, which browsers reject (Invalid Date).
+        $row = App\ExecuteRow(
+            "SELECT cs.id, cs.target_date,
+                    to_char(cs.target_date, 'FMMon FMDD, YYYY FMHH12:MI AM') AS target_date_fmt,
+                    cs.announced_at,
+                    TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS announced_by_name
+             FROM {$this->tableClosingSchedule} cs
+             LEFT JOIN uac.users u ON u.user_id = cs.announced_by
+             WHERE cs.fiscal_yr = {$fiscalYr} AND cs.book_id = {$bookId} AND cs.status = 'SCHEDULED'
+             ORDER BY cs.id DESC LIMIT 1",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
+    /**
+     * Heads-up to Accounting that a close is coming: the deadline plus the pending JEVs they need to post/approve
+     * first. One per-user notification, linked to the Journal Entry Voucher page so recipients can act. event_key is
+     * per announcement (schedule id) + user, so each new announcement notifies afresh but one announcement can't
+     * double-send. Best-effort — never affects the announcement itself.
+     */
+    private function notifyAccountingClosingScheduled(int $fiscalYr, int $bookId, int $targetTs, int $scheduleId, array $pendingJevs, int $pendingCount, int $userId): void
+    {
+        try {
+            $ids = $this->accountingUserIds();
+            if (!$ids) {
+                return;
+            }
+            $bookName = (string) App\ExecuteScalar("SELECT name FROM {$this->tableBooks} WHERE book_id = {$bookId}", 'DB');
+            $when     = date('M j, Y g:i A', $targetTs);
+            $subject  = "Closing scheduled — FY {$fiscalYr}" . ($bookName !== '' ? " ({$bookName})" : '') . " on {$when}";
+
+            if ($pendingCount > 0) {
+                $names = array_slice(array_map(static fn ($j) => (string) ($j['jev_no'] ?? ''), $pendingJevs), 0, 8);
+                $more  = $pendingCount > count($names) ? ' and ' . ($pendingCount - count($names)) . ' more' : '';
+                $action = "Please post or approve the {$pendingCount} pending Journal Entry Voucher(s) before then: "
+                    . implode(', ', array_filter($names)) . $more . '.';
+            } else {
+                $action = 'No Journal Entry Vouchers are pending — the books are ready to close.';
+            }
+            $body = "The books for fiscal year {$fiscalYr}" . ($bookName !== '' ? " — {$bookName}" : '')
+                . " are scheduled to be closed on {$when}. {$action}";
+            $link = '/JournalEntryVoucher';
+
+            foreach ($ids as $uid) {
+                NotificationService::toUser($uid, $subject, $body, $link, [
+                    'sender_id' => $userId > 0 ? $userId : null,
+                    'event_key' => "closing-sched:{$scheduleId}:{$uid}",
+                ]);
+            }
+        } catch (\Throwable $e) {
+            App\LogError('ClosingBalanceService::notifyAccountingClosingScheduled ' . $e->getMessage());
         }
     }
 
