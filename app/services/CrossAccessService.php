@@ -42,6 +42,101 @@ class CrossAccessService
     /** Of those, the three TREASURY's own summary cards cover (Reversion has no card — it's a plain filter option). */
     private const STAT_TYPES = ['CROSS_ACCESS', 'INTER_ACCOUNT', 'POOL_MOVEMENT'];
 
+    // Movement/Pool Requests scoping: Treasury (rc_id '014') is the approver — it reviews
+    // everyone's queue, so it's never restricted. Everyone else (FMD and any other requester)
+    // only sees requests THEY submitted (requested_by = them), same split as "Treasury approves;
+    // FMD requests and uploads" — OR, for a true Regional account (rc_id tagged directly on
+    // fims.bank_accounts, e.g. R01-R11), requests that touch THEIR OWN account even if someone
+    // else in that region submitted it. (FMD/Accounting/GSD/Treasury share untagged Main Office
+    // bank accounts — bank_accounts.rc_id is NULL for all of them — so requested_by is the only
+    // signal that works for a Department-level requester like FMD; the OR covers both cases.)
+    private const RC_TREASURY = '014'; // Treasury Department
+
+    private function isTreasuryUser(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        try {
+            return GlobalService::getUserRcId($userId) === self::RC_TREASURY;
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
+
+    // uac.users.user_level_id = '-1' is the built-in "System Administrator" level (see
+    // uac.user_levels — "bypasses all permission checks") — a Super Admin should see
+    // everything on this page regardless of their own rc_id, same as Treasury for the data
+    // scope, but ALSO still get both sides of the request workflow's buttons (Request/Upload
+    // AND Approve/Reject/Generate), unlike Treasury which never requests.
+    private function isSuperAdmin(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+
+        return (string) App\ExecuteScalar('SELECT user_level_id FROM uac.users WHERE user_id = ' . $userId, 'DB') === '-1';
+    }
+
+    /** Bypasses the requested_by/account restriction entirely — Treasury (approves everyone's
+     *  queue) or a Super Admin (sees everything, period). */
+    private function seesAllRequests(int $userId): bool
+    {
+        return $this->isTreasuryUser($userId) || $this->isSuperAdmin($userId);
+    }
+
+    private function currentUserRcId(int $userId): ?string
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        try {
+            return GlobalService::getUserRcId($userId);
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    /** "requested_by = me" alone means every other FMD officer sees nothing but their OWN
+     *  individual submissions — on a shared department queue that's the actual bug behind
+     *  "nothing shows on all FMD accounts": the 5 test requests in this DB were submitted by
+     *  treasury_officer/superadmin, not by the specific FMD user_id being tested, so a strict
+     *  per-user match hides even same-department requests. Broadened to "requested by anyone in
+     *  MY OWN rc_id" (department) — any FMD officer sees every other FMD officer's requests, not
+     *  just their own — via requested_by joined back to uac.users.rc_id, since the request row
+     *  itself has no rc_id column of its own. */
+    private function requesterDeptFilter(string $alias, string $rcId): string
+    {
+        return "EXISTS (SELECT 1 FROM uac.users ru WHERE ru.user_id = {$alias}.requested_by AND ru.rc_id = {$this->str($rcId)})";
+    }
+
+    /** Feeds the page's own UI gating (ca.canRequest/ca.canApprove) — same rule
+     *  getMovementRequests()/getPoolRequests() already enforce server-side on the data; this just
+     *  lets the frontend hide Treasury-only buttons (Approve/Reject/Generate FTLA) from FMD and
+     *  FMD-only buttons (Request Movement/Request New Pool/Upload Document) from Treasury,
+     *  instead of showing controls that would just fail server-side anyway. A Super Admin gets
+     *  both — "show all" — rather than being treated as Treasury-only. */
+    public function getCurrentUserScope(int $userId): array
+    {
+        $isTreasury = $this->isTreasuryUser($userId);
+        $isSuperAdmin = $this->isSuperAdmin($userId);
+
+        return ['success' => true, 'data' => [
+            'can_request' => !$isTreasury || $isSuperAdmin,
+            'can_approve' => $isTreasury || $isSuperAdmin,
+        ]];
+    }
+
+    /** member_accounts (jsonb array of {bank_account_id,...}) EXISTS-match against $rcId. */
+    private function poolMemberRcFilter(string $alias, string $rcId): string
+    {
+        return "EXISTS (
+            SELECT 1 FROM jsonb_array_elements({$alias}.member_accounts) m
+            JOIN {$this->tableBank} mba ON mba.bank_account_id = (m->>'bank_account_id')::int
+            WHERE mba.rc_id = {$this->str($rcId)}
+        )";
+    }
+
     // ── small SQL helpers (same shape as FtlaService's) ──
 
     private function str(mixed $v): string
@@ -584,7 +679,7 @@ class CrossAccessService
     private string $tableMovementRequests = 'fims.cross_access_requests';
     private string $tablePoolRequests     = 'fims.cash_pool_requests';
 
-    public function getMovementRequests(array $params): array
+    public function getMovementRequests(array $params, int $userId = 0): array
     {
         try {
             $where = ['1=1'];
@@ -594,29 +689,59 @@ class CrossAccessService
             if (!empty($params['transfer_type'])) {
                 $where[] = 'r.transfer_type = ' . $this->str(strtoupper((string) $params['transfer_type']));
             }
+            if (!$this->seesAllRequests($userId)) {
+                $rcId = $this->currentUserRcId($userId);
+                $cond = "r.requested_by = {$userId}";
+                if ($rcId !== null) {
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)})";
+                }
+                $where[] = $cond;
+            }
             $whereSql = implode(' AND ', $where);
 
             $page  = max(1, (int) ($params['page'] ?? 1));
             $limit = max(1, (int) ($params['page_size'] ?? 15));
-            $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableMovementRequests} r WHERE {$whereSql}", 'DB');
+            $joinSql = "FROM {$this->tableMovementRequests} r
+                 LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
+                 LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
+                 WHERE {$whereSql}";
+            $total = (int) App\ExecuteScalar("SELECT COUNT(*) {$joinSql}", 'DB');
             $rows  = App\ExecuteRowsAssociative(
                 "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
                         tb.account_name AS to_account_name, tb.bank_name AS to_bank_name
-                 FROM {$this->tableMovementRequests} r
-                 LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
-                 LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
-                 WHERE {$whereSql}
+                 {$joinSql}
                  ORDER BY r.status = 'PENDING' DESC, r.requested_at DESC
                  LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $rows, 'total' => $total];
+            return ['success' => true, 'data' => $this->withSupportingDocumentViewUrls($rows), 'total' => $total];
         } catch (\Exception $e) {
             App\LogError('CrossAccessService::getMovementRequests ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to load Movement Requests.'];
         }
+    }
+
+    // supporting_document_url stores a stable reference — the object-storage key POST
+    // /upload/file returns (see uploadMovementDocument()) — never a browsable URL by itself (an
+    // object key isn't public, and a presigned view URL expires after an hour, so one can't just
+    // be stored once and reused). Each read resolves a fresh supporting_document_view_url via
+    // FileUploadServices::viewUrlFor(), same "resolve on read" precedent as Collections' own
+    // withDepositSlipViewUrls()/FTLA's _resolveAttachmentUrls() — the page's own "Document ↗"
+    // link must use THIS field, not the raw stored key (that 404s as a bare storage path).
+    private function withSupportingDocumentViewUrls(array $rows): array
+    {
+        if (!$rows) {
+            return $rows;
+        }
+        $fileUploads = new FileUploadServices();
+
+        return array_map(static function (array $row) use ($fileUploads) {
+            $row['supporting_document_view_url'] = $fileUploads->viewUrlFor($row['supporting_document_url'] ?? null);
+
+            return $row;
+        }, $rows);
     }
 
     public function requestMovement(array $body, int $userId): array
@@ -646,16 +771,19 @@ class CrossAccessService
         if ($transferType === 'REVERSION' && $reversesId <= 0) {
             return ['success' => false, 'message' => 'Select which outstanding transfer this Reversion reverses.'];
         }
+        $isTemporary = !empty($body['is_temporary']);
 
         try {
             $row = App\ExecuteRow(
                 "INSERT INTO {$this->tableMovementRequests}
                     (transfer_type, from_bank_account_id, to_bank_account_id, transfer_date,
-                     transfer_amount, purpose, justification, reverses_transfer_id, status, requested_by, requested_at)
+                     transfer_amount, purpose, justification, reverses_transfer_id, is_temporary,
+                     repayment_due_date, status, requested_by, requested_at)
                  VALUES (
                     {$this->str($transferType)}, {$this->intOrNull($fromId ?: null)}, {$toId},
                     {$this->dateOrNull($body['transfer_date'] ?? null)}, {$this->decimal($amount)},
                     {$this->str($purpose)}, {$this->str($justification)}, {$this->intOrNull($reversesId ?: null)},
+                    " . ($isTemporary ? 'TRUE' : 'FALSE') . ', ' . $this->dateOrNull($isTemporary ? ($body['repayment_due_date'] ?? null) : null) . ",
                     'PENDING', {$userId}, CURRENT_TIMESTAMP
                  ) RETURNING request_id",
                 'DB'
@@ -669,14 +797,80 @@ class CrossAccessService
         }
     }
 
+    // Approve -> Upload Document -> Generate (see migration "97 - cross_access_requests_add_
+    // document_upload_stage.sql"): FMD requests -> Treasury approves (this method — just a
+    // review decision, no FTLA yet) -> FMD uploads the approved supporting document
+    // (uploadMovementDocument()), which now auto-chains straight into generateMovementFtla() —
+    // Treasury no longer has to come back and click a separate "Generate FTLA" button once the
+    // document is attached. generateMovementFtla() itself is kept as a standalone method/endpoint
+    // purely as a manual retry path for the rare case the auto-chain's FtlaService::create() call
+    // fails right after upload (document attached, DOCUMENT_UPLOADED, but no FTLA yet).
     public function approveMovementRequest(int $id, int $userId): array
     {
-        $req = App\ExecuteRow("SELECT * FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
         if (!$req) {
             return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
         }
         if ($req['status'] !== 'PENDING') {
             return ['success' => false, 'message' => "Movement Request #{$id} is already {$req['status']}."];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'APPROVED', reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        return ['success' => true, 'message' => "Movement Request #{$id} approved — awaiting the approved supporting document before the FTLA can be generated."];
+    }
+
+    /** FMD's step after Treasury's approval — attaches the approved supporting document (already
+     *  uploaded via the shared /api/upload/file endpoint, same as Collections' deposit slip),
+     *  then immediately generates the FTLA — no separate Treasury click needed. */
+    public function uploadMovementDocument(int $id, string $documentUrl, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT request_id, status FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'APPROVED') {
+            return ['success' => false, 'message' => "Movement Request #{$id} must be Approved before a supporting document can be uploaded (currently {$req['status']})."];
+        }
+        if ($documentUrl === '') {
+            return ['success' => false, 'message' => 'A supporting document is required.'];
+        }
+
+        App\Execute(
+            "UPDATE {$this->tableMovementRequests} SET
+                status = 'DOCUMENT_UPLOADED', supporting_document_url = {$this->str($documentUrl)},
+                document_uploaded_by = {$userId}, document_uploaded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE request_id = {$id}",
+            'DB'
+        );
+
+        // Auto-chain straight into FTLA generation — see this method's own docblock. If this
+        // leg fails (e.g. FtlaService::create() rejects it), the document is still attached and
+        // status stays DOCUMENT_UPLOADED for a manual retry via generateMovementFtla()/"Generate
+        // FTLA", so nothing is lost — just report the upload succeeded but generation didn't.
+        $generated = $this->generateMovementFtla($id, $userId);
+        if (!($generated['success'] ?? false)) {
+            return ['success' => true, 'message' => "Supporting document uploaded for Movement Request #{$id}, but FTLA generation failed: " . ($generated['message'] ?? 'unknown error') . ' You can retry generation once the issue is resolved.'];
+        }
+
+        return $generated;
+    }
+
+    /** Treasury's final step — the actual FtlaService::create() call this used to make
+     *  immediately on approval, now gated on the approved supporting document being on file. */
+    public function generateMovementFtla(int $id, int $userId): array
+    {
+        $req = App\ExecuteRow("SELECT * FROM {$this->tableMovementRequests} WHERE request_id = {$id}", 'DB');
+        if (!$req) {
+            return ['success' => false, 'message' => "Movement Request #{$id} not found.", 'httpCode' => 404];
+        }
+        if ($req['status'] !== 'DOCUMENT_UPLOADED') {
+            return ['success' => false, 'message' => "Movement Request #{$id} needs its approved supporting document uploaded before the FTLA can be generated (currently {$req['status']})."];
         }
 
         $ftla = new FtlaService();
@@ -688,6 +882,8 @@ class CrossAccessService
             'transfer_amount'      => $req['transfer_amount'],
             'purpose'              => $req['purpose'],
             'reverses_transfer_id' => $req['reverses_transfer_id'],
+            'is_temporary'         => $req['is_temporary'],
+            'repayment_due_date'   => $req['repayment_due_date'],
             // Same convention as Cash Movements/Pool Movement's own direct-create path — always
             // DRAFT so it lands in FTLA Preparation for review before anyone submits it onward.
             'status'               => 'DRAFT',
@@ -698,13 +894,13 @@ class CrossAccessService
 
         App\Execute(
             "UPDATE {$this->tableMovementRequests} SET
-                status = 'APPROVED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
-                reviewed_by = {$userId}, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                status = 'GENERATED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
+                generated_by = {$userId}, generated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
              WHERE request_id = {$id}",
             'DB'
         );
 
-        return ['success' => true, 'message' => 'Movement Request approved — FTLA ' . ($result['data']['ftla_number'] ?? '') . ' created.', 'data' => $result['data']];
+        return ['success' => true, 'message' => 'FTLA ' . ($result['data']['ftla_number'] ?? '') . ' generated for Movement Request #' . $id . '.', 'data' => $result['data']];
     }
 
     public function rejectMovementRequest(int $id, array $body, int $userId): array
@@ -738,12 +934,21 @@ class CrossAccessService
     // stored data. Editing an existing pool is untouched.
     // ══════════════════════════════════════════════════════
 
-    public function getPoolRequests(array $params): array
+    public function getPoolRequests(array $params, int $userId = 0): array
     {
         try {
             $where = ['1=1'];
             if (!empty($params['status'])) {
                 $where[] = 'status = ' . $this->str(strtoupper((string) $params['status']));
+            }
+            if (!$this->seesAllRequests($userId)) {
+                $rcId = $this->currentUserRcId($userId);
+                $cond = "requested_by = {$userId}";
+                if ($rcId !== null) {
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter((string) $this->tablePoolRequests, $rcId)
+                        . ' OR ' . $this->poolMemberRcFilter((string) $this->tablePoolRequests, $rcId) . ')';
+                }
+                $where[] = $cond;
             }
             $whereSql = implode(' AND ', $where);
 

@@ -950,6 +950,27 @@ function ftlreq_close() {
     window._ftlaApp?._closeModal('modal-ftla-request');
 }
 
+/** ?open=<fund_transfer_id> opens that existing record's edit/status modal directly — e.g. the
+ *  Cash Movements tab's "Go to FTLA ↗" button on cross-access-and-reversion-page.php, which
+ *  otherwise duplicated this page's own View/Edit instead of just linking to it. Works whether
+ *  this script is running standalone (FtlaPage) or embedded (CheckDisbursementVoucherPage's
+ *  "FTLA" tab, #cpFtla) — same "click the outer CP tab first, if it exists" precedent
+ *  ftlreq_openFromUrl() already uses for ?ftla_request=1. */
+function ftl_openFromUrl(tries = 0) {
+    const q = new URLSearchParams(location.search);
+    const id = q.get('open');
+    if (!id) return;
+    if (typeof ftlm_open !== 'function') {
+        if (tries < 50) setTimeout(() => ftl_openFromUrl(tries + 1), 100);
+
+        return;
+    }
+    history.replaceState(null, '', location.pathname); // a refresh must not reopen it
+    document.querySelector('#cpTabNav [data-cp-tab="ftla"]')?.click();
+    document.querySelector('#ftla-tabs [data-tab="list"]')?.click();
+    ftlm_open(parseInt(id, 10));
+}
+
 /** FtlaPage?ftla_request=1&amount=…&particulars=…&subject=… opens the memo form filled in (once the page's app is ready), then clears the URL. */
 function ftlreq_openFromUrl(tries = 0) {
     const q = new URLSearchParams(location.search);
@@ -1095,6 +1116,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     ftlreq_openFromUrl();
+    ftl_openFromUrl();
     ftlreq_gateByRegion();
 });
 </script>
