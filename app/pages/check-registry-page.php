@@ -20,9 +20,8 @@
  * client-side from the same /registry/list rows already loaded, not a
  * separate top-of-page alert banner.
  *
- * Markup/CSS classes (fims-page-header, fims-stat-grid, fims-table-panel,
- * fims-modal-overlay, etc.) match _shared/css/nha-fims.css, same convention as
- * check-disbursement-voucher-page.php.
+ * Markup/CSS classes (fims-stat-grid, fims-table-panel, fims-modal-overlay,
+ * the fims-treasury navy look, etc.) come from _shared/css/nha-fims.css.
  */
 
 namespace PHPMaker2024\FIMS;
@@ -31,7 +30,7 @@ $crCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 ?>
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $crCssVer ?>" />
 
-<div class="fims-wrap" id="crModule">
+<div class="fims-wrap fims-treasury" id="crModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -179,21 +178,8 @@ $crCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 </div>
 
 <style>
-/* Dark-blue theme: same convention as check-disbursement-voucher-page.php's
-   #cpModule — this module's KPI cards/buttons use the brand blue-shade
-   family instead of the shared rainbow accents, scoped to #crModule only. */
-#crModule .fims-card-blue,
-#crModule .fims-card-green,
-#crModule .fims-card-amber,
-#crModule .fims-card-red,
-#crModule .fims-card-gray,
-#crModule .fims-card-indigo,
-#crModule .fims-card-violet { --fims-card-color: #000E3E; }
-
-#crModule .fims-btn-primary { background:#000E3E; color:#fff; }
-#crModule .fims-btn-primary:hover { background:#000a2e; color:#fff; }
-#crModule .fims-btn-outline { color:#000E3E; border-color:#000E3E; }
-#crModule .fims-btn-outline:hover { background:#000E3E; color:#fff; }
+/* The navy KPI cards and buttons are the fims-treasury kit on the page root (_shared/css/nha-fims.css). This page keeps its own
+   dark mode (below), so it doesn't use fims-treasury-dark. */
 
 /* Bank-account group header row inside #registryTable's tbody (not a real
    <thead> — it repeats once per bank account among the data rows), its bank
