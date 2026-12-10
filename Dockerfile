@@ -1,4 +1,4 @@
-FROM php:8.2-fpm
+FROM php:8.4-fpm
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -47,7 +47,7 @@ RUN pecl install imagick && docker-php-ext-enable imagick
 
 # Install Node.js (NodeSource) — required by the DOCX generation scripts
 # (scripts/gen_*_docx.js), which PHP invokes via exec('node ...').
-RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 

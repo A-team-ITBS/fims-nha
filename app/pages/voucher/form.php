@@ -143,6 +143,8 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ap-table td:nth-child(1) { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-base); letter-spacing: .02em; }
 #vf-root .vf-ap-table td:nth-child(3), #vf-root .vf-ap-table td:nth-child(4) { text-align: right; }
 #vf-root .vf-ap-table tr.vf-ap-total td { font-weight: 700; border-bottom: 0; }
+#vf-root .vf-ap-table .vf-ap-sl { margin-top: 4px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ap-table .vf-ap-sl > span { font-size:var(--fs-xs); font-weight: 700; letter-spacing: .04em; margin-right: 6px; }
 #vf-root .vf-ap-table tr.vf-ap-empty td { text-align: center; color: var(--afims-text-muted, #62657E); padding: 18px; }
 #vf-root .vf-ap-table tr.vf-ap-bad td:nth-child(3), #vf-root .vf-ap-table tr.vf-ap-bad td:nth-child(4) { color: var(--afims-danger-text, #8F222D); }
 #vf-root .vf-vat-types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -208,6 +210,10 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt { padding: 4px 10px; font-size:var(--fs-sm); }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate { grid-column: 2; grid-row: 1; margin: 0; padding-right: 14px; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: the deduction recalc reads them) */
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt, #vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { display: none; }
+/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
+#vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wamt { display: block; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate input, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt input {
     width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
 }
@@ -895,7 +901,7 @@ function vf_bindEvents() {
     });
     $vf('vf-vendor').addEventListener('change', vf_onVendorChange);
     $vf('vf-po-number').addEventListener('change', () => vf_checkPoIar());
-    $vf('vf-po-number').addEventListener('input', () => { $vf('vf-po-warn').style.display = 'none'; }); // stale until re-checked on change
+    $vf('vf-po-number').addEventListener('input', () => { $vf('vf-po-warn').style.display = 'none'; vf_renderAcctPreview(); }); // stale until re-checked on change; a PO switches the entry's debit to Accounts Payable 1
     vf_bindMoneyInput($vf('vf-gross'));
     vf_bindMoneyInput($vf('vf-budget'));
     vf_bindMoneyInput($vf('vf-obligation'));
@@ -1505,6 +1511,11 @@ function vf_renderAcctPreview() {
         const amt = vf_numVal(inp.value), r = byKey[inp.dataset.key];
         if (r && amt > 0) drs.push({ code: r.code || '', desc: r.text || title(r.code), amt });
     });
+    // A PO / Contract (typed, or carried by a selected RFA): the liability was already booked at the IAR (Cr Accounts Payable 1), so
+    // the DV debits GL 2-01-01-010 / SL 2-01-01-010-01 Accounts Payable 1 instead of the RFA's expense account — same as readone.php's
+    // vje_hasPoContract(). Not for an Admin Fee DV, whose entry is its own (AdminFeeService::entryFor()).
+    const hasPo = !vf_adminFeeId && !!($vf('vf-po-number').value.trim() || vf_selectedRfaIds.some(id => String(vf_rfas[id]?.po_number || '').trim()));
+    if (hasPo) drs.forEach(d => { d.code = '2-01-01-010-01'; d.desc = title('2-01-01-010-01') || 'Accounts Payable 1'; });
 
     let credited = 0;
     vf_dedRows().forEach(row => {
@@ -1556,9 +1567,17 @@ function vf_renderAcctPreview() {
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((a, d) => a + d.amt, 0), totalCr = crs.reduce((a, d) => a + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
+    // An Accounts Payable sub-ledger (2-01-01-010-xx, e.g. Accounts Payable 1) shows as Accounting's grid shows it: the GL on the line,
+    // the SL under it (readone.php vje_renderSlLine()).
+    const acctCells = (r, cr) => {
+        const code = String(r.code || '');
+        if (!code.startsWith('2-01-01-010-')) return `<td>${vf_esc(code)}</td><td${cr ? ' class="vf-ap-cr"' : ''}>${vf_esc(r.desc)}</td>`;
+        return `<td>2-01-01-010<div class="vf-ap-sl"><span>SL</span>${vf_esc(code)}</div></td>`
+            + `<td${cr ? ' class="vf-ap-cr"' : ''}>${vf_esc(title('2-01-01-010') || 'Accounts Payable')}<div class="vf-ap-sl">${vf_esc(r.desc)}</div></td>`;
+    };
     body.innerHTML =
-        drsGrouped.map(d => `<tr><td>${vf_esc(d.code)}</td><td>${vf_esc(d.desc)}</td><td>${money(d.amt)}</td><td></td></tr>`).join('')
-        + crsGrouped.map(c => `<tr><td>${vf_esc(c.code)}</td><td class="vf-ap-cr">${vf_esc(c.desc)}</td><td></td><td>${money(c.amt)}</td></tr>`).join('')
+        drsGrouped.map(d => `<tr>${acctCells(d, false)}<td>${money(d.amt)}</td><td></td></tr>`).join('')
+        + crsGrouped.map(c => `<tr>${acctCells(c, true)}<td></td><td>${money(c.amt)}</td></tr>`).join('')
         + `<tr class="vf-ap-total${bad ? ' vf-ap-bad' : ''}"><td></td><td>Total</td><td>${money(totalDr)}</td><td>${money(totalCr)}</td></tr>`;
 }
 
@@ -1828,6 +1847,11 @@ function vf_addVatLine(idx, d, saved) {
     div.querySelector('.vf-ded-rate').addEventListener('input', () => vf_recalc());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
+        // Exclusive shows Rate/Amount and defaults the rate to the statutory 12%; leaving Exclusive
+        // clears it, since the Rate/Amount inputs are hidden for the other options.
+        const rateEl = div.querySelector('.vf-ded-rate');
+        if (r.value === 'exclusive') { if (!rateEl.value) rateEl.value = VF_VAT_RATE; }
+        else rateEl.value = '';
         vf_recalc(); // vf_syncVat() + vf_syncAtcBases(): the ATC rows follow the new base, keeping their split
     }));
     vf_recalc();
