@@ -929,6 +929,9 @@ class PoDrService
             }
             if ($found) {
                 App\Execute("UPDATE {$this->h} SET line_transaction = " . $this->jsonSql($drs) . ' WHERE po_number = ' . $this->q($poNumber), 'DB');
+                // the reference number of the JEV (journal_entry_vouchers.doc_ref_no): the delivery receipt number it records, like the SWA number of an infrastructure record's JEV
+                // (Treasury / Collections JEVs do the same with their own source document); only an empty one is filled
+                App\Execute("UPDATE fims.journal_entry_vouchers SET doc_ref_no = " . $this->q(mb_substr($drNumber, 0, 50)) . " WHERE jev_id = " . (int) $jevId . " AND COALESCE(TRIM(doc_ref_no), '') = ''", 'DB');
             }
             App\Execute('COMMIT', 'DB');
 

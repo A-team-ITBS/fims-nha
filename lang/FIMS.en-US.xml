@@ -122,6 +122,9 @@
     <menu id="997">
       <phrase id="menutext" value="Special Program Funds" />
     </menu>
+    <menu id="1000">
+      <phrase id="menutext" value="OR/SI Registry" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -133,9 +136,6 @@
     </menu>
     <menu id="981">
       <phrase id="menutext" value="Cross Access and Reversion" />
-    </menu>
-    <menu id="1000">
-      <phrase id="menutext" value="OR/SL Inventory Management" />
     </menu>
     <menu id="551">
       <phrase id="menutext" value="Fund Management" />
@@ -2054,7 +2054,7 @@
     <table id="funding_agency_page">
       <phrase id="tblcaption" value="Funding Agency" />
     </table>
-    <table id="or_sl_inventory_page">
+    <table id="or_si_registry_page">
       <phrase id="tblcaption" value="OR/SL Inventory Management" />
     </table>
     <table id="certificate_of_accomplishment_page">
