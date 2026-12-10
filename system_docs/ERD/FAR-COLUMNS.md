@@ -1,7 +1,7 @@
 # FAR reports — where each column comes from
 
 National Housing Authority · FIMS. Five read-only reports (nothing is saved or changed). This page says, for every column you see on screen, **which process (screen) creates the data** and **which database table and column feeds it**.
-Updated 2026-12-08.
+Updated 2026-12-09. Each report has a diagram showing the same thing visually (Mermaid; it draws in the VS Code Markdown preview and on GitHub).
 
 Names are written `table → column` (all tables are in the `fims` schema). Process names are the sidebar labels.
 
@@ -38,6 +38,22 @@ A FAR report creates no data. Everything on it is entered in one of these proces
 
 In short: **FAR 1 / 1-A** follow one budget line through Budget Request → (Revision) → CBA → RFA / LAA → DV. **FAR 3** is the RFA / LAA and its DV viewed as "committed but not paid". **FAR 4** is the Treasury side (SARO / NCA and checks). **FAR 5** is the collection side (Official Receipts).
 
+### How to read the diagrams
+
+Each FAR below opens with its own diagram, one line per column. Read it left to right: the **column you see on the report** (green) → the **plain-language figure** behind it (grey, e.g. "Final approved budget", "CBA value") → the **process** where it is entered (blue). One column, one line — no mixing. Yellow boxes are worked out by the report itself. The exact database tables and columns are listed in the tables just under each diagram.
+
+Which tables each report reads, at a glance (● = reads it):
+
+| Table (fed by process) | FAR 1 | FAR 1-A | FAR 3 | FAR 4 | FAR 5 |
+|---|:-:|:-:|:-:|:-:|:-:|
+| `budget_req`, `budget_line_items` (Budget Proposal, Budget Revision) | ● | ● | ● | | |
+| `budget_allocation`, `budget_line_item_earmark` (CBA, RFA / LAA) | ● | ● | ● | | |
+| `fund_tracking` (SARO Registry) | ● (SARO card) | | | ● (NCA) | |
+| `inspection_acceptance_report` (IAR Module) | | | ● | | |
+| `disbursement_vouchers` (Disbursement Voucher) | ● | ● | ● | ● (PS / MOOE / CO split) | |
+| `checks`, `ada_releases` (Disbursement Preparation) | | | | ● | |
+| `official_receipts`, `official_receipt_lines` (Official Receipts) | | | | | ● |
+
 ---
 
 ## FAR 1 and FAR 1-A — the five figures
@@ -58,6 +74,27 @@ Office filter: Appropriation follows `budget_req → rc_id` (the office that fil
 
 ## FAR 1 — Budget Status
 
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The balances are worked out by the report itself (yellow).
+
+```mermaid
+flowchart LR
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef proc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
+
+    R1["Program / Project"]:::out --> D1["Program and project names on the budget request"]:::data --> A1["Budget Proposal"]:::proc
+    R2["Appropriation"]:::out --> D2["Final approved budget, after approved revisions"]:::data --> A2["Budget Proposal + Budget Revision"]:::proc
+    R3["Allotment"]:::out --> D3["CBA value, plus what RFAs / LAAs already drew"]:::data --> A3["Request for Allocation — CBA / RFA / LAA"]:::proc
+    R4["Obligations Q1–Q4, Total"]:::out --> D4["Approved RFA / LAA amount, by quarter approved"]:::data --> A4["Request for Allocation — RFA / LAA"]:::proc
+    R5["Disbursements Q1–Q4, Total"]:::out --> D5["Amount paid on the voucher, by quarter Treasury released it"]:::data --> A5["Disbursement Voucher"]:::proc
+    R6["Card: SARO received"]:::out --> D6["SARO amount received"]:::data --> A6["SARO Registry"]:::proc
+    R7["Not yet released"]:::out --> C7["Appropriation − Allotment"]:::calc
+    R8["Not yet obligated"]:::out --> C8["Allotment − Obligation"]:::calc
+    R9["Not yet paid"]:::out --> C9["Obligation − Disbursement"]:::calc
+```
+
 | Screen column | Comes from (process) | What it shows | Database column |
 |---|---|---|---|
 | Program (section row) | Budget Proposal (program picked on the request); name from Program set-up | Program name | `program → program_name` (via `budget_req_program → program_code`) |
@@ -73,6 +110,26 @@ A budget line with no project (a COE line) is counted too, under **"No program (
 
 ## FAR 1-A — By Expense Type
 
+**Where the data comes from** — the same figures as FAR 1 (same view, so the totals always match), cut by account instead of by project.
+
+```mermaid
+flowchart LR
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef proc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
+
+    R1["Account"]:::out --> D1["Account code and title of the budget line"]:::data --> A1["Budget Proposal + Chart of Accounts"]:::proc
+    R2["Appropriation"]:::out --> D2["Final approved budget, after approved revisions"]:::data --> A2["Budget Proposal + Budget Revision"]:::proc
+    R3["Allotment"]:::out --> D3["CBA value, plus what RFAs / LAAs already drew"]:::data --> A3["Request for Allocation — CBA / RFA / LAA"]:::proc
+    R4["Obligation"]:::out --> D4["Approved RFA / LAA amount"]:::data --> A4["Request for Allocation — RFA / LAA"]:::proc
+    R5["Disbursement"]:::out --> D5["Amount paid on the voucher"]:::data --> A5["Disbursement Voucher"]:::proc
+    R6["Group heading<br/>PS / MOOE / CO / Others"]:::out --> D6["Account code: 5-01 PS · 5-02 MOOE · 1- CO · other = Others"]:::data --> A6["Chart of Accounts set-up"]:::proc
+    R7["Not yet released / obligated / paid"]:::out --> C7["Same three balances as FAR 1"]:::calc
+    R8["Subtotal per group and Grand Total"]:::out --> C8["Sum of the rows, Grand Total = FAR 1 Grand Total"]:::calc
+```
+
 | Screen column | Comes from (process) | What it shows | Database column |
 |---|---|---|---|
 | Account | Budget Proposal (the account chosen on each budget line); title from Chart of Accounts | Account code and title | `chart_of_accounts → account_code`, `account_title` (from `budget_line_items → account_id`) |
@@ -85,6 +142,27 @@ Each group ends with a Subtotal; the Grand Total equals FAR 1's Grand Total.
 ---
 
 ## FAR 3 — Unpaid Obligations (aging)
+
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). Days / Age and the cards are worked out by the report (yellow).
+
+```mermaid
+flowchart LR
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef proc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
+
+    R1["RFA / LAA No."]:::out --> D1["Document number stamped on final approval, type, project"]:::data --> A1["Request for Allocation — RFA / LAA"]:::proc
+    R2["Payee"]:::out --> D2["Supplier chosen on the request"]:::data --> A2["Request for Allocation — RFA / LAA + Vendors set-up"]:::proc
+    R3["Office"]:::out --> D3["Requesting office"]:::data --> A3["Request for Allocation — RFA / LAA + Responsibility Center set-up"]:::proc
+    R4["PO / DV"]:::out --> D4["PO number, voucher number and voucher status"]:::data --> A4["RFA / LAA + Disbursement Voucher"]:::proc
+    R5["Obligated"]:::out --> D5["Date the RFA / LAA was approved"]:::data --> A5["Request for Allocation — RFA / LAA"]:::proc
+    R6["Due since"]:::out --> D6["Date delivery was accepted, else inspection started, else approval date"]:::data --> A6["IAR Module"]:::proc
+    R7["Unpaid"]:::out --> D7["Approved RFA / LAA amount less what its voucher paid by the chosen date"]:::data --> A7["RFA / LAA + Disbursement Voucher"]:::proc
+    R8["Days / Age"]:::out --> C8["Days since Due since: 0–30 · 31–90 · 91–365 · over 365"]:::calc
+    R9["Cards: unpaid per age band"]:::out --> C9["Total of Unpaid in each age band"]:::calc
+```
 
 One row per approved RFA / LAA that is committed on the chosen date and not fully paid.
 
@@ -105,6 +183,27 @@ Cards: total unpaid in each age band.
 
 ## FAR 4 — Monthly Disbursements (cash)
 
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The ADA line is red: no screen enters it yet.
+
+```mermaid
+flowchart LR
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef proc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
+
+    R1["Bank Account"]:::out --> D1["Bank name, account name and number"]:::data --> A1["Banks Accounts set-up"]:::proc
+    R2["NCA Received"]:::out --> D2["NCA amounts received up to the end of the month"]:::data --> A2["SARO Registry — NCA tab"]:::proc
+    R3["Paid this month · Check"]:::out --> D3["Checks dated in the month"]:::data --> A3["Disbursement Preparation"]:::proc
+    R4["Paid this month · ADA"]:::out --> D4["ADA dated in the month — stays at ₱0 for now"]:::gap --> A4["ADA release — no screen enters it yet"]:::gap
+    R5["Paid for PS / MOOE / CO / Others"]:::out --> D5["Type of expense on the voucher"]:::data --> A5["Disbursement Voucher"]:::proc
+    R6["Paid Year to Date"]:::out --> D6["Checks and ADA from January to the end of the month"]:::data --> A6["Disbursement Preparation"]:::proc
+    R7["Payments this month (list)"]:::out --> D7["Each check / ADA: number, date, payee, DV number"]:::data --> A7["Disbursement Preparation"]:::proc
+    R8["Total this Month"]:::out --> C8["Check + ADA"]:::calc
+    R9["NCA Balance"]:::out --> C9["NCA Received − Paid Year to Date"]:::calc
+```
+
 One row per bank account.
 
 | Screen column | Comes from (process) | What it shows | Database column |
@@ -120,6 +219,23 @@ One row per bank account.
 | Payments this month (list) | Disbursement Preparation; DV from Disbursement Voucher | Each check / ADA: number, date, payee, DV no. | `checks → check_number`, `payee`; `ada_releases → ada_no`, `payee`; `disbursement_vouchers → dv_no` (found through `checks → dv_number`, `ada_releases → dv_number`) |
 
 ## FAR 5 — Quarterly Receipts (cash)
+
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The totals are worked out by the report (yellow).
+
+```mermaid
+flowchart LR
+    classDef out fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef data fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef proc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
+
+    R1["Revenue Account"]:::out --> D1["Account on each receipt line and its title"]:::data --> A1["Official Receipts + Chart of Accounts set-up"]:::proc
+    R2["1st / 2nd / 3rd month"]:::out --> D2["Amount collected, by month of the receipt date"]:::data --> A2["Official Receipts"]:::proc
+    R3["Card: official receipts"]:::out --> D3["Number of receipts"]:::data --> A3["Official Receipts"]:::proc
+    R4["Quarter Total"]:::out --> C4["The three months added"]:::calc
+    R5["Year to Date"]:::out --> C5["January up to the end of the quarter"]:::calc
+```
 
 One row per revenue account.
 
