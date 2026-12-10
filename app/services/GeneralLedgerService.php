@@ -675,9 +675,42 @@ class GeneralLedgerService
      * re-aggregate the view's rows back across book_id here, or the same account posted
      * under two different books would show as two separate rows instead of one combined total.
      */
-    public function fetchTrialBalance(?int $fiscalYr = null, ?int $bookId = null): array
+    public function fetchTrialBalance(?int $fiscalYr = null, ?int $bookId = null, ?string $stage = null, ?string $fromDate = null, ?string $toDate = null): array
     {
         try {
+            // Accounting-cycle stage (optional). The Trial Balance is prepared at three points in the cycle,
+            // distinguished by the classification of the JEVs whose postings are folded in
+            // (fims.journal_entry_vouchers.jev_classification, "02 - alter_table/32 & 55"):
+            //   preclosing  (Unadjusted) — OPENING + REGULAR only, before any adjusting or closing entries
+            //   adjusted                 — the above + ACCRUAL / DEPRECIATION / PREPAYMENTS, still before closing
+            //   postclosing (default)    — every posting, including CLOSING (nominal income/expense accounts zeroed)
+            // Beginning balances (fims.opening_balances) ARE the real-account opening figures, so they are folded
+            // in at every stage; only the general_ledger side is narrowed. 'postclosing'/null == the full view.
+            $stage = in_array($stage, ['preclosing', 'adjusted', 'postclosing'], true) ? $stage : null;
+            $stageClasses = [
+                'preclosing' => "('OPENING','REGULAR')",
+                'adjusted'   => "('OPENING','REGULAR','ACCRUAL','DEPRECIATION','PREPAYMENTS')",
+            ];
+            // An inner JOIN that keeps only GL rows whose JEV is in the stage's classification set. Empty for
+            // postclosing/default, so the GL scan stays exactly as it was (every row, no join).
+            $classFilter = isset($stageClasses[$stage])
+                ? "JOIN {$this->tableJev} j ON j.jev_id = g.jev_id AND j.jev_classification IN {$stageClasses[$stage]}"
+                : '';
+
+            // Period Covered (optional): narrow the GL activity to postings dated within [fromDate, toDate]. A JEV's
+            // lines all share one posting_date, so a date filter keeps or drops each JEV whole — both its debit and
+            // credit legs — which means the Trial Balance stays balanced. Opening balances (the beginning-of-year
+            // position) are always folded in, as above. Dates are validated to YYYY-MM-DD, so inlining them is safe.
+            $dateOk = static fn ($d): bool => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) === 1;
+            $dateConds = [];
+            if ($dateOk($fromDate)) {
+                $dateConds[] = "g.posting_date >= '{$fromDate}'";
+            }
+            if ($dateOk($toDate)) {
+                $dateConds[] = "g.posting_date <= '{$toDate}'";
+            }
+            $glDateWhere = $dateConds ? 'WHERE ' . implode(' AND ', $dateConds) : '';
+
             $where = ['1=1'];
             if ($fiscalYr !== null) {
                 $where[] = 'v.fiscal_yr = ' . (int) $fiscalYr;
@@ -687,14 +720,28 @@ class GeneralLedgerService
             }
             $whereSql = implode(' AND ', $where);
 
-            // Source of the per-account totals. One fiscal year → the view as is (that year's GL activity + that
-            // year's opening balance). "All Years" → the view would add EVERY year's opening balance on top of the
-            // whole GL, double-counting a carried-forward balance (FY2027's opening = FY2026's closing). So build
-            // the cumulative figure directly: all GL activity + only the EARLIEST opening balance per book/account.
+            // Source of the per-account totals. One fiscal year → that year's GL activity (stage-filtered) + that
+            // year's opening balance; the outer v.fiscal_yr filter keeps only the chosen year. "All Years" → the
+            // view would add EVERY year's opening balance on top of the whole GL, double-counting a carried-forward
+            // balance (FY2027's opening = FY2026's closing). So build the cumulative figure directly: all GL
+            // activity + only the EARLIEST opening balance per book/account. Both branches fold opening_balances in.
             $source = $fiscalYr !== null
-                ? $this->tableViewTrialBalance
+                ? "(SELECT c.account_id, x.fiscal_yr, x.book_id,
+                           SUM(x.debit) AS total_debit, SUM(x.credit) AS total_credit
+                    FROM (SELECT g.account_code, g.fiscal_yr, g.book_id, g.debit, g.credit
+                          FROM fims.general_ledger g
+                          {$classFilter}
+                          {$glDateWhere}
+                          UNION ALL
+                          SELECT ob.account_code, ob.fiscal_yr, ob.book_id, ob.debit, ob.credit
+                          FROM fims.opening_balances ob) x
+                    JOIN {$this->tableCoa} c ON c.account_code = x.account_code
+                    GROUP BY c.account_id, x.fiscal_yr, x.book_id)"
                 : "(SELECT c.account_id, x.book_id, SUM(x.debit) AS total_debit, SUM(x.credit) AS total_credit
-                    FROM (SELECT account_code, book_id, debit, credit FROM fims.general_ledger
+                    FROM (SELECT g.account_code, g.book_id, g.debit, g.credit
+                          FROM fims.general_ledger g
+                          {$classFilter}
+                          {$glDateWhere}
                           UNION ALL
                           SELECT ob.account_code, ob.book_id, ob.debit, ob.credit
                           FROM fims.opening_balances ob
@@ -783,6 +830,7 @@ class GeneralLedgerService
             $this->attachAccountGroups($data);
 
             return ['success' => true, 'data' => $data, 'total_debit' => $totalDebit, 'total_credit' => $totalCredit, 'balanced' => abs($totalDebit - $totalCredit) < 0.005,
+                    'stage' => $stage ?? 'postclosing',
                     'opening_jevs' => $this->trialBalanceOpeningJevs($fiscalYr, $bookId)];
         } catch (\Exception $e) {
             App\LogError('GeneralLedgerService::fetchTrialBalance ' . $e->getMessage());
