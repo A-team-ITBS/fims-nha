@@ -12,7 +12,7 @@ namespace PHPMaker2024\FIMS;
  * unit the page is on and the PDF is printed in the one picked there (million pesos is the client's sheet) — the server prints it (`unit` of POST /print/sof), so the preview, Print and Download PDF agree.
  *
  * The table and its filters are the ones of Monitoring → Fund Utilization Monitoring (app/pages/fund-utilization-monitoring-page.php, copied here): what the figures and the filters mean
- * (and which funds are in the register — the approved ones) is written up in app/services/FundUtilizationService.php. The page asks for the register ONCE
+ * (and which funds are in the register — every saved fund) is written up in app/services/FundUtilizationService.php. The page asks for the register ONCE
  * (GET /fund_utilization/list?with_options=1: every fund, its figures, and what the filters offer) and filters in the browser — Region needs the figures of every fund, which are the
  * slow part, so a filter never goes back to the server. Refresh asks again. NDRRMC has no Released / Obligated / Disbursed columns: an RFA / LAA cannot be charged to an NDRRMC record,
  * so there is nothing of it to monitor but its authority.
@@ -260,9 +260,9 @@ const SOF_U = {
 
 // The three tabs. `released`: what the cash released under the fund is called ('' = the kind has none). `obligations`: whether an RFA / LAA can be charged to it.
 const SOF_KINDS = {
-    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>approved SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement.' },
-    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>approved Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
-    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>approved NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
+    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to preview and print its Status of Funds statement.' },
+    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
+    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
 };
 
 const $sof = id => document.getElementById(id);

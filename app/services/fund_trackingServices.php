@@ -53,22 +53,10 @@ class FundTrackingServices
     private string $tableSupplementalDetails = 'fmd.supplemental_fund_details';
     private string $tableBankAccounts = 'fims.bank_accounts';
 
-    // Part 2 (the projects a SARO / Trust Fund / NDRRMC record is assigned to) and its Draft / For Approval / Approved / Returned flow live in FundTrackingAllocationService
+    // Part 2 (the projects a SARO / Trust Fund / NDRRMC record is assigned to) lives in FundTrackingAllocationService
     private ?FundTrackingAllocationService $allocationService = null;
     /** @var array<string,?int>|null tracking type id of each kind that has Part 2 ('SARO' | 'TRUST' | 'NDRRMC'; null = that type is not in the master list) — see part2Kind() */
     private ?array $part2TypeIds = null;
-    private ?int $viewerId = null;
-
-    /**
-     * The signed-in user who is reading: what a SARO row's `approval` says THAT user may do (edit / submit / approve / return). The routes behind the JWT
-     * call it; without it (or for a user who is not an approver) can_approve / can_return are false.
-     */
-    public function setViewer(?int $userId): static
-    {
-        $this->viewerId = $userId;
-
-        return $this;
-    }
 
     private function allocations(): FundTrackingAllocationService
     {
@@ -126,6 +114,7 @@ class FundTrackingServices
         'fiscal_year',
         'tracking_type_id',
         'reference_id',
+        'reference_no',        // the Reference No. TYPED on the SARO form (free text, optional, not unique, never generated; "02 - alter_table/97") — not the generated reference_id
         'is_supplemental',     // boolean (never NULL) — a Supplemental fund; the Supplemental Fund Tracking page sends TRUE ("03 - alter_table/93")
         'description',
         'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
@@ -170,6 +159,7 @@ class FundTrackingServices
                     ft_rec.fiscal_year,
                     ft_rec.tracking_type_id,
                     ft_rec.reference_id,
+                    ft_rec.reference_no,
                     ft_rec.is_supplemental,
                     ft_rec.description,
                     ft_rec.sub_program,
@@ -203,6 +193,7 @@ class FundTrackingServices
                     par.fiscal_year        AS par_fiscal_year,
                     par.tracking_type_id   AS par_tracking_type_id,
                     par.reference_id            AS par_reference_id,
+                    par.reference_no            AS par_reference_no,
                     par.description        AS par_description,
                     par.amount             AS par_amount,
                     par.date               AS par_date,
@@ -256,6 +247,7 @@ class FundTrackingServices
             'fiscal_year' => $row['par_fiscal_year'],
             'tracking_type_id' => $row['par_tracking_type_id'],
             'reference_id' => $row['par_reference_id'],
+            'reference_no' => $row['par_reference_no'],
             'description' => $row['par_description'],
             'amount' => $row['par_amount'],
             'date' => $row['par_date'],
@@ -282,6 +274,7 @@ class FundTrackingServices
             $row['par_fiscal_year'],
             $row['par_tracking_type_id'],
             $row['par_reference_id'],
+            $row['par_reference_no'],
             $row['par_description'],
             $row['par_amount'],
             $row['par_date'],
@@ -596,6 +589,10 @@ class FundTrackingServices
             if ($exists === 0) {
                 return 'status_id does not match any status.';
             }
+        }
+
+        if ($filled('reference_no') && mb_strlen(trim((string) $fields['reference_no'])) > 100) {
+            return 'reference_no must be 100 characters or fewer.';
         }
 
         if ($filled('bank_account_id')) {
@@ -1025,18 +1022,6 @@ class FundTrackingServices
                 $where[] = 'ft_rec.status_id = '.(int) $params['status_id'];
             }
 
-            // approval_status — DRAFT | FOR_APPROVAL | APPROVED | RETURNED, a SARO's / Trust Fund's / NDRRMC record's place in its flow (FundTrackingAllocationService). One with
-            // no status (saved before the flow) counts as APPROVED. A name that is not one of them matches nothing.
-            if (!empty($params['approval_status'])) {
-                $wanted = strtoupper(trim((string) $params['approval_status']));
-                $wantedId = $this->allocations()->statusId($wanted);
-                if ($wanted === FundTrackingAllocationService::APPROVED) {
-                    $where[] = $wantedId !== null ? "(ft_rec.status_id = {$wantedId} OR ft_rec.status_id IS NULL)" : 'ft_rec.status_id IS NULL';
-                } else {
-                    $where[] = $wantedId !== null ? "ft_rec.status_id = {$wantedId}" : 'FALSE';
-                }
-            }
-
             if (!empty($params['parent_id'])) {
                 $where[] = 'ft_rec.parent_id = '.(int) $params['parent_id'];
             }
@@ -1105,39 +1090,6 @@ class FundTrackingServices
         }
     }
 
-    // SQL condition that keeps only APPROVED records out of a total (fetchFundSourcingDetermination's $approvedOnly), or '' when there is nothing to leave
-    // out (the flow's statuses are not seeded — then no record can be pending). $typeIds is that method's code => tracking_type_id map.
-    //  - SARO / TRUST / NDRRMC: out when its own status_id is DRAFT, FOR_APPROVAL or RETURNED. No status — or one that is not a flow status — is "legacy" = approved,
-    //    the same reading as the list's approval_status filter.
-    //  - NCA / OR: no status of their own; out when the record they hang under (parent_id) is one of those. An orphan, or one under an approved record, stays.
-    //  - any other type (and a record with no type, for the Supplemental total): never gated.
-    private function approvedOnlyCond(string $alias, array $typeIds): string
-    {
-        $pending = [];
-        foreach ([FundTrackingAllocationService::DRAFT, FundTrackingAllocationService::FOR_APPROVAL, FundTrackingAllocationService::RETURNED] as $name) {
-            $id = $this->allocations()->statusId($name);
-            if ($id !== null) {
-                $pending[] = (int) $id;
-            }
-        }
-        if (!$pending) {
-            return '';
-        }
-        $pendingList = implode(',', $pending);
-        $typeCol = "COALESCE({$alias}.tracking_type_id, 0)";
-        $ids = fn (array $codes) => array_values(array_filter(array_map(fn ($c) => $typeIds[$c] ?? null, $codes), fn ($id) => $id !== null));
-
-        $parts = [];
-        if ($flow = $ids(['SARO', 'TRUST', 'NDRRMC'])) {
-            $parts[] = "({$typeCol} NOT IN (".implode(',', $flow).") OR {$alias}.status_id IS NULL OR {$alias}.status_id NOT IN ({$pendingList}))";
-        }
-        if ($children = $ids(['NCA', 'OR'])) {
-            $parts[] = "({$typeCol} NOT IN (".implode(',', $children).") OR NOT EXISTS (SELECT 1 FROM {$this->table} ap WHERE ap.id = {$alias}.parent_id AND ap.status_id IN ({$pendingList})))";
-        }
-
-        return implode(' AND ', $parts);
-    }
-
     // -----------------------------------------------------------------------
     // Fund Sourcing Determination — /fund_tracking/fund_sourcing_determination
     // SRS Ref  : 1.2.1.3.1 — SARO Allocations, NCA Received, Available Funds
@@ -1157,18 +1109,12 @@ class FundTrackingServices
     // portion of allocated SARO not yet covered by a released NCA).
     // Optional filters: fiscal_year (exact) and the fiscal_year_from /
     // fiscal_year_to range.
-    //
-    // $approvedOnly (the Funding Registry's cards): a SARO / Trust Fund / NDRRMC record that is not yet APPROVED (still Draft, For Approval or Returned —
-    // FundTrackingAllocationService) is left out of every total and count; one with no status (saved before the flow) counts as approved. An NCA / OR has
-    // no status of its own, so it follows the record it hangs under (its parent_id) — otherwise a Draft SARO would show "0 SAROs" next to the NCAs released
-    // against it. Off by default so the pages that have not asked for it keep the totals they had.
     // -----------------------------------------------------------------------
     public function fetchFundSourcingDetermination(
         ?int $fiscalYear = null,
         ?int $fiscalYearFrom = null,
         ?int $fiscalYearTo = null,
-        bool $excludeSupplemental = false,
-        bool $approvedOnly = false
+        bool $excludeSupplemental = false
     ): array {
         try {
             // Resolved via resolveTrackingTypeId() — the same code/id resolver
@@ -1207,11 +1153,6 @@ class FundTrackingServices
             // $excludeSupplemental leaves the Supplemental records out of the per-type totals — the SARO / NCA page
             // asks for everything but Supplemental. It is NOT part of $filters: the Supplemental total below shares those.
             $excludeCond = $this->excludeSupplementalCond('ft_rec', $excludeSupplemental);
-            // approved_only — see the header; shared by the per-type totals and the Supplemental total, whose records may be of any type
-            $approvedCond = $approvedOnly ? $this->approvedOnlyCond('ft_rec', $typeIdMap) : '';
-            if ($approvedCond !== '') {
-                $filters[] = $approvedCond;
-            }
             $typeWhere = array_merge(
                 [!empty($typeIds) ? 'ft_rec.tracking_type_id IN ('.implode(',', $typeIds).')' : '1 = 0'],
                 $filters,
@@ -1370,22 +1311,21 @@ class FundTrackingServices
             App\LogError('FundTrackingServices::attachSaroLedger '.$e->getMessage());
         }
 
-        return $this->attachSaroApproval($this->attachNcaJevs($rows));
+        return $this->attachAllocationSummary($this->attachNcaJevs($rows));
     }
 
     /**
-     * `approval` (the fund's place in the Draft / For Approval / Approved / Returned flow and what the signed-in user may do with it), `allocation_count` and
-     * `allocated_total` (Part 2) on every SARO, Trust Fund and NDRRMC row — see FundTrackingAllocationService::decorate(). A fund with no status (saved before the flow) shows as Approved.
+     * `allocation_count` and `allocated_total` (Part 2) on every SARO, Trust Fund and NDRRMC row — see FundTrackingAllocationService::decorate().
      *
      * @param list<array<string,mixed>> $rows nested rows (nestRow())
      * @return list<array<string,mixed>>
      */
-    private function attachSaroApproval(array $rows): array
+    private function attachAllocationSummary(array $rows): array
     {
-        // a SARO, a Trust Fund or an NDRRMC record — every kind that has Part 2 and the flow
+        // a SARO, a Trust Fund or an NDRRMC record — every kind that has Part 2
         $hasPart2 = static fn (array $r): bool => FundTrackingAllocationService::kindOfTypeCode((string) ($r['tracking_type']['fund_tracking_code'] ?? '')) !== null;
 
-        return $this->allocations()->decorate($rows, $hasPart2, $this->viewerId);
+        return $this->allocations()->decorate($rows, $hasPart2);
     }
 
     /**
@@ -1559,16 +1499,13 @@ class FundTrackingServices
                 }
             }
 
-            // …and Part 2 — the projects it is assigned to — with its approval (the remarks of a return included) and the trail of its status changes
-            if (array_key_exists('approval', $nested)) {
+            // …and Part 2 — the projects it is assigned to (attachAllocationSummary() marked the kinds that have it with `allocation_count`)
+            if (array_key_exists('allocation_count', $nested)) {
                 try {
                     $nested['allocations'] = $this->allocations()->forSaro($id);
-                    $nested['approval'] = $this->allocations()->approvalInfo(isset($nested['status_id']) ? (int) $nested['status_id'] : null, $this->viewerId, true, $id);
-                    $nested['status_history'] = $this->allocations()->history($id);
                 } catch (\Throwable $e) {
                     App\LogError('FundTrackingServices::fetchById (saro allocations) '.$e->getMessage());
                     $nested['allocations'] = $nested['allocations'] ?? [];
-                    $nested['status_history'] = [];
                 }
                 // …and what approved Fund Adjustments & Realignments (and the RFAs charged to a SARO) have done to it since: the revised authority, the revised assignment of each project, the adjustments
                 $nested = $this->attachFundAdjustments($nested, $id);
@@ -2237,7 +2174,7 @@ class FundTrackingServices
     }
 
     /**
-     * 'SARO' | 'TRUST' | 'NDRRMC' when $typeId is the tracking type of a fund that has Part 2 and the Draft / For Approval flow, else null (an NCA, an OR …).
+     * 'SARO' | 'TRUST' | 'NDRRMC' when $typeId is the tracking type of a fund that has Part 2, else null (an NCA, an OR …).
      */
     private function part2Kind(mixed $typeId): ?string
     {
@@ -2260,98 +2197,67 @@ class FundTrackingServices
     }
 
     /**
-     * Part 2 and the Draft / For Approval flow of a save — for a SARO, a Trust Fund and an NDRRMC record (create: $existing = null; update: the record as it is now).
-     * The request's optional keys:
+     * Part 2 of a save — for a SARO, a Trust Fund and an NDRRMC record (create: $existing = null; update: the record as it is now). There is no approval flow: a saved
+     * fund has no status (its `status_id` is never written — the body's own is dropped — and never read). The request's optional key:
      *   allocations  [{ project_code, allocated_amount }, …] — the fund's Fund Allocation and Assignment, replaced as a set (omit to leave it as it is)
-     *   save_as      'draft' | 'submit' — Save as Draft / Submit for Approval (omit to leave the status as it is)
-     * Both are for those three types only (a request that sends them for any other type is refused). The body's own `status_id` is never used for them: it moves by
-     * save_as and by submit / approve / return. Puts the new status_id into $fields. What is checked, and when, is in FundTrackingAllocationService.
+     * Only for those three types (a request that sends projects for any other type is refused). A save that SENDS the projects is held to all of it: at least one project, each amount
+     * that is given within its project's COB Approved Budget and the amounts together within the fund's own amount — and a NEW fund to a complete Part 1 as well. A save that sends none
+     * (the old one-step pages, an import, an edit that leaves Part 2 alone) is as lenient as the API always was. What is checked is in FundTrackingAllocationService.
      *
-     * @param array<string,mixed> $fields the allowed fields of the request — status_id is removed from / put into it
-     * @return array{0: ?array, 1: ?list<array<string,mixed>>, 2: ?string} [plan (planSave(), plus `label`), allocation rows to save or null, error]
+     * @param array<string,mixed> $fields the allowed fields of the request — status_id is removed from it
+     * @return array{0: ?list<array<string,mixed>>, 1: ?string} [allocation rows to save or null, error]
      */
-    private function prepareSaroSave(array $body, array &$fields, ?array $existing, ?int $userId): array
+    private function prepareSaroSave(array $body, array &$fields, ?array $existing): array
     {
         $isNew = $existing === null;
         $typeId = array_key_exists('tracking_type_id', $fields) ? $fields['tracking_type_id'] : ($existing['tracking_type_id'] ?? null);
         $kind = $this->part2Kind($typeId);
         $hasAlloc = array_key_exists('allocations', $body);
-        $saveAs = $body['save_as'] ?? null;
-        $saveAsSent = $saveAs !== null && trim((string) $saveAs) !== '';
 
         if ($kind === null) {
-            if ($saveAsSent || ($hasAlloc && !empty($body['allocations']))) {
-                return [null, null, 'allocations and save_as are only for a SARO, a Trust Fund or an NDRRMC record.'];
+            if ($hasAlloc && !empty($body['allocations'])) {
+                return [null, 'allocations are only for a SARO, a Trust Fund or an NDRRMC record.'];
             }
 
-            return [null, null, null];
+            return [null, null];
         }
 
         unset($fields['status_id']);
         $alloc = $this->allocations();
-        $label = FundTrackingAllocationService::kindLabel($kind);
-        [$plan, $error] = $alloc->planSave($saveAs, $isNew || !isset($existing['status_id']) ? null : (int) $existing['status_id'], $isNew, $userId, $kind);
-        if ($error !== null) {
-            return [null, null, $error];
-        }
-        $plan['label'] = $label;
 
         $pick = static fn (string $k) => array_key_exists($k, $fields) ? $fields[$k] : ($existing[$k] ?? null);
         $fiscalYear = $pick('fiscal_year');
         $fiscalYear = $fiscalYear !== null && $fiscalYear !== '' ? (int) $fiscalYear : null;
         $amount = (float) ($pick('amount') ?? 0);
-        $submit = strtolower(trim((string) $saveAs)) === 'submit';
 
-        if ($submit) {
-            $given = $isNew ? ($fields['date'] ?? date('Y-m-d')) : $pick('date');   // a new record with no date is dated today
-            // (a new record with no Reference No. is given one when it is saved, so that is not missing)
-            $final = ['reference_id' => $isNew && trim((string) $pick('reference_id')) === '' ? '(generated)' : $pick('reference_id'),
-                'fiscal_year' => $fiscalYear, 'date' => $given, 'amount' => $amount];
+        if ($isNew && $hasAlloc) {
+            // (a new record with no Reference No. is given one when it is saved, so that is not missing; one with no date is dated today)
+            $final = ['reference_id' => trim((string) $pick('reference_id')) === '' ? '(generated)' : $pick('reference_id'),
+                'fiscal_year' => $fiscalYear, 'date' => $fields['date'] ?? date('Y-m-d'), 'amount' => $amount];
             foreach (['agency_name', 'fund_source', 'external_fund_name', 'funding_authority_type', 'document_reference_no', 'agreement_date', 'subject_to_liquidation', 'liquidation_deadline'] as $k) {
                 $final[$k] = $pick($k);
             }
-            $missing = $alloc->missingForSubmit($final, $kind);
+            $missing = $alloc->missingPart1($final, $kind);
             if ($missing !== null) {
-                return [null, null, $missing];
+                return [null, $missing];
             }
         }
 
         $rows = null;
-        if ($hasAlloc || $submit) {
-            // a submit that sends no allocations is checked on the ones already saved
-            $input = $hasAlloc ? $body['allocations'] : array_map(
-                static fn (array $a): array => ['project_code' => $a['project_code'], 'allocated_amount' => $a['allocated_amount']],
-                $isNew ? [] : $alloc->forSaro((int) $existing['id'])
-            );
-            [$rows, $error] = $alloc->prepare($input, $fiscalYear, $amount, $plan['strict'], $plan['require_one'], $kind, $isNew ? null : (int) $existing['id']);
+        if ($hasAlloc) {
+            [$rows, $error] = $alloc->prepare($body['allocations'], $fiscalYear, $amount, true, true, $kind, $isNew ? null : (int) $existing['id']);
             if ($error !== null) {
-                return [null, null, $error];
+                return [null, $error];
             }
         } elseif (!$isNew && array_key_exists('amount', $fields)) {
             // the projects are not being sent: the fund's amount still cannot drop below what is already allocated to them
             $allocated = $alloc->allocatedTotal((int) $existing['id']);
             if (round($allocated - $amount, 2) > 0) {
-                return [null, null, 'The '.FundTrackingAllocationService::amountName($kind).' cannot be less than the ₱'.number_format($allocated, 2).' already allocated to its projects.'];
+                return [null, 'The '.FundTrackingAllocationService::amountName($kind).' cannot be less than the ₱'.number_format($allocated, 2).' already allocated to its projects.'];
             }
         }
 
-        if ($plan['set_status_id']) {
-            $fields['status_id'] = $plan['status_id'];
-        }
-
-        return [$plan, $rows, null];
-    }
-
-    /** The success message of a save: a draft / a submit say so, anything else keeps the usual one. */
-    private function saroSaveMessage(?array $plan, string $default): string
-    {
-        $what = $plan['label'] ?? 'SARO';
-
-        return match ($plan['log'] ?? null) {
-            FundTrackingAllocationService::DRAFT => "{$what} saved as a draft.",
-            FundTrackingAllocationService::FOR_APPROVAL => "{$what} submitted for approval.",
-            default => $default,
-        };
+        return [$rows, null];
     }
 
     public function create(array $body, ?int $userId = null): array
@@ -2398,8 +2304,8 @@ class FundTrackingServices
                 $fields['user_id'] = $userId;
             }
 
-            // A SARO: its Fund Allocation and Assignment (`allocations`) and Save as Draft / Submit for Approval (`save_as`) — validated now, saved below
-            [$saroPlan, $allocRows, $saroError] = $this->prepareSaroSave($body, $fields, null, $userId);
+            // A SARO / Trust Fund / NDRRMC record: its Fund Allocation and Assignment (`allocations`) — validated now, saved below
+            [$allocRows, $saroError] = $this->prepareSaroSave($body, $fields, null);
             if ($saroError !== null) {
                 return ['success' => false, 'message' => $saroError];
             }
@@ -2543,10 +2449,6 @@ class FundTrackingServices
                 $inTransaction = false;
             }
 
-            if ($newId && !empty($saroPlan['log'])) {
-                $this->allocations()->log((int) $newId, $saroPlan['log'], $userId);
-            }
-
             if ($supplemental !== null && $newId) {
                 try {
                     $this->saveSupplementalDetails((int) $newId, $supplemental, $userId);
@@ -2565,7 +2467,7 @@ class FundTrackingServices
 
             return [
                 'success' => true,
-                'message' => $this->saroSaveMessage($saroPlan, $childIds
+                'message' => ($childIds
                     ? 'Fund tracking record '.$fields['reference_id'].' created successfully, with '.count($childIds)." {$childLabel} record(s) under it."
                     : 'Fund tracking record '.$fields['reference_id'].' created successfully.')
                     .($referenceReplaced ? ' (The Reference No. shown on the form was already taken, so the next free one was used.)' : ''),
@@ -2573,7 +2475,6 @@ class FundTrackingServices
                 'reference_id' => $fields['reference_id'],
                 'reference_replaced' => $referenceReplaced,   // true: the number the form showed was taken meanwhile (or no longer fitted), so this is the next free one
                 'child_references' => array_map(static fn (array $c): string => (string) $c['reference_id'], $children),
-                'status' => $saroPlan['status'] ?? null,
                 'nca_ids' => $ncaIds,
                 'or_ids' => $orIds,
             ];
@@ -2650,9 +2551,8 @@ class FundTrackingServices
                 $fields['reference_id'] = $referenceNumber;
             }
 
-            // A SARO: its Fund Allocation and Assignment (`allocations`) and Save as Draft / Submit for Approval (`save_as`) — validated now, saved below.
-            // A SARO that is for approval is locked: only its approver can change it (planSave()).
-            [$saroPlan, $allocRows, $saroError] = $this->prepareSaroSave($body, $fields, $existing, $userId);
+            // A SARO / Trust Fund / NDRRMC record: its Fund Allocation and Assignment (`allocations`) — validated now, saved below
+            [$allocRows, $saroError] = $this->prepareSaroSave($body, $fields, $existing);
             if ($saroError !== null) {
                 return ['success' => false, 'message' => $saroError];
             }
@@ -2731,9 +2631,6 @@ class FundTrackingServices
                 App\Execute('COMMIT', 'DB');
                 $inTransaction = false;
             }
-            if (!empty($saroPlan['log'])) {
-                $this->allocations()->log($id, $saroPlan['log'], $userId);
-            }
 
             if ($supplemental !== null) {
                 try {
@@ -2748,8 +2645,7 @@ class FundTrackingServices
 
             return [
                 'success' => true,
-                'message' => $this->saroSaveMessage($saroPlan, 'Fund tracking record updated successfully.'),
-                'status' => $saroPlan['status'] ?? null,
+                'message' => 'Fund tracking record updated successfully.',
             ];
         } catch (\Exception $e) {
             if ($inTransaction) {

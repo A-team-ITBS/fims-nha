@@ -38,9 +38,9 @@
  *   $sarSaroSteps — optional, defaults to false (fund-registry-page.php sets it). True makes a SARO a TWO-STEP form: Part 1 General Information (everything the
  *   SARO form has had), then Part 2 Fund Allocation and Assignment — one card per project the SARO is assigned to (Project, with Program and Sub-Program filled in;
  *   Approved Budget, read-only, the project's Approved Amount on the COB for the fiscal year; the Allocated Amount typed in; "+ Add another project") and the Supporting
- *   Documents — and its buttons become Save as Draft / Next / Back / Submit for Approval instead of Save Record. The cards are saved as `allocations`, the button as
- *   `save_as` (FundTrackingAllocationService). A SARO that is already approved — or was saved before approvals existed — is still saved with Update Record, and only
- *   sends Part 2 when it was changed. Every other type, and a host that leaves this off (saro-registry-page.php), keeps the one-step form and its single Project.
+ *   Documents — and its buttons become Next / Back / Save Record (Update Record for a saved one) — there is no draft and no approval. The cards are saved as `allocations`
+ *   (FundTrackingAllocationService); a new SARO always sends them, a saved one only when they were changed. Every other type, and a host that leaves this off
+ *   (saro-registry-page.php), keeps the one-step form and its single Project.
  *
  *   $sarTypeFirst — optional, defaults to false. When true (and more than one type is allowed) the form opens with a
  *   "What are you adding?" choice — SARO or NCA — instead of the Tracking Type dropdown, and the rest of the form follows it:
@@ -81,7 +81,7 @@
  *                                 ("03 - alter_table/45"). There is no unreleased amount any more (dropped, "41")
  *   Date                        → a required date picker: typed in, never filled in for the user (a request without one is dated the day it is created)
  *   Fiscal Year (period id)     → fiscal_year, a plain 4-digit year TYPED in (1900–2200) — not picked from fims.fiscal_year any more
- *   Bank Account (a picker)     → Bank Account No.: a searchable list (like the Sub-Program) of every fims.bank_accounts row (GET /bank-management/all).
+ *   Bank Account (a picker)     → Bank Account No. (NOT on the Funding Registry's SARO since 12-10 — `noBankField()`; an NCA there calls it Designated Bank): a searchable list (like the Sub-Program) of every fims.bank_accounts row (GET /bank-management/all).
  *                                 The saved value is the account NUMBER as text in fims.fund_tracking.bank_account_no (no FK), so a record whose
  *                                 stored number is not on that list — free-hand or imported — still shows it when edited (setBank)
  *   NCA Releases                → no longer a part of the SARO's form. An NCA is its own entry: choose NCA first ($sarTypeFirst),
@@ -129,7 +129,7 @@ $_sar_type_first = !empty($sarTypeFirst);
 $_sar_lock_type = !empty($sarLockType);
 $_sar_or_form = !empty($sarOrForm);
 
-// A SARO is a two-step form (Part 1 General Information, Part 2 Fund Allocation and Assignment) with Save as Draft / Submit for Approval (see $sarSaroSteps above)
+// A SARO is a two-step form (Part 1 General Information, Part 2 Fund Allocation and Assignment), then Save (see $sarSaroSteps above)
 $_sar_saro_steps = !empty($sarSaroSteps);
 ?>
 
@@ -236,10 +236,6 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     .nha-root #sar-body.sar-step2 #sar-part2 { display: block; }
     .nha-root #sar-body.sar-step2 .sar-p1 { display: none !important; }                  /* on Part 2, Part 1 steps aside … */
     .nha-root #sar-body.sar-steps:not(.sar-step2) .sar-p2only { display: none !important; }   /* … and on Part 1 the Supporting Documents wait for Part 2 */
-    .nha-root .sar-statusbar { display: none; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; padding: 9px 14px; border-radius: 8px;
-        background: #F4F7FA; font-size: 12.5px; color: var(--afims-text, #1A1B21); }
-    .nha-root .sar-chip { display: inline-block; padding: 2px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: #fff; }
-    .nha-root .sar-statusbar .sar-ret { color: var(--afims-danger, #DC3545); }
 
     /* Part 2 — the summary strip and one card per project */
     .nha-root .sar-alloc-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 14px; }
@@ -281,8 +277,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         <div class="nha-modal-body" id="sar-body">
             <div id="sar-err" class="sar-err" role="alert"></div>
 
-            <!-- ── SARO with Part 2 ($sarSaroSteps): where the SARO is in its flow, and the two steps ─────────── -->
-            <div class="sar-statusbar" id="sar-statusbar"></div>
+            <!-- ── SARO with Part 2 ($sarSaroSteps): the two steps ─────────── -->
             <div class="sar-stepper" id="sar-stepper">
                 <button type="button" class="sar-steppill active" id="sar-pill1"><b>1</b>General Information</button>
                 <button type="button" class="sar-steppill" id="sar-pill2"><b>2</b>Fund Allocation and Assignment</button>
@@ -379,6 +374,17 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                         <div class="sar-money"><span>&#8369;</span><input type="text" inputmode="decimal" id="sar-amount" data-money placeholder="0.00"></div>
                         <span class="sar-hint" id="sar-amount-hint">Total allotment amount</span>
                     </div>
+                </div>
+
+                <!-- Reference No.: typed in, optional — a SARO on the Funding Registry only (syncFields). Saved to fims.fund_tracking.reference_no ("02 - alter_table/97");
+                     the generated number above is the Reference ID. -->
+                <div class="nha-fg-row" id="sar-refno-row" style="display:none;">
+                    <div class="nha-fg" id="sar-refno-group">
+                        <label for="sar-refno">Reference No.</label>
+                        <input type="text" id="sar-refno" maxlength="100" autocomplete="off" placeholder="e.g. the SARO number on the document">
+                        <span class="sar-hint">Optional — type it in</span>
+                    </div>
+                    <div></div>
                 </div>
 
                 <!-- Description: long text (fims.fund_tracking.description is TEXT), so a full-width box. A Supplemental record has Purpose instead. -->
@@ -497,7 +503,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                     Add another project
                 </button>
-                <span class="sar-hint" style="margin-top:8px;">Pick the project this SARO is assigned to and type how much of the SARO it gets. The Approved Budget is the project's Approved Amount on the COB for the fiscal year. A draft can be saved at any time; to submit it, each amount must be within its project's Approved Budget and the projects together within the SARO Amount.</span>
+                <span class="sar-hint" style="margin-top:8px;">Pick the project this SARO is assigned to and type how much of the SARO it gets. The Approved Budget is the project's Approved Amount on the COB for the fiscal year. Each amount must be within its project's Approved Budget and the projects together within the SARO Amount.</span>
             </div>
 
             <!-- ── Supporting Documents ───────────────────────────────── -->
@@ -516,8 +522,8 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                 <div>
                     <p>Important Reminders</p>
                     <ul>
-                        <li>Tracking Type, Fiscal Year, Date and Amount are required — the Reference No. is generated for you when the record is saved</li>
-                        <li>An NCA is its own entry: choose NCA above, then select the SARO Reference ID it was released under (required) — the NCA's amount is deducted from that SARO. Its Designated Bank is the bank account it goes to (optional). A SARO has no parent</li>
+                        <li>Tracking Type, Fiscal Year, Date and Amount are required — the Reference ID is generated for you when the record is saved (a SARO's Reference No. is typed in, and optional)</li>
+                        <li>An NCA is its own entry: choose NCA above, then select the SARO it was released under (required) — the NCA's amount is deducted from that SARO. Its Designated Bank is the bank account it goes to (optional). A SARO has no parent</li>
                         <li>The Date is the date on the document (the SARO Date, for a SARO) — pick it yourself; it is not filled in for you</li>
                     </ul>
                 </div>
@@ -527,9 +533,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-ghost" id="sar-back" style="display:none;margin-right:auto;">&larr; Back</button>
             <button type="button" class="nha-btn nha-btn-ghost" id="sar-cancel">Cancel</button>
-            <button type="button" class="nha-btn nha-btn-ghost" id="sar-draft" style="display:none;">Save as Draft</button>
             <button type="button" class="nha-btn nha-btn-primary" id="sar-next" style="display:none;">Next &rarr;</button>
-            <button type="button" class="nha-btn nha-btn-primary" id="sar-submit" style="display:none;">Submit for Approval</button>
             <button type="submit" class="nha-btn nha-btn-primary" id="sar-save">Save Record</button>
         </div>
     </form>
@@ -549,7 +553,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const TYPE_FIRST = <?= json_encode($_sar_type_first) ?>;             // true → the form opens with "What are you adding?" (SARO / NCA)
     const LOCK_TYPE = <?= json_encode($_sar_lock_type) ?>;               // true → the host names the type on every open; the form never offers a choice of it
     const OR_FORM = <?= json_encode($_sar_or_form) ?>;                   // true → an OR is the OR form even when other types are allowed too
-    const SARO_STEPS = <?= json_encode($_sar_saro_steps) ?>;             // true → a SARO is two steps (General Information, Fund Allocation and Assignment) with Save as Draft / Submit for Approval
+    const SARO_STEPS = <?= json_encode($_sar_saro_steps) ?>;             // true → a SARO is two steps (General Information, Fund Allocation and Assignment), then Save
     const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund', NDRRMC: 'National Disaster Risk Reduction and Management Council' };
     // the NDRRMC page allows that one type only: its form is named for it (setMode)
     const FORM_NAME = ALLOWED_TYPES.length === 1 && ALLOWED_TYPES[0] === 'NDRRMC' ? 'NDRRMC' : 'Fund Tracking';
@@ -605,8 +609,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         step: 1,               // a SARO with Part 2 ($sarSaroSteps): 1 = General Information, 2 = Fund Allocation and Assignment
         allocs: [],            // its cards, one per project (addAlloc)
         allocSeq: 0,
-        allocDirty: false,     // the cards were changed since the form opened — an approved SARO only sends them then (allocSend)
-        approval: null,        // the edited SARO's place in its flow (the API's `approval`: status, legacy, locked, remarks …); null for a new entry
+        allocDirty: false,     // the cards were changed since the form opened — a saved SARO only sends them then (allocSend)
         ref: { seq: 0, timer: null, suggested: '' },   // the Reference No. shown on a new record (refPreview): the number, and the guards for a lookup in flight
         budgets: null,         // { project_code: COB Approved Budget } for the Fiscal Year on the form; null = not known (loadBudgets)
         budgetFy: '', budgetsPromise: null, budgetErr: '',
@@ -922,14 +925,15 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             // and leave Supplemental funds out (the OR → Trust Fund pick-list is exempt: a Trust Fund is what it needs)
             return rows.filter(r => Number(r.id) !== S.editId && (S.parentMode === 'trust' || parentAllowed(r)));
         },
-        match: r => [r.reference_id, r.agency && r.agency.name, ncaUnderSaro() ? r.description : ''].join(' '),
+        match: r => [r.reference_id, r.reference_no, r.agency && r.agency.name, ncaUnderSaro() ? r.description : ''].join(' '),
         key: r => r.id,
-        label: r => (S.parentMode === 'trust' ? trustLabel(r) : (r.reference_id || '#' + r.id) + ' (' + typeCodeOf(r) + ')'),
+        label: r => (S.parentMode === 'trust' ? trustLabel(r) : saroRefOf(r) + ' (' + typeCodeOf(r) + ')'),
         render: (r, q) => {
             if (S.parentMode === 'trust') {
                 return `<span class="nha-ss-opt-label" style="white-space:normal;"><strong>${r.agency && r.agency.name ? esc(r.agency.name) : '<em>No agency</em>'}</strong><br><span class="sar-opt-sub">${r.reference_id ? hl(r.reference_id, q) : '—'}</span></span>`;
             }
-            return `<span class="nha-ss-opt-code">${hl(r.reference_id || '#' + r.id, q)}</span><span class="nha-ss-opt-label">${esc(typeCodeOf(r))}${r.description ? ' · ' + esc(r.description) : ''}</span>`;
+            const shownNo = saroByNo() && saroRefOf(r) !== (r.reference_id || '#' + r.id);   // a typed Reference No. is the code; the generated Reference ID goes into the sub-line
+            return `<span class="nha-ss-opt-code">${hl(saroRefOf(r), q)}</span><span class="nha-ss-opt-label">${esc(typeCodeOf(r))}${shownNo ? ' · ' + hl(r.reference_id, q) : ''}${r.description ? ' · ' + esc(r.description) : ''}</span>`;
         },
         empty: () => (S.parentMode === 'trust' ? 'No trust funds found' : ncaUnderSaro() ? 'No SAROs found' : 'Type to search SARO IDs'),
         noMatch: 'No matching fund tracking records',
@@ -1015,11 +1019,10 @@ $_sar_saro_steps = !empty($sarSaroSteps);
        Only where the host sets $sarSaroSteps, and only for a SARO (stepsOn): the form is then two steps — Part 1 General Information (everything above) and
        Part 2 this: one card per project the SARO is assigned to — Project (Program and Sub-Program fill in), Approved Budget (the project's Approved Amount on the
        COB for the SARO's fiscal year, read-only: GET /fund_tracking/project-budgets) and the Allocated Amount typed in — then the Supporting Documents.
-       A draft can be saved at any time; to SUBMIT, at least one project is needed, and every Allocated Amount that IS typed must be within its project's Approved Budget and the
-       projects together within the SARO Amount — the amount itself is recommended, not required (a project may be submitted with none: it is stored as 0.00)
-       (checked here as the user types, and again by the API, which is the one that decides). The cards are sent as `allocations`, and Save as Draft / Submit for Approval as
-       `save_as`. A record that is already approved (or was saved before approvals existed) only sends its cards when they were changed, so editing its wording never asks for
-       Part 2. Each card has its own project picker (makeCombo on its own elements); a card that goes away takes its picker with it. */
+       To save, at least one project is needed, and every Allocated Amount that IS typed must be within its project's Approved Budget and the
+       projects together within the SARO Amount — the amount itself is recommended, not required (a project may be saved with none: it is stored as 0.00)
+       (checked here as the user types, and again by the API, which is the one that decides). The cards are sent as `allocations`. A SARO that is already saved only sends its
+       cards when they were changed, so editing its wording never asks for Part 2. Each card has its own project picker (makeCombo on its own elements); a card that goes away takes its picker with it. */
     const stepsOn = () => SARO_STEPS && isSaro();
     const round2 = n => Math.round(n * 100) / 100;
 
@@ -1159,10 +1162,10 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             a.budget.placeholder = !code ? '—' : (b === null ? (S.budgetErr ? 'Could not read the COB' : 'Loading…') : 'None on the COB');
             // The Allocated Amount is recommended, not required: with none typed the card only nudges (amber) and nothing is checked against the COB.
             let msg = '', bad = false, hint = false;
-            if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this SARO goes to this project. Until then nothing is allocated to it (you can still submit).'; hint = true; }
+            if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this SARO goes to this project. Until then nothing is allocated to it (you can still save).'; hint = true; }
             else if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
-            else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be submitted with an allocation.'; bad = true; }
-            else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before submitting.'; bad = true; }
+            else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be given an allocation.'; bad = true; }
+            else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before saving.'; bad = true; }
             else if (code && b !== null) msg = 'Approved Amount of this project on the COB for FY ' + c.fy + '.';
             if (a.auto && a.amt > 0 && !bad) msg = 'The SARO\'s remaining balance — it follows the SARO Amount until you type your own, which then changes the SARO Amount too.' + (msg ? ' ' + msg : '');
             a.note.textContent = msg;
@@ -1171,12 +1174,12 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             a.card.classList.toggle('sar-over', bad && a.amt > 0);
         });
         const stat = (label, value, bad) => '<div class="sar-alloc-stat' + (bad ? ' bad' : '') + '"><span>' + esc(label) + '</span><strong>' + value + '</strong></div>';
-        $('sar-alloc-sum').innerHTML = stat('Reference No.', esc($('sar-ref').value.trim() || 'Generated on save'))
+        $('sar-alloc-sum').innerHTML = stat('Reference ID', esc($('sar-ref').value.trim() || 'Generated on save'))
             + stat('SARO Amount', peso(c.saro))
             + stat('Allocated', peso(c.total), round2(c.total - c.saro) > 0);   // red only when the projects add up to more than the SARO Amount
     }
 
-    // What stops this SARO being SUBMITTED, as the user sees it (the API checks the same). [] = nothing.
+    // What stops this SARO being SAVED with its projects, as the user sees it (the API checks the same). [] = nothing.
     function allocProblems() {
         const out = [], c = allocCalc();
         const rows = S.allocs.filter(a => a.code.value || a.amount.value.trim());
@@ -1199,13 +1202,9 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const allocRows = () => S.allocs.filter(a => a.code.value || a.amount.value.trim())
         .map(a => ({ project_code: a.code.value, allocated_amount: a.amt = parseMoney(a.amount.value) || 0, sub_program: a.subCode }));
 
-    // Is Part 2 sent with this save? A new SARO and one that is still a Draft / Returned always send it (it is part of the draft); an approved one — or one saved before approvals
-    // existed — only when the user touched it, so a spelling fix never asks for Part 2.
+    // Is Part 2 sent with this save? A new SARO always sends it; a saved one only when the user touched it, so a spelling fix never asks for Part 2.
     function allocSend() {
-        if (!S.editId) return true;
-        const ap = S.approval;
-        if (ap && !ap.legacy && (ap.status === 'DRAFT' || ap.status === 'RETURNED')) return true;
-        return S.allocDirty;
+        return !S.editId || S.allocDirty;
     }
 
     // a saved SARO's cards: its allocations, or — for one saved before Part 2 — the single project it had, with no amount yet (that card only counts as changed once the user types)
@@ -1228,30 +1227,15 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         S.budgets = null; S.budgetFy = ''; S.budgetsPromise = null; S.budgetErr = '';
     }
 
-    // The status of an edited SARO, under the stepper (a chip, the remarks of a return, the lock)
-    function showStatus() {
-        const bar = $('sar-statusbar'), ap = S.approval;
-        if (!stepsOn() || !S.editId || !ap) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
-        bar.innerHTML = '<span class="sar-chip" style="background:' + esc(ap.color || '#6B7280') + '">' + esc(ap.label) + '</span>'
-            + (ap.legacy ? '<span>Saved before approvals were introduced — it stays editable.</span>' : '')
-            + (ap.remarks ? '<span class="sar-ret"><b>Returned:</b> ' + esc(ap.remarks) + '</span>' : '')
-            + (ap.status === 'FOR_APPROVAL' ? '<span>' + (ap.locked ? 'Waiting for its approver — locked.' : 'Waiting for approval.') + '</span>' : '');
-        bar.style.display = 'flex';
-    }
-
-    // The footer follows the step and where the SARO is in its flow. In the flow (new, Draft, Returned): Part 1 Save as Draft | Next, Part 2 Back | Save as Draft | Submit for Approval.
-    // Approved / saved before approvals: Next | Update Record (Part 2 has Back | Update Record). Waiting for approval and not yours to act on: nothing to save.
+    // The footer follows the step. A new SARO: Part 1 Next, Part 2 Back | Save Record (it needs its projects). A saved one: Next | Update Record (Part 2 has Back | Update Record).
     function syncButtons() {
-        const on = stepsOn(), ap = S.approval;
-        const inFlow = !ap || (!ap.legacy && (ap.status === 'DRAFT' || ap.status === 'RETURNED'));
-        const locked = !!(ap && ap.locked);
+        const on = stepsOn();
+        const isNew = !S.editId;
         const show = (id, v) => { $(id).style.display = v ? '' : 'none'; };
         show('sar-back', on && S.step === 2);
         show('sar-next', on && S.step === 1);
-        show('sar-draft', on && inFlow && !locked);
-        show('sar-submit', on && inFlow && !locked && S.step === 2);
-        show('sar-save', (!on || !inFlow) && !locked);
-        $('sar-next').className = 'nha-btn ' + (inFlow ? 'nha-btn-primary' : 'nha-btn-ghost');
+        show('sar-save', !on || S.step === 2 || !isNew);
+        $('sar-next').className = 'nha-btn ' + (isNew ? 'nha-btn-primary' : 'nha-btn-ghost');
     }
 
     // Make the form show the step it is on (called whenever the type changes or the step does)
@@ -1264,7 +1248,6 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         $('sar-pill1').classList.toggle('active', S.step === 1);
         $('sar-pill1').classList.toggle('done', S.step === 2);
         $('sar-pill2').classList.toggle('active', S.step === 2);
-        showStatus();
         syncButtons();
     }
 
@@ -1337,7 +1320,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const isSaro = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'SARO';
     const isNdrrmc = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NDRRMC';
     // what the record's number field is called: the Reference No. of a SARO and of an NDRRMC record (as on the Trust Fund form), the NCA Number of an NCA, the OR No. of an OR
-    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA Number' : 'Reference No.');
+    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA Number' : stepsOn() ? 'Reference ID' : 'Reference No.');   // the Funding Registry's SARO calls the generated number Reference ID — its own typed Reference No. is the field below it (sar-refno)
     // a SARO's / an NCA's own wording for the same fields (the client's SARO and NCA Registries): its Date, Amount (and the SARO's Description); every other type keeps the plain names
     const dateName = () => (isSaro() ? 'SARO Date' : isNca() ? 'NCA Date' : 'Date');
     const amountName = () => (isSaro() ? 'SARO Amount' : isNca() ? 'NCA Amount' : 'Amount');
@@ -1349,6 +1332,12 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     // An NDRRMC record never has a parent, on any host.
     const parentHidden = () => (typeChooserOn() && isSaro()) || isNdrrmc();
     const ncaUnderSaro = () => typeChooserOn() && isNca();
+    // On the Funding Registry an NCA names its SARO by the SARO's Reference No. (the number typed on the SARO form, fund_tracking.reference_no), not by the generated Reference ID:
+    // the picker lists it, the picked box shows it and so does the balance panel. A SARO with no typed number falls back to its Reference ID (so it can still be picked). Other
+    // hosts keep the Reference ID. Anything handed a record row (a list row, a /read, an opener's `parent`) goes through saroRefOf().
+    const saroByNo = () => SARO_STEPS && ncaUnderSaro();
+    const saroRefName = () => (saroByNo() ? 'SARO Reference No.' : 'SARO Reference ID');
+    const saroRefOf = r => ((saroByNo() && String((r && r.reference_no) ?? '').trim()) || (r && r.reference_id) || '#' + (r && r.id));
     // An NCA has no Fund Source or Name (on that same host): those fields are not on the form and nothing is saved for them (see
     // syncFields). It does have a Designated Bank — the Bank Account No. field under that name.
     const ncaFieldsHidden = () => ncaUnderSaro();
@@ -1364,6 +1353,10 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     // The OR form: this form held to the OR type (nothing else to choose). Its own fields are fewer — no Bank Account No.
     // (syncFields). An OR edited on a host that offers other types too (the Supplemental page) keeps the full form.
     const orForm = () => (typeFixed() || OR_FORM) && isOr();
+    // The SARO of the Funding Registry (the stepper host, `stepsOn()`) has no Bank Account No. either (removed 12-10 at the user's request). An NCA keeps its Designated Bank;
+    // the other hosts (SARO Registry, Supplemental Funds, NDRRMC Registry) keep the field. Like the OR form, a record saved earlier with an account number keeps it: the form
+    // never sends the two bank keys (see buildPayload).
+    const noBankField = () => orForm() || stepsOn();
     function renderTypeChooser() {
         const on = typeChooserOn();
         $('sar-typefirst').style.display = on && !S.typeLocked ? '' : 'none';
@@ -1408,9 +1401,12 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         // On the OR form there is no Bank Account No. (it belongs to the fund the OR was received under): the field goes and
         // the form holds nothing in it. Unlike an NCA it keeps its Description, and an edit never sends it (see buildPayload).
         const noFundSrc = hide || orForm();
-        const noBank = orForm();
+        const noBank = noBankField();
         $('sar-fundsrc-row').style.display = noFundSrc ? 'none' : '';
         $('sar-bank-group').style.display = noBank ? 'none' : '';
+        // the typed Reference No.: a SARO on the Funding Registry only; any other type holds nothing in it (it is not sent either)
+        $('sar-refno-row').style.display = stepsOn() ? '' : 'none';
+        if (!stepsOn()) $('sar-refno').value = '';
         // bankCombo.reset() clears the account NUMBER only: the hidden sar-bank-id must go with it, or a record would be saved
         // with the bank_account_id of an account picked while the form was another type (and no number to go with it)
         if (noBank) { bankCombo.reset(); $('sar-bank-id').value = ''; }
@@ -1511,10 +1507,10 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         // a SARO has nothing in that row (the Tracking Type is the buttons above), so the row goes with the field — no empty gap
         $('sar-class-row').style.display = hidden ? 'none' : '';
         // an NCA must name its SARO; an OR's parent is always a Trust Fund, so the field says so
-        $('sar-parent-label').innerHTML = nca ? 'SARO Reference ID <span class="nha-req">*</span>' : mode === 'trust' ? 'Trust Fund' : 'Parent Fund';
+        $('sar-parent-label').innerHTML = nca ? saroRefName() + ' <span class="nha-req">*</span>' : mode === 'trust' ? 'Trust Fund' : 'Parent Fund';
         // with the Tracking Type not shown (a one-type host) the Trust Fund has the whole row to itself
         $('sar-parent-group').style.gridColumn = typeFixed() || LOCK_TYPE ? '1 / -1' : '';
-        $('sar-parent').placeholder = mode === 'trust' ? 'Select a trust fund or search…' : nca ? 'Select the SARO Reference ID…' : 'Search SARO ID…';
+        $('sar-parent').placeholder = mode === 'trust' ? 'Select a trust fund or search…' : nca ? 'Select the ' + saroRefName() + '…' : 'Search SARO ID…';
         $('sar-parent-hint').textContent = mode === 'trust'
             ? 'Select the Trust Fund this OR is linked to'
             : nca ? 'Select the SARO this NCA was released under'
@@ -1563,7 +1559,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                 const others = (Array.isArray(d.children) ? d.children : []).filter(c => typeCodeOf(c) === 'NCA' && Number(c.id) !== S.editId);
                 S.saroBal = {
                     id: pid,
-                    ref: d.reference_id || '#' + pid,
+                    ref: saroRefOf(Object.assign({ id: pid }, d)),   // the Reference No. on the Funding Registry, else the Reference ID
                     amount: parseFloat(d.amount) || 0,
                     released: others.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0),
                 };
@@ -1840,8 +1836,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         }
     }
 
-    // A SARO with Part 2: the documents go up BEFORE the save and travel with it as multiple_node_id — attaching them afterwards would be a second change to a SARO that is by then
-    // waiting for approval (locked). Returns undefined (nothing changed), null (they were all removed) or the new node id.
+    // A SARO with Part 2: the documents go up BEFORE the save and travel with it as multiple_node_id (one save, not a second change afterwards). Returns undefined (nothing changed), null (they were all removed) or the new node id.
     async function uploadDocs() {
         if (!S.docsDirty) return undefined;
         const docs = getDocs();
@@ -1857,7 +1852,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     /* ── Payload ────────────────────────────────────────────────── */
     // Every field is always sent: null clears an optional id / code on update and is simply left out on create;
     // '' clears a text field (the API stores it as NULL).
-    function buildPayload(mode) {
+    function buildPayload() {
         const v = id => $(id).value.trim();
         const supp = isSupplemental();
         const intOrNull = id => { const n = parseInt(v(id), 10); return isNaN(n) ? null : n; };
@@ -1870,6 +1865,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             amount: parseMoney(v('sar-amount')) || null,
             bank_account_no: v('sar-bank-no'),
             bank_account_id: intOrNull('sar-bank-id'),
+            reference_no: v('sar-refno'),                                   // typed (blank clears it); only a Funding Registry SARO sends it — see below
         };
         // Purpose: the typed text for a Supplemental record, null (clears it) for any other. With SUPP_FIELDS off the field is
         // not on the form at all, so the key is left out and a record's stored purpose is left exactly as it is.
@@ -1887,15 +1883,15 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                 payload.project_code = rows[0] ? rows[0].project_code : null;
                 payload.sub_program = rows[0] ? (rows[0].sub_program || null) : null;
             }
-            if (mode) payload.save_as = mode;   // Save as Draft / Submit for Approval; without it the status stays as it is
         } else if (hasProject()) {
             payload.project_code = projectCombo.value() || null;
             payload.sub_program = $('sar-sub-code').value || null;
         }
         if (supp && (suppTouched() || S.hadSupp)) payload.supplemental = buildSupplemental();
-        // The OR form has no Bank Account No., so neither key is sent: a new OR has none, and an
-        // OR saved earlier with one keeps it exactly as it is (null would clear it).
-        if (orForm()) { delete payload.bank_account_no; delete payload.bank_account_id; }
+        // The OR form and a Funding Registry SARO have no Bank Account No., so neither key is sent: a new one has none, and a record
+        // saved earlier with one keeps it exactly as it is (null would clear it).
+        if (noBankField()) { delete payload.bank_account_no; delete payload.bank_account_id; }
+        if (!stepsOn()) delete payload.reference_no;   // the typed Reference No. belongs to a Funding Registry SARO only: any other form leaves a saved one alone
         // The Supplemental Fund Tracking page saves every record as a Supplemental fund; no other host sends the key, so an edit never changes the flag
         if (SUPPLEMENTAL_HOST) payload.is_supplemental = true;
         return payload;
@@ -1925,7 +1921,6 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         $('sar-docs').innerHTML = '';
         emptyAllocs();                                   // Part 2: the cards of the last SARO (and their pickers) go
         S.step = 1;
-        S.approval = null;
         $('sar-form').querySelectorAll('.sar-invalid').forEach(el => el.classList.remove('sar-invalid'));
         delete $('sar-supp-status').dataset.manual;
         delete $('sar-ref').dataset.mode;
@@ -1959,7 +1954,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
 
         const par = (r.parent || [])[0];
         if (r.parent_id && par && !parentHidden()) {
-            parentCombo.set(par.id, (par.reference_id || '#' + par.id) + ' (' + String(par.tracking_type?.fund_tracking_code || 'N/A').toUpperCase() + ')');
+            parentCombo.set(par.id, saroRefOf(par) + ' (' + String(par.tracking_type?.fund_tracking_code || 'N/A').toUpperCase() + ')');
             if (S.parentMode === 'trust') {
                 loadTrustFunds().then(list => {
                     const hit = list.find(t => Number(t.id) === Number(r.parent_id));
@@ -1974,22 +1969,21 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         syncFields();
         syncReference();
 
-        // the saved project, with its Program and Sub-Program (see setProject) — a SARO on a $sarSaroSteps host has Part 2 instead: its cards, and its place in the approval flow
-        S.approval = r.approval || null;
+        // the saved project, with its Program and Sub-Program (see setProject) — a SARO on a $sarSaroSteps host has Part 2 instead: its cards
         if (stepsOn()) {
             loadAllocs(r);
             applySteps();
-            if (S.approval && S.approval.locked) showErr('This SARO has been submitted for approval and is locked — only its approver can change it until it is returned.');
         } else if (hasProject()) {
             setProject(r.project_code, r.sub_program);
         }
 
         $('sar-ref').value = r.reference_id || '';
+        $('sar-refno').value = r.reference_no || '';
         $('sar-name').value = r.description || '';
         $('sar-purpose').value = r.purpose || '';
         $('sar-amount').value = r.amount != null ? fmtMoney(r.amount) : '';
         if (stepsOn()) { syncAutoAlloc(); refreshAllocs(); }   // (the cards were loaded before the amount was set)
-        if (!orForm()) setBank(r.bank_account_no, r.bank_account_id);   // the OR form has no Bank Account No. (syncFields)
+        if (!noBankField()) setBank(r.bank_account_no, r.bank_account_id);   // the OR form and a Funding Registry SARO have no Bank Account No. (syncFields)
         syncSaroBalance();   // an NCA being edited: its SARO's amount, with this NCA's amount deducted
 
         S.hadSupp = !!r.supplemental;
@@ -2049,7 +2043,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                 // an NCA opened from a SARO's "+": that SARO is already picked (same label the search list gives it); the balance
                 // box below then reads it
                 if (opts && opts.parent && opts.parent.id && isNca() && !parentHidden()) {
-                    parentCombo.set(opts.parent.id, (opts.parent.reference_id || '#' + opts.parent.id)
+                    parentCombo.set(opts.parent.id, saroRefOf(opts.parent)
                         + ' (' + String(opts.parent.type || 'SARO').toUpperCase() + ')');
                 } else if (opts && opts.parent && opts.parent.id && isOr() && S.parentMode === 'trust') {
                     // an OR opened from a Trust Fund's "+": that Trust Fund is already picked, labelled as the pick-list labels it
@@ -2090,7 +2084,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         const need = (id, label, bad) => { if (bad) { $(id).classList.add('sar-invalid'); missing.push(label); } };
         need(typeChooserOn() ? 'sar-seg' : 'sar-type', typeChooserOn() ? 'What you are adding (SARO or NCA)' : 'Tracking Type', !$('sar-type').value);
         // an NCA must name the SARO it was released under, and release something from it (an amount above zero)
-        need('sar-parent', 'SARO Reference ID', ncaUnderSaro() && !$('sar-parent-id').value);
+        need('sar-parent', saroRefName(), ncaUnderSaro() && !$('sar-parent-id').value);
         // Fiscal Year is typed: a 4-digit year in the range the API accepts. Date is picked: it must be filled in.
         const yr = Number($('sar-year').value);
         need('sar-year', 'Fiscal Year (a 4-digit year)', !/^\d{4}$/.test($('sar-year').value) || yr < 1900 || yr > 2200);
@@ -2110,25 +2104,24 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         return true;
     }
 
-    // mode: 'draft' (Save as Draft) | 'submit' (Submit for Approval) for a SARO with Part 2; undefined = the plain Save Record / Update Record
-    async function save(ev, mode) {
+    async function save(ev) {
         if (ev) ev.preventDefault();
         if (S.saving) return;
         if (!validatePart1()) return;
-        // Submit for Approval: Part 2 has to stand up on its own (the API checks the same). A draft is held to nothing here.
-        if (stepsOn() && mode === 'submit') {
+        // Part 2 has to stand up on its own when it goes with this save (the API checks the same)
+        if (stepsOn() && allocSend()) {
             const problems = allocProblems();
             if (problems.length) { setStep(2); return showErr(problems.join(' ')); }
         }
 
-        const btn = mode === 'draft' ? $('sar-draft') : mode === 'submit' ? $('sar-submit') : $('sar-save');
+        const btn = $('sar-save');
         const label = btn.textContent;
         S.saving = true;
         btn.disabled = true;
-        btn.textContent = mode === 'submit' ? 'Submitting…' : (S.editId ? 'Updating…' : 'Saving…');
+        btn.textContent = S.editId ? 'Updating…' : 'Saving…';
         window.PagePreloader?.show();
         try {
-            const payload = buildPayload(mode);
+            const payload = buildPayload();
             if (stepsOn()) {
                 const node = await uploadDocs();
                 if (node !== undefined) payload.multiple_node_id = node;
@@ -2142,9 +2135,8 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             if (!stepsOn()) await attachDocs(id);   // (a SARO with Part 2 sent its documents with the save)
 
             close();
-            toast(mode === 'draft' ? 'SARO saved as a draft.' : mode === 'submit' ? 'SARO submitted for approval.'
-                : (wasEdit ? 'Fund tracking record updated successfully.' : 'Fund tracking record saved successfully.'), 'success');
-            if (!wasEdit && json.reference_replaced) toast('The Reference No. shown was already taken, so this record is ' + json.reference_id + '.', 'warning');
+            toast(wasEdit ? 'Fund tracking record updated successfully.' : 'Fund tracking record saved successfully.', 'success');
+            if (!wasEdit && json.reference_replaced) toast('The ' + idName() + ' shown was already taken, so this record is ' + json.reference_id + '.', 'warning');
             if (typeof window.sr_reload === 'function') window.sr_reload();
         } catch (e) {
             // A create that half-failed (the record is in, its supplemental details are not) reports the new id: carry on
@@ -2160,7 +2152,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         } finally {
             S.saving = false;
             btn.disabled = false;
-            if (btn.textContent.endsWith('…')) btn.textContent = btn === $('sar-save') && S.editId ? 'Update Record' : label;
+            if (btn.textContent.endsWith('…')) btn.textContent = S.editId ? 'Update Record' : label;
             window.PagePreloader?.hide();
         }
     }
@@ -2172,9 +2164,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     $('sar-form').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.type !== 'submit') e.preventDefault(); });
     $('sar-close').addEventListener('click', close);
     $('sar-cancel').addEventListener('click', close);
-    // a SARO with Part 2 ($sarSaroSteps): the steps, the draft / submit buttons and "+ Add another project"
-    $('sar-draft').addEventListener('click', () => save(null, 'draft'));
-    $('sar-submit').addEventListener('click', () => save(null, 'submit'));
+    // a SARO with Part 2 ($sarSaroSteps): the steps and "+ Add another project"
     $('sar-next').addEventListener('click', goNext);
     $('sar-back').addEventListener('click', () => setStep(1));
     $('sar-pill1').addEventListener('click', () => setStep(1));

@@ -306,7 +306,7 @@ $_fad_card = function (string $k, string $cls) { ?>
                                 <input type="text" class="fad-in" id="fad-fund" placeholder="Select a SARO, Trust Fund or NDRRMC record…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="fad-fund-list" aria-autocomplete="list">
                                 <ul class="fad-combo-list" id="fad-fund-list" role="listbox" hidden></ul>
                             </div>
-                            <div class="fad-hint">The funding authority that was released earlier — an approved SARO, Trust Fund or NDRRMC record.</div>
+                            <div class="fad-hint">The funding authority that was released earlier — a SARO, Trust Fund or NDRRMC record.</div>
                         </div>
                     </div>
                     <div class="fad-detail" id="fad-fund-detail">

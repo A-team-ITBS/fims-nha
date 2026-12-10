@@ -32,7 +32,7 @@ $fundAdjustmentReply = function ($response, array $result, int $okCode = 200) {
     return $response->withJson($result, $result['success'] ? ($result['httpCode'] ?? $okCode) : ($result['httpCode'] ?? 400));
 };
 
-// GET /fund_adjustment/funds — the fundings a request can amend (an approved SARO, a Trust Fund, an NDRRMC record), for the picker
+// GET /fund_adjustment/funds — the fundings a request can amend (a SARO, a Trust Fund, an NDRRMC record), for the picker
 $app->get('/fund_adjustment/funds', function ($request, $response, $args) use ($fundAdjustmentService, $fundAdjustmentReply) {
     try {
         return $fundAdjustmentReply($response, $fundAdjustmentService($request)->funds());

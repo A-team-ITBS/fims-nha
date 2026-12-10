@@ -41,11 +41,10 @@
  *   one-step form above). The same flow, the same API and the same rules as the SARO's (saro-processing-form.php, FundTrackingAllocationService), for a Trust Fund and an NDRRMC record alike:
  *   the form becomes two steps — Part 1 (everything above, minus the Supporting Documents) and Part 2, one card per project the fund is assigned to: Project (Program and Sub-Program fill in),
  *   Approved Budget (COB — the project's Approved Amount on the COB for the fund's fiscal year, read-only: GET /fund_tracking/project-budgets) and the Allocated Amount typed in; then the
- *   Supporting Documents, which move to Part 2 and are uploaded BEFORE the save so they travel with it (a fund that is For Approval is locked — a second PATCH would be refused).
- *   Footer: Part 1 Save as Draft | Next, Part 2 Back | Save as Draft | Submit for Approval. A fund that is Approved (or was saved before approvals existed) shows Next | Update, and only sends its
- *   cards when they were changed. Submit needs every amount above zero and within its project's Approved Budget, the projects together within the Approved Funding Amount (checked here as it is
- *   typed, and again by the API, which decides). Sent as `allocations` / `save_as`; the fund's own project_code / sub_program follow the first project. A returned fund shows the approver's remarks.
- *   Approving / returning is done from the registry's View Details, not here.
+ *   Supporting Documents, which move to Part 2 and are uploaded BEFORE the save so they travel with it (one save, not a second change afterwards).
+ *   There is no draft and no approval (removed 12-10). Footer: a new fund — Part 1 Next, Part 2 Back | Save (it needs its projects); a saved one — Next | Update, Part 2 Back | Update, and it only sends its
+ *   cards when they were changed. Saving needs at least one project, every amount that is given within its project's Approved Budget, the projects together within the Approved Funding Amount (checked here as it is
+ *   typed, and again by the API, which decides). Sent as `allocations`; the fund's own project_code / sub_program follow the first project.
  *
  * API (app/routes/fund_tracking.php and friends — the user is the logged-in session, never sent):
  *   GET   /fund_tracking/read/{id}      POST /fund_tracking/add      PATCH /fund_tracking/update/{id}
@@ -162,10 +161,6 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     .nha-root #tf-body.tf-step2 #tf-part2 { display: block; }
     .nha-root #tf-body.tf-step2 .tf-p1 { display: none !important; }                    /* on Part 2, Part 1 steps aside … */
     .nha-root #tf-body.tf-steps:not(.tf-step2) .tf-p2only { display: none !important; }  /* … and on Part 1 the Supporting Documents wait for Part 2 */
-    .nha-root .tf-statusbar { display: none; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; padding: 9px 14px; border-radius: 8px;
-        background: #F4F7FA; font-size: 12.5px; color: var(--afims-text, #1A1B21); }
-    .nha-root .tf-chip-status { display: inline-block; padding: 2px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: #fff; }
-    .nha-root .tf-statusbar .tf-ret { color: var(--afims-danger, #DC3545); }
 
     /* Part 2 — the summary strip and one card per project */
     .nha-root .tf-alloc-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 14px; }
@@ -209,8 +204,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         <div class="nha-modal-body" id="tf-body">
             <div id="tf-err" class="tf-err" role="alert"></div>
 
-            <!-- the status of an edited record + the two steps (a $tfSteps host: applySteps shows them) -->
-            <div class="tf-statusbar" id="tf-statusbar"></div>
+            <!-- the two steps (a $tfSteps host: applySteps shows them) -->
             <div class="tf-stepper" id="tf-stepper">
                 <button type="button" class="tf-steppill active" id="tf-pill1"><b>1</b>General Information</button>
                 <button type="button" class="tf-steppill" id="tf-pill2"><b>2</b>Fund Allocation and Assignment</button>
@@ -335,9 +329,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-ghost" id="tf-back" style="display:none;margin-right:auto;">&larr; Back</button>
             <button type="button" class="nha-btn nha-btn-ghost" id="tf-cancel">Cancel</button>
-            <button type="button" class="nha-btn nha-btn-ghost" id="tf-draft" style="display:none;">Save as Draft</button>
             <button type="button" class="nha-btn nha-btn-primary" id="tf-next" style="display:none;">Next &rarr;</button>
-            <button type="button" class="nha-btn nha-btn-primary" id="tf-submit" style="display:none;">Submit for Approval</button>
             <button type="submit" class="nha-btn nha-btn-primary" id="tf-save">Save Trust Fund</button>
         </div>
     </form>
@@ -365,7 +357,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         held:     API + '/fund_tracking/projects-held',         // Part 2: the projects that already belong to ANOTHER fund of this kind — the pickers leave them out (loadHeld)
     };
     const MAX_BYTES = 25 * 1024 * 1024;                         // a larger file is given as a link instead
-    const STEPS = <?= json_encode($_tf_steps) ?>;               // true → the form is two steps (General Information, Fund Allocation and Assignment) with Save as Draft / Submit for Approval
+    const STEPS = <?= json_encode($_tf_steps) ?>;               // true → the form is two steps (General Information, Fund Allocation and Assignment), then Save
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -408,8 +400,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     };
     // an NDRRMC record's tracking type is spelled "NDRRMC"; returns 'TRUST' | 'NDRRMC' | null for a tracking type code
     const kindOfCode = code => (isTrustCode(code) ? 'TRUST' : String(code || '').trim().toUpperCase() === 'NDRRMC' ? 'NDRRMC' : null);
-    // the extra reminder of a $tfSteps host (Part 2 and the approval flow)
-    const PART2_REMINDER = k => 'Part 2 assigns the ' + k.noun + ' to the projects it funds. <strong>Save as Draft</strong> keeps it as a draft; <strong>Submit for Approval</strong> sends it to its approver — it is locked until it is approved or returned, and only an <strong>Approved</strong> fund can be used elsewhere (Fund Utilization, Fund Adjustment)';
+    // the extra reminder of a $tfSteps host (Part 2)
+    const PART2_REMINDER = k => 'Part 2 assigns the ' + k.noun + ' to the projects it funds — at least one project is needed to save it';
 
     // Part 1's two pick-lists (value saved → what is shown); the API checks the same codes (FundTrackingServices::FUND_SOURCES / FUNDING_AUTHORITY_TYPES)
     const FUND_SOURCES = [['TF_NGA', 'TF - NGA'], ['TF_LGU', 'TF - LGU'], ['NDRRMC', 'NDRRMC'], ['OTHER_EXTERNAL', 'Other External Funds']];
@@ -433,7 +425,6 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         ref: { seq: 0, timer: null, suggested: '' },   // the Reference No. shown on a new record (refPreview): the number, and the guards for a lookup in flight
         // Part 2 (STEPS only)
         step: 1,             // 1 = General Information, 2 = Fund Allocation and Assignment
-        approval: null,      // the edited record's { status, label, legacy, locked, remarks, … } (GET /fund_tracking/read) — null for a new one
         projects: null,      // every project (GET /project/all), once read
         projectsPromise: null, projectsErr: '',
         held: null,          // Map project_code → { reference_id, … } of the projects another fund of this kind has (GET /fund_tracking/projects-held), read on every open; null until then
@@ -948,10 +939,9 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
        Only where the host sets $tfSteps (STEPS): the form is then two steps — Part 1 General Information (everything above) and Part 2 this: one card per project the
        fund is assigned to — Project (Program and Sub-Program fill in), Approved Budget (the project's Approved Amount on the COB for the fund's fiscal year, read-only:
        GET /fund_tracking/project-budgets) and the Allocated Amount typed in — then the Supporting Documents. It is the SARO form's Part 2 (saro-processing-form.php) for a Trust Fund
-       and an NDRRMC record: the same API, the same rules. A draft can be saved at any time; to SUBMIT, every amount must be above zero and within its project's Approved Budget, and
+       and an NDRRMC record: the same API, the same rules. To save, at least one project is needed, every amount that is given must be within its project's Approved Budget, and
        the projects together within the Approved Funding Amount (checked here as the user types, and again by the API, which is the one that decides). The cards are sent as
-       `allocations`, and Save as Draft / Submit for Approval as `save_as`. A record that is already approved (or was saved before approvals existed) only sends its cards when they were
-       changed, so editing its wording never asks for Part 2. Each card has its own project picker (makeCombo on its own elements); a card that goes away takes its picker with it. */
+       `allocations`. A record that is already saved only sends its cards when they were changed, so editing its wording never asks for Part 2. Each card has its own project picker (makeCombo on its own elements); a card that goes away takes its picker with it. */
     const round2 = n => Math.round(n * 100) / 100;
     const peso = v => '₱ ' + fmtMoney(v);
     const codeName = (code, name) => code + (name ? ' — ' + name : '');
@@ -1126,7 +1116,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             let msg = '', bad = false, hint = false;
             if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this fund goes to this project. Until then nothing is allocated to it (you can still submit).'; hint = true; }
             else if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
-            else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be submitted with an allocation.'; bad = true; }
+            else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be given an allocation.'; bad = true; }
             else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before submitting.'; bad = true; }
             else if (code && b !== null) msg = 'Approved Amount of this project on the COB for FY ' + c.fy + '.';
             if (a.auto && a.amt > 0 && !bad) msg = 'The fund\'s remaining balance — it follows the ' + amountName() + ' until you type your own, which then changes the ' + amountName() + ' too.' + (msg ? ' ' + msg : '');
@@ -1141,7 +1131,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             + stat('Allocated', peso(c.total), round2(c.total - c.fund) > 0);   // red only when the projects add up to more than the fund's Amount
     }
 
-    // What stops this record being SUBMITTED, as the user sees it (the API checks the same). [] = nothing.
+    // What stops this record being SAVED with its projects, as the user sees it (the API checks the same). [] = nothing.
     function allocProblems() {
         const out = [], c = allocCalc();
         const rows = S.allocs.filter(a => a.code.value || a.amount.value.trim());
@@ -1164,13 +1154,9 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     const allocRows = () => S.allocs.filter(a => a.code.value || a.amount.value.trim())
         .map(a => ({ project_code: a.code.value, allocated_amount: a.amt = parseMoney(a.amount.value) || 0, sub_program: a.subCode }));
 
-    // Is Part 2 sent with this save? A new record and one that is still a Draft / Returned always send it (it is part of the draft); an approved one — or one saved before approvals
-    // existed — only when the user touched it, so a spelling fix never asks for Part 2.
+    // Is Part 2 sent with this save? A new record always sends it; a saved one only when the user touched it, so a spelling fix never asks for Part 2.
     function allocSend() {
-        if (!S.editId) return true;
-        const ap = S.approval;
-        if (ap && !ap.legacy && (ap.status === 'DRAFT' || ap.status === 'RETURNED')) return true;
-        return S.allocDirty;
+        return !S.editId || S.allocDirty;
     }
 
     // a saved record's cards: its allocations, or — for one saved with a project but before Part 2 — that project with no amount yet (that card only counts as changed once the user types)
@@ -1193,30 +1179,14 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         S.budgets = null; S.budgetFy = ''; S.budgetsPromise = null; S.budgetErr = '';
     }
 
-    // The status of an edited record, under the stepper (a chip, the remarks of a return, the lock)
-    function showStatus() {
-        const bar = $('tf-statusbar'), ap = S.approval;
-        if (!STEPS || !S.editId || !ap) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
-        bar.innerHTML = '<span class="tf-chip-status" style="background:' + esc(ap.color || '#6B7280') + '">' + esc(ap.label) + '</span>'
-            + (ap.legacy ? '<span>Saved before approvals were introduced — it stays editable.</span>' : '')
-            + (ap.remarks ? '<span class="tf-ret"><b>Returned:</b> ' + esc(ap.remarks) + '</span>' : '')
-            + (ap.status === 'FOR_APPROVAL' ? '<span>' + (ap.locked ? 'Waiting for its approver — locked.' : 'Waiting for approval.') + '</span>' : '');
-        bar.style.display = 'flex';
-    }
-
-    // The footer follows the step and where the record is in its flow. In the flow (new, Draft, Returned): Part 1 Save as Draft | Next, Part 2 Back | Save as Draft | Submit for Approval.
-    // Approved / saved before approvals: Next | Update (Part 2 has Back | Update). Waiting for approval and not yours to act on: nothing to save.
+    // The footer follows the step. A new record: Part 1 Next, Part 2 Back | Save (it needs its projects). A saved one: Next | Update (Part 2 has Back | Update).
     function syncButtons() {
-        const ap = S.approval;
-        const inFlow = !ap || (!ap.legacy && (ap.status === 'DRAFT' || ap.status === 'RETURNED'));
-        const locked = !!(ap && ap.locked);
+        const isNew = !S.editId;
         const show = (id, v) => { $(id).style.display = v ? '' : 'none'; };
         show('tf-back', STEPS && S.step === 2);
         show('tf-next', STEPS && S.step === 1);
-        show('tf-draft', STEPS && inFlow && !locked);
-        show('tf-submit', STEPS && inFlow && !locked && S.step === 2);
-        show('tf-save', (!STEPS || !inFlow) && !locked);
-        $('tf-next').className = 'nha-btn ' + (inFlow ? 'nha-btn-primary' : 'nha-btn-ghost');
+        show('tf-save', !STEPS || S.step === 2 || !isNew);
+        $('tf-next').className = 'nha-btn ' + (isNew ? 'nha-btn-primary' : 'nha-btn-ghost');
     }
 
     // Make the form show the step it is on
@@ -1228,7 +1198,6 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         $('tf-pill1').classList.toggle('active', S.step === 1);
         $('tf-pill1').classList.toggle('done', S.step === 2);
         $('tf-pill2').classList.toggle('active', S.step === 2);
-        showStatus();
         syncButtons();
     }
 
@@ -1258,7 +1227,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         $('tf-info-title').textContent = k.label + ' Process Reminders';
         $('tf-info-list').innerHTML = k.reminders.concat(STEPS ? [PART2_REMINDER(k)] : []).map(t => `<li>${t}</li>`).join('');
         $('tf-alloc-hint').textContent = `Pick the project this ${k.noun} funds and type how much of the ${amountName()} it gets. The Approved Budget is the project's Approved Amount on the COB for the fiscal year. `
-            + `A draft can be saved at any time; to submit it, each amount must be within its project's Approved Budget and the projects together within the ${amountName()}.`;
+            + `Each amount must be within its project's Approved Budget and the projects together within the ${amountName()}.`;
     }
 
     // What the kind decides in Part 1: an NDRRMC record's Fund Source is NDRRMC and fixed; a Trust Fund's is any of the others (the NDRRMC option is off there)
@@ -1337,7 +1306,6 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         S.docsDirty = false;
         if (!S.editId) addDocRow();                         // a new entry starts with one empty row (an edit gets its saved documents — or one empty row — in populate)
         S.step = 1;
-        S.approval = null;
         emptyAllocs();
         syncLiquidation();
         applyKind();
@@ -1381,8 +1349,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         else addDocRow();
         S.docsDirty = false;
 
-        // Part 2 and where the record is in its flow (a record saved before approvals existed comes back as `legacy`)
-        S.approval = r.approval || null;
+        // Part 2
         if (STEPS) loadAllocs(r);
         applySteps();
     }
@@ -1480,15 +1447,14 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         return !showMissingType();
     }
 
-    // mode: 'draft' (Save as Draft) | 'submit' (Submit for Approval) on a $tfSteps host; undefined = the plain Save / Update
-    async function save(ev, mode) {
+    async function save(ev) {
         if (ev) ev.preventDefault();
         if (S.saving) return;
         showErr('');
         if (docsUploading()) return showErr('A supporting document is still uploading — wait for it to finish, then save.');
         if (!validatePart1()) return;
-        // Submit for Approval: Part 2 has to stand up on its own (the API checks the same). A draft is held to nothing here.
-        if (STEPS && mode === 'submit') {
+        // Part 2 has to stand up on its own when it goes with this save (the API checks the same)
+        if (STEPS && allocSend()) {
             const problems = allocProblems();
             if (problems.length) { setStep(2); return showErr(problems.join(' ')); }
         }
@@ -1497,11 +1463,11 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         const subject = $('tf-liq').checked;
         const yr = Number($('tf-year').value);
         const otherExternal = $('tf-source').value === 'OTHER_EXTERNAL';
-        const btn = mode === 'draft' ? $('tf-draft') : mode === 'submit' ? $('tf-submit') : $('tf-save');
+        const btn = $('tf-save');
         const label = btn.textContent;
         S.saving = true;
         btn.disabled = true;
-        btn.textContent = mode === 'submit' ? 'Submitting…' : (S.editId ? 'Updating…' : 'Saving…');
+        btn.textContent = S.editId ? 'Updating…' : 'Saving…';
         window.PagePreloader?.show();
         let addedAgency = '';            // the agency created by THIS save, so a failure after it can say so
         const newExtFund = otherExternal && isNewExtFund() ? $('tf-extfund-name').value : '';   // an external fund nobody has used yet: this save adds it
@@ -1540,8 +1506,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                     payload.project_code = rows[0] ? rows[0].project_code : null;
                     payload.sub_program = rows[0] ? (rows[0].sub_program || null) : null;
                 }
-                if (mode) payload.save_as = mode;   // Save as Draft / Submit for Approval; without it the status stays as it is
-                // the documents go up BEFORE the save and travel with it — attaching them afterwards would be a second change to a record that is by then waiting for approval (locked)
+                // the documents go up BEFORE the save and travel with it (one save, not a second change afterwards)
                 const node = await uploadDocs();
                 if (node !== undefined) payload.multiple_node_id = node;
             }
@@ -1557,7 +1522,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             if (otherExternal) setExtFunds([...S.extFunds, $('tf-extfund-name').value]);   // it is on the list from now on, without reading it again
             close();
             const what = KINDS[S.kind].saved;
-            toast((mode === 'draft' ? what + ' saved as a draft.' : mode === 'submit' ? what + ' submitted for approval.' : what + (wasEdit ? ' updated successfully.' : ' saved successfully.'))
+            toast((what + (wasEdit ? ' updated successfully.' : ' saved successfully.'))
                 + (agency.created ? ` The new agency “${agency.name}” was added to the agency list.` : '')
                 + (newExtFund ? ` The new external fund “${newExtFund}” was added.` : ''), 'success');
             if (!wasEdit && json.reference_replaced) toast('The Reference ID shown was already taken, so this record is ' + json.reference_id + '.', 'warning');
@@ -1590,9 +1555,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         refPreview(false);                                  // the Reference ID carries the Fiscal Year
     });
     $('tf-form').addEventListener('submit', save);
-    // a $tfSteps host: the steps, the draft / submit buttons and "+ Add another project"
-    $('tf-draft').addEventListener('click', () => save(null, 'draft'));
-    $('tf-submit').addEventListener('click', () => save(null, 'submit'));
+    // a $tfSteps host: the steps and "+ Add another project"
     $('tf-next').addEventListener('click', goNext);
     $('tf-back').addEventListener('click', () => setStep(1));
     $('tf-pill1').addEventListener('click', () => setStep(1));

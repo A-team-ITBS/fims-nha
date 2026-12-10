@@ -17,7 +17,7 @@ use PHPMaker2024\FIMS\Service\FundTrackingServices;
 // =============================================================================
 
 $Services = new FundTrackingServices();
-// Fund Allocation and Assignment (Part 2) and the Draft / For Approval / Approved / Returned flow of a SARO, a Trust Fund and an NDRRMC record
+// Fund Allocation and Assignment (Part 2) of a SARO, a Trust Fund and an NDRRMC record — there is no approval flow / status for them any more (12-10)
 $Allocations = new FundTrackingAllocationService();
 
 // The verified (JWT) user's id, or null when the request carries none. Only the
@@ -29,8 +29,8 @@ $fundTrackingUserId = function ($request): ?int {
 };
 
 // Who may write fund records: the Financial Management Department (the user's RC, by rc_code) and the superadmin — FundTrackingAllocationService::canManageFunds.
-// Everybody else (Accounting, the other offices, a user with no RC) only reads. Called first by every write route below — add, update, delete, submit,
-// import, import-trust-fund; approve / return check it inside FundTrackingAllocationService (actor()). Returns the 403 response to send, or null to go on.
+// Everybody else (Accounting, the other offices, a user with no RC) only reads. Called first by every write route below — add, update, delete,
+// import, import-trust-fund. Returns the 403 response to send, or null to go on.
 // It applies to every page on this API (Funding Registry, SARO Registry, Trust Funds, NDRRMC Registry, Supplemental Funds).
 $fundTrackingDenied = function ($request, $response) use ($fundTrackingUserId) {
     if (FundTrackingAllocationService::canManageFunds($fundTrackingUserId($request))) {
@@ -90,7 +90,7 @@ $app->get('/fund_tracking/all', function ($request, $response, $args) use ($Serv
 //               lists Trust Funds (not parentless ORs), each with its ORs.
 //               agency_or_program_search — free text against the agency name.
 // -----------------------------------------------------------------------
-$app->get('/fund_tracking/list', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->get('/fund_tracking/list', function ($request, $response, $args) use ($Services) {
     try {
         $params = $request->getQueryParams();
 
@@ -103,7 +103,7 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
             $params['type'] = $types;
         }
 
-        $result = $Services->setViewer($fundTrackingUserId($request))->fetchFiltered($params);
+        $result = $Services->fetchFiltered($params);
 
         return $response->withJson($result);
     } catch (\Exception $e) {
@@ -117,13 +117,10 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
 //   allocations      Part 2 — [{ id, project_code, project_name, program_code, program_name, sub_program_code, sub_program_name, approved_budget,
 //                    allocated_amount, sort_order }] (approved_budget = the project's COB Approved Amount as it was when the row was saved)
 //   allocated_total  what they add up to (and allocation_count — the list rows have these two as well)
-//   approval         { status (DRAFT | FOR_APPROVAL | APPROVED | RETURNED), label, status_id, color, legacy, locked, can_edit, can_submit, can_approve,
-//                    can_return, remarks } — what the signed-in user may do with it; `legacy` = saved before the flow (shown as APPROVED)
-//   status_history   [{ status, label, remarks, changed_by, changed_by_name, changed_at }], oldest first
 // -----------------------------------------------------------------------
-$app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId) {
+$app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services) {
     try {
-        $result = $Services->setViewer($fundTrackingUserId($request))->fetchById($args['id']);
+        $result = $Services->fetchById($args['id']);
         $status = $result['success'] ? 200 : 404;
 
         return $response->withJson($result, $status);
@@ -224,50 +221,6 @@ $app->get('/fund_tracking/projects-held', function ($request, $response, $args) 
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
-// POST /fund_tracking/submit/{id} — Submit for Approval of a SARO / Trust Fund / NDRRMC record: DRAFT / RETURNED -> FOR_APPROVAL (JWT)
-// POST /fund_tracking/approve/{id} — FOR_APPROVAL -> APPROVED, only for the FMD (rc_code 35-074-0000000-032) or the admin / superadmin (settings_status.next_actors is no longer consulted)
-// POST /fund_tracking/return/{id} — FOR_APPROVAL -> RETURNED, same actors; body { remarks } is required (the reason)
-// The same checks as Submit for Approval on the form (Part 1 complete — a SARO's General Information, a Trust Fund's / NDRRMC record's funding agreement —,
-// at least one project, each amount > 0 and within the project's COB Approved Budget, all of them within the SARO Amount / Approved Funding Amount).
-// A For Approval record is locked: /update refuses it unless the caller is an approver. The three kinds share the approvers: the FMD and the admin / superadmin.
-// Every change is written to fims.status_change_log (status_for = 'fund_tracking'). Returns { success, message, id, approval } — 404 no such SARO / Trust Fund / NDRRMC record, 400 any other type of record,
-// 403 not the FMD / admin, 409 not in the status the action starts from (or changed meanwhile), 422 the checks failed / no remarks.
-// -----------------------------------------------------------------------
-$app->post('/fund_tracking/submit/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId, $fundTrackingDenied) {
-    if ($denied = $fundTrackingDenied($request, $response)) {
-        return $denied;
-    }
-    try {
-        $result = $Allocations->submit((int) $args['id'], $fundTrackingUserId($request));
-
-        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
-    } catch (\Exception $e) {
-        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
-    }
-})->add($jwtMiddleware);
-
-$app->post('/fund_tracking/approve/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId) {
-    try {
-        $result = $Allocations->approve((int) $args['id'], $fundTrackingUserId($request));
-
-        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
-    } catch (\Exception $e) {
-        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
-    }
-})->add($jwtMiddleware);
-
-$app->post('/fund_tracking/return/{id}', function ($request, $response, $args) use ($Allocations, $fundTrackingUserId) {
-    try {
-        $body = $request->getParsedBody() ?? [];
-        $result = $Allocations->returnBack((int) $args['id'], $fundTrackingUserId($request), (string) ($body['remarks'] ?? ''));
-
-        return $response->withJson($result, $result['success'] ? 200 : ($result['httpCode'] ?? 400));
-    } catch (\Exception $e) {
-        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
-    }
-})->add($jwtMiddleware);
-
-// -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
 // Body (JSON): tracking_type_id (required), fiscal_year, reference_id
 //              (optional — GENERATED when left out: "<PREFIX>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001; the response carries it as `reference_id`),
@@ -301,13 +254,11 @@ $app->post('/fund_tracking/return/{id}', function ($request, $response, $args) u
 //              in the message.
 // A SARO, a Trust Fund and an NDRRMC record also take (see FundTrackingAllocationService) — and only those: any other type sending them gets a 400 —
 //   allocations: [{ project_code, allocated_amount }, …] — Part 2, Fund Allocation and Assignment (replaced as a set; omit to leave it as it is)
-//   save_as: 'draft' | 'submit' — Save as Draft (status DRAFT) / Submit for Approval (FOR_APPROVAL); omit to leave the status as it is (a record created
-//            with no save_as has none: it is shown as Approved, like those saved before the flow existed)
-// A draft only needs a chosen project and a numeric amount per row. A submit — and any save of an approved record — also needs Part 1 complete (a Trust
-// Fund / NDRRMC record: Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference No., Date of Agreement,
-// Approved Funding Amount and, when subject to liquidation, the Liquidation Deadline), at least one project (a submit), each amount > 0 and no more than
-// the project's COB Approved Budget for the record's fiscal year, and the amounts together no more than the record's own amount. The body's `status_id`
-// is ignored for these three types.
+// A save that sends `allocations` needs at least one project, each amount that is given no more than the project's COB Approved Budget for the record's
+// fiscal year and the amounts together no more than the record's own amount — and a NEW record Part 1 complete (a SARO: Reference No. [generated when left out], Fiscal Year, SARO
+// Date, SARO Amount; a Trust Fund / NDRRMC record: Reference ID, Fiscal Year, Fund Source, Funding Agency, Type of Funding Authority, Document Reference No., Date of Agreement,
+// Approved Funding Amount and, when subject to liquidation, the Liquidation Deadline). A save that sends no `allocations` is held to none of that. There is no draft / approval:
+// the body's `status_id` is ignored for these three types, and a `save_as` is ignored too (the old Save as Draft / Submit for Approval no longer exist).
 // An NCA's amount is deducted from the SARO it is released under (parent_id), so a SARO can never go negative: an NCA is
 // refused (400) when its amount is more than the SARO has left (the SARO's amount less the NCAs already under it), and so is a
 // SARO sent with `ncas` that add up to more than its own amount. The SARO's stored amount is never rewritten. The Excel import
@@ -338,8 +289,7 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // Changing an NCA's amount, SARO (parent_id) or type is held to the same limit as /add: it must fit into what its SARO has left,
 // not counting the NCA's own saved amount (400 otherwise). The other way round, a SARO's amount cannot be lowered below the NCAs
 // already released under it (400): only a decrease below their total is refused, so saving it unchanged or raising it always works.
-// A SARO / Trust Fund / NDRRMC record takes `allocations` and `save_as` here too (see /add). Save as Draft only works from DRAFT / RETURNED, Submit from
-// DRAFT / RETURNED; a FOR_APPROVAL record is locked (400) unless the caller is of the FMD or the admin; an approved (or legacy) one stays editable. Without
+// A SARO / Trust Fund / NDRRMC record takes `allocations` here too (see /add); nothing about it is locked. Without
 // `allocations` the record's amount still cannot be lowered below what is already allocated to its projects.
 // -----------------------------------------------------------------------
 $app->patch('/fund_tracking/update/{id}', function ($request, $response, $args) use ($Services, $fundTrackingUserId, $fundTrackingDenied) {
@@ -515,8 +465,6 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 // The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
 // cards (it follows the same filters and is not part of the SARO / NCA / Trust figures). `or_funds` { or_amount, or_record_count } is the same for the OR
 // tracking type (Official Receipts under Trust Funds) — the Funding Registry's Trust Fund card.
-// approved_only=1 (the Funding Registry's cards) leaves every SARO / Trust Fund / NDRRMC record that is not yet Approved (Draft, For Approval, Returned) out of
-// all the amounts and counts; one with no status counts as approved, and an NCA / OR follows the record it hangs under. Without it nothing is left out.
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $response, $args) use ($Services) {
     try {
@@ -526,9 +474,7 @@ $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $res
         $fiscalYearTo = isset($params['fiscal_year_to']) && $params['fiscal_year_to'] !== '' ? (int) $params['fiscal_year_to'] : null;
         $excludeSupplemental = isset($params['exclude_supplemental']) && is_string($params['exclude_supplemental']) && in_array(strtolower($params['exclude_supplemental']), ['1', 'true', 'yes'], true);
 
-        $approvedOnly = isset($params['approved_only']) && is_string($params['approved_only']) && in_array(strtolower($params['approved_only']), ['1', 'true', 'yes'], true);
-
-        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeSupplemental, $approvedOnly);
+        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeSupplemental);
 
         return $response->withJson($result);
     } catch (\Exception $e) {

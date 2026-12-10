@@ -183,7 +183,7 @@ class FundAdjustmentService
     }
 
     /**
-     * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record that is Approved (or has no flow status — saved before the flow existed).
+     * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record.
      * Each: { id, type ('SARO' | 'TRUST FUND' | 'NDRRMC'), type_label, reference_id, description, fiscal_year, date, amount (its own), authority (amount + approved authority changes),
      * agency_name }.
      */
@@ -195,9 +195,7 @@ class FundAdjustmentService
                         {$this->typeCodeSql()} AS type_code
                    FROM {$this->tableFt} ft
                    JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                   LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
                   WHERE ft.deleted_at IS NULL AND {$this->typeCodeSql()} IN ('SARO', 'TRUST FUND', 'NDRRMC')
-                    AND (st.id IS NULL OR UPPER(st.name) = 'APPROVED')
                   ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
                 'DB'
             ) ?: [];
@@ -221,7 +219,7 @@ class FundAdjustmentService
     }
 
     /**
-     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, not a SARO / Trust Fund / NDRRMC record, or one that is not Approved yet).
+     * One funding as a request sees it, or null when it is not one a request can amend (gone, deleted, or not a SARO / Trust Fund / NDRRMC record).
      *
      * @return array<string,mixed>|null
      */
@@ -229,20 +227,15 @@ class FundAdjustmentService
     {
         $row = App\ExecuteRow(
             "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name, ft.project_code, ft.status_id,
-                    {$this->typeCodeSql()} AS type_code, UPPER(COALESCE(st.name, '')) AS status_name
+                    {$this->typeCodeSql()} AS type_code
                FROM {$this->tableFt} ft
                JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-               LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
               WHERE ft.id = {$id} AND ft.deleted_at IS NULL".($lock ? ' FOR UPDATE OF ft' : ''),
             'DB'
         );
         if (!$row || !isset(self::FUND_TYPES[$row['type_code']])) {
             return null;
         }
-        if ($row['status_name'] !== '' && $row['status_name'] !== self::APPROVED) {
-            return null;   // a fund still in its own Draft / For Approval / Returned is not an authority yet
-        }
-
         return $row;
     }
 
@@ -473,7 +466,7 @@ class FundAdjustmentService
         try {
             $row = $this->fundRow($id);
             if (!$row) {
-                return $this->fail("Funding {$id} cannot be amended — it does not exist, is not a SARO / Trust Fund / NDRRMC record, or is a SARO that is not approved yet.", 404);
+                return $this->fail("Funding {$id} cannot be amended — it does not exist or is not a SARO / Trust Fund / NDRRMC record.", 404);
             }
             $adj = (new SaroTransactionService())->authorityBySaro([$id])[$id] ?? 0.0;
             $map = $this->assignmentMap($row);
@@ -938,7 +931,7 @@ class FundAdjustmentService
     {
         $fund = $this->fundRow($d['fund_tracking_id']);
         if (!$fund) {
-            return [null, "The funding cannot be amended — it does not exist, is not a SARO / Trust Fund / NDRRMC record, or is a SARO that is not approved yet."];
+            return [null, "The funding cannot be amended — it does not exist or is not a SARO / Trust Fund / NDRRMC record."];
         }
         $type = $d['adjustment_type'];
         $adj = (new SaroTransactionService())->authorityBySaro([(int) $fund['id']])[(int) $fund['id']] ?? 0.0;
