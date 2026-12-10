@@ -1286,8 +1286,12 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
             '</div>'
         );
 
+        // PCHC format (plain/blank-stock overlay printing — nha-chk--plain, see _shared/css/
+        // nha-fims.css) is now the default for every render (preview AND actual print), not just
+        // an opt-in preview toggle — pass {plain:false} explicitly to get the old pre-printed-
+        // stock layout (stamp/header labels/date guides/box borders) instead.
         return '' +
-        '<div class="nha-chk' + (opts.isDup ? ' nha-chk--dup' : '') + (opts.showDv ? ' nha-chk--show-dv' : '') + '">' +
+        '<div class="nha-chk' + (opts.isDup ? ' nha-chk--dup' : '') + (opts.showDv ? ' nha-chk--show-dv' : '') + (opts.plain !== false ? ' nha-chk--plain' : '') + '">' +
             '<div class="nha-chk-stamp"><span>DOCUMENTARY STAMPS PAID</span></div>' +
             '<div class="nha-chk-body">' +
                 '<div class="nha-chk-header">' +
@@ -1500,7 +1504,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                 previewCheckId = c.check_id;
                 document.getElementById('previewSubtitle').textContent = 'Check #' + c.check_number + (c.status ? ' — ' + c.status : '');
                 document.getElementById('check-preview-content').innerHTML = buildCheckFragment(c, {});
-                document.getElementById('chk-pchc-preview').checked = false;
+                document.getElementById('chk-pchc-preview').checked = true;
                 document.getElementById('chk-show-dv').checked = false;
                 openModal('m-check-preview');
             })

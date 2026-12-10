@@ -33,6 +33,13 @@ $app->get("/collections/undeposited-summary", function ($request, $response) {
     return $response->withHeader('Content-Type', 'application/json')->write($service->getUndepositedSummary($request->getQueryParams()['rc_id'] ?? ''));
 });
 
+// Monthly Collections summary — one row per Region/Office per calendar month (collection_reports'
+// own total_collections/total_deposits columns, aggregated — see CollectionsService::getMonthlySummary()).
+$app->get("/collections/monthly-summary", function ($request, $response) {
+    $service = new Service\CollectionsService();
+    return $response->withHeader('Content-Type', 'application/json')->write($service->getMonthlySummary($request->getQueryParams()));
+});
+
 $app->get("/collections/lookup/responsibility-centers", function ($request, $response) {
     $service = new Service\CollectionsService();
     return $response->withHeader('Content-Type', 'application/json')->write($service->getResponsibilityCenters());
