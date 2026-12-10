@@ -908,6 +908,39 @@ class BudgetAllocationService
         unset($r);
     }
 
+    /**
+     * What the RFAs that are charging a SARO NOW have used of each project: project_code => amount (positive) — the requested amounts of the RFA's project blocks, the figure that makes up the
+     * RFA's `requested_total`, so the projects add up to what the SARO ledger holds for those RFAs. Only live RFAs whose charge is in the ledger (an RFA charges its SARO at its final approval —
+     * see syncSaroLedger()). Used by Fund Adjustment & Realignment: a project's current fund assignment is what the SARO gave it less what RFAs have already used of it. A project block with no
+     * project is left out; nothing when the ledger table is not there yet.
+     *
+     * @return array<string,float>
+     */
+    public function chargedByProject(int $fundTrackingId): array
+    {
+        if ($fundTrackingId <= 0 || !(new SaroTransactionService())->available()) {
+            return [];
+        }
+        $out = [];
+        foreach (App\ExecuteRows(
+            "SELECT TRIM(bap.project_code) AS project_code, COALESCE(SUM({$this->lineAmountExprSql('requested_amount')}), 0) AS amt
+               FROM {$this->table} a
+               JOIN (SELECT allocation_id FROM fims.saro_transaction
+                      WHERE fund_tracking_id = {$fundTrackingId} AND allocation_id IS NOT NULL
+                      GROUP BY allocation_id HAVING SUM(amount) < 0) l ON l.allocation_id = a.allocation_id
+               JOIN {$this->tableAllocationProject} bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
+               CROSS JOIN LATERAL jsonb_array_elements({$this->lineArraySql()}) AS ln(value)
+              WHERE a.deleted_at IS NULL AND UPPER(COALESCE(a.allocation_type, '')) = 'RFA'
+                AND jsonb_typeof(ln.value) = 'object' AND COALESCE(TRIM(bap.project_code), '') <> ''
+              GROUP BY TRIM(bap.project_code)",
+            'DB'
+        ) ?: [] as $r) {
+            $out[(string) $r['project_code']] = round((float) $r['amt'], 2);
+        }
+
+        return $out;
+    }
+
     // -----------------------------------------------------------------------
     // Internals
     // -----------------------------------------------------------------------
