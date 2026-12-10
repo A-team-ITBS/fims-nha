@@ -1308,6 +1308,9 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
 - Region: `project.rc_id` → first RFA's `requesting_rc_id` → the budget request's `rc_id`, then `regionOf()` (district → parent region, regional → itself, else Central Office).
 - `buildTree()` sums every level; `publicNode()` adds `physical_pct` (weighted by RFA / LAA).
 - `project()` = the modal: allocations (amount / used / released / balance), DVs (project share, link `Voucher?dv=`), JEVs with lines, SWAs with items.
+- The modal's four tabs are paged on the browser side (2026-12-10): `project()` still returns every row; `pc_pane(tab)` slices `pc.detail[tab]` by
+  `PC_PAGE_SIZE` (RFA / LAA, DV Billings, JEVs 10 per page; Accomplishment 5 SWA cards) and adds the shared pager (`nha-pag-wrap` / `nha-pag-btn`,
+  "Showing x–y of n", ‹ 1 2 ›). A JEV and its lines count as one row. The tab labels keep the full counts; opening a project resets every tab to page 1.
 - No RC scope: every logged-in user sees every project. No export yet.
 - `projectRows()`, `blockRowsSql()`, `dvShareSql(bool $liveOnly = true)` and `costAccountSql()` are public: the Project Subsidiary Ledger (§8.14) reuses them
   (`dvShareSql(false)` keeps CANCELLED / REJECTED DVs, whose posted entry and reversal net to zero).

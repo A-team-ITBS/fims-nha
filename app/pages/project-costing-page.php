@@ -129,7 +129,9 @@ $_pc_api = preg_match('~/api$~', $_pc_api) ? $_pc_api : $_pc_api . '/api';
 <script>
 const PC_API = '<?php echo $_pc_api; ?>';
 const $pc = id => document.getElementById(id);
-const pc = { tree: [], totals: null, open: new Set(), allOpen: true, seq: 0, timer: null };
+const pc = { tree: [], totals: null, open: new Set(), allOpen: true, seq: 0, timer: null, detail: {}, detailPage: {} };
+// project window tabs: rows per page (Accomplishment is a list of SWA cards, so fewer per page)
+const PC_PAGE_SIZE = { rfa: 10, dv: 10, jev: 10, swa: 5 };
 
 const pc_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PC_DASH = '<span class="nha-text-muted">—</span>';
@@ -266,6 +268,8 @@ async function pc_openProject(code) {
     try {
         const d = (await pc_req('project-costing/project/' + encodeURIComponent(code), { fiscal_year: $pc('pc-f-fy').value })).data;
         const p = d.project;
+        pc.detail = { rfa: d.allocations, dv: d.dvs, jev: d.jevs, swa: d.swas };
+        pc.detailPage = { rfa: 1, dv: 1, jev: 1, swa: 1 };
         $pc('pc-m-title').textContent = `${p.code} — ${p.label}`;
         const stat = (l, v) => `<div class="nha-kpi-card nha-kpi-static nha-sc-plain"><div class="nha-kpi-label">${l}</div><div class="nha-kpi-val nha-kpi-val-md u-font-mono">${v}</div></div>`;
         const tabs = [['rfa', `RFA / LAA (${d.allocations.length})`], ['dv', `DV Billings (${d.dvs.length})`], ['jev', `JEVs (${d.jevs.length})`], ['swa', `Accomplishment (${d.swas.length})`]];
@@ -282,10 +286,10 @@ async function pc_openProject(code) {
                 <div class="nha-kpi-card nha-kpi-static nha-sc-plain"><div class="nha-kpi-label">% Accomplishment</div><div class="mt-1">${pc_pct(p.physical_pct)}</div></div>
             </div>
             <div class="nha-tabs">${tabs.map(([k, l], i) => `<button type="button" class="nha-tab${i ? '' : ' active'}" data-tab="${k}">${l}</button>`).join('')}</div>
-            <div class="nha-panel active" data-pane="rfa">${pc_tabRfa(d.allocations)}</div>
-            <div class="nha-panel" data-pane="dv">${pc_tabDv(d.dvs)}</div>
-            <div class="nha-panel" data-pane="jev">${pc_tabJev(d.jevs)}</div>
-            <div class="nha-panel" data-pane="swa">${pc_tabSwa(d.swas)}</div>`;
+            <div class="nha-panel active" data-pane="rfa">${pc_pane('rfa')}</div>
+            <div class="nha-panel" data-pane="dv">${pc_pane('dv')}</div>
+            <div class="nha-panel" data-pane="jev">${pc_pane('jev')}</div>
+            <div class="nha-panel" data-pane="swa">${pc_pane('swa')}</div>`;
     } catch (e) {
         $pc('pc-m-body').innerHTML = `<div class="nha-error">${pc_esc(e.message)}</div>`;
     }
@@ -293,26 +297,41 @@ async function pc_openProject(code) {
 // "Label: value" for the detail window's header (code in bold before the name when there is one)
 const pc_kv = (label, code, name, col = 'col-md-6') => `<div class="${col}"><span class="u-font-semibold u-text-heading">${label}:</span>
     <span class="u-text-body">${code ? `<b>${pc_esc(code)}</b> — ` : ''}${pc_esc(name) || '—'}</span></div>`;
-const pc_table = (head, rows, empty) => rows.length
-    ? `<div class="nha-table-wrap"><div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`
+const pc_table = (head, rows, empty, pager = '') => rows.length
+    ? `<div class="nha-table-wrap"><div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>${pager}</div>`
     : `<div class="nha-empty nha-empty-sm"><div class="nha-empty-text">${empty}</div></div>`;
+// One tab of the project window, paged on the browser side (the project call returns every row): the tab's rows for its
+// current page + the shared pager (nha-pag-wrap, as on the Administration Fee page). A JEV counts as one row with its lines.
+function pc_pane(tab) {
+    const list = pc.detail[tab] || [], size = PC_PAGE_SIZE[tab], last = Math.max(1, Math.ceil(list.length / size));
+    const page = pc.detailPage[tab] = Math.min(Math.max(1, pc.detailPage[tab] || 1), last), from = (page - 1) * size;
+    return PC_TABS[tab](list.slice(from, from + size), pc_pager(tab, page, last, from, list.length, size));
+}
+function pc_pager(tab, page, last, from, total, size) {
+    if (!total) return '';
+    const btn = (p, label, cls = '') => `<button type="button" class="nha-pag-btn${cls}" data-pc-tab="${tab}" data-pc-page="${p}">${label}</button>`;
+    const nums = [];
+    for (let i = Math.max(1, page - 2); i <= Math.min(last, page + 2); i++) nums.push(btn(i, i, i === page ? ' active' : ''));
+    return `<div class="nha-pag-wrap"><span class="nha-pag-info">Showing <strong>${from + 1}–${Math.min(from + size, total)}</strong> of <strong>${total}</strong></span>
+        <div class="nha-pag-btns">${btn(page - 1, '‹', page === 1 ? ' disabled' : '')}${nums.join('')}${btn(page + 1, '›', page === last ? ' disabled' : '')}</div></div>`;
+}
 const pc_badge = s => `<span class="nha-bdg nha-bdg-gray nha-bdg-xs">${pc_esc(String(s || '').replace(/_/g, ' '))}</span>`;
-function pc_tabRfa(list) {
+function pc_tabRfa(list, pager = '') {
     return pc_table('<th>No.</th><th>Type</th><th>FY</th><th>Date</th><th>Office</th><th class="text-right">Amount</th><th class="text-right">Used (DVs)</th><th class="text-right">Released</th><th class="text-right">Balance</th>',
         list.map(a => `<tr><td>${pc_esc(a.allocation_number || '—')}</td><td>${pc_badge(a.alloc_type)}</td><td>${pc_esc(a.fiscal_year)}</td><td>${pc_date(a.allocation_date)}</td>
             <td>${pc_esc(a.office)}</td><td ${PC_AMT}>${pc_money(a.amount)}</td><td ${PC_AMT}>${pc_money(a.used)}</td><td ${PC_AMT}>${pc_money(a.released)}</td>
-            <td ${PC_AMT}>${pc_money(a.balance)}</td></tr>`), 'No approved RFA / LAA for this project.');
+            <td ${PC_AMT}>${pc_money(a.balance)}</td></tr>`), 'No approved RFA / LAA for this project.', pager);
 }
-function pc_tabDv(list) {
+function pc_tabDv(list, pager = '') {
     return pc_table('<th>DV No.</th><th>Date</th><th>Status</th><th>Payee</th><th>Particulars</th><th>RFA</th><th class="text-right">Gross Amount</th><th class="text-right">Project Share</th><th class="text-right">Net Amount</th><th>Date Released</th>',
         list.map(v => `<tr><td><a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="Voucher?dv=${encodeURIComponent(v.dv_id)}" target="_blank" rel="noopener"
                 title="Open the DV in a new tab">${PC_VIEW_ICON} ${pc_esc(v.dv_no || '#' + v.dv_id)}</a></td><td>${pc_date(v.dv_date)}</td>
             <td>${pc_badge(v.status)}${v.status === 'DRAFT' ? '<div class="nha-td-xs">not counted</div>' : ''}</td><td>${pc_esc(v.payee)}</td>
             <td>${v.is_billing ? '<span class="nha-bdg nha-bdg-xs">Billing</span> ' : ''}${pc_esc(v.particulars)}</td><td>${pc_esc(v.rfa_numbers || '')}</td>
             <td ${PC_AMT}>${pc_money(v.gross_amount)}</td><td ${PC_AMT}>${pc_money(v.project_share)}</td><td ${PC_AMT}>${pc_money(v.net_amount)}</td><td>${pc_date(v.released_at)}</td></tr>`),
-        'No DV on this project\'s RFAs / LAAs yet.');
+        'No DV on this project\'s RFAs / LAAs yet.', pager);
 }
-function pc_tabJev(list) {
+function pc_tabJev(list, pager = '') {
     const rows = [];
     list.forEach(j => {
         rows.push(`<tr class="pc-jev" data-jev="${j.jev_id}" role="button" title="Show the lines"><td>${pc_esc(j.jev_no || '#' + j.jev_id)}</td><td>${pc_badge(j.jev_type || 'STANDALONE')}</td>
@@ -325,9 +344,9 @@ function pc_tabJev(list) {
             </tbody></table></td></tr>`);
     });
     return pc_table('<th>JEV No.</th><th>Type</th><th>Date</th><th>Status</th><th>Book</th><th>DV No.</th><th class="text-right">Debit</th><th class="text-right">Credit</th><th class="text-center">Lines</th>', rows,
-        'No JEV for this project yet.');
+        'No JEV for this project yet.', pager);
 }
-function pc_tabSwa(list) {
+function pc_tabSwa(list, pager = '') {
     if (!list.length) return '<div class="nha-empty nha-empty-sm"><div class="nha-empty-text">No Statement of Work Accomplishment (IAR Infrastructure) for this project\'s RFAs.</div></div>';
     return list.map(s => `<div class="nha-sc nha-sc-plain mb-3">
         <div class="d-flex justify-content-between flex-wrap gap-2 mb-2"><div><b>${pc_esc(s.swa_number || 'SWA #' + s.swa_id)}</b> · RFA ${pc_esc(s.allocation_number || '—')}${s.contract ? ' · ' + pc_esc(s.contract) : ''}
@@ -335,8 +354,9 @@ function pc_tabSwa(list) {
             <div>${pc_pct(s.pct)}</div></div>
         ${pc_table('<th>Work item</th><th class="text-right">Cost</th><th class="text-right">Accomplishment</th>',
             (s.items || []).map(i => `<tr><td>${pc_esc(i.description || '')}</td><td ${PC_AMT}>${pc_money(i.cost)}</td><td class="u-text-right">${pc_pct(i.accomplishment_pct)}</td></tr>`), 'No work items.')}
-    </div>`).join('');
+    </div>`).join('') + (pager ? `<div class="nha-table-wrap">${pager}</div>` : '');
 }
+const PC_TABS = { rfa: pc_tabRfa, dv: pc_tabDv, jev: pc_tabJev, swa: pc_tabSwa };
 function pc_close() { $pc('pc-overlay').classList.remove('open'); }
 
 // ── events ──
@@ -372,6 +392,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('scroll', pc_closeMenus, true);
     window.addEventListener('resize', pc_closeMenus);
     $pc('pc-m-body').addEventListener('click', e => {
+        const pg = e.target.closest('[data-pc-page]');
+        if (pg) {
+            if (pg.classList.contains('disabled')) return;
+            pc.detailPage[pg.dataset.pcTab] = Number(pg.dataset.pcPage);
+            $pc('pc-m-body').querySelector(`.nha-panel[data-pane="${pg.dataset.pcTab}"]`).innerHTML = pc_pane(pg.dataset.pcTab);
+            return;
+        }
         const tab = e.target.closest('.nha-tab');
         if (tab) {
             $pc('pc-m-body').querySelectorAll('.nha-tab').forEach(b => b.classList.toggle('active', b === tab));
