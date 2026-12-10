@@ -204,7 +204,7 @@ return [
     "special_program_fund_ledger_page" => \DI\create(SpecialProgramFundLedgerPage::class),
     "fund_adjustment_and_realignment_page" => \DI\create(FundAdjustmentAndRealignmentPage::class),
     "funding_agency_page" => \DI\create(FundingAgencyPage::class),
-    "inventory_management_page" => \DI\create(InventoryManagementPage::class),
+    "or_sl_inventory_page" => \DI\create(OrSlInventoryPage::class),
     "certificate_of_accomplishment_page" => \DI\create(CertificateOfAccomplishmentPage::class),
     "supplies_and_materials_page" => \DI\create(SuppliesAndMaterialsPage::class),
 

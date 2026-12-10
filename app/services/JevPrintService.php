@@ -105,10 +105,10 @@ class JevPrintService
             if (!$hasSl && $grp !== null && $grpGl === $code) {
                 // A posting to the GL itself right after its sub-ledger lines (e.g. the payroll's government share to Due to GSIS
                 // next to the employee-share SLs): one GL row — its amount adds to the group's, shown as its own indented line
-                // (its description, no SL code) — instead of the same GL title twice.
+                // (amount only — no particulars text, no SL code) — instead of the same GL title twice.
                 $rows[$grp]['_d'] += $d;
                 $rows[$grp]['_c'] += $c;
-                $rows[] = ['kind' => 'sl', 'text' => trim((string) ($l['description'] ?? '')) ?: ($titles[$code] ?? $code), 'sl' => '', 'sl_d' => $money($d), 'sl_c' => $money($c),
+                $rows[] = ['kind' => 'sl', 'text' => '', 'sl' => '', 'sl_d' => $money($d), 'sl_c' => $money($c),
                     'cr' => $d == 0 && $c != 0];
                 $slD += $d;
                 $slC += $c;

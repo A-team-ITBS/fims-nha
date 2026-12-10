@@ -28,52 +28,11 @@ $_fu_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    /* ── Summary cards: grow with the amount instead of clipping it ── */
-    #fu-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; }
-    #fu-root .nha-summary > .nha-sc { flex: 1 1 170px; min-width: 170px; }
-    #fu-root .nha-sc-val { white-space: nowrap; font-size: 21px; }
-
-    /* ── Tabs: the shared pill bar, with a count on each ── */
-    #fu-root .nha-tabs { overflow-x: auto; }
-    #fu-root .nha-tab { flex: 1 1 0; min-width: max-content; }
-    #fu-root .nha-tab-cnt { background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-heading, #000E3E); }
-    #fu-root .nha-tab.active .nha-tab-cnt { background: rgba(255, 255, 255, .22); color: var(--afims-pure-white, #FFFFFF); }
-
-    /* ── Table ── */
+    /* Shared (_shared/css/nha-fims.css): nha-summary-flex / -compact (the cards), nha-tabs-counted (the tabs and their counts) and the
+       nha-reg-* register kit (the amounts, references, tags, the TOTAL row, the utilization bar, the note above and the line under the table).
+       What is left here is this page's own: the table widths and the Status of Funds modal. */
     #fu-root .fu-tbl { min-width: 1180px; }
     #fu-root .fu-tbl.fu-flat { min-width: 760px; }
-    #fu-root .fu-tbl .fu-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
-    #fu-root .fu-amt { font-size: .85em; white-space: nowrap; }
-    #fu-root .fu-neg { color: #B42318; }
-    #fu-root .fu-ref { font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 700; color: var(--afims-primary-text, #0035A9); white-space: nowrap; }
-    #fu-root .fu-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 300px; margin-top: 2px;
-        font-size: 12px; white-space: normal; overflow-wrap: anywhere; color: var(--afims-text-muted, #62657E); }
-    #fu-root .fu-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px; border-radius: 20px; font-size: 10.5px; font-weight: 600; vertical-align: 1px;
-        background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
-    #fu-root .fu-two { max-width: 210px; white-space: normal; overflow-wrap: anywhere; }
-    #fu-root .fu-two b { display: block; font-weight: 600; font-size: 12.5px; color: var(--afims-heading, #000E3E); }
-    #fu-root .fu-two > span { display: block; font-size: 12px; color: var(--afims-text-muted, #62657E); }
-    #fu-root .fu-more { font-size: 11px; font-weight: 600; color: var(--afims-text-muted, #62657E); }
-    #fu-root .fu-dash { color: var(--afims-text-disabled, #A9AAB8); }
-    #fu-root .fu-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: 13px; }
-    #fu-root .fu-tbl tr.fu-total td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; border-top: 2px solid var(--afims-border, #E4ECF2); color: var(--afims-heading, #000E3E); }
-    #fu-root .fu-foot { padding: 10px 16px; border-top: 1px solid var(--afims-border, #E4ECF2); font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
-
-    /* utilization bar */
-    #fu-root .fu-ub { display: flex; align-items: center; gap: 8px; min-width: 130px; }
-    #fu-root .fu-bar { flex: 1; height: 7px; border-radius: 99px; background: #E7ECF4; overflow: hidden; }
-    #fu-root .fu-bar span { display: block; height: 100%; border-radius: 99px; background: var(--afims-primary, #0035A9); }
-    #fu-root .fu-ub em { font-style: normal; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: var(--afims-text-muted, #62657E); width: 46px; text-align: right; }
-
-    /* a line under the filters that says what the tab is */
-    #fu-root .fu-info { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF);
-        font-size: 12.5px; line-height: 1.55; color: var(--afims-text-muted, #62657E); }
-    #fu-root .fu-info strong { color: var(--afims-heading, #000E3E); }
-
-    /* ── A SARO row is clickable: it opens that SARO's Status of Funds (its ID is a focusable span, for the keyboard — the ID looks exactly as it did before) ── */
-    #fu-root .fu-tbl tr.fu-row-click { cursor: pointer; }
-    #fu-root .fu-tbl tr.fu-row-click:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
-    #fu-root .fu-link:focus-visible { outline: 2px solid var(--afims-primary, #0035A9); outline-offset: 2px; border-radius: 3px; }
 
     /* ── The Status of Funds of one SARO (modal): the rows of the client's sheet, in the app's table design ── */
     #fu-root .fu-st-body { padding: 0; background: var(--afims-surface, #FFFFFF); }
@@ -95,7 +54,7 @@ $_fu_api = Config('API.FIMS_URL');
         font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
     #fu-root .fu-st tr.fu-st-bal td { background: var(--afims-heading-fill, #000E3E); color: #fff; font-weight: 700; border-top: 0; }
     #fu-root .fu-st tr.fu-st-bal td:first-child { text-align: right; padding-right: 18px; letter-spacing: .3em; }
-    #fu-root .fu-st tr.fu-st-bal .fu-neg { color: #FFB4AB; }
+    #fu-root .fu-st tr.fu-st-bal .nha-reg-neg { color: #FFB4AB; }
     #fu-root .fu-st-who { font-weight: 600; color: var(--afims-heading, #000E3E); overflow-wrap: anywhere; }
     #fu-root .fu-st-part { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
     #fu-root .fu-st td.fu-st-rfa { text-align: center; vertical-align: bottom; }   /* the RFA / LAA # and the amount sit at the foot of a tall row, as in the sheet */
@@ -130,7 +89,7 @@ $_fu_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── TABS: the kind of fund ── -->
-    <div class="nha-tabs no-print" id="fu-tabs" role="tablist" aria-label="Kind of fund">
+    <div class="nha-tabs nha-tabs-counted no-print" id="fu-tabs" role="tablist" aria-label="Kind of fund">
         <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="SARO">SARO <span class="nha-tab-cnt" id="fu-cnt-SARO"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="TRUST">Trust Fund <span class="nha-tab-cnt" id="fu-cnt-TRUST"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="NDRRMC">NDRRMC <span class="nha-tab-cnt" id="fu-cnt-NDRRMC"></span></button>
@@ -185,10 +144,10 @@ $_fu_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── SUMMARY CARDS of the tab that is open, for the funds the filters leave (fu_renderCards) ── -->
-    <div class="nha-summary" id="fu-cards"></div>
+    <div class="nha-summary nha-summary-flex nha-summary-compact" id="fu-cards"></div>
 
     <!-- ── what the tab is (fu_renderInfo) ── -->
-    <div class="fu-info no-print" id="fu-info" style="display:none;"></div>
+    <div class="nha-reg-info no-print" id="fu-info" style="display:none;"></div>
 
     <!-- ── TABLE: the columns follow the tab (fu_renderHead) ── -->
     <div class="nha-table-wrap">
@@ -198,7 +157,7 @@ $_fu_api = Config('API.FIMS_URL');
                 <tbody id="fu-tbody"><tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
             </table>
         </div>
-        <div class="fu-foot" id="fu-foot"></div>
+        <div class="nha-reg-foot" id="fu-foot"></div>
         <div class="nha-pag-wrap no-print">
             <span class="nha-pag-info">Showing <strong><span id="fu-from">0</span>–<span id="fu-to">0</span></strong> of <strong><span id="fu-total">0</span></strong> funds</span>
             <div id="fu-pagination" class="nha-pag-btns"></div>
@@ -220,11 +179,11 @@ $_fu_api = Config('API.FIMS_URL');
                     <div class="nha-tbl-scroll">
                         <table class="nha-tbl fu-st">
                             <colgroup><col style="width:22%"><col style="width:40%"><col style="width:20%"><col style="width:18%"></colgroup>
-                            <thead><tr><th>PAYEE</th><th>PARTICULARS</th><th style="text-align:center;">RFA/LAA #</th><th style="text-align:right;">OBLIGATED</th></tr></thead>
+                            <thead><tr><th>PAYEE</th><th>PARTICULARS</th><th class="u-text-center">RFA/LAA #</th><th class="u-text-right">OBLIGATED</th></tr></thead>
                             <tbody id="fu-st-tbody"></tbody>
                         </table>
                     </div>
-                    <div class="fu-foot" id="fu-st-foot"></div>
+                    <div class="nha-reg-foot" id="fu-st-foot"></div>
                 </div>
             </div>
         </div>
@@ -288,7 +247,7 @@ function fu_hideError() { $fu('fu-error').style.display = 'none'; }
 function fu_setUpdated() { $fu('fu-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }); }
 
 /* ── Formatting ─────────────────────────────────────────────── */
-const fu_dash = '<span class="fu-dash">—</span>';
+const fu_dash = '<span class="nha-reg-dash">—</span>';
 // The Amount Unit filter: the figures are always pesos, only what is shown is divided (the cards, the table and the Status of Funds). Millions has 3 decimals, as the client's Status of Funds sheet.
 const FU_UNITS = {
     P: { label: 'Pesos',          short: '₱',   suffix: '',  div: 1,   dec: 2, words: 'pesos' },
@@ -301,7 +260,7 @@ const fu_n = v => fu_fmt(v, fu_u());
 const fu_peso = v => '₱ ' + fu_n(v);                          // in the unit picked (a table cell: the column header says which)
 const fu_pesoCard = v => fu_peso(v) + fu_u().suffix;          // '₱ 79.571M' — a card has no header
 const fu_pesoExact = v => '₱ ' + fu_fmt(v, FU_UNITS.P);       // always the exact pesos: tooltips
-const fu_amtCell = v => (v === null || v === undefined) ? fu_dash : `<span class="fu-amt${v < 0 ? ' fu-neg' : ''}">${fu_esc(fu_peso(v))}</span>`;
+const fu_amtCell = v => (v === null || v === undefined) ? fu_dash : `<span class="nha-reg-amt${v < 0 ? ' nha-reg-neg' : ''}">${fu_esc(fu_peso(v))}</span>`;
 const fu_pct = v => (v === null || v === undefined) ? null : (Math.round(v * 10) / 10).toFixed(1) + '%';
 const fu_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -309,7 +268,7 @@ const fu_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0
 function fu_util(p) {
     if (p === null || p === undefined) return fu_dash;
     const w = Math.max(0, Math.min(100, p));
-    return `<div class="fu-ub" title="Obligated ÷ Funding Authority"><div class="fu-bar"><span style="width:${w}%"></span></div><em>${fu_esc(fu_pct(p))}</em></div>`;
+    return `<div class="nha-reg-ub" title="Obligated ÷ Funding Authority"><div class="nha-reg-bar"><span style="width:${w}%"></span></div><em>${fu_esc(fu_pct(p))}</em></div>`;
 }
 
 // "Alpha Project +2" — the first of a fund's programs / projects / regions, and how many more it has (all of them in the tooltip)
@@ -317,7 +276,7 @@ function fu_first(list) {
     if (!list.length) return null;
     return { text: list[0], more: list.length - 1, all: list.join('\n') };
 }
-const fu_moreTag = (n) => n > 0 ? ` <span class="fu-more">+${n}</span>` : '';
+const fu_moreTag = (n) => n > 0 ? ` <span class="nha-reg-more">+${n}</span>` : '';
 
 /* ── The filters, in the browser ────────────────────────────── */
 // Same rules as FundUtilizationService::fetchList(): a fund is found under every program / project / region it is tied to.
@@ -422,14 +381,14 @@ function fu_cols() {
 function fu_renderHead() {
     const cols = fu_cols();
     $fu('fu-tbl').classList.toggle('fu-flat', !FU_KINDS[fu.tab].obligations);
-    $fu('fu-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' style="text-align:right;"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${fu_esc(c.title)}"` : ''}>${fu_esc(c.h)}</th>`).join('') + '</tr>';
+    $fu('fu-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' class="u-text-right"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${fu_esc(c.title)}"` : ''}>${fu_esc(c.h)}</th>`).join('') + '</tr>';
     return cols.length;
 }
 
 function fu_programProject(r) {
     const pg = fu_first(r.programs.map(x => x.name)), pj = fu_first(r.projects.map(x => x.name));
     if (!pg && !pj) return fu_dash;
-    return `<div class="fu-two" title="${fu_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
+    return `<div class="nha-reg-two" title="${fu_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
         + (pg ? `<b>${fu_esc(pg.text)}${fu_moreTag(pg.more)}</b>` : '')
         + (pj ? `<span>${fu_esc(pj.text)}${fu_moreTag(pj.more)}</span>` : '')
         + '</div>';
@@ -437,30 +396,30 @@ function fu_programProject(r) {
 
 function fu_regionCell(r) {
     const rg = fu_first(r.regions.map(x => x.name));
-    return rg ? `<div class="fu-two" title="${fu_esc(rg.all)}"><b>${fu_esc(rg.text)}${fu_moreTag(rg.more)}</b></div>` : fu_dash;
+    return rg ? `<div class="nha-reg-two" title="${fu_esc(rg.all)}"><b>${fu_esc(rg.text)}${fu_moreTag(rg.more)}</b></div>` : fu_dash;
 }
 
 function fu_rowHtml(r) {
     const k = FU_KINDS[r.kind];
     const adj = Math.abs(r.adjustments) >= 0.005
-        ? `<span class="fu-tag" title="Funding Authority includes approved Fund Adjustments of ${fu_esc((r.adjustments > 0 ? '+' : '−') + fu_pesoExact(Math.abs(r.adjustments)))} (amount ${fu_esc(fu_pesoExact(r.base_amount))})">Adjusted</span>` : '';
+        ? `<span class="nha-reg-tag" title="Funding Authority includes approved Fund Adjustments of ${fu_esc((r.adjustments > 0 ? '+' : '−') + fu_pesoExact(Math.abs(r.adjustments)))} (amount ${fu_esc(fu_pesoExact(r.base_amount))})">Adjusted</span>` : '';
     // a SARO row opens its Status of Funds (the click is caught on the row, see fu_bind). Its ID stays the plain text it always was — a focusable span that says it is a button, so the
     // keyboard can open it too (Enter / Space, see fu_bind). NOT a <button>: custom.css turns every <button> inside a table cell into a tinted rounded icon button (the "pill").
     const refText = fu_esc(r.reference || '#' + r.id);
     const ref = r.kind === 'SARO'
-        ? `<span class="fu-ref fu-link" role="button" tabindex="0" title="Show the Status of Funds of this SARO">${refText}</span>`
-        : `<span class="fu-ref">${refText}</span>`;
-    let html = `<tr${r.kind === 'SARO' ? ` class="fu-row-click" data-id="${fu_esc(r.id)}"` : ''}>
-        <td>${ref}${adj}${r.description ? `<div class="fu-desc" title="${fu_esc(r.description)}">${fu_esc(r.description)}</div>` : ''}</td>
+        ? `<span class="nha-reg-ref nha-reg-link" role="button" tabindex="0" title="Show the Status of Funds of this SARO">${refText}</span>`
+        : `<span class="nha-reg-ref">${refText}</span>`;
+    let html = `<tr${r.kind === 'SARO' ? ` class="nha-reg-click" data-id="${fu_esc(r.id)}"` : ''}>
+        <td>${ref}${adj}${r.description ? `<div class="nha-reg-desc" title="${fu_esc(r.description)}">${fu_esc(r.description)}</div>` : ''}</td>
         <td>${r.fiscal_year ? fu_esc(r.fiscal_year) : fu_dash}</td>
         <td>${fu_programProject(r)}</td>
         <td>${fu_regionCell(r)}</td>
-        <td class="fu-num">${fu_amtCell(r.authority)}</td>`;
+        <td class="nha-reg-num">${fu_amtCell(r.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="fu-num">${fu_amtCell(r.released)}</td>
-        <td class="fu-num">${fu_amtCell(r.obligated)}</td>
-        <td class="fu-num">${fu_amtCell(r.disbursed)}</td>
-        <td class="fu-num">${fu_amtCell(r.balance)}</td>
+        html += `<td class="nha-reg-num">${fu_amtCell(r.released)}</td>
+        <td class="nha-reg-num">${fu_amtCell(r.obligated)}</td>
+        <td class="nha-reg-num">${fu_amtCell(r.disbursed)}</td>
+        <td class="nha-reg-num">${fu_amtCell(r.balance)}</td>
         <td>${fu_util(r.utilization)}</td>`;
     }
     return html + '</tr>';
@@ -468,9 +427,9 @@ function fu_rowHtml(r) {
 
 function fu_totalRowHtml(rows) {
     const k = FU_KINDS[fu.tab], t = fu_totals(rows);
-    let html = `<tr class="fu-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > fu.limit ? ' (all pages)' : ''}</td><td class="fu-num">${fu_amtCell(t.authority)}</td>`;
+    let html = `<tr class="nha-reg-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > fu.limit ? ' (all pages)' : ''}</td><td class="nha-reg-num">${fu_amtCell(t.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="fu-num">${fu_amtCell(t.released)}</td><td class="fu-num">${fu_amtCell(t.obligated)}</td><td class="fu-num">${fu_amtCell(t.disbursed)}</td><td class="fu-num">${fu_amtCell(t.balance)}</td><td>${fu_util(t.utilization)}</td>`;
+        html += `<td class="nha-reg-num">${fu_amtCell(t.released)}</td><td class="nha-reg-num">${fu_amtCell(t.obligated)}</td><td class="nha-reg-num">${fu_amtCell(t.disbursed)}</td><td class="nha-reg-num">${fu_amtCell(t.balance)}</td><td>${fu_util(t.utilization)}</td>`;
     }
     return html + '</tr>';
 }
@@ -488,7 +447,7 @@ function fu_renderTable() {
     if (fu.page > pages) fu.page = pages;
     if (!rows.length) {
         const any = fu.rows.some(r => r.kind === fu.tab);
-        body.innerHTML = `<tr><td colspan="${span}" class="fu-empty">${any ? 'No ' + fu_esc(FU_KINDS[fu.tab].label) + ' fund matches the filters.' : 'No ' + fu_esc(FU_KINDS[fu.tab].label) + ' fund has been registered yet.'}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="${span}" class="nha-reg-empty">${any ? 'No ' + fu_esc(FU_KINDS[fu.tab].label) + ' fund matches the filters.' : 'No ' + fu_esc(FU_KINDS[fu.tab].label) + ' fund has been registered yet.'}</td></tr>`;
         $fu('fu-foot').textContent = '';
         fu_renderPager(0);
         return;
@@ -542,7 +501,7 @@ function fu_m(v) {
     const u = fu_u();
     const m = (parseFloat(v) || 0) / u.div;
     const t = Math.abs(m).toLocaleString('en-PH', { minimumFractionDigits: u.dec, maximumFractionDigits: u.dec });
-    return m <= -0.5 * Math.pow(10, -u.dec) ? `<span class="fu-neg">(${t})</span>` : `${t}<i>)</i>`;
+    return m <= -0.5 * Math.pow(10, -u.dec) ? `<span class="nha-reg-neg">(${t})</span>` : `${t}<i>)</i>`;
 }
 
 // "Jul 27, 2017" from a 'YYYY-MM-DD…' date ('' when there is none); read by hand so the time zone cannot move the day
@@ -564,16 +523,16 @@ function fu_stRows(d) {
     const s = d.saro || {}, t = d.totals || {}, obs = d.obligations || [];
     const dt = fu_stDate(s.date);
     const adj = Math.abs(s.adjustments || 0) >= 0.005
-        ? `<span class="fu-tag" title="Includes approved Fund Adjustments of ${fu_esc((s.adjustments > 0 ? '+' : '−') + fu_pesoExact(Math.abs(s.adjustments)))} (amount ${fu_esc(fu_pesoExact(s.base_amount))})">Adjusted</span>` : '';
+        ? `<span class="nha-reg-tag" title="Includes approved Fund Adjustments of ${fu_esc((s.adjustments > 0 ? '+' : '−') + fu_pesoExact(Math.abs(s.adjustments)))} (amount ${fu_esc(fu_pesoExact(s.base_amount))})">Adjusted</span>` : '';
     const amount = v => `<td class="fu-num"><span class="fu-mn">${fu_m(v)}</span></td>`;
     const total = (label, v, cls) => `<tr class="${cls}"><td colspan="3">${label}</td>${amount(v)}</tr>`;
-    return `<tr class="fu-st-src"><td colspan="3"><span class="fu-tag fu-st-kind">SARO</span> NO. <span class="fu-ref">${fu_esc(s.reference || '#' + s.id)}</span>${dt ? ` <span class="fu-st-dt">dtd. ${fu_esc(dt)}</span>` : ''}${adj ? ' ' + adj : ''}</td>${amount(s.amount)}</tr>`
+    return `<tr class="fu-st-src"><td colspan="3"><span class="nha-reg-tag fu-st-kind">SARO</span> NO. <span class="nha-reg-ref">${fu_esc(s.reference || '#' + s.id)}</span>${dt ? ` <span class="fu-st-dt">dtd. ${fu_esc(dt)}</span>` : ''}${adj ? ' ' + adj : ''}</td>${amount(s.amount)}</tr>`
         + total('TOTAL SARO', t.saro, 'fu-st-tot')
         + '<tr class="fu-st-sec"><td colspan="4">Obligations:</td></tr>'
         + (obs.length
             ? obs.map(o => `<tr class="fu-st-ob"><td class="fu-st-who">${o.payee ? fu_esc(o.payee) : fu_dash}</td><td class="fu-st-part">${o.particulars ? fu_esc(o.particulars) : fu_dash}</td>`
-                + `<td class="fu-st-rfa">${o.number ? `<span class="fu-ref">${fu_esc(o.number)}</span>` : fu_dash}</td>${amount(o.obligated)}</tr>`).join('')
-            : `<tr><td colspan="4" class="fu-empty">${fu_esc(d.note || 'No RFA / LAA is obligated under this SARO yet.')}</td></tr>`)
+                + `<td class="fu-st-rfa">${o.number ? `<span class="nha-reg-ref">${fu_esc(o.number)}</span>` : fu_dash}</td>${amount(o.obligated)}</tr>`).join('')
+            : `<tr><td colspan="4" class="nha-reg-empty">${fu_esc(d.note || 'No RFA / LAA is obligated under this SARO yet.')}</td></tr>`)
         + total('TOTAL', t.obligated, 'fu-st-tot')
         + total('BALANCE', t.balance_obligated, 'fu-st-bal');
 }
@@ -699,11 +658,11 @@ function fu_bind() {
         if (!tr) return;
         const sel = window.getSelection ? window.getSelection() : null;
         if (sel && !sel.isCollapsed && tr.contains(sel.anchorNode)) return;
-        fu_openStatement(tr.dataset.id, tr.querySelector('.fu-link'));
+        fu_openStatement(tr.dataset.id, tr.querySelector('.nha-reg-link'));
     });
     // the keyboard: Enter / Space on a focused SARO ID (a span with role=button, so it has to do what a button does)
     $fu('fu-tbody').addEventListener('keydown', e => {
-        const b = e.target.closest('.fu-link');
+        const b = e.target.closest('.nha-reg-link');
         if (!b || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
         fu_openStatement(b.closest('tr').dataset.id, b);
