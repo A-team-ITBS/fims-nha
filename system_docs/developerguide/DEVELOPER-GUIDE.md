@@ -1267,6 +1267,10 @@ POST   /admin-fee/billings/submit            Accounting: every DRAFT → FOR_FMD
 POST   /admin-fee/billings/{id}/decide       FMD: {decision: APPROVED | DISAPPROVED | '' (undo), remarks}
 POST   /admin-fee/billings/return            FMD: every FOR_FMD row decided → APPROVED / DISAPPROVED
 GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing, incl. rfa_allocation_ids (Accounting)
+GET    /admin-fee/schedule                   read-only Administration Fee Schedule of one fund for a period (?program_code=&sub_program_code=
+                                             &from=YYYY-MM&to=YYYY-MM; default this quarter, max 24 months) — plan AFEE-SCHED-1210, see below
+GET    /admin-fee/schedule/export            the same schedule as an .xlsx download, JSON {success, filename, mime, data base64}; extra
+                                             params: expenses (Less: Admin Expenses, ≥ 0), prepared_/reviewed_/certified_ name + position
 
 FTLA Request Memo (app/routes/ftla.php, registered before /ftla/{id}):
 GET    /ftla/allocations?type=RFA|LAA        Approved RFAs / LAAs for the dropdowns (RFA: + budget / paid / remaining)
@@ -1274,6 +1278,31 @@ GET    /ftla/memo/defaults                   the Type options + the user's defau
 POST   /ftla/memo   POST /ftla/memo/{id}     save the memo as a Draft FTLA; ?submit=1 = Submit to Treasury (locks it)
 GET    /ftla/memo/{id}   GET /ftla/memo/list one memo / the memos (?memo_status=&search=&page=&page_size=) — not used by the page
 ```
+
+Administration Fee Schedule (`AdminFeeService::schedule()` + `scheduleXlsx()`, 2026-12-10; steps 1–3 of plan AFEE-SCHED-1210).
+On `admin-fee-page.php` the header button **Export Schedule (.xlsx)** opens a modal: fund (the `funds` list of `GET /admin-fee/schedule`),
+period (quarter + year, or Custom months), admin expenses, three signatories (name + position, kept in localStorage
+`fims.adminFee.scheduleSignatories`; default positions Sr. Corporate Accountant / Chief Corporate Accountant / Division Manager, BAPD);
+"Download (.xlsx)" calls the export route and saves the base64 file as a blob. The modal is 90% of the screen
+(`u-modal-w-90 u-modal-h-90`, split body: the form left, a **live preview** right). The preview re-reads `GET /admin-fee/schedule` when the fund
+or period changes (debounced; a late answer for an older choice is dropped) and redraws on every expenses / signatory keystroke, with
+the same rows, columns, labels and footnotes as `scheduleXlsx()` (`af_xRender()` — change both together). Zoom 100% / 75% / Fit to width.
+Sheet styles: the shared `.nha-xls*` classes in nha-fims.css (Excel look: header fill D9E1F2, grand total FFF2CC, Arial). It rebuilds BAPD's Excel schedule "Administration Fee of «fund» / For the period …":
+- **Fund** = program › sub-program for now (`program_code`, `sub_program_code`; Accounting still has to say what a "fund" is). `funds` lists
+  the program / sub-programs that have billings.
+- **Months**: every month of the period, each with its lines (billing DVs *released* that month, any row status) and a subtotal; an empty
+  month is still listed. **Prior**: billing DVs released before the period that FMD approved within it, or that FMD disapproved (no
+  available fund — carried until collected).
+- **Line**: date (release), JEV no. (the billing DV's own SETUP JEV), DV no., check no. (`fims.checks`), RFA, SARO (`fund_tracking.dv_id`),
+  region (billing office → project office → first RFA's office; district → its region), payee, project, particulars, amount (gross),
+  fee (`fee_amount`; `below_rate` when under gross × rate), with_fund (APPROVED) / no_fund (DISAPPROVED), remarks (status, FMD remarks,
+  Admin Fee DV, FTLA memo).
+- **Totals**: period, prior, total; `to_collect` = the with-fund total (admin expenses are deducted at export time).
+- **xlsx** (`scheduleXlsx()`, `XlsxWriter`, one sheet "Admin Fee Schedule", A4 landscape fit-to-width, frozen below the header):
+  title + "For the period …" → 15-column header (row 4) → per month a label row, its lines (or "No transactions") and "Total «Month»"
+  → "ADDITIONAL (FROM PRIOR PERIODS)" when there are prior lines → TOTAL DISBURSEMENTS FOR THE PERIOD, Less: Admin Expenses,
+  ADMIN FEE TO BE COLLECTED (= with-fund total − expenses) → footnotes (MC 2016-050; below-rate note; pending-lines note) →
+  Prepared / Reviewed / Certified correct signatories. Filename "Admin Fee - «fund» - «period».xlsx". xlsx only (no PDF).
 
 **Who may act** — by office (`uac.users.rc_id`, `GlobalService::getUserRcScope()`), **not** by user level, the same as the DV chain:
 Accounting RC `012` selects, submits, removes, maintains the rate and creates the DV; FMD RC `013` approves / disapproves and sends back;

@@ -1,6 +1,6 @@
 # Entity-Relationship Diagrams — FIMS NHA (by sidebar module)
 
-> **Status:** rewritten 2026-11-17, last updated 2026-12-10 (Project Costing: the project window's tabs are paginated; 2026-12-03: new Project Subsidiary Ledger page; 2026-12-02: new Project Costing page under Monitoring; Admin Fee: FTLA memo link `fund_transfer_id`, memo columns on `fund_transfers`, Admin Fee DV amount / deductions update the billing fee; 2026-11-25: payroll Tax Annualization + `payroll_items.tax_treatment`, BIR 2307 / 2316,
+> **Status:** rewritten 2026-11-17, last updated 2026-12-10 (Administration Fees: Export Schedule (.xlsx), no schema change; Sidebar index rebuilt from `views/menu.php` with a sidebar diagram; Project Costing: the project window's tabs are paginated; 2026-12-03: new Project Subsidiary Ledger page; 2026-12-02: new Project Costing page under Monitoring; Admin Fee: FTLA memo link `fund_transfer_id`, memo columns on `fund_transfers`, Admin Fee DV amount / deductions update the billing fee; 2026-11-25: payroll Tax Annualization + `payroll_items.tax_treatment`, BIR 2307 / 2316,
 > FTLA settlement JEV and its status lookup, financial statements Print / Excel; earlier: DV ↔ SARO link and PO→IAR check,
 > `fund_tracking.dv_id` / `bank_account_id`, Bank Reconciliation adjusting JEV) against the code in `app/` and the effective database structure in
 > `_assets/sql/` (base tables **plus every alter** in `03 - alter_table`, `03 - alter` and `02 - alter_table`).
@@ -32,58 +32,117 @@
 
 ## Sidebar index
 
-| Sidebar group | Menu item | Status |
-|---|---|---|
-| Dashboard & notifications | [Dashboard](#dashboard) | Built |
-| Dashboard & notifications | [Notification reads](#notification-reads) | PHPMaker-generated |
-| COB Preparation | [Budget Proposal](#budget-request) (page `BudgetReqPage`; offices and FMD) | Built |
-| COB Preparation | [Budget Revision](#budget-revision) — menu label **Budget Amendment** | Built |
-| Budget Process | [Request for Allocation (CBA)](#request-for-allocation-cba) | Built |
-| Budget Process | [Request for Allocation (RFA/LAA)](#request-for-allocation-rfalaa) | Built |
-| DV Processing | [Disbursement Voucher](#disbursement-voucher) | Built |
-| DV Processing | [Remittance List (Deductions)](#remittance-list-deductions) | Built — withheld deductions per voucher, a month filter, a monthly remittance summary and one "Create DV" that pays BIR every tax of the month |
-| DV Processing | [Liquidation Voucher](#liquidation-voucher) | Empty placeholder (0-byte page) |
-| DV Processing | [Journal Entry Voucher](#journal-entry-voucher) | Built |
-| DV Processing | [Disbursement Preparation](#disbursement-preparation) | Built, with stubs |
-| Inventory | [IAR Module](#iar-module) | Partial |
-| Inventory | [Property Record](#property-records) | Built |
-| Inventory | Work-In-Process | Built |
-| Inventory | Construction In Progress, Property and Equipment for Distribution, Merchandise Inventory, Fixed Assets | Empty placeholders (0-byte pages; controller / model / view generated) |
-| Monitoring | [COB Monitoring](#cob-monitoring) | Built |
-| Monitoring | [RFA / LAA Monitoring](#rfa--laa-monitoring) | Built |
-| Monitoring | [Cash Position](#cash-position-and-ftla) | Built |
-| Registry/NCA | [SARO Registry](#saro-registry) | Built |
-| Registry/NCA | [Check Registry](#check-registry) | Built |
-| Registry/NCA | [Accountable Forms Registry](#accountable-forms-registry) | Empty placeholder (0-byte page) |
-| Registry/NCA | Collections and Deposits (was "Collections and Fund Sweeping") | Built — reports can be journalized (see [Known gaps](#known-gaps--open-questions)); `GET /collections/undeposited-summary?rc_id=` gives an office's collected / deposited / undeposited totals; each report names its **Collecting Officer** (`collection_reports.collecting_officer_id`), whose own GL / SL tag is used on the JEV line; deposit slips can be attached (`collection_report_deposits` slip url) |
-| Registry/NCA | Fund Sweeping | Built — unswept deposit balances per bank account and the sweep cut-off settings (`BankManagementService` fund-sweep methods, `fims.app_settings`) |
-| Payroll | [Payroll Management](#payroll-management) | Built (import only) |
-| Payroll | [Remittance](#remittance) | Built |
-| Reports | [FMR](#fmr) | Empty placeholder (0-byte page) |
-| Reports | [Trial Balance](#trial-balance) | Built (read-only) |
-| Reports | Balance Sheet, Income Statement, Changes in Net Assets/Equity, Cash Flow | Built — each has **Print** and **Export to Excel** header buttons (also the Trial Balance) |
-| Reports | Bank Reconciliation | Built |
-| Ledgers | [General Ledger](#general-ledger) | Built — SL postings roll up; click a GL code for its SLs |
-| Ledgers | [Journals](#journals) | Built (read-only) |
-| *(not in the sidebar)* | [Subsidiary Ledger](#subsidiary-ledger) | Built (read-only) — removed from the menu; the General Ledger's SL popup (with Print SL) covers it |
-| Accounts Set-up | [Program / Sub Program](#program) | Built |
-| Accounts Set-up | [Chart of Accounts](#chart-of-accounts) | Built |
-| Accounts Set-up | [Responsibility Center](#responsibility-center) | Built |
-| Accounts Set-up | [Banks Accounts](#banks-accounts) | Built |
-| Accounts Set-up | [Vendors](#vendors) | Built |
-| Accounts Set-up | [Accountable Officer](#accountable-officer) | Built — also a **Collecting Officers** tab (`fims.collecting_officers`, `app/routes/collecting_officer.php`: `/collecting-officers/all|list|read/{id}|add|update/{id}`) |
-| Accounts Set-up | [Payroll Setup](#payroll-setup) | Built |
-| Accounts Set-up | [Fidelity Bond](#fidelity-bond) | Built |
-| Accounts Set-up | Opening Balance, Closing Balance | Built |
-| Fund Sourcing | [Fund Sourcing Dashboard](#fund-sourcing-dashboard) | Partial — the "Fund Sourcing" group (330) is not defined in `views/menu.php`, so these four items may not show |
-| Fund Sourcing | [Supplemental Funds](#supplemental-funds) | Built |
-| Fund Sourcing | [Trust Funds](#trust-funds) | Built |
-| Fund Sourcing | [Pricing](#pricing) | Built |
-| Administration | [Position Management](#position-management) | Built |
-| Administration | [User Access Management](#user-access-management) | Built |
-| Administration | [User Level Management](#user-level-management) | Built |
-| Administration | [Department Management](#department-management) | Built |
-| Administration | [Change Password](#change-password) | Built |
+The sidebar as `views/menu.php` builds it (menu labels from `lang/FIMS.en-US.xml`), checked 2026-12-10. Every page is listed under
+its group, in menu order. **(empty)** = the page file in `app/pages/` is 0 bytes, so the menu item opens a blank page.
+Which items a user actually sees depends on their user level (`AllowListMenu`).
+
+```mermaid
+flowchart LR
+    SB(["FIMS sidebar"])
+    SB --> D["<b>Dashboard</b>"]
+    SB --> COB["<b>COB Preparation</b><br/>• Budget Proposal<br/>• Budget Amendment"]
+    SB --> BP["<b>Budget Process</b><br/>• Allocation (CBA)<br/>• Allotment (RFA/LAA)"]
+    SB --> DV["<b>DV Processing</b><br/>• Disbursement Voucher<br/>• Remittance List (Deductions)<br/>• Liquidation Voucher (empty)<br/>• Journal Entry Voucher<br/>• Disbursement Preparation<br/>• Administration Fees"]
+    SB --> PPE["<b>Property, Plant and Equipment</b><br/>• Certificate of Accomplishment<br/>• Construction In Progress<br/>• Fixed Assets<br/>• Investment Property<br/>• Property Record<br/>• Asset Disposal"]
+    SB --> INV["<b>Inventory</b><br/>• Deliveries<br/>• Work-In-Process<br/>• Merchandise Inventory<br/>• Property and equipment for Distribution<br/>• Supplies & Materials (empty)"]
+    SB --> MON["<b>Monitoring</b><br/>• COB Monitoring<br/>• RFA / LAA Monitoring<br/>• Cash Position<br/>• Project Costing<br/>• Fund Utilization Monitoring<br/>• Expense Processing<br/>• OR/SI Registry"]
+    SB --> TRX["<b>Transactions</b><br/>• Fund Sweeping<br/>• Collections and Deposits<br/>• Cross Access and Reversion"]
+    SB --> FM["<b>Fund Management</b><br/>• Check Registry<br/>• Pricing<br/>• Funding Registry<br/>• Petty Cash Fund<br/>• Fund Adjustment and Realignment"]
+    SB --> PAY["<b>Payroll</b><br/>• Payroll Management<br/>• Remittance"]
+    SB --> REP["<b>Reports</b><br/>• FMR · Trial Balance<br/>• Balance Sheet · Income Statement<br/>• Changes in Net Assets/Equity · Cash Flow<br/>• Bank Reconciliation<br/>• Budget Utilization Report<br/>• SOA Generator (For Testing)<br/>• Financial Schedules · Treasury Reports<br/>• FAR 1 · FAR 1-A · FAR 3 · FAR 4 · FAR 5<br/>• COB · Status of Fund"]
+    SB --> LED["<b>Ledgers</b><br/>• General / Subsidiary Ledger<br/>• Journals<br/>• Ledger Per Project"]
+    SB --> SET["<b>Accounts Set-up</b><br/>• Program / Sub Program<br/>• Chart of Accounts<br/>• Responsibility Center<br/>• Bank Accounts · Vendors<br/>• Accountable Officer<br/>• Payroll Setup · Fidelity Bond<br/>• Opening Balance · Closing Balance<br/>• Administration Fee Rate<br/>• Funding Agency"]
+    SB --> ADM["<b>Administration</b><br/>• Position Management<br/>• User Access Management<br/>• User Level Management<br/>• Department Management<br/>• Change Password"]
+    SB -.->|"group 330 not defined — not shown"| FS["<b>Fund Sourcing</b> (hidden)<br/>• Fund Sourcing Dashboard<br/>• Supplemental Funds"]
+
+    classDef root fill:#000E3E,stroke:#000E3E,color:#fff
+    classDef grp fill:#EEF3FF,stroke:#0035A9,color:#000E3E
+    classDef hidden fill:#F4F7FA,stroke:#A9AAB8,color:#62657E,stroke-dasharray:4 3
+    class SB root
+    class D,COB,BP,DV,PPE,INV,MON,TRX,FM,PAY,REP,LED,SET,ADM grp
+    class FS hidden
+```
+
+| Sidebar group | Menu item | Page (`app/pages/`) | Status |
+|---|---|---|---|
+| — (top level) | [Dashboard](#dashboard) | `main-dashboard.php` | Built |
+| COB Preparation | [Budget Proposal](#budget-proposal) (page `BudgetReqPage`; offices and FMD) | `budget-req-page.php` | Built |
+| COB Preparation | [Budget Amendment](#budget-revision) | `budget-revision-page.php` | Built |
+| Budget Process | [Allocation (CBA)](#request-for-allocation-cba) | `cba-memo-request-page.php` → `memo-req-page.php` | Built |
+| Budget Process | [Allotment (RFA/LAA)](#request-for-allocation-rfalaa) | `rfa-laa-memo-request-page.php` → `memo-req-page.php` | Built |
+| DV Processing | [Disbursement Voucher](#disbursement-voucher) | `voucher.php` (+ `voucher/form.php`, `voucher/readone.php`) | Built |
+| DV Processing | [Remittance List (Deductions)](#remittance-list-deductions) | `remittance-list-page.php` | Built — withheld deductions per voucher, a month filter, a monthly remittance summary and one "Create DV" that pays BIR every tax of the month |
+| DV Processing | [Liquidation Voucher](#liquidation-voucher) | `liquidation-voucher-page.php` | **Empty placeholder** (0-byte page) |
+| DV Processing | [Journal Entry Voucher](#journal-entry-voucher) | `journal-entry-voucher.php` | Built |
+| DV Processing | [Disbursement Preparation](#disbursement-preparation) | `check-disbursement-voucher-page.php` (Check Preparation + FTLA Preparation tabs, the latter `ftla-page.php`) | Built, with stubs |
+| DV Processing | Administration Fees | `admin-fee-page.php` | Built — see the Developer Guide §8.12 and Process Flow §8C; header button **Export Schedule (.xlsx)** (Administration Fee Schedule per fund and period, read-only; live preview beside the form) |
+| Property, Plant and Equipment | Certificate of Accomplishment | `certificate-of-accomplishment-page.php` | Built |
+| Property, Plant and Equipment | Construction In Progress | `construction-in-progress-page.php` | Built |
+| Property, Plant and Equipment | Fixed Assets | `fixed-assets-page.php` | Built |
+| Property, Plant and Equipment | Investment Property | `investment-property-page.php` | Built |
+| Property, Plant and Equipment | [Property Record](#property-records) | `property-record-page.php` | Built |
+| Property, Plant and Equipment | Asset Disposal | `asset-disposal-page.php` | Built |
+| Inventory | [Deliveries](#iar-module) (the IAR Module, page `IarModule`) | `iar-module.php` | Partial |
+| Inventory | Work-In-Process | `work-in-process-page.php` | Built |
+| Inventory | Merchandise Inventory | `merchandise-inventory-page.php` | Built |
+| Inventory | Property and equipment for Distribution | `property-and-equipment-for-distribution-page.php` | Built |
+| Inventory | Supplies & Materials | `supplies-and-materials-page.php` | **Empty placeholder** (0-byte page) |
+| Monitoring | [COB Monitoring](#cob-monitoring) | `cob-page.php` | Built |
+| Monitoring | [RFA / LAA Monitoring](#rfa--laa-monitoring) | `rfa-laa-monitoring-page.php` | Built |
+| Monitoring | [Cash Position](#cash-position-and-ftla) | `cash-position-page.php` | Built |
+| Monitoring | [Project Costing](#project-costing) | `project-costing-page.php` | Built (read-only) |
+| Monitoring | Fund Utilization Monitoring | `fund-utilization-monitoring-page.php` | Built — see `system_docs/modules/FUND-UTILIZATION.md` |
+| Monitoring | [Expense Processing](#expense-processing) | `expense-processing-page.php` | Built |
+| Monitoring | OR/SI Registry | `or-si-registry-page.php` | Built |
+| Transactions | Fund Sweeping | `fund-sweeping-page.php` | Built — unswept deposit balances per bank account and the sweep cut-off settings (`BankManagementService` fund-sweep methods, `fims.app_settings`) |
+| Transactions | Collections and Deposits | `collections-page.php` | Built — reports can be journalized (see [Known gaps](#known-gaps--open-questions)); `GET /collections/undeposited-summary?rc_id=` gives an office's collected / deposited / undeposited totals; each report names its **Collecting Officer** (`collection_reports.collecting_officer_id`), whose own GL / SL tag is used on the JEV line; deposit slips can be attached (`collection_report_deposits` slip url) |
+| Transactions | Cross Access and Reversion | `cross-access-and-reversion-page.php` | Built — needs `fims.cross_access_requests` (`01 - table/61`) and alters `02 - alter_table/90`–`91` |
+| Fund Management | [Check Registry](#check-registry) | `check-registry-page.php` | Built |
+| Fund Management | [Pricing](#pricing) | `pricing-page.php` | Built |
+| Fund Management | Funding Registry | `fund-registry-page.php` | Built |
+| Fund Management | Petty Cash Fund | `pcf-page.php` | Built |
+| Fund Management | Fund Adjustment and Realignment | `fund_adjustment_and_realignment_page.php` | Built |
+| Payroll | [Payroll Management](#payroll-management) | `payroll-page.php` | Built (import only) |
+| Payroll | [Remittance](#remittance) | `remittance-page.php` | Built |
+| Reports | [FMR](#fmr) | `fmr-page.php` | Built (the page now has content; the FMR section below predates it) |
+| Reports | [Trial Balance](#trial-balance) | `trial-balance-page.php` | Built (read-only) |
+| Reports | Balance Sheet, Income Statement, Changes in Net Assets/Equity, Cash Flow | `balance-sheet-page.php`, `income-statement-page.php`, `statement-of-changes-page.php`, `cash-flow-page.php` | Built — each has **Print** and **Export to Excel** header buttons (also the Trial Balance) |
+| Reports | Bank Reconciliation | `bank-reconciliation-page.php` | Built |
+| Reports | Budget Utilization Report | `bur-page.php` | Built |
+| Reports | SOA Generator (For Testing) | `soa-generator-page.php` | Built — labelled "For Testing" in the menu |
+| Reports | Financial Schedules | `financial-schedules-page.php` | Built |
+| Reports | Treasury Reports | `treasury-reports-page.php` | Built |
+| Reports | FAR 1, FAR 1-A, FAR 3, FAR 4, FAR 5 | `far1-reports-page.php`, `far1a-reports-page.php`, `far3-reports-page.php`, `far4-reports-page.php`, `far5-reports-page.php` | Built — columns in [FAR-COLUMNS.md](FAR-COLUMNS.md) |
+| Reports | COB | `cob-report.php` | Built |
+| Reports | Status of Fund | `status-of-fund-page.php` | Built — see `system_docs/modules/STATUS-OF-FUNDS.md` |
+| Ledgers | [General / Subsidiary Ledger](#general-ledger) | `general-ledger-page.php` | Built — SL postings roll up; click a GL code for its SLs (the old [Subsidiary Ledger](#subsidiary-ledger) page is no longer in the menu) |
+| Ledgers | [Journals](#journals) | `journals-page.php` | Built (read-only) |
+| Ledgers | [Ledger Per Project](#project-subsidiary-ledger) | `project-ledger-page.php` | Built (read-only) — documented below as the Project Subsidiary Ledger |
+| Accounts Set-up | [Program / Sub Program](#program) | `program-page.php` | Built |
+| Accounts Set-up | [Chart of Accounts](#chart-of-accounts) | `chart-of-accounts-page.php` | Built |
+| Accounts Set-up | [Responsibility Center](#responsibility-center) (menu text spells it "Responsibilty") | `responsibility-center-page.php` | Built |
+| Accounts Set-up | [Bank Accounts](#banks-accounts) | `bank-management-page.php` | Built |
+| Accounts Set-up | [Vendors](#vendors) | `vendors-page.php` | Built |
+| Accounts Set-up | [Accountable Officer](#accountable-officer) | `accountable-officer-page.php` | Built — also a **Collecting Officers** tab (`fims.collecting_officers`, `app/routes/collecting_officer.php`: `/collecting-officers/all\|list\|read/{id}\|add\|update/{id}`) |
+| Accounts Set-up | [Payroll Setup](#payroll-setup) | `payroll-setup-page.php` | Built |
+| Accounts Set-up | [Fidelity Bond](#fidelity-bond) | `fidelity-bond-page.php` | Built |
+| Accounts Set-up | Opening Balance, Closing Balance | `opening-balance-page.php`, `closing-balance-page.php` | Built |
+| Accounts Set-up | Administration Fee Rate | `admin-fee-rates-page.php` | Built |
+| Accounts Set-up | Funding Agency | `funding_agency_page.php` | Built |
+| Administration | [Position Management](#position-management) | `position-management.php` | Built |
+| Administration | [User Access Management](#user-access-management) | `user-access.php` | Built |
+| Administration | [User Level Management](#user-level-management) | `security-management.php` | Built |
+| Administration | [Department Management](#department-management) | `department-management.php` | Built |
+| Administration | [Change Password](#change-password) | `change-pass.php` | Built |
+| *Fund Sourcing (hidden)* | [Fund Sourcing Dashboard](#fund-sourcing-dashboard) | `fund-sourcing-dashboard-page.php` | Partial — **not shown**: its parent group 330 is not defined in `views/menu.php` |
+| *Fund Sourcing (hidden)* | [Supplemental Funds](#supplemental-funds) | `supplemental-funds-page.php` | Built — **not shown**, same reason |
+
+**Status** for items without their own section below comes from the page file only (it has content, or it is 0 bytes).
+
+**No menu item any more** (their sections below are kept for the tables): [SARO Registry](#saro-registry),
+[Accountable Forms Registry](#accountable-forms-registry), [Trust Funds](#trust-funds), [Subsidiary Ledger](#subsidiary-ledger),
+[Notification reads](#notification-reads). The section headings below still follow the earlier grouping (Registry/NCA, Fund Sourcing);
+the sidebar groups are the ones in the diagram and table above.
 
 ## Dashboard & notifications
 
