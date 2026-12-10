@@ -681,6 +681,8 @@ let vf_viewOnly = false;     // true while the form is open read-only (vf_openVi
 let vf_viewLocked = [];      // [element, property] pairs vf_setViewMode(true) locked, so vf_setViewMode(false) unlocks exactly those
 let vf_paymentsPrior = 0;   // sum of net_amount other active vouchers already drew against the selected RFA(s)
 let vf_selectedRfaIds = [];  // allocation_id values picked in the RFA multi-select, in selection order
+let vf_rfaFinalPayment = {}; // allocation_id (string) -> true when the "Final Payment" box is ticked for that RFA on
+                              // this DV — saved as rfa_final_payment; see vf_renderRfaBreakdown()'s Final Payment column
 let vf_payrollPeriodId = null; // imported payroll month (payroll_period_id) this DV pays — picked in the Vendor dropdown's Payroll group — or null
 let vf_payrollGovShare = 0;    // that month's government share: in its JEV (not in Amount / deductions / net) and drawn from its RFA
 let vf_remittanceId = null;    // payroll remittance this DV pays — the month's agencies (GSIS / BIR / …), one DV per month — Voucher?remittance={id} — or null (no RFA needed)
@@ -838,6 +840,7 @@ function vf_reset() {
     $vf('vf-rfa-dropdown').classList.remove('open');
     $vf('vf-rfa-empty-hint').style.display = 'none';
     vf_selectedRfaIds = [];
+    vf_rfaFinalPayment = {};
     vf_renderRfaChips();
     $vf('vf-saro').value = '';
 
@@ -1190,6 +1193,7 @@ function vf_selectRfa(id) {
 
 function vf_removeRfa(id) {
     vf_selectedRfaIds = vf_selectedRfaIds.filter(x => x !== String(id));
+    delete vf_rfaFinalPayment[String(id)];
     vf_onRfaSelectionChange();
 }
 
@@ -1273,16 +1277,23 @@ function vf_renderRfaBreakdown() {
     });
     vf_renderedGross = gross;
 
+    const seen = new Set();
+    const rfaList = rows.filter(r => !seen.has(r.rfa.allocation_id) && seen.add(r.rfa.allocation_id)).map(r => r.rfa);
+    Object.keys(vf_rfaFinalPayment).forEach(id => { if (!rfaList.some(r => String(r.allocation_id) === id)) delete vf_rfaFinalPayment[id]; });
+    // An Admin Fee / Remittance DV never finalizes an RFA (the fee/remittance doesn't draw its balance) — no column for them.
+    const showFinal = !vf_adminFeeId && rfaList.length > 0;
+
     const label = (code, text) => [code, text].filter(Boolean).map(vf_esc).join(' - ') || '—';
     const body = rows.map(r => `<tr>
         <td>${label(r.code, r.text)}</td>
         ${r.first ? `<td rowspan="${r.span}" style="vertical-align:top;">${vf_esc(r.rfa.allocation_number)}</td>
         <td rowspan="${r.span}" style="text-align:right;vertical-align:top;">${vf_peso(r.rfa.remaining_balance)}</td>` : ''}
         <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
+        ${r.first && showFinal ? `<td rowspan="${r.span}" style="text-align:center;vertical-align:top;">
+            <label class="vf-final-payment"><input type="checkbox" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', this.checked)" ${vf_rfaFinalPayment[r.rfa.allocation_id] ? 'checked' : ''}> Final</label>
+        </td>` : ''}
         <td></td>
     </tr>`).join('');
-    const seen = new Set();
-    const rfaList = rows.filter(r => !seen.has(r.rfa.allocation_id) && seen.add(r.rfa.allocation_id)).map(r => r.rfa);
     const rfaBal  = rfaList.reduce((a, r) => a + (Number(r.remaining_balance) || 0), 0);
     box.innerHTML = `<table class="vf-bd-table">
             <thead><tr>
@@ -1290,7 +1301,8 @@ function vf_renderRfaBreakdown() {
                 <th style="text-align:left;">RFA</th>
                 <th style="text-align:right;">RFA Balance / %</th>
                 <th style="text-align:right;">Amount</th>
-                <th></th>
+                ${showFinal ? '<th style="text-align:center;width:130px;">Full/Partial Payment</th>' : ''}
+                <th style="width:44px;"></th>
             </tr></thead>
             <tbody>${body}</tbody>
             <tfoot>
@@ -1298,6 +1310,7 @@ function vf_renderRfaBreakdown() {
                     <td colspan="2"><b>Gross amount</b> &middot; ${rfaList.map(r => vf_esc(r.allocation_number)).join(', ')}</td>
                     <td class="vf-bd-muted">${vf_peso(rfaBal)}</td>
                     <td id="vf-bd-gross-amt"><b>${vf_peso(gross)}</b></td>
+                    ${showFinal ? '<td></td>' : ''}
                     <td></td>
                 </tr>
                 <tr class="vf-bd-comp">
@@ -1307,10 +1320,16 @@ function vf_renderRfaBreakdown() {
                     </td>
                     <td><input type="text" inputmode="decimal" class="vf-comp-base" placeholder="Base amount"></td>
                     <td><input type="text" inputmode="decimal" class="vf-comp-pct" placeholder="&times; %"></td>
+                    ${showFinal ? '<td></td>' : ''}
                     <td></td>
                 </tr>
             </tfoot>
         </table>`;
+}
+
+/** "Final" box ticked/unticked for one RFA on this DV (rfa_final_payment) — see DisbursementVoucherService::prepare(). */
+function vf_onFinalPaymentToggle(allocationId, checked) {
+    vf_rfaFinalPayment[String(allocationId)] = checked;
 }
 
 /** Computation row: Base amount x % fills the Amount cell when the breakdown has exactly one account line. */
@@ -1467,6 +1486,7 @@ async function vf_onVendorChange() {
     const mismatched = !vf_adminFeeId && vf_selectedRfaIds.some(id => String(vf_rfas[id]?.vendor_id || '') !== String(vendorId || ''));
     if (mismatched) {
         vf_selectedRfaIds = [];
+        vf_rfaFinalPayment = {};
         vf_onRfaSelectionChange();
     }
     if ($vf('vf-rfa-dropdown').classList.contains('open')) vf_renderRfaDropdown();
@@ -2727,6 +2747,7 @@ async function vf_selectAdminFeeRfa(ids, d) {
 /** Fills the form from a remittance (payroll month or a voucher's withheld tax): claimant, particulars, amount, entry; no RFA. */
 function vf_fillRemittance(d) {
     vf_selectedRfaIds = [];
+    vf_rfaFinalPayment = {};
     vf_renderRfaChips();
     $vf('vf-rfa-search').disabled = true;
     $vf('vf-vendor').value = '';
@@ -2834,6 +2855,7 @@ function vf_clearPayrollFill() {
     $vf('vf-vendor-card').classList.remove('visible');
     // the month's payroll RFA goes with it (vf_applyPayroll() selected it)
     vf_selectedRfaIds = [];
+    vf_rfaFinalPayment = {};
     vf_paymentsPrior = 0;
     $vf('vf-payments-hint').textContent = '';
     vf_renderRfaChips();
@@ -2856,6 +2878,7 @@ async function vf_loadExisting() {
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
+    vf_rfaFinalPayment = { ...(dv.rfa_final_payment || {}) };
     if (dv.admin_fee) vf_adminFeeId = Number(dv.admin_fee.admin_fee_id);   // before vf_onVendorChange() below, so it keeps the billing's RFA
     vf_renderRfaChips();
 
@@ -3077,6 +3100,7 @@ async function vf_save(status) {
         fiscal_yr          : vf_derivedFiscalYear(),
         book_id            : $vf('vf-book').value || null,
         rfa_allocation_ids : vf_selectedRfaIds.map(Number),
+        rfa_final_payment  : { ...vf_rfaFinalPayment },
         saro_id            : $vf('vf-saro').value || null,
         dept_project       : $vf('vf-dept-project').value.trim(),
         fund_source        : $vf('vf-fund-source').value.trim(),

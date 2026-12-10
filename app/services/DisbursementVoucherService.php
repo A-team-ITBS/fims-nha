@@ -350,6 +350,30 @@ class DisbursementVoucherService
         $fields['requesting_department_id']  = null; // fims.budget_allocation now keys its requesting office by requesting_rc_id (a Responsibility Center), which doesn't fit this INTEGER column — see "14 - budget_allocation_requesting_department_id_to_requesting_rc_id.sql"
         $fields['_rfaRows'] = $rfas; // internal only — never persisted as a DV column, see linkRfas()
 
+        // Final Payment — per selected RFA, whether THIS DV is the final payment against it
+        // (rfa_final_payment — "100 - disbursement_vouchers_add_rfa_final_payment.sql"). A key not one of
+        // this DV's OWN RFAs (a stale entry from an RFA since deselected) is silently dropped, not an error —
+        // an RFA missing from the map is the same as false (not final). Once THIS DV reaches RELEASED, every
+        // RFA flagged true here is marked Fully Utilized — see changeStatus().
+        $finalPaymentRaw = $body['rfa_final_payment'] ?? [];
+        if (is_string($finalPaymentRaw) && trim($finalPaymentRaw) !== '') {
+            $decoded = json_decode($finalPaymentRaw, true);
+            $finalPaymentRaw = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($finalPaymentRaw)) {
+            $finalPaymentRaw = [];
+        }
+        $validRfaIds = array_map(fn ($r) => (string) (int) $r['allocation_id'], $rfas);
+        $finalPayment = [];
+        foreach ($finalPaymentRaw as $rfaId => $isFinal) {
+            $rfaId = (string) (int) $rfaId;
+            if (!in_array($rfaId, $validRfaIds, true)) {
+                continue;
+            }
+            $finalPayment[$rfaId] = (bool) $isFinal;
+        }
+        $fields['rfa_final_payment'] = $finalPayment;
+
         // SARO — soft reference into fims.fund_tracking (one SARO per DV, unlike the RFA list above):
         // the link lives entirely on the SARO SIDE (fund_tracking.dv_id — see "03 - alter_table/61 -
         // fund_tracking_add_dv_bank_account.sql") — this table carries no SARO column of its own. The
@@ -1555,6 +1579,7 @@ class DisbursementVoucherService
             if (!$row) {
                 return ['success' => false, 'message' => "Disbursement Voucher #{$dvId} not found.", 'httpCode' => 404];
             }
+            $row['rfa_final_payment'] = is_string($row['rfa_final_payment'] ?? null) ? (json_decode($row['rfa_final_payment'], true) ?: []) : ($row['rfa_final_payment'] ?? []);
             // Same rule as the list: an Originating user can't open another office's voucher by id (reported as "not found", not "forbidden").
             if (($visible = $this->visibilitySql()) !== null
                 && (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} dv WHERE dv.dv_id = {$dvId} AND {$visible}", 'DB') === 0) {
@@ -2902,7 +2927,7 @@ class DisbursementVoucherService
                          particulars, is_billing, gross_amount, net_amount,
                          po_number, po_amount,
                          account_code, budget_amount, obligation_amount, payments_prior_amount, balance_amount,
-                         remarks, multiple_node_id, submitted_at, submitted_by, created_by)
+                         remarks, multiple_node_id, rfa_final_payment, submitted_at, submitted_by, created_by)
                      VALUES ("
                     . $this->str($dvNo) . ', ' . $this->str($f['dv_date']) . ', ' . $f['fiscal_yr'] . ', ' . $this->strOrNull($f['expense_class']) . ', ' . (int) $f['status_id'] . ', '
                     . $this->intOrNull($f['requesting_department_id']) . ', ' . $this->strOrNull($f['dept_project']) . ', '
@@ -2915,6 +2940,7 @@ class DisbursementVoucherService
                     . $this->strOrNull($f['account_code']) . ', ' . (float) $f['budget_amount'] . ', ' . (float) $f['obligation_amount'] . ', '
                     . (float) $paymentsPrior . ', ' . (float) $balance . ', '
                     . $this->strOrNull($f['remarks']) . ', ' . $this->strOrNull($f['multiple_node_id']) . ', '
+                    . $this->str(json_encode($f['rfa_final_payment'])) . '::jsonb, '
                     . ($submitted ? "CURRENT_TIMESTAMP, {$uid}" : 'NULL, NULL') . ', '
                     . $uid . ')
                      RETURNING dv_id, dv_no',
@@ -3067,6 +3093,7 @@ class DisbursementVoucherService
                         balance_amount = ' . (float) $balance . ',
                         remarks = ' . $this->strOrNull($f['remarks']) . ',
                         multiple_node_id = ' . $this->strOrNull($f['multiple_node_id']) . ',
+                        rfa_final_payment = ' . $this->str(json_encode($f['rfa_final_payment'])) . '::jsonb,
                         status_id = ' . (int) $f['status_id'] . ',
                         submitted_at = ' . ($submitted ? 'CURRENT_TIMESTAMP' : 'NULL') . ',
                         submitted_by = ' . ($submitted ? $uid : 'NULL') . ',
@@ -3232,7 +3259,7 @@ class DisbursementVoucherService
             $dvId = (int) $id;
             $new  = strtoupper(trim($newStatus));
             $cur  = App\ExecuteRow(
-                "SELECT dv.dv_id, dv.status_id, st.name AS status, dv.created_by, dv.fmd_approved_by, dv.accounting_processed_by, dv.division_reviewed_by FROM {$this->table} dv
+                "SELECT dv.dv_id, dv.status_id, st.name AS status, dv.created_by, dv.fmd_approved_by, dv.accounting_processed_by, dv.division_reviewed_by, dv.rfa_final_payment FROM {$this->table} dv
                  LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
                  WHERE dv.dv_id = {$dvId}",
                 'DB'
@@ -3347,6 +3374,24 @@ class DisbursementVoucherService
                     (new DeductionRemittanceService())->releaseDv($dvId); // a remittance this DV paid is Scheduled again
                     (new AdminFeeService())->releaseDv($dvId); // an approved billing this Admin Fee DV collected can get a new DV
                     (new RemittanceListService())->releaseDv($dvId); // a voucher's EWT / VAT / Penalty Tax this DV paid is "Ready to remit" again
+                } elseif ($new === 'RELEASED') {
+                    // Final Payment (rfa_final_payment): every RFA this DV flagged true is now marked Fully
+                    // Utilized the same way a CBA is — its unused ceiling released back to the COB and its
+                    // SARO (BudgetAllocationService::markRfaFullyUtilized()). Runs inside this same
+                    // transaction, same as the CANCELLED releases above.
+                    $finalPayment = json_decode((string) ($cur['rfa_final_payment'] ?? '{}'), true) ?: [];
+                    $allocationSvc = new BudgetAllocationService();
+                    foreach ($finalPayment as $rfaId => $isFinal) {
+                        if (!$isFinal) {
+                            continue;
+                        }
+                        $result = $allocationSvc->markRfaFullyUtilized((int) $rfaId, $userId);
+                        if (!$result['success']) {
+                            App\Execute('ROLLBACK', 'DB');
+
+                            return $result;
+                        }
+                    }
                 }
 
                 App\Execute('COMMIT', 'DB');

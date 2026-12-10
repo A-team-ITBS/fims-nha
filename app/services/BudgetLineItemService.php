@@ -1058,6 +1058,69 @@ class BudgetLineItemService
     }
 
     /**
+     * Releases an RFA/LAA's own UNUSED ceiling — called when a DV marks it as the final payment against
+     * that RFA and the DV itself reaches RELEASED (BudgetAllocationService::markRfaFullyUtilized()).
+     *
+     * Unlike a CBA (whose earmark shrinks as children draw it down — convertEarmarkForRfaApproval()), an
+     * RFA's OWN earmark row(s) are set ONCE, at ITS approval, to its full approved ceiling, and nothing —
+     * least of all a Disbursement Voucher, which never touches the earmark table at all (DVs are their own,
+     * entirely separate ledger: DisbursementVoucherService.php never writes to
+     * fims.budget_line_item_earmark or budget_line_items.obligation) — ever shrinks it again. So an RFA
+     * approved for more than it ultimately paid out keeps its FULL ceiling held against the COB line
+     * forever, unless this runs.
+     *
+     * $disbursedTotal is the caller's own figure (BudgetAllocationService::rfaDisbursedTotalSql() — the sum
+     * of every non-cancelled DV's net_amount against this RFA, the same total DisbursementVoucherService's
+     * own priorPaymentsForRfa() already computes for the form's "RFA Balance" column) — what to shrink the
+     * ceiling DOWN TO, not an amount to subtract. Rows are reduced in ascending budget_line_item_id order
+     * (this class's own locking contract) until $disbursedTotal is fully accounted for; an RFA with a
+     * single earmark row (the overwhelmingly common case — one Project/account per RFA) just has that one
+     * row's amount set to $disbursedTotal directly. budget_line_items.obligation — which the RFA's OWN
+     * approval increased, not a DV (see this class's "THE MODEL" section) — is decremented by the same
+     * amount released, per line item, mirroring reverseConversions()'s own obligation bookkeeping for a
+     * fully-deleted RFA; original_amount is left untouched throughout, same as everywhere else in this
+     * file, as the permanent record of what was originally approved.
+     */
+    public function releaseUnusedRfaRemainder(int $allocationId, float $disbursedTotal): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT earmark_id, budget_line_item_id, amount FROM {$this->tableEarmark}
+                 WHERE allocation_id = {$allocationId} AND status = 'converted'
+                 ORDER BY budget_line_item_id, earmark_id FOR UPDATE",
+                'DB'
+            ) ?: [];
+
+            $keep = round(max(0.0, $disbursedTotal), 2);
+            foreach ($rows as $row) {
+                $current = round((float) $row['amount'], 2);
+                $newAmount = min($current, $keep);
+                $keep = round($keep - $newAmount, 2);
+                $released = round($current - $newAmount, 2);
+                if ($released <= 0) {
+                    continue;
+                }
+
+                App\Execute(
+                    "UPDATE {$this->tableEarmark} SET amount = ".App\QuotedValue($newAmount, DataType::NUMBER, 'DB')."
+                     WHERE earmark_id = ".(int) $row['earmark_id'],
+                    'DB'
+                );
+                App\Execute(
+                    'UPDATE '.$this->table.' SET obligation = GREATEST(0, obligation - '
+                        .App\QuotedValue($released, DataType::NUMBER, 'DB')
+                        .' ) WHERE budget_line_item_id = '.(int) $row['budget_line_item_id'],
+                    'DB'
+                );
+            }
+
+            return ['success' => true];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
      * Every CBA/CFA earmark row against one budget line item, oldest first. Two callers:
      *   - "Where this COB's balance is held" drill-down (baaToggleEarmarks()): pure CBA/CFA only (status
      *     'active'/'released') — an RFA/LAA's own 'converted' row
