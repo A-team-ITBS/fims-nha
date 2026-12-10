@@ -2297,6 +2297,17 @@ document.addEventListener('DOMContentLoaded', () => {
         _statusBadge(s) {
             const meta = s ? ftla_wfMetaData[s] : null;
             const COLOR_MAP = { secondary: 'gray', primary: 'navy', info: 'teal', success: 'green', danger: 'red', warning: 'amber' };
+            // Built-in color per status (same as FtlaService::STATUSES), used when settings_status
+            // leaves a status at the neutral grey #6B7280 (its seeded "no color picked" value).
+            const BUILTIN = {
+                DRAFT: 'gray', FOR_RM_APPROVAL: 'amber', FOR_REVIEW: 'amber', FOR_APPROVAL: 'amber',
+                APPROVED: 'navy', TRANSMITTED: 'teal', VALIDATED: 'green', SUBMITTED_TO_ACCOUNTING: 'green',
+                COMPLETED: 'green', CANCELLED: 'red',
+            };
+            const code = String(s || '').toUpperCase();
+            if (BUILTIN[code] && (!meta || String(meta.color || '').toUpperCase() === '#6B7280')) {
+                return `<span class="nha-bdg nha-bdg-${BUILTIN[code]}">${meta?.name || s}</span>`;
+            }
             // Color comes from fims.settings_status (hex); a legacy color name still maps to a badge class.
             if (meta && /^#[0-9a-f]{6}$/i.test(meta.color || '')) {
                 return `<span class="nha-bdg" style="background:${meta.color}1F;color:${meta.color};">${meta.name || s}</span>`;
