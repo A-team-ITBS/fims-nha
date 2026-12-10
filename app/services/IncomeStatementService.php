@@ -60,6 +60,27 @@ class IncomeStatementService
         'subsidy_income'              => ['label' => 'Add (Deduct): Subsidy Income',                'sign' => 1,  'order' => 6],
     ];
 
+    // "Notes" column of the Condensed Statement of Financial Performance — the Note-to-Financial-
+    // Statements number shown beside each group, per the COA-NHA printed format. Keyed by the
+    // normalized group title (noteKey(): lowercased, non-alphanumerics stripped). These numbers
+    // follow the NHA notes-to-FS presentation; adjust here if Accounting renumbers the notes.
+    // (Mirrors BalanceSheetService::NOTE_MAP, continued from its last note.) The pulled-out
+    // "Financial Assistance", "Losses" and "Discounts and Rebates" lines are keyed on the title
+    // classify() files them under.
+    private const NOTE_MAP = [
+        'serviceandbusinessincome'            => '24',
+        'personnelservices'                   => '25',
+        'maintenanceandotheroperatingexpenses' => '26',
+        'financialexpenses'                   => '27',
+        'assistancesubsidycontribution'       => '28',   // 5-02-14 Financial Assistance
+        'noncashexpenses'                     => '29',
+        'gains'                               => '30',    // 4-05 Other Non-Operating Income/(Loss)…
+        'othernonoperatingincome'             => '30',
+        'discountsandrebates'                 => '30',
+        'losses'                              => '30',
+        'assistanceandsubsidyfrom'            => '31',    // 4-03 Subsidy Income
+    ];
+
     // A fiscal year's Closing Entry (ClosingBalanceService — a CLOSING-classified JEV dated Dec 31 of that same year)
     // zeroes every Revenue/Expense account by sweeping it into Equity. Summed in with the year's other postings, it would
     // make a closed year's Income Statement read all zeros, so its lines (and a reversal's offsetting lines, which carry
@@ -256,6 +277,14 @@ class IncomeStatementService
      *
      * @return array{section:string, group_code:string, group_title:string, subgroup_code:?string, subgroup_title:?string}
      */
+    /** Normalize a group title for NOTE_MAP lookup: lowercase, drop every non-alphanumeric
+     *  character (so "Maintenance and Other Operating Expenses" → "maintenanceandotheroperatingexpenses").
+     *  Same rule as BalanceSheetService::noteKey(). */
+    private function noteKey(?string $title): string
+    {
+        return preg_replace('/[^a-z0-9]/', '', strtolower((string) $title)) ?? '';
+    }
+
     private function classify(array $r): array
     {
         $gc  = (string) $r['group_code'];
@@ -332,9 +361,19 @@ class IncomeStatementService
                 foreach ($g['subgroups'] as &$sg) {
                     $sg['balance']      = round($sg['balance'], 2);
                     $sg['prev_balance'] = round($sg['prev_balance'], 2);
+                    // "condensed" stops at the subgroup line (COA "Condensed Statements of Financial
+                    // Performance") — the subgroups stay, their individual accounts are dropped.
+                    if ($viewMode === 'condensed') {
+                        $sg['accounts'] = [];
+                    }
                 }
                 unset($sg);
-                if ($viewMode !== 'detailed') {
+                // "condensed" keeps the groups and their subgroups and adds a Notes column (the
+                // Note-to-Financial-Statements number per group, see NOTE_MAP). "detailed" keeps the
+                // full group → subgroup → account tree. Any other mode stops at the group subtotal.
+                if ($viewMode === 'condensed') {
+                    $g['note'] = self::NOTE_MAP[$this->noteKey($g['group_title'])] ?? '';
+                } elseif ($viewMode !== 'detailed') {
                     $g['subgroups'] = [];
                 }
             }
@@ -342,9 +381,6 @@ class IncomeStatementService
             $s['groups']        = array_values($s['groups']);
             $s['subtotal']      = round($s['subtotal'], 2);
             $s['prev_subtotal'] = round($s['prev_subtotal'], 2);
-            if ($viewMode === 'condensed') {
-                $s['groups'] = [];
-            }
         }
         unset($s);
 

@@ -23,7 +23,12 @@ class IncomeStatementPrintService
 
     public function model(array $p): array
     {
-        return (new BalanceSheetPrintService())->model($p, 'Income-Statement', self::CERTIFICATION);
+        $m = (new BalanceSheetPrintService())->model($p, 'Income-Statement', self::CERTIFICATION);
+        // Statement of Financial Performance prints its section bands and group headers in Title Case
+        // (its labels are "Revenue", "Service and Business Income", …), not the Balance Sheet's capitals.
+        $m['title_case'] = true;
+
+        return $m;
     }
 
     public function html(array $m, string $media = 'screen'): string

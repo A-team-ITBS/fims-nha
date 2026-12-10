@@ -40,10 +40,6 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="bs-export" type="button" class="nha-btn-hdr" title="Print or export the Balance Sheet — PDF or Excel" aria-haspopup="true" aria-expanded="false">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-                Print / Export &#9662;
-            </button>
         </div>
     </div>
 
@@ -51,15 +47,6 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     <div id="bs-export-menu" role="menu" class="nha-pop no-print" style="display:none;">
         <button type="button" role="menuitem" class="nha-pop-item" data-format="pdf"><strong>PDF</strong><small>Preview, then print or download</small></button>
         <button type="button" role="menuitem" class="nha-pop-item" data-format="xlsx"><strong>Excel</strong><small>Preview, then download (.xlsx)</small></button>
-    </div>
-
-    <!-- Checkbox popover of the GL Account filter (fixed, like the menu above) -->
-    <div id="bs-ms-panel" class="nha-pop nha-ms-panel no-print" style="display:none;">
-        <div class="nha-ms-head">
-            <button type="button" data-ms-action="all">Select all</button>
-            <button type="button" data-ms-action="clear">Clear</button>
-        </div>
-        <div class="nha-ms-list" id="bs-ms-list"></div>
     </div>
 
     <!-- ── PRINT / EXPORT PREVIEW ─────────────────────────── -->
@@ -98,8 +85,8 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
-    <div class="nha-filters no-print">
-        <div class="nha-filter-row">
+    <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
+        <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="bs-filter-fy">Fiscal Year</label>
                 <select id="bs-filter-fy" class="nha-filter-select"></select>
@@ -111,9 +98,12 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 </select>
             </div>
             <div class="nha-filter-group">
-                <label class="nha-filter-label" for="bs-filter-type">GL Account</label>
-                <button type="button" id="bs-filter-type" class="nha-filter-select nha-ms-btn" data-ms="type"
-                        aria-haspopup="true" aria-expanded="false" title="Account types to show"><span>All Types</span></button>
+                <label class="nha-filter-label">Period Covered</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="date" id="bs-filter-period-from" class="nha-filter-select" style="flex:1;">
+                    <span style="color:#999;">−</span>
+                    <input type="date" id="bs-filter-period-to" class="nha-filter-select" style="flex:1;">
+                </div>
             </div>
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="bs-filter-view">View</label>
@@ -123,11 +113,13 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                     <option value="condensed">Condensed</option>
                 </select>
             </div>
-            <div id="bs-status-group" class="nha-filter-group">
-                <label class="nha-filter-label">Status</label>
-                <span id="bs-badge" class="nha-bdg nha-bdg-gray">—</span>
-            </div>
+            <!-- kept for JS (balanced/difference status) but no longer shown -->
+            <span id="bs-status-group" style="display:none;"><span id="bs-badge" class="nha-bdg nha-bdg-gray">—</span></span>
         </div>
+        <button id="bs-print-alt" type="button" class="nha-btn-hdr" title="Print or export the Balance Sheet" style="white-space:nowrap;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+            Print
+        </button>
     </div>
 
     <div id="bs-diff" class="nha-fs-alert nha-fs-alert-danger no-print" style="display:none;"></div>
@@ -178,10 +170,28 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
         <p>I HEREBY CERTIFY that the foregoing Statement of Financial Position is a true and
             complete statement of the assets, liabilities and equity as shown in the books of accounts, prepared and
             presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div class="nha-fs-cert-sig">
-            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
-            <div>Head of Accounting Department</div>
-        </div>
+        <!-- Signatory blocks: Certified Correct (Accounting) · Approved by (Financial Services) · Approved by (General Manager) -->
+        <table class="nha-fs-sigs" style="width:100%;margin-top:18px;">
+            <tr>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Certified Correct:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Accounting Department</div>
+                </td>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Approved by:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Financial Services Group</div>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" style="text-align:center;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Approved by:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>General Manager</div>
+                </td>
+            </tr>
+        </table>
     </div>
 
 </div><!-- /#bs-root -->
@@ -201,14 +211,7 @@ const BS_FILTERS_API = BS_BASE + '/balance_sheet/filters';
 let bs_books = [];        // [{book_id, name}] — labels the report title
 let bs_useSample = false; // sample-data preview, toggled from the console (see bs_bindEvents)
 let bs_loadSeq = 0;       // only the latest bs_load() renders (ticking several boxes fires several loads)
-
-/* The GL Account multi-select: options [{ value, label }] = the chart's account types (Asset … Expense);
-   selected = the ticked ones. None ticked = no filter; every account has a type, so all ticked is the same as none. */
-const bs_ms = {
-    type: { btn: 'bs-filter-type', all: 'All Types', options: [], selected: new Set() },
-};
-let bs_msOpen = null;     // the key of the open popover, or null
-let bs_msTimer = null;
+let bs_periodTimer = null; // debounce timer for the Period Covered date inputs
 
 const $bs = id => document.getElementById(id);
 
@@ -220,7 +223,7 @@ function bs_authFetch(url, opts = {}) {
 }
 
 async function bs_boot() {
-    await Promise.all([bs_loadFiscalYears(), bs_loadBooks(), bs_loadFilters()]);
+    await Promise.all([bs_loadFiscalYears(), bs_loadBooks()]);
     bs_bindEvents();
     bs_load();
 }
@@ -234,32 +237,15 @@ function bs_bindEvents() {
     $bs('bs-filter-view')?.addEventListener('change', () => { bs_syncBookFilter(); bs_load(); });
     bs_syncBookFilter();
 
-    // GL Account: the button opens the checkbox popover; a change reloads (debounced)
-    Object.keys(bs_ms).forEach(key => {
-        $bs(bs_ms[key].btn)?.addEventListener('click', e => { e.stopPropagation(); bs_msToggle(bs_msOpen === key ? null : key); });
-    });
-    $bs('bs-ms-panel')?.addEventListener('click', e => {
-        e.stopPropagation();
-        const action = e.target.closest('[data-ms-action]')?.dataset.msAction;
-        if (!action || !bs_msOpen) return;
-        const f = bs_ms[bs_msOpen];
-        f.selected = action === 'all' ? new Set(f.options.map(o => o.value)) : new Set();
-        bs_msSyncChecks();
-        bs_msChanged();
-    });
-    $bs('bs-ms-panel')?.addEventListener('change', e => {
-        if (!bs_msOpen || e.target.type !== 'checkbox') return;
-        const f = bs_ms[bs_msOpen];
-        if (e.target.checked) f.selected.add(e.target.value); else f.selected.delete(e.target.value);
-        bs_msChanged();
-    });
-    document.addEventListener('click', () => bs_msToggle(null));
-    window.addEventListener('scroll', e => { if (!$bs('bs-ms-panel').contains(e.target)) bs_msToggle(null); }, true);
-    window.addEventListener('resize', () => bs_msToggle(null));
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && bs_msOpen) bs_msToggle(null); });
+    // Period Covered: a change on either date reloads (debounced)
+    const bs_periodChanged = () => { clearTimeout(bs_periodTimer); bs_periodTimer = setTimeout(bs_load, 350); };
+    $bs('bs-filter-period-from')?.addEventListener('change', bs_periodChanged);
+    $bs('bs-filter-period-to')?.addEventListener('change', bs_periodChanged);
 
-    // Print / Export: the header button's menu (PDF | Excel) → the preview modal
+    // Print / Export: the header button's menu (PDF | Excel) → the preview modal.
+    // The filter-row Print button opens the same menu.
     $bs('bs-export')?.addEventListener('click', e => { e.stopPropagation(); bs_toggleMenu($bs('bs-export-menu').style.display === 'none'); });
+    $bs('bs-print-alt')?.addEventListener('click', e => { e.stopPropagation(); bs_toggleMenu($bs('bs-export-menu').style.display === 'none'); });
     $bs('bs-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
         const item = e.target.closest('.nha-pop-item');
@@ -336,85 +322,14 @@ async function bs_loadBooks() {
     }
 }
 
-/* Options for the GL Account filter (GET /balance_sheet/filters). */
-async function bs_loadFilters() {
-    try {
-        const res  = await bs_authFetch(BS_FILTERS_API);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-        if (!json.success) throw new Error(json.message || 'Failed to load the filters.');
-        bs_ms.type.options = (json.data?.account_types ?? []).map(t => ({ value: t, label: t }));
-    } catch (e) {
-        bs_showError('Filters: ' + e.message);
-    }
-    Object.keys(bs_ms).forEach(bs_msLabel);
-}
-
-/* ── GL Account multi-select ───────────────────────────────── */
-/* The account types to send: an empty list means no filter. Every account has a type, so all ticked = none. */
-function bs_typeValues() {
-    const f = bs_ms.type;
-    if (f.options.length && f.selected.size >= f.options.length) return [];
-    return f.options.map(o => o.value).filter(v => f.selected.has(v));   // in list order
-}
-
-/* The button's text: "All Types" / "Asset" / "Asset, Liability" / "3 types". */
-function bs_msText(key) {
-    const vals = bs_typeValues();
-    if (!vals.length) return bs_ms[key].all;
-    return vals.length <= 2 ? vals.join(', ') : vals.length + ' types';
-}
-
-function bs_msLabel(key) {
-    const btn = $bs(bs_ms[key].btn);
-    if (btn) btn.querySelector('span').textContent = bs_msText(key);
-}
-
-function bs_msRenderList() {
-    if (!bs_msOpen) return;
-    const f = bs_ms[bs_msOpen];
-    $bs('bs-ms-list').innerHTML = f.options.length
-        ? f.options.map(o => `<label class="nha-ms-item"><input type="checkbox" value="${bs_esc(o.value)}"${f.selected.has(o.value) ? ' checked' : ''}>
-              <span>${bs_esc(o.label)}</span></label>`).join('')
-        : '<div class="nha-ms-item">No options.</div>';
-}
-
-/* Ticks follow the state (after Select all / Clear) without re-rendering. */
-function bs_msSyncChecks() {
-    if (!bs_msOpen) return;
-    const f = bs_ms[bs_msOpen];
-    $bs('bs-ms-list').querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = f.selected.has(cb.value); });
-}
-
-function bs_msToggle(key) {
-    const panel = $bs('bs-ms-panel');
-    if (!panel) return;
-    if (bs_msOpen) $bs(bs_ms[bs_msOpen].btn)?.setAttribute('aria-expanded', 'false');
-    bs_msOpen = key;
-    if (!key) { panel.style.display = 'none'; return; }
-    bs_toggleMenu(false);
-    bs_msRenderList();
-    panel.style.display = '';
-    const btn = $bs(bs_ms[key].btn), r = btn.getBoundingClientRect();
-    panel.style.minWidth = Math.max(240, r.width) + 'px';
-    const w = panel.offsetWidth, h = panel.offsetHeight;
-    panel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
-    panel.style.top  = (r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
-    btn.setAttribute('aria-expanded', 'true');
-}
-
-function bs_msChanged() {
-    Object.keys(bs_ms).forEach(bs_msLabel);
-    clearTimeout(bs_msTimer);
-    bs_msTimer = setTimeout(bs_load, 350);
-}
-
-/* The filter line under the table title and in the PDF / Excel title block, e.g. "GL Account: Asset, Liability"
-   — from what the server applied. */
+/* The filter line under the table title and in the PDF / Excel title block, e.g.
+   "Period: 01/01/2026 – 03/31/2026" — from the Period Covered inputs. */
 function bs_filterText(d) {
-    if (!d || !d.filtered) return '';
-    const types = d.filters?.account_types ?? [];
-    return types.length ? 'GL Account: ' + types.join(', ') : '';
+    const from = $bs('bs-filter-period-from')?.value;
+    const to   = $bs('bs-filter-period-to')?.value;
+    if (!from && !to) return '';
+    const fmt = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-PH', { year: 'numeric', month: '2-digit', day: '2-digit' }) : '…';
+    return 'Period: ' + fmt(from) + ' – ' + fmt(to);
 }
 
 /* Shows / hides the filter note and the title's filter line for the data just rendered. */
@@ -423,10 +338,8 @@ function bs_renderFilterNote(d) {
     const note = $bs('bs-filter-note'), line = $bs('bs-title-filter');
     line.textContent = text;
     line.style.display = text ? 'block' : 'none';
-    note.textContent = text ? 'Filtered by ' + text + '. With some account types left out, Assets need not equal Liabilities + Equity.' : '';
+    note.textContent = text ? 'Filtered by ' + text + '.' : '';
     note.style.display = text ? 'block' : 'none';
-    // A filtered sheet leaves account types out and need not balance, so Status is hidden while filtered.
-    $bs('bs-status-group').style.display = text ? 'none' : '';
 }
 
 /* Balanced → green "Balanced"; otherwise red "Difference" + the difference box. While a GL Account
@@ -452,9 +365,11 @@ async function bs_load() {
     const fy   = $bs('bs-filter-fy').value;
     const book = $bs('bs-filter-book').value;
     const view = $bs('bs-filter-view').value || 'consolidated';
-    const types = bs_typeValues();
+    const periodFrom = $bs('bs-filter-period-from').value;
+    const periodTo   = $bs('bs-filter-period-to').value;
     const addFilters = params => {
-        if (types.length) params.set('account_type', types.join(','));
+        if (periodFrom) params.set('period_from', periodFrom);
+        if (periodTo)   params.set('period_to', periodTo);
     };
     try {
         if (view === 'consolidated') {
@@ -520,7 +435,8 @@ function bs_accountTitleHtml(title, code, bookId) {
 }
 
 function bs_renderTitle(fiscalYr, bookId, view) {
-    const d = new Date(Number(fiscalYr), 11, 31);
+    const fy = Number(fiscalYr);
+    const d = new Date(fy, 11, 31);
     const dateText = d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
     const line2 = $bs('bs-title-line2'), line3 = $bs('bs-title-line3'), peso = $bs('bs-title-peso');
     if (view === 'consolidated') {
@@ -529,12 +445,12 @@ function bs_renderTitle(fiscalYr, bookId, view) {
         peso.style.display = 'block';
         $bs('bs-report-date').textContent = 'As at ' + dateText;
     } else {
-        line2.textContent = 'STATEMENT OF FINANCIAL POSITION';
-        const book = bs_books.find(b => String(b.book_id) === String(bookId));
-        line3.textContent = book ? book.name.toUpperCase() : 'MAIN OFFICE';
-        line3.style.display = 'block';
-        peso.style.display = 'none';
-        $bs('bs-report-date').textContent = dateText;
+        // COA format: "<Detailed|Condensed> STATEMENTS OF FINANCIAL POSITION" / "As at December 31, <fy> and <fy-1>" / "(In Philippine Peso)"
+        const prefix = view === 'detailed' ? 'Detailed ' : (view === 'condensed' ? 'Condensed ' : '');
+        line2.textContent = prefix + 'STATEMENTS OF FINANCIAL POSITION';
+        line3.style.display = 'none';
+        peso.style.display = 'block';
+        $bs('bs-report-date').textContent = 'As at December 31, ' + fy + ' and ' + (fy - 1);
     }
 }
 
@@ -615,72 +531,122 @@ function bs_renderConsolidated(d, fallbackFy) {
 function bs_render(d, fallbackFy) {
     const tbody = $bs('bs-tbody');
     const fy    = d ? d.fiscal_yr : fallbackFy;
-    $bs('bs-th-cur').textContent  = String(fy);
-    $bs('bs-th-prev').textContent = (fy - 1) + ' (As Restated)';
+
+    // Condensed carries a "Notes" column (COA format), inserted after Account Title → 5 columns; detailed has 4.
+    const isCondensed = d && d.view_mode === 'condensed';
+    const nCols = isCondensed ? 5 : 4;
+    $bs('bs-thead').innerHTML = `<tr>
+        <th>Account Title</th>
+        ${isCondensed ? '<th class="text-center">Notes</th>' : ''}
+        <th class="text-end" id="bs-th-cur">${d ? fy : 'Current Year'}</th>
+        <th class="text-end" id="bs-th-prev">${d ? (fy - 1) : 'Prior Year'}</th>
+        <th class="text-end">INCREASE (DECREASE)</th>
+    </tr>`;
 
     const badge = $bs('bs-badge'), diff = $bs('bs-diff');
     diff.style.display = 'none';
 
-    // "condensed" deliberately comes back with every group/account stripped, so presence of a
+    // "condensed" deliberately comes back with every account stripped, so presence of a
     // section is enough here — groups.length alone would wrongly read as empty in that mode.
     const hasData = d && d.sections && d.sections.length > 0;
     if (!d || !hasData) {
-        tbody.innerHTML = '<tr><td colspan="4"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${nCols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>`;
         badge.className = 'nha-bdg nha-bdg-gray';
         badge.textContent = '—';
         return;
     }
 
     const html = [];
+    // The Notes cell (condensed only) sits between the title and the amounts; empty on non-group rows.
+    const noteCell = note => isCondensed ? `<td class="text-center fims-report-table-note">${bs_esc(note || '')}</td>` : '';
     const amounts = (cur, prev) => `
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(cur)}</td>
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(prev)}</td>
         <td class="text-end nha-mono fims-report-table-num">${bs_peso(cur - prev)}</td>`;
-    const row = (cls, title, cur, prev, code) => {
+    const row = (cls, title, cur, prev, code, note) => {
         const isAccount = cls === 'fims-report-table-row';
         const netValue = isAccount && /^Net Value-/.test(String(title || ''));
         const contra = isAccount && !netValue && /^(Accumulated Depreciation|Allowance for Impairment)/i.test(String(title || ''));
         const extra = contra ? ' fims-report-table-contra-row' : (netValue ? ' fims-report-table-netvalue-row' : '');
         const label = isAccount && !netValue && (Number(cur) || Number(prev)) ? bs_accountTitleHtml(title, code, d.book_id) : bs_esc(title);
-        return `<tr class="${cls}${extra}"><td>${label}</td>${amounts(cur, prev)}</tr>`;
+        return `<tr class="${cls}${extra}"><td>${label}</td>${noteCell(note)}${amounts(cur, prev)}</tr>`;
     };
     const grand = (title, cur, prev) =>
-        `<tr class="fims-report-table-grand-row"><td>${bs_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+        `<tr class="fims-report-table-grand-row"><td>${bs_esc(title)}</td>${noteCell('')}${amounts(cur, prev)}</tr>`;
+    // COA hierarchy: a top-level band (ASSETS / LIABILITIES / NET ASSETS / EQUITY), with each
+    // Current / Non-Current split as a bold sub-section header (no amounts) beneath it.
+    const band   = label => `<tr class="fims-report-table-major-row"><td colspan="${nCols}">${bs_esc(label)}</td></tr>`;
+    const subhdr = label => `<tr class="fims-report-table-subgroup-row"><td>${bs_esc(label)}</td>${noteCell('')}<td></td><td></td><td></td></tr>`;
 
-    d.sections.forEach(s => {
-        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">${bs_esc(s.label)}</td></tr>`);
+    // In Condensed the groups ARE the leaf line items (COA shows them title-case, normal weight, like
+    // account rows under "Current Assets"); in Detailed a group is a bold header above its accounts.
+    const groupCls = isCondensed ? 'fims-report-table-row' : 'fims-report-table-group-row';
+
+    const t = d.totals;
+    const bySect = {};
+    d.sections.forEach(s => { bySect[s.key] = s; });
+
+    // Each Current/Non-Current section: its sub-header, its groups (and subgroups/accounts in Detailed), then its total.
+    const emitSection = key => {
+        const s = bySect[key];
+        if (!s) return;
+        html.push(subhdr(s.label));
         s.groups.forEach(g => {
-            html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
+            html.push(row(groupCls, g.group_title, g.balance, g.prev_balance, null, g.note));
             g.subgroups.forEach(sg => {
                 if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
                 sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.balance, a.prev_balance, a.account_code)));
             });
         });
-        if (s.key === 'equity' && (d.net_surplus_deficit.balance || d.net_surplus_deficit.prev_balance)) {
-            html.push(row('fims-report-table-row', 'Net Surplus / (Deficit), not yet closed', d.net_surplus_deficit.balance, d.net_surplus_deficit.prev_balance));
-        }
         html.push(row('fims-report-table-subtotal-row', 'Total ' + s.label, s.subtotal, s.prev_subtotal));
+    };
 
-        if (s.key === 'non_current_assets')      html.push(grand('Total Assets', d.totals.total_assets, d.totals.prev_total_assets));
-        if (s.key === 'non_current_liabilities') html.push(grand('Total Liabilities', d.totals.total_liabilities, d.totals.prev_total_liabilities));
-        if (s.key === 'equity') {
-            html.push(grand('Total Liabilities and Net Assets / Equity',
-                d.totals.total_liabilities_and_equity,
-                d.totals.prev_total_liabilities + d.totals.prev_total_equity));
-        }
-    });
+    // ── ASSETS ──
+    html.push(band('ASSETS'));
+    emitSection('current_assets');
+    emitSection('non_current_assets');
+    html.push(grand('Total Assets', t.total_assets, t.prev_total_assets));
+
+    // ── LIABILITIES ──
+    html.push(band('LIABILITIES'));
+    emitSection('current_liabilities');
+    emitSection('non_current_liabilities');
+    html.push(grand('Total Liabilities', t.total_liabilities, t.prev_total_liabilities));
+
+    // Net Assets = Total Assets − Total Liabilities (equals total equity, since Assets = Liabilities + Equity).
+    html.push(row('fims-report-table-subtotal-row', 'Net Assets (Total Assets less Total Liabilities)',
+        t.total_assets - t.total_liabilities, t.prev_total_assets - t.prev_total_liabilities));
+
+    // ── NET ASSETS / EQUITY ──
+    html.push(band('NET ASSETS / EQUITY'));
+    const eq = bySect['equity'];
+    if (eq) {
+        eq.groups.forEach(g => {
+            html.push(row(groupCls, g.group_title, g.balance, g.prev_balance, null, g.note));
+            g.subgroups.forEach(sg => {
+                if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
+                sg.accounts.forEach(a => html.push(row('fims-report-table-row', a.account_title, a.balance, a.prev_balance, a.account_code)));
+            });
+        });
+    }
+    if (d.net_surplus_deficit.balance || d.net_surplus_deficit.prev_balance) {
+        html.push(row('fims-report-table-row', 'Net Surplus / (Deficit), not yet closed', d.net_surplus_deficit.balance, d.net_surplus_deficit.prev_balance));
+    }
+    html.push(grand('Total Net Assets / Equity', t.total_equity, t.prev_total_equity));
+
     tbody.innerHTML = html.join('');
 
     bs_setBadge(d);
 }
 
 /* Mirrors BalanceSheetService::build()'s view-mode stripping, client-side, so "Preview sample
-   data" reflects the View toggle too instead of always showing the fully detailed sample. */
+   data" reflects the View toggle too instead of always showing the fully detailed sample.
+   Condensed keeps the groups (COA format: group totals + a Notes column), dropping only the
+   subgroups/accounts under them. */
 function bs_applyViewMode(data, view) {
     data.view_mode = view;
     data.sections.forEach(s => {
         if (view !== 'detailed') s.groups.forEach(g => { g.subgroups = []; });
-        if (view === 'condensed') s.groups = [];
     });
     return data;
 }
@@ -846,6 +812,7 @@ const BS_CERT = 'I HEREBY CERTIFY that the foregoing Statement of Financial Posi
 function bs_sheetModel() {
     const text = el => el.textContent.trim();
     const head = [...document.querySelectorAll('#bs-thead th')].map(text);
+    const notesIdx = head.indexOf('Notes');   // the Condensed sheet's text column, or -1
     const titleLines = [
         { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
         { text: text($bs('bs-title-line2')), bold: true },
@@ -857,9 +824,11 @@ function bs_sheetModel() {
 
     const rows = [...document.querySelectorAll('#bs-tbody tr')].map(tr => {
         const cells = [...tr.cells];
-        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values: cells.slice(1).map(c => bs_parseAmount(c.textContent)) };
+        // The Notes column (condensed) stays a string; every other column is parsed back to a number.
+        const values = cells.slice(1).map((c, i) => (notesIdx !== -1 && i + 1 === notesIdx) ? (text(c) || null) : bs_parseAmount(c.textContent));
+        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values };
     });
-    return { head, nCols: head.length, titleLines: titleLines.filter(l => l.text), rows };
+    return { head, nCols: head.length, notesIdx, titleLines: titleLines.filter(l => l.text), rows };
 }
 
 /* The row's kind, as the server's BalanceSheetPrintService names it. "group-row" is also inside "subgroup-row", so that is tested first. */
@@ -883,7 +852,7 @@ const BS_PRINT_API = BS_BASE + '/print/bs';
 const bs_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function bs_toggleMenu(open) {
-    const menu = $bs('bs-export-menu'), btn = $bs('bs-export');
+    const menu = $bs('bs-export-menu'), btn = $bs('bs-print-alt') || $bs('bs-export');
     if (!menu || !btn) return;
     if (!open) { menu.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); return; }
     menu.style.display = '';
@@ -901,16 +870,33 @@ function bs_hasData() {
     return !!document.querySelector('#bs-tbody tr') && !document.querySelector('#bs-tbody .nha-empty') && !document.querySelector('#bs-tbody .nha-loader');
 }
 
+/* The signatory blocks printed under the certification (COA Statement of Financial Position):
+   Certified Correct (Accounting) · Approved by (Financial Services) · Approved by (General Manager).
+   Titles only — the name line is left blank to be signed. */
+const BS_SIGNATORIES = [
+    { role: 'Certified Correct:', name: '', title: 'Officer-In-Charge, Accounting Department' },
+    { role: 'Approved by:',       name: '', title: 'Officer-In-Charge, Financial Services Group' },
+    { role: 'Approved by:',       name: '', title: 'General Manager' },
+];
+
 /* What the server prints: the table on screen. */
 function bs_printPayload() {
     const m = bs_sheetModel();
-    return {
+    const payload = {
         fiscal_yr: $bs('bs-filter-fy').value,
         view: $bs('bs-filter-view').value,
         lines: m.titleLines,
         columns: m.head,
         rows: m.rows.map(r => ({ kind: bs_rowKind(r), title: r.title, values: r.values })),
+        signatories: BS_SIGNATORIES,
     };
+    // Condensed has a narrow, centered "Notes" text column after the Account Title; tell the PDF so.
+    if (m.notesIdx !== -1) {
+        payload.aligns  = m.head.map((_, i) => i === 0 ? 'left' : (i === m.notesIdx ? 'center' : 'right'));
+        const amtCols = m.nCols - 2;                                  // columns other than Account Title and Notes
+        payload.widths = m.head.map((_, i) => i === 0 ? 40 : (i === m.notesIdx ? 8 : (52 / amtCols)));
+    }
+    return payload;
 }
 
 function bs_xState(msg, err) {
@@ -1019,9 +1005,10 @@ function bs_downloadFile() {
 /* The Excel preview: the sheet bs_buildWorkbook() writes (same model, same row order and styling rules), drawn as a spreadsheet —
    keep the two in step. Amounts: zero "-", negative in brackets (the workbook's number format). */
 function bs_excelPreviewHtml() {
-    const m = bs_sheetModel(), n = m.nCols;
+    const m = bs_sheetModel(), n = m.nCols, notesIdx = m.notesIdx;
     const num = v => {
         if (v === null || v === undefined) return '';
+        if (typeof v === 'string') return v;               // the Notes column (text), not an amount
         if (Math.abs(v) < 0.005) return '-';
         const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return v < 0 ? `(${s})` : s;
@@ -1035,7 +1022,7 @@ function bs_excelPreviewHtml() {
     m.titleLines.forEach(l => merged(l.text, 'text-align:center;' + (l.bold ? 'font-weight:700;' : '')));
     blank();
     const hd = 'background:#D9E1F2;font-weight:700;border:1px solid #000;';
-    row(m.head.map((h, i) => `<td style="${hd}text-align:${i > 0 ? 'right' : 'center'};">${bs_esc(h)}</td>`).join(''));
+    row(m.head.map((h, i) => `<td style="${hd}text-align:${i === 0 ? 'center' : (i === notesIdx ? 'center' : 'right')};">${bs_esc(h)}</td>`).join(''));
 
     m.rows.forEach(r => {
         if (r.major) { merged(r.title, 'background:#EDEDED;font-weight:700;'); return; }
@@ -1046,31 +1033,53 @@ function bs_excelPreviewHtml() {
         const rowStyle = (kind === 'netvalue' ? 'font-style:italic;' : '')
             + (total ? 'font-weight:700;border-top:1px solid #000;' + (kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '');
         const cellStyle = total ? 'font-weight:700;border-top:1px solid #000;' + (kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '';
+        // The Notes column is centered text; amount columns are right-aligned (class "n").
         row(`<td style="${titleStyle}${total ? cellStyle : ''}">${bs_esc(r.title)}</td>`
-            + r.values.map(v => `<td class="n" style="${cellStyle}">${num(v)}</td>`).join(''), rowStyle);
+            + r.values.map((v, vi) => (vi + 1 === notesIdx)
+                ? `<td style="text-align:center;${cellStyle}">${num(v)}</td>`
+                : `<td class="n" style="${cellStyle}">${num(v)}</td>`).join(''), rowStyle);
     });
 
     blank();
     merged(BS_CERT, 'height:48px;vertical-align:top;white-space:normal;');
     blank();
-    blank();
-    row('<td style="border-top:1px solid #000;text-align:center;">Signature Over Printed Name</td>' + '<td></td>'.repeat(n - 1));
-    row('<td style="text-align:center;">Head of Accounting Department</td>' + '<td></td>'.repeat(n - 1));
+    // Signatory blocks: two per row (column A + a right column), a trailing odd block in column A.
+    const sLeft = 1, sRight = Math.max(3, n - 1);
+    const sigCells = map => { let c = ''; for (let i = 1; i <= n; i++) { const mm = map[i]; c += `<td style="${mm ? (mm.style || '') : ''}">${mm ? mm.text : ''}</td>`; } return c; };
+    for (let i = 0; i < BS_SIGNATORIES.length; i += 2) {
+        const pair = [BS_SIGNATORIES[i], BS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [sLeft, sRight] : [sLeft];
+        const roleMap = {}, nameMap = {}, titleMap = {};
+        pair.forEach((s, k) => {
+            roleMap[cols[k]]  = { text: bs_esc(s.role), style: 'font-weight:700;' };
+            nameMap[cols[k]]  = { text: s.name ? bs_esc(s.name) : '&nbsp;', style: 'border-top:1px solid #000;font-weight:700;' };
+            titleMap[cols[k]] = { text: bs_esc(s.title) };
+        });
+        row(sigCells(roleMap));
+        blank(); blank();
+        row(sigCells(nameMap));
+        row(sigCells(titleMap));
+        blank();
+    }
 
-    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : 140}px">`)].join('');
+    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : (i === notesIdx ? 56 : 140)}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
     return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
 function bs_buildWorkbook() {
-    const { head: headCells, nCols, titleLines, rows } = bs_sheetModel();
+    const { head: headCells, nCols, notesIdx, titleLines, rows } = bs_sheetModel();
+    const notesCol = notesIdx === -1 ? -1 : notesIdx + 1;   // 1-based ExcelJS column of the Notes text column
 
+    // Detailed / Condensed print portrait (one tall column of figures); only Consolidated spreads wide.
+    const bsvView = $bs('bs-filter-view').value;
+    const orientation = (bsvView === 'detailed' || bsvView === 'condensed') ? 'portrait' : (nCols > 4 ? 'landscape' : 'portrait');
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Balance Sheet', {
-        pageSetup: { paperSize: 9, orientation: nCols > 4 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+        pageSetup: { paperSize: 9, orientation, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
-    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : 20 }));
+    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : (i === notesIdx ? 8 : 20) }));
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin' };
     const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -1090,7 +1099,7 @@ function bs_buildWorkbook() {
         c.font = { bold: true };
         c.fill = fill('FFD9E1F2');
         c.border = { top: thin, bottom: thin, left: thin, right: thin };
-        c.alignment = { horizontal: i > 1 ? 'right' : 'center', wrapText: true };
+        c.alignment = { horizontal: (i === 1 || i === notesCol) ? 'center' : 'right', wrapText: true };
     });
 
     rows.forEach(({ cls, major, title: rowTitle, values }) => {
@@ -1102,7 +1111,11 @@ function bs_buildWorkbook() {
             return;
         }
         const r = ws.addRow([rowTitle, ...values]);
-        for (let i = 2; i <= nCols; i++) r.getCell(i).numFmt = NUM;
+        // Amount columns get the number format; the Notes column stays text, centered.
+        for (let i = 2; i <= nCols; i++) {
+            if (i === notesCol) { r.getCell(i).alignment = { horizontal: 'center' }; continue; }
+            r.getCell(i).numFmt = NUM;
+        }
 
         const isGrand = /grand-row/.test(cls), isSub = /subtotal-row/.test(cls);
         if (/group-row/.test(cls) && !/subgroup/.test(cls)) r.getCell(1).font = { bold: true };
@@ -1120,11 +1133,22 @@ function bs_buildWorkbook() {
     cert.getCell(1).alignment = { wrapText: true, vertical: 'top' };
     cert.height = 48;
     ws.addRow([]);
-    ws.addRow([]);
-    const sig = ws.addRow(['Signature Over Printed Name']);
-    sig.getCell(1).border = { top: thin };
-    sig.getCell(1).alignment = { horizontal: 'center' };
-    ws.addRow(['Head of Accounting Department']).getCell(1).alignment = { horizontal: 'center' };
+    // Signatory blocks (Certified Correct / Approved by …): two per row, in column A and a right column;
+    // a trailing odd block in column A. Each block = role label, a blank signing gap, a name line, the title.
+    const leftCol = 1, rightCol = Math.max(3, nCols - 1);
+    const at = (r, c, v) => { const cell = ws.getRow(r).getCell(c); cell.value = v; return cell; };
+    for (let i = 0; i < BS_SIGNATORIES.length; i += 2) {
+        const pair = [BS_SIGNATORIES[i], BS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [leftCol, rightCol] : [leftCol];
+        const roleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(roleRow, cols[k], s.role).font = { bold: true }; });
+        ws.addRow([]); ws.addRow([]);                              // signing space
+        const nameRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { const c = at(nameRow, cols[k], s.name || ''); c.font = { bold: true }; c.border = { top: thin }; });
+        const titleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(titleRow, cols[k], s.title); });
+        ws.addRow([]);
+    }
 
     ws.views = [{ state: 'frozen', ySplit: head.number }];
 

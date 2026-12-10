@@ -17,8 +17,12 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
 
 
 <style>
-    /* Everything here comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-xp-*)
-       and the report table (fims-report-table*). No page-only rules are needed. */
+    /* Everything else comes from _shared/css/nha-fims.css: the financial statement kit (nha-fs-*, nha-pop*, nha-xp-*)
+       and the report table (fims-report-table*). The one page-only rule: the COA Statement of Financial
+       Performance shows its section bands and group headers in Title Case ("Revenue", "Service and Business
+       Income"), not the shared report table's UPPERCASE — scoped to #is-root so other reports keep theirs. */
+    #is-root table.fims-report-table tbody tr.fims-report-table-major-row td,
+    #is-root table.fims-report-table tbody tr.fims-report-table-group-row td { text-transform: none; }
 </style>
 
 <div id="is-root" class="nha-root nha-fs">
@@ -157,10 +161,28 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
         <p>I HEREBY CERTIFY that the foregoing Statement of Financial Performance is a true and
             complete statement of the revenue earned and expenses incurred as shown in the books of accounts, prepared
             and presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div class="nha-fs-cert-sig">
-            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
-            <div>Head of Accounting Department</div>
-        </div>
+        <!-- Signatory blocks: Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager) -->
+        <table class="nha-fs-sigs" style="width:100%;margin-top:18px;">
+            <tr>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Certified Correct:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Accounting Department</div>
+                </td>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Recommending Approval:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Financial Services Group</div>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" style="text-align:center;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Approved by:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>General Manager</div>
+                </td>
+            </tr>
+        </table>
     </div>
 
 </div><!-- /#is-root -->
@@ -428,36 +450,72 @@ function is_renderConsolidated(d, fallbackFy) {
 function is_render(d, fallbackFy) {
     const tbody = $is('is-tbody');
     const fy    = d ? d.fiscal_yr : fallbackFy;
-    $is('is-th-cur').textContent  = String(fy);
-    $is('is-th-prev').textContent = (fy - 1);
+
+    // Condensed carries a "Notes" column (COA format), inserted after Particulars → 5 columns; detailed has 4.
+    const isCondensed = d && d.view_mode === 'condensed';
+    const nCols = isCondensed ? 5 : 4;
+    $is('is-thead').innerHTML = `<tr>
+        <th>Particulars</th>
+        ${isCondensed ? '<th class="text-center">Notes</th>' : ''}
+        <th class="text-end" id="is-th-cur">${d ? fy : 'Current Year'}</th>
+        <th class="text-end" id="is-th-prev">${d ? (fy - 1) : 'Prior Year'}</th>
+        <th class="text-end">INCREASE (DECREASE)</th>
+    </tr>`;
 
     const hasData = d && d.sections && d.sections.length > 0;
     if (!d || !hasData) {
-        tbody.innerHTML = '<tr><td colspan="4"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${nCols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet for this fiscal year.</span></div></td></tr>`;
         return;
     }
 
     const html = [];
+    // The Notes cell (condensed only) sits between the title and the amounts; empty except on group lines.
+    const noteCell = note => isCondensed ? `<td class="text-center fims-report-table-note">${is_esc(note || '')}</td>` : '';
     const amounts = (cur, prev) => `
         <td class="text-end nha-mono fims-report-table-num">${is_peso(cur)}</td>
         <td class="text-end nha-mono fims-report-table-num">${is_peso(prev)}</td>
         <td class="text-end nha-mono fims-report-table-num">${is_peso(cur - prev)}</td>`;
-    const row = (cls, title, cur, prev) =>
-        `<tr class="${cls}"><td>${is_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+    const row = (cls, title, cur, prev, note) =>
+        `<tr class="${cls}"><td>${is_esc(title)}</td>${noteCell(note)}${amounts(cur, prev)}</tr>`;
+    // A group header in Condensed: its Note, no amounts (the subgroup lines beneath carry them).
+    const headerRow = (title, note) =>
+        `<tr class="fims-report-table-group-row"><td>${is_esc(title)}</td>${noteCell(note)}<td></td><td></td><td></td></tr>`;
     const grand = (title, cur, prev) =>
-        `<tr class="fims-report-table-grand-row"><td>${is_esc(title)}</td>${amounts(cur, prev)}</tr>`;
+        `<tr class="fims-report-table-grand-row"><td>${is_esc(title)}</td>${noteCell('')}${amounts(cur, prev)}</tr>`;
+
+    // A condensed group "expands" (header + subgroup lines + "Total <group>") when it has 2+ real,
+    // non-zero subgroups. When a section has only one such group its "Total <group>" would just repeat
+    // the section total alongside it, so it is suppressed and the section flows straight to its total.
+    const is_expands = g => (Number(g.balance) || Number(g.prev_balance)) &&
+        (g.subgroups || []).filter(sg => sg.group_title && (Number(sg.balance) || Number(sg.prev_balance))).length >= 2;
 
     d.sections.forEach(s => {
         const meta = IS_SECTION_META[s.key] || {};
-        html.push(`<tr class="fims-report-table-major-row"><td colspan="4">${is_esc(s.label)}</td></tr>`);
+        const expandingCount = isCondensed ? s.groups.filter(is_expands).length : 0;
+        html.push(`<tr class="fims-report-table-major-row"><td colspan="${nCols}">${is_esc(s.label)}</td></tr>`);
         s.groups.forEach(g => {
-            html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
-            g.subgroups.forEach(sg => {
-                if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
-                sg.accounts.forEach(a => html.push((Number(a.balance) || Number(a.prev_balance))
-                    ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, d.book_id)}</td>${amounts(a.balance, a.prev_balance)}</tr>`
-                    : row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
-            });
+            if (isCondensed) {
+                // COA Condensed: a group with two or more real (titled, non-zero) subgroups prints as a
+                // header (its Note) + one line per subgroup + a "Total <group>"; a group that is a single
+                // line (one/empty subgroup) prints as that one line, carrying the Note and the amounts.
+                if (!Number(g.balance) && !Number(g.prev_balance)) return;   // drop groups with nothing in either year
+                const subs = (g.subgroups || []).filter(sg => sg.group_title && (Number(sg.balance) || Number(sg.prev_balance)));
+                if (subs.length >= 2) {
+                    html.push(headerRow(g.group_title, g.note));
+                    subs.forEach(sg => html.push(row('fims-report-table-row', sg.group_title, sg.balance, sg.prev_balance)));
+                    if (expandingCount > 1) html.push(row('fims-report-table-subtotal-row', 'Total ' + g.group_title, g.balance, g.prev_balance));
+                } else {
+                    html.push(row('fims-report-table-row', g.group_title, g.balance, g.prev_balance, g.note));
+                }
+            } else {
+                html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
+                g.subgroups.forEach(sg => {
+                    if (sg.group_title) html.push(row('fims-report-table-subgroup-row', sg.group_title, sg.balance, sg.prev_balance));
+                    sg.accounts.forEach(a => html.push((Number(a.balance) || Number(a.prev_balance))
+                        ? `<tr class="fims-report-table-row"><td>${is_accountTitleHtml(a.account_title, a.account_code, d.book_id)}</td>${amounts(a.balance, a.prev_balance)}</tr>`
+                        : row('fims-report-table-row', a.account_title, a.balance, a.prev_balance)));
+                });
+            }
         });
         html.push(row('fims-report-table-subtotal-row', meta.subtotalLabel || ('Total ' + s.label), s.subtotal, s.prev_subtotal));
         if (meta.grandAfter) {
@@ -467,13 +525,39 @@ function is_render(d, fallbackFy) {
     tbody.innerHTML = html.join('');
 }
 
+/* The Notes-to-Financial-Statements number shown in the Condensed view's Notes column, keyed by
+   the normalized group title — mirrors IncomeStatementService::NOTE_MAP so the sample preview
+   carries the same numbers as live data. */
+const IS_NOTE_MAP = {
+    serviceandbusinessincome:             '24',
+    personnelservices:                    '25',
+    maintenanceandotheroperatingexpenses: '26',
+    financialexpenses:                    '27',
+    assistancesubsidycontribution:        '28',
+    noncashexpenses:                      '29',
+    gains:                                '30',
+    othernonoperatingincome:              '30',
+    discountsandrebates:                  '30',
+    losses:                               '30',
+    assistanceandsubsidyfrom:             '31',
+};
+const is_noteKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 /* Mirrors IncomeStatementService::build()'s view-mode stripping, client-side, so "Preview sample
-   data" reflects the View toggle too instead of always showing the fully detailed sample. */
+   data" reflects the View toggle too instead of always showing the fully detailed sample.
+   Condensed keeps the groups and their subgroups (COA format: subgroup lines + a Notes column),
+   dropping only the accounts under them. */
 function is_applyViewMode(data, view) {
     data.view_mode = view;
     data.sections.forEach(s => {
-        if (view !== 'detailed') s.groups.forEach(g => { g.subgroups = []; });
-        if (view === 'condensed') s.groups = [];
+        s.groups.forEach(g => {
+            if (view === 'condensed') {
+                g.subgroups.forEach(sg => { sg.accounts = []; });
+                g.note = IS_NOTE_MAP[is_noteKey(g.group_title)] || '';
+            } else if (view !== 'detailed') {
+                g.subgroups = [];
+            }
+        });
     });
     return data;
 }
@@ -627,6 +711,7 @@ const IS_CERT = 'I HEREBY CERTIFY that the foregoing Statement of Financial Perf
 function is_sheetModel() {
     const text = el => el.textContent.trim();
     const head = [...document.querySelectorAll('#is-thead th')].map(text);
+    const notesIdx = head.indexOf('Notes');   // the Condensed sheet's text column, or -1
     const titleLines = [
         { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
         { text: text($is('is-title-line2')), bold: true },
@@ -637,9 +722,11 @@ function is_sheetModel() {
 
     const rows = [...document.querySelectorAll('#is-tbody tr')].map(tr => {
         const cells = [...tr.cells];
-        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values: cells.slice(1).map(c => is_parseAmount(c.textContent)) };
+        // The Notes column (condensed) stays a string; every other column is parsed back to a number.
+        const values = cells.slice(1).map((c, i) => (notesIdx !== -1 && i + 1 === notesIdx) ? (text(c) || null) : is_parseAmount(c.textContent));
+        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values };
     });
-    return { head, nCols: head.length, titleLines: titleLines.filter(l => l.text), rows };
+    return { head, nCols: head.length, notesIdx, titleLines: titleLines.filter(l => l.text), rows };
 }
 
 /* The row's kind, as the server's print form names it (BalanceSheetPrintService). "group-row" is also inside "subgroup-row", so that is tested first.
@@ -680,16 +767,33 @@ function is_hasData() {
     return !!document.querySelector('#is-tbody tr') && !document.querySelector('#is-tbody .nha-empty') && !document.querySelector('#is-tbody .nha-loader');
 }
 
+/* The signatory blocks printed under the certification (COA Statement of Financial Performance):
+   Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager).
+   Titles only — the name line is left blank to be signed. */
+const IS_SIGNATORIES = [
+    { role: 'Certified Correct:',     name: '', title: 'Officer-In-Charge, Accounting Department' },
+    { role: 'Recommending Approval:', name: '', title: 'Officer-In-Charge, Financial Services Group' },
+    { role: 'Approved by:',           name: '', title: 'General Manager' },
+];
+
 /* What the server prints: the table on screen. */
 function is_printPayload() {
     const m = is_sheetModel();
-    return {
+    const payload = {
         fiscal_yr: $is('is-filter-fy').value,
         view: $is('is-filter-view').value,
         lines: m.titleLines,
         columns: m.head,
         rows: m.rows.map(r => ({ kind: is_rowKind(r), title: r.title, values: r.values })),
+        signatories: IS_SIGNATORIES,
     };
+    // Condensed has a narrow, centered "Notes" text column after the Particulars; tell the PDF so.
+    if (m.notesIdx !== -1) {
+        payload.aligns = m.head.map((_, i) => i === 0 ? 'left' : (i === m.notesIdx ? 'center' : 'right'));
+        const amtCols = m.nCols - 2;                                  // columns other than Particulars and Notes
+        payload.widths = m.head.map((_, i) => i === 0 ? 40 : (i === m.notesIdx ? 8 : (52 / amtCols)));
+    }
+    return payload;
 }
 
 function is_xState(msg, err) {
@@ -798,9 +902,10 @@ function is_downloadFile() {
 /* The Excel preview: the sheet is_buildWorkbook() writes (same model, same row order and styling rules), drawn as a spreadsheet —
    keep the two in step. Amounts: zero "-", negative in brackets (the workbook's number format). */
 function is_excelPreviewHtml() {
-    const m = is_sheetModel(), n = m.nCols;
+    const m = is_sheetModel(), n = m.nCols, notesIdx = m.notesIdx;
     const num = v => {
         if (v === null || v === undefined) return '';
+        if (typeof v === 'string') return v;               // the Notes column (text), not an amount
         if (Math.abs(v) < 0.005) return '-';
         const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return v < 0 ? `(${s})` : s;
@@ -814,7 +919,7 @@ function is_excelPreviewHtml() {
     m.titleLines.forEach(l => merged(l.text, 'text-align:center;' + (l.bold ? 'font-weight:700;' : '')));
     blank();
     const hd = 'background:#D9E1F2;font-weight:700;border:1px solid #000;';
-    row(m.head.map((h, i) => `<td style="${hd}text-align:${i > 0 ? 'right' : 'center'};">${is_esc(h)}</td>`).join(''));
+    row(m.head.map((h, i) => `<td style="${hd}text-align:${(i === 0 || i === notesIdx) ? 'center' : 'right'};">${is_esc(h)}</td>`).join(''));
 
     m.rows.forEach(r => {
         if (r.major) { merged(r.title, 'background:#EDEDED;font-weight:700;'); return; }
@@ -823,30 +928,53 @@ function is_excelPreviewHtml() {
         const rule = total ? 'font-weight:700;border-top:1px solid #000;' + (kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '';
         // as the workbook: group title bold, subgroup indented one level, account lines two
         const titleStyle = (kind === 'group' ? 'font-weight:700;' : '') + (kind === 'subgroup' ? 'padding-left:16px;' : '') + (kind === 'account' ? 'padding-left:30px;' : '') + rule;
-        row(`<td style="${titleStyle}">${is_esc(r.title)}</td>` + r.values.map(v => `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
+        // The Notes column is centered text; amount columns are right-aligned (class "n").
+        row(`<td style="${titleStyle}">${is_esc(r.title)}</td>`
+            + r.values.map((v, vi) => (vi + 1 === notesIdx)
+                ? `<td style="text-align:center;${rule}">${num(v)}</td>`
+                : `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
     });
 
     blank();
     merged(IS_CERT, 'height:48px;vertical-align:top;white-space:normal;');
     blank();
-    blank();
-    row('<td style="border-top:1px solid #000;text-align:center;">Signature Over Printed Name</td>' + '<td></td>'.repeat(n - 1));
-    row('<td style="text-align:center;">Head of Accounting Department</td>' + '<td></td>'.repeat(n - 1));
+    // Signatory blocks: two per row (column A + a right column), a trailing odd block in column A.
+    const sLeft = 1, sRight = Math.max(3, n - 1);
+    const sigCells = map => { let c = ''; for (let i = 1; i <= n; i++) { const mm = map[i]; c += `<td style="${mm ? (mm.style || '') : ''}">${mm ? mm.text : ''}</td>`; } return c; };
+    for (let i = 0; i < IS_SIGNATORIES.length; i += 2) {
+        const pair = [IS_SIGNATORIES[i], IS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [sLeft, sRight] : [sLeft];
+        const roleMap = {}, nameMap = {}, titleMap = {};
+        pair.forEach((s, k) => {
+            roleMap[cols[k]]  = { text: is_esc(s.role), style: 'font-weight:700;' };
+            nameMap[cols[k]]  = { text: s.name ? is_esc(s.name) : '&nbsp;', style: 'border-top:1px solid #000;font-weight:700;' };
+            titleMap[cols[k]] = { text: is_esc(s.title) };
+        });
+        row(sigCells(roleMap));
+        blank(); blank();
+        row(sigCells(nameMap));
+        row(sigCells(titleMap));
+        blank();
+    }
 
-    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : 140}px">`)].join('');
+    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 380 : (i === notesIdx ? 56 : 140)}px">`)].join('');
     const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
     return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
 function is_buildWorkbook() {
-    const { head: headCells, nCols, titleLines, rows } = is_sheetModel();
+    const { head: headCells, nCols, notesIdx, titleLines, rows } = is_sheetModel();
+    const notesCol = notesIdx === -1 ? -1 : notesIdx + 1;   // 1-based ExcelJS column of the Notes text column
 
+    // Detailed / Condensed print portrait (one tall column of figures); only Consolidated spreads wide.
+    const isvView = $is('is-filter-view').value;
+    const orientation = (isvView === 'detailed' || isvView === 'condensed') ? 'portrait' : (nCols > 4 ? 'landscape' : 'portrait');
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Income Statement', {
-        pageSetup: { paperSize: 9, orientation: nCols > 4 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+        pageSetup: { paperSize: 9, orientation, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
-    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : 20 }));
+    ws.columns = headCells.map((_, i) => ({ width: i === 0 ? 58 : (i === notesIdx ? 8 : 20) }));
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin' };
     const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -866,7 +994,7 @@ function is_buildWorkbook() {
         c.font = { bold: true };
         c.fill = fill('FFD9E1F2');
         c.border = { top: thin, bottom: thin, left: thin, right: thin };
-        c.alignment = { horizontal: i > 1 ? 'right' : 'center', wrapText: true };
+        c.alignment = { horizontal: (i === 1 || i === notesCol) ? 'center' : 'right', wrapText: true };
     });
 
     rows.forEach(({ cls, major, title: rowTitle, values }) => {
@@ -878,7 +1006,11 @@ function is_buildWorkbook() {
             return;
         }
         const r = ws.addRow([rowTitle, ...values]);
-        for (let i = 2; i <= nCols; i++) r.getCell(i).numFmt = NUM;
+        // Amount columns get the number format; the Notes column stays text, centered.
+        for (let i = 2; i <= nCols; i++) {
+            if (i === notesCol) { r.getCell(i).alignment = { horizontal: 'center' }; continue; }
+            r.getCell(i).numFmt = NUM;
+        }
 
         const isGrand = /grand-row/.test(cls), isSub = /subtotal-row/.test(cls);
         if (/group-row/.test(cls) && !/subgroup/.test(cls)) r.getCell(1).font = { bold: true };
@@ -895,11 +1027,23 @@ function is_buildWorkbook() {
     cert.getCell(1).alignment = { wrapText: true, vertical: 'top' };
     cert.height = 48;
     ws.addRow([]);
-    ws.addRow([]);
-    const sig = ws.addRow(['Signature Over Printed Name']);
-    sig.getCell(1).border = { top: thin };
-    sig.getCell(1).alignment = { horizontal: 'center' };
-    ws.addRow(['Head of Accounting Department']).getCell(1).alignment = { horizontal: 'center' };
+    // Signatory blocks (Certified Correct / Recommending Approval / Approved by): two per row, in column A
+    // and a right column; a trailing odd block in column A. Each block = role label, a blank signing gap,
+    // a name line, the title.
+    const leftCol = 1, rightCol = Math.max(3, nCols - 1);
+    const at = (r, c, v) => { const cell = ws.getRow(r).getCell(c); cell.value = v; return cell; };
+    for (let i = 0; i < IS_SIGNATORIES.length; i += 2) {
+        const pair = [IS_SIGNATORIES[i], IS_SIGNATORIES[i + 1]].filter(Boolean);
+        const cols = pair.length === 2 ? [leftCol, rightCol] : [leftCol];
+        const roleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(roleRow, cols[k], s.role).font = { bold: true }; });
+        ws.addRow([]); ws.addRow([]);                              // signing space
+        const nameRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { const c = at(nameRow, cols[k], s.name || ''); c.font = { bold: true }; c.border = { top: thin }; });
+        const titleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(titleRow, cols[k], s.title); });
+        ws.addRow([]);
+    }
 
     ws.views = [{ state: 'frozen', ySplit: head.number }];
 
