@@ -614,11 +614,37 @@ let ftlreq_memoId       = null;
 let ftlreq_memoLocked   = false;
 // The Administration Fee billings this memo requests (?admin_fee_ids= from the Admin Fee page) — linked on Submit (AdminFeeService::linkMemo()).
 let ftlreq_adminFeeIds  = [];
-// The user's default memo Type (by RC: Accounting → ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) — loaded once.
-let ftlreq_typeReady    = null;
+// One shared fetch of ftla/memo/defaults — the user's default memo Type (by RC: Accounting →
+// ADMIN_FEE_FUND_TRANSFER, else REGIONAL_FUND_TRANSFER) AND is_region (whether to even show the
+// "FTLA Request" button/tab at all — see ftlreq_gateByRegion()), loaded once and shared.
+let ftlreq_defaultsReady = null;
+function ftlreq_defaults() {
+    ftlreq_defaultsReady ??= ftlreq_fetch('ftla/memo/defaults').then(r => r.data || {}).catch(() => ({}));
+    return ftlreq_defaultsReady;
+}
 function ftlreq_defaultType() {
-    ftlreq_typeReady ??= ftlreq_fetch('ftla/memo/defaults').then(r => r.data?.transfer_type || 'REGIONAL_FUND_TRANSFER').catch(() => 'REGIONAL_FUND_TRANSFER');
-    return ftlreq_typeReady;
+    return ftlreq_defaults().then(d => d.transfer_type || 'REGIONAL_FUND_TRANSFER');
+}
+// The "FTLA Request" button/tab is a regional office's own self-service tool (request funds
+// FROM Treasury); the plain "FTLA" register/bank-letter tab is Treasury's own side of that same
+// workflow. A regional user only ever needs the Request side — show ONLY FTLA Request there, and
+// the reverse (only the plain FTLA register, no Request) for everyone else (Main Office/
+// Accounting/HQ/Treasury).
+function ftlreq_gateByRegion() {
+    ftlreq_defaults().then(function (d) {
+        const isRegion = !!d.is_region;
+        const hide = (sel) => document.querySelector(sel)?.style.setProperty('display', 'none');
+        if (isRegion) {
+            hide('#btn-new-ftla');
+            hide('#ftla-tabs [data-tab="list"]');
+            // The register tab defaults active — switch to Requests so a regional user doesn't
+            // land on a tab (and its now-hidden button) they can't use.
+            document.querySelector('#ftla-tabs [data-tab="requests"]')?.click();
+        } else {
+            hide('#btn-new-ftla-request');
+            hide('#ftla-tabs [data-tab="requests"]');
+        }
+    });
 }
 
 function ftlreq$(id) { return document.getElementById(id); }
@@ -652,7 +678,10 @@ async function ftlreq_fetch(endpoint) {
 async function ftlreq_loadBankAccounts() {
     const sel = ftlreq$('ftlreq_bank_account_id');
     try {
-        const res = await ftlreq_fetch('ftla/bank-accounts');
+        // all=1 — same reason as the main FTLA form's _populateSelects(): an existing
+        // record's bank account may no longer be is_active, and would otherwise silently
+        // fail to auto-fill (no matching <option> for the select's .value assignment).
+        const res = await ftlreq_fetch('ftla/bank-accounts?all=1');
         ftlreq_banks = res.data || [];
         if (sel) {
             sel.innerHTML = '<option value="">— Select —</option>' +
@@ -1038,6 +1067,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     ftlreq_openFromUrl();
+    ftlreq_gateByRegion();
 });
 </script>
 
@@ -1399,7 +1429,12 @@ document.addEventListener('DOMContentLoaded', () => {
         async _populateSelects() {
             // ── Bank accounts — fetched from API ──────────────────────────────
             try {
-                const res = await this.fetchApi('ftla/bank-accounts');
+                // all=1: an existing FTLA's to_bank_account_id can point at a bank account
+                // that's since gone DORMANT/CLOSED (is_active=false) — without all=1 this
+                // select's <option> list excludes it, so _fillForm()'s set('f-to-bank', ...)
+                // silently no-ops (assigning .value with no matching <option> does nothing),
+                // which is exactly "destination bank not auto-filling" when editing that record.
+                const res = await this.fetchApi('ftla/bank-accounts?all=1');
                 this.bankAccounts = res.data || [];
             } catch (e) {
                 console.error('[FTLA] Could not load bank accounts:', e.message);

@@ -32,7 +32,7 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
         <div>
             <h1 class="app-page-title">Statement of Cashflow</h1>
             <p class="app-page-subtitle">Statement of Cash Flows for the selected fiscal year, by Operating, Investing and Financing Activities.
-                Choose Direct Method (actual cash flows) or Indirect Method (reconciliation from Net Income). A few printed lines (Bayanihan Act BTr refund, Expropriated Account closure, and most project-specific
+                Indirect Method (reconciliation from Net Income) is shown by default; choose Direct Method for the actual cash flows line by line. A few printed lines (Bayanihan Act BTr refund, Expropriated Account closure, and most project-specific
                 disbursement lines) have no dedicated account in the chart of accounts yet and print at 0 rather than being dropped.</p>
         </div>
         <div class="app-page-header-actions">
@@ -94,8 +94,8 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="cf-filter-method">Method</label>
                 <select id="cf-filter-method" class="nha-filter-select">
+                    <option value="indirect" selected>Indirect Method</option>
                     <option value="direct">Direct Method</option>
-                    <option value="indirect">Indirect Method</option>
                 </select>
             </div>
             <div class="nha-filter-group">
@@ -174,7 +174,7 @@ const CF_FY_API   = CF_BASE + '/fiscal_year/all';
 const CF_BOOK_API = CF_BASE + '/books/all';
 let cf_books = [];
 let cf_useSample = false;
-let cf_method = 'direct'; // 'direct' or 'indirect'
+let cf_method = 'indirect'; // 'indirect' (default) or 'direct' — matches #cf-filter-method's selected option
 
 const $cf = id => document.getElementById(id);
 

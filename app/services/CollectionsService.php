@@ -426,6 +426,53 @@ class CollectionsService
         return ['deposits' => $clean, 'total' => $total];
     }
 
+    // A real duplicate-entry guard: the same Region/Office + Date + Collecting
+    // Officer + GL Account + Amount already recorded on a DIFFERENT report is
+    // almost certainly the same transaction re-entered (double submit, page
+    // refresh, or just re-keying the same slip) — nothing used to catch this,
+    // so the same Collection line could be saved any number of times. $excludeReportId
+    // is only set from update(), so editing a report doesn't flag it against itself.
+    private function findDuplicateLine(string $rcId, string $reportDate, string $collectingOfficerId, string $coaAccountId, float $amount, ?int $excludeReportId = null): ?array
+    {
+        $officerSql = $collectingOfficerId !== '' ? 'r.collecting_officer_id = ' . (int) $collectingOfficerId : 'r.collecting_officer_id IS NULL';
+        $excludeSql = $excludeReportId ? ' AND r.collection_report_id <> ' . $excludeReportId : '';
+
+        // ExecuteRow() returns false (DBAL's fetchAssociative() default), not null, when no row
+        // matches — the ?: here converts that to a real null so the ?array return type holds.
+        $row = App\ExecuteRow(
+            "SELECT r.collection_report_id FROM {$this->tableLines} l
+             JOIN {$this->tableReports} r ON r.collection_report_id = l.collection_report_id
+             WHERE r.rc_id = {$this->str($rcId)} AND r.report_date = {$this->str($reportDate)}
+               AND {$officerSql} AND l.coa_account_id = {$this->str($coaAccountId)} AND l.amount = {$this->num($amount)}
+               {$excludeSql}
+             LIMIT 1",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
+    // Same idea for a Deposit line: same Region/Office + Bank Account +
+    // Period Covered (From/To) + Amount already on file elsewhere.
+    private function findDuplicateDeposit(string $rcId, string $bankAccountId, string $periodFrom, string $periodTo, float $amount, ?int $excludeReportId = null): ?array
+    {
+        $fromSql = $periodFrom !== '' ? 'd.period_from = ' . $this->str($periodFrom) : 'd.period_from IS NULL';
+        $toSql = $periodTo !== '' ? 'd.period_to = ' . $this->str($periodTo) : 'd.period_to IS NULL';
+        $excludeSql = $excludeReportId ? ' AND r.collection_report_id <> ' . $excludeReportId : '';
+
+        $row = App\ExecuteRow(
+            "SELECT r.collection_report_id FROM {$this->tableDeposits} d
+             JOIN {$this->tableReports} r ON r.collection_report_id = d.collection_report_id
+             WHERE r.rc_id = {$this->str($rcId)} AND d.bank_account_id = {$this->str($bankAccountId)}
+               AND {$fromSql} AND {$toSql} AND d.amount = {$this->num($amount)}
+               {$excludeSql}
+             LIMIT 1",
+            'DB'
+        );
+
+        return $row ?: null;
+    }
+
     private function insertLines(int $reportId, array $lines): void
     {
         foreach ($lines as $i => $line) {
@@ -488,6 +535,23 @@ class CollectionsService
             return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
         }
 
+        // Duplicate-entry guard — see findDuplicateLine()/findDuplicateDeposit()'s
+        // own docblocks. Checked only now (not inside validateLines()/
+        // validateDeposits()) since it needs rcId/reportDate/collectingOfficerId,
+        // which aren't part of a single line/deposit's own data.
+        foreach ($lineResult['lines'] as $line) {
+            $dupe = $this->findDuplicateLine($rcId, $reportDate, $collectingOfficerId, $line['coa_account_id'], $line['amount']);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Collection line for this Region/Office, Date, GL Account, and Amount already exists (Report #{$dupe['collection_report_id']}). Edit that report instead of creating a duplicate."]);
+            }
+        }
+        foreach ($depositResult['deposits'] as $dep) {
+            $dupe = $this->findDuplicateDeposit($rcId, $dep['bank_account_id'], $dep['period_from'], $dep['period_to'], $dep['amount']);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Deposit with the same Region/Office, Bank Account, Period Covered, and Amount already exists (Report #{$dupe['collection_report_id']}). Edit that report instead of creating a duplicate."]);
+            }
+        }
+
         $userId = (int) App\CurrentUserID();
         $collectingOffice = trim((string) ($data['collecting_office'] ?? ''));
 
@@ -504,8 +568,37 @@ class CollectionsService
 
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits']);
+        $this->autoJournalize($reportId, $userId);
 
         return $this->ok(['collection_report_id' => $reportId]);
+    }
+
+    // Auto-generates both JEV legs (see submitJev()'s own docblock for what each books) right
+    // after a report is saved — Collections used to be "record first, journalize later" by
+    // design (this class's own docblock), requiring Accounting to manually open each report and
+    // submit its JEV, but in practice reports were piling up unjournalized since nobody did that
+    // follow-up step. Always books to the Main Office book (fims.books code MAIN-OFFICE), same
+    // book FtlaService::submitSettlementJev() defaults Settlement-to-Main to — Collections has no
+    // per-report book picker of its own to ask the user instead.
+    //
+    // Best-effort, not fatal: submitJev() already refuses (without side effects) when a leg has
+    // no lines yet or was already journalized (collection_jev_id/deposit_jev_id already set), both
+    // completely normal here (e.g. a report with only a Deposit section, or update() re-running
+    // this after the Collection leg was already journalized on a prior save) — those "failures"
+    // are swallowed silently rather than surfaced as a save error.
+    private function autoJournalize(int $reportId, int $userId): void
+    {
+        $bookId = App\ExecuteScalar("SELECT book_id FROM fims.books WHERE code = 'MAIN-OFFICE'", 'DB');
+        if (!$bookId) {
+            return;
+        }
+        foreach (['collection', 'deposit'] as $leg) {
+            try {
+                $this->submitJev($reportId, $leg, ['book_id' => $bookId], $userId);
+            } catch (\Exception $e) {
+                // Swallowed — see this method's own docblock.
+            }
+        }
     }
 
     // ── Update ── (lines are replaced wholesale — delete then reinsert.
@@ -562,6 +655,21 @@ class CollectionsService
             return json_encode(["success" => false, "message" => "Select a valid Collecting Officer."]);
         }
 
+        // Same duplicate-entry guard as store() — excludeReportId so editing a
+        // report's own lines/deposits in place never flags them against themselves.
+        foreach ($lineResult['lines'] as $line) {
+            $dupe = $this->findDuplicateLine($rcId, $reportDate, $collectingOfficerId, $line['coa_account_id'], $line['amount'], $reportId);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Collection line for this Region/Office, Date, GL Account, and Amount already exists on a different report (#{$dupe['collection_report_id']})."]);
+            }
+        }
+        foreach ($depositResult['deposits'] as $dep) {
+            $dupe = $this->findDuplicateDeposit($rcId, $dep['bank_account_id'], $dep['period_from'], $dep['period_to'], $dep['amount'], $reportId);
+            if ($dupe) {
+                return json_encode(["success" => false, "message" => "A Deposit with the same Region/Office, Bank Account, Period Covered, and Amount already exists on a different report (#{$dupe['collection_report_id']})."]);
+            }
+        }
+
         $collectingOffice = trim((string) ($data['collecting_office'] ?? ''));
         $totalDeposits = $sweptTotal + $depositResult['total'];
 
@@ -582,6 +690,7 @@ class CollectionsService
         App\Execute("DELETE FROM {$this->tableDeposits} WHERE collection_report_id = {$reportId} AND is_swept = FALSE", 'DB');
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits'], $sweptMaxLine + 1);
+        $this->autoJournalize($reportId, (int) App\CurrentUserID());
 
         return $this->ok(['collection_report_id' => $reportId]);
     }
@@ -599,6 +708,23 @@ class CollectionsService
     }
 
     // ── Lookups ──
+
+    /** The logged-in user's own Region/Office (uac.users.rc_id) — pre-fills "Register Collection
+     *  & Deposit"'s Region select so the common case (your own region) doesn't need picking every
+     *  time, same idea as FtlaService::memoDefaults(). Null when the user has none set, or isn't
+     *  a real logged-in user (userId <= 0) — the caller just leaves the select on its placeholder. */
+    public function getCurrentUserRc(int $userId): array
+    {
+        $rcId = null;
+        try {
+            $rcId = $userId > 0 ? GlobalService::getUserRcId($userId) : null;
+        } catch (\Exception $e) {
+            $rcId = null;
+        }
+
+        return ['success' => true, 'data' => ['rc_id' => $rcId]];
+    }
+
     public function getResponsibilityCenters()
     {
         $rows = App\ExecuteRowsAssociative(
@@ -669,8 +795,11 @@ class CollectionsService
     // rejected on save.
     public function getBankAccounts()
     {
+        // rc_id (fims.bank_accounts.rc_id) tags which region/office a bank account belongs to —
+        // carried along so the Deposit row's bank picker can auto-fill the Register modal's
+        // Region/Office select to match the chosen account (see wireColDepBankSearch()).
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, bank_name, account_code FROM {$this->tableBankAccounts}
+            "SELECT bank_account_id, account_name, bank_name, account_code, rc_id FROM {$this->tableBankAccounts}
              WHERE status = 'ACTIVE' AND is_main_depository = FALSE AND main_depository_account_id IS NOT NULL
              ORDER BY account_name",
             'DB'

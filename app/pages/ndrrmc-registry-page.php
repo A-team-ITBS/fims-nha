@@ -21,8 +21,8 @@ namespace PHPMaker2024\FIMS;
  * The NDRRMC tracking type is a row of fims.fund_tracking_type ("01 - fims/02 - alter_table/88 - fund_tracking_type_add_ndrrmc.sql"). Without it the list
  * is empty and the form cannot save, so the page says so in a notice under the header.
  *
- * Like the SARO Registry, a record whose Nature of Fund is SUPPLEMENTAL never belongs here (those are listed on supplemental-funds-page.php): the list and
- * the cards ask the API to leave it out (exclude_nature_of_fund), and the form does not offer it. A record with no nature of fund still shows.
+ * Like the SARO Registry, a Supplemental record (is_supplemental) never belongs here (those are listed on supplemental-funds-page.php): the list and
+ * the cards ask the API to leave it out (exclude_supplemental=1), and the form never saves one from this page.
  * The Date and Fiscal Year are typed in on the entry form (both are manual). The register does not list a record's Program / Sub-Program / Project — View
  * Details shows the project and sub-program codes that were saved.
  *
@@ -252,7 +252,6 @@ $_ndr_api = Config('API.FIMS_URL');
                             </span>
                         </th>
                         <th style="min-width:240px;">Description</th>
-                        <th>Nature of Fund</th>
                         <th>Fiscal Year</th>
                         <th>Date</th>
                         <th style="text-align:right;">Amount (₱)</th>
@@ -260,7 +259,7 @@ $_ndr_api = Config('API.FIMS_URL');
                     </tr>
                 </thead>
                 <tbody id="ndr-tbody">
-                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -290,10 +289,10 @@ $_ndr_api = Config('API.FIMS_URL');
     // window.sarModal.open(id?, { type }) and calls window.sr_reload() (defined below) after a save.
     // $sarAllowedTypes: this register holds NDRRMC records only, so that is the one tracking type the form offers — with one type there is
     // nothing to choose, the Tracking Type field is not shown and NDRRMC is selected for the user (and an NDRRMC record has no Parent Fund).
-    // $sarExcludeNatures: SUPPLEMENTAL is not offered as a Nature of Fund here — a record saved with it would vanish from this register
-    // at once (the list leaves it out, as the SARO Registry's does). $sarSupplementalFields = false: the plain fields, no Purpose / Supplemental Details.
+    // $sarExcludeSupplemental: the Parent Fund search skips Supplemental records (the list leaves them out, as the SARO Registry's does).
+    // $sarSupplementalFields = false: the plain fields, no Purpose / Supplemental Details.
     $sarAllowedTypes = ['NDRRMC'];
-    $sarExcludeNatures = ['SUPPLEMENTAL'];
+    $sarExcludeSupplemental = true;
     $sarSupplementalFields = false;
     include __DIR__ . '/form/saro-processing-form.php';
     ?>
@@ -360,8 +359,7 @@ const NDR_U = {
 
 // This register holds NDRRMC records only — every request is locked to that tracking type …
 const NDR_TYPE = 'NDRRMC';
-// … and never a record of this nature of fund: Supplemental Funds have their own page. Sent as exclude_nature_of_fund.
-const NDR_EXCLUDE_NATURE = 'SUPPLEMENTAL';
+// … and never a Supplemental record: Supplemental Funds have their own page. Sent as exclude_supplemental=1.
 
 const $nd = id => document.getElementById(id);
 const nd_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -479,7 +477,7 @@ async function nd_checkType() {
 
 /* ── Summary cards ───────────────────────────────────────────────
    From /fund_tracking/fund_sourcing_determination → `ndrrmc_funds` — an aggregate by tracking type, not the paginated table data, so the totals
-   cover EVERY NDRRMC record, not just the page on screen — except Supplemental ones (exclude_nature_of_fund). It follows the Fiscal Year range;
+   cover EVERY NDRRMC record, not just the page on screen — except Supplemental ones (exclude_supplemental). It follows the Fiscal Year range;
    the NDRRMC ID search narrows the table only. An API that does not send `ndrrmc_funds` (not deployed yet) leaves the cards as dashes. */
 function nd_renderCards(nf) {
     const card = (cls, label, valueHtml, sub) =>
@@ -504,7 +502,7 @@ async function nd_loadCards() {
         const p = new URLSearchParams();
         if (nd.fyFrom) p.set('fiscal_year_from', nd.fyFrom);
         if (nd.fyTo) p.set('fiscal_year_to', nd.fyTo);
-        p.set('exclude_nature_of_fund', NDR_EXCLUDE_NATURE);
+        p.set('exclude_supplemental', '1');
         const json = await nd_api(NDR_U.summary + '?' + p);
         if (token !== nd.cardsReq) return;                // superseded by a newer request
         nd.cards = json.data?.ndrrmc_funds || null;
@@ -530,7 +528,6 @@ async function nd_loadYears() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const nd_dash = '<span class="nha-text-muted">—</span>';
 
-const nd_natureCell = r => (r.nature_of_fund ? `<span class="nha-bdg nha-bdg-navy">${nd_esc(r.nature_of_fund.name)}</span>` : nd_dash);
 const nd_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${nd_esc(r.fiscal_year)}</span>` : nd_dash);
 const nd_nameCell = r => (r.description && String(r.description).trim() ? `<span class="ndr-desc" title="${nd_esc(r.description)}">${nd_esc(r.description)}</span>` : nd_dash);
 
@@ -599,13 +596,12 @@ document.addEventListener('mousedown', e => { if (!e.target.closest('.nha-tools-
 document.addEventListener('scroll', nd_closeMenus, true);
 window.addEventListener('resize', nd_closeMenus);
 
-// Columns: NDRRMC ID · Description · Nature of Fund · Fiscal Year · Date · Amount · Actions.
+// Columns: NDRRMC ID · Description · Fiscal Year · Date · Amount · Actions.
 function nd_row(r) {
     return `
     <tr class="ndr-row">
         <td>${nd_refLink(r)}</td>
         <td>${nd_nameCell(r)}</td>
-        <td>${nd_natureCell(r)}</td>
         <td>${nd_yearCell(r)}</td>
         <td class="nha-td-date" style="white-space:nowrap;">${nd_esc(nd_fmtDate(r.date))}</td>
         <td class="ndr-num">${nd_amountCell(r.amount)}</td>
@@ -617,12 +613,12 @@ function nd_renderTable() {
     const body = $nd('ndr-tbody');
 
     if (nd.error) {
-        body.innerHTML = `<tr><td colspan="7" class="ndr-empty">Could not load records: ${nd_esc(nd.error)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="6" class="ndr-empty">Could not load records: ${nd_esc(nd.error)}</td></tr>`;
     } else if (!nd.loaded) {
-        body.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     } else if (!nd.rows.length) {
         const filtered = nd.fyFrom || nd.fyTo || nd.search;
-        body.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No NDRRMC records found.</span>`
+        body.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No NDRRMC records found.</span>`
             + (filtered ? '' : `<span class="ndr-hint" style="text-align:center;">Use the + beside NDRRMC ID to add the first one.</span>`) + `</div></td></tr>`;
     } else {
         body.innerHTML = nd.rows.map(nd_row).join('');
@@ -666,7 +662,7 @@ function nd_goTo(page) {
 function nd_listParams(f = nd) {
     const p = new URLSearchParams();
     p.append('type', NDR_TYPE);                              // NDRRMC records only
-    p.set('exclude_nature_of_fund', NDR_EXCLUDE_NATURE);     // never a Supplemental record
+    p.set('exclude_supplemental', '1');                      // never a Supplemental record
     if (f.fyFrom) p.set('fiscal_year_from', f.fyFrom);
     if (f.fyTo) p.set('fiscal_year_to', f.fyTo);
     if (f.search) p.set('search', f.search);
@@ -753,7 +749,6 @@ async function nd_view(id) {
         // the project the record was linked to (the register itself does not list it); the form saves its code and its sub-program's code
         const classification = [
             nd_vrow('Tracking Type', d.tracking_type ? `${nd_esc(d.tracking_type.fund_tracking_code)} <span class="ndrv-muted">— ${nd_esc(d.tracking_type.fund_tracking_name || '')}</span>` : nd_dash),
-            nd_vrow('Nature of Fund', d.nature_of_fund ? nd_esc(d.nature_of_fund.name) : nd_dash),
             nd_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + nd_esc(d.fiscal_year) : nd_dash),
             ...(has(d.project_code) ? [nd_vrow('Project Code', `<span class="nha-mono">${nd_esc(d.project_code)}</span>`)] : []),
             ...(has(d.sub_program) ? [nd_vrow('Sub-Program Code', `<span class="nha-mono">${nd_esc(d.sub_program)}</span>`)] : []),
@@ -871,8 +866,8 @@ async function nd_fetchAll(f) {
     return rows;
 }
 
-const ND_EXPORT_HEAD = ['NDRRMC ID', 'Description', 'Nature of Fund', 'Fiscal Year', 'Amount', 'Date'];
-const ND_EXPORT_AMOUNT_COLS = [4];
+const ND_EXPORT_HEAD = ['NDRRMC ID', 'Description', 'Fiscal Year', 'Amount', 'Date'];
+const ND_EXPORT_AMOUNT_COLS = [3];
 
 // One flat line per record — the table's columns. Amount is divided by the chosen unit.
 function nd_exportRows(records, unitKey) {
@@ -881,7 +876,6 @@ function nd_exportRows(records, unitKey) {
     return records.map(r => [
         r.reference_id || '',
         (r.description || '').trim(),
-        r.nature_of_fund?.name || '',
         r.fiscal_year ? 'FY ' + r.fiscal_year : '',
         scale(r.amount),
         r.date ? nd_fmtDate(r.date) : '',

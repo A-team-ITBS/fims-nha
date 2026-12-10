@@ -291,7 +291,17 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}expense-processing-page.php","-2","0"],
     ["{FIMS}expense-processing-page.php","0","0"],
     ["{FIMS}special-program-fund-ledger-page.php","-2","0"],
-    ["{FIMS}special-program-fund-ledger-page.php","0","0"]];
+    ["{FIMS}special-program-fund-ledger-page.php","0","0"],
+    ["{FIMS}fund_adjustment_and_realignment_page.php","-2","0"],
+    ["{FIMS}fund_adjustment_and_realignment_page.php","0","0"],
+    ["{FIMS}funding_agency_page.php","-2","0"],
+    ["{FIMS}funding_agency_page.php","0","0"],
+    ["{FIMS}inventory-management-page.php","-2","0"],
+    ["{FIMS}inventory-management-page.php","0","0"],
+    ["{FIMS}certificate-of-accomplishment-page.php","-2","0"],
+    ["{FIMS}certificate-of-accomplishment-page.php","0","0"],
+    ["{FIMS}supplies-and-materials-page.php","-2","0"],
+    ["{FIMS}supplies-and-materials-page.php","0","0"]];
 
 /**
  * Tables
@@ -438,4 +448,9 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["cob-report.php","cob_report","COB",true,"{FIMS}","CobReport"],
     ["pcf-page.php","pcf_page","Petty Cash Fund",true,"{FIMS}","PcfPage"],
     ["expense-processing-page.php","expense_processing_page","Expense Processing",true,"{FIMS}","ExpenseProcessingPage"],
-    ["special-program-fund-ledger-page.php","special_program_fund_ledger_page","Special Program Funds",true,"{FIMS}","SpecialProgramFundLedgerPage"]];
+    ["special-program-fund-ledger-page.php","special_program_fund_ledger_page","Special Program Funds",true,"{FIMS}","SpecialProgramFundLedgerPage"],
+    ["fund_adjustment_and_realignment_page.php","fund_adjustment_and_realignment_page","Fund Adjustment and Realignment",true,"{FIMS}","FundAdjustmentAndRealignmentPage"],
+    ["funding_agency_page.php","funding_agency_page","Funding Agency",true,"{FIMS}","FundingAgencyPage"],
+    ["inventory-management-page.php","inventory_management_page","Inventory Management",true,"{FIMS}","InventoryManagementPage"],
+    ["certificate-of-accomplishment-page.php","certificate_of_accomplishment_page","Certificate of Accomplishment",true,"{FIMS}","CertificateOfAccomplishmentPage"],
+    ["supplies-and-materials-page.php","supplies_and_materials_page","Supplies & Materials",true,"{FIMS}","SuppliesAndMaterialsPage"]];

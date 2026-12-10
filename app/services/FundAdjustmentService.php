@@ -181,17 +181,16 @@ class FundAdjustmentService
     /**
      * The fundings a request can amend, newest fiscal year first: every live SARO, Trust Fund and NDRRMC record that is Approved (or has no flow status — saved before the flow existed).
      * Each: { id, type ('SARO' | 'TRUST FUND' | 'NDRRMC'), type_label, reference_id, description, fiscal_year, date, amount (its own), authority (amount + approved authority changes),
-     * agency_name, nature_of_fund }.
+     * agency_name }.
      */
     public function funds(): array
     {
         try {
             $rows = App\ExecuteRows(
-                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name, nof.name AS nature_name,
+                "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name,
                         {$this->typeCodeSql()} AS type_code
                    FROM {$this->tableFt} ft
                    JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                   LEFT JOIN fims.nature_of_fund nof ON nof.nature_of_fund_id = ft.nature_of_fund_id
                    LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
                   WHERE ft.deleted_at IS NULL AND {$this->typeCodeSql()} IN ('SARO', 'TRUST FUND', 'NDRRMC')
                     AND (st.id IS NULL OR UPPER(st.name) = 'APPROVED')
@@ -211,7 +210,6 @@ class FundAdjustmentService
                 'amount' => round((float) $r['amount'], 2),
                 'authority' => round((float) $r['amount'] + ($authority[(int) $r['id']] ?? 0.0), 2),
                 'agency_name' => trim((string) ($r['agency_name'] ?? '')),
-                'nature_of_fund' => trim((string) ($r['nature_name'] ?? '')),
             ], $rows)];
         } catch (\Throwable $e) {
             return $this->failure($e, 'loaded');
@@ -227,10 +225,9 @@ class FundAdjustmentService
     {
         $row = App\ExecuteRow(
             "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name, ft.project_code, ft.status_id,
-                    nof.name AS nature_name, {$this->typeCodeSql()} AS type_code, UPPER(COALESCE(st.name, '')) AS status_name
+                    {$this->typeCodeSql()} AS type_code, UPPER(COALESCE(st.name, '')) AS status_name
                FROM {$this->tableFt} ft
                JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-               LEFT JOIN fims.nature_of_fund nof ON nof.nature_of_fund_id = ft.nature_of_fund_id
                LEFT JOIN fims.settings_status st ON st.id = ft.status_id AND st.status_for = 'fund_tracking'
               WHERE ft.id = {$id} AND ft.deleted_at IS NULL".($lock ? ' FOR UPDATE OF ft' : ''),
             'DB'
@@ -260,7 +257,6 @@ class FundAdjustmentService
             'authority_adjustment' => round($authorityAdj, 2),
             'authority' => round((float) $r['amount'] + $authorityAdj, 2),
             'agency_name' => trim((string) ($r['agency_name'] ?? '')),
-            'nature_of_fund' => trim((string) ($r['nature_name'] ?? '')),
         ];
     }
 
@@ -645,9 +641,8 @@ class FundAdjustmentService
 
             $fund = App\ExecuteRow(
                 "SELECT ft.id, ft.reference_id, ft.description, ft.fiscal_year, ft.date, COALESCE(ft.amount, 0) AS amount, ft.agency_name, ft.project_code, ft.status_id,
-                        nof.name AS nature_name, {$this->typeCodeSql()} AS type_code
+                        {$this->typeCodeSql()} AS type_code
                    FROM {$this->tableFt} ft JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-                   LEFT JOIN fims.nature_of_fund nof ON nof.nature_of_fund_id = ft.nature_of_fund_id
                   WHERE ft.id = ".(int) $row['fund_tracking_id'],
                 'DB'
             );

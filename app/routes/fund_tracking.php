@@ -9,7 +9,7 @@ use PHPMaker2024\FIMS\Service\FundTrackingServices;
 // Route file : fund_tracking.php
 // Service    : FundTrackingServices (app/services/fund_trackingServices.php)
 // Table      : fims.fund_tracking — lookups fims.fund_tracking_type,
-//              fims.nature_of_fund, fims.agency
+//              fims.agency (no Nature of Fund any more — 12-08; `is_supplemental` marks a Supplemental fund)
 // Soft-deleted via deleted_at. user_id is the verified (JWT) user — it is
 // never read from the request body. A record carries `unreleased` (NUMERIC 18,2) and `sub_program` (VARCHAR 225) — the API returns both.
 // `unreleased` is the balance of a SARO (its amount less its NCAs): the API works it out and keeps it up to date, on SAROs only. Its `date` is entered on the
@@ -75,14 +75,14 @@ $app->get('/fund_tracking/all', function ($request, $response, $args) use ($Serv
 //               or the legacy saro_reference_number as param names),
 //               type (repeatable — e.g. ?type=SARO&type=NCA — filters to
 //               only those tracking types, matched by code or id),
-//               nature_of_fund — nature of fund id or name (e.g.
-//               ?nature_of_fund=SUPPLEMENTAL), any tracking type,
-//               exclude_nature_of_fund — the opposite: records of that nature
-//               (id or name) are left out, as are such records among each row's
-//               children; records with no nature of fund are kept,
-//               tracking_group — with nature_of_fund: SARO_NCA or NO_SARO_NCA, keeps
+//               supplemental — 1: only the Supplemental records (is_supplemental), any tracking type,
+//               exclude_supplemental — 1: the opposite — Supplemental records are left out, as are
+//               such records among each row's children,
+//               supplemental_tree — with roots_only + supplemental: root rows are the Supplemental
+//               records and the parents that have one (see FundTrackingServices::fetchFiltered()),
+//               tracking_group — with supplemental: SARO_NCA or NO_SARO_NCA, keeps
 //               only the records tied to a SARO/NCA (own tracking type or parent's) or not,
-//               supplemental_status — with nature_of_fund: PENDING, APPROVED or
+//               supplemental_status — with supplemental: PENDING, APPROVED or
 //               DENIED (PENDING = In Process / At NDRRMC / At OP),
 //               root_type — with roots_only, only root rows of this tracking
 //               type; `type` still decides which children come back, e.g.
@@ -133,14 +133,32 @@ $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use 
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
-// GET /fund_tracking/jev-amount?reference_id=… — the amount of the Journal Entry Voucher(s) that carry that SARO ID (JWT)
-// The SARO form's Amount fills in from it once a SARO ID that a JEV has is typed (the JEV's "Reference No." — a SARO ID that need not exist yet,
-// matched ignoring case and spaces). `data`: { reference_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
+// GET /fund_tracking/jev-amount?reference_id=… — the Journal Entry Voucher(s) that carry that reference number (an NCA's number) and what they add up to (JWT)
+// No form calls it any more (the SARO form used it to fill a SARO's Amount until the JEV moved from the SARO to the NCA). The JEV's "Reference No." is text and the NCA need not exist yet,
+// matched ignoring case and spaces. `data`: { reference_id, jev_count, jevs: [{ jev_id, jev_no, jev_date, jev_status, particulars, total_debit }], amount }
 // — `amount` is the total of the JEVs that are not REVERSED, null when there is none to take.
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use ($Services) {
     try {
-        $result = $Services->fetchJevAmountBySaroId($request->getQueryParams()['reference_id'] ?? '');
+        $result = $Services->fetchJevAmountByReference($request->getQueryParams()['reference_id'] ?? '');
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    }
+})->add($jwtMiddleware);
+
+// -----------------------------------------------------------------------
+// GET /fund_tracking/next-reference?tracking_type_id=…&fiscal_year=…[&date=YYYY-MM-DD] — the Reference No. the next new record of that type would get (JWT)
+// The forms show it in their read-only Reference field as soon as the type and Fiscal Year are known. NOTHING is reserved: POST /fund_tracking/add
+// re-checks the number the form sends back (`reference_suggested`: true) under its lock and issues the next free one when it was taken meanwhile.
+// `data`: { reference_id, fiscal_year } — `fiscal_year` is the year the number carries (the one asked for, else the date's, else this year). `400` when
+// tracking_type_id is missing or unknown.
+// -----------------------------------------------------------------------
+$app->get('/fund_tracking/next-reference', function ($request, $response, $args) use ($Services) {
+    try {
+        $q = $request->getQueryParams();
+        $result = $Services->previewReferenceNumber($q['tracking_type_id'] ?? null, $q['fiscal_year'] ?? null, $q['date'] ?? null);
 
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
@@ -227,9 +245,9 @@ $app->post('/fund_tracking/return/{id}', function ($request, $response, $args) u
 // -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
 // Body (JSON): tracking_type_id (required), fiscal_year, reference_id
-//              (required unless the nature of fund is GAAAO, which generates
-//              it when none is sent — one that is sent is kept, so it is optional
-//              there and can be edited), nature_of_fund_id, description, sub_program, project_code, amount, bank_account_no,
+//              (optional — GENERATED when left out: "<PREFIX>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001; the response carries it as `reference_id`),
+//              is_supplemental (boolean, default false —
+//              "03 - alter_table/93"), description, sub_program, project_code, amount, bank_account_no,
 //              agency_name (the agency's name as text), remarks, purpose,
 //              and — Part 1 of a Trust Fund / NDRRMC record, all optional ("03 - alter_table/91"): fund_source (TF_NGA | TF_LGU | NDRRMC | OTHER_EXTERNAL),
 //              funding_authority_type (MOA | FUND_TRANSFER_AGREEMENT | GRANT_AGREEMENT | OTHERS), document_reference_no, agreement_date (YYYY-MM-DD),
@@ -241,9 +259,9 @@ $app->post('/fund_tracking/return/{id}', function ($request, $response, $args) u
 //              `sub_program_code` and `unreleased` in the body are ignored (`unreleased` is worked out by the API; `sub_program` — up to 225 characters, the SARO form sends the sub-program code of its project — is accepted; `project_code` is the fims.project the SARO is for and must exist).
 //              And, for a SARO only, optionally `ncas`: [{ reference_id
 //              (required), description, amount, bank_account_no, fiscal_year,
-//              nature_of_fund_id }, …]
+//              is_supplemental }, …]
 //              — NCA records created under the new SARO (parent_id = the SARO).
-//              fiscal_year and nature_of_fund_id are the SARO's
+//              fiscal_year and is_supplemental are the SARO's
 //              unless the item has its own: a key left out inherits the SARO's
 //              value, a value overrides it (and must exist), an explicit null
 //              means none. The SARO and all its NCAs are saved in one transaction:
@@ -251,10 +269,10 @@ $app->post('/fund_tracking/return/{id}', function ($request, $response, $args) u
 //              "NCA #n").
 //              And, for a Trust Fund only, optionally `ors`: [{ reference_id
 //              (required), description, amount, bank_account_no, remarks, fiscal_year,
-//              nature_of_fund_id, agency_name }, …] — OR records created under
+//              is_supplemental, agency_name }, …] — OR records created under
 //              the new Trust Fund (parent_id = the Trust Fund), same rules as
 //              `ncas`: a key left out inherits the Trust Fund's value (fiscal
-//              year, nature of fund and agency), one saved transaction, "OR #n"
+//              year, is_supplemental flag and agency), one saved transaction, "OR #n"
 //              in the message.
 // A SARO, a Trust Fund and an NDRRMC record also take (see FundTrackingAllocationService) — and only those: any other type sending them gets a 400 —
 //   allocations: [{ project_code, allocated_amount }, …] — Part 2, Fund Allocation and Assignment (replaced as a set; omit to leave it as it is)
@@ -290,7 +308,7 @@ $app->post('/fund_tracking/add', function ($request, $response, $args) use ($Ser
 // -----------------------------------------------------------------------
 // PATCH /fund_tracking/update/{id} — update existing record
 // Partial: only the fields sent change. For the optional ids / codes
-// (fiscal_year, parent_id, multiple_node_id, nature_of_fund_id, status_id)
+// (fiscal_year, parent_id, multiple_node_id, status_id)
 // '' leaves the value alone and null clears it. `date` never changes.
 // Changing an NCA's amount, SARO (parent_id) or type is held to the same limit as /add: it must fit into what its SARO has left,
 // not counting the NCA's own saved amount (400 otherwise). The other way round, a SARO's amount cannot be lowered below the NCAs
@@ -344,7 +362,7 @@ $app->delete('/fund_tracking/delete/{id}', function ($request, $response, $args)
 // Body (JSON): { "rows": [ {...}, ... ] } — user_id of every imported record is
 // the JWT user (a `created_by` in the body is ignored).
 // Row keys (all optional except a fully-blank row, which is silently
-// skipped): fiscal_year, nature_of_fund,
+// skipped): fiscal_year (a nature_of_fund column is no longer read),
 //           saro_reference_number (→ reference_id),
 //           saro_name (→ description, falls back to nca_release_reference),
 //           saro_date (→ date), amount,
@@ -467,9 +485,8 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 //          1.2.1.3.2 — Trust Funds and Supplemental Funds
 // Query params (all optional): fiscal_year, fiscal_year_from / fiscal_year_to
 // (inclusive range, matched against fund_tracking.fiscal_year; independent of
-// fiscal_year), exclude_nature_of_fund (a nature of fund id or name,
-// e.g. SUPPLEMENTAL — leaves that nature out of the SARO / NCA / Trust totals;
-// the Supplemental total itself is not affected).
+// fiscal_year), exclude_supplemental (1 — leaves the Supplemental records out of the
+// SARO / NCA / Trust totals; the Supplemental total itself is not affected).
 // The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
 // cards (it follows the same filters and is not part of the SARO / NCA / Trust figures). `or_funds` { or_amount, or_record_count } is the same for the OR
 // tracking type (Official Receipts under Trust Funds) — the Funding Registry's Trust Fund card.
@@ -482,12 +499,11 @@ $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $res
         $fiscalYear = !empty($params['fiscal_year']) ? (int) $params['fiscal_year'] : null;
         $fiscalYearFrom = isset($params['fiscal_year_from']) && $params['fiscal_year_from'] !== '' ? (int) $params['fiscal_year_from'] : null;
         $fiscalYearTo = isset($params['fiscal_year_to']) && $params['fiscal_year_to'] !== '' ? (int) $params['fiscal_year_to'] : null;
-        $excludeNature = isset($params['exclude_nature_of_fund']) && is_string($params['exclude_nature_of_fund']) && $params['exclude_nature_of_fund'] !== ''
-            ? $params['exclude_nature_of_fund'] : null;
+        $excludeSupplemental = isset($params['exclude_supplemental']) && is_string($params['exclude_supplemental']) && in_array(strtolower($params['exclude_supplemental']), ['1', 'true', 'yes'], true);
 
         $approvedOnly = isset($params['approved_only']) && is_string($params['approved_only']) && in_array(strtolower($params['approved_only']), ['1', 'true', 'yes'], true);
 
-        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeNature, $approvedOnly);
+        $result = $Services->fetchFundSourcingDetermination($fiscalYear, $fiscalYearFrom, $fiscalYearTo, $excludeSupplemental, $approvedOnly);
 
         return $response->withJson($result);
     } catch (\Exception $e) {

@@ -262,17 +262,24 @@ $cpsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     </div>
 
     <!-- ══════════════════════════════════════════════
-         MODAL: Disbursement Transactions (row-click drill-down from the
-         Position Updates list — see cpsOpenTransactions())
+         MODAL: Cash Transactions (row-click drill-down from the Position
+         Updates list — see cpsOpenTransactions()). Disbursements/Receipts
+         are two separate drill-downs (CashPositionService::
+         getDisbursementTransactions()/getReceiptTransactions()) toggled by
+         the tab pair below, rather than two separate modals.
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-disbursement-transactions" style="display:none;">
         <div class="fims-modal-dialog u-modal-lg">
             <div class="fims-modal-content">
                 <div class="fims-modal-header">
-                    <div><div class="fims-modal-title">Disbursement Transactions</div><div id="dtxSubtitle" style="font-size:12px;color:var(--fims-text-subtle);"></div></div>
+                    <div><div class="fims-modal-title">Cash Transactions</div><div id="dtxSubtitle" style="font-size:12px;color:var(--fims-text-subtle);"></div></div>
                     <button class="fims-modal-close" data-close="m-disbursement-transactions">&times;</button>
                 </div>
                 <div class="fims-modal-body">
+                    <div style="display:flex;gap:8px;margin-bottom:12px;">
+                        <button type="button" class="fims-btn fims-btn-primary fims-btn-sm dtx-tab-btn" data-side="disbursements">− Disbursements</button>
+                        <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm dtx-tab-btn" data-side="receipts">+ Receipts</button>
+                    </div>
                     <div class="fims-table-wrap">
                         <table class="fims-table">
                             <thead>
@@ -431,19 +438,43 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionMod
     }
 
     // ── Disbursement Transactions drill-down (row-click from the list above) ──
+    let cpsTxContext = null; // { bankAccountId, positionDate, accountName } for the currently-open modal
+    let cpsTxSide = 'disbursements'; // 'disbursements' | 'receipts'
+
     function cpsOpenTransactions(bankAccountId, positionDate, accountName) {
+        cpsTxContext = { bankAccountId: bankAccountId, positionDate: positionDate, accountName: accountName };
+        cpsTxSide = 'disbursements';
+        document.querySelectorAll('.dtx-tab-btn').forEach(function (b) {
+            b.classList.toggle('fims-btn-primary', b.dataset.side === 'disbursements');
+            b.classList.toggle('fims-btn-ghost', b.dataset.side !== 'disbursements');
+        });
+        openModal('m-disbursement-transactions');
+        cpsLoadTransactions();
+    }
+
+    function cpsLoadTransactions() {
+        if (!cpsTxContext) return;
+        const { bankAccountId, positionDate, accountName } = cpsTxContext;
         const tbody = document.getElementById('dtxTableBody');
         const subtitle = document.getElementById('dtxSubtitle');
         const totalEl = document.getElementById('dtxTotal');
+        const label = cpsTxSide === 'receipts' ? 'receipt' : 'disbursement';
         if (subtitle) subtitle.textContent = accountName + '  ·  ' + positionDate;
         if (totalEl) totalEl.textContent = peso(0);
         tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
-        openModal('m-disbursement-transactions');
-        fetch(API + '/updates/transactions?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
+        // Built as one inline API + '/literal' concatenation (not a separately-assigned
+        // '/literal' variable) — the sub-folder deployment shim (_shared/subfolder-prefix.php)
+        // only recognizes a URL fragment as "already carries the prefix via its base" when the
+        // string literal is immediately preceded by "+ " in the raw source; a bare `cond ? '/a' :
+        // '/b'` assigned to its own variable doesn't match that, so the shim prefixes it a SECOND
+        // time independently of API, producing a doubled "/fims-nha/.../fims-nha/..." path (seen
+        // live as a 401 on a malformed URL on a sub-folder deployment).
+        const url = cpsTxSide === 'receipts' ? (API + '/updates/receipts') : (API + '/updates/transactions');
+        fetch(url + '?bank_account_id=' + encodeURIComponent(bankAccountId) + '&position_date=' + encodeURIComponent(positionDate), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
                 const rows = (json && json.data) ? json.data : [];
-                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">No disbursement transactions for this date.</td></tr>'; return; }
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">No ' + label + ' transactions for this date.</td></tr>'; return; }
                 let total = 0;
                 tbody.innerHTML = rows.map(function (t) {
                     total += parseFloat(t.amount) || 0;
@@ -461,6 +492,17 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionMod
             })
             .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Could not reach the server.</td></tr>'; });
     }
+
+    document.querySelectorAll('.dtx-tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            cpsTxSide = btn.dataset.side;
+            document.querySelectorAll('.dtx-tab-btn').forEach(function (b) {
+                b.classList.toggle('fims-btn-primary', b === btn);
+                b.classList.toggle('fims-btn-ghost', b !== btn);
+            });
+            cpsLoadTransactions();
+        });
+    });
     document.getElementById('updFilterBtn')?.addEventListener('click', loadUpdatesList);
     document.getElementById('updResetBtn')?.addEventListener('click', function () {
         document.getElementById('updFilterBank').value = '';
@@ -469,6 +511,7 @@ html.afims-dark[data-bs-theme="dark"] .fims-treasury-dark:where(#cashPositionMod
         document.getElementById('updFilterSearch').value = '';
         loadUpdatesList();
     });
+
     function loadActivityLog() {
         const list = document.getElementById('updActivityList');
         fetch(API + '/updates/activity-log?limit=10', { headers: authHeaders() })

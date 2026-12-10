@@ -22,7 +22,7 @@ namespace PHPMaker2024\FIMS;
  *   dashboard      GET /fund_tracking/dashboard   fiscal_year
  *                  → data.government_funds {saro_allocation, saro_record_count, nca_received, nca_record_count, available_funds}
  *                    data.special_funds {trust_funds, trust_funds_record_count, supplemental_funds, supplemental_funds_record_count}
- *   list           GET /fund_tracking/list        type (SARO | NCA | TRUST_FUND), nature_of_fund (SUPPLEMENTAL), fiscal_year,
+ *   list           GET /fund_tracking/list        type (SARO | NCA | TRUST_FUND), supplemental (1), fiscal_year,
  *                                                 agency_or_program_search (matches the agency name), page, limit
  *                  → data[] (fund_tracking rows), pagination {total, per_page, current_page, last_page}
  *   fiscalYears    GET /fiscal_year/all           → data[].fiscal_yr
@@ -647,9 +647,9 @@ const fsd_transferTone = s => ({ completed: 'green', pending: 'amber', overdue: 
 const FSD_COLS = {
     // SARO / NCA records (the SARO / NCA Tracking register's columns)
     tracking: {
-        head: [['SARO ID'], ['Description'], ['Tracking Type'], ['Nature of Fund'], ['Fiscal Year'], ['Amount (₱)', 1], ['Date']],
+        head: [['SARO ID'], ['Description'], ['Tracking Type'], ['Fiscal Year'], ['Amount (₱)', 1], ['Date']],
         row: r => `<td>${fsd_refCell(r.reference_id)}</td><td>${fsd_esc(r.description) || fsd_dash}</td>
-            <td>${fsd_badge(r.tracking_type?.fund_tracking_code, 'navy')}</td><td>${fsd_badge(r.nature_of_fund?.name, 'blue')}</td><td>${fsd_yearCell(r)}</td>
+            <td>${fsd_badge(r.tracking_type?.fund_tracking_code, 'navy')}</td><td>${fsd_yearCell(r)}</td>
             ${fsd_amtCell(r.amount)}<td>${fsd_date(r.date)}</td>`,
     },
     // Trust Fund MOAs register
@@ -661,9 +661,9 @@ const FSD_COLS = {
     },
     // Supplemental Funds — identified by `purpose` rather than a name
     supp: {
-        head: [['Reference No.'], ['Purpose'], ['Nature of Fund'], ['Fiscal Year'], ['Amount (₱)', 1], ['Parent Reference'], ['Date']],
+        head: [['Reference No.'], ['Purpose'], ['Fiscal Year'], ['Amount (₱)', 1], ['Parent Reference'], ['Date']],
         row: r => `<td>${fsd_refCell(r.reference_id)}</td><td style="font-size:12px;">${fsd_esc(r.purpose) || fsd_dash}</td>
-            <td>${fsd_badge(r.nature_of_fund?.name, 'amber')}</td><td>${fsd_yearCell(r)}</td>${fsd_amtCell(r.amount)}
+            <td>${fsd_yearCell(r)}</td>${fsd_amtCell(r.amount)}
             <td>${fsd_parentRef(r) ? `<span class="nha-mono" style="font-size:12px;">${fsd_esc(fsd_parentRef(r))}</span>` : fsd_dash}</td><td>${fsd_date(r.date)}</td>`,
     },
     transfer: {
@@ -742,13 +742,13 @@ function fsd_makeList(cfg) {
 }
 
 /* Fund-source rows of the Overview tab: key → [label, badge tone, dot colour, list config].
-   Supplemental Funds are matched by nature of fund, not by tracking type. */
+   Supplemental Funds are matched by their is_supplemental flag (supplemental=1), not by tracking type. */
 const fsd_filterParams = () => ({ fiscal_year: fsd.fy });
 const FSD_OV = {
     saro:  { label: 'SARO Allocation / GAAAO', tone: 'blue',   dot: FSD_COLOR.blue,   cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'SARO' }),       fallbackTotal: () => fsd.gov?.saro_allocation },
     nca:   { label: 'NCA Received',            tone: 'green',  dot: FSD_COLOR.green,  cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'NCA' }),        fallbackTotal: () => fsd.gov?.nca_received },
     trust: { label: 'Trust Funds',             tone: 'purple', dot: FSD_COLOR.purple, cols: 'trust',    params: () => ({ ...fsd_filterParams(), type: 'TRUST_FUND' }), fallbackTotal: () => fsd.special?.trust_funds },
-    supp:  { label: 'Supplemental Funds',      tone: 'amber',  dot: '#B45309',        cols: 'supp',     params: () => ({ ...fsd_filterParams(), nature_of_fund: 'SUPPLEMENTAL' }), fallbackTotal: () => fsd.special?.supplemental_funds },
+    supp:  { label: 'Supplemental Funds',      tone: 'amber',  dot: '#B45309',        cols: 'supp',     params: () => ({ ...fsd_filterParams(), supplemental: '1' }), fallbackTotal: () => fsd.special?.supplemental_funds },
 };
 const fsd_ovLists = {};
 Object.entries(FSD_OV).forEach(([k, c]) => { fsd_ovLists[k] = fsd_makeList(c); });
@@ -954,7 +954,7 @@ const fsd_mock = (() => {
         const saro = {
             id: ++id, fiscal_year: fy, reference_id: `SARO-ROCS-${fy}-${pad(++saroSeq)}`, description: `${title} ${fy}`,
             amount: money(90e6, 850e6), date: iso(fy, 1 + Math.floor(rnd() * 5), 1 + Math.floor(rnd() * 27)),
-            tracking_type: TYPE.SARO, nature_of_fund: { name: pick(['GAA', 'GAA', 'GAAAO', 'Continuing']) },
+            tracking_type: TYPE.SARO,
             agency: null, remarks: null, parent: [], children: [],
         };
         const released = saro.amount * between(0.55, 0.95), n = 1 + Math.floor(rnd() * 3);
@@ -963,7 +963,7 @@ const fsd_mock = (() => {
             const nca = {
                 id: ++id, fiscal_year: fy, reference_id: `NCA-${fy}-${pad(++ncaSeq)}`, description: `${title} — release ${i + 1}`,
                 amount, date: iso(fy, 4 + i * 2, 1 + Math.floor(rnd() * 27)),
-                tracking_type: TYPE.NCA, nature_of_fund: saro.nature_of_fund, agency: null, remarks: null,
+                tracking_type: TYPE.NCA, agency: null, remarks: null,
                 parent: [{ id: saro.id, reference_id: saro.reference_id, description: saro.description, amount: saro.amount }], children: [],
             };
             ncas.push(nca); saro.children.push(nca);
@@ -977,7 +977,7 @@ const fsd_mock = (() => {
         const fy = pick(YEARS), parentRef = pick(['OR', 'CA', 'SARO']);
         trusts.push({
             id: ++id, fiscal_year: fy, reference_id: `TF-${fy}-${pad(++trustSeq)}`, description: null, amount: money(5e6, 120e6),
-            date: iso(fy, 1 + Math.floor(rnd() * 11), 1 + Math.floor(rnd() * 27)), tracking_type: TYPE.TRUST, nature_of_fund: { name: 'Trust Fund' },
+            date: iso(fy, 1 + Math.floor(rnd() * 11), 1 + Math.floor(rnd() * 27)), tracking_type: TYPE.TRUST,
             agency: { name: pick(AGENCIES) }, remarks: pick(REMARKS),
             parent: [{ id: ++id, reference_id: `${parentRef}-${fy}-${pad(Math.floor(rnd() * 900) + 100)}`, amount: money(100e6, 400e6) }], children: [],
         });
@@ -988,7 +988,7 @@ const fsd_mock = (() => {
         const parent = pick(saros);
         supps.push({
             id: ++id, fiscal_year: parent.fiscal_year, reference_id: `SUP-${parent.fiscal_year}-${pad(++suppSeq)}`, description: null, amount: money(8e6, 90e6),
-            date: iso(parent.fiscal_year, 6 + Math.floor(rnd() * 6), 1 + Math.floor(rnd() * 27)), tracking_type: TYPE.SARO, nature_of_fund: { name: 'SUPPLEMENTAL' },
+            date: iso(parent.fiscal_year, 6 + Math.floor(rnd() * 6), 1 + Math.floor(rnd() * 27)), tracking_type: TYPE.SARO, is_supplemental: true,
             agency: null, remarks: null, purpose: pick(PURPOSES),
             parent: [{ id: parent.id, reference_id: parent.reference_id, amount: parent.amount }], children: [],
         });
@@ -1050,8 +1050,8 @@ const fsd_mock = (() => {
             };
         },
         list(p) {
-            const nature = String(p.nature_of_fund || '').toUpperCase();
-            const source = nature === 'SUPPLEMENTAL' ? supps : ({ SARO: saros, NCA: ncas, TRUST_FUND: trusts }[String(p.type || '').toUpperCase()] || []);
+            const supplemental = ['1', 'true', 'yes'].includes(String(p.supplemental || '').toLowerCase());
+            const source = supplemental ? supps : ({ SARO: saros, NCA: ncas, TRUST_FUND: trusts }[String(p.type || '').toUpperCase()] || []);
             let rows = source.filter(inScope(p));
             const q = String(p.agency_or_program_search || '').trim().toLowerCase();
             if (q) rows = rows.filter(r => String(r.agency?.name || '').toLowerCase().includes(q));

@@ -3,11 +3,12 @@
 namespace PHPMaker2024\FIMS;
 
 /**
- * supplemental-funds-page.php — "Supplemental Fund Tracking": the list of every record of fims.fund_tracking whose
- * Nature of Fund is SUPPLEMENTAL (SRS 1.2.1 — Fund Sourcing Division, Financial Management Department).
+ * supplemental-funds-page.php — "Supplemental Fund Tracking": the list of every record of fims.fund_tracking that is flagged
+ * is_supplemental (SRS 1.2.1 — Fund Sourcing Division, Financial Management Department). The flag is what the old
+ * Nature of Fund = SUPPLEMENTAL meant; Nature of Fund itself is gone from fund tracking.
  *
  * Built from saro-registry-page.php (same filters, summary cards, Amount Unit, Export, View Details and the same
- * "SARO processing form" modal), but locked to one nature of fund: every request carries nature_of_fund=SUPPLEMENTAL, so
+ * "SARO processing form" modal), but locked to Supplemental records: every request carries supplemental=1, so
  * nothing else ever shows here. A Supplemental record can be a SARO, an NCA or an OR, so Tracking Type is any of them.
  * It is a FLAT list — each Supplemental record is a row of its own, exactly once. (A tree like the SARO page's would
  * either list the non-Supplemental SARO a record hangs under as a row, or drop a Supplemental NCA whose SARO is not
@@ -17,9 +18,9 @@ namespace PHPMaker2024\FIMS;
  *   /fiscal_year/all  /fund-tracking-type/all
  *
  * New Entry / Edit is the "SARO processing form" modal in form/saro-processing-form.php (included below):
- * window.sarModal.open(id?, { nature }). A new entry opens with Nature of Fund already set to SUPPLEMENTAL, so what is
- * entered here lands in this list. The form is used exactly as the SARO / NCA page uses it — the same input fields (Name,
- * Amount, Bank Account No., documents …; the Date is stamped by the backend when the record is created); SUPPLEMENTAL is just the nature of fund, so the form's own
+ * window.sarModal.open(id?). The host sets $sarSupplemental = true, so every record saved from this page is sent with
+ * is_supplemental = true and lands in this list. The form is used exactly as the SARO / NCA page uses it — the same input fields (Name,
+ * Amount, Bank Account No., documents …; the Date is stamped by the backend when the record is created); a Supplemental record is just flagged, so the form's own
  * Supplemental-only fields (Purpose, Supplemental Details) are switched off with $sarSupplementalFields = false below.
  * After a save the form calls window.sr_reload(), which this page defines.
  * Row actions are one "Actions" dropdown per row (View Details / Edit / Delete), the same control as budget-prop-page.php;
@@ -240,7 +241,6 @@ $_sr_api = Config('API.FIMS_URL');
                     <tr>
                         <th style="min-width:210px;">Reference No.</th>
                         <th style="min-width:170px;">Name / Title</th>
-                        <th>Nature of Fund</th>
                         <th>Fiscal Year</th>
                         <th style="text-align:right;">Amount (₱)</th>
                         <th>Date</th>
@@ -248,7 +248,7 @@ $_sr_api = Config('API.FIMS_URL');
                     </tr>
                 </thead>
                 <tbody id="sr-tbody">
-                    <tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
         </div>
@@ -274,11 +274,13 @@ $_sr_api = Config('API.FIMS_URL');
     </div>
 
     <?php
-    // New Entry / Edit is the "SARO processing form", a modal in its own file. It opens with window.sarModal.open(id?, { nature })
-    // and calls window.sr_reload() (defined below) after a save. A Supplemental record can be a SARO, an NCA or an OR, so all
+    // New Entry / Edit is the "SARO processing form", a modal in its own file. It opens with window.sarModal.open(id?)
+    // and calls window.sr_reload() (defined below) after a save. $sarSupplemental = true: everything saved here is flagged
+    // is_supplemental, so it belongs to this list. A Supplemental record can be a SARO, an NCA or an OR, so all
     // three are offered (a Trust Fund has its own page). $sarSupplementalFields = false: the same input fields as the SARO / NCA
     // form, with no Purpose and no Supplemental Details section.
     $sarAllowedTypes = ['SARO', 'NCA', 'OR'];
+    $sarSupplemental = true;
     $sarSupplementalFields = false;
     include __DIR__ . '/form/saro-processing-form.php';
     ?>
@@ -346,8 +348,7 @@ const SR_U = {
     types:    SR_API + '/fund-tracking-type/all',
 };
 
-// This page is dedicated to Supplemental Funds — every list request is locked to this nature of fund (any tracking type).
-const SR_NATURE = 'SUPPLEMENTAL';
+// This page is dedicated to Supplemental Funds — every list request carries supplemental=1 (any tracking type).
 
 // The tracking types a Supplemental record can have (Trust Fund has its own page).
 const SR_ALLOWED_TYPES = ['SARO', 'NCA', 'OR'];
@@ -459,11 +460,11 @@ const sr_parentOf = r => (Array.isArray(r.parent) && r.parent.length ? r.parent[
 const sr_sum = list => list.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
 
 /* ── Requests ────────────────────────────────────────────────────
-   Every list request carries nature_of_fund=SUPPLEMENTAL, so only Supplemental records ever come back — the table, the
+   Every list request carries supplemental=1, so only Supplemental records ever come back — the table, the
    summary cards and the export all go through here. No `type` unless a Tracking Type is picked, no roots_only: it is a
    flat list, each Supplemental record once. Search matches the reference number. */
 function sr_listParams(f = sr) {
-    const p = new URLSearchParams({ nature_of_fund: SR_NATURE });
+    const p = new URLSearchParams({ supplemental: '1' });
     if (f.type) p.set('type', f.type);
     if (f.search) p.set('search', f.search);
     if (f.fyFrom) p.set('fiscal_year_from', f.fyFrom);
@@ -540,7 +541,6 @@ async function sr_loadTypes() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const sr_dash = '<span class="nha-text-muted">—</span>';
 
-const sr_natureCell = r => (r.nature_of_fund ? `<span class="nha-bdg nha-bdg-navy">${sr_esc(r.nature_of_fund.name)}</span>` : sr_dash);
 const sr_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
 // The Name the form collects. A record saved before this form took a Name may only have a Purpose, so that is the fallback.
 const sr_nameCell = r => {
@@ -628,7 +628,6 @@ function sr_row(r) {
             <div class="sr-tags">${sr_refTags(r)}</div>
         </td>
         <td>${sr_nameCell(r)}</td>
-        <td>${sr_natureCell(r)}</td>
         <td>${sr_yearCell(r)}</td>
         <td class="sr-num">${sr_amountCell(r.amount)}</td>
         <td class="nha-td-date" style="white-space:nowrap;">${sr_esc(sr_fmtDate(r.date))}</td>
@@ -640,11 +639,11 @@ function sr_renderTable() {
     const body = $sr('sr-tbody');
 
     if (sr.error) {
-        body.innerHTML = `<tr><td colspan="7" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="6" class="sr-empty">Could not load records: ${sr_esc(sr.error)}</td></tr>`;
     } else if (!sr.loaded) {
-        body.innerHTML = `<tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     } else if (!sr.rows.length) {
-        body.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No Supplemental Fund records found.</span></div></td></tr>`;
+        body.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No Supplemental Fund records found.</span></div></td></tr>`;
     } else {
         body.innerHTML = sr.rows.map(sr_row).join('');
     }
@@ -769,7 +768,6 @@ async function sr_view(id) {
 
         const classification = [
             sr_vrow('Tracking Type', d.tracking_type ? `${sr_esc(d.tracking_type.fund_tracking_code)} <span class="srv-muted">— ${sr_esc(d.tracking_type.fund_tracking_name || '')}</span>` : sr_dash),
-            sr_vrow('Nature of Fund', d.nature_of_fund ? sr_esc(d.nature_of_fund.name) : sr_dash),
             sr_vrow('Fiscal Year', d.fiscal_year ? 'FY ' + sr_esc(d.fiscal_year) : sr_dash),
         ];
         if (parent) {
@@ -836,16 +834,16 @@ async function sr_view(id) {
 }
 
 /* ── New / Edit ─────────────────────────────────────────────────
-   The form is the modal in form/saro-processing-form.php (included above): window.sarModal.open(null, { nature }) for
-   a new entry — which opens with Nature of Fund already set to SUPPLEMENTAL — and window.sarModal.open(id) to edit
-   (the record keeps its own nature of fund). After a save the form calls window.sr_reload() — that name is fixed by
+   The form is the modal in form/saro-processing-form.php (included above): window.sarModal.open(null) for
+   a new entry — what it saves is flagged is_supplemental ($sarSupplemental) — and window.sarModal.open(id) to edit.
+   After a save the form calls window.sr_reload() — that name is fixed by
    the form — so the cards and the table refresh, staying on the current page. */
 window.sr_reload = sr_reload;
 
 async function sr_openForm(id = null) {
     if (!window.sarModal) { sr_toast('The entry form could not be loaded. Please refresh the page.', 'error'); return; }
     try {
-        await window.sarModal.open(id, { nature: SR_NATURE });
+        await window.sarModal.open(id);
     } catch (e) {
         console.error('[sr_openForm]', e);
         sr_toast('Could not open the entry form: ' + e.message, 'error');
@@ -893,8 +891,8 @@ function sr_exportOpen() {
     sr_openOverlay('sr-xm-ov');
 }
 
-const SR_EXPORT_HEAD = ['Reference No.', 'Name / Title', 'Tracking Type', 'Nature of Fund', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference No.'];
-const SR_EXPORT_AMOUNT_COLS = [5];
+const SR_EXPORT_HEAD = ['Reference No.', 'Name / Title', 'Tracking Type', 'Fiscal Year', 'Amount', 'Date', 'Parent Reference No.'];
+const SR_EXPORT_AMOUNT_COLS = [4];
 
 // One flat line per record — the table's columns. Amount is divided by the chosen unit.
 function sr_exportRows(records, unitKey) {
@@ -906,7 +904,6 @@ function sr_exportRows(records, unitKey) {
             r.reference_id || '',
             (r.description || r.purpose || '').trim(),
             sr_typeCode(r),
-            r.nature_of_fund?.name || '',
             r.fiscal_year ? 'FY ' + r.fiscal_year : '',
             scale(r.amount),
             r.date ? sr_fmtDate(r.date) : '',

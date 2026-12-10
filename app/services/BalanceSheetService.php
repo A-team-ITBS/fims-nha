@@ -9,11 +9,13 @@ use PHPMaker2024\FIMS as App;
  * fims.general_ledger + fims.chart_of_accounts (no new tables/views).
  *
  * How the numbers are derived
- *   - Cumulative: a balance sheet is a position "as of" a fiscal year, so every posting with
- *     fiscal_yr <= the requested year is summed (fims.v_trial_balance is per-year only, so it
- *     isn't used here). fiscal_yr is nullable on the GL, so posting_date's year is the fallback.
- *     The single-entity query also returns the prior year-end (fiscal_yr <= year - 1) for the
- *     comparative column.
+ *   - Position "as of" a fiscal year-end, per book: the book's latest Opening Balance at or before
+ *     that year (its anchor — see anchorCte()) plus its GL postings from the anchor year through
+ *     that year; with no Opening Balance, every posting up to that year (fims.v_trial_balance is
+ *     per-year only, so it isn't used here). A carried-forward opening already contains the prior
+ *     years' postings, so they are not added again. fiscal_yr is nullable on the GL, so
+ *     posting_date's year is the fallback. The single-entity query also returns the prior
+ *     year-end, by the same rule, for the comparative column.
  *   - SL/child accounts roll up into their GL account the same way
  *     GeneralLedgerService::fetchTrialBalance() does (climb only through postable parents).
  *   - Each GL account is tagged with its level-2 group (e.g. "1-01 Cash and Cash Equivalents",
@@ -115,6 +117,29 @@ class BalanceSheetService
     }
 
     /**
+     * `anchor(book_id, a{year}…)` CTE — for each book and each requested year-end, the ANCHOR year: the latest fiscal year
+     * at or before it that has an Opening Balance for that book (NULL when the book has none). A book's position at the end
+     * of year Y = its anchor year's opening balance + its GL postings from the anchor year through Y. An opening balance is
+     * the book's whole position at the start of its year, so postings before it are already inside it — in particular a
+     * carried-forward opening (Closing Balance writes year Y+1's opening from year Y's ending), where adding every posting
+     * up to Y on top used to count year Y's postings twice. No anchor → every posting up to Y (COALESCE(a, 0) in callers).
+     * Per book, not per account: Closing carries forward only non-zero accounts, and an account absent from the anchor
+     * opening simply started that year at zero.
+     *
+     * @param int[] $years the year-ends needed; column a{year} each
+     */
+    private function anchorCte(array $years): string
+    {
+        $cols = implode(",\n                            ", array_map(fn ($y) => '(SELECT MAX(ob.fiscal_yr) FROM fims.opening_balances ob WHERE ob.book_id = b.book_id AND ob.fiscal_yr <= ' . (int) $y . ') AS a' . (int) $y, array_values(array_unique($years))));
+
+        return "anchor AS (
+                     SELECT b.book_id,
+                            {$cols}
+                     FROM fims.books b
+                 )";
+    }
+
+    /**
      * Options for the page's GL Account multi-select filter: the chart's account types in class order
      * (Asset, Liability, Equity, Revenue, Expense).
      */
@@ -174,24 +199,61 @@ class BalanceSheetService
             $prev = $fy - 1;
             $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
             $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $bookOb = $bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '';
             [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
             // The single query. Drives off chart_of_accounts (every Active, posting-allowed GL
-            // account), LEFT JOINed to its cumulative postings — same shape as
+            // account), LEFT JOINed to its postings + opening balances — same shape as
             // GeneralLedgerService::fetchTrialBalance() — so an account with no postings yet still
             // comes back as a row with net_cur/net_prev = 0, instead of being silently absent.
-            // net_* = SUM(debit - credit) cumulative to that year-end.
+            // net_* = the position at that year-end, per book, from its anchor (see anchorCte()):
+            // the anchor year's opening balance + GL postings from the anchor year up to that year-end.
             $rows = App\ExecuteRows(
                 $this->hierarchyCte() . ",
-                 posted AS (
+                 " . $this->anchorCte([$fy, $prev]) . ",
+                 gl_posted AS (
                      SELECT gl_of.gl_account_id,
-                            SUM(CASE WHEN {$yr} <= {$fy}   THEN g.debit - g.credit ELSE 0 END) AS net_cur,
-                            SUM(CASE WHEN {$yr} <= {$prev} THEN g.debit - g.credit ELSE 0 END) AS net_prev
+                            SUM(CASE WHEN {$yr} <= {$fy}   AND {$yr} >= COALESCE(an.a{$fy}, 0)   THEN g.debit - g.credit ELSE 0 END) AS net_cur,
+                            SUM(CASE WHEN {$yr} <= {$prev} AND {$yr} >= COALESCE(an.a{$prev}, 0) THEN g.debit - g.credit ELSE 0 END) AS net_prev
                      FROM {$this->tableGl} g
                      JOIN {$this->tableCoa} c ON c.account_code = g.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     LEFT JOIN anchor an     ON an.book_id = g.book_id
                      WHERE {$yr} <= {$fy}{$book}
                      GROUP BY gl_of.gl_account_id
+                 ),
+                 opening AS (
+                     SELECT gl_of.gl_account_id,
+                            SUM(CASE WHEN ob.fiscal_yr = an.a{$fy}   THEN ob.debit - ob.credit ELSE 0 END) AS net_cur,
+                            SUM(CASE WHEN ob.fiscal_yr = an.a{$prev} THEN ob.debit - ob.credit ELSE 0 END) AS net_prev
+                     FROM fims.opening_balances ob
+                     JOIN anchor an          ON an.book_id = ob.book_id
+                     JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
+                     JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     WHERE ob.fiscal_yr <= {$fy}{$bookOb}
+                     GROUP BY gl_of.gl_account_id
+                 ),
+                 -- This statement lists NGAS-level (x-xx-xx-xxx) accounts only. A GL account deeper than that — a
+                 -- sub-account whose NGAS parent is not postable, e.g. bank account 1-01-02-010-01 under the header
+                 -- 1-01-02-010 — reports under that NGAS ancestor; otherwise its balance (an Opening Balance included)
+                 -- was dropped and the sheet didn't balance. Same rule as GeneralLedgerService::fetchTrialBalance().
+                 ngas_of AS (
+                     SELECT d.gl_account_id,
+                            COALESCE((SELECT u.account_id
+                                        FROM up u JOIN {$this->tableCoa} x ON x.account_id = u.account_id
+                                       WHERE u.acc_id = d.gl_account_id
+                                         AND (LENGTH(x.account_code) - LENGTH(REPLACE(x.account_code, '-', ''))) = 3
+                                       ORDER BY u.depth LIMIT 1), d.gl_account_id) AS report_account_id
+                     FROM (SELECT DISTINCT gl_account_id FROM gl_of) d
+                 ),
+                 posted AS (
+                     SELECT n.report_account_id AS gl_account_id,
+                            SUM(COALESCE(g.net_cur, 0) + COALESCE(o.net_cur, 0))   AS net_cur,
+                            SUM(COALESCE(g.net_prev, 0) + COALESCE(o.net_prev, 0)) AS net_prev
+                     FROM gl_posted g
+                     FULL OUTER JOIN opening o ON o.gl_account_id = g.gl_account_id
+                     JOIN ngas_of n ON n.gl_account_id = COALESCE(g.gl_account_id, o.gl_account_id)
+                     GROUP BY n.report_account_id
                  )
                  SELECT gl.account_code,
                         gl.account_title,
@@ -211,20 +273,41 @@ class BalanceSheetService
                  WHERE gl.status = 'Active'
                    AND LEFT(LTRIM(gl.account_code, '0'), 1) IN ('1', '2', '3', '4', '5')
                    AND (LENGTH(gl.account_code) - LENGTH(REPLACE(gl.account_code, '-', ''))) = 3
-                   AND gl.account_id IN (SELECT gl_account_id FROM gl_of)
+                   AND (p.gl_account_id IS NOT NULL OR gl.account_id IN (SELECT gl_account_id FROM gl_of))
                    AND gl.account_code NOT IN ('1-00-00-000', '2-00-00-000', '3-00-00-000', '4-00-00-000', '5-00-00-000')
                  ORDER BY gl.account_code",
                 'DB'
             ) ?: [];
 
             $mode = in_array($viewMode, self::VIEW_MODES, true) ? $viewMode : 'consolidated';
+            $data = $this->withFilters($this->build($rows, $fy, $prev, $bookId, $mode), $applied);
+            $data['opening_jevs'] = $this->openingJevs($fy, $bookId);
 
-            return ['success' => true, 'data' => $this->withFilters($this->build($rows, $fy, $prev, $bookId, $mode), $applied)];
+            return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {
             App\LogError('BalanceSheetService::fetchBalanceSheet ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to fetch the Balance Sheet.'];
         }
+    }
+
+    /**
+     * The Opening Balance JEVs of $fy (one book, or every book when $bookId is null) — the record-only OPENING JEVs
+     * (alter 93) whose fims.opening_balances figures the sheet adds in. For the page's note above the table.
+     *
+     * @return array<int, array{jev_id: int, jev_no: string, book_id: int, book_name: ?string}>
+     */
+    private function openingJevs(int $fy, ?int $bookId): array
+    {
+        return App\ExecuteRows(
+            "SELECT DISTINCT j.jev_id, j.jev_no, ob.book_id, b.name AS book_name
+             FROM fims.opening_balances ob
+             JOIN fims.journal_entry_vouchers j ON j.jev_id = ob.jev_id
+             LEFT JOIN fims.books b ON b.book_id = ob.book_id
+             WHERE ob.fiscal_yr = {$fy}" . ($bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '') . '
+             ORDER BY j.jev_no',
+            'DB'
+        ) ?: [];
     }
 
     /**
@@ -260,18 +343,39 @@ class BalanceSheetService
         try {
             $fy = $fiscalYr ?: (int) date('Y');
             $yr = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+            $bookOb = ''; // consolidated doesn't filter by book_id, includes all books
             [$coaWhere, $applied] = $this->filterSql($accountTypes);
 
+            // Per book, from its anchor (see anchorCte()) — the same position rule as fetchBalanceSheet().
             $rows = App\ExecuteRows(
                 $this->hierarchyCte() . ",
-                 posted AS (
+                 " . $this->anchorCte([$fy]) . ",
+                 gl_posted AS (
                      SELECT gl_of.gl_account_id, g.book_id,
-                            SUM(CASE WHEN {$yr} <= {$fy} THEN g.debit - g.credit ELSE 0 END) AS net_cur
+                            SUM(CASE WHEN {$yr} <= {$fy} AND {$yr} >= COALESCE(an.a{$fy}, 0) THEN g.debit - g.credit ELSE 0 END) AS net_cur
                      FROM {$this->tableGl} g
                      JOIN {$this->tableCoa} c ON c.account_code = g.account_code
                      JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     LEFT JOIN anchor an     ON an.book_id = g.book_id
                      WHERE {$yr} <= {$fy}
                      GROUP BY gl_of.gl_account_id, g.book_id
+                 ),
+                 opening_posted AS (
+                     SELECT gl_of.gl_account_id, ob.book_id,
+                            SUM(CASE WHEN ob.fiscal_yr = an.a{$fy} THEN ob.debit - ob.credit ELSE 0 END) AS net_cur
+                     FROM fims.opening_balances ob
+                     JOIN anchor an          ON an.book_id = ob.book_id
+                     JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
+                     JOIN gl_of              ON gl_of.leaf_id = c.account_id
+                     WHERE ob.fiscal_yr <= {$fy}{$bookOb}
+                     GROUP BY gl_of.gl_account_id, ob.book_id
+                 ),
+                 posted AS (
+                     SELECT COALESCE(g.gl_account_id, o.gl_account_id) AS gl_account_id,
+                            COALESCE(g.book_id, o.book_id) AS book_id,
+                            COALESCE(g.net_cur, 0) + COALESCE(o.net_cur, 0) AS net_cur
+                     FROM gl_posted g
+                     FULL OUTER JOIN opening_posted o ON o.gl_account_id = g.gl_account_id AND o.book_id = g.book_id
                  )
                  SELECT gl.account_code,
                         gl.account_title,
@@ -298,7 +402,10 @@ class BalanceSheetService
                 'DB'
             ) ?: [];
 
-            return ['success' => true, 'data' => $this->withFilters($this->buildConsolidated($rows, $fy), $applied)];
+            $data = $this->withFilters($this->buildConsolidated($rows, $fy), $applied);
+            $data['opening_jevs'] = $this->openingJevs($fy, null);
+
+            return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {
             App\LogError('BalanceSheetService::fetchConsolidatedBalanceSheet ' . $e->getMessage());
 

@@ -423,7 +423,7 @@ function ipr_sigOk() {
 }
 function ipr_sigHtml() {
     const d = ipr_sig || [{ n: '', p: '' }, { n: '', p: '' }, { n: '', p: '' }];
-    const row = (cls, ph, key) => '<tr>' + d.map(x => '<td><input type="text" class="rpt-sig-input ' + cls + '" placeholder="' + ph + '" value="' + ipr_esc(x[key]) + '"></td>').join('') + '</tr>';
+    const row = (cls, ph, key) => '<tr>' + d.map(x => '<td><input type="text" class="rpt-sig-input ' + cls + '" readonly tabindex="-1" value="' + ipr_esc(x[key]) + '"></td>').join('') + '</tr>';
     return '<table class="rpt-sig-tbl"><tr><td>PREPARED BY:</td><td>REVIEWED BY:</td><td>CERTIFIED CORRECT:</td></tr><tr class="rpt-sig-sign-row"><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>' + row('rpt-sig-name', 'Name', 'n') + row('rpt-sig-title', 'Position/Title', 'p') + '</table>';
 }
 const IPR_JEV_STATUS = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief', FOR_DIVISION_MANAGER: 'For Division Manager', FOR_DEPARTMENT_MANAGER: 'For Department Manager', APPROVED: 'Approved', POSTED: 'Posted', REVERSED: 'Reversed' };
@@ -1001,13 +1001,13 @@ function ipr_printLapsing(win, rows, asOfDate) {
         .rpt-sig-tbl td { padding:3px 6px; font-size:11px; vertical-align:top; text-align:center; }
         .rpt-sig-tbl tr:first-child td { font-weight:700; padding-top:20px; }
         .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px; vertical-align:bottom; }
-        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:1px dashed #E6EBF6; border-radius:3px; background:#F4F7FA; font-family:inherit; color:#1A1B21; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:none; border-radius:3px; background:transparent; font-family:inherit; color:#1A1B21; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-size:11px; font-weight:700; text-transform:uppercase; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { font-size:10px; }
         @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important; background:transparent !important; padding:0 !important; } }
     </style></head><body>
         <div class="frp-print-toolbar no-print">
-            <span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span>
+            <span class="frp-print-hint"><i>The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span>
             <button type="button" class="frp-print-btn" onclick="window.print()">Print</button>
             <button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button>
         </div>${html}
@@ -1205,7 +1205,7 @@ const IPR_QDS_CSS = `
         .rpt-sig-tbl td { padding:3px 6px; font-size:11px; vertical-align:top; text-align:center; }
         .rpt-sig-tbl tr:first-child td { font-weight:700; padding-top:20px; }
         .rpt-sig-tbl tr.rpt-sig-sign-row td { height:30px; vertical-align:bottom; }
-        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:1px dashed #E6EBF6; border-radius:3px; background:#F4F7FA; font-family:inherit; color:#1A1B21; }
+        .rpt-sig-tbl input.rpt-sig-input { width:100%; padding:2px 4px; text-align:center; border:none; border-radius:3px; background:transparent; font-family:inherit; color:#1A1B21; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-name { font-size:11px; font-weight:700; text-transform:uppercase; }
         .rpt-sig-tbl input.rpt-sig-input.rpt-sig-title { font-size:10px; }
         @media print { .rpt-sig-tbl input.rpt-sig-input { border:none !important; background:transparent !important; padding:0 !important; } }
@@ -1216,7 +1216,7 @@ function ipr_printQuarterly(win, rows, q, year, opt = {}) {
     if (r.empty) { win.close(); alert('No depreciating records for ' + r.name + ' in the ' + IPR_QTR_LABEL[q] + ' quarter ' + year + '.'); return; }
     const doc = win.document;
     doc.open();
-    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quarterly Depreciation Schedule — Print for Signature</title><style>' + IPR_QDS_CSS + '</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>Fill in the signatory name and position below, then click Print. Leave blank if the signatories will hand-write on the printed copy.</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + r.html + '</body></html>');
+    doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Quarterly Depreciation Schedule — Print for Signature</title><style>' + IPR_QDS_CSS + '</style></head><body><div class="frp-print-toolbar no-print"><span class="frp-print-hint"><i>The signatories are the ones entered before the report opened. Click Print (a blank name is left for the signatory to hand-write).</i></span><button type="button" class="frp-print-btn" onclick="window.print()">Print</button><button type="button" class="frp-print-btn secondary" onclick="window.close()">Close</button></div>' + r.html + '</body></html>');
     doc.close();
 }
 /* the same schedule on the LEFT of the Create JEV window (an isolated frame; readable on screen) */

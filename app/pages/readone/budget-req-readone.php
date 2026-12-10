@@ -281,11 +281,27 @@
        (z-index 9100) is already open behind it, so this needs a z-index above that to show on top. */
     #bgrv-print-overlay.nha-overlay { z-index:9150; }
     .bgrv-print-grid { display:grid;grid-template-columns:1fr 1fr;gap:16px; }
-    /* Step 1 only (#bgrv-print-step1 — three cards, an odd number for a two-column grid) — its last
-       card (Per Component) spans the full row instead of leaving the second column empty beside it.
-       Step 2's own two-card grid (Project Level/Program Level, line 414 below) is untouched — its
-       :last-child is still just the second of an even pair. */
-    #bgrv-print-step1.bgrv-print-grid .bgrv-print-card:last-child { grid-column:1 / -1; }
+    /* Step 1 (#bgrv-print-step1) shows four cards for a central user (Per Region / Program / Per
+       Component / Detailed) — a clean 2x2, no spanning needed; :only-child below only ever matches if
+       step 1 somehow had a single real card, which doesn't happen today (a Regional/District user still
+       sees four DOM children, just three hidden via .bgrv-print-central-only — see bgrv_openPrintModal()
+       — so their one visible "Program" card is not centered either; pre-existing, not something this rule
+       changes). Step 2's own two-card grid (Project Level/Program Level, line 414 below), and the "Per
+       Region" choice step's own two-card grid (Consolidated/Select a Region), are both already even and
+       untouched by this selector (it's scoped to #bgrv-print-step1 only). */
+    #bgrv-print-step1.bgrv-print-grid .bgrv-print-card:only-child { grid-column:1 / -1; }
+
+    /* ── "Per Region" -> "Select a Region" drill-down (#bgrv-print-step-region) ────────────────── */
+    .bgrv-print-region-group { display:flex;flex-direction:column;gap:6px;margin-bottom:16px; }
+    .bgrv-print-region-label { font-size:11px;font-weight:700;color:var(--afims-text-muted, #62657E);
+        text-transform:uppercase;letter-spacing:.02em; }
+    .bgrv-print-region-select { height:40px;padding:0 12px;border:1px solid var(--afims-border-strong, #C7D0DC);
+        border-radius:8px;font-size:14px;font-family:inherit;background:var(--afims-surface, #FFFFFF);
+        color:var(--afims-text, #1A1B21); }
+    .bgrv-print-region-go { width:100%;height:40px;border:none;border-radius:8px;cursor:pointer;
+        font-size:14px;font-weight:700;font-family:inherit;background:var(--afims-heading-fill, #000E3E);
+        color:#fff;transition:opacity .15s; }
+    .bgrv-print-region-go:disabled { opacity:.5;cursor:not-allowed; }
     .bgrv-print-card { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
         padding:32px 18px;border:2px solid var(--afims-border-strong, #C7D0DC);border-radius:12px;cursor:pointer;
         background:var(--afims-surface, #FFFFFF);font-family:inherit;transition:border-color .15s,background .15s,box-shadow .15s; }
@@ -379,16 +395,26 @@
             <button type="button" class="nha-modal-close" id="bgrv-print-modal-close" aria-label="Close">&times;</button>
         </div>
         <div class="nha-modal-body">
-            <!-- Step 1: Per Region / Program / Per Component. "Program" now generates the Program Level
-                 (DBM) report directly (mode 'program', buildProgramSummary()) — it used to drill into a
-                 step 2 asking Project vs Program granularity first; that step (and "Project Level",
-                 mode 'project', the older full Program -> Sub-Program -> Project tree) is hidden for now
-                 per request, not removed — see the commented-out block below for an easy revert. "Per
-                 Component" breaks CO lines down by their own stored Component/Sub-Component instead
+            <!-- Step 1: Per Region / Program / Per Component / Detailed. "Program" now generates
+                 the Program Level (DBM) report directly (mode 'program', buildProgramSummary()) — it used to
+                 drill into a step 2 asking Project vs Program granularity first; that step (and "Project
+                 Level", mode 'project', the older full Program -> Sub-Program -> Project tree) is hidden
+                 for now per request, not removed — see the commented-out block below for an easy revert.
+                 "Per Region" prints the EXISTING 'region' mode (buildRegion() — one row per Regional
+                 office, every region rolled up side by side) straight away, no extra step. "Per Component"
+                 breaks CO lines down by their own stored Component/Sub-Component instead
                  (BudgetReqCobReportService::buildComponent()) — a different shape from "Per Region"/
-                 "Program". "Per Region" / "Per Component" are tagged .bgrv-print-central-only: a
-                 Regional/District user only ever works with their own single office/region, so those two
-                 are hidden for them (see bgrv_openPrintModal()) — they still get "Program". -->
+                 "Program". "Detailed" (mode 'detailed', buildDetailed()) goes one level deeper than
+                 "Project": each Project's own chart-of-accounts line items, plus the CO section itemized
+                 by PS/MOOE/Other instead of just its subtotal — but ONLY once a single Regional office is
+                 picked first: it opens #bgrv-print-step-region (bgrv_showPrintStepRegion()) instead of
+                 printing directly, and bgrv_printRegionGo() runs mode 'detailed' with rc_id=<chosen> added
+                 (GlobalService::resolveBudgetReqRcFilter() already honors a client-supplied rc_id for a
+                 central/admin caller) — the full itemized Detailed report, across every region at once,
+                 would otherwise be unreadably long. "Per Region" / "Per Component" / "Detailed" are tagged
+                 .bgrv-print-central-only: a Regional/District user only ever works with their own single
+                 office/region, so those three are hidden for them (see bgrv_openPrintModal()) — they still
+                 get "Program". -->
             <div id="bgrv-print-step1" class="bgrv-print-grid">
                 <button type="button" class="bgrv-print-card bgrv-print-central-only" onclick="bgrv_printCob('region')">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -408,6 +434,35 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zM21 10.5h.008v.008H21v-.008zM3 10.5h.008v.008H3V10.5z" />
                     </svg>
                     <span>Per Component</span>
+                </button>
+                <button type="button" class="bgrv-print-card bgrv-print-central-only" onclick="bgrv_showPrintStepRegion()">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                    </svg>
+                    <span>Detailed</span>
+                </button>
+            </div>
+
+            <!-- "Detailed" card's own drill-down — pick ONE Regional office first, then print mode
+                 'detailed' (buildDetailed()) scoped to just that region. Its own select (not a card grid)
+                 since the choice is from a list of ~16 regions, not a handful of fixed layouts. Regions
+                 are lazy-loaded on first open (bgrv_showPrintStepRegion) and cached in bgrv_printRegions —
+                 this picker has nothing to do with BGR_REGIONS (the "+ Add Budget Request" Region field,
+                 form/budget-req-form.php), which may be empty/stale here (only populated once that other
+                 modal's own 'add' mode opens). -->
+            <div id="bgrv-print-step-region" style="display:none;">
+                <button type="button" class="bgrv-print-back" onclick="bgrv_showPrintStep1()">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    Back
+                </button>
+                <div class="bgrv-print-region-group">
+                    <label class="bgrv-print-region-label" for="bgrv-print-region-select">Region</label>
+                    <select id="bgrv-print-region-select" class="bgrv-print-region-select">
+                        <option value="">— Loading regions… —</option>
+                    </select>
+                </div>
+                <button type="button" id="bgrv-print-region-go" class="bgrv-print-region-go" disabled onclick="bgrv_printRegionGo()">
+                    Continue
                 </button>
             </div>
 
@@ -491,9 +546,9 @@ function bgrv_closePrintModal() {
 }
 
 // A Regional / District user only ever works with their own single office/region, so "Per Region" (which
-// groups by Region) and "Per Component" are hidden for them (.bgrv-print-central-only, see the markup above)
-// — but they still get the full "Program" (-> Project Level / Program Level) choice, same as everyone
-// else; nothing is auto-skipped anymore. BGR_USER_OFFICE_TYPE is defined by whichever host page
+// groups by Region), "Per Component" and "Detailed" are hidden for them (.bgrv-print-central-only, see
+// the markup above) — but they still get the full "Program" (-> Project Level / Program Level) choice,
+// same as everyone else; nothing is auto-skipped anymore. BGR_USER_OFFICE_TYPE is defined by whichever host page
 // included this file (budget-req-page.php or budget-prop-page.php), from the logged-in user's own
 // responsibility_code row. format: 'xlsx' ("Export to Excel") or 'pdf' ("Preview and Print") — which button was clicked.
 function bgrv_openPrintModal(format) {
@@ -510,9 +565,14 @@ function bgrv_openPrintModal(format) {
 // is commented out of the markup for now (nothing currently calls bgrv_showPrintStep2 either), so this
 // reads it with ?. rather than assuming it is always in the DOM — bgrv_openPrintModal() calls
 // bgrv_showPrintStep1() on every open to reset the picker, and that must not throw just because step 2 is hidden.
+// Also resets #bgrv-print-step-region (the "Detailed" card's region drill-down, see
+// bgrv_showPrintStepRegion() below) — every path back to step 1 (its own Back button, or re-opening the
+// whole picker) should land here with no sub-step left showing.
 function bgrv_showPrintStep1() {
     const step2 = $bgrv('bgrv-print-step2');
     if (step2) step2.style.display = 'none';
+    const stepRegion = $bgrv('bgrv-print-step-region');
+    if (stepRegion) stepRegion.style.display = 'none';
     $bgrv('bgrv-print-step1').style.display = '';
 }
 function bgrv_showPrintStep2() {
@@ -522,30 +582,108 @@ function bgrv_showPrintStep2() {
     step2.style.display = '';
 }
 
+// Cached after the first load (inside bgrv_showPrintStepRegion below) — this picker's own region list,
+// independent of BGR_REGIONS (form/budget-req-form.php's "+ Add Budget Request" Region field, which may
+// be empty/stale here since it only loads once THAT modal's own 'add' mode opens).
+let bgrv_printRegions = null;
+
+// "Detailed" card's click target — shows #bgrv-print-step-region and lazy-loads its region <select>
+// (BGR_RC_API + '/all?office_type=Regional', same server-side filter form/budget-req-form.php's own
+// Region picker uses) the first time this step is opened; cached afterwards, so re-opening the picker
+// within the same page load doesn't refetch.
+async function bgrv_showPrintStepRegion() {
+    $bgrv('bgrv-print-step1').style.display = 'none';
+    $bgrv('bgrv-print-step-region').style.display = '';
+
+    const sel = $bgrv('bgrv-print-region-select');
+    // Reset back to the placeholder (and disable Continue) every time this step is opened — otherwise a
+    // region picked on a previous visit (e.g. before the "Preview and Print" modal was closed and
+    // reopened) stays selected, silently re-printing the SAME region rather than making the user choose
+    // again. Done before the early-return below too, so it applies whether or not the list is cached.
+    sel.value = '';
+    $bgrv('bgrv-print-region-go').disabled = true;
+    if (bgrv_printRegions) return; // list already loaded (or loading — see the guard below)
+
+    try {
+        bgrv_printRegions = []; // guards against a second call racing in before this one resolves
+        const res  = await fetch(`${BGR_RC_API}/all?office_type=Regional`, { credentials: 'same-origin' });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load regions.');
+        bgrv_printRegions = json.data ?? [];
+        // "All Regions" (sentinel value, not a real rc_id) — bgrv_printRegionGo() below runs the existing
+        // Consolidated mode ('region') for it instead of 'detailed': the full itemized Detailed report
+        // across every region at once would be unreadably long (same reason "Detailed" requires a region
+        // pick in the first place — see the step-1 doc comment above), so picking "All Regions" here
+        // deliberately falls back to the rolled-up Consolidated view rather than attempting that.
+        sel.innerHTML = '<option value="">— Select a region —</option>'
+            + '<option value="__all__">All Regions (Consolidated)</option>'
+            + bgrv_printRegions.map(rc => `<option value="${bgr_escHtmlAttr(rc.rc_id)}">${bgr_esc(rc.rc_name)}</option>`).join('');
+    } catch (e) {
+        bgrv_printRegions = null; // let the next open retry rather than getting stuck on a failed fetch
+        sel.innerHTML = '<option value="">— Failed to load —</option>';
+        bgr_toast(e.message, 'error');
+    }
+}
+
+// Region <select> change -> only enables "Continue" once something real is picked (not the placeholder).
+document.addEventListener('DOMContentLoaded', () => {
+    $bgrv('bgrv-print-region-select')?.addEventListener('change', (e) => {
+        $bgrv('bgrv-print-region-go').disabled = !e.target.value;
+    });
+});
+
+// "Continue" on the "Detailed" card's region step — runs mode 'detailed' (buildDetailed(), the itemized
+// Program -> Sub-Program -> Project -> line-item tree) with rc_id=<chosen> added so
+// GlobalService::resolveBudgetReqRcFilter() scopes the report to that one region (and its District
+// offices) instead of the caller's own default scope — the full itemized report across every region at
+// once would otherwise be unreadably long, which is why "Detailed" requires a region pick in the first
+// place (see the step-1 doc comment above). Label includes the region's own name so the resulting
+// filename/preview title reads as e.g. "Detailed — Region 3 Regional Office", not just "Detailed".
+// "All Regions" (value "__all__", see bgrv_showPrintStepRegion() above) is the one exception — it isn't
+// a real rc_id, so this falls back to the existing Consolidated mode ('region') instead, same report
+// "Per Region" on step 1 already produces.
+function bgrv_printRegionGo() {
+    const sel = $bgrv('bgrv-print-region-select');
+    const rcId = sel.value;
+    if (!rcId) return;
+    if (rcId === '__all__') {
+        bgrv_printCob('region');
+        return;
+    }
+    const region = (bgrv_printRegions || []).find(rc => String(rc.rc_id) === String(rcId));
+    const label = `Detailed — ${region?.rc_name || 'Region'}`;
+    bgrv_printCob('detailed', { rc_id: rcId }, label);
+}
+
 // mode: 'region', 'project', 'program', 'component', or 'detailed' — one of BudgetReqCobReportService::MODES
 // ('detailed' has no step1 card of its own anymore, but the mode/report itself is still there).
-function bgrv_printCob(mode) {
+// extra: optional query params layered on top of bgrv_cobExtraParams for just this one request — e.g.
+// bgrv_printRegionGo()'s rc_id, scoping mode 'project' down to a single chosen region. labelOverride:
+// optional — defaults to the mode's own fixed label (see `labels` below) when omitted.
+function bgrv_printCob(mode, extra = {}, labelOverride = '') {
     bgrv_closePrintModal();
     const labels = { region: 'Per Region', project: 'Project', program: 'Program', component: 'Per Component', detailed: 'Detailed' };
-    const label = labels[mode];
+    const label = labelOverride || labels[mode];
     if (!label) {
         bgr_toast(`${bgrv_printFormat === 'pdf' ? 'Preview and Print' : 'Export to Excel'} (${mode}) is not yet implemented.`, 'info');
         return;
     }
     if (bgrv_printFormat === 'pdf') {
-        bgrv_previewCobReport(mode, label);
+        bgrv_previewCobReport(mode, label, extra);
     } else {
-        bgrv_downloadCobReport(mode, label);
+        bgrv_downloadCobReport(mode, label, extra);
     }
 }
 
 // Shared by both formats: GET BGR_API + '/cob-print?mode=…&format=…' -> { success, filename, mime, data: base64 }.
 // Same fiscal year / extra params (central, rc_code_from, …) the COB modal behind this picker is currently
-// showing (bgrv_cobFiscalYr / bgrv_cobExtraParams, set by bgrv_openCobModal).
-async function bgrv_fetchCobReport(mode, format) {
+// showing (bgrv_cobFiscalYr / bgrv_cobExtraParams, set by bgrv_openCobModal) — `extra` layers more on top
+// for just this one request (e.g. bgrv_printRegionGo()'s rc_id) without touching that shared state.
+async function bgrv_fetchCobReport(mode, format, extra = {}) {
     const query = new URLSearchParams({ mode, format });
     if (bgrv_cobFiscalYr) query.set('fiscal_yr', bgrv_cobFiscalYr);
     Object.entries(bgrv_cobExtraParams || {}).forEach(([k, v]) => { if (v !== '' && v != null) query.set(k, v); });
+    Object.entries(extra || {}).forEach(([k, v]) => { if (v !== '' && v != null) query.set(k, v); });
     const res  = await fetch(`${BGR_API}/cob-print?${query}`, { credentials: 'same-origin' });
     const json = await res.json();
     if (!json.success) throw new Error(json.message || 'Failed to generate the report.');
@@ -553,10 +691,10 @@ async function bgrv_fetchCobReport(mode, format) {
 }
 
 // "Export to Excel" — the base64 -> Blob -> anchor "download" pattern readone/cob-report-preview-readone.php's own Excel export uses.
-async function bgrv_downloadCobReport(mode, label) {
+async function bgrv_downloadCobReport(mode, label, extra = {}) {
     window.PagePreloader?.show();
     try {
-        const json = await bgrv_fetchCobReport(mode, 'xlsx');
+        const json = await bgrv_fetchCobReport(mode, 'xlsx', extra);
         const bin = atob(json.data), bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const url = URL.createObjectURL(new Blob([bytes], { type: json.mime }));
@@ -580,10 +718,10 @@ async function bgrv_downloadCobReport(mode, label) {
 // exists at all: #toolbar=0 also hides the PDF viewer's own print icon, so Print/Ctrl+P would otherwise
 // be the only way to it. Built entirely client-side (document.write into the popup) since the PDF here
 // is already in hand as a blob: URL, with no need for that route's server-side temp-file + token round trip.
-async function bgrv_previewCobReport(mode, label) {
+async function bgrv_previewCobReport(mode, label, extra = {}) {
     window.PagePreloader?.show();
     try {
-        const json = await bgrv_fetchCobReport(mode, 'pdf');
+        const json = await bgrv_fetchCobReport(mode, 'pdf', extra);
         const bin = atob(json.data), bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const url = URL.createObjectURL(new Blob([bytes], { type: json.mime }));
@@ -633,10 +771,10 @@ body{display:flex;flex-direction:column;font-family:Arial,Helvetica,sans-serif}
         };
         win.document.getElementById('pf-print')?.addEventListener('click', doPrint);
         // Runs in THIS (parent) window's context, not the popup's — reuses bgrv_downloadCobReport()
-        // as-is (same mode/label already chosen for this PDF preview, same fiscal year/filters via
+        // as-is (same mode/label/extra already chosen for this PDF preview, same fiscal year/filters via
         // bgrv_cobFiscalYr/bgrv_cobExtraParams) rather than duplicating the fetch-and-download logic
         // inside the popup's own bare-bones document.
-        win.document.getElementById('pf-excel')?.addEventListener('click', () => bgrv_downloadCobReport(mode, label));
+        win.document.getElementById('pf-excel')?.addEventListener('click', () => bgrv_downloadCobReport(mode, label, extra));
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
         bgr_toast(e.message, 'error');

@@ -460,7 +460,7 @@ async function sc_loadEquity(fy, book) {
     if (!json.success) throw new Error(json.message || 'Failed to load data.');
 
     const d = json.data;
-    $sc('sc-eq-hint').textContent = `For the Year Ended December 31, ${fy} · prior year shown above the current year · amounts in Philippine Peso`;
+    $sc('sc-eq-hint').textContent =`For the Year Ended December 31, ${fy} · prior year shown above the current year · amounts in Philippine Peso`;
     const entities = (d.entities || []).filter(e => !e.book_id || book || e.has_activity);
     $sc('sc-eq-wrap').innerHTML = entities.length
         ? entities.map(e => sc_equityBlock(e, d.columns)).join('')

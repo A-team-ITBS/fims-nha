@@ -2,7 +2,7 @@
 -- Used by CashFlowService for indirect method reconciliation
 
 ALTER TABLE fims.chart_of_accounts
-ADD COLUMN is_non_cash_expense BOOLEAN DEFAULT FALSE;
+ADD COLUMN IF NOT EXISTS is_non_cash_expense BOOLEAN DEFAULT FALSE;
 
 -- Flag depreciation and amortization accounts (NGAS naming convention)
 UPDATE fims.chart_of_accounts
@@ -13,6 +13,6 @@ WHERE account_title ILIKE '%Accumulated Depreciation%'
    OR account_title ILIKE '%Deferred Tax%';
 
 -- Add index for performance
-CREATE INDEX idx_chart_of_accounts_non_cash_expense
+CREATE INDEX IF NOT EXISTS idx_chart_of_accounts_non_cash_expense
 ON fims.chart_of_accounts(is_non_cash_expense)
 WHERE is_non_cash_expense = TRUE;

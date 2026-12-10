@@ -697,7 +697,8 @@ class PayrollManagementService
                 ['column' => self::COL_LNAME, 'label' => 'Last Name', 'required' => true],
                 ['column' => self::COL_FNAME, 'label' => 'First Name', 'required' => true],
                 ['column' => self::COL_MI, 'label' => 'Middle Initial', 'required' => false],
-            ], 'items' => $items, 'form_file' => basename(self::templateFile()), 'form_columns' => $this->formColumns()];
+            ], 'items' => $items, 'form_file' => basename(self::templateFile()), 'form_columns' => $this->formColumns(),
+                'cosw_file' => self::COSW_TEMPLATE_NAME, 'cosw_identity' => self::COSW_ID_COLUMNS, 'cosw_columns' => $this->coswColumns()];
         } catch (\Throwable $e) {
             App\LogError('PayrollManagementService::fetchTemplateColumns ' . $e->getMessage());
 
@@ -790,6 +791,72 @@ class PayrollManagementService
     private const COSW_COLUMNS = ['SALARY', 'REFUND FROM PREV. CUT-OFF', '10% TAX REFUND', '5% TAX REFUND', '2% TAX REFUND', '3% TAX REFUND',
         'UNDERTIME', 'OVERPAYMENT', 'EWT 10%', 'BP EWT 10%', 'EWT 5%', 'BP EWT 5%', 'EWT 2%', 'BP EWT 2%', 'PT 3%', 'BP PT 3%',
         'PFAI CONT', 'PFAI WELFARE', 'NHA HOUSE & LOT AWARDS'];
+
+    /** The CoSW download's file name. */
+    public const COSW_TEMPLATE_NAME = 'COSW-PAYROLL-TEMPLATE.xlsx';
+
+    /** The CoSW payroll template's identity columns, in the form's order (ID_COLS aliases — what parseUpload() reads). */
+    private const COSW_ID_COLUMNS = [
+        ['column' => 'ID NO.', 'label' => 'Worker ID number', 'required' => true],
+        ['column' => 'TIN', 'label' => 'Worker TIN (the BIR 2307 payee)', 'required' => false],
+        ['column' => 'DEPT', 'label' => 'Department / office code', 'required' => false],
+        ['column' => 'LAST NAME', 'label' => 'Last name', 'required' => true],
+        ['column' => 'FIRST NAME', 'label' => 'First name', 'required' => true],
+        ['column' => 'MIDDLE NAME', 'label' => 'Middle name', 'required' => false],
+    ];
+
+    /** The CoSW form's amount columns, each with its Payroll Setup item (name, type, account, status) — or NOT_SET_UP. */
+    private function coswColumns(): array
+    {
+        $items = [];
+        foreach (App\ExecuteRows(
+            "SELECT i.item_code, i.item_name, i.category, i.account_code, i.status, c.account_title
+               FROM {$this->tItem} i LEFT JOIN fims.chart_of_accounts c ON c.account_code = i.account_code",
+            'DB'
+        ) ?: [] as $it) {
+            $items[$this->itemKey($it['item_code'])] = $it;
+        }
+        $out = [];
+        foreach (self::COSW_COLUMNS as $col) {
+            $it = $items[$this->itemKey($col)] ?? null;
+            $out[] = ['column' => $col, 'item_name' => $it['item_name'] ?? null, 'category' => $it['category'] ?? null,
+                'account_code' => $it['account_code'] ?? null, 'account_title' => $it['account_title'] ?? null,
+                'status' => $it ? $it['status'] : 'NOT_SET_UP'];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The CoSW download: an empty CoSW payroll form — row 1 the column names (identity, then the amount columns), row 2 each
+     * amount column's account from Payroll Setup with (Dr) for pay / refunds and (Cr) for deductions; workers from row 3.
+     * The same layout parseUpload() reads for a CoSW payroll (the account row under the headers is skipped as data).
+     */
+    public function buildCoswTemplate(): string
+    {
+        $x    = new XlsxWriter('CoSW PAYROLL');
+        $head = $x->style(['font' => ['bold' => true], 'fill' => 'D9E1F2', 'border' => '000000', 'align' => ['h' => 'center', 'v' => 'center', 'wrap' => true]]);
+        $acct = $x->style(['font' => ['italic' => true, 'sz' => 9, 'color' => '595959'], 'border' => '000000', 'align' => ['h' => 'center']]);
+        $col  = 0;
+        foreach (self::COSW_ID_COLUMNS as $c) {
+            $x->set(0, $col, $c['column'], $head);
+            $x->set(1, $col, '', $acct);
+            $x->colWidth($col, in_array($c['column'], ['LAST NAME', 'FIRST NAME', 'MIDDLE NAME'], true) ? 18 : 16);
+            $col++;
+        }
+        foreach ($this->coswColumns() as $c) {
+            $x->set(0, $col, $c['column'], $head);
+            $side = $c['category'] === 'DEDUCTION' ? 'Cr' : 'Dr';
+            $x->set(1, $col, $c['account_code'] ? "{$c['account_code']} ({$side})" : '', $acct);
+            $x->colWidth($col, 17);
+            $col++;
+        }
+        $x->rowHeight(0, 30);
+        $x->freeze(2);
+        $x->gridLines(true);
+
+        return $x->render();
+    }
 
     /** Column number (1 = A) → its Excel letters (28 → AB). */
     private static function colLetter(int $n): string

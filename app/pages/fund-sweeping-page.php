@@ -96,12 +96,6 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 </div>
                 <div class="fims-modal-body">
                     <div id="fsPreviewBody"></div>
-                    <!-- The JEVs are created (as Drafts) together with the FTLAs on Confirm,
-                         so the Book they post under is picked here. -->
-                    <div class="fims-form-group" style="max-width:320px;margin-top:14px;">
-                        <label class="fims-label">Book for the Journal Entry Vouchers *</label>
-                        <select class="fims-select" id="fsPreviewBook"><option value="">Select a book…</option></select>
-                    </div>
                 </div>
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost" id="fsPreviewBack">Back</button>
@@ -338,18 +332,21 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         fsPendingIds = accountIds;
         renderSweepPreview(accountIds);
         document.getElementById('fsPreviewModal').style.display = '';
-        loadBooks();
     });
 
-    let booksLoaded = false;
-    function loadBooks() {
-        if (booksLoaded) return;
-        fetch('/api/books/all', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
+    // The Preview no longer asks which Book to post under — every Fund Sweep settlement JEV
+    // goes under the same "MAIN-OFFICE" book fims.books already seeds (same default
+    // FtlaService::submitSettlementJev() itself uses for a Settlement's book-less JEV),
+    // resolved once and cached — same pattern as Collections' own Preview modal.
+    let fsMainOfficeBookId = null;
+    function fsGetMainOfficeBookId() {
+        if (fsMainOfficeBookId) return Promise.resolve(fsMainOfficeBookId);
+        return fetch('/api/books/all', { headers: authHeaders() }).then(r => r.json()).then(function (json) {
             const books = (json && json.data) ? json.data : [];
-            document.getElementById('fsPreviewBook').innerHTML = '<option value="">Select a book…</option>' +
-                books.map(b => '<option value="' + b.book_id + '">' + escapeHtml(b.name) + '</option>').join('');
-            booksLoaded = true;
-        }).catch(() => toast('Could not load the Book list.', true));
+            const main = books.find(b => b.code === 'MAIN-OFFICE') || books[0];
+            fsMainOfficeBookId = main ? main.book_id : null;
+            return fsMainOfficeBookId;
+        });
     }
 
     function closeSweepPreview() { document.getElementById('fsPreviewModal').style.display = 'none'; }
@@ -364,7 +361,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         const missing = [];
         let grand = 0;
         let html = '<div style="font-size:13px;margin-bottom:8px;">' + picked.length + ' account' + (picked.length === 1 ? '' : 's') +
-            ' will be swept into their Main Depository as draft FTLA(s). Confirm &amp; Process also creates the Journal Entry Voucher(s) below as Drafts under the Book you pick.</div>';
+            ' will be swept into their Main Depository as draft FTLA(s). Confirm &amp; Process also creates the Journal Entry Voucher(s) below as Drafts under the Main Office book.</div>';
 
         picked.forEach(function (r) {
             const bal = parseFloat(r.current_balance) || 0;
@@ -393,11 +390,10 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         const rcId = document.getElementById('fsRegionSelect').value;
         const accountIds = fsPendingIds;
         if (!accountIds.length) { closeSweepPreview(); return; }
-        const bookId = document.getElementById('fsPreviewBook').value;
-        if (!bookId) { toast('Select a Book for the Journal Entry Vouchers.', true); return; }
         closeSweepPreview();
         btn.disabled = true;
         document.getElementById('fsHint').textContent = 'Processing…';
+        fsGetMainOfficeBookId().then(function (bookId) {
         fetch(BANK_MANAGEMENT_API + '/fund-sweep/process', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ rc_id: rcId, account_ids: accountIds, book_id: bookId }) })
             .then(r => r.json())
             .then(function (json) {
@@ -423,6 +419,7 @@ $fsCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                 loadFundSweepPreview();
             })
             .catch(() => { document.getElementById('fsHint').textContent = ''; toast('Could not reach the server.', true); btn.disabled = false; });
+        });
     });
 
     // ── Boot ── no tabs to gate behind anymore — load immediately.

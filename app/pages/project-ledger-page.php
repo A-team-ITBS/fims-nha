@@ -153,12 +153,14 @@ const pl_kpiBal = n => { const v = Number(n || 0); return '₱ ' + (Math.abs(v) 
 function pl_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 4000 }).fire({ icon: type, title: msg });
 }
+// `path` has no leading slash, e.g. pl_req('project-ledger/filters'). The sub-folder shim (_shared/subfolder-prefix.php) adds the
+// sub-folder to any quoted string that starts with a slash, so a leading slash here would request /fims-nha/api/fims-nha/project-ledger/….
 async function pl_req(path, params = {}) {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)).toString();
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
-    const res = await fetch(PL_API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
+    const res = await fetch(PL_API + '/' + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) throw new Error(json.message || 'HTTP ' + res.status);
     return json;
@@ -171,7 +173,7 @@ const pl_detailKey = code => { const f = pl_filters(); return [code, pl.fy, f.bo
 // ── filters ──
 async function pl_loadFilters() {
     try {
-        const d = (await pl_req('/project-ledger/filters')).data;
+        const d = (await pl_req('project-ledger/filters')).data;
         const fy = $pl('pl-f-fy');
         fy.innerHTML = d.fiscal_years.length ? d.fiscal_years.map(y => `<option value="${y}">${y}</option>`).join('') : `<option value="">${new Date().getFullYear()}</option>`;
         $pl('pl-f-book').insertAdjacentHTML('beforeend', d.books.map(b => `<option value="${b.id}">${pl_esc(b.name)}</option>`).join(''));
@@ -185,7 +187,7 @@ async function pl_load() {
     const seq = ++pl.seq;
     $pl('pl-body').innerHTML = '<tr><td colspan="6"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr>';
     try {
-        const r = await pl_req('/project-ledger/summary', pl_filters());
+        const r = await pl_req('project-ledger/summary', pl_filters());
         if (seq !== pl.seq) return;
         pl.tree = r.data || [];
         pl.totals = r.totals;
@@ -254,7 +256,7 @@ async function pl_detail(code) {
     const key = pl_detailKey(code);
     if (!pl.details.has(key)) {
         const f = pl_filters();
-        pl.details.set(key, pl_req('/project-ledger/project/' + encodeURIComponent(code), { fiscal_year: pl.fy, book_id: f.book_id, accounts: f.accounts })
+        pl.details.set(key, pl_req('project-ledger/project/' + encodeURIComponent(code), { fiscal_year: pl.fy, book_id: f.book_id, accounts: f.accounts })
             .then(r => r.data).catch(e => { pl.details.delete(key); throw e; }));
     }
     return pl.details.get(key);

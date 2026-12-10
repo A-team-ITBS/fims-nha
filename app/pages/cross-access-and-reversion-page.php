@@ -68,7 +68,13 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
                     <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                New Movement
+                Request Movement
+            </button>
+            <button type="button" class="nha-btn-hdr" id="ca-btn-new-pool-hdr" style="display:none">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+                    <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Request New Pool
             </button>
             <button class="nha-btn-hdr" id="ca-btn-refresh" title="Refresh data">
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14">
@@ -81,7 +87,7 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
     </div>
 
     <!-- Summary cards — same blue-outline fims-stat-card family used across the app (Collections, Check Registry, Cash Position, FTLA Preparation) -->
-    <div class="fims-stat-grid" id="ca-stats" style="grid-template-columns:repeat(3,1fr)">
+    <div class="fims-stat-grid" id="ca-stats" style="grid-template-columns:repeat(4,1fr)">
         <div class="fims-stat-card fims-card-indigo" data-type="CROSS_ACCESS">
             <div class="fims-stat-top">
                 <span class="fims-stat-label">Cross Access</span>
@@ -106,6 +112,14 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
             <div class="fims-stat-value">—</div>
             <div class="fims-stat-sub">0 transaction(s) · Pending —</div>
         </div>
+        <div class="fims-stat-card fims-card-red" id="ca-stat-reversion" style="cursor:pointer" title="Click to view">
+            <div class="fims-stat-top">
+                <span class="fims-stat-label">Needs Reversion</span>
+                <span class="fims-stat-icon"><i class="fas fa-triangle-exclamation"></i></span>
+            </div>
+            <div class="fims-stat-value">—</div>
+            <div class="fims-stat-sub">0 overdue · 0 due soon</div>
+        </div>
     </div>
 
     <!-- Sub-tabs -->
@@ -117,6 +131,18 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
         <button type="button" class="nha-tab" data-tab="pooling" role="tab">
             <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z"/></svg>
             Cash Pooling
+        </button>
+        <button type="button" class="nha-tab" data-tab="movement-requests" role="tab">
+            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            Movement Requests
+        </button>
+        <button type="button" class="nha-tab" data-tab="pool-requests" role="tab">
+            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            Pool Requests
+        </button>
+        <button type="button" class="nha-tab" data-tab="reversion-monitoring" role="tab">
+            <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+            Needs Reversion
         </button>
     </div>
 
@@ -213,10 +239,6 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 </div>
                 <div class="nha-filter-group nha-filter-group-actions">
                     <button type="button" class="nha-btn nha-btn-outline" id="ca-pf-reset" title="Clear all filters">Reset</button>
-                    <button type="button" class="nha-btn nha-btn-primary" id="ca-btn-new-pool">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                        New Pool
-                    </button>
                 </div>
             </div>
         </div>
@@ -238,6 +260,113 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
             <div class="nha-pag-wrap">
                 <span id="ca-pools-pag-info">Showing 0 records</span>
                 <div class="nha-pag-btns" id="ca-pools-pag-controls"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ PANEL: Movement Requests ═══════════ -->
+    <div class="nha-panel" id="ca-panel-movement-requests">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="ca-mr-status" class="nha-filter-select">
+                        <option value="">All</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="REJECTED">Rejected</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl" id="ca-mr-table">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>Type</th><th>From Account</th><th>To Account</th>
+                            <th class="text-right">Amount</th><th>Purpose / Justification</th>
+                            <th>Requested</th><th class="text-center">Status</th><th class="text-center nha-th-actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ca-mr-tbody"><tr><td colspan="9" class="nha-empty">Loading…</td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span id="ca-mr-pag-info">Showing 0 records</span>
+                <div class="nha-pag-btns" id="ca-mr-pag-controls"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ PANEL: Pool Requests ═══════════ -->
+    <div class="nha-panel" id="ca-panel-pool-requests">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="ca-pr-status" class="nha-filter-select">
+                        <option value="">All</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="REJECTED">Rejected</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl" id="ca-pr-table">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>Pool Name</th><th class="text-center">Member Accounts</th>
+                            <th>Justification</th><th>Requested</th>
+                            <th class="text-center">Status</th><th class="text-center nha-th-actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ca-pr-tbody"><tr><td colspan="7" class="nha-empty">Loading…</td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span id="ca-pr-pag-info">Showing 0 records</span>
+                <div class="nha-pag-btns" id="ca-pr-pag-controls"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ PANEL: Reversion Monitoring ═══════════ -->
+    <div class="nha-panel" id="ca-panel-reversion-monitoring">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Urgency</label>
+                    <select id="ca-rv-urgency" class="nha-filter-select">
+                        <option value="">All</option>
+                        <option value="OVERDUE">Overdue</option>
+                        <option value="DUE_SOON">Due Soon</option>
+                        <option value="ON_TRACK">On Track</option>
+                        <option value="NO_DUE_DATE">No Due Date</option>
+                        <option value="REVERSED">Reversed</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl" id="ca-rv-table">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>FTLA No.</th><th>Date</th><th>From → To</th>
+                            <th class="text-right">Amount</th><th>Due Date</th>
+                            <th class="text-center">Urgency</th><th class="text-center nha-th-actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ca-rv-tbody"><tr><td colspan="8" class="nha-empty">Loading…</td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span id="ca-rv-pag-info">Showing 0 records</span>
+                <div class="nha-pag-btns" id="ca-rv-pag-controls"></div>
             </div>
         </div>
     </div>
@@ -293,6 +422,10 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                         <input type="date" class="form-control" id="ca-mv-repay-date">
                     </div>
                 </div>
+                <div class="nha-fg" id="ca-mv-reverses-group" style="display:none">
+                    <label class="form-label">Reverses Transfer *</label>
+                    <select class="form-control" id="ca-mv-reverses"><option value="">— Select the outstanding temporary transfer this reverses —</option></select>
+                </div>
                 <div class="nha-fg">
                     <label class="form-label">Purpose *</label>
                     <textarea class="form-control" id="ca-mv-purpose" rows="2"></textarea>
@@ -301,10 +434,37 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     <label class="form-label">Remarks</label>
                     <textarea class="form-control" id="ca-mv-remarks" rows="2"></textarea>
                 </div>
+                <div class="nha-fg" id="ca-mv-justification-group">
+                    <label class="form-label">Justification for this Request *</label>
+                    <textarea class="form-control" id="ca-mv-justification" rows="2" placeholder="Why this movement is needed"></textarea>
+                </div>
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" data-ca-close="ca-modal-movement">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="ca-mv-save">Save</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="ca-mv-save">Submit Request</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ MODAL: Reject Request (Movement/Pool) ═══════════ -->
+    <div class="nha-overlay" id="ca-modal-reject" role="dialog" aria-modal="true">
+        <div class="nha-modal u-modal-sm">
+            <div class="nha-modal-hdr">
+                <div><div class="nha-modal-title">Reject Request</div></div>
+                <button type="button" class="nha-modal-close" data-ca-close="ca-modal-reject">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="nha-modal-body">
+                <div id="ca-reject-error" style="display:none;margin-bottom:12px;padding:8px 12px;border-radius:7px;background:#FDECEC;color:#B42318;font-size:13px;"></div>
+                <div class="nha-fg">
+                    <label class="form-label">Reason for Rejection *</label>
+                    <textarea class="form-control" id="ca-reject-reason" rows="3"></textarea>
+                </div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-ghost" data-ca-close="ca-modal-reject">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="ca-reject-save">Reject</button>
             </div>
         </div>
     </div>
@@ -378,10 +538,14 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     </div>
                     <div id="ca-pool-members-list" style="display:flex;flex-wrap:wrap;gap:6px"></div>
                 </div>
+                <div class="nha-fg" id="ca-pool-justification-group">
+                    <label class="form-label">Justification for this Request *</label>
+                    <textarea class="form-control" id="ca-pool-justification" rows="2" placeholder="Why this Cash Pool is needed"></textarea>
+                </div>
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" data-ca-close="ca-modal-pool">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="ca-pool-save">Save</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="ca-pool-save">Submit Request</button>
             </div>
         </div>
     </div>
@@ -448,6 +612,9 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         wfMeta: {},
         mv: { page: 1, pageSize: 15, total: 0, records: [] },
         pools: { page: 1, pageSize: 15, total: 0, records: [] },
+        mr: { page: 1, pageSize: 15, total: 0, records: [] },
+        pr: { page: 1, pageSize: 15, total: 0, records: [] },
+        rv: { page: 1, pageSize: 15, total: 0, records: [] },
         currentPoolMembers: [], // the pool modal's working MEMBER-role list before save (Master is tracked separately, below)
         currentPoolMaster: '', // the pool modal's working Master-role bank_account_id before save
         detailId: null,
@@ -551,7 +718,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         try {
             const res = await apiGet(CA_API, 'stats');
             const d = res.data || {};
-            document.querySelectorAll('#ca-stats .fims-stat-card').forEach(card => {
+            document.querySelectorAll('#ca-stats .fims-stat-card[data-type]').forEach(card => {
                 const t = card.dataset.type;
                 const s = d[t] || {};
                 card.querySelector('.fims-stat-value').textContent = money(s.total_amount || 0);
@@ -559,7 +726,16 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                     `${fmtInt(s.transaction_count || 0)} transaction(s) · Pending ${money(s.pending_amount || 0)}`;
             });
         } catch (e) { /* non-critical */ }
+        try {
+            const res = await apiGet(CA_API, 'reversion-stats');
+            const d = res.data || {};
+            const card = $('ca-stat-reversion');
+            card.querySelector('.fims-stat-value').textContent = money(d.needs_reversion_amount || 0);
+            card.querySelector('.fims-stat-sub').textContent =
+                `${fmtInt((d.overdue && d.overdue.count) || 0)} overdue · ${fmtInt((d.due_soon && d.due_soon.count) || 0)} due soon`;
+        } catch (e) { /* non-critical */ }
     }
+    $('ca-stat-reversion')?.addEventListener('click', () => switchTab('reversion-monitoring'));
 
     // ══════════════════════════════════════════════════════
     // CASH MOVEMENTS (generic FTLA list, scoped to these transfer types)
@@ -631,10 +807,47 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     }
 
     // ── New / Edit Movement modal ──
+    let ca_outstandingTemporary = [];
+    async function loadOutstandingTemporaryTransfers(preselectId) {
+        const sel = $('ca-mv-reverses');
+        sel.innerHTML = '<option value="">Loading…</option>';
+        try {
+            const res = await apiGet(CA_API, 'outstanding-temporary-transfers');
+            ca_outstandingTemporary = res.data || [];
+            sel.innerHTML = '<option value="">— Select the outstanding temporary transfer this reverses —</option>' +
+                ca_outstandingTemporary.map(t => `<option value="${t.fund_transfer_id}">${esc(t.ftla_number)} — ${esc(t.to_bank_name)} ${esc(t.to_account_name)} → ${esc(t.from_bank_name)} ${esc(t.from_account_name)} (${money(t.transfer_amount)}, due ${esc(t.repayment_due_date || '—')})</option>`).join('');
+            if (preselectId) {
+                sel.value = preselectId;
+                // Reversing a specific outstanding temporary transfer (from the Reversion
+                // Monitoring list, or re-opening an existing REVERSION record for edit) —
+                // auto-fill From/To as the mirror of the original transfer's To/From.
+                const orig = ca_outstandingTemporary.find(t => String(t.fund_transfer_id) === String(preselectId));
+                if (orig && !$('ca-mv-id').value) {
+                    $('ca-mv-from').value = orig.to_bank_account_id || '';
+                    $('ca-mv-to').value = orig.from_bank_account_id || '';
+                    $('ca-mv-amount').value = orig.transfer_amount || '';
+                    formatAmountInput($('ca-mv-amount'));
+                    $('ca-mv-purpose').value = `Reversion of ${orig.ftla_number}`;
+                }
+            }
+        } catch (e) {
+            sel.innerHTML = '<option value="">Failed to load — ' + esc(e.message) + '</option>';
+        }
+    }
     function onMovementTypeChange() {
-        const isTemp = $('ca-mv-type').value === 'CROSS_ACCESS';
+        const type = $('ca-mv-type').value;
+        const isTemp = type === 'CROSS_ACCESS';
         $('ca-mv-temp-group').style.display = isTemp ? '' : 'none';
         if (!isTemp) { $('ca-mv-temp').checked = false; $('ca-mv-repay-wrap').style.display = 'none'; }
+
+        const isReversion = type === 'REVERSION';
+        $('ca-mv-reverses-group').style.display = isReversion ? '' : 'none';
+        // Skipped when editing an existing REVERSION — openMovementModal() fixes that field to a
+        // single static (already-reversed) option right after calling this, which the dynamic
+        // "still outstanding" list would otherwise overwrite once its fetch resolves.
+        if (isReversion && !($('ca-mv-id').value && $('ca-mv-type').value === 'REVERSION')) {
+            loadOutstandingTemporaryTransfers($('ca-mv-reverses').dataset.prefill || '');
+        }
     }
     $('ca-mv-type')?.addEventListener('change', onMovementTypeChange);
     $('ca-mv-temp')?.addEventListener('change', e => { $('ca-mv-repay-wrap').style.display = e.target.checked ? '' : 'none'; });
@@ -653,16 +866,21 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     $('ca-mv-from')?.addEventListener('change', e => showAccountBalanceHint(e.target.value, 'ca-mv-from-hint'));
     $('ca-mv-to')?.addEventListener('change', e => showAccountBalanceHint(e.target.value, 'ca-mv-to-hint'));
 
-    function openMovementModal(prefillId) {
+    function openMovementModal(prefillId, reversesId) {
         $('ca-mv-error').style.display = 'none';
-        ['ca-mv-id', 'ca-mv-ftla-number', 'ca-mv-from', 'ca-mv-to', 'ca-mv-amount', 'ca-mv-purpose', 'ca-mv-remarks', 'ca-mv-repay-date'].forEach(id => { const el = $(id); if (el) el.value = ''; });
-        $('ca-mv-type').value = 'CROSS_ACCESS';
+        ['ca-mv-id', 'ca-mv-ftla-number', 'ca-mv-from', 'ca-mv-to', 'ca-mv-amount', 'ca-mv-purpose', 'ca-mv-remarks', 'ca-mv-repay-date', 'ca-mv-justification'].forEach(id => { const el = $(id); if (el) el.value = ''; });
+        $('ca-mv-type').value = reversesId ? 'REVERSION' : 'CROSS_ACCESS';
         $('ca-mv-date').value = new Date().toISOString().slice(0, 10);
         $('ca-mv-temp').checked = false;
         $('ca-mv-from-hint').textContent = '';
         $('ca-mv-to-hint').textContent = '';
+        $('ca-mv-reverses').dataset.prefill = reversesId || '';
         onMovementTypeChange();
-        $('ca-mv-title').textContent = prefillId ? 'Edit Movement' : 'New Movement';
+        // Creating is now a Request (approval creates the real FTLA — see CrossAccessService::
+        // approveMovementRequest()); editing an existing movement is untouched, no request involved.
+        $('ca-mv-title').textContent = prefillId ? 'Edit Movement' : 'Request Movement';
+        $('ca-mv-save').textContent = prefillId ? 'Save' : 'Submit Request';
+        $('ca-mv-justification-group').style.display = prefillId ? 'none' : '';
         $('ca-mv-from').disabled = false;
         if (prefillId) {
             const r = ca.mv.records.find(x => String(x.fund_transfer_id) === String(prefillId));
@@ -681,6 +899,17 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 $('ca-mv-repay-date').value = (r.repayment_due_date || '').slice(0, 10);
                 onMovementTypeChange();
                 if (r.is_temporary) $('ca-mv-repay-wrap').style.display = '';
+                // Editing an existing REVERSION: the transfer it reverses is, by definition, no
+                // longer "outstanding" (this very row is what reversed it), so it won't be in the
+                // picker's options — show it as a fixed, disabled single option instead of
+                // silently failing to select a value with no matching <option>.
+                if (r.transfer_type === 'REVERSION' && r.reverses_transfer_id) {
+                    const sel = $('ca-mv-reverses');
+                    sel.innerHTML = `<option value="${r.reverses_transfer_id}" selected>Transfer #${r.reverses_transfer_id}</option>`;
+                    sel.disabled = true;
+                } else {
+                    $('ca-mv-reverses').disabled = false;
+                }
             }
         }
         openModal('ca-modal-movement');
@@ -688,6 +917,41 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
     async function saveMovement() {
         const id = $('ca-mv-id').value;
+        const errEl = $('ca-mv-error');
+        errEl.style.display = 'none';
+
+        if (!id) {
+            // Creating is now a Request — CrossAccessService::requestMovement() validates the
+            // same required fields; Approve is what actually creates the FTLA (always DRAFT,
+            // same as the old direct-create path).
+            const reqBody = {
+                transfer_type: $('ca-mv-type').value,
+                transfer_date: $('ca-mv-date').value,
+                from_bank_account_id: $('ca-mv-from').value || null,
+                to_bank_account_id: $('ca-mv-to').value || null,
+                transfer_amount: parseAmount($('ca-mv-amount').value),
+                purpose: $('ca-mv-purpose').value.trim(),
+                justification: $('ca-mv-justification').value.trim(),
+                reverses_transfer_id: $('ca-mv-type').value === 'REVERSION' ? ($('ca-mv-reverses').value || null) : null,
+            };
+            if (!reqBody.to_bank_account_id) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
+            if (!(reqBody.transfer_amount > 0)) { errEl.textContent = 'Transfer Amount must be greater than zero.'; errEl.style.display = ''; return; }
+            if (!reqBody.purpose) { errEl.textContent = 'Purpose is required.'; errEl.style.display = ''; return; }
+            if (!reqBody.justification) { errEl.textContent = 'A justification for this request is required.'; errEl.style.display = ''; return; }
+            if (reqBody.transfer_type === 'REVERSION' && !reqBody.reverses_transfer_id) { errEl.textContent = 'Select which outstanding transfer this Reversion reverses.'; errEl.style.display = ''; return; }
+            try {
+                const res = await apiPost(CA_API, 'movement-requests', reqBody);
+                toast(res.message || 'Movement Request submitted.', 'success');
+                closeModal('ca-modal-movement');
+                if (tabLoaded.movementRequests) loadMovementRequests();
+                loadStats();
+            } catch (e) {
+                errEl.textContent = e.message;
+                errEl.style.display = '';
+            }
+            return;
+        }
+
         const body = {
             transfer_type: $('ca-mv-type').value,
             transfer_date: $('ca-mv-date').value,
@@ -699,17 +963,13 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             is_temporary: $('ca-mv-temp').checked,
             repayment_due_date: $('ca-mv-repay-date').value || null,
             ftla_number: $('ca-mv-ftla-number').value.trim(),
+            reverses_transfer_id: $('ca-mv-type').value === 'REVERSION' ? ($('ca-mv-reverses').value || null) : null,
         };
-        // Cross Access / Inter-Account / Reversion movements are always created as DRAFT so
-        // they land in FTLA Preparation for review before anyone submits them for approval.
-        if (!id) body.status = 'DRAFT';
-        const errEl = $('ca-mv-error');
-        errEl.style.display = 'none';
         if (!body.to_bank_account_id) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
         if (!(body.transfer_amount > 0)) { errEl.textContent = 'Transfer Amount must be greater than zero.'; errEl.style.display = ''; return; }
         if (!body.purpose) { errEl.textContent = 'Purpose is required.'; errEl.style.display = ''; return; }
         try {
-            const res = await apiPost(FTLA_API, id ? `update/${id}` : 'add', body);
+            const res = await apiPost(FTLA_API, `update/${id}`, body);
             toast(res.message || 'Movement saved.', 'success');
             closeModal('ca-modal-movement');
             loadMovements();
@@ -881,11 +1141,15 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
     function openPoolModal(poolId) {
         $('ca-pool-error').style.display = 'none';
-        ['ca-pool-id', 'ca-pool-name', 'ca-pool-eff-date', 'ca-pool-description', 'ca-pool-approvers'].forEach(id => { const el = $(id); if (el) el.value = ''; });
+        ['ca-pool-id', 'ca-pool-name', 'ca-pool-eff-date', 'ca-pool-description', 'ca-pool-approvers', 'ca-pool-justification'].forEach(id => { const el = $(id); if (el) el.value = ''; });
         $('ca-pool-status').value = 'ACTIVE';
         ca.currentPoolMembers = [];
         ca.currentPoolMaster = '';
-        $('ca-pool-title').textContent = poolId ? 'Edit Cash Pool' : 'New Cash Pool';
+        // Creating is now a Request (approval creates the real Cash Pool — see
+        // CrossAccessService::approvePoolRequest()); editing an existing pool is untouched.
+        $('ca-pool-title').textContent = poolId ? 'Edit Cash Pool' : 'Request New Cash Pool';
+        $('ca-pool-save').textContent = poolId ? 'Save' : 'Submit Request';
+        $('ca-pool-justification-group').style.display = poolId ? 'none' : '';
         if (poolId) {
             const r = ca.pools.records.find(x => String(x.pool_id) === String(poolId));
             apiGet(CA_API, `pools/${poolId}`).then(res => {
@@ -919,16 +1183,41 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             errEl.style.display = '';
             return;
         }
+        const memberAccounts = [{ bank_account_id: parseInt(ca.currentPoolMaster, 10), role: 'MASTER' }, ...ca.currentPoolMembers];
+
+        if (!id) {
+            const justification = $('ca-pool-justification').value.trim();
+            if (!justification) { errEl.textContent = 'A justification for this request is required.'; errEl.style.display = ''; return; }
+            const reqBody = {
+                pool_name: poolName,
+                effective_date: $('ca-pool-eff-date').value || null,
+                description: $('ca-pool-description').value.trim(),
+                authorized_approvers: $('ca-pool-approvers').value.trim(),
+                member_accounts: memberAccounts,
+                justification: justification,
+            };
+            try {
+                const res = await apiPost(CA_API, 'pool-requests', reqBody);
+                toast(res.message || 'Pool Request submitted.', 'success');
+                closeModal('ca-modal-pool');
+                if (tabLoaded.poolRequests) loadPoolRequests();
+            } catch (e) {
+                errEl.textContent = e.message;
+                errEl.style.display = '';
+            }
+            return;
+        }
+
         const body = {
             pool_name: poolName,
             effective_date: $('ca-pool-eff-date').value || null,
             status: $('ca-pool-status').value,
             description: $('ca-pool-description').value.trim(),
             authorized_approvers: $('ca-pool-approvers').value.trim(),
-            member_accounts: [{ bank_account_id: parseInt(ca.currentPoolMaster, 10), role: 'MASTER' }, ...ca.currentPoolMembers],
+            member_accounts: memberAccounts,
         };
         try {
-            const res = await apiPost(CA_API, id ? `pools/${id}` : 'pools', body);
+            const res = await apiPost(CA_API, `pools/${id}`, body);
             toast(res.message || 'Cash Pool saved.', 'success');
             closeModal('ca-modal-pool');
             loadPools();
@@ -1062,14 +1351,292 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     });
 
     // ══════════════════════════════════════════════════════
+    // MOVEMENT REQUESTS — Cash Movements creation now goes through here first
+    // (see saveMovement()'s request-vs-edit branch above). Approve calls
+    // FtlaService::create() server-side; Reject requires a reason.
+    // ══════════════════════════════════════════════════════
+    const REQ_STATUS_BADGE = { PENDING: 'nha-bdg-amber', APPROVED: 'nha-bdg-green', REJECTED: 'nha-bdg-red' };
+
+    async function loadMovementRequests() {
+        const tbody = $('ca-mr-tbody');
+        tbody.innerHTML = '<tr><td colspan="9" class="nha-empty">Loading…</td></tr>';
+        const params = new URLSearchParams({ page: ca.mr.page, page_size: ca.mr.pageSize, status: $('ca-mr-status').value || '' });
+        try {
+            const res = await apiGet(CA_API, `movement-requests?${params}`);
+            ca.mr.records = res.data || [];
+            ca.mr.total = res.total || 0;
+            renderMovementRequests();
+            renderMovementRequestsPagination();
+        } catch (e) {
+            tbody.innerHTML = `<tr><td colspan="9" class="nha-empty" style="color:var(--red)">Failed to load: ${esc(e.message)}</td></tr>`;
+        }
+    }
+
+    function renderMovementRequests() {
+        const tbody = $('ca-mr-tbody');
+        const offset = (ca.mr.page - 1) * ca.mr.pageSize;
+        if (!ca.mr.records.length) {
+            tbody.innerHTML = '<tr><td colspan="9" class="nha-empty">No Movement Requests found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = ca.mr.records.map((r, i) => `
+            <tr>
+                <td class="nha-td-seq">${offset + i + 1}</td>
+                <td>${esc(TYPE_LABEL[r.transfer_type] || r.transfer_type || '—')}</td>
+                <td>${r.from_bank_name ? esc(r.from_bank_name) + ' — ' + esc(r.from_account_name) : '—'}</td>
+                <td>${esc(r.to_bank_name)} — ${esc(r.to_account_name)}</td>
+                <td class="text-right nha-amt">${money(r.transfer_amount)}</td>
+                <td><div>${esc(r.purpose)}</div><small class="u-text-xs" style="color:var(--muted)">${esc(r.justification)}</small></td>
+                <td>${esc((r.requested_at || '').slice(0, 10))}</td>
+                <td class="text-center"><span class="nha-bdg ${REQ_STATUS_BADGE[r.status] || 'nha-bdg-gray'}">${esc(r.status)}</span></td>
+                <td class="text-center">
+                    ${r.status === 'PENDING' ? `
+                        <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.approveMovementRequest(${r.request_id})">Approve</button>
+                        <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openRejectModal('movement', ${r.request_id})">Reject</button>
+                    ` : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
+                </td>
+            </tr>`).join('');
+    }
+
+    function renderMovementRequestsPagination() {
+        const info = $('ca-mr-pag-info'), ctrl = $('ca-mr-pag-controls');
+        const from = ca.mr.total ? (ca.mr.page - 1) * ca.mr.pageSize + 1 : 0;
+        const to = Math.min(ca.mr.page * ca.mr.pageSize, ca.mr.total);
+        info.textContent = ca.mr.total ? `Showing ${from}–${to} of ${ca.mr.total} records` : 'Showing 0 records';
+        const pages = Math.ceil(ca.mr.total / ca.mr.pageSize) || 1;
+        let html = '';
+        for (let p = 1; p <= pages; p++) {
+            if (pages > 7 && Math.abs(p - ca.mr.page) > 2 && p !== 1 && p !== pages) {
+                if (p === 2 || p === pages - 1) html += '<span class="nha-pag-ellipsis">…</span>';
+                continue;
+            }
+            html += `<button class="nha-pag-btn${p === ca.mr.page ? ' active' : ''}" data-p="${p}">${p}</button>`;
+        }
+        ctrl.innerHTML = html;
+        ctrl.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { ca.mr.page = parseInt(b.dataset.p, 10); loadMovementRequests(); }));
+    }
+
+    async function approveMovementRequest(id) {
+        const run = async () => {
+            try {
+                const res = await apiPost(CA_API, `movement-requests/${id}/approve`, {});
+                toast(res.message || 'Movement Request approved.', 'success');
+                loadMovementRequests();
+                loadMovements();
+                loadStats();
+                if (tabLoaded.reversionMonitoring) loadReversionMonitoring();
+            } catch (e) {
+                toast('Failed to approve: ' + e.message, 'error');
+            }
+        };
+        if (typeof nha_confirm === 'function') {
+            nha_confirm('Approve Movement Request', 'This will create the real FTLA (as Draft). Continue?', 'Approve', 'navy', run);
+        } else if (confirm('Approve this Movement Request? This will create the real FTLA.')) {
+            run();
+        }
+    }
+
+    $('ca-mr-status')?.addEventListener('change', () => { ca.mr.page = 1; loadMovementRequests(); });
+
+    // ══════════════════════════════════════════════════════
+    // POOL REQUESTS — Cash Pool creation now goes through here first (see
+    // savePool()'s request-vs-edit branch above). Approve calls createPool()
+    // server-side; Reject requires a reason.
+    // ══════════════════════════════════════════════════════
+    async function loadPoolRequests() {
+        const tbody = $('ca-pr-tbody');
+        tbody.innerHTML = '<tr><td colspan="7" class="nha-empty">Loading…</td></tr>';
+        const params = new URLSearchParams({ page: ca.pr.page, page_size: ca.pr.pageSize, status: $('ca-pr-status').value || '' });
+        try {
+            const res = await apiGet(CA_API, `pool-requests?${params}`);
+            ca.pr.records = res.data || [];
+            ca.pr.total = res.total || 0;
+            renderPoolRequests();
+            renderPoolRequestsPagination();
+        } catch (e) {
+            tbody.innerHTML = `<tr><td colspan="7" class="nha-empty" style="color:var(--red)">Failed to load: ${esc(e.message)}</td></tr>`;
+        }
+    }
+
+    function renderPoolRequests() {
+        const tbody = $('ca-pr-tbody');
+        const offset = (ca.pr.page - 1) * ca.pr.pageSize;
+        if (!ca.pr.records.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="nha-empty">No Pool Requests found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = ca.pr.records.map((r, i) => `
+            <tr>
+                <td class="nha-td-seq">${offset + i + 1}</td>
+                <td><strong>${esc(r.pool_name)}</strong></td>
+                <td class="text-center"><span class="nha-bdg nha-bdg-blue">${r.member_count || 0}</span></td>
+                <td>${esc(r.justification)}</td>
+                <td>${esc((r.requested_at || '').slice(0, 10))}</td>
+                <td class="text-center"><span class="nha-bdg ${REQ_STATUS_BADGE[r.status] || 'nha-bdg-gray'}">${esc(r.status)}</span></td>
+                <td class="text-center">
+                    ${r.status === 'PENDING' ? `
+                        <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.approvePoolRequest(${r.request_id})">Approve</button>
+                        <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openRejectModal('pool', ${r.request_id})">Reject</button>
+                    ` : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
+                </td>
+            </tr>`).join('');
+    }
+
+    function renderPoolRequestsPagination() {
+        const info = $('ca-pr-pag-info'), ctrl = $('ca-pr-pag-controls');
+        const from = ca.pr.total ? (ca.pr.page - 1) * ca.pr.pageSize + 1 : 0;
+        const to = Math.min(ca.pr.page * ca.pr.pageSize, ca.pr.total);
+        info.textContent = ca.pr.total ? `Showing ${from}–${to} of ${ca.pr.total} records` : 'Showing 0 records';
+        const pages = Math.ceil(ca.pr.total / ca.pr.pageSize) || 1;
+        let html = '';
+        for (let p = 1; p <= pages; p++) {
+            if (pages > 7 && Math.abs(p - ca.pr.page) > 2 && p !== 1 && p !== pages) {
+                if (p === 2 || p === pages - 1) html += '<span class="nha-pag-ellipsis">…</span>';
+                continue;
+            }
+            html += `<button class="nha-pag-btn${p === ca.pr.page ? ' active' : ''}" data-p="${p}">${p}</button>`;
+        }
+        ctrl.innerHTML = html;
+        ctrl.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { ca.pr.page = parseInt(b.dataset.p, 10); loadPoolRequests(); }));
+    }
+
+    async function approvePoolRequest(id) {
+        const run = async () => {
+            try {
+                const res = await apiPost(CA_API, `pool-requests/${id}/approve`, {});
+                toast(res.message || 'Pool Request approved.', 'success');
+                loadPoolRequests();
+                if (tabLoaded.pooling) loadPools();
+            } catch (e) {
+                toast('Failed to approve: ' + e.message, 'error');
+            }
+        };
+        if (typeof nha_confirm === 'function') {
+            nha_confirm('Approve Pool Request', 'This will create the real Cash Pool. Continue?', 'Approve', 'navy', run);
+        } else if (confirm('Approve this Pool Request? This will create the real Cash Pool.')) {
+            run();
+        }
+    }
+
+    $('ca-pr-status')?.addEventListener('change', () => { ca.pr.page = 1; loadPoolRequests(); });
+
+    // ── Shared Reject modal (Movement Requests + Pool Requests) ──
+    let caRejectState = null; // { kind: 'movement' | 'pool', id }
+    function openRejectModal(kind, id) {
+        caRejectState = { kind, id };
+        $('ca-reject-reason').value = '';
+        $('ca-reject-error').style.display = 'none';
+        openModal('ca-modal-reject');
+    }
+    $('ca-reject-save')?.addEventListener('click', async function () {
+        if (!caRejectState) return;
+        const errEl = $('ca-reject-error');
+        const reason = $('ca-reject-reason').value.trim();
+        if (!reason) { errEl.textContent = 'A reason is required.'; errEl.style.display = ''; return; }
+        errEl.style.display = 'none';
+        const { kind, id } = caRejectState;
+        const endpoint = kind === 'pool' ? `pool-requests/${id}/reject` : `movement-requests/${id}/reject`;
+        try {
+            const res = await apiPost(CA_API, endpoint, { rejection_reason: reason });
+            toast(res.message || 'Request rejected.', 'success');
+            closeModal('ca-modal-reject');
+            if (kind === 'pool') loadPoolRequests(); else loadMovementRequests();
+        } catch (e) {
+            errEl.textContent = e.message;
+            errEl.style.display = '';
+        }
+    });
+
+    // ══════════════════════════════════════════════════════
+    // REVERSION MONITORING — is_temporary CROSS_ACCESS/INTER_ACCOUNT transfers overdue or due
+    // soon for their own REVERSION movement (see fims.fund_transfers.reverses_transfer_id —
+    // "02 - alter_table/90" — for how "already reversed" is determined for real).
+    // ══════════════════════════════════════════════════════
+    const URGENCY_BADGE = { OVERDUE: 'nha-bdg-red', DUE_SOON: 'nha-bdg-amber', ON_TRACK: 'nha-bdg-green', NO_DUE_DATE: 'nha-bdg-gray', REVERSED: 'nha-bdg-blue' };
+    const URGENCY_LABEL = { OVERDUE: 'Overdue', DUE_SOON: 'Due Soon', ON_TRACK: 'On Track', NO_DUE_DATE: 'No Due Date', REVERSED: 'Reversed' };
+
+    async function loadReversionMonitoring() {
+        const tbody = $('ca-rv-tbody');
+        tbody.innerHTML = '<tr><td colspan="8" class="nha-empty">Loading…</td></tr>';
+        const params = new URLSearchParams({ page: ca.rv.page, page_size: ca.rv.pageSize, urgency: $('ca-rv-urgency').value || '' });
+        try {
+            const res = await apiGet(CA_API, `reversion-monitoring?${params}`);
+            ca.rv.records = res.data || [];
+            ca.rv.total = res.total || 0;
+            renderReversionMonitoring();
+            renderReversionMonitoringPagination();
+        } catch (e) {
+            tbody.innerHTML = `<tr><td colspan="8" class="nha-empty" style="color:var(--red)">Failed to load: ${esc(e.message)}</td></tr>`;
+        }
+    }
+
+    function renderReversionMonitoring() {
+        const tbody = $('ca-rv-tbody');
+        const offset = (ca.rv.page - 1) * ca.rv.pageSize;
+        if (!ca.rv.records.length) {
+            tbody.innerHTML = '<tr><td colspan="8" class="nha-empty">No temporary transfers found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = ca.rv.records.map((r, i) => `
+            <tr>
+                <td class="nha-td-seq">${offset + i + 1}</td>
+                <td><a href="javascript:void(0)" class="nha-tbl-link nha-mono" onclick="CA.openDetail(${r.fund_transfer_id})">${esc(r.ftla_number || '—')}</a></td>
+                <td>${esc((r.transfer_date || '').slice(0, 10))}</td>
+                <td>${esc(r.from_bank_name)} ${esc(r.from_account_name)} → ${esc(r.to_bank_name)} ${esc(r.to_account_name)}</td>
+                <td class="text-right nha-amt">${money(r.transfer_amount)}</td>
+                <td>${esc((r.repayment_due_date || '').slice(0, 10)) || '—'}</td>
+                <td class="text-center"><span class="nha-bdg ${URGENCY_BADGE[r.urgency] || 'nha-bdg-gray'}">${esc(URGENCY_LABEL[r.urgency] || r.urgency)}</span></td>
+                <td class="text-center">
+                    ${r.urgency === 'REVERSED'
+                        ? `<small class="u-text-xs">via ${esc(r.reversed_by_ftla_number || '—')}</small>`
+                        : `<button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.createReversion(${r.fund_transfer_id})">Create Reversion</button>`}
+                </td>
+            </tr>`).join('');
+    }
+
+    function renderReversionMonitoringPagination() {
+        const info = $('ca-rv-pag-info'), ctrl = $('ca-rv-pag-controls');
+        const from = ca.rv.total ? (ca.rv.page - 1) * ca.rv.pageSize + 1 : 0;
+        const to = Math.min(ca.rv.page * ca.rv.pageSize, ca.rv.total);
+        info.textContent = ca.rv.total ? `Showing ${from}–${to} of ${ca.rv.total} records` : 'Showing 0 records';
+        const pages = Math.ceil(ca.rv.total / ca.rv.pageSize) || 1;
+        let html = '';
+        for (let p = 1; p <= pages; p++) {
+            if (pages > 7 && Math.abs(p - ca.rv.page) > 2 && p !== 1 && p !== pages) {
+                if (p === 2 || p === pages - 1) html += '<span class="nha-pag-ellipsis">…</span>';
+                continue;
+            }
+            html += `<button class="nha-pag-btn${p === ca.rv.page ? ' active' : ''}" data-p="${p}">${p}</button>`;
+        }
+        ctrl.innerHTML = html;
+        ctrl.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { ca.rv.page = parseInt(b.dataset.p, 10); loadReversionMonitoring(); }));
+    }
+
+    function createReversion(transferId) {
+        openMovementModal(null, transferId);
+    }
+
+    $('ca-rv-urgency')?.addEventListener('change', () => { ca.rv.page = 1; loadReversionMonitoring(); });
+
+    // ══════════════════════════════════════════════════════
     // TABS / FILTERS / INIT
     // ══════════════════════════════════════════════════════
-    const tabLoaded = { movements: false, pooling: false };
+    const tabLoaded = { movements: false, pooling: false, movementRequests: false, poolRequests: false, reversionMonitoring: false };
     function switchTab(tab) {
         document.querySelectorAll('#ca-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
         $('ca-panel-movements').classList.toggle('active', tab === 'movements');
         $('ca-panel-pooling').classList.toggle('active', tab === 'pooling');
+        $('ca-panel-movement-requests').classList.toggle('active', tab === 'movement-requests');
+        $('ca-panel-pool-requests').classList.toggle('active', tab === 'pool-requests');
+        $('ca-panel-reversion-monitoring').classList.toggle('active', tab === 'reversion-monitoring');
+        // The header's "Request …" action button is tab-aware — only the one relevant to the
+        // active tab shows, instead of always showing Request Movement regardless of tab.
+        $('ca-btn-new-movement').style.display = tab === 'movements' ? '' : 'none';
+        $('ca-btn-new-pool-hdr').style.display = tab === 'pooling' ? '' : 'none';
         if (tab === 'pooling' && !tabLoaded.pooling) { tabLoaded.pooling = true; loadPools(); }
+        if (tab === 'movement-requests' && !tabLoaded.movementRequests) { tabLoaded.movementRequests = true; loadMovementRequests(); }
+        if (tab === 'pool-requests' && !tabLoaded.poolRequests) { tabLoaded.poolRequests = true; loadPoolRequests(); }
+        if (tab === 'reversion-monitoring' && !tabLoaded.reversionMonitoring) { tabLoaded.reversionMonitoring = true; loadReversionMonitoring(); }
     }
     $('ca-tabs').addEventListener('click', e => { const b = e.target.closest('.nha-tab'); if (b) switchTab(b.dataset.tab); });
 
@@ -1098,11 +1665,15 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     });
 
     $('ca-btn-new-movement')?.addEventListener('click', () => openMovementModal(null));
-    $('ca-btn-new-pool')?.addEventListener('click', () => openPoolModal(null));
+    $('ca-btn-new-pool-hdr')?.addEventListener('click', () => openPoolModal(null));
     $('ca-btn-refresh')?.addEventListener('click', () => { loadStats(); loadMovements(); if (tabLoaded.pooling) loadPools(); });
 
     // Exposed for inline onclick= handlers in rendered table rows.
-    window.CA = { openDetail, openMovement: openMovementModal, openPool: openPoolModal, deletePool, openPoolMovement: openPoolMovementModal, removePoolMember };
+    window.CA = {
+        openDetail, openMovement: openMovementModal, openPool: openPoolModal, deletePool,
+        openPoolMovement: openPoolMovementModal, removePoolMember,
+        approveMovementRequest, approvePoolRequest, openRejectModal, createReversion,
+    };
 
     document.addEventListener('DOMContentLoaded', async () => {
         await Promise.all([loadWorkflowMeta(), loadBankAccounts()]);

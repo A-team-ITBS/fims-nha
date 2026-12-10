@@ -11,7 +11,8 @@ $BudgetAllocationService = new BudgetAllocationService();
  * Query-string filters shared by /all and /list.
  * search, fiscal_year, status_id, status (a status name, e.g. Approved), allocation_type, exclude_id,
  * document_type (CO / COE / CO,COE), class_totals (1: each row also carries ps_total / mooe_total / equipment_total), category_id, requesting_rc_id / requesting_district_id (narrow to one requesting office / district —
- * on top of the office scope below, so they never widen it), sort_by / sort_dir (list only: see BudgetAllocationService::orderSql()).
+ * on top of the office scope below, so they never widen it), with_balance (1: only rows still holding an active
+ * earmark — see BudgetAllocationService::fetchAlls()), sort_by / sort_dir (list only: see BudgetAllocationService::orderSql()).
  */
 $budgetAllocationFilters = static function (array $p): array {
     return [
@@ -21,6 +22,7 @@ $budgetAllocationFilters = static function (array $p): array {
         'status' => (string) ($p['status'] ?? ''),
         'allocation_type' => (string) ($p['allocation_type'] ?? ''),
         'exclude_id' => $p['exclude_id'] ?? null,
+        'with_balance' => $p['with_balance'] ?? null,
         'document_type' => (string) ($p['document_type'] ?? ''),
         'class_totals' => $p['class_totals'] ?? null,
         'category_id' => $p['category_id'] ?? null,

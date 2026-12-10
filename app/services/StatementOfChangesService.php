@@ -6,83 +6,190 @@ use PHPMaker2024\FIMS as App;
 
 /**
  * Statement of Changes in Net Assets/Equity — read-only, built from fims.general_ledger +
- * fims.chart_of_accounts (no new tables). Shares BalanceSheetService's cumulative-equity
- * convention (see that file's "Net Surplus/(Deficit) — unclosed" note) so the two reports agree
- * and this one's Closing Balance for year Y always equals its own Opening Balance for year Y+1,
- * whether or not NHA has posted year-end closing JEVs that sweep revenue/expense into equity.
+ * fims.opening_balances + fims.chart_of_accounts (no new tables). Uses the same position rule as
+ * BalanceSheetService (see its anchorCte()), so the two reports agree.
  *
- * How the numbers are derived
- *   - Equity(y)   = actual 3-xx GL postings, cumulative through year y (credit - debit; equity is
- *                   credit-normal, same sign convention as BalanceSheetService's equity section).
- *   - Unclosed(y) = revenue (4-xx) minus expense (5-xx), cumulative through year y — i.e. every
- *                   year's operating result that hasn't (yet) been closed into a 3-xx account.
- *                   Cumulative, not just the requested year, for the same reason
- *                   BalanceSheetService sums it cumulatively: once closing JEVs start being
- *                   posted, Unclosed(y) naturally shrinks toward 0 without any code change here.
- *   - Opening Balance (Jan 1 of fiscal year Y)  = Equity(Y-1) + Unclosed(Y-1)
- *   - Closing Balance (Dec 31 of fiscal year Y) = Equity(Y)   + Unclosed(Y)
- *   - Surplus/(Deficit) for the period = Unclosed(Y) - Unclosed(Y-1), i.e. just Y's own
- *     revenue/expense result (not cumulative) — the line NHA actually wants to see move.
- *   - Adjustments = Equity(Y) - Equity(Y-1), i.e. whatever was posted directly to a 3-xx account
- *     during year Y itself (capital contributions, dividends, impairment, prior-year
- *     adjustments, or a closing JEV). The chart doesn't tag these by sub-type, so today they
- *     all land in this one catch-all line; Dividends/Impairment/etc. stay at 0 until Accounting
- *     tags those postings distinctly (e.g. by sl_code or a dedicated adjustment type).
- *   - Opening + Surplus/(Deficit) + Adjustments = Closing, by construction.
+ * How the numbers are derived — per book, then summed across the books shown
+ *   - Components (by account code, never by title): 3-01-01-010 and 3-07 -> surplus (Accumulated
+ *     Surplus) | 3-01-01-020 -> gov_equity | 3-01-01-030 -> contributed_capital | 3-02 ->
+ *     revaluation_surplus | any other 3-xx -> other | 4-xx / 5-xx -> unclosed (revenue - expense not
+ *     yet closed into a 3-xx account; it belongs to Accumulated Surplus). Amounts are credit - debit.
+ *   - BALANCE AT JANUARY 1 of year Y:
+ *       the book has an Opening Balance for Y (fims.opening_balances — its record-only OPENING JEV,
+ *       alter 93) -> that Opening Balance, as entered or carried forward by Closing Balance;
+ *       otherwise -> the position at the end of Y-1 = the book's latest Opening Balance before Y (its
+ *       anchor) + its GL postings from the anchor year through Y-1 (every posting, with no anchor).
+ *     An Opening Balance is the book's whole position at the start of its year, so postings before it
+ *     are already inside it — adding them again would count them twice.
+ *   - Movements during Y = Y's GL postings, split by whether they belong to the year's Closing Entry
+ *     (a CLOSING JEV, ClosingBalanceService, dated Dec 31 of Y). The Closing Entry only moves the
+ *     year's revenue/expense result into Equity (3-01-01-020): it is shown on its own line, which nets
+ *     to zero, so "Surplus/(Deficit) for the period" still shows the year's actual result.
+ *   - BALANCE AT DECEMBER 31 of Y = January 1 + every movement, by construction.
+ * Opening Balances carry only Asset/Liability/Equity accounts; only their 3-xx lines matter here.
  */
 class StatementOfChangesService
 {
     private string $tableGl  = 'fims.general_ledger';
     private string $tableCoa = 'fims.chart_of_accounts';
 
-    /** Equity(y)/Unclosed(y) through both {$fy} and {$fy}-1, plus Unclosed's {$fy}-only slice,
-     *  in one pass over the GL. $bookFilter is "" (all books) or "AND g.book_id = N". */
-    private function equitySql(string $yr, int $fy, string $bookFilter): string
-    {
-        $prev = $fy - 1;
+    private const COMPONENTS = ['surplus', 'gov_equity', 'contributed_capital', 'revaluation_surplus', 'other', 'unclosed'];
 
-        return "SELECT
-                    SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '3' AND {$yr} <= {$fy}   THEN g.credit - g.debit ELSE 0 END) AS equity_cur,
-                    SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '3' AND {$yr} <= {$prev} THEN g.credit - g.debit ELSE 0 END) AS equity_prev,
-                    SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '4' AND {$yr} <= {$fy}   THEN -(g.debit - g.credit)
-                             WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '5' AND {$yr} <= {$fy}   THEN g.debit - g.credit ELSE 0 END) AS unclosed_cur,
-                    SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '4' AND {$yr} <= {$prev} THEN -(g.debit - g.credit)
-                             WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '5' AND {$yr} <= {$prev} THEN g.debit - g.credit ELSE 0 END) AS unclosed_prev
-                 FROM {$this->tableGl} g
-                 JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-                 WHERE LEFT(LTRIM(c.account_code, '0'), 1) IN ('3', '4', '5')
-                   {$bookFilter}";
+    /** Equity columns of the SCNAE view, in display order. 'other' is only returned when something is posted to it. */
+    private const EQUITY_COLUMNS = [
+        'surplus'             => 'Accumulated Surplus',
+        'gov_equity'          => 'Government Equity',
+        'contributed_capital' => 'Contributed Capital',
+        'revaluation_surplus' => 'Revaluation Surplus',
+        'other'               => 'Other Equity',
+    ];
+
+    /** SQL: the component of chart row `c` (see the class doc comment). */
+    private function componentSql(): string
+    {
+        $acc = "LTRIM(c.account_code, '0')";
+
+        return "CASE WHEN LEFT({$acc}, 1) IN ('4', '5') THEN 'unclosed'
+                     WHEN {$acc} LIKE '3-01-01-010%' OR {$acc} LIKE '3-07%' THEN 'surplus'
+                     WHEN {$acc} LIKE '3-01-01-020%' THEN 'gov_equity'
+                     WHEN {$acc} LIKE '3-01-01-030%' THEN 'contributed_capital'
+                     WHEN {$acc} LIKE '3-02%' THEN 'revaluation_surplus'
+                     ELSE 'other' END";
     }
 
-    /** Equity(y)/Unclosed(y) -> the four report figures described in the class doc comment. */
-    private function deriveFigures(array $row): array
+    /**
+     * Everything the figures are built from, for fiscal years up to $fy, one book or every book:
+     *   gl[book][comp][year]['reg'|'close'] — GL postings ('close' = the year's Closing Entry lines)
+     *   ob[book][comp][year]                — 3-xx Opening Balances
+     *   anchors[book]                       — the years that book has an Opening Balance for (any account)
+     *   opening_jevs / closing_jevs         — the JEVs of years $fy and $fy-1, for the page's notes
+     */
+    private function loadData(int $fy, ?int $bookId): array
     {
-        $equityCur    = (float) ($row['equity_cur'] ?? 0);
-        $equityPrev   = (float) ($row['equity_prev'] ?? 0);
-        $unclosedCur  = (float) ($row['unclosed_cur'] ?? 0);
-        $unclosedPrev = (float) ($row['unclosed_prev'] ?? 0);
+        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $comp = $this->componentSql();
+        $glBook = $bookId ? ' AND g.book_id = ' . (int) $bookId : '';
+        $obBook = $bookId ? ' AND ob.book_id = ' . (int) $bookId : '';
+        $prev = $fy - 1;
+
+        $d = ['gl' => [], 'ob' => [], 'anchors' => []];
+        foreach (App\ExecuteRows(
+            "SELECT g.book_id, {$comp} AS comp, {$yr} AS yr, (cj.jev_id IS NOT NULL) AS is_close, SUM(g.credit - g.debit) AS net
+             FROM {$this->tableGl} g
+             JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+             LEFT JOIN fims.journal_entry_vouchers cj ON cj.jev_id = g.jev_id AND cj.jev_classification = 'CLOSING'
+             WHERE LEFT(LTRIM(c.account_code, '0'), 1) IN ('3', '4', '5') AND {$yr} <= {$fy} AND g.book_id IS NOT NULL{$glBook}
+             GROUP BY 1, 2, 3, 4",
+            'DB'
+        ) ?: [] as $r) {
+            $kind = in_array($r['is_close'], [true, 't', 1, '1'], true) ? 'close' : 'reg';
+            $d['gl'][(int) $r['book_id']][$r['comp']][(int) $r['yr']][$kind] = (float) $r['net'];
+        }
+        foreach (App\ExecuteRows(
+            "SELECT ob.book_id, {$comp} AS comp, ob.fiscal_yr, SUM(ob.credit - ob.debit) AS net
+             FROM fims.opening_balances ob
+             JOIN {$this->tableCoa} c ON c.account_code = ob.account_code
+             WHERE LEFT(LTRIM(c.account_code, '0'), 1) = '3' AND ob.fiscal_yr <= {$fy}{$obBook}
+             GROUP BY 1, 2, 3",
+            'DB'
+        ) ?: [] as $r) {
+            $d['ob'][(int) $r['book_id']][$r['comp']][(int) $r['fiscal_yr']] = (float) $r['net'];
+        }
+        foreach (App\ExecuteRows(
+            "SELECT DISTINCT ob.book_id, ob.fiscal_yr FROM fims.opening_balances ob WHERE ob.fiscal_yr <= {$fy}{$obBook}",
+            'DB'
+        ) ?: [] as $r) {
+            $d['anchors'][(int) $r['book_id']][] = (int) $r['fiscal_yr'];
+        }
+        $d['opening_jevs'] = App\ExecuteRows(
+            "SELECT DISTINCT j.jev_id, j.jev_no, ob.fiscal_yr, ob.book_id, b.name AS book_name
+             FROM fims.opening_balances ob
+             JOIN fims.journal_entry_vouchers j ON j.jev_id = ob.jev_id
+             LEFT JOIN fims.books b ON b.book_id = ob.book_id
+             WHERE ob.fiscal_yr IN ({$fy}, {$prev}){$obBook}
+             ORDER BY ob.fiscal_yr DESC, j.jev_no",
+            'DB'
+        ) ?: [];
+        $d['closing_jevs'] = App\ExecuteRows(
+            "SELECT j.jev_id, j.jev_no, j.fiscal_yr, j.book_id, b.name AS book_name
+             FROM fims.journal_entry_vouchers j
+             JOIN fims.settings_status st ON st.id = j.status_id AND st.name = 'POSTED'
+             LEFT JOIN fims.books b ON b.book_id = j.book_id
+             WHERE j.jev_classification = 'CLOSING' AND j.fiscal_yr IN ({$fy}, {$prev})"
+                . ($bookId ? ' AND j.book_id = ' . (int) $bookId : '') . '
+             ORDER BY j.fiscal_yr DESC, j.jev_no',
+            'DB'
+        ) ?: [];
+
+        return $d;
+    }
+
+    /**
+     * One fiscal year's raw figures per component, summed over $bookIds (see the class doc comment):
+     * ['opening' => [comp => v], 'reg' => [comp => v], 'close' => [comp => v]]. Closing = opening + reg + close.
+     */
+    private function yearFigures(array $d, array $bookIds, int $year): array
+    {
+        $out = ['opening' => array_fill_keys(self::COMPONENTS, 0.0), 'reg' => array_fill_keys(self::COMPONENTS, 0.0), 'close' => array_fill_keys(self::COMPONENTS, 0.0)];
+        foreach ($bookIds as $b) {
+            $anchors = $d['anchors'][$b] ?? [];
+            $hasOwn  = in_array($year, $anchors, true);
+            $prior   = array_filter($anchors, fn ($y) => $y < $year);
+            $anchor  = $prior ? max($prior) : null;
+            foreach (self::COMPONENTS as $comp) {
+                if ($hasOwn) {
+                    $open = $d['ob'][$b][$comp][$year] ?? 0.0;
+                } else {
+                    $open = $anchor !== null ? ($d['ob'][$b][$comp][$anchor] ?? 0.0) : 0.0;
+                    foreach ($d['gl'][$b][$comp] ?? [] as $y => $parts) {
+                        if ($y < $year && ($anchor === null || $y >= $anchor)) {
+                            $open += ($parts['reg'] ?? 0.0) + ($parts['close'] ?? 0.0);
+                        }
+                    }
+                }
+                $out['opening'][$comp] += $open;
+                $out['reg'][$comp]     += $d['gl'][$b][$comp][$year]['reg'] ?? 0.0;
+                $out['close'][$comp]   += $d['gl'][$b][$comp][$year]['close'] ?? 0.0;
+            }
+        }
+
+        return $out;
+    }
+
+    /** One year's figures -> the Summary tab's four numbers. Opening + Surplus/(Deficit) + Adjustments = Closing. */
+    private function summaryFigures(array $f): array
+    {
+        $opening = array_sum($f['opening']);
+        $closing = $opening + array_sum($f['reg']) + array_sum($f['close']);
+        $surplus = $f['reg']['unclosed'];
 
         return [
-            'opening'         => round($equityPrev + $unclosedPrev, 2),
-            'closing'         => round($equityCur + $unclosedCur, 2),
-            'surplus_deficit' => round($unclosedCur - $unclosedPrev, 2),
-            'adjustments'     => round($equityCur - $equityPrev, 2),
+            'opening'         => round($opening, 2),
+            'closing'         => round($closing, 2),
+            'surplus_deficit' => round($surplus, 2),
+            // everything posted straight to 3-xx during the year (capital, dividends, impairment, prior-year adjustments);
+            // a Closing Entry nets to zero across Equity, so it adds nothing here
+            'adjustments'     => round($closing - $opening - $surplus, 2),
         ];
+    }
+
+    /** The JEVs of $year among $list (opening_jevs / closing_jevs), for the books shown. */
+    private function jevsOf(array $list, int $year, ?array $bookIds = null): array
+    {
+        return array_values(array_filter($list, fn ($j) => (int) $j['fiscal_yr'] === $year && ($bookIds === null || in_array((int) $j['book_id'], $bookIds, true))));
     }
 
     /**
      * GET /statement_of_changes?fiscal_yr=2026&book_id=1
-     * Single-entity view: opening + changes + closing for one fiscal year, one book.
+     * Single-entity view: opening + changes + closing for one fiscal year, one book (or every book).
      */
     public function fetchStatementOfChanges(?int $fiscalYr = null, ?int $bookId = null): array
     {
         try {
-            $fy = $fiscalYr ?: (int) date('Y');
-            $yr = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
-            $bookFilter = $bookId ? "AND g.book_id = {$bookId}" : '';
-
-            $row = App\ExecuteRow($this->equitySql($yr, $fy, $bookFilter), 'DB') ?: [];
-            $figures = $this->deriveFigures($row);
+            $fy  = $fiscalYr ?: (int) date('Y');
+            $d   = $this->loadData($fy, $bookId ?: null);
+            $ids = $bookId ? [(int) $bookId] : array_map('intval', array_column(App\ExecuteRows('SELECT book_id FROM fims.books', 'DB') ?: [], 'book_id'));
+            $figures = $this->summaryFigures($this->yearFigures($d, $ids, $fy));
 
             return [
                 'success' => true,
@@ -93,6 +200,8 @@ class StatementOfChangesService
                     'closing_balance' => ['total' => $figures['closing']],
                     'surplus_deficit' => $figures['surplus_deficit'],
                     'adjustments'     => $figures['adjustments'],
+                    'opening_jevs'    => $this->jevsOf($d['opening_jevs'], $fy),
+                    'closing_jevs'    => $this->jevsOf($d['closing_jevs'], $fy),
                 ],
             ];
         } catch (\Exception $e) {
@@ -111,36 +220,21 @@ class StatementOfChangesService
     {
         try {
             $fy = $fiscalYr ?: (int) date('Y');
-            $yr = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
-            $prev = $fy - 1;
-
-            $rows = App\ExecuteRows(
-                "SELECT b.book_id, b.name AS book_name,
-                        SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '3' AND {$yr} <= {$fy}   THEN g.credit - g.debit ELSE 0 END) AS equity_cur,
-                        SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '3' AND {$yr} <= {$prev} THEN g.credit - g.debit ELSE 0 END) AS equity_prev,
-                        SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '4' AND {$yr} <= {$fy}   THEN -(g.debit - g.credit)
-                                 WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '5' AND {$yr} <= {$fy}   THEN g.debit - g.credit ELSE 0 END) AS unclosed_cur,
-                        SUM(CASE WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '4' AND {$yr} <= {$prev} THEN -(g.debit - g.credit)
-                                 WHEN LEFT(LTRIM(c.account_code, '0'), 1) = '5' AND {$yr} <= {$prev} THEN g.debit - g.credit ELSE 0 END) AS unclosed_prev
-                 FROM fims.books b
-                 LEFT JOIN {$this->tableGl} g ON g.book_id = b.book_id
-                 LEFT JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-                                               AND LEFT(LTRIM(c.account_code, '0'), 1) IN ('3', '4', '5')
-                 GROUP BY b.book_id, b.name
-                 ORDER BY b.book_id",
-                'DB'
-            ) ?: [];
+            $d  = $this->loadData($fy, null);
 
             $byBook = [];
-            foreach ($rows as $row) {
-                $byBook[(int) $row['book_id']] = $this->deriveFigures($row) + ['book_name' => $row['book_name']];
+            foreach (App\ExecuteRows('SELECT book_id, name FROM fims.books ORDER BY book_id', 'DB') ?: [] as $b) {
+                $id = (int) $b['book_id'];
+                $byBook[$id] = $this->summaryFigures($this->yearFigures($d, [$id], $fy)) + ['book_name' => $b['name']];
             }
 
             return [
                 'success' => true,
                 'data' => [
-                    'fiscal_yr' => $fy,
-                    'by_book'   => $byBook,
+                    'fiscal_yr'    => $fy,
+                    'by_book'      => $byBook,
+                    'opening_jevs' => $this->jevsOf($d['opening_jevs'], $fy),
+                    'closing_jevs' => $this->jevsOf($d['closing_jevs'], $fy),
                 ],
             ];
         } catch (\Exception $e) {
@@ -150,68 +244,31 @@ class StatementOfChangesService
         }
     }
 
-    /** Equity columns of the SCNAE view, in display order. 'other' is only returned when something is posted to it. */
-    private const EQUITY_COLUMNS = [
-        'surplus'             => 'Accumulated Surplus',
-        'gov_equity'          => 'Government Equity',
-        'contributed_capital' => 'Contributed Capital',
-        'revaluation_surplus' => 'Revaluation Surplus',
-        'other'               => 'Other Equity',
-    ];
-
     /**
      * GET /statement_of_changes/equity?fiscal_yr=2026&book_id=1
      * SCNAE layout (the audited NHA format): one column per equity component, the prior year's roll-forward
      * (opening -> changes -> closing) above the current year's, one block per entity (Consolidated, then each
-     * book; or just the picked book).
-     *
-     * Same cumulative convention as the class doc comment above, applied per component:
-     *   opening(c, Y) = cumulative 3-xx postings of component c through Y-1; closing = through Y; movement = closing - opening.
-     *   Accumulated Surplus additionally carries the unclosed revenue - expense (4-xx / 5-xx).
-     * Component is decided by the account code, never by the title:
-     *   3-01-01-010 and 3-07 -> surplus | 3-01-01-020 -> gov_equity | 3-01-01-030 -> contributed_capital |
-     *   3-02 -> revaluation_surplus | any other 3-xx -> other.
+     * book; or just the picked book). Figures per the class doc comment.
      * Not available from the GL today (no tag distinguishes them): Subsidy from National Government as an equity
      * movement (it is revenue, so it sits inside Surplus/(Deficit)) and Prior Period Adjustments.
      */
     public function fetchEquityStatement(?int $fiscalYr = null, ?int $bookId = null): array
     {
         try {
-            $fy  = $fiscalYr ?: (int) date('Y');
-            $yr  = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
-            $acc = "LTRIM(c.account_code, '0')";
-            $comp = "CASE WHEN LEFT({$acc}, 1) IN ('4', '5') THEN 'unclosed'
-                          WHEN {$acc} LIKE '3-01-01-010%' OR {$acc} LIKE '3-07%' THEN 'surplus'
-                          WHEN {$acc} LIKE '3-01-01-020%' THEN 'gov_equity'
-                          WHEN {$acc} LIKE '3-01-01-030%' THEN 'contributed_capital'
-                          WHEN {$acc} LIKE '3-02%' THEN 'revaluation_surplus'
-                          ELSE 'other' END";
-            $bookWhere = $bookId ? "AND g.book_id = {$bookId}" : '';
+            $fy = $fiscalYr ?: (int) date('Y');
+            $d  = $this->loadData($fy, $bookId ?: null);
 
             $books = App\ExecuteRows(
-                'SELECT book_id, name FROM fims.books ' . ($bookId ? "WHERE book_id = {$bookId} " : '') . 'ORDER BY book_id',
+                'SELECT book_id, name FROM fims.books ' . ($bookId ? 'WHERE book_id = ' . (int) $bookId . ' ' : '') . 'ORDER BY book_id',
                 'DB'
             ) ?: [];
+            $bookIds = array_map(fn ($b) => (int) $b['book_id'], $books);
 
-            $rows = App\ExecuteRows(
-                "SELECT g.book_id, {$comp} AS comp, {$yr} AS yr, SUM(g.credit - g.debit) AS net
-                 FROM {$this->tableGl} g
-                 JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-                 WHERE LEFT({$acc}, 1) IN ('3', '4', '5') AND {$yr} <= {$fy} {$bookWhere}
-                 GROUP BY g.book_id, 2, 3",
-                'DB'
-            ) ?: [];
-
-            // $net[book_id][component][year] = credit - debit (revenue/expense too: credit - debit is their surplus effect)
-            $net = [];
-            foreach ($rows as $r) {
-                $net[(int) $r['book_id']][$r['comp']][(int) $r['yr']] = (float) $r['net'];
-            }
-
-            $bookIds  = array_map(fn ($b) => (int) $b['book_id'], $books);
+            // the "Other Equity" column only when some book has a balance or movement in it
             $showOther = false;
-            foreach ($bookIds as $id) {
-                if (abs($this->cumulative($net, [$id], 'other', $fy)) > 0.004) {
+            foreach ([$fy - 1, $fy] as $y) {
+                $f = $this->yearFigures($d, $bookIds, $y);
+                if (abs($f['opening']['other']) > 0.004 || abs($f['reg']['other']) > 0.004 || abs($f['close']['other']) > 0.004) {
                     $showOther = true;
                 }
             }
@@ -223,8 +280,8 @@ class StatementOfChangesService
             }
             $keys = array_column($columns, 'key');
 
-            $entity = function (string $name, ?int $id, array $ids) use ($net, $fy, $keys): array {
-                $periods = [$this->equityPeriod($net, $ids, $fy - 1, $keys), $this->equityPeriod($net, $ids, $fy, $keys)];
+            $entity = function (string $name, ?int $id, array $ids) use ($d, $fy, $keys): array {
+                $periods = [$this->equityPeriod($d, $ids, $fy - 1, $keys), $this->equityPeriod($d, $ids, $fy, $keys)];
                 $active = false;
                 foreach ($periods as $p) {
                     $active = $active || abs($p['opening']['total']) > 0.004 || abs($p['closing']['total']) > 0.004;
@@ -242,9 +299,11 @@ class StatementOfChangesService
             }
 
             return ['success' => true, 'data' => [
-                'fiscal_yr' => $fy,
-                'columns'   => $columns,
-                'entities'  => $entities,
+                'fiscal_yr'    => $fy,
+                'columns'      => $columns,
+                'entities'     => $entities,
+                'opening_jevs' => $d['opening_jevs'],
+                'closing_jevs' => $d['closing_jevs'],
             ]];
         } catch (\Exception $e) {
             App\LogError('StatementOfChangesService::fetchEquityStatement ' . $e->getMessage());
@@ -253,25 +312,10 @@ class StatementOfChangesService
         }
     }
 
-    /** Sum of one component's postings through $upToYear, over the given books. */
-    private function cumulative(array $net, array $bookIds, string $comp, int $upToYear): float
+    /** One fiscal year's roll-forward (opening -> changes -> closing) across the given books, per equity column. */
+    private function equityPeriod(array $d, array $bookIds, int $year, array $keys): array
     {
-        $sum = 0.0;
-        foreach ($bookIds as $id) {
-            foreach ($net[$id][$comp] ?? [] as $year => $amount) {
-                if ($year <= $upToYear) {
-                    $sum += $amount;
-                }
-            }
-        }
-
-        return $sum;
-    }
-
-    /** One fiscal year's roll-forward (opening -> changes -> closing) across the given books. */
-    private function equityPeriod(array $net, array $bookIds, int $year, array $keys): array
-    {
-        $cum  = fn (string $c, int $y) => $this->cumulative($net, $bookIds, $c, $y);
+        $f = $this->yearFigures($d, $bookIds, $year);
         $blank = array_fill_keys($keys, 0.0);
         $withTotal = function (array $v) use ($keys): array {
             $v = array_map(fn ($x) => round($x, 2), $v);
@@ -279,46 +323,56 @@ class StatementOfChangesService
 
             return $v;
         };
-        $move = fn (string $c) => $cum($c, $year) - $cum($c, $year - 1);
+        // a component's amount in this layout's columns: the unclosed revenue - expense belongs to Accumulated Surplus,
+        // and "Other Equity" folds into Accumulated Surplus when that column isn't shown
+        $cols = function (array $byComp) use ($blank, $keys): array {
+            $v = $blank;
+            foreach ($byComp as $comp => $amt) {
+                $k = $comp === 'unclosed' || !in_array($comp, $keys, true) ? 'surplus' : $comp;
+                $v[$k] += $amt;
+            }
 
-        $opening = $blank;
-        $closing = $blank;
-        foreach ($keys as $k) {
-            $opening[$k] = $cum($k, $year - 1);
-            $closing[$k] = $cum($k, $year);
-        }
-        // the unclosed revenue - expense belongs to Accumulated Surplus
-        $opening['surplus'] += $cum('unclosed', $year - 1);
-        $closing['surplus'] += $cum('unclosed', $year);
+            return $v;
+        };
+
+        $opening = $cols($f['opening']);
+        $closing = $cols(array_map(fn ($c) => $f['opening'][$c] + $f['reg'][$c] + $f['close'][$c], array_combine(self::COMPONENTS, self::COMPONENTS)));
 
         $surplusRow = $blank;
-        $surplusRow['surplus'] = $move('unclosed');
+        $surplusRow['surplus'] = $f['reg']['unclosed'];
         $capitalRow = $blank;
-        $capitalRow['contributed_capital'] = $move('contributed_capital');
+        $capitalRow['contributed_capital'] = $f['reg']['contributed_capital'];
         $revalRow = $blank;
-        $revalRow['revaluation_surplus'] = $move('revaluation_surplus');
-        $otherRow = $blank;                                  // anything else posted straight to 3-xx during the year
-        $otherRow['surplus'] = $move('surplus');
-        $otherRow['gov_equity'] = $move('gov_equity');
-        if (isset($otherRow['other'])) {
-            $otherRow['other'] = $move('other');
+        $revalRow['revaluation_surplus'] = $f['reg']['revaluation_surplus'];
+        $otherRow = $cols(['surplus' => $f['reg']['surplus'], 'gov_equity' => $f['reg']['gov_equity'], 'other' => $f['reg']['other']]);
+        $closeRow = $cols($f['close']);   // the Closing Entry: revenue/expense result moved into Equity — nets to zero
+
+        $rows = [
+            ['type' => 'label', 'label' => 'Add/(Deduct):'],
+            ['type' => 'item', 'label' => 'Surplus/(Deficit) for the period'] + $withTotal($surplusRow),
+            ['type' => 'label', 'label' => 'Adjustments:'],
+            ['type' => 'item', 'label' => 'Contributed Capital'] + $withTotal($capitalRow),
+            ['type' => 'item', 'label' => 'Revaluation Increment/(Decrement)'] + $withTotal($revalRow),
+            ['type' => 'item', 'label' => 'Other equity adjustments'] + $withTotal($otherRow),
+        ];
+        $closingJevs = $this->jevsOf($d['closing_jevs'], $year, $bookIds);
+        if (array_filter($f['close'], fn ($v) => abs($v) > 0.004) || $closingJevs) {
+            $rows[] = ['type' => 'item', 'label' => 'Closing of revenue and expenses to Government Equity'
+                . ($closingJevs ? ' (' . implode(', ', array_column($closingJevs, 'jev_no')) . ')' : '')] + $withTotal($closeRow);
         }
+        $openingJevs = $this->jevsOf($d['opening_jevs'], $year, $bookIds);
 
         return [
             'year'          => $year,
-            'opening_label' => 'BALANCE AT JANUARY 1, ' . $year,
+            'opening_label' => 'BALANCE AT JANUARY 1, ' . $year
+                . ($openingJevs ? ' (Opening Balance ' . implode(', ', array_column($openingJevs, 'jev_no')) . ')' : ''),
             'changes_label' => 'CHANGES IN NET ASSETS/EQUITY FOR CY ' . $year,
             'closing_label' => 'BALANCE AT DECEMBER 31, ' . $year,
             'opening'       => $withTotal($opening),
             'closing'       => $withTotal($closing),
-            'rows'          => [
-                ['type' => 'label', 'label' => 'Add/(Deduct):'],
-                ['type' => 'item', 'label' => 'Surplus/(Deficit) for the period'] + $withTotal($surplusRow),
-                ['type' => 'label', 'label' => 'Adjustments:'],
-                ['type' => 'item', 'label' => 'Contributed Capital'] + $withTotal($capitalRow),
-                ['type' => 'item', 'label' => 'Revaluation Increment/(Decrement)'] + $withTotal($revalRow),
-                ['type' => 'item', 'label' => 'Other equity adjustments'] + $withTotal($otherRow),
-            ],
+            'opening_jevs'  => $openingJevs,
+            'closing_jevs'  => $closingJevs,
+            'rows'          => $rows,
         ];
     }
 }

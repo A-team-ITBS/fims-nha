@@ -7,15 +7,21 @@ use PHPMaker2024\FIMS as App;
 /**
  * Opening Balance Entry — seed account balances at the start of a fiscal year.
  *
- * Opening Balance is NOT a Journal Entry Voucher — it never touches fims.general_ledger or
- * fims.journal_entry_vouchers. It's a raw per-account starting figure stored directly in
- * fims.opening_balances (one row per fiscal_yr/book/account_code). fims.v_trial_balance folds
- * these in on top of GL activity (see alter 56), so for a fresh account with no other postings
- * yet, its Beginning Balance and Ending Balance on the Trial Balance report are the same number.
+ * The figures are raw per-account starting amounts stored in fims.opening_balances (one row per
+ * fiscal_yr/book/account_code). fims.v_trial_balance folds these in on top of GL activity (see
+ * alter 56), so for a fresh account with no other postings yet, its Beginning Balance and Ending
+ * Balance on the Trial Balance report are the same number.
  *
- * Older fiscal years created before this change may still have a legacy OPENING-classified JEV
- * posted to the GL instead — those still work (their effect is already baked into GL activity
- * for that year), this service just doesn't create new ones anymore.
+ * Every save ALSO creates an OPENING-classified Journal Entry Voucher (alter 93,
+ * opening_balances.jev_id) as the voucher record of the entry — a JEV number and lines that show
+ * on the Journal Entry Voucher page. That JEV is RECORD-ONLY: created at POSTED status but never
+ * written to fims.general_ledger, since the reports already read fims.opening_balances and posting
+ * it would double every opening amount. GeneralLedgerService::reverseJev() refuses it.
+ *
+ * Older fiscal years created before alter 56 may still have a legacy OPENING-classified JEV that
+ * WAS posted to the GL — those still work (their effect is already baked into GL activity for
+ * that year). The two are told apart by whether the JEV has fims.general_ledger rows
+ * (self::LEGACY_JEV_SQL).
  *
  *   - Filtering chart_of_accounts to permanent accounts only (Asset/Liability/Equity;
  *     Revenue/Expense are excluded — they reset every year).
@@ -33,8 +39,13 @@ class OpeningBalanceService
     public const SOURCE_MANUAL = 'MANUAL';
     public const SOURCE_CARRY_FORWARD = 'CARRY_FORWARD';
 
+    // A legacy OPENING JEV (pre alter 56) was posted to the GL; the record-only one this service
+    // creates never is. Append to a WHERE on fims.journal_entry_vouchers aliased `jev`.
+    public const LEGACY_JEV_SQL = 'EXISTS (SELECT 1 FROM fims.general_ledger lg WHERE lg.jev_id = jev.jev_id)';
+
     private string $tableOpeningBalances = 'fims.opening_balances';
     private string $tableJev       = 'fims.journal_entry_vouchers';
+    private string $tableJevLines  = 'fims.journal_entry_voucher_lines';
     private string $tableGl        = 'fims.general_ledger';
     private string $tableCoa       = 'fims.chart_of_accounts';
     private string $tableFiscal    = 'fims.fiscal_year';
@@ -94,6 +105,7 @@ class OpeningBalanceService
                    AND jev.jev_classification = 'OPENING'
                    " . ($bid ? "AND jev.book_id = {$bid}" : '') . "
                    AND st.name = 'POSTED'
+                   AND " . self::LEGACY_JEV_SQL . "
                  LIMIT 1",
                 'DB'
             );
@@ -104,6 +116,18 @@ class OpeningBalanceService
             ) : null;
             $hasOpeningBalanceRows = $existingRow && (int) $existingRow['cnt'] > 0;
 
+            // The record-only OPENING JEV(s) for this year (one per book; several when "All Books").
+            $openingJevs = App\ExecuteRows(
+                "SELECT DISTINCT jev.jev_id, jev.jev_no, jev.book_id, st.name AS status
+                 FROM {$this->tableOpeningBalances} ob
+                 JOIN {$this->tableJev} jev ON jev.jev_id = ob.jev_id
+                 LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
+                 WHERE ob.fiscal_yr = {$fy}
+                   " . ($bid ? "AND ob.book_id = {$bid}" : '') . "
+                 ORDER BY jev.jev_no",
+                'DB'
+            ) ?: [];
+
             return [
                 'success' => true,
                 'data' => [
@@ -112,6 +136,7 @@ class OpeningBalanceService
                     'accounts' => $accounts,
                     'is_locked' => $legacyJev !== false || $hasOpeningBalanceRows,
                     'legacy_jev' => $legacyJev ?: null,
+                    'opening_jevs' => $openingJevs,
                 ],
             ];
         } catch (\Exception $e) {
@@ -309,7 +334,8 @@ class OpeningBalanceService
                 "SELECT jev.jev_id FROM {$this->tableJev} jev
                  JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
                  WHERE jev.fiscal_yr = {$fy} AND jev.book_id = {$bid}
-                   AND jev.jev_classification = 'OPENING' AND st.name = 'POSTED'",
+                   AND jev.jev_classification = 'OPENING' AND st.name = 'POSTED'
+                   AND " . self::LEGACY_JEV_SQL,
                 'DB'
             );
             if ($legacyJev) {
@@ -318,12 +344,14 @@ class OpeningBalanceService
 
             App\Execute('BEGIN', 'DB');
             try {
+                $jev = $this->createOpeningJev($fy, $bid, $cleanLines, round($totalDebit, 2), round($totalCredit, 2), $userId, $source);
+
                 foreach ($cleanLines as $line) {
                     App\Execute(
-                        "INSERT INTO {$this->tableOpeningBalances} (fiscal_yr, book_id, account_code, debit, credit, created_by, source)
+                        "INSERT INTO {$this->tableOpeningBalances} (fiscal_yr, book_id, account_code, debit, credit, created_by, source, jev_id)
                          VALUES ({$fy}, {$bid}, " . App\QuotedValue($line['account_code'], App\DataType::STRING, 'DB') . ', '
                             . (float) $line['debit'] . ', ' . (float) $line['credit'] . ', ' . (int) $userId . ', '
-                            . App\QuotedValue($source, App\DataType::STRING, 'DB') . ')',
+                            . App\QuotedValue($source, App\DataType::STRING, 'DB') . ', ' . (int) $jev['jev_id'] . ')',
                         'DB'
                     );
                 }
@@ -351,11 +379,13 @@ class OpeningBalanceService
 
                 return [
                     'success' => true,
-                    'message' => 'Opening balance saved successfully.',
+                    'message' => "Opening balance saved successfully — JEV {$jev['jev_no']}.",
                     'data' => [
                         'fiscal_yr' => $fy,
                         'book_id' => $bid,
                         'lines_saved' => count($cleanLines),
+                        'jev_id' => (int) $jev['jev_id'],
+                        'jev_no' => $jev['jev_no'],
                     ],
                 ];
             } catch (\Exception $e) {
@@ -383,12 +413,100 @@ class OpeningBalanceService
      */
     public function deleteCarryForwardRows(int $fiscalYr, int $bookId): int
     {
-        return (int) App\Execute(
-            "DELETE FROM {$this->tableOpeningBalances}
-             WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId}
-               AND source = " . App\QuotedValue(self::SOURCE_CARRY_FORWARD, App\DataType::STRING, 'DB'),
+        $carryForward = "fiscal_yr = {$fiscalYr} AND book_id = {$bookId}
+               AND source = " . App\QuotedValue(self::SOURCE_CARRY_FORWARD, App\DataType::STRING, 'DB');
+
+        $jevIds = array_map('intval', array_column(App\ExecuteRows(
+            "SELECT DISTINCT jev_id FROM {$this->tableOpeningBalances} WHERE {$carryForward} AND jev_id IS NOT NULL",
+            'DB'
+        ) ?: [], 'jev_id'));
+
+        $deleted = (int) App\Execute("DELETE FROM {$this->tableOpeningBalances} WHERE {$carryForward}", 'DB');
+
+        // Their record-only OPENING JEV goes with them — kept (never deleted) but marked REVERSED,
+        // so the JEV list still shows it existed. Nothing to undo in the GL: it was never posted there.
+        if ($jevIds) {
+            $reversedId = App\ExecuteScalar(
+                "SELECT id FROM {$this->tableSettingsStatus} WHERE status_for = 'journal_entry_voucher' AND name = 'REVERSED'",
+                'DB'
+            );
+            if ($reversedId) {
+                App\Execute(
+                    "UPDATE {$this->tableJev} SET status_id = " . (int) $reversedId . ', updated_at = CURRENT_TIMESTAMP
+                     WHERE jev_id IN (' . implode(', ', $jevIds) . ')',
+                    'DB'
+                );
+            }
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * Creates the record-only OPENING Journal Entry Voucher for a fiscal_yr/book's opening balance:
+     * header + one line per account, straight at POSTED status, dated Jan 1 of the fiscal year.
+     * Deliberately NOT sent through GeneralLedgerService::postJev() — the figures reach the reports
+     * through fims.opening_balances, and a GL posting on top would count them twice.
+     * Must run inside the caller's transaction.
+     *
+     * @return array{jev_id: int, jev_no: string}
+     */
+    private function createOpeningJev(int $fy, int $bookId, array $lines, float $totalDebit, float $totalCredit, int $userId, string $source): array
+    {
+        $postedId = App\ExecuteScalar(
+            "SELECT id FROM {$this->tableSettingsStatus} WHERE status_for = 'journal_entry_voucher' AND name = 'POSTED'",
             'DB'
         );
+        if (!$postedId) {
+            throw new \RuntimeException("Status 'POSTED' is not configured in fims.settings_status for journal entry vouchers.");
+        }
+
+        $jevDate = sprintf('%04d-01-01', $fy);
+        $jevNo = $this->nextJevNumber($jevDate);
+        $uid = $userId > 0 ? (string) $userId : 'NULL';
+        $particulars = $source === self::SOURCE_CARRY_FORWARD
+            ? 'Opening Balance — carried forward from fiscal year ' . ($fy - 1) . ' ending balances'
+            : 'Opening Balance — beginning balances for fiscal year ' . $fy;
+        $q = fn ($v) => App\QuotedValue($v, App\DataType::STRING, 'DB');
+
+        $row = App\ExecuteRow(
+            "INSERT INTO {$this->tableJev}
+                (jev_no, jev_date, fiscal_yr, book_id, jev_classification, jev_type, source_module, doc_ref_no,
+                 particulars, total_debit, total_credit, status_id, created_by, posted_by, posted_at)
+             VALUES (" . $q($jevNo) . ', ' . $q($jevDate) . ", {$fy}, {$bookId}, 'OPENING', 'SETUP', 'ACCOUNTING', "
+                . $q('OPENING BALANCE ' . $fy) . ', ' . $q($particulars) . ', '
+                . $totalDebit . ', ' . $totalCredit . ', ' . (int) $postedId . ", {$uid}, {$uid}, CURRENT_TIMESTAMP)
+             RETURNING jev_id",
+            'DB'
+        );
+        $jevId = (int) $row['jev_id'];
+
+        $lineNo = 1;
+        foreach ($lines as $line) {
+            App\Execute(
+                "INSERT INTO {$this->tableJevLines} (jev_id, line_number, account_code, debit, credit, description)
+                 VALUES ({$jevId}, {$lineNo}, " . $q($line['account_code']) . ', '
+                    . (float) $line['debit'] . ', ' . (float) $line['credit'] . ", 'Opening balance')",
+                'DB'
+            );
+            $lineNo++;
+        }
+
+        return ['jev_id' => $jevId, 'jev_no' => $jevNo];
+    }
+
+    /** Next JEV number for a date — same JEV-YY-MM-NNNN sequence GeneralLedgerService / DisbursementVoucherService use. */
+    private function nextJevNumber(string $jevDate): string
+    {
+        $prefix = 'JEV-' . substr($jevDate, 2, 2) . '-' . substr($jevDate, 5, 2) . '-';
+        $max = (int) App\ExecuteScalar(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING(jev_no FROM '[0-9]+$') AS INTEGER)), 0)
+             FROM {$this->tableJev}
+             WHERE jev_no LIKE " . App\QuotedValue($prefix . '%', App\DataType::STRING, 'DB') . " AND jev_no ~ '-[0-9]+$'",
+            'DB'
+        );
+
+        return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
     }
 
     /**
