@@ -38,52 +38,12 @@ $_sof_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-    /* ── Summary cards: grow with the amount instead of clipping it ── */
-    #sof-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; }
-    #sof-root .nha-summary > .nha-sc { flex: 1 1 170px; min-width: 170px; }
-    #sof-root .nha-sc-val { white-space: nowrap; font-size: 21px; }
-
-    /* ── Tabs: the shared pill bar, with a count on each ── */
-    #sof-root .nha-tabs { overflow-x: auto; }
-    #sof-root .nha-tab { flex: 1 1 0; min-width: max-content; }
-    #sof-root .nha-tab-cnt { background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-heading, #000E3E); }
-    #sof-root .nha-tab.active .nha-tab-cnt { background: rgba(255, 255, 255, .22); color: var(--afims-pure-white, #FFFFFF); }
-
-    /* ── Table ── */
+    /* Shared (_shared/css/nha-fims.css): nha-summary-flex / -compact (the cards), nha-tabs-counted (the tabs and their counts), the
+       nha-reg-* register kit (the amounts, references, tags, the TOTAL row, the utilization bar, the note above and the line under the table)
+       and nha-modal-hdr-actions (Print / Download PDF in the dialog header). What is left here is this page's own: the table widths and the
+       statement dialog. */
     #sof-root .sof-tbl { min-width: 1180px; }
     #sof-root .sof-tbl.sof-flat { min-width: 760px; }
-    #sof-root .sof-tbl .sof-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
-    #sof-root .sof-amt { font-size: .85em; white-space: nowrap; }
-    #sof-root .sof-neg { color: #B42318; }
-    #sof-root .sof-ref { font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 700; color: var(--afims-primary-text, #0035A9); white-space: nowrap; }
-    #sof-root .sof-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 300px; margin-top: 2px;
-        font-size: 12px; white-space: normal; overflow-wrap: anywhere; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px; border-radius: 20px; font-size: 10.5px; font-weight: 600; vertical-align: 1px;
-        background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
-    #sof-root .sof-two { max-width: 210px; white-space: normal; overflow-wrap: anywhere; }
-    #sof-root .sof-two b { display: block; font-weight: 600; font-size: 12.5px; color: var(--afims-heading, #000E3E); }
-    #sof-root .sof-two > span { display: block; font-size: 12px; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-more { font-size: 11px; font-weight: 600; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-dash { color: var(--afims-text-disabled, #A9AAB8); }
-    #sof-root .sof-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: 13px; }
-    #sof-root .sof-tbl tr.sof-total td { background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; border-top: 2px solid var(--afims-border, #E4ECF2); color: var(--afims-heading, #000E3E); }
-    #sof-root .sof-foot { padding: 10px 16px; border-top: 1px solid var(--afims-border, #E4ECF2); font-size: 12px; line-height: 1.5; color: var(--afims-text-muted, #62657E); }
-
-    /* utilization bar */
-    #sof-root .sof-ub { display: flex; align-items: center; gap: 8px; min-width: 130px; }
-    #sof-root .sof-bar { flex: 1; height: 7px; border-radius: 99px; background: #E7ECF4; overflow: hidden; }
-    #sof-root .sof-bar span { display: block; height: 100%; border-radius: 99px; background: var(--afims-primary, #0035A9); }
-    #sof-root .sof-ub em { font-style: normal; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: var(--afims-text-muted, #62657E); width: 46px; text-align: right; }
-
-    /* a line under the filters that says what the tab is */
-    #sof-root .sof-info { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF);
-        font-size: 12.5px; line-height: 1.55; color: var(--afims-text-muted, #62657E); }
-    #sof-root .sof-info strong { color: var(--afims-heading, #000E3E); }
-
-    /* ── A SARO row is clickable: it opens that SARO's Status of Funds statement to print (its ID is a focusable span, for the keyboard — the ID looks exactly as it did before) ── */
-    #sof-root .sof-tbl tr.sof-row-click { cursor: pointer; }
-    #sof-root .sof-tbl tr.sof-row-click:hover td { background: var(--afims-surface-subtle, #F4F7FA); }
-    #sof-root .sof-link:focus-visible { outline: 2px solid var(--afims-primary, #0035A9); outline-offset: 2px; border-radius: 3px; }
 
     /* ── Statement modal: the SARO / RC pickers above the PDF that will print ── */
     #sof-root .sof-rp-body { background: #E9EDF4; padding: 16px 22px 22px; }
@@ -128,7 +88,7 @@ $_sof_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── TABS: the kind of fund ── -->
-    <div class="nha-tabs no-print" id="sof-tabs" role="tablist" aria-label="Kind of fund">
+    <div class="nha-tabs nha-tabs-counted no-print" id="sof-tabs" role="tablist" aria-label="Kind of fund">
         <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="SARO">SARO <span class="nha-tab-cnt" id="sof-cnt-SARO"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="TRUST">Trust Fund <span class="nha-tab-cnt" id="sof-cnt-TRUST"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="NDRRMC">NDRRMC <span class="nha-tab-cnt" id="sof-cnt-NDRRMC"></span></button>
@@ -183,10 +143,10 @@ $_sof_api = Config('API.FIMS_URL');
     </div>
 
     <!-- ── SUMMARY CARDS of the tab that is open, for the funds the filters leave (sof_renderCards) ── -->
-    <div class="nha-summary" id="sof-cards"></div>
+    <div class="nha-summary nha-summary-flex nha-summary-compact" id="sof-cards"></div>
 
     <!-- ── what the tab is (sof_renderInfo) ── -->
-    <div class="sof-info no-print" id="sof-info" style="display:none;"></div>
+    <div class="nha-reg-info no-print" id="sof-info" style="display:none;"></div>
 
     <!-- ── TABLE: the columns follow the tab (sof_renderHead) ── -->
     <div class="nha-table-wrap">
@@ -196,7 +156,7 @@ $_sof_api = Config('API.FIMS_URL');
                 <tbody id="sof-tbody"><tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
             </table>
         </div>
-        <div class="sof-foot" id="sof-foot"></div>
+        <div class="nha-reg-foot" id="sof-foot"></div>
         <div class="nha-pag-wrap no-print">
             <span class="nha-pag-info">Showing <strong><span id="sof-from">0</span>–<span id="sof-to">0</span></strong> of <strong><span id="sof-total">0</span></strong> funds</span>
             <div id="sof-pagination" class="nha-pag-btns"></div>
@@ -210,7 +170,7 @@ $_sof_api = Config('API.FIMS_URL');
         <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="sof-rp-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="sof-rp-title">Status of Funds — Statement</h3>
-                <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
+                <div class="nha-modal-hdr-actions">
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-print" disabled>Print</button>
                     <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="sof-rp-download" disabled>Download PDF</button>
                     <button type="button" class="nha-modal-close" id="sof-rp-close" aria-label="Close">&times;</button>
@@ -294,7 +254,7 @@ function sof_hideError() { $sof('sof-error').style.display = 'none'; }
 function sof_setUpdated() { $sof('sof-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }); }
 
 /* ── Formatting ─────────────────────────────────────────────── */
-const sof_dash = '<span class="sof-dash">—</span>';
+const sof_dash = '<span class="nha-reg-dash">—</span>';
 // The Amount Unit filter: the figures are always pesos, only what is shown is divided (the cards and the table; the printed statement is always in million pesos). Millions has 3 decimals, as the client's Status of Funds sheet.
 const SOF_UNITS = {
     P: { label: 'Pesos',          short: '₱',   suffix: '',  div: 1,   dec: 2, words: 'pesos' },
@@ -307,7 +267,7 @@ const sof_n = v => sof_fmt(v, sof_u());
 const sof_peso = v => '₱ ' + sof_n(v);                          // in the unit picked (a table cell: the column header says which)
 const sof_pesoCard = v => sof_peso(v) + sof_u().suffix;          // '₱ 79.571M' — a card has no header
 const sof_pesoExact = v => '₱ ' + sof_fmt(v, SOF_UNITS.P);       // always the exact pesos: tooltips
-const sof_amtCell = v => (v === null || v === undefined) ? sof_dash : `<span class="sof-amt${v < 0 ? ' sof-neg' : ''}">${sof_esc(sof_peso(v))}</span>`;
+const sof_amtCell = v => (v === null || v === undefined) ? sof_dash : `<span class="nha-reg-amt${v < 0 ? ' nha-reg-neg' : ''}">${sof_esc(sof_peso(v))}</span>`;
 const sof_pct = v => (v === null || v === undefined) ? null : (Math.round(v * 10) / 10).toFixed(1) + '%';
 const sof_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -315,7 +275,7 @@ const sof_clip = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(
 function sof_util(p) {
     if (p === null || p === undefined) return sof_dash;
     const w = Math.max(0, Math.min(100, p));
-    return `<div class="sof-ub" title="Obligated ÷ Funding Authority"><div class="sof-bar"><span style="width:${w}%"></span></div><em>${sof_esc(sof_pct(p))}</em></div>`;
+    return `<div class="nha-reg-ub" title="Obligated ÷ Funding Authority"><div class="nha-reg-bar"><span style="width:${w}%"></span></div><em>${sof_esc(sof_pct(p))}</em></div>`;
 }
 
 // "Alpha Project +2" — the first of a fund's programs / projects / regions, and how many more it has (all of them in the tooltip)
@@ -323,7 +283,7 @@ function sof_first(list) {
     if (!list.length) return null;
     return { text: list[0], more: list.length - 1, all: list.join('\n') };
 }
-const sof_moreTag = (n) => n > 0 ? ` <span class="sof-more">+${n}</span>` : '';
+const sof_moreTag = (n) => n > 0 ? ` <span class="nha-reg-more">+${n}</span>` : '';
 
 /* ── The filters, in the browser ────────────────────────────── */
 // Same rules as FundUtilizationService::fetchList(): a fund is found under every program / project / region it is tied to.
@@ -428,14 +388,14 @@ function sof_cols() {
 function sof_renderHead() {
     const cols = sof_cols();
     $sof('sof-tbl').classList.toggle('sof-flat', !SOF_KINDS[sof.tab].obligations);
-    $sof('sof-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' style="text-align:right;"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${sof_esc(c.title)}"` : ''}>${sof_esc(c.h)}</th>`).join('') + '</tr>';
+    $sof('sof-thead').innerHTML = '<tr>' + cols.map(c => `<th${c.r ? ' class="u-text-right"' : (c.w ? ` style="${c.w}"` : '')}${c.title ? ` title="${sof_esc(c.title)}"` : ''}>${sof_esc(c.h)}</th>`).join('') + '</tr>';
     return cols.length;
 }
 
 function sof_programProject(r) {
     const pg = sof_first(r.programs.map(x => x.name)), pj = sof_first(r.projects.map(x => x.name));
     if (!pg && !pj) return sof_dash;
-    return `<div class="sof-two" title="${sof_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
+    return `<div class="nha-reg-two" title="${sof_esc([pg && 'Program: ' + r.programs.map(x => x.name).join(', '), pj && 'Project: ' + r.projects.map(x => x.name).join(', ')].filter(Boolean).join('\n'))}">`
         + (pg ? `<b>${sof_esc(pg.text)}${sof_moreTag(pg.more)}</b>` : '')
         + (pj ? `<span>${sof_esc(pj.text)}${sof_moreTag(pj.more)}</span>` : '')
         + '</div>';
@@ -443,30 +403,30 @@ function sof_programProject(r) {
 
 function sof_regionCell(r) {
     const rg = sof_first(r.regions.map(x => x.name));
-    return rg ? `<div class="sof-two" title="${sof_esc(rg.all)}"><b>${sof_esc(rg.text)}${sof_moreTag(rg.more)}</b></div>` : sof_dash;
+    return rg ? `<div class="nha-reg-two" title="${sof_esc(rg.all)}"><b>${sof_esc(rg.text)}${sof_moreTag(rg.more)}</b></div>` : sof_dash;
 }
 
 function sof_rowHtml(r) {
     const k = SOF_KINDS[r.kind];
     const adj = Math.abs(r.adjustments) >= 0.005
-        ? `<span class="sof-tag" title="Funding Authority includes approved Fund Adjustments of ${sof_esc((r.adjustments > 0 ? '+' : '−') + sof_pesoExact(Math.abs(r.adjustments)))} (amount ${sof_esc(sof_pesoExact(r.base_amount))})">Adjusted</span>` : '';
+        ? `<span class="nha-reg-tag" title="Funding Authority includes approved Fund Adjustments of ${sof_esc((r.adjustments > 0 ? '+' : '−') + sof_pesoExact(Math.abs(r.adjustments)))} (amount ${sof_esc(sof_pesoExact(r.base_amount))})">Adjusted</span>` : '';
     // a SARO row opens its Status of Funds statement to print (the click is caught on the row, see sof_bind). Its ID stays the plain text it always was — a focusable span that says it is a button, so the
     // keyboard can open it too (Enter / Space, see sof_bind). NOT a <button>: custom.css turns every <button> inside a table cell into a tinted rounded icon button (the "pill").
     const refText = sof_esc(r.reference || '#' + r.id);
     const ref = r.kind === 'SARO'
-        ? `<span class="sof-ref sof-link" role="button" tabindex="0" title="Preview and print the Status of Funds of this SARO">${refText}</span>`
-        : `<span class="sof-ref">${refText}</span>`;
-    let html = `<tr${r.kind === 'SARO' ? ` class="sof-row-click" data-id="${sof_esc(r.id)}"` : ''}>
-        <td>${ref}${adj}${r.description ? `<div class="sof-desc" title="${sof_esc(r.description)}">${sof_esc(r.description)}</div>` : ''}</td>
+        ? `<span class="nha-reg-ref nha-reg-link" role="button" tabindex="0" title="Preview and print the Status of Funds of this SARO">${refText}</span>`
+        : `<span class="nha-reg-ref">${refText}</span>`;
+    let html = `<tr${r.kind === 'SARO' ? ` class="nha-reg-click" data-id="${sof_esc(r.id)}"` : ''}>
+        <td>${ref}${adj}${r.description ? `<div class="nha-reg-desc" title="${sof_esc(r.description)}">${sof_esc(r.description)}</div>` : ''}</td>
         <td>${r.fiscal_year ? sof_esc(r.fiscal_year) : sof_dash}</td>
         <td>${sof_programProject(r)}</td>
         <td>${sof_regionCell(r)}</td>
-        <td class="sof-num">${sof_amtCell(r.authority)}</td>`;
+        <td class="nha-reg-num">${sof_amtCell(r.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="sof-num">${sof_amtCell(r.released)}</td>
-        <td class="sof-num">${sof_amtCell(r.obligated)}</td>
-        <td class="sof-num">${sof_amtCell(r.disbursed)}</td>
-        <td class="sof-num">${sof_amtCell(r.balance)}</td>
+        html += `<td class="nha-reg-num">${sof_amtCell(r.released)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.obligated)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.disbursed)}</td>
+        <td class="nha-reg-num">${sof_amtCell(r.balance)}</td>
         <td>${sof_util(r.utilization)}</td>`;
     }
     return html + '</tr>';
@@ -474,9 +434,9 @@ function sof_rowHtml(r) {
 
 function sof_totalRowHtml(rows) {
     const k = SOF_KINDS[sof.tab], t = sof_totals(rows);
-    let html = `<tr class="sof-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > sof.limit ? ' (all pages)' : ''}</td><td class="sof-num">${sof_amtCell(t.authority)}</td>`;
+    let html = `<tr class="nha-reg-total"><td colspan="4">TOTAL · ${t.n.toLocaleString()} fund${t.n === 1 ? '' : 's'}${t.n > sof.limit ? ' (all pages)' : ''}</td><td class="nha-reg-num">${sof_amtCell(t.authority)}</td>`;
     if (k.obligations) {
-        html += `<td class="sof-num">${sof_amtCell(t.released)}</td><td class="sof-num">${sof_amtCell(t.obligated)}</td><td class="sof-num">${sof_amtCell(t.disbursed)}</td><td class="sof-num">${sof_amtCell(t.balance)}</td><td>${sof_util(t.utilization)}</td>`;
+        html += `<td class="nha-reg-num">${sof_amtCell(t.released)}</td><td class="nha-reg-num">${sof_amtCell(t.obligated)}</td><td class="nha-reg-num">${sof_amtCell(t.disbursed)}</td><td class="nha-reg-num">${sof_amtCell(t.balance)}</td><td>${sof_util(t.utilization)}</td>`;
     }
     return html + '</tr>';
 }
@@ -494,7 +454,7 @@ function sof_renderTable() {
     if (sof.page > pages) sof.page = pages;
     if (!rows.length) {
         const any = sof.rows.some(r => r.kind === sof.tab);
-        body.innerHTML = `<tr><td colspan="${span}" class="sof-empty">${any ? 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund matches the filters.' : 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund has been registered yet.'}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="${span}" class="nha-reg-empty">${any ? 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund matches the filters.' : 'No ' + sof_esc(SOF_KINDS[sof.tab].label) + ' fund has been registered yet.'}</td></tr>`;
         $sof('sof-foot').textContent = '';
         sof_renderPager(0);
         return;
@@ -761,11 +721,11 @@ function sof_bind() {
         if (!tr) return;
         const sel = window.getSelection ? window.getSelection() : null;
         if (sel && !sel.isCollapsed && tr.contains(sel.anchorNode)) return;
-        sof_openReport(tr.dataset.id, tr.querySelector('.sof-link'));
+        sof_openReport(tr.dataset.id, tr.querySelector('.nha-reg-link'));
     });
     // the keyboard: Enter / Space on a focused SARO ID (a span with role=button, so it has to do what a button does)
     $sof('sof-tbody').addEventListener('keydown', e => {
-        const b = e.target.closest('.sof-link');
+        const b = e.target.closest('.nha-reg-link');
         if (!b || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();
         sof_openReport(b.closest('tr').dataset.id, b);

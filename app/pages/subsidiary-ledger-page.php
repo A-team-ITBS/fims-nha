@@ -17,38 +17,9 @@ $_sl_api = preg_match('~/api$~', $_sl_api) ? $_sl_api : $_sl_api . '/api';
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
-<style>
-    #sl-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
-    #sl-root .sl-combo-wrap { position: relative; }
-    #sl-root .sl-combo-results {
-        position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20;
-        background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E2E4ED); border-radius: 8px;
-        box-shadow: 0 8px 24px rgba(0,0,0,.08); max-height: 260px; overflow-y: auto; display: none;
-    }
-    #sl-root .sl-combo-item { padding: 8px 12px; cursor: pointer; font-size:var(--fs-base); }
-    #sl-root .sl-combo-item:hover { background: var(--afims-surface-subtle); }
-    #sl-root .sl-combo-empty { padding: 8px 12px; font-size:var(--fs-base); color: var(--afims-text-muted,#62657E); }
-    #sl-root .sl-summary-cards { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
-    #sl-root .sl-summary-card {
-        flex: 1 1 180px; border: 1px solid var(--afims-border, #E2E4ED); border-radius: 10px;
-        padding: 12px 14px; background: var(--afims-surface, #fff);
-    }
-    #sl-root .sl-summary-label { font-size:var(--fs-xs); color: var(--afims-text-muted,#62657E); text-transform: uppercase; letter-spacing: .03em; }
-    #sl-root .sl-summary-value { font-size:var(--fs-xl); font-weight: 600; margin-top: 4px; }
-    #sl-root .sl-group-row td { background: var(--afims-surface-subtle); font-weight: 600; }
-    #sl-root .sl-ending-balance { text-align: right; padding: 8px 4px; font-size:var(--fs-base); color: var(--afims-text-muted,#62657E); }
-    #sl-root .sl-ending-balance strong { color: inherit; font-weight: 700; }
-
-    /* Dark mode: --afims-bg-soft is not a theme token, so the SL group rows fell back to a near-white #F5F6FA (light text on
-       it = unreadable); the SL account search results and the summary cards were hard-coded white */
-    html.afims-dark[data-bs-theme="dark"] #sl-root .sl-group-row td { background: var(--afims-surface-subtle, #22294A); color: #FFFFFF; border-top: 1px solid var(--afims-border-strong, #4A5270); }
-    html.afims-dark[data-bs-theme="dark"] #sl-root .sl-group-row td span { color: var(--afims-text-muted, #AAAFBE) !important; }
-    html.afims-dark[data-bs-theme="dark"] #sl-root :is(.sl-combo-results) { background: var(--afims-surface, #1A1F38); border-color: var(--afims-border-strong, #4A5270); color: var(--afims-text, #E4ECF2); }
-    html.afims-dark[data-bs-theme="dark"] #sl-root .sl-combo-item:hover { background: var(--afims-primary-soft, #0F2456); color: #FFFFFF; }
-    html.afims-dark[data-bs-theme="dark"] #sl-root :is(.sl-combo-empty, .sl-ending-balance) { color: var(--afims-text-muted, #AAAFBE); }
-</style>
-
-<div id="sl-root" class="nha-root">
+<!-- Styles: all shared (_shared/css/nha-fims.css). nha-fs = plain numerals; nha-combo-* = the SL account search box;
+     nha-ledger-* = the SL section rows and the ending-balance line. -->
+<div id="sl-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="nha-hdr no-print">
@@ -91,10 +62,10 @@ $_sl_api = preg_match('~/api$~', $_sl_api) ? $_sl_api : $_sl_api . '/api';
         <div class="nha-filter-row">
             <div class="nha-filter-group nha-filter-group-search" style="flex:1 1 260px;">
                 <label class="nha-filter-label">SL Account</label>
-                <div class="sl-combo-wrap">
+                <div class="nha-combo">
                     <input type="text" id="sl-code-search" class="nha-filter-input" style="width:100%;"
                            placeholder="Search SL account code or title…" autocomplete="off">
-                    <div id="sl-code-results" class="sl-combo-results"></div>
+                    <div id="sl-code-results" class="nha-combo-results"></div>
                 </div>
             </div>
             <div class="nha-filter-group">
@@ -116,15 +87,15 @@ $_sl_api = preg_match('~/api$~', $_sl_api) ? $_sl_api : $_sl_api . '/api';
     <div id="sl-summary" class="nha-summary no-print" style="display:none;">
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-label">SL Master</div>
-            <div class="nha-sc-val" id="sl-summary-master" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="sl-summary-master">—</div>
         </div>
         <div class="nha-sc nha-sc-blue">
             <div class="nha-sc-label">Normal Balance</div>
-            <div class="nha-sc-val" id="sl-summary-normal" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="sl-summary-normal">—</div>
         </div>
         <div class="nha-sc nha-sc-teal">
             <div class="nha-sc-label">Account Class</div>
-            <div class="nha-sc-val" id="sl-summary-class" style="font-size:var(--fs-md);">—</div>
+            <div class="nha-sc-val u-text-md" id="sl-summary-class">—</div>
         </div>
         <div class="nha-sc nha-sc-green">
             <div class="nha-sc-label">Total Debit</div>
@@ -159,7 +130,7 @@ $_sl_api = preg_match('~/api$~', $_sl_api) ? $_sl_api : $_sl_api . '/api';
             </table>
         </div>
     </div>
-    <div id="sl-ending" class="sl-ending-balance no-print" style="display:none;"></div>
+    <div id="sl-ending" class="nha-ledger-ending no-print" style="display:none;"></div>
 
 </div><!-- /#sl-root -->
 
@@ -258,12 +229,12 @@ async function sl_searchCodes(search) {
         const json = await res.json();
         const rows = (json.data ?? []).filter(r => r.parent_account_id).slice(0, 30);
         if (!rows.length) {
-            box.innerHTML = '<div class="sl-combo-empty">No matching SL accounts.</div>';
+            box.innerHTML = '<div class="nha-combo-empty">No matching SL accounts.</div>';
         } else {
-            box.innerHTML = rows.map(r => `<div class="sl-combo-item" data-code="${sl_esc(r.account_code)}" data-name="${sl_esc(r.account_title)}">
+            box.innerHTML = rows.map(r => `<div class="nha-combo-item" data-code="${sl_esc(r.account_code)}" data-name="${sl_esc(r.account_title)}">
                 <strong class="nha-mono">${sl_esc(r.account_code)}</strong> — ${sl_esc(r.account_title)}
             </div>`).join('');
-            box.querySelectorAll('.sl-combo-item').forEach(el => el.addEventListener('click', () => {
+            box.querySelectorAll('.nha-combo-item').forEach(el => el.addEventListener('click', () => {
                 sl_selectedMaster = { sl_code: el.dataset.code, sl_name: el.dataset.name };
                 $sl('sl-code-search').value = `${el.dataset.code} — ${el.dataset.name}`;
                 box.style.display = 'none';
@@ -377,7 +348,7 @@ function sl_renderGroupedTable(masters) {
         return;
     }
     tbody.innerHTML = masters.map(m => `
-        <tr class="sl-group-row">
+        <tr class="nha-ledger-group">
             <td colspan="6">${sl_esc(m.master.account_code)} — ${sl_esc(m.master.account_title)} <span style="font-weight:400;color:var(--afims-text-muted,#62657E);">(${sl_esc(m.normal_balance)}-normal${m.master.account_type ? ', ' + sl_esc(m.master.account_type) : ''})</span></td>
             <td class="text-end nha-mono">${sl_pesoOrDash(m.total_debit)}</td>
             <td class="text-end nha-mono">${sl_pesoOrDash(m.total_credit)}</td>
