@@ -323,12 +323,12 @@ function pc_tabRfa(list, pager = '') {
             <td ${PC_AMT}>${pc_money(a.balance)}</td></tr>`), 'No approved RFA / LAA for this project.', pager);
 }
 function pc_tabDv(list, pager = '') {
-    return pc_table('<th>DV No.</th><th>Date</th><th>Status</th><th>Payee</th><th>Particulars</th><th>RFA</th><th class="text-right">Gross Amount</th><th class="text-right">Project Share</th><th class="text-right">Net Amount</th><th>Date Released</th>',
+    return pc_table('<th>DV No.</th><th>Date</th><th>Status</th><th>Payee</th><th>Particulars</th><th>RFA</th><th class="text-right">Gross Amount</th><th class="text-right">Net Amount</th><th>Date Released</th>',
         list.map(v => `<tr><td><a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="Voucher?dv=${encodeURIComponent(v.dv_id)}" target="_blank" rel="noopener"
                 title="Open the DV in a new tab">${PC_VIEW_ICON} ${pc_esc(v.dv_no || '#' + v.dv_id)}</a></td><td>${pc_date(v.dv_date)}</td>
             <td>${pc_badge(v.status)}${v.status === 'DRAFT' ? '<div class="nha-td-xs">not counted</div>' : ''}</td><td>${pc_esc(v.payee)}</td>
             <td>${v.is_billing ? '<span class="nha-bdg nha-bdg-xs">Billing</span> ' : ''}${pc_esc(v.particulars)}</td><td>${pc_esc(v.rfa_numbers || '')}</td>
-            <td ${PC_AMT}>${pc_money(v.gross_amount)}</td><td ${PC_AMT}>${pc_money(v.project_share)}</td><td ${PC_AMT}>${pc_money(v.net_amount)}</td><td>${pc_date(v.released_at)}</td></tr>`),
+            <td ${PC_AMT}>${pc_money(v.gross_amount)}</td><td ${PC_AMT}>${pc_money(v.net_amount)}</td><td>${pc_date(v.released_at)}</td></tr>`),
         'No DV on this project\'s RFAs / LAAs yet.', pager);
 }
 function pc_tabJev(list, pager = '') {
