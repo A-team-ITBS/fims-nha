@@ -1185,7 +1185,7 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
      Redirects to `Voucher?admin_fee=<id>`. `voucher/form.php` reads the parameter itself (`vf_bootAdminFee()` at the end of its script →
      `vf_openForAdminFee(id)`; `voucher.php` is unchanged) and fills the New DV form from `GET /admin-fee/dv-data/{id}`: payee
      **V-SB-005 NHA Corporate Fund** (locked, with its address / TIN), amount = the fee (editable), particulars naming the billing DV and RFA, the
-     **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`), the **Book** = the billing DV's book, section B = **one account line**
+     **billing DV's RFA pre-selected** as a normal chip — not locked, it can be removed or another RFA searched (`vf_selectAdminFeeRfa()`; `AdminFeeService::validateDvLink()` no longer requires the billing's RFA), the **Book** = the billing DV's book, section B = **one account line**
      (the entry's debit account, on the billing's RFA, amount = the fee, editable — `vf_rfaBreakdownRows()`); deductions can be added.
      Saving with another amount sets the billing's `fee_amount` to it (trust / subsidy kept in proportion — `syncDvLink($dvId, $id, $amount)`).
      **Entry (CPA-approved 2026-12-02) — one source of truth.** `AdminFeeService::entryFor($id, $amount, $deductions)` builds it once:

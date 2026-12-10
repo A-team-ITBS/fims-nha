@@ -446,7 +446,7 @@ class AdminFeeService
             'employee_no_tin'    => $payee['tin'],
             'particulars'        => "Administration fee ({$rate}) on project billing DV {$r['dv_no']}"
                 . ($r['rfa_number'] ? ", RFA No. {$r['rfa_number']}" : '') . ', billing amount ₱' . number_format((float) $r['gross_amount'], 2) . '.',
-            'account_code'       => $entry['account_code'],   // section B's one account line (the fee, on the billing's RFA, locked)
+            'account_code'       => $entry['account_code'],   // section B's one account line (the fee, on the billing's RFA — pre-selected, not locked)
             'gross_amount'       => $fee,
             'lines'              => $entry['lines'],
             'book_id'            => $entry['book_id'],
@@ -464,7 +464,7 @@ class AdminFeeService
             'card_type'     => "Administration Fee — billing DV {$r['dv_no']} ({$rfa})",
             'card_detail'   => 'Trust part ₱' . number_format($trust, 2) . ' · Subsidy part ₱' . number_format($sub, 2) . ' · Total ₱' . number_format($fee, 2),
             'card_ref'      => "From the Administration Fee page — on the billing's {$rfa}; the fee does not use the RFA's balance",
-            'rfa_note'      => "(locked — the same RFA as billing DV {$r['dv_no']}; the fee does not use its balance)",
+            'rfa_note'      => "(billing DV {$r['dv_no']}'s RFA is selected — change it if needed; the fee does not use its balance)",
             'rfa_number'    => $r['rfa_number'] ?: null,
             'billing_dv_no' => $r['dv_no'],
         ];
@@ -472,7 +472,8 @@ class AdminFeeService
 
     /**
      * DisbursementVoucherService::create()/update(): error text, or null when DV $dvId may collect the fee of billing $id (APPROVED, not in
-     * another live DV) on the RFAs $rfaIds (= the billing DV's RFAs). $gross may differ from the fee: saving updates the fee (syncDvLink()).
+     * another live DV). $rfaIds (the DV's RFAs) are not checked against the billing DV's — the RFA is only pre-selected, not locked.
+     * $gross may differ from the fee: saving updates the fee (syncDvLink()).
      */
     public function validateDvLink(int $id, int $dvId = 0, ?float $gross = null, ?array $rfaIds = null): ?string
     {
@@ -496,17 +497,8 @@ class AdminFeeService
         if ($r['memo_ftla_no']) {
             return "This billing's fee is already requested from Treasury by FTLA Request Memo {$r['memo_ftla_no']} — cancel that FTLA first.";
         }
-        if ($rfaIds !== null) {
-            $want = $this->billingRfaIds($id);
-            $got  = array_values(array_unique(array_map('intval', $rfaIds)));
-            sort($got);
-            if (!$want) {
-                return 'The billing DV has no RFA — the Admin Fee DV cannot be made.';
-            }
-            if ($got !== $want) {
-                return "The Admin Fee DV must be on the billing's RFA (RFA No. {$r['rfa_number']}).";
-            }
-        }
+        // The RFA is not locked: the form picks the billing DV's RFA for the user (dvData()), who may change it. Any approved RFA is accepted
+        // (DisbursementVoucherService checks that one is picked and Approved); the fee still does not use its balance.
 
         return null;
     }
