@@ -245,7 +245,7 @@ class AdminFeeService
     }
 
     /**
-     * The "Select Billing DVs" modal: released DVs that pay an RFA project block, whose particulars say "billing", and are not in the table yet.
+     * The "Select Billing DVs" modal: released DVs that pay an RFA project block, ticked as a "Project billing voucher" (is_billing), and are not in the table yet.
      * Filters: search (DV no. / payee), program_code, released_from, released_to.
      */
     public function availableDvs(array $f): array
@@ -624,9 +624,10 @@ class AdminFeeService
      */
     private function billingDvs(array $f): array
     {
-        // a billing: its particulars contain "billing" (any case — billing, Billing, BILLING)
+        // a billing: the DV's "Project billing voucher" checkbox is ticked (disbursement_vouchers.is_billing, "02 - alter_table/97" — it replaced the
+        // old rule "its particulars contain the word billing", which that migration backfilled into the flag)
         $where = ["s.name = 'RELEASED'", "a.allocation_type = 'RFA'", 'a.deleted_at IS NULL', 'bap.deleted_at IS NULL',
-            "dv.particulars ILIKE '%billing%'",
+            'dv.is_billing',
             'dv.admin_fee_id IS NULL',   // never an Admin Fee DV itself (its particulars say "project billing" and it cites the billing's RFA)
             "NOT EXISTS (SELECT 1 FROM {$this->tBill} x WHERE x.dv_id = dv.dv_id)"];
         if (!empty($f['dv_ids'])) {

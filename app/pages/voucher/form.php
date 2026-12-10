@@ -463,6 +463,16 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                                 <textarea id="vf-particulars" rows="3" placeholder="To payment for…"></textarea>
                                 <span class="vf-err" id="err-particulars">Particulars is required.</span>
                             </div>
+
+                            <!-- "Project billing voucher" (disbursement_vouchers.is_billing): tick only for a contractor's progress billing on a project — the
+                                 Administration Fee page (Select Billing DVs) and Project Costing read it. Hidden on Admin Fee / remittance DVs (vf_markRemittanceFields()). -->
+                            <div class="vf-a-full" id="vf-billing-wrap">
+                                <label class="app-checkbox-label" for="vf-is-billing">
+                                    <input type="checkbox" class="app-checkbox" id="vf-is-billing">
+                                    <b>Project billing voucher</b> (contractor's progress billing on a project)
+                                </label>
+                                <div class="u-text-xs u-text-muted">Tick <b>only</b> when this DV pays a contractor's progress billing on a project. Once released, it can be picked on the Administration Fee page for the admin fee. Leave it unticked for every other DV.</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -853,6 +863,7 @@ function vf_reset() {
     $vf('vf-claimant-address').value = '';
     $vf('vf-claimant-tin').value = '';
     $vf('vf-particulars').value = '';
+    $vf('vf-is-billing').checked = false;   // a new DV is not a project billing until ticked
     $vf('vf-gross').value = '';
     vf_lineAmounts = null;
     vf_renderRfaBreakdown();
@@ -2709,6 +2720,9 @@ function vf_markRemittanceFields(d) {
         sel.selectedIndex = 0;
     }
     sel.disabled = !!d;
+    // a remittance / Admin Fee DV is never a project billing: no "Project billing voucher" checkbox on it
+    $vf('vf-billing-wrap').style.display = d ? 'none' : '';
+    if (d) $vf('vf-is-billing').checked = false;
     // A remittance DV hides what it never uses (all filled in or not applicable):
     //   Vendor / PO Number row · claimant Address / Employee No. / TIN (the claimant is the agency) · the RFA column ·
     //   the Deductions + ATC card · the Budget Reference fields and figures (Dept./Project, Fund Source, Account Code —
@@ -2858,6 +2872,7 @@ async function vf_loadExisting() {
     // backslash + n where each line break was (the text is generated, so turning them back is safe)
     $vf('vf-particulars').value      = dv.dv_remit ? String(dv.particulars || '').replace(/\\n/g, '\n') : (dv.particulars || '');
     if (dv.dv_remit) $vf('vf-particulars').rows = Math.min(10, Math.max(3, $vf('vf-particulars').value.split('\n').length));
+    $vf('vf-is-billing').checked     = [true, 't', 'true', 1, '1'].includes(dv.is_billing);   // PostgreSQL boolean
     $vf('vf-gross').value            = dv.gross_amount ? vf_fmtMoneyVal(dv.gross_amount) : '';
 
     vf_clearDeductionRows();
@@ -3024,6 +3039,7 @@ async function vf_save(status) {
         employee_no_tin    : $vf('vf-claimant-tin').value.trim(),
         po_number          : $vf('vf-po-number').value.trim(),
         particulars        : $vf('vf-particulars').value.trim(),
+        is_billing         : $vf('vf-is-billing').checked && !vf_adminFeeId && !vf_remittanceId && !vf_dvRemit,   // "Project billing voucher" (boolean)
         gross_amount       : vf_numVal($vf('vf-gross').value),
         deductions         : vf_collectDeductions(),
         atc_lines          : vf_collectAtcLines(),

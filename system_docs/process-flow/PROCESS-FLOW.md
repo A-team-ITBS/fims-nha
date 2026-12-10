@@ -540,8 +540,8 @@ flowchart TD
 ## 8C. Administration Fee
 
 **Needs:** Section 1, step 12 (an Active admin fee rate; payee vendor V-SB-005 NHA Corporate Fund) and a **released
-project billing DV** — a DV RELEASED in Section 9 that draws from an RFA with project blocks and whose particulars
-contain "billing". **Sidebar:** Accounts Set-up → Administration Fees (the billings), Administration Fee Rate; DV
+project billing DV** — a DV RELEASED in Section 9 that draws from an RFA with project blocks and is ticked as a
+**Project billing voucher** (the checkbox under Particulars on the DV form, `disbursement_vouchers.is_billing`). **Sidebar:** Accounts Set-up → Administration Fees (the billings), Administration Fee Rate; DV
 Processing → Disbursement Voucher, Disbursement Preparation (FTLA Preparation tab).
 **Billing status:** Draft → For FMD Approval → Approved / Disapproved → In DV / In FTLA → Collected.
 NHA charges an administration fee (rate × billing amount) on each released project billing; it is paid **from the

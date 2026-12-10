@@ -491,6 +491,7 @@ function vr_render(dv) {
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
+                    ${[true, 't', 'true', 1, '1'].includes(dv.is_billing) ? `<div class="vr-a-f vr-a-full"><dt>Project Billing Voucher</dt><dd><span class="nha-bdg nha-bdg-blue">Yes — contractor's progress billing</span></dd></div>` : ''}
                 </div>`}
             </div>
         </div>

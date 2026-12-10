@@ -586,6 +586,7 @@ erDiagram
         int vendor_id FK
         varchar claimant_name
         varchar account_code "soft: COA, no FK"
+        boolean is_billing "Project billing voucher (Admin Fee)"
         numeric gross_amount
         numeric net_amount "service-computed"
         numeric obligation_amount

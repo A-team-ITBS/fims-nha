@@ -1172,7 +1172,7 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 
 1. **Select Billing DVs** (Accounting) — the modal lists DVs that are `RELEASED`, draw from an RFA with project blocks
    (the DV's own `rfa_allocation_ids` → `budget_allocation_project` — **not** `budget_allocation.dv_id`, which only points at the RFA's
-   latest DV, so it would hide the earlier billings of a partly used RFA), whose `particulars` contain "billing" (`ILIKE '%billing%'`),
+   latest DV, so it would hide the earlier billings of a partly used RFA), ticked as a **Project billing voucher** (`disbursement_vouchers.is_billing` BOOLEAN — the checkbox under Particulars on the DV form, `02 - alter_table/97`; it replaced the old `particulars ILIKE '%billing%'` rule, backfilled by that migration),
    are not Admin Fee DVs themselves (`admin_fee_id IS NULL`), and are not in the table yet. Picked DVs become **DRAFT** rows. The fee is computed **when the row is added** — billing amount × the Active rate —
    and stored on the row (`rate`, `fee_amount`, plus `trust_fee` / `subsidy_fee` split by the RFA lines' `type_of_fund`: TRUST FUND =
    trust, everything else = subsidy). A later rate change does not alter existing rows. Accounting can **Remove** a DRAFT row.
@@ -1283,7 +1283,7 @@ a superadmin (user level `-1`) can do everything. Opening the two pages is the u
   (`FtlaService::submitPaymentJev()`), so the money itself still moves through the Admin Fee DV (paid by check or by an FTLA).
 - Migration `02 - alter_table/69` must be run before the memo code is deployed — without `memo_status` every memo save fails.
 - A memo's Draft FTLA can be cancelled from the FTLA list like any FTLA; there is no memo delete.
-- The "billing" check is a plain text match on `disbursement_vouchers.particulars`; sample data tagged `SAMPLE BILLING:` always matches.
+- The "billing" check is the `disbursement_vouchers.is_billing` flag (the DV form's **Project billing voucher** checkbox), not the particulars text. It is never saved TRUE on an Admin Fee or remittance DV. Project Costing's "Billing" badge reads the same flag.
 - The PHPMaker scaffold of both pages (controller / model / view / menu / lang / `userlevelsettings`) is generated in PHPMaker — don't hand-write it.
 - Not yet built from the SRS: the dashboard / report per year · program · region · project (§2.1.2.7).
 - Empty / failed load: the table says "No data available." ("… for the selected filters"); a failed `GET /admin-fee/billings` goes through
