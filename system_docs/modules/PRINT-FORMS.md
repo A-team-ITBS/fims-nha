@@ -1504,7 +1504,7 @@ in the browser (ExcelJS) from `far_sheet()`, which the preview draws too.
 `format: 'docx'` answers 400. The client's per-SARO `for print` sheet: left-aligned title (NATIONAL HOUSING AUTHORITY / STATUS OF FUNDS FOR <SARO description> / (In Million Pesos) /
 As of <today> / optional *Region* — the RC's name), a ruled table PAYEE · PARTICULARS · RFA # · OBLIGATED · DISBURSED · ACCOUNTS PAYABLE (heading repeats on every page): the SARO and
 each NCA, **TOTAL**, *Obligations:* with one row per RFA / LAA, **Total**, **B A L A N C E**, then Prepared / Reviewed / Noted by. Million pesos to three decimals, a negative in brackets,
-a zero left blank on an RFA row.
+a zero left blank on an RFA row. The payload's `unit` (2026-12-09: `P` the full amount in pesos, to the centavo · `K` thousand pesos · `M` million pesos — the default, the sheet's own · `B` billion pesos; anything else is `M`) sets the unit: the "(In … Pesos)" line and every amount follow it (million / billion → 3 decimals, thousand / full amount → 2), and in pesos the three amount columns are widened so a full amount fits. The Status of Funds page's dialog has the picker.
 
 **Payload**: `saro { reference, description, date, amount }`, `ncas [{ reference, date, amount }]`, `obligations [{ number, payee, particulars, obligated, disbursed }]`, optional `rc_name`,
 `as_of` (default today), `note`. The payable, totals and balances are worked out here from the rows. File name `Status-of-Funds_<SARO no.>[_<RC>]`.

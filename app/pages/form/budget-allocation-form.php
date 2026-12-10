@@ -7655,14 +7655,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			return;
 		}
 
-		// The RFA must fit what is left on its SARO — the SARO is charged at the final approval, so an RFA that is already more than the balance can never be approved
-		// (the server refuses it too: BudgetAllocationService::saroShortfall()). Checked after a SARO typed in full is settled.
+		// NOTE: there is deliberately NO SARO guard for an RFA here (or server-side — saroShortfall() is
+		// CBA-only, BudgetAllocationService.php's own doc comment) — an RFA may be submitted/approved over
+		// its SARO's balance. sarShortMessage() still renders the informational #saro_alert banner
+		// (sarRecheck()) so the office can SEE the shortfall, it just no longer blocks Submit on it.
 		sarEnsure();
-		var saroShort = sarShortMessage();
-		if (saroShort) {
-			await cbaNotify('Not Enough SARO Balance', saroShort + ' Lower the requested amount or pick another SARO.', 'warning');
-			return;
-		}
 
 		// A CBA must have a SARO tagged to its project, and fit what is left on it — silently checked
 		// (cbaSaroCheck(), #cba_saro_warning banner); awaited here so Submit never races a lookup still in

@@ -143,6 +143,8 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ap-table td:nth-child(1) { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-base); letter-spacing: .02em; }
 #vf-root .vf-ap-table td:nth-child(3), #vf-root .vf-ap-table td:nth-child(4) { text-align: right; }
 #vf-root .vf-ap-table tr.vf-ap-total td { font-weight: 700; border-bottom: 0; }
+#vf-root .vf-ap-table .vf-ap-sl { margin-top: 4px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ap-table .vf-ap-sl > span { font-size:var(--fs-xs); font-weight: 700; letter-spacing: .04em; margin-right: 6px; }
 #vf-root .vf-ap-table tr.vf-ap-empty td { text-align: center; color: var(--afims-text-muted, #62657E); padding: 18px; }
 #vf-root .vf-ap-table tr.vf-ap-bad td:nth-child(3), #vf-root .vf-ap-table tr.vf-ap-bad td:nth-child(4) { color: var(--afims-danger-text, #8F222D); }
 #vf-root .vf-vat-types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -208,6 +210,10 @@ if (!isset($_vf_api)) {
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt { padding: 4px 10px; font-size:var(--fs-sm); }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate { grid-column: 2; grid-row: 1; margin: 0; padding-right: 14px; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: the deduction recalc reads them) */
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt, #vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { display: none; }
+/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
+#vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wamt { display: block; }
 #vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate input, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt input {
     width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
 }
@@ -463,6 +469,16 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                                 <textarea id="vf-particulars" rows="3" placeholder="To payment for…"></textarea>
                                 <span class="vf-err" id="err-particulars">Particulars is required.</span>
                             </div>
+
+                            <!-- "Project billing voucher" (disbursement_vouchers.is_billing): tick only for a contractor's progress billing on a project — the
+                                 Administration Fee page (Select Billing DVs) and Project Costing read it. Hidden on Admin Fee / remittance DVs (vf_markRemittanceFields()). -->
+                            <div class="vf-a-full" id="vf-billing-wrap">
+                                <label class="app-checkbox-label" for="vf-is-billing">
+                                    <input type="checkbox" class="app-checkbox" id="vf-is-billing">
+                                    <b>Project billing voucher</b> (contractor's progress billing on a project)
+                                </label>
+                                <div class="u-text-xs u-text-muted">Tick <b>only</b> when this DV pays a contractor's progress billing on a project. Once released, it can be picked on the Administration Fee page for the admin fee. Leave it unticked for every other DV.</div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -669,7 +685,7 @@ let vf_payrollPeriodId = null; // imported payroll month (payroll_period_id) thi
 let vf_payrollGovShare = 0;    // that month's government share: in its JEV (not in Amount / deductions / net) and drawn from its RFA
 let vf_remittanceId = null;    // payroll remittance this DV pays — the month's agencies (GSIS / BIR / …), one DV per month — Voucher?remittance={id} — or null (no RFA needed)
 let vf_adminFeeId = null;      // approved admin fee billing this DV collects the fee of — Administration Fee → Collect Admin Fee → Voucher?admin_fee={id} — or null.
-                               // Its RFA is the billing DV's RFA, filled in and locked; the fee does not use the RFA's balance (see vf_applyAdminFee()).
+                               // Its RFA is the billing DV's RFA, selected for the user (not locked — another RFA can be picked); the fee does not use the RFA's balance (see vf_applyAdminFee()).
 let vf_dvRemitVendors = [];   // the vendors the month's open withholding came from (new Remittance DV only) — the select under the claimant
 let vf_dvRemit = null;       // {period, type}: a month's EWT / Withholding VAT / Penalty Tax this DV pays to BIR — Remittance List "Remit" → Voucher?remit_period=YYYY-MM&remit_type={type} — or null (no RFA needed)
 let vf_payrollMonths = [];     // imported payroll months a DV can be prepared from (GET payroll-management/available)
@@ -853,6 +869,7 @@ function vf_reset() {
     $vf('vf-claimant-address').value = '';
     $vf('vf-claimant-tin').value = '';
     $vf('vf-particulars').value = '';
+    $vf('vf-is-billing').checked = false;   // a new DV is not a project billing until ticked
     $vf('vf-gross').value = '';
     vf_lineAmounts = null;
     vf_renderRfaBreakdown();
@@ -895,7 +912,7 @@ function vf_bindEvents() {
     });
     $vf('vf-vendor').addEventListener('change', vf_onVendorChange);
     $vf('vf-po-number').addEventListener('change', () => vf_checkPoIar());
-    $vf('vf-po-number').addEventListener('input', () => { $vf('vf-po-warn').style.display = 'none'; }); // stale until re-checked on change
+    $vf('vf-po-number').addEventListener('input', () => { $vf('vf-po-warn').style.display = 'none'; vf_renderAcctPreview(); }); // stale until re-checked on change; a PO switches the entry's debit to Accounts Payable 1
     vf_bindMoneyInput($vf('vf-gross'));
     vf_bindMoneyInput($vf('vf-budget'));
     vf_bindMoneyInput($vf('vf-obligation'));
@@ -1120,7 +1137,9 @@ function vf_lockedRfaClass() {
     selection autofilling it (vf_onRfaSelectionChange()'s "withVendor" block). Two-way with Vendor:
     vf_onVendorChange() clears any selected RFA(s) that no longer match when the preparer changes it. */
 function vf_lockedRfaVendorId() {
-    return vf_isPayrollValue($vf('vf-vendor').value) ? null : ($vf('vf-vendor').value || null); // a payroll month is not a vendor
+    // a payroll month is not a vendor; an Admin Fee DV's payee (NHA Corporate Fund) is not the RFA's vendor (the billing's contractor)
+    if (vf_adminFeeId) return null;
+    return vf_isPayrollValue($vf('vf-vendor').value) ? null : ($vf('vf-vendor').value || null);
 }
 
 function vf_renderRfaDropdown() {
@@ -1184,8 +1203,7 @@ function vf_renderRfaChips() {
         return `<div class="vf-rfa-chip">
             <div class="vf-rfa-chip-hdr">
                 <strong>${vf_esc(r.allocation_number)}</strong>
-                ${vf_adminFeeId ? '<span class="nha-bdg nha-bdg-gray" title="The same RFA as the billing DV — the admin fee does not use its balance">Locked</span>'
-                    : `<button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>`}
+                <button type="button" class="vf-rfa-chip-remove" title="Remove" onclick="vf_removeRfa('${id}')">&times;</button>
             </div>
             <dl class="vf-rfa-chip-dl">
                 <div><dt>Department</dt><dd>${vf_esc(r.department_name) || 'Unassigned'}</dd></div>
@@ -1210,7 +1228,7 @@ let vf_renderedGross = 0;    // gross the table was last rendered/summed to; vf_
 
 function vf_rfaBreakdownRows() {
     const rows = [];
-    // An Admin Fee DV: ONE account line = the fee (editable — saving updates the billing's fee), on the billing's RFA (locked; the fee does not
+    // An Admin Fee DV: ONE account line = the fee (editable — saving updates the billing's fee), on the selected RFA (the billing DV's by default; the fee does not
     // use the RFA's balance). Its account is the entry's debit (Account Code, from AdminFeeService::entryFor()), not a spread over the RFA's lines.
     if (vf_adminFeeId) {
         const r = vf_rfas[vf_selectedRfaIds[0]];
@@ -1382,7 +1400,8 @@ async function vf_onRfaSelectionChange() {
         const withVendor  = details.find(r => r?.vendor_id);
         const withAccount = details.find(r => r?.account_code);
         const withDescription = details.find(r => r?.description);
-        if (withPo && !$vf('vf-po-number').value) { $vf('vf-po-number').value = withPo.po_number; vf_checkPoIar(); }
+        // (an Admin Fee DV has no PO: another RFA picked on it does not bring its PO along)
+        if (withPo && !vf_adminFeeId && !$vf('vf-po-number').value) { $vf('vf-po-number').value = withPo.po_number; vf_checkPoIar(); }
         if (withAccount && !$vf('vf-account-code').value) $vf('vf-account-code').value = withAccount.account_code;
         if (withDescription && !$vf('vf-particulars').value) $vf('vf-particulars').value = withDescription.description;
         if (withVendor) {
@@ -1505,6 +1524,11 @@ function vf_renderAcctPreview() {
         const amt = vf_numVal(inp.value), r = byKey[inp.dataset.key];
         if (r && amt > 0) drs.push({ code: r.code || '', desc: r.text || title(r.code), amt });
     });
+    // A PO / Contract (typed, or carried by a selected RFA): the liability was already booked at the IAR (Cr Accounts Payable 1), so
+    // the DV debits GL 2-01-01-010 / SL 2-01-01-010-01 Accounts Payable 1 instead of the RFA's expense account — same as readone.php's
+    // vje_hasPoContract(). Not for an Admin Fee DV, whose entry is its own (AdminFeeService::entryFor()).
+    const hasPo = !vf_adminFeeId && !!($vf('vf-po-number').value.trim() || vf_selectedRfaIds.some(id => String(vf_rfas[id]?.po_number || '').trim()));
+    if (hasPo) drs.forEach(d => { d.code = '2-01-01-010-01'; d.desc = title('2-01-01-010-01') || 'Accounts Payable 1'; });
 
     let credited = 0;
     vf_dedRows().forEach(row => {
@@ -1556,9 +1580,17 @@ function vf_renderAcctPreview() {
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((a, d) => a + d.amt, 0), totalCr = crs.reduce((a, d) => a + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
+    // An Accounts Payable sub-ledger (2-01-01-010-xx, e.g. Accounts Payable 1) shows as Accounting's grid shows it: the GL on the line,
+    // the SL under it (readone.php vje_renderSlLine()).
+    const acctCells = (r, cr) => {
+        const code = String(r.code || '');
+        if (!code.startsWith('2-01-01-010-')) return `<td>${vf_esc(code)}</td><td${cr ? ' class="vf-ap-cr"' : ''}>${vf_esc(r.desc)}</td>`;
+        return `<td>2-01-01-010<div class="vf-ap-sl"><span>SL</span>${vf_esc(code)}</div></td>`
+            + `<td${cr ? ' class="vf-ap-cr"' : ''}>${vf_esc(title('2-01-01-010') || 'Accounts Payable')}<div class="vf-ap-sl">${vf_esc(r.desc)}</div></td>`;
+    };
     body.innerHTML =
-        drsGrouped.map(d => `<tr><td>${vf_esc(d.code)}</td><td>${vf_esc(d.desc)}</td><td>${money(d.amt)}</td><td></td></tr>`).join('')
-        + crsGrouped.map(c => `<tr><td>${vf_esc(c.code)}</td><td class="vf-ap-cr">${vf_esc(c.desc)}</td><td></td><td>${money(c.amt)}</td></tr>`).join('')
+        drsGrouped.map(d => `<tr>${acctCells(d, false)}<td>${money(d.amt)}</td><td></td></tr>`).join('')
+        + crsGrouped.map(c => `<tr>${acctCells(c, true)}<td></td><td>${money(c.amt)}</td></tr>`).join('')
         + `<tr class="vf-ap-total${bad ? ' vf-ap-bad' : ''}"><td></td><td>Total</td><td>${money(totalDr)}</td><td>${money(totalCr)}</td></tr>`;
 }
 
@@ -1828,6 +1860,11 @@ function vf_addVatLine(idx, d, saved) {
     div.querySelector('.vf-ded-rate').addEventListener('input', () => vf_recalc());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
+        // Exclusive shows Rate/Amount and defaults the rate to the statutory 12%; leaving Exclusive
+        // clears it, since the Rate/Amount inputs are hidden for the other options.
+        const rateEl = div.querySelector('.vf-ded-rate');
+        if (r.value === 'exclusive') { if (!rateEl.value) rateEl.value = VF_VAT_RATE; }
+        else rateEl.value = '';
         vf_recalc(); // vf_syncVat() + vf_syncAtcBases(): the ATC rows follow the new base, keeping their split
     }));
     vf_recalc();
@@ -2641,21 +2678,21 @@ async function vf_openForAdminFee(adminFeeId) {
     }
 }
 
-/** Fills the form like a remittance (claimant, particulars, amount, entry), then puts the billing DV's RFA in, locked. */
+/** Fills the form like a remittance (claimant, particulars, amount, entry), then selects the billing DV's RFA (not locked). */
 async function vf_applyAdminFee(d) {
     vf_adminFeeId = Number(d.admin_fee_id);
     vf_fillRemittance(d);   // claimant / particulars / amount / entry lines / card; hides vendor, deductions (and the RFA column — shown again below)
-    await vf_lockAdminFeeRfa(d.rfa_allocation_ids || [], d);
+    await vf_selectAdminFeeRfa(d.rfa_allocation_ids || [], d);
     // the Book: the billing DV's fund book (AdminFeeService::entryFor()); still changeable
     if (d.book_id) $vf('vf-book').value = String(d.book_id);
     vf_recalc();
 }
 
 /**
- * The Admin Fee DV's RFA: the billing DV's own RFA(s), shown as chips marked Locked (no search, no remove). The RFA usually has no balance
- * left (the billing used it) — the fee does not use it, so the RFA Breakdown table and the balance checks are left out for this DV.
+ * The Admin Fee DV's RFA: the billing DV's own RFA(s), picked for the user like any other redirect (Voucher?po= / ?rfa=) — not locked: the
+ * chip can be removed and another RFA searched. The fee does not use the RFA's balance, so the balance checks are left out for this DV.
  */
-async function vf_lockAdminFeeRfa(ids, d) {
+async function vf_selectAdminFeeRfa(ids, d) {
     const qs = vf_id ? `?exclude_dv_id=${vf_id}` : '';
     const rows = await Promise.all(ids.map(id => vf_getJson(`voucher/rfa/read/${id}${qs}`).then(j => j.data).catch(() => null)));
     rows.filter(Boolean).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -2679,9 +2716,9 @@ async function vf_lockAdminFeeRfa(ids, d) {
     $vf('vf-sec-b-note').style.display = 'none';      // "amounts are filled in from the RFAs" does not apply: the amount is the fee
     $vf('vf-claimant-title').textContent = 'Claimant & RFA';
     $vf('vf-claimant-grid').classList.remove('vf-remit-on');
-    $vf('vf-rfa-search').disabled = true;
-    $vf('vf-rfa-search').placeholder = 'Locked — the billing DV\'s RFA';
-    $vf('vf-rfa-note').textContent = d?.rfa_note || '(locked — the same RFA as the billing DV; the fee does not use its balance)';
+    $vf('vf-rfa-search').disabled = false;   // not locked: the billing DV's RFA is only picked for the user, like Voucher?po= / ?rfa=
+    $vf('vf-rfa-search').placeholder = 'Search RFA number or reference no…';
+    $vf('vf-rfa-note').textContent = d?.rfa_note || '(the billing DV\'s RFA is selected; the fee does not use its balance)';
     $vf('vf-dept-project').value = [...new Set(rows.filter(Boolean).map(r => r.department_name).filter(Boolean))].join('; ');
     vf_renderRfaChips();
     vf_recalc();
@@ -2725,6 +2762,9 @@ function vf_markRemittanceFields(d) {
         sel.selectedIndex = 0;
     }
     sel.disabled = !!d;
+    // a remittance / Admin Fee DV is never a project billing: no "Project billing voucher" checkbox on it
+    $vf('vf-billing-wrap').style.display = d ? 'none' : '';
+    if (d) $vf('vf-is-billing').checked = false;
     // A remittance DV hides what it never uses (all filled in or not applicable):
     //   Vendor / PO Number row · claimant Address / Employee No. / TIN (the claimant is the agency) · the RFA column ·
     //   the Deductions + ATC card · the Budget Reference fields and figures (Dept./Project, Fund Source, Account Code —
@@ -2856,12 +2896,12 @@ async function vf_loadExisting() {
         vf_showRemittanceCard({ ...dv.remittance, claimant_name: dv.claimant_name });
         vf_markRemittanceFields(dv.remittance);
     }
-    // An Admin Fee DV: keeps its billing and the billing DV's RFA, locked
+    // An Admin Fee DV: keeps its billing and its RFA (picked, not locked)
     if (dv.admin_fee) {
         vf_adminFeeId = Number(dv.admin_fee.admin_fee_id);
         vf_showRemittanceCard({ ...dv.admin_fee, claimant_name: dv.claimant_name });
         vf_markRemittanceFields(dv.admin_fee);
-        await vf_lockAdminFeeRfa((dv.rfas ?? []).map(r => Number(r.allocation_id)),
+        await vf_selectAdminFeeRfa((dv.rfas ?? []).map(r => Number(r.allocation_id)),
             { ...dv.admin_fee, vendor_id: dv.vendor_id, claimant_name: dv.claimant_name, claimant_address: dv.claimant_address, employee_no_tin: dv.employee_no_tin });
     }
     // A Remittance DV for a month's withheld EWT / VAT / Penalty Tax (Remittance List): keeps its month and tax, no RFA
@@ -2883,6 +2923,7 @@ async function vf_loadExisting() {
     // backslash + n where each line break was (the text is generated, so turning them back is safe)
     $vf('vf-particulars').value      = dv.dv_remit ? String(dv.particulars || '').replace(/\\n/g, '\n') : (dv.particulars || '');
     if (dv.dv_remit) $vf('vf-particulars').rows = Math.min(10, Math.max(3, $vf('vf-particulars').value.split('\n').length));
+    $vf('vf-is-billing').checked     = [true, 't', 'true', 1, '1'].includes(dv.is_billing);   // PostgreSQL boolean
     $vf('vf-gross').value            = dv.gross_amount ? vf_fmtMoneyVal(dv.gross_amount) : '';
 
     vf_clearDeductionRows();
@@ -3049,6 +3090,7 @@ async function vf_save(status) {
         employee_no_tin    : $vf('vf-claimant-tin').value.trim(),
         po_number          : $vf('vf-po-number').value.trim(),
         particulars        : $vf('vf-particulars').value.trim(),
+        is_billing         : $vf('vf-is-billing').checked && !vf_adminFeeId && !vf_remittanceId && !vf_dvRemit,   // "Project billing voucher" (boolean)
         gross_amount       : vf_numVal($vf('vf-gross').value),
         deductions         : vf_collectDeductions(),
         atc_lines          : vf_collectAtcLines(),

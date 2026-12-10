@@ -130,7 +130,7 @@ class ProjectCostingService
                 "SELECT dv.dv_id, dv.dv_no, dv.dv_date, d.status, COALESCE(dv.claimant_name, '') AS payee, COALESCE(dv.particulars, '') AS particulars,
                         dv.gross_amount, dv.net_amount, ROUND(SUM(d.share), 2) AS project_share, dv.treasury_released_at AS released_at,
                         string_agg(DISTINCT d.allocation_number, ', ') AS rfa_numbers,
-                        (dv.particulars ILIKE '%billing%') AS is_billing
+                        dv.is_billing   -- the DV form's Project billing voucher checkbox (alter_table 97), as on the Administration Fee page
                    FROM ({$this->dvShareSql()}) d JOIN {$this->tDv} dv ON dv.dv_id = d.dv_id
                   WHERE d.project_code = {$pc}" . ($fy ? " AND d.fiscal_year = {$fy}" : '') . "
                   GROUP BY dv.dv_id, d.status

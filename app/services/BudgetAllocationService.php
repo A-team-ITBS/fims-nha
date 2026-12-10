@@ -177,7 +177,7 @@ class BudgetAllocationService
     private const LIST_COLUMNS = 'a.allocation_id, a.request_referrence_no, a.allocation_type, a.allocation_number, a.fiscal_year,
         a.requesting_rc_id, a.requesting_district_id,
         a.vendor_id, a.payee_name, a.parent_id, a.document_type, a.description, a.pr_number, a.pr_amount, a.po_number, a.po_amount,
-        a.workflow_route, a.category_id, a.purpose, a.multiple_node_id, a.status_id, a.user_id,
+        a.workflow_route, a.category_id, a.purpose, a.multiple_node_id, a.status_id, a.user_id, a.is_fully_utilized,
         a.created_at, a.updated_at';
 
     // -----------------------------------------------------------------------
@@ -535,6 +535,28 @@ class BudgetAllocationService
                 return $this->fail('fiscal_year cannot be empty.');
             }
 
+            // Fully Utilized: CBA only, FMD/superadmin only, one-way (never un-set once true) — checked here,
+            // before BEGIN, same as the other outright refusals above. The actual release (COB earmark + SARO
+            // charge) happens further down, inside the transaction, once the column itself is written.
+            if (array_key_exists('is_fully_utilized', $clean)) {
+                $effectiveType = strtoupper(trim((string) (array_key_exists('allocation_type', $clean) ? $clean['allocation_type'] : ($check['data']['allocation_type'] ?? ''))));
+                if ($effectiveType !== 'CBA') {
+                    return $this->fail('Only a CBA can be marked Fully Utilized.');
+                }
+                if (!$this->isSuperAdmin($userId) && !$this->isReviewer($userId)) {
+                    return $this->fail('Only the Financial Management Department can mark a CBA Fully Utilized.');
+                }
+                $alreadyUtilized = self::isTrue($check['data']['is_fully_utilized'] ?? false);
+                if ($alreadyUtilized && !$clean['is_fully_utilized']) {
+                    return $this->fail('This CBA has already been marked Fully Utilized and cannot be un-marked.');
+                }
+                if (!$clean['is_fully_utilized']) {
+                    // Setting it to false on a CBA that was never utilized is a no-op — nothing to release,
+                    // nothing to write; drop it so the UPDATE below doesn't touch a column that's already FALSE.
+                    unset($clean['is_fully_utilized']);
+                }
+            }
+
             App\Execute('BEGIN', 'DB');
             $inTransaction = true;
 
@@ -589,7 +611,26 @@ class BudgetAllocationService
                 return $this->fail($err);
             }
 
-            // the SARO picked / taken off, or the amount of its blocks changed: the SARO ledger follows (see syncSaroLedger()); same transaction
+            // Just marked Fully Utilized (the column was just written TRUE above): release whatever this CBA's
+            // own earmark still holds UNUSED (status='active' — money no child RFA/LAA ever drew) back to its
+            // account code's available balance. Must run BEFORE syncSaroLedger() below only in the sense that
+            // both happen in this same transaction — syncSaroLedger()'s own drawn-amount figure
+            // (cbaDrawnTotalSql()) reads original_amount/amount, which releasing here does not change, so the
+            // order between the two doesn't actually matter; kept in this order simply because the COB side is
+            // the more "physical" release and the SARO ledger entry documenting it reads naturally as following it.
+            if (!empty($clean['is_fully_utilized'])) {
+                $release = (new BudgetLineItemService())->releaseUnusedCbaRemainder($id);
+                if (!$release['success']) {
+                    App\Execute('ROLLBACK', 'DB');
+                    $inTransaction = false;
+
+                    return $this->fail($release['message'] ?? 'Failed to release the CBA\'s unused remainder.');
+                }
+            }
+
+            // the SARO picked / taken off, the amount of its blocks changed, or it was just marked Fully
+            // Utilized (its charge drops to only what was drawn — see this method's own doc comment): the SARO
+            // ledger follows (syncSaroLedger()); same transaction
             $this->syncSaroLedger($id, $userId);
 
             App\Execute('COMMIT', 'DB');
@@ -908,6 +949,39 @@ class BudgetAllocationService
         unset($r);
     }
 
+    /**
+     * What the RFAs that are charging a SARO NOW have used of each project: project_code => amount (positive) — the requested amounts of the RFA's project blocks, the figure that makes up the
+     * RFA's `requested_total`, so the projects add up to what the SARO ledger holds for those RFAs. Only live RFAs whose charge is in the ledger (an RFA charges its SARO at its final approval —
+     * see syncSaroLedger()). Used by Fund Adjustment & Realignment: a project's current fund assignment is what the SARO gave it less what RFAs have already used of it. A project block with no
+     * project is left out; nothing when the ledger table is not there yet.
+     *
+     * @return array<string,float>
+     */
+    public function chargedByProject(int $fundTrackingId): array
+    {
+        if ($fundTrackingId <= 0 || !(new SaroTransactionService())->available()) {
+            return [];
+        }
+        $out = [];
+        foreach (App\ExecuteRows(
+            "SELECT TRIM(bap.project_code) AS project_code, COALESCE(SUM({$this->lineAmountExprSql('requested_amount')}), 0) AS amt
+               FROM {$this->table} a
+               JOIN (SELECT allocation_id FROM fims.saro_transaction
+                      WHERE fund_tracking_id = {$fundTrackingId} AND allocation_id IS NOT NULL
+                      GROUP BY allocation_id HAVING SUM(amount) < 0) l ON l.allocation_id = a.allocation_id
+               JOIN {$this->tableAllocationProject} bap ON bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL
+               CROSS JOIN LATERAL jsonb_array_elements({$this->lineArraySql()}) AS ln(value)
+              WHERE a.deleted_at IS NULL AND UPPER(COALESCE(a.allocation_type, '')) = 'RFA'
+                AND jsonb_typeof(ln.value) = 'object' AND COALESCE(TRIM(bap.project_code), '') <> ''
+              GROUP BY TRIM(bap.project_code)",
+            'DB'
+        ) ?: [] as $r) {
+            $out[(string) $r['project_code']] = round((float) $r['amt'], 2);
+        }
+
+        return $out;
+    }
+
     // -----------------------------------------------------------------------
     // Internals
     // -----------------------------------------------------------------------
@@ -918,6 +992,9 @@ class BudgetAllocationService
      * twice:
      *   - CBA: charges its full amount (requestedTotalSql() — every one of its blocks; a CBA's blocks never
      *     have a parent) the moment it gets its final approval. This IS the reservation against the SARO.
+     *     Once marked Fully Utilized (is_fully_utilized — update(), releaseUnusedCbaRemainder()), the charge
+     *     drops to only cbaDrawnTotalSql() — what its children actually drew — releasing the rest back to the
+     *     SARO, the same moment the COB side's own unused earmark is released.
      *   - RFA (LAA stays excluded, as before this change — see the next paragraph): an RFA/LAA block is EITHER
      *     a direct COE draw (is_direct_draw, no parent — see validateReferences()) OR a child of an Approved
      *     parent CBA (parent_allocation_id) that ALREADY charged the SARO for that block's money when IT was
@@ -942,8 +1019,9 @@ class BudgetAllocationService
     private function syncSaroLedger(int $allocationId, ?int $userId = null): void
     {
         $row = App\ExecuteRow(
-            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, st.name AS status_name,
-                    {$this->requestedTotalSql()} AS total, {$this->directDrawTotalSql()} AS direct_draw_total
+            "SELECT a.allocation_type, a.fund_tracking_id, a.deleted_at, a.is_fully_utilized, st.name AS status_name,
+                    {$this->requestedTotalSql()} AS total, {$this->directDrawTotalSql()} AS direct_draw_total,
+                    {$this->cbaDrawnTotalSql()} AS cba_drawn_total
              FROM {$this->table} a
              LEFT JOIN {$this->tableStatus} st ON st.id = a.status_id
              WHERE a.allocation_id = {$allocationId}",
@@ -958,11 +1036,34 @@ class BudgetAllocationService
         $hasSaro = !empty($row['fund_tracking_id']);
 
         $charges = !$deleted && $approved && $hasSaro && in_array($allocationType, ['CBA', 'RFA'], true);
-        // CBA reserves its whole amount; an RFA charges only the slice it draws directly (not via a parent
-        // CBA, which already charged this same money at its own approval — see this method's own doc comment).
-        $amount = $allocationType === 'CBA' ? (float) $row['total'] : (float) $row['direct_draw_total'];
+        // CBA reserves its whole amount — unless marked Fully Utilized, in which case only what was actually
+        // drawn by its children stays charged (cbaDrawnTotalSql()), releasing the rest. An RFA charges only
+        // the slice it draws directly (not via a parent CBA, which already charged this same money at its own
+        // approval — see this method's own doc comment).
+        $amount = $allocationType === 'CBA'
+            ? (self::isTrue($row['is_fully_utilized'] ?? false) ? (float) $row['cba_drawn_total'] : (float) $row['total'])
+            : (float) $row['direct_draw_total'];
 
         (new SaroTransactionService())->apply($allocationId, $charges ? (int) $row['fund_tracking_id'] : null, $amount, $userId, $deleted);
+    }
+
+    /**
+     * How much of a CBA's own reservation has actually been drawn by a child RFA/LAA, ever — SUM(original_amount
+     * - amount) over the CBA's OWN earmark rows (fims.budget_line_item_earmark, allocation_id = a.allocation_id).
+     * original_amount is fixed at creation; amount shrinks as a child draws it down
+     * (BudgetLineItemService::convertEarmarkForRfaApproval()) — both columns survive whatever STATUS the row is
+     * currently in ('active', 'converted', or 'released' — see BudgetLineItemService::
+     * releaseUnusedCbaRemainder()), so this reads correctly whether or not the CBA has been marked Fully
+     * Utilized (and its remainder released) yet — order against that release never matters. Used by
+     * syncSaroLedger() so a Fully Utilized CBA's SARO charge drops to only what was genuinely drawn.
+     */
+    private function cbaDrawnTotalSql(): string
+    {
+        return 'COALESCE((
+                    SELECT SUM(original_amount - amount)
+                    FROM fims.budget_line_item_earmark
+                    WHERE allocation_id = a.allocation_id
+                ), 0)';
     }
 
     /**
@@ -1029,6 +1130,12 @@ class BudgetAllocationService
     private function fail(string $message): array
     {
         return ['success' => false, 'message' => $message];
+    }
+
+    /** A DB boolean column read back as PHP bool, 't'/'f', '1'/'0', or 'true'/'false' — all normalized to bool. */
+    private static function isTrue(mixed $v): bool
+    {
+        return $v === true || $v === 1 || $v === '1' || $v === 't' || strtolower((string) $v) === 'true';
     }
 
     // -----------------------------------------------------------------------
@@ -2433,12 +2540,21 @@ class BudgetAllocationService
             $clean['requirements_checklist'] = $v;
         }
 
+        // is_fully_utilized: CBA only, FMD/superadmin only, one-way — all enforced in update() itself (needs
+        // $check['data']/$userId, not available here); this just coerces whatever was sent to a real boolean.
+        if (array_key_exists('is_fully_utilized', $body)) {
+            $clean['is_fully_utilized'] = self::isTrue($body['is_fully_utilized']);
+        }
+
         return [$clean, null];
     }
 
     /** SQL literal for one normalized value. Everything user-supplied goes through QuotedValue or a strict cast. */
     private function literal(string $field, mixed $value): string
     {
+        if ($field === 'is_fully_utilized') {
+            return $value ? 'TRUE' : 'FALSE';
+        }
         if ($value === null) {
             return 'NULL';
         }
@@ -2602,7 +2718,7 @@ class BudgetAllocationService
             $approvedStatusId = $this->getStatusIdByName(self::STATUS_APPROVED);
             $parentById = [];
             foreach (App\ExecuteRows(
-                "SELECT allocation_id, allocation_type, status_id FROM {$this->table}
+                "SELECT allocation_id, allocation_type, status_id, is_fully_utilized FROM {$this->table}
                  WHERE allocation_id IN (".implode(', ', $parentIdList).') AND deleted_at IS NULL',
                 'DB'
             ) ?: [] as $pr) {
@@ -2621,6 +2737,15 @@ class BudgetAllocationService
                 }
                 if ($approvedStatusId === null || (int) $pr['status_id'] !== $approvedStatusId) {
                     return "Parent CBA #{$pid} is not Approved.";
+                }
+                // Marking a CBA Fully Utilized already releases its own unused earmark remainder (see
+                // BudgetLineItemService::releaseUnusedCbaRemainder(), called from update()) — the
+                // with_balance filter (fetchAlls()) that drives the Parent CBA picker already excludes it
+                // as a side effect of that release, but a direct API call could still name it, so this
+                // gives a clearer refusal than whatever convertEarmarkForRfaApproval() would say once it
+                // finds no earmark left to draw from.
+                if (self::isTrue($pr['is_fully_utilized'] ?? false)) {
+                    return "Parent CBA #{$pid} has been marked Fully Utilized — it has nothing left to draw from.";
                 }
             }
 
