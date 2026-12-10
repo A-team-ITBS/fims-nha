@@ -607,6 +607,7 @@ function vr_render(dv) {
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
+                    ${[true, 't', 'true', 1, '1'].includes(dv.is_billing) ? `<div class="vr-a-f vr-a-full"><dt>Project Billing Voucher</dt><dd><span class="nha-bdg nha-bdg-blue">Yes — contractor's progress billing</span></dd></div>` : ''}
                 </div>`}
             </div>
         </div>
@@ -2143,10 +2144,13 @@ function vr_rfaBreakdownHtml(dv) {
     const gross = Number(dv.gross_amount) || 0;
     // An Admin Fee DV (dv.admin_fee, AdminFeeService::forDv()): ONE account line = the fee, on the billing's RFA (locked; the fee does not
     // use the RFA's balance) — its account is the saved entry's debit (dv.account_code, AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    // The RFA's remaining balance is shown like any other DV's (for reference — the fee does not reduce it).
     if (dv.admin_fee) {
         const code = dv.account_code || '';
         const desc = dv.account_title || (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
         const rfaNos = (dv.rfas ?? []).map(r => vr_esc(r.allocation_number)).join(', ') || vr_esc(dv.admin_fee.rfa_number || '—');
+        const rfaBal = (dv.rfas ?? []).reduce((a, r) => a + (Number(r.remaining_balance) || 0), 0);
+        const balTxt = (dv.rfas ?? []).length ? vr_peso(rfaBal) : '—';
         return `<table class="vr-bd-table">
             <thead><tr>
                 <th style="text-align:left;">Account Code &ndash; Description</th>
@@ -2158,12 +2162,13 @@ function vr_rfaBreakdownHtml(dv) {
             <tbody><tr>
                 <td>${[code, desc].filter(Boolean).map(vr_esc).join(' - ') || '—'}</td>
                 <td>${rfaNos}</td>
-                <td class="vr-bd-muted" style="text-align:right;">billing's RFA — not used</td>
+                <td style="text-align:right;">${balTxt}</td>
                 <td><span class="vr-bd-amt">${vr_fmtNum(gross)}</span></td>
                 <td></td>
             </tr></tbody>
             <tfoot><tr class="vr-bd-gross">
-                <td colspan="3"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td colspan="2"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td class="vr-bd-muted">${balTxt}</td>
                 <td><b>${vr_peso(gross)}</b></td>
                 <td></td>
             </tr></tfoot>

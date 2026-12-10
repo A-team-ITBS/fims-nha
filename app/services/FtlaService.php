@@ -668,7 +668,8 @@ class FtlaService
      * The memo form's Type options + the default for $userId: Accounting (RC 012) → Admin Fee
      * Fund Transfer, else Regional. Also resolves is_region (fims.responsibility_code.office_type
      * = 'Regional' for the user's own RC) — the "FTLA Request" button/tab is a regional office's
-     * own self-service tool (request funds FROM Treasury), so it's only shown to regional users;
+     * own self-service tool (request funds FROM Treasury), so it's shown to regional users, and
+     * also to Accounting (is_accounting, RC 012) for its Admin Fee Fund Transfer memos;
      * see ftla-page.php's own use of this same call.
      */
     public function memoDefaults(int $userId): array
@@ -693,6 +694,7 @@ class FtlaService
             'transfer_type' => $rcId === self::RC_ACCOUNTING ? 'ADMIN_FEE_FUND_TRANSFER' : 'REGIONAL_FUND_TRANSFER',
             'rc_id'         => $rcId,
             'is_region'     => $isRegion,
+            'is_accounting' => $rcId === self::RC_ACCOUNTING,
             'types'         => $types,
         ]];
     }

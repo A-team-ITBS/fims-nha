@@ -1175,7 +1175,7 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
 
 1. **Select Billing DVs** (Accounting) — the modal lists DVs that are `RELEASED`, draw from an RFA with project blocks
    (the DV's own `rfa_allocation_ids` → `budget_allocation_project` — **not** `budget_allocation.dv_id`, which only points at the RFA's
-   latest DV, so it would hide the earlier billings of a partly used RFA), whose `particulars` contain "billing" (`ILIKE '%billing%'`),
+   latest DV, so it would hide the earlier billings of a partly used RFA), ticked as a **Project billing voucher** (`disbursement_vouchers.is_billing` BOOLEAN — the checkbox under Particulars on the DV form, `02 - alter_table/97`; it replaced the old `particulars ILIKE '%billing%'` rule, backfilled by that migration),
    are not Admin Fee DVs themselves (`admin_fee_id IS NULL`), and are not in the table yet. Picked DVs become **DRAFT** rows. The fee is computed **when the row is added** — billing amount × the Active rate —
    and stored on the row (`rate`, `fee_amount`, plus `trust_fee` / `subsidy_fee` split by the RFA lines' `type_of_fund`: TRUST FUND =
    trust, everything else = subsidy). A later rate change does not alter existing rows. Accounting can **Remove** a DRAFT row.
@@ -1188,7 +1188,7 @@ collected from the **NHA Corporate Fund** through an Admin Fee DV.
      Redirects to `Voucher?admin_fee=<id>`. `voucher/form.php` reads the parameter itself (`vf_bootAdminFee()` at the end of its script →
      `vf_openForAdminFee(id)`; `voucher.php` is unchanged) and fills the New DV form from `GET /admin-fee/dv-data/{id}`: payee
      **V-SB-005 NHA Corporate Fund** (locked, with its address / TIN), amount = the fee (editable), particulars naming the billing DV and RFA, the
-     **billing DV's RFA as a locked chip** (`vf_lockAdminFeeRfa()`), the **Book** = the billing DV's book, section B = **one account line**
+     **billing DV's RFA pre-selected** as a normal chip — not locked, it can be removed or another RFA searched (`vf_selectAdminFeeRfa()`; `AdminFeeService::validateDvLink()` no longer requires the billing's RFA), the **Book** = the billing DV's book, section B = **one account line**
      (the entry's debit account, on the billing's RFA, amount = the fee, editable — `vf_rfaBreakdownRows()`); deductions can be added.
      Saving with another amount sets the billing's `fee_amount` to it (trust / subsidy kept in proportion — `syncDvLink($dvId, $id, $amount)`).
      **Entry (CPA-approved 2026-12-02) — one source of truth.** `AdminFeeService::entryFor($id, $amount, $deductions)` builds it once:
@@ -1286,7 +1286,7 @@ a superadmin (user level `-1`) can do everything. Opening the two pages is the u
   (`FtlaService::submitPaymentJev()`), so the money itself still moves through the Admin Fee DV (paid by check or by an FTLA).
 - Migration `02 - alter_table/69` must be run before the memo code is deployed — without `memo_status` every memo save fails.
 - A memo's Draft FTLA can be cancelled from the FTLA list like any FTLA; there is no memo delete.
-- The "billing" check is a plain text match on `disbursement_vouchers.particulars`; sample data tagged `SAMPLE BILLING:` always matches.
+- The "billing" check is the `disbursement_vouchers.is_billing` flag (the DV form's **Project billing voucher** checkbox), not the particulars text. It is never saved TRUE on an Admin Fee or remittance DV. Project Costing's "Billing" badge reads the same flag.
 - The PHPMaker scaffold of both pages (controller / model / view / menu / lang / `userlevelsettings`) is generated in PHPMaker — don't hand-write it.
 - Not yet built from the SRS: the dashboard / report per year · program · region · project (§2.1.2.7).
 - Empty / failed load: the table says "No data available." ("… for the selected filters"); a failed `GET /admin-fee/billings` goes through
@@ -1310,7 +1310,10 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
   % Accomplishment (`physical_pct`, `DISTINCT ON` the latest SWA per project, `InfraIarService::overallPct()`).
 - Region: `project.rc_id` → first RFA's `requesting_rc_id` → the budget request's `rc_id`, then `regionOf()` (district → parent region, regional → itself, else Central Office).
 - `buildTree()` sums every level; `publicNode()` adds `physical_pct` (weighted by RFA / LAA).
-- `project()` = the modal: allocations (amount / used / released / balance), DVs (project share, link `Voucher?dv=`), JEVs with lines, SWAs with items.
+- `project()` = the modal: allocations (amount / used / released / balance), DVs (gross / net, link `Voucher?dv=`; the API still returns `project_share`, but the DV Billings tab no longer shows it — column removed 2026-12-10), JEVs with lines, SWAs with items.
+- The modal's four tabs are paged on the browser side (2026-12-10): `project()` still returns every row; `pc_pane(tab)` slices `pc.detail[tab]` by
+  `PC_PAGE_SIZE` (RFA / LAA, DV Billings, JEVs 10 per page; Accomplishment 5 SWA cards) and adds the shared pager (`nha-pag-wrap` / `nha-pag-btn`,
+  "Showing x–y of n", ‹ 1 2 ›). A JEV and its lines count as one row. The tab labels keep the full counts; opening a project resets every tab to page 1.
 - No RC scope: every logged-in user sees every project. No export yet.
 - `projectRows()`, `blockRowsSql()`, `dvShareSql(bool $liveOnly = true)` and `costAccountSql()` are public: the Project Subsidiary Ledger (§8.14) reuses them
   (`dvShareSql(false)` keeps CANCELLED / REJECTED DVs, whose posted entry and reversal net to zero).

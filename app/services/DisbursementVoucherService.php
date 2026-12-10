@@ -452,6 +452,10 @@ class DisbursementVoucherService
             $errors[] = 'Particulars is required.';
         }
         $fields['particulars'] = $particulars;
+        // "Project billing voucher" checkbox (is_billing BOOLEAN — "02 - alter_table/97"): a contractor's progress billing on a project. The Administration
+        // Fee page lists only these (AdminFeeService::billingDvs()). Never on an Admin Fee DV or a payroll / remittance DV.
+        $fields['is_billing'] = filter_var($body['is_billing'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            && !$fields['_adminFeeId'] && !$fields['_remittanceId'] && !$fields['_dvRemit'];
 
         $gross = $body['gross_amount'] ?? null;
         if (!is_numeric($gross) || (float) $gross <= 0) {
@@ -2895,7 +2899,7 @@ class DisbursementVoucherService
                         (dv_no, dv_date, fiscal_yr, expense_class, status_id,
                          requesting_department_id, dept_project, fund_source,
                          vendor_id, claimant_name, claimant_address, employee_no_tin,
-                         particulars, gross_amount, net_amount,
+                         particulars, is_billing, gross_amount, net_amount,
                          po_number, po_amount,
                          account_code, budget_amount, obligation_amount, payments_prior_amount, balance_amount,
                          remarks, multiple_node_id, submitted_at, submitted_by, created_by)
@@ -2906,7 +2910,7 @@ class DisbursementVoucherService
                     . $this->intOrNull($f['vendor_id']) . ', '
                     . $this->strOrNull($f['claimant_name']) . ', ' . $this->strOrNull($f['claimant_address']) . ', '
                     . $this->strOrNull($f['employee_no_tin']) . ', '
-                    . $this->particularsSql($f) . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
+                    . $this->particularsSql($f) . ', ' . ($f['is_billing'] ? 'TRUE' : 'FALSE') . ', ' . (float) $f['gross_amount'] . ', ' . (float) $f['net_amount'] . ', '
                     . $this->strOrNull($f['po_number']) . ', ' . $this->numOrNull($f['po_amount']) . ', '
                     . $this->strOrNull($f['account_code']) . ', ' . (float) $f['budget_amount'] . ', ' . (float) $f['obligation_amount'] . ', '
                     . (float) $paymentsPrior . ', ' . (float) $balance . ', '
@@ -3051,6 +3055,7 @@ class DisbursementVoucherService
                         claimant_address = ' . $this->strOrNull($f['claimant_address']) . ',
                         employee_no_tin = ' . $this->strOrNull($f['employee_no_tin']) . ',
                         particulars = ' . $this->particularsSql($f) . ',
+                        is_billing = ' . ($f['is_billing'] ? 'TRUE' : 'FALSE') . ',
                         gross_amount = ' . (float) $f['gross_amount'] . ',
                         net_amount = ' . (float) $f['net_amount'] . ',
                         po_number = ' . $this->strOrNull($f['po_number']) . ',
