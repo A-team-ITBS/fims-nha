@@ -35,7 +35,10 @@ html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger:hover { background:#2E59
    the same look as the Memo Request modal's code chips */
 html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;background:#3861BC;border-color:#5B7FCF; }
 /* three KPI cards here: fill the row (the shared .nha-summary assumes four) */
-#amp-root .nha-summary { grid-template-columns: repeat(3, 1fr); }
+#amp-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
+#amp-root .amp-card-btn { cursor:pointer; user-select:none; }
+#amp-root .amp-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
+#amp-root .amp-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
 @media (max-width: 900px) { #amp-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 
 </style>
@@ -81,14 +84,24 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
 
     <!-- ── KPI ────────────────────────────────────────────── -->
     <div class="nha-summary">
-        <div class="nha-sc nha-sc-navy">
+        <!-- PO = the POs whose delivery is NOT accepted yet; Inspected (next card) = the accepted ones — kept apart, not combined. Clicking a card lists only those; click again for all. -->
+        <div class="nha-sc nha-sc-navy amp-card-btn" id="amp-card-po" data-acc="0" role="button" tabindex="0" title="Show only the POs whose delivery is not accepted yet (click again to show all)">
             <div class="nha-sc-top">
                 <div>
-                    <div class="nha-sc-label">Total PO Numbers</div>
-                    <div class="nha-sc-val" id="amp-kpi-total">—</div>
+                    <div class="nha-sc-label">PO</div>
+                    <div class="nha-sc-val" id="amp-kpi-pending">—</div>
                 </div>
             </div>
-            <p class="nha-kpi-sub">All records</p>
+            <p class="nha-kpi-sub">Delivery not accepted yet</p>
+        </div>
+        <div class="nha-sc nha-sc-green amp-card-btn" id="amp-card-inspected" data-acc="1" role="button" tabindex="0" title="Show only the deliveries that were accepted (click again to show all)">
+            <div class="nha-sc-top">
+                <div>
+                    <div class="nha-sc-label">Inspected</div>
+                    <div class="nha-sc-val" id="amp-kpi-inspected">—</div>
+                </div>
+            </div>
+            <p class="nha-kpi-sub">Delivery accepted</p>
         </div>
         <div class="nha-sc nha-sc-teal">
             <div class="nha-sc-top">
@@ -345,6 +358,21 @@ function amp_bindEvents() {
     });
 }
 
+/* ── Inspected card: the deliveries that were accepted ──────── */
+let amp_accFilter = '';                                   // '' = every PO | '0' = delivery not accepted yet (PO card) | '1' = accepted (Inspected card)
+function amp_toggleCard(acc) {
+    amp_accFilter = amp_accFilter === acc ? '' : acc;
+    document.querySelectorAll('.amp-card-btn').forEach(c => c.classList.toggle('selected', c.dataset.acc === amp_accFilter));
+    amp_page = 1; amp_load();
+}
+function amp_bindCards() {
+    document.querySelectorAll('.amp-card-btn').forEach(c => {
+        c.addEventListener('click', () => amp_toggleCard(c.dataset.acc));
+        c.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); amp_toggleCard(c.dataset.acc); } });
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', amp_bindCards); else amp_bindCards();
+
 /* ── Load ──────────────────────────────────────────────────── */
 async function amp_load() {
     window.PagePreloader?.show();
@@ -358,6 +386,7 @@ async function amp_load() {
         if (amp_fcSel.vendor_id) params.set('vendor_id', amp_fcSel.vendor_id);  // Supplier filter
         if ($amp('amp-date-from')?.value) params.set('date_from', $amp('amp-date-from').value);   // PO Date range
         if ($amp('amp-date-to')?.value)   params.set('date_to', $amp('amp-date-to').value);
+        if (amp_accFilter !== '')         params.set('accepted', amp_accFilter);        // the PO card (0) / the Inspected card (1)
         const res  = await fetch(`${AMP_API}/list?${params}`, { credentials: 'same-origin', headers: amp_authHeaders() });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
@@ -365,10 +394,11 @@ async function amp_load() {
 
         amp_renderTable(json.data ?? []);
         amp_renderPagination(json.pagination ?? {});
-        $amp('amp-kpi-total').textContent = json.pagination?.total ?? (json.data ?? []).length;
+        $amp('amp-kpi-pending').textContent = json.summary?.po ?? 0;
         const kpiMoney = v => '₱ ' + Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         $amp('amp-kpi-po').textContent = kpiMoney(json.summary?.total_po_amount);
         $amp('amp-kpi-dr').textContent = kpiMoney(json.summary?.total_dr_amount);
+        $amp('amp-kpi-inspected').textContent = json.summary?.inspected ?? 0;
     } catch (e) {
         amp_renderTable([]);
         amp_toast(e.message, 'error');
@@ -392,7 +422,7 @@ function amp_renderTable(rows) {
     tbody.innerHTML = rows.map((r, i) => {
         return `<tr>
             <td class="nha-td-seq" style="vertical-align:top;">${offset + i + 1}</td>
-            <td style="vertical-align:top;white-space:nowrap;">${r.iar_number ? '<code class="nha-code">' + amp_esc(r.iar_number) + '</code>' : '—'}${r.delivery_accepted ? '<div style="margin-top:4px;"><span style="display:inline-block;padding:1px 8px;border-radius:10px;background:#DCFCE7;color:#166534;font-size:11px;font-weight:600;" title="Delivery accepted' + (r.delivery_accepted_at ? ' on ' + amp_escAttr(r.delivery_accepted_at) : '') + '">Accepted</span></div>' : ''}</td>
+            <td style="vertical-align:top;white-space:nowrap;">${r.iar_number ? '<code class="nha-code">' + amp_esc(r.iar_number) + '</code>' : '—'}</td>
             <td style="vertical-align:top;"><code class="nha-code">${amp_esc(r.po_number)}</code></td>
             <td style="vertical-align:top;white-space:nowrap;">${amp_esc(r.po_date || '—')}</td>
             <td style="vertical-align:top;">${amp_esc(r.requesting_office || '—')}</td>
