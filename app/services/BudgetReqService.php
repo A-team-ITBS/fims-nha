@@ -1014,18 +1014,26 @@ class BudgetReqService
     /**
      * Adds one OR MORE Programs (each with its project blocks and chart-of-accounts
      * line items) to the budget request for $header['fiscal_yr'] — creating that
-     * request (status Draft) if it doesn't exist yet, or appending to it if
-     * it does and its own CO/Program side hasn't been submitted into review yet
-     * (program_submitted_at IS NULL — independent of the header's overall status_id,
-     * which may already be past Draft because of the OTHER side, COE: see
-     * "83 - budget_req_add_coe_program_submitted_at.sql"). Rejected only once THIS
-     * side has actually been submitted. Either way the request's
-     * submitted_at is stamped with NOW() (set on creation, refreshed on append).
-     * A save here NEVER stamps program_submitted_at, even when the existing header's
-     * COE side already pushed it past Draft — saving is always just a Draft of THIS side;
-     * submitForReview() (the FMD row's own "Submit for Review" action, bgr_fmdActionButtons'
-     * submitForReviewItem) is the one and only place that moves the CO side into review, same
-     * as COE's own addCoeRequest()/toolbar "Submit for Review" already work.
+     * request if it doesn't exist yet, or appending to it if it does and its own
+     * CO/Program side hasn't been submitted yet (program_submitted_at IS NULL —
+     * independent of the header's overall status_id, which belongs to the OTHER side,
+     * COE, alone: see "83 - budget_req_add_coe_program_submitted_at.sql"). Rejected
+     * once THIS side has actually been submitted — which, per the next paragraph,
+     * means rejected on any call after the very first one.
+     *
+     * This save IS the submission: program_submitted_at is stamped here, on the same
+     * save that creates/appends the Programs — CO has no separate "Submit for Review"
+     * step any more (there is nothing to review: CO is auto-approved the instant it's
+     * submitted, see this class's own notes on submitForReview()). FMD's "+ Add CO
+     * Budget Request" is therefore one-shot: once saved, program_submitted_at is set,
+     * the request reads Approved (bgr_rowStatus), and a second call here is rejected the
+     * same as if a since-removed separate submit step had already run. (There used to
+     * be such a step — bgr_fmdActionButtons' own submitForReviewItem,
+     * BudgetReqService::submitForReview($id, 'co') — now redundant and removed from the
+     * UI; submitForReview() itself still accepts 'co' for any caller that predates this,
+     * but nothing in budget-req-page.php calls it that way any more.)
+     * Either way the request's submitted_at is also stamped with NOW() (set on
+     * creation, refreshed on append).
      *
      * The WHOLE batch is one transaction, and that is the point: the form's "+ Add Program" sends
      * every block of one save together. Done as a call per block instead, block 1's own
@@ -1098,7 +1106,7 @@ class BudgetReqService
                 if (!empty($existingHeader['program_submitted_at'])) {
                     App\Execute('ROLLBACK', 'DB');
 
-                    return ['success' => false, 'message' => "The CO/Program side of the budget request for fiscal year {$fiscalYr} has already been submitted for review and can no longer accept new programs."];
+                    return ['success' => false, 'message' => "The CO/Program side of the budget request for fiscal year {$fiscalYr} has already been submitted and approved, and can no longer accept new programs."];
                 }
                 $budgetReferenceNumber = (string) $existingHeader['budget_reference_number'];
 
@@ -1115,6 +1123,12 @@ class BudgetReqService
                 }
 
                 $this->touchSubmittedAt($budgetReferenceNumber);   // appending Programs = a new save of this request
+                // This save IS the CO side's submission — see this method's own doc comment — so its lock
+                // column is stamped right here, same transaction, rather than a separate later step.
+                App\Execute(
+                    "UPDATE {$this->table} SET program_submitted_at = NOW() WHERE budget_reference_number = ".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB'),
+                    'DB'
+                );
             } else {
                 $defaultStatusId = $this->getDefaultStatusId();
                 // Must be generated inside this same open transaction, immediately
@@ -1123,12 +1137,14 @@ class BudgetReqService
                 // reserved" caveat (the PRIMARY KEY is what actually stops two
                 // concurrent callers from both succeeding with the same value).
                 $budgetReferenceNumber = GlobalService::generateBudgetReferenceNumber();
+                // program_submitted_at = NOW() here too — same reasoning as the append branch above:
+                // this save IS the submission.
                 $headerRow = App\ExecuteRow(
-                    "INSERT INTO {$this->table} (budget_reference_number, fiscal_yr, status_id, rc_id, submitted_at)
+                    "INSERT INTO {$this->table} (budget_reference_number, fiscal_yr, status_id, rc_id, submitted_at, program_submitted_at)
                      VALUES (".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB').', '
                         .App\QuotedValue($fiscalYr, DataType::NUMBER, 'DB').', '
                         .($defaultStatusId !== null ? $defaultStatusId : 'NULL').', '
-                        .App\QuotedValue($rcId, DataType::STRING, 'DB').', NOW())
+                        .App\QuotedValue($rcId, DataType::STRING, 'DB').', NOW(), NOW())
                      RETURNING budget_reference_number',
                     'DB'
                 );
@@ -1618,35 +1634,22 @@ class BudgetReqService
     /**
      * Submits ONE side of the request — the caller must say which ($side: 'co' or 'coe') — into the
      * review chain. The CO/Program side (program_submitted_at) and the COE side (coe_submitted_at) are
-     * owned by two different offices (FMD/Budget Officer files CO; the originating Regional/District
-     * office files COE — see "83 - budget_req_add_coe_program_submitted_at.sql") and are tracked
-     * independently, so one side already being under review — or even Approved — no longer blocks
-     * submitting the other once it has something new to submit. Critically, submitting one side must
-     * NEVER sweep the other side's own unsubmitted content along with it: an FMD user submitting CO has
-     * no business putting the region's still-Draft COE line items under review on their behalf (or vice
-     * versa) — each office only ever submits its own side, explicitly. (An earlier version of this
-     * method took no $side and submitted whichever side(s) had new content; that silently submitted the
-     * other office's COE/CO the moment anyone called it on a shared header — see bgr_submitForReview()'s
-     * own two call sites in budget-req-page.php, one per side, now passing $side accordingly.)
+     * owned by two different offices (FMD files CO; the originating Regional/District office files COE —
+     * see "83 - budget_req_add_coe_program_submitted_at.sql") and are tracked independently.
      *
-     * Both sides go through the SAME full chain — Draft -> For Review -> For Endorsement -> Approved
-     * (REVIEW_STEPS). A CO Program does not skip "For Review": nothing is exempt from the Budget
-     * Officer's own review step just because FMD filed it, so every Program's line items get their
-     * suggested_amount the same way a COE line item's does — defaulted from proposed_amount by
-     * budget-processing-form.php's bpr_initialSuggested() and saved via the Budget Officer's own
-     * "Endorse" (BudgetLineItemService::applyProcessing(), called from endorse()) — not copied here.
+     * The two sides are NOT symmetric: only COE goes through the Budget Officer -> Budget Head review
+     * chain (Draft -> For Review -> For Endorsement -> Approved, REVIEW_STEPS). CO is auto-approved the
+     * moment it is submitted — FMD already owns/files it, so there is no separate review step for it, and
+     * it never touches status_id at all. status_id (and the Status column it drives) belongs to COE
+     * alone; a CO row's own displayed status is derived purely from program_submitted_at being set (see
+     * budget-req-page.php's bgr_rowStatus) — there is no "For Review"/"For Endorsement" for CO to pass
+     * through on the way there.
      *
-     * The header's own status_id ONLY moves to "For Review" once BOTH a CO and a COE exist on the
-     * header AND both are submitted — submitting just one side stamps that side's own lock column
-     * (program_submitted_at/coe_submitted_at — so its CO/COE badge shows checked right away) but
-     * deliberately leaves status_id (and the Status column it drives) at whatever it already was, Draft
-     * included. This holds even when the OTHER side doesn't exist on the header yet at all (e.g. a
-     * region submits its COE before FMD has even added a CO Program) — nothing advances until a CO
-     * Program exists AND is itself submitted too, same as endorse()'s own "needs both a CO program and
-     * COE line items" rule just below. If the header's status was already PAST "For Review" (e.g. the
-     * OTHER side was already endorsed, or even Approved) and THIS side is submitted now, completing the
-     * set pulls the whole header back to "For Review" for a fresh combined pass — new content can't ride
-     * along on a review that never saw it.
+     * Submitting COE moves status_id straight to "For Review" on its own — it no longer waits on a CO
+     * Program existing or being submitted too (an earlier version of this method required BOTH sides
+     * submitted before status_id would move at all; that no longer applies now that CO has left the
+     * review chain). If status_id was already past "For Review" from an earlier COE submission, submitting
+     * again (after a Return) pulls it back to "For Review" for a fresh pass.
      *
      * Rejected if there is nothing new to submit on the requested side: no Program/line item for that
      * side at all, or that side has already been submitted and nothing was added to it since.
@@ -1681,18 +1684,9 @@ class BudgetReqService
             }
         }
 
-        // Whether BOTH a CO and a COE will exist AND be submitted once this one is stamped — a side
-        // that doesn't exist on the header yet (no Program added at all, or no COE line items at all)
-        // is NOT exempt here, unlike an earlier version of this method: status_id must stay put until
-        // a CO Program actually exists and is submitted too, same as a COE must. Decides below whether
-        // status_id actually advances, or stays put for the other side.
-        $programSubmitted = $side === 'co' || !empty($data['program_submitted_at']);
-        $coeSubmitted = $side === 'coe' || !empty($data['coe_submitted_at']);
-        $allSidesSubmitted = !empty($data['programs']) && !empty($data['coe_line_items']) && $programSubmitted && $coeSubmitted;
-
         $targetStatus = self::STATUS_FOR_REVIEW;
-        $targetId = $this->getStatusIdByName($targetStatus);
-        if ($allSidesSubmitted && $targetId === null) {
+        $targetId = $side === 'coe' ? $this->getStatusIdByName($targetStatus) : null;
+        if ($side === 'coe' && $targetId === null) {
             return ['success' => false, 'message' => "'{$targetStatus}' status is not configured."];
         }
 
@@ -1700,11 +1694,11 @@ class BudgetReqService
             App\Execute('BEGIN', 'DB');
 
             // submitted_at = the "Date Submitted" shown on the FMD's Budget Requirements list (alter_table/16).
-            // Only the requested side's own lock column is stamped — the other side's, if already set
-            // (or still NULL), is left exactly as it was. status_id only moves once $allSidesSubmitted —
-            // see this method's own doc comment.
+            // Only the requested side's own lock column is stamped. status_id moves only for 'coe' — CO
+            // never touches it (see this method's own doc comment): it is auto-approved by being submitted,
+            // not by a status_id transition.
             $sets = ['submitted_at = NOW()'];
-            if ($allSidesSubmitted) {
+            if ($side === 'coe') {
                 $sets[] = "status_id = {$targetId}";
             }
             $sets[] = ($side === 'co' ? 'program_submitted_at' : 'coe_submitted_at').' = NOW()';
@@ -1717,17 +1711,9 @@ class BudgetReqService
             return ['success' => false, 'message' => $e->getMessage()];
         }
 
-        $sideLabel = $side === 'co' ? 'CO/Program' : 'COE';
-
-        if (!$allSidesSubmitted) {
-            // Nothing for the Budget Officer to act on yet — the header is still waiting on a CO and a
-            // COE both existing and both being submitted, so no notification and no status change to
-            // report.
-            $otherLabel = $side === 'co' ? 'COE' : 'CO/Program';
-            $otherExists = $side === 'co' ? !empty($data['coe_line_items']) : !empty($data['programs']);
-            $wait = $otherExists ? "is submitted too" : "exists and is submitted too";
-
-            return ['success' => true, 'message' => "The {$sideLabel} side of budget request {$id} was submitted. It stays Draft until the {$otherLabel} side {$wait}."];
+        if ($side === 'co') {
+            // No review step to notify anyone about — CO is done the instant it's submitted.
+            return ['success' => true, 'message' => "The CO/Program side of budget request {$id} was submitted and is approved."];
         }
 
         GlobalService::logStatusChange('budget_req', $id, $targetStatus, $userId);
@@ -1747,11 +1733,12 @@ class BudgetReqService
      * another chart-of-accounts entry), and moves the request to
      * "For Endorsement" — for the Budget Head — all in one transaction: if any item is invalid, nothing is saved and
      * the status is unchanged. Only a request that is "For Review" or "Returned to Budget Officer" can be endorsed,
-     * only by an FMD user holding the Budget Officer user level (see guardReviewStep()). The status lives on the
-     * request header, so it applies to the whole request — a CO Program's line items go through this same step too
-     * (submitForReview() no longer skips it for CO — see that method's own doc comment), not just a COE's.
-     * Rejected unless the header has BOTH a CO (Program) side and a COE side — see the check right after
-     * guardReviewStep() below.
+     * only by an FMD user holding the Budget Officer user level (see guardReviewStep()). status_id belongs to
+     * COE alone now (see submitForReview()'s own doc comment) — a CO Program never reaches this step at all,
+     * it is auto-approved on submission instead. Rejected unless the header has COE line items (nothing to
+     * endorse without them) and they have actually been submitted for review — see the checks right after
+     * guardReviewStep() below. $items (and applyProcessing() below) should only ever carry COE line items;
+     * a CO Program's line items have nothing to process here.
      *
      * @param array $items [['budget_line_item_id' => .., 'type_of_fund_id' => .., 'component_id' => .., 'suggested_amount' => .., 'account_id' => ..], ...]
      *                     (the last two are optional — see BudgetLineItemService::applyProcessing())
@@ -1770,20 +1757,18 @@ class BudgetReqService
             return $guard;
         }
 
-        // A request can only be endorsed once it carries BOTH a CO (Program) side and a COE side —
-        // neither alone is enough, even though either can be submitted for review on its own
-        // (submitForReview() above).
-        if (empty($check['data']['programs']) || empty($check['data']['coe_line_items'])) {
-            return ['success' => false, 'message' => 'This budget request needs both a CO program and COE line items before it can be endorsed.'];
+        // A request can only be endorsed once it actually carries COE line items — CO is no longer part
+        // of this chain at all (see this method's own doc comment).
+        if (empty($check['data']['coe_line_items'])) {
+            return ['success' => false, 'message' => 'This budget request needs COE line items before it can be endorsed.'];
         }
-        // Both sides present is not the same as both sides SUBMITTED — guardReviewStep() above only
-        // checked the header's overall status, which can reach "For Review" from just one side while
-        // the other sits added-but-never-submitted (addPrograms()/addCoeRequest() never auto-submit —
-        // only submitForReview() does, per side); see reviewInfo()'s own can_decide check, which is
-        // what actually keeps Budget Processing from opening on this in the UI — this is the same rule
-        // enforced again server-side.
-        if (empty($check['data']['program_submitted_at']) || empty($check['data']['coe_submitted_at'])) {
-            return ['success' => false, 'message' => 'Both the CO program and COE line items must be submitted for review (not just added) before this request can be endorsed.'];
+        // Having COE line items is not the same as them being SUBMITTED — guardReviewStep() above only
+        // checked the header's overall status_id, which is COE's own; this re-confirms the COE side was
+        // actually submitted (addCoeRequest() never auto-submits — only submitForReview() does); see
+        // reviewInfo()'s own can_decide check, which is what actually keeps Budget Processing from opening
+        // on this in the UI — this is the same rule enforced again server-side.
+        if (empty($check['data']['coe_submitted_at'])) {
+            return ['success' => false, 'message' => 'The COE line items must be submitted for review (not just added) before this request can be endorsed.'];
         }
 
         $forEndorsementId = $this->getStatusIdByName(self::STATUS_FOR_ENDORSEMENT);
@@ -1884,9 +1869,11 @@ class BudgetReqService
         }
         $currentId = (int) ($check['data']['status_id'] ?? 0);
 
-        // Fully bouncing back to the originating office reopens both sides for a fresh edit/resubmit
-        // cycle — see "83 - budget_req_add_coe_program_submitted_at.sql" and addCoeRequest()/addProgram().
-        $clearLocks = $targetName === self::STATUS_RETURNED ? ', coe_submitted_at = NULL, program_submitted_at = NULL' : '';
+        // Fully bouncing back to the originating office reopens COE for a fresh edit/resubmit cycle — see
+        // "83 - budget_req_add_coe_program_submitted_at.sql" and addCoeRequest(). CO is NOT reopened here:
+        // it is no longer part of this review chain at all (see submitForReview()'s own doc comment), so a
+        // COE return has no bearing on a CO Program that was already auto-approved on its own submission.
+        $clearLocks = $targetName === self::STATUS_RETURNED ? ', coe_submitted_at = NULL' : '';
 
         $done = App\ExecuteRow(
             "UPDATE {$this->table} SET status_id = {$targetId}{$clearLocks}"
@@ -1922,8 +1909,9 @@ class BudgetReqService
     /**
      * Budget Preview "Approve" — the last step of the review chain: the Budget Head moves a "For Endorsement" request
      * to "Approved". Only a "For Endorsement" request can be approved — it has to have been through Budget
-     * Processing's "Endorse" first, same chain for COE and CO alike (see submitForReview()'s own doc comment) —
-     * and only by an FMD user holding the Budget Head user level (see guardReviewStep()). Applies to the whole request.
+     * Processing's "Endorse" first. This is COE's chain only now — CO is auto-approved on submission and
+     * never reaches this step (see submitForReview()'s own doc comment) — and only by an FMD user holding
+     * the Budget Head user level (see guardReviewStep()).
      */
     public function approve(string $budgetReferenceNumber, ?int $userId = null): array
     {
@@ -2068,14 +2056,14 @@ class BudgetReqService
      * whether THIS user may decide it now (can_decide: an FMD user holding the step's user level, or a superadmin at any step). The endorse /
      * approve / return calls enforce the same rules again.
      *
-     * $row must carry programs/coe_line_items/program_submitted_at/coe_submitted_at (attachProgramsToHeaders()'
-     * own shape — every caller of withReview() already fetches rows that way). can_decide is forced false
-     * whenever a side the header actually HAS hasn't itself been submitted yet: the header's overall status
-     * can reach a review step from just ONE side (e.g. COE submitted first, pulling status to "For Review"
-     * while a CO Program added afterward — addPrograms() never auto-submits, see that method's own doc
-     * comment — sits there unsubmitted). Without this, Budget Processing would already be open to a
-     * Program the originating office/FMD hasn't actually sent in for review yet, right alongside Edit
-     * and Submit for Review still showing for that very same Program.
+     * $row must carry coe_line_items/coe_submitted_at (attachProgramsToHeaders()' own shape — every caller
+     * of withReview() already fetches rows that way). can_decide is forced false whenever COE itself
+     * hasn't been submitted yet, even though status_id already reads a review step (addCoeRequest() never
+     * auto-submits — only submitForReview() does) — without this, Budget Processing would already be open
+     * to COE line items the originating office hasn't actually sent in for review yet. programs/
+     * program_submitted_at play no part here any more: CO is auto-approved on its own submission and never
+     * enters this review chain (see submitForReview()'s own doc comment), so a CO Program's submitted state
+     * has no bearing on whether COE's own review step can be decided.
      */
     public function reviewInfo(array $row, ?int $userId): array
     {
@@ -2084,9 +2072,7 @@ class BudgetReqService
             return ['in_review' => false, 'can_decide' => false];
         }
 
-        $hasUnsubmittedSide =
-            (!empty($row['programs']) && empty($row['program_submitted_at']))
-            || (!empty($row['coe_line_items']) && empty($row['coe_submitted_at']));
+        $hasUnsubmittedSide = !empty($row['coe_line_items']) && empty($row['coe_submitted_at']);
 
         return [
             'in_review' => true,
