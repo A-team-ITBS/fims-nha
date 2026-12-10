@@ -50,6 +50,16 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
     margin-top: 10px; padding: 8px 12px; border-radius: var(--rs, 7px);
     background: #FDECEC; color: #B42318; font-size: 13px;
 }
+/* Page-image previews (the DV — prp_showPages()): the zoom control, over the preview's top-right (or in a pane header) */
+.nha-root .prp-frame-wrap { position: relative; }
+.nha-root .prp-frame-wrap > .prp-zoom { position: absolute; top: 8px; right: 22px; z-index: 2; }
+.prp-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 6px; background: rgba(255,255,255,.95);
+    box-shadow: 0 1px 3px rgba(0,0,0,.18); font: 600 12px/1 Arial, sans-serif; text-transform: none; letter-spacing: 0; }
+.prp-zoom[hidden] { display: none; }
+.prp-zoom button { min-width: 26px; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: #1a1b21;
+    font: inherit; cursor: pointer; }
+.prp-zoom button:hover { background: #eef1f5; }
+.prp-zoom .prp-zoom-val { min-width: 44px; text-align: center; color: #475569; }
 .nha-root .prp-msg[hidden], .nha-root .prp-err[hidden], .nha-root .prp-frame[hidden], .nha-root .prp-lh[hidden],
 .nha-root .prp-lh-sec[hidden], .nha-root .prp-lh-item[hidden] { display: none; }
 
@@ -155,12 +165,14 @@ $_prp_api = \PHPMaker2024\FIMS\Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="prp-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body" id="prp-body">
-                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode() -->
+                <!-- RFA, FMD users / superadmins only (prp_open opts.partTwoChoice): the two prints — see prp_setMode().
+                     DV (prp_open opts.dvParts): Full DV | FMD part | Accounting entries — see prp_dvSetPart(); p3 is the DV's alone. -->
                 <div class="prp-mode" id="prp-mode" role="group" aria-label="What to print" hidden>
                     <span class="prp-mode-k">Print</span>
                     <div class="prp-mode-seg">
                         <button type="button" class="prp-mode-btn is-on" id="prp-mode-full" data-part2="0" aria-pressed="true">Full RFA</button>
                         <button type="button" class="prp-mode-btn" id="prp-mode-p2" data-part2="1" aria-pressed="false">Part II only</button>
+                        <button type="button" class="prp-mode-btn" id="prp-mode-p3" aria-pressed="false" hidden>Accounting entries</button>
                     </div>
                     <span class="prp-mode-hint" id="prp-mode-hint"></span>
                 </div>
@@ -315,11 +327,11 @@ async function prp_fetchJson(url, opts = {}) {
     return json;
 }
 
-function prp_request(format) {
+function prp_request(format, extra = {}) {
     return prp_fetchJson(prp_printApi(), {
         method: 'POST',
         headers: prp_headers(true),
-        body: JSON.stringify(Object.assign({}, prp_payload, { format })),
+        body: JSON.stringify(Object.assign({}, prp_payload, extra, { format })),
     });
 }
 
@@ -330,8 +342,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $prp('prp-docx')?.addEventListener('click', () => prp_download('docx'));
     $prp('prp-xlsx')?.addEventListener('click', () => prp_download('xlsx'));
     $prp('prp-lh-toggle')?.addEventListener('click', prp_lhToggle);
-    $prp('prp-mode-full')?.addEventListener('click', () => prp_setMode(false));
-    $prp('prp-mode-p2')?.addEventListener('click', () => prp_setMode(true));
+    // the same buttons serve the RFA (Full | Part II only) and the DV (Full DV | its parts — prp_dvParts, in button order)
+    $prp('prp-mode-full')?.addEventListener('click', () => prp_type === 'DV' ? prp_dvSetPart('') : prp_setMode(false));
+    $prp('prp-mode-p2')?.addEventListener('click', () => prp_type === 'DV' ? prp_dvSetPart(prp_dvParts[0] || '') : prp_setMode(true));
+    $prp('prp-mode-p3')?.addEventListener('click', () => prp_type === 'DV' && prp_dvSetPart(prp_dvParts[1] || ''));
     document.querySelectorAll('#prp-tabs .prp-tab').forEach(b => b.addEventListener('click', () => prp_ffTab(b.dataset.tab)));
 
     $prp('prp-lh-add-image')?.addEventListener('click', () => $prp('prp-lh-addfile').click());
@@ -420,7 +434,13 @@ async function prp_open(payload, opts = {}) {
     // to flip back — Part I is the originating office's own part, never offered here. Nobody else sets this.
     if (prp_type === 'RFA') prp_payload.part2_only = opts.forcePart2 === true;
     else delete prp_payload.part2_only;
-    $prp('prp-mode').hidden = !modeChoice;
+    // DV (opts.dvParts — the parts the opener lets this user print, e.g. ['FMD']): Full DV | those parts; opts.dvPart = the one it opens on
+    prp_dvParts = prp_type === 'DV' && Array.isArray(opts.dvParts) ? opts.dvParts.filter(p => PRP_DV_PARTS[p]).slice(0, 2) : [];
+    if (prp_type === 'DV') prp_payload.part = prp_dvParts.includes(opts.dvPart) ? opts.dvPart : '';
+    else delete prp_payload.part;
+    $prp('prp-mode').hidden = !modeChoice && !prp_dvParts.length;
+    prp_modeLabels();
+    if (prp_type === 'DV') prp_dvModeSync();
     const pdfOnly = !!PRP_TYPES[prp_type].pdfOnly;
     const letterhead = !pdfOnly && PRP_TYPES[prp_type].letterhead !== false;   // editable letterhead?
     $prp('prp-docx').hidden = pdfOnly;
@@ -464,6 +484,45 @@ function prp_modeSync() {
         : 'The whole form — Part I as the originating office filled it, plus FMD\u2019s Part II amounts and signatory.';
     const base = PRP_TYPES[prp_type] ? PRP_TYPES[prp_type].title : '';
     $prp('prp-title').textContent = 'Print Preview \u2014 ' + base + (on ? ' (Part II only)' : '');
+}
+
+/* ── DV: Full DV | FMD part | Accounting entries ──────────────────────────────────────
+ * The Originating office prints the whole DV; FMD and Accounting print the DV form with only their own entries filled in (payload
+ * `part` — DvPrintService::model()): FMD the header (DV no., agency, claimant, TIN), Particulars with deductions, amount, the
+ * OBLIGATION / F.P.A. / OBJECT CODE columns, Box B's amount and its Department Manager's name; Accounting the Account Code / Debit /
+ * Credit rows, the TOTAL and the accountant's name. The preview shows the form faded with those highlighted; the PDF is the data only. */
+const PRP_DV_PARTS = {
+    FMD:        { label: 'FMD part',           hint: 'The DV form with only FMD’s entries filled in — the DV number, paying agency, claimant’s name and address, TIN, Particulars with its deductions, amount, the OBLIGATION (the RFA no.), F.P.A. and OBJECT CODE columns, “in the amount of ₱” and the FMD Department Manager’s name.' },
+    ACCOUNTING: { label: 'Accounting entries', hint: 'The DV form with only Accounting’s entries filled in — the Account Code / Debit / Credit rows, the TOTAL and the accountant’s name.' },
+};
+let prp_dvParts = [];   // the parts the open DV preview offers, in button order (p2, p3)
+
+/** The switch's button labels: the RFA's two, or the DV's Full DV + its parts. */
+function prp_modeLabels() {
+    const dv = prp_type === 'DV';
+    $prp('prp-mode-full').textContent = dv ? 'Full DV' : 'Full RFA';
+    $prp('prp-mode-p2').textContent   = dv ? (PRP_DV_PARTS[prp_dvParts[0]]?.label || '') : 'Part II only';
+    $prp('prp-mode-p2').hidden        = dv && !prp_dvParts[0];
+    $prp('prp-mode-p3').textContent   = dv ? (PRP_DV_PARTS[prp_dvParts[1]]?.label || '') : '';
+    $prp('prp-mode-p3').hidden        = !dv || !prp_dvParts[1];
+}
+
+function prp_dvModeSync() {
+    const part = prp_payload?.part || '';
+    [['prp-mode-full', ''], ['prp-mode-p2', prp_dvParts[0]], ['prp-mode-p3', prp_dvParts[1]]].forEach(([id, p]) => {
+        const on = p !== undefined && p === part;
+        $prp(id).classList.toggle('is-on', on);
+        $prp(id).setAttribute('aria-pressed', String(on));
+    });
+    $prp('prp-mode-hint').textContent = part ? PRP_DV_PARTS[part].hint : 'The whole DV — the form with every entry, as the originating office prints it.';
+    $prp('prp-title').textContent = 'Print Preview — ' + PRP_TYPES.DV.title + (part ? ' (' + PRP_DV_PARTS[part].label + ')' : '');
+}
+
+async function prp_dvSetPart(part) {
+    if (prp_type !== 'DV' || !prp_payload || (prp_payload.part || '') === part) return;
+    prp_payload.part = part;
+    prp_dvModeSync();
+    await prp_renderPdf();
 }
 
 async function prp_setMode(partTwoOnly) {
@@ -1479,18 +1538,88 @@ function prp_jevFromProforma(poNumber, receipt) {
 
 let prp_pdfUrl = null;   // blob URL of the PDF shown for a pdfOnly form
 
-/** pdfOnly forms (the DV): fetch the PDF and show it in the frame (the browser's PDF viewer). */
+/* ── Page-image previews ── a form that draws its preview as page images (the DV — DvPrintService::previewPages(), the
+   response's `pages`, base64 PNGs) shows them like the RFA's HTML preview: no PDF viewer controls, only a zoom (prp_zoomBar()).
+   Zoom 100 % = the page fits the frame's width. Also used by the DV view's own preview pane (voucher/readone.php). */
+const PRP_ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+
+function prp_pagesHtml(pages, zoom) {
+    return '<!doctype html><html style="--z:' + zoom + '"><head><meta charset="utf-8"><style>'
+        + 'html,body{margin:0;background:#eceff1;}body{padding:14px 0 2px;}'
+        + '.pg{display:block;margin:0 auto 14px;width:calc((100vw - 32px) * var(--z) / 100);height:auto;background:#fff;'
+        + 'box-shadow:0 1px 4px rgba(0,0,0,.22);}'
+        + '</style></head><body>'
+        + pages.map((p, i) => '<img class="pg" alt="Page ' + (i + 1) + '" src="data:image/png;base64,' + p + '">').join('')
+        + '</body></html>';
+}
+
+/** Show page images in `frame` (replaced by a fresh copy — see prp_render()); returns the new frame. */
+function prp_showPages(frame, pages, zoom = 100) {
+    const fresh = frame.cloneNode(false);
+    fresh.removeAttribute('src');
+    fresh.setAttribute('sandbox', 'allow-same-origin');   // images only: nothing runs inside; the zoom sets --z from outside
+    fresh.hidden = false;
+    fresh.srcdoc = prp_pagesHtml(pages, zoom);
+    frame.replaceWith(fresh);
+    return fresh;
+}
+
+/**
+ * The zoom control (− 100 % +, click the value for 100 %) for page images: created once in `host`, it zooms whatever
+ * getFrame() returns at the time. Returns { el, zoom() }; el.hidden while the preview isn't page images.
+ */
+function prp_zoomBar(host, getFrame) {
+    let el = host.querySelector(':scope > .prp-zoom');
+    if (!el) {
+        el = document.createElement('div');
+        el.className = 'prp-zoom';
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', 'Zoom');
+        el.innerHTML = '<button type="button" data-z="-1" title="Zoom out" aria-label="Zoom out">&minus;</button>'
+            + '<button type="button" class="prp-zoom-val" data-z="0" title="Fit width">100%</button>'
+            + '<button type="button" data-z="1" title="Zoom in" aria-label="Zoom in">+</button>';
+        el.dataset.zoom = '100';
+        el.hidden = true;
+        el.addEventListener('click', e => {
+            const b = e.target.closest('button[data-z]');
+            if (!b) return;
+            const cur = Number(el.dataset.zoom) || 100;
+            const d = Number(b.dataset.z);
+            const next = d === 0 ? 100
+                : d > 0 ? (PRP_ZOOM_STEPS.find(z => z > cur) ?? cur)
+                : ([...PRP_ZOOM_STEPS].reverse().find(z => z < cur) ?? cur);
+            el.dataset.zoom = String(next);
+            el.querySelector('.prp-zoom-val').textContent = next + '%';
+            getFrame()?.contentDocument?.documentElement?.style.setProperty('--z', String(next));
+        });
+        host.appendChild(el);
+    }
+    return { el, zoom: () => Number(el.dataset.zoom) || 100 };
+}
+
+/** pdfOnly forms (the DV): fetch the PDF and show it in the frame (the browser's PDF viewer) — or its page images, when the form draws them. */
 async function prp_renderPdf() {
     const seq = ++prp_renderSeq;
     const current = $prp('prp-frame');
     prp_showError('');
     prp_setReady(false);
     current.hidden = true;
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // back once the page images show
     $prp('prp-msg').hidden = false;
     $prp('prp-msg').textContent = 'Loading preview…';
     try {
-        const json = await prp_request('pdf');
+        // preview: a DV part print shows the form faded behind its entries; Download PDF gets the entries only (DvPrintService)
+        const json = await prp_request('pdf', { preview: true });
         if (seq !== prp_renderSeq) return;
+        const zoomBar = prp_zoomBar($prp('prp-frame-wrap'), () => $prp('prp-frame'));
+        zoomBar.el.hidden = !Array.isArray(json.pages);
+        if (Array.isArray(json.pages)) {   // page images: no PDF viewer controls, only the zoom
+            if (prp_pdfUrl) { URL.revokeObjectURL(prp_pdfUrl); prp_pdfUrl = null; }
+            prp_showPages(current, json.pages, zoomBar.zoom());
+            $prp('prp-msg').hidden = true;
+            prp_setReady(true);
+            return;
+        }
         const bin = atob(json.data);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -1525,6 +1654,7 @@ async function prp_render(opts = {}) {
     const silent = !!opts.silent && !current.hidden && !!current.contentDocument?.body;
     const seq = ++prp_renderSeq;
     prp_showError('');
+    $prp('prp-frame-wrap').querySelector(':scope > .prp-zoom')?.setAttribute('hidden', '');   // HTML preview: no page-image zoom
     if (!silent) {
         prp_setReady(false);
         current.hidden = true;
