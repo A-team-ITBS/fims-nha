@@ -29,6 +29,21 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 ?>
 
 <style>
+/* Details (left) + live Print Preview (right) — vr_loadPreview(); same look as Process RFA's mpr-split. */
+#vr-root .vr-split { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#vr-root .vr-body-col { flex: 1 1 58%; min-width: 0; overflow-y: auto; }
+#vr-root .vr-preview-pane { flex: 1 1 42%; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF); }
+#vr-root .vr-preview-pane[hidden] { display: none; }
+#vr-root .nha-modal.u-modal-full { height: 90vh; }   /* full height while the preview shows, so a short DV still gets a readable PDF pane */
+#vr-root .vr-preview-hdr { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; min-height: 40px; box-sizing: border-box; padding: 6px 16px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--afims-text-secondary, #475569); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: none; background: #fff; }
+#vr-root .vr-preview-frame[hidden], #vr-root .vr-preview-msg[hidden] { display: none; }
+#vr-root .vr-preview-msg { padding: 18px; text-align: center; font-size: 12.5px; color: #8A94A6; }
+@media (max-width: 991.98px) {
+    #vr-root .vr-split { flex-direction: column; overflow-y: auto; }
+    #vr-root .vr-body-col { overflow-y: visible; }
+    #vr-root .vr-preview-pane { border-left: none; border-top: 1px solid var(--afims-border, #E4ECF2); min-height: 520px; }
+}
     #vr-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 #vr-root .vr-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 #vr-root .vr-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
@@ -297,8 +312,17 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
                 <button type="button" class="nha-modal-close" onclick="vr_close()" aria-label="Close">&times;</button>
             </div>
 
-            <div class="nha-modal-body" id="vr-body">
-                <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
+            <!-- Details (left) + the DV's live Print Preview (right) — the same split as Process RFA (memo-process-readone.php's
+                 mpr-split): vr_loadPreview() fills the right pane with the official DV PDF, the same one Print opens. -->
+            <div class="vr-split">
+                <div class="nha-modal-body vr-body-col" id="vr-body">
+                    <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
+                </div>
+                <div class="vr-preview-pane no-print" id="vr-preview-pane" hidden>
+                    <div class="vr-preview-hdr"><span>Print Preview</span></div>
+                    <div class="vr-preview-msg" id="vr-preview-msg">Loading preview…</div>
+                    <iframe class="vr-preview-frame" id="vr-preview-frame" title="Disbursement Voucher print preview" hidden></iframe>
+                </div>
             </div>
 
             <div class="nha-modal-foot no-print">
@@ -384,15 +408,87 @@ async function vr_open(id) {
             } catch (e) { /* grouped card falls back to showing the raw account_code */ }
         }
         vr_render(vr_dv);
+        vr_loadPreview(vr_dv);   // not awaited: the details show at once, the PDF follows (every save reopens via vr_open, so it refreshes)
     } catch (e) {
         $vr('vr-body').innerHTML = `<div class="nha-error" style="display:flex;"><span>${vr_esc(e.message)}</span></div>`;
+        vr_hidePreview();
     } finally {
         window.PagePreloader?.hide();
     }
 }
 
+/* ── Live Print Preview (right pane) ── the official DV PDF (DvPrintService, POST print/dv with format pdf — the same payload
+   vr_print() opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The
+   modal widens to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
+let vr_previewSeq = 0;
+let vr_previewUrl = null;
+
+async function vr_loadPreview(dv) {
+    const seq   = ++vr_previewSeq;
+    const pane  = $vr('vr-preview-pane');
+    const msg   = $vr('vr-preview-msg');
+    const frame = $vr('vr-preview-frame');
+    if (!pane || !msg || !frame) return;
+    pane.hidden = false;
+    const modal = $vr('vr-overlay').querySelector('.nha-modal');
+    modal?.classList.remove('u-modal-xl');
+    modal?.classList.add('u-modal-full');
+    msg.hidden = false;
+    msg.textContent = 'Loading preview…';
+    frame.hidden = true;
+    pane.querySelector('.prp-zoom')?.setAttribute('hidden', '');
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        const t = window.ew && window.ew.API_JWT_TOKEN;
+        if (t) headers['X-Authorization'] = 'Bearer ' + t;
+        const res  = await fetch(`${PRP_API}/print/dv`, {   // the shared print preview's own endpoint (PRP_API, included below)
+            method: 'POST', credentials: 'same-origin', headers,
+            body: JSON.stringify(Object.assign({}, prp_dvPayload(dv), { format: 'pdf', part: vr_dvPart(), preview: true })),   // the viewer's own print
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
+        if (seq !== vr_previewSeq) return;
+        // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
+        const zoomBar = prp_zoomBar(pane.querySelector('.vr-preview-hdr'), () => $vr('vr-preview-frame'));
+        zoomBar.el.hidden = !Array.isArray(json.pages);
+        if (Array.isArray(json.pages)) {
+            if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
+            prp_showPages(frame, json.pages, zoomBar.zoom());
+            msg.hidden = true;
+            return;
+        }
+        frame.removeAttribute('sandbox');
+        frame.removeAttribute('srcdoc');
+        const bin = atob(json.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        if (vr_previewUrl) URL.revokeObjectURL(vr_previewUrl);
+        vr_previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        frame.src = vr_previewUrl + '#view=FitH';
+        frame.hidden = false;
+        msg.hidden = true;
+    } catch (e) {
+        if (seq !== vr_previewSeq) return;
+        msg.textContent = 'The preview could not be loaded' + (e.message ? ': ' + e.message : '.');
+    }
+}
+
+/** Back to the details only (an error loading the DV, or the modal closing). */
+function vr_hidePreview() {
+    vr_previewSeq++;
+    const pane = $vr('vr-preview-pane');
+    if (pane) pane.hidden = true;
+    const frame = $vr('vr-preview-frame');
+    if (frame) { frame.hidden = true; frame.removeAttribute('src'); frame.removeAttribute('srcdoc'); }
+    if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
+    const modal = $vr('vr-overlay').querySelector('.nha-modal');
+    modal?.classList.remove('u-modal-full');
+    modal?.classList.add('u-modal-xl');
+}
+
 function vr_close() {
     $vr('vr-overlay').classList.remove('open');
+    vr_hidePreview();
 }
 
 document.addEventListener('keydown', e => {
@@ -406,7 +502,23 @@ $vr('vrr-overlay')?.addEventListener('mousedown', e => { if (e.target === e.curr
 // the payload is built by its prp_dvPayload() helper. Printing this DV's own Journal Entry Voucher(s)
 // is done from the Journal Entry Voucher register instead (each row's own Print action there).
 function vr_print() {
-    if (vr_dv) prp_open(prp_dvPayload(vr_dv), { type: 'DV' });
+    // FMD and Accounting print their own part onto the Originating office's printed copy (opens on it; Full DV is one click away);
+    // a superadmin gets both parts and opens on the Full DV; everyone else prints the whole DV
+    if (vr_dv) prp_open(prp_dvPayload(vr_dv), { type: 'DV', dvParts: vr_dvParts(), dvPart: vr_dvPart() });
+}
+
+/* The DV print parts (DvPrintService `part`) by the viewer's unit — VR_STAGE_HOLDER_RC's: FMD (013) prints the header, Particulars,
+   amount, OBLIGATION / F.P.A. / OBJECT CODE and its manager's name; Accounting (012) the entry rows, the TOTAL and the accountant's
+   name (DvPrintService::PART_FIELDS). UX only. */
+const VR_PART_RC = { '013': 'FMD', '012': 'ACCOUNTING' };
+function vr_dvParts() {
+    if (VR_IS_SYSADMIN) return ['FMD', 'ACCOUNTING'];
+    const part = VR_PART_RC[String(VR_RC_ID ?? '')];
+    return part ? [part] : [];
+}
+/** The print the viewer opens on (and the live preview shows): their unit's part, else the whole DV (''). */
+function vr_dvPart() {
+    return VR_IS_SYSADMIN ? '' : (VR_PART_RC[String(VR_RC_ID ?? '')] || '');
 }
 
 // BIR 2307 → the payee's Certificate of Creditable Tax Withheld at Source for this DV (Bir2307PrintService builds it from
@@ -1660,7 +1772,7 @@ function vr_toggleRemitTax(key, refocus) {
     data-auto-source) is never touched. */
 function vje_syncAutoLines() {
     // A payroll DV's / remittance DV's entries are built by their own module (Dr each earnings account,
-    // Cr each payroll item's payable, Cr Accounts Payable net — PayrollManagementService::dvData();
+    // Cr each payroll item's payable, Cr Due to Officers and Employees net — PayrollManagementService::dvData();
     // Dr the agency's payables + government share, Cr Accounts Payable — DeductionRemittanceService::dvData())
     // and arrive balanced. The vendor-DV auto lines below (Dr Account Code for the gross, Cr each deduction
     // type, Cr AP) would take over / double those lines, so they are left exactly as saved.

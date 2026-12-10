@@ -57,17 +57,22 @@
  *             the request's status to "Returned" (back to the originating office — the Budget Officer is the first
  *             step of the review chain) and saves the remarks to fims.status_change_log (via
  *             GlobalService::logStatusChange()); the line items are left untouched.
- *   Endorse — disabled (bpr_updateButtons) unless the header has BOTH a CO (Program) side and a COE side
- *             (bpr_hasCo / bpr_hasCoe, set by bpr_render) — BudgetReqService::endorse() rejects it server-side
- *             too if only one side is present. Otherwise: PUT /budget_req/endorse/{id}: Type of Fund is REQUIRED
+ *   Endorse — disabled (bpr_updateButtons) unless the header actually has COE line items (bpr_hasCoe, set
+ *             by bpr_render) — matches BudgetReqService::endorse()'s own server-side check. CO is no
+ *             longer part of this at all: it has no review step of its own (auto-approved the instant it's
+ *             submitted — see BudgetReqService::submitForReview()'s own doc comment), and this modal is
+ *             never even given any CO Program line items any more (bgr_budgetProcessing() in
+ *             budget-req-page.php always passes an empty programs array) — bpr_hasCo stays false
+ *             unconditionally, kept only so bpr_render/bpr_metaHtml don't need their own special case for
+ *             an always-empty array. Otherwise: PUT /budget_req/endorse/{id}: Type of Fund is REQUIRED
  *             on every line item of EVERY Project (Suggested Amount, and Component — hidden in this form, see
  *             BPR_THEAD/bpr_rowHtml below — are optional); saves them, and the
  *             Account Code, to fims.budget_line_items and
  *             sets the request's status to "For Endorsement" — now with the Budget Head (one transaction). If something required is missing the
  *             first such field is focused and its Project section is outlined in red. The remarks box is not used.
  * The review is a step-by-step chain (BudgetReqService::REVIEW_STEPS): For Review -> Budget Officer (this modal) -> For Endorsement
- * -> Budget Head (budget-preview-readone.php) -> Approved. A CO (Program-based) request skips straight to "For
- * Endorsement" instead (submitForReview()) — the Budget Officer created it themselves, so this modal never sees it.
+ * -> Budget Head (budget-preview-readone.php) -> Approved — COE only now; CO is auto-approved on submission
+ * and never reaches this modal at all (see BudgetReqService::submitForReview()'s own doc comment).
  * A request the Budget Head sent back ("Returned to Budget Officer")
  * comes to this modal again, with the Head's remarks shown above the details; the Officer can endorse it again or return it.
  * The list rows say whether this user may act (row.review.can_decide); the API enforces it again.
@@ -1025,16 +1030,18 @@ function bpr_hideErr() {
     $bpr('bpr-err').hidden = true;
 }
 
-// While a request is in flight both actions are locked; Endorse also stays disabled unless the
-// header has BOTH a CO (Program) side and a COE side (see bpr_render) — matches
-// BudgetReqService::endorse()'s own server-side check, so the button's disabled state is never a
-// false promise.
+// While a request is in flight both actions are locked; Endorse also stays disabled unless the header
+// actually has COE line items (see bpr_render) — matches BudgetReqService::endorse()'s own server-side
+// check, so the button's disabled state is never a false promise. CO is no longer relevant here at all:
+// it has no review step of its own (auto-approved on submission — see submitForReview()'s own doc
+// comment) and this modal is never even given any CO Program line items any more (bgr_budgetProcessing()
+// always passes an empty programs array) — bpr_hasCo stays false unconditionally now.
 function bpr_updateButtons(busy) {
     $bpr('bpr-return').disabled = busy;
     const endorseBtn = $bpr('bpr-endorse');
-    const missingBoth = !bpr_hasCo || !bpr_hasCoe;
-    endorseBtn.disabled = busy || bpr_rowCount === 0 || missingBoth;
-    endorseBtn.title = missingBoth ? 'This request needs both a CO program and COE line items before it can be endorsed.' : '';
+    const missingCoe = !bpr_hasCoe;
+    endorseBtn.disabled = busy || bpr_rowCount === 0 || missingCoe;
+    endorseBtn.title = missingCoe ? 'This request needs COE line items before it can be endorsed.' : '';
 }
 
 /* ── Validation / collecting ─────────────────────────────────── */
@@ -1102,8 +1109,8 @@ function bpr_collectItems() {
 // (see budget-req-page.php's bgr_submitForReview()/bgr_delete()) — not the native confirm().
 function bpr_endorse() {
     bpr_hideErr();
-    if (!bpr_hasCo || !bpr_hasCoe) {
-        bpr_showErr('This request needs both a CO program and COE line items before it can be endorsed.');
+    if (!bpr_hasCoe) {
+        bpr_showErr('This request needs COE line items before it can be endorsed.');
         return;
     }
     if (!bpr_validate()) return;

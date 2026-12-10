@@ -40,6 +40,10 @@ $_mrq_fmdRcCode = '35-074-0000000-032';
 $_mrq_isFmd = false;
 $_mrq_isAdmin = (int) $userid === -1;
 $_mrq_hasOffice = false;   // the user has an office (uac.users.rc_id): an originating office or a Region — see MRQ_HAS_OFFICE
+// Same "Budget Officer" uac.user_levels row budget-allocation-form.php's own $cbaIsBudgetOfficer checks (the
+// Requirements Checklist's FMD Check column there) — used here to scope "Print CBA" to the Budget Officer (or
+// a superadmin) specifically, narrower than MRQ_IS_FMD (any FMD user at any review step).
+$_mrq_isBudgetOfficer = false;
 try {
     // LEFT JOIN: a superadmin may have no office (rc_id) — the user row is still needed for its user_level_id
     $_mrq_rc = ExecuteRow(
@@ -51,14 +55,21 @@ try {
     $_mrq_hasOffice = $_mrq_rc !== null && trim((string) ($_mrq_rc['rc_id'] ?? '')) !== '';
     if ($_mrq_rc !== null) {
         foreach (explode(',', (string) ($_mrq_rc['user_level_id'] ?? '')) as $_mrq_level) {
-            if (trim($_mrq_level) === '-1') {
+            $_mrq_level = trim($_mrq_level);
+            if ($_mrq_level === '-1') {
                 $_mrq_isAdmin = true;
+            } elseif ($_mrq_level !== '' && (int) ExecuteScalar(
+                'SELECT COUNT(*) FROM uac.user_levels WHERE user_level_id = '.(int) $_mrq_level." AND LOWER(TRIM(name)) = 'budget officer'",
+                'DB'
+            ) > 0) {
+                $_mrq_isBudgetOfficer = true;
             }
         }
     }
 } catch (\Throwable $e) {
     $_mrq_isFmd = false;   // can't tell who this is -> the ordinary view, never an error page
     $_mrq_hasOffice = false;
+    $_mrq_isBudgetOfficer = false;
     LogError('memo-req-page: could not look up the current user\'s RC — '.$e->getMessage());
 }
 // Who is offered the "Process" action (details + Endorse / Approve / Return): FMD, and a superadmin without restriction.
@@ -311,6 +322,9 @@ const MRQ_API  = MRQ_BASE + '/budget_allocation';
 const MRQ_IS_FMD = <?php echo $_mrq_isFmd ? 'true' : 'false'; ?>;
 // true for a superadmin (user level -1): no restriction on the approving process, and Edit / Delete are kept
 const MRQ_IS_ADMIN = <?php echo $_mrq_isAdmin ? 'true' : 'false'; ?>;
+// true for the Budget Officer specifically (the uac.user_levels row named "Budget Officer") — narrower than
+// MRQ_IS_FMD (any FMD user at any review step). Scopes "Print CBA" (mpr_printAllowed()).
+const MRQ_IS_BUDGET_OFFICER = <?php echo $_mrq_isBudgetOfficer ? 'true' : 'false'; ?>;
 // who is offered the Process action: FMD, or a superadmin
 const MRQ_CAN_PROCESS = <?php echo $_mrq_canProcess ? 'true' : 'false'; ?>;
 // true when the user has an office (uac.users.rc_id) — an originating office, or a Region over its districts. Besides FMD and a
@@ -684,10 +698,12 @@ function mrq_actionMenu(id, isDraft, isReturned = false, type = '', isApproved =
     // button, readone/memo-process-readone.php's mpr_printOptions() — mrq_printAllocation() is still called
     // from there), only Print CAF below still needs the icon here.
     const printIcon ='<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>';
-    // Print CAF: RFA rows only, for an FMD user or a superadmin, once the RFA has a CAF (`hasCaf` — there is nothing to
-    // print before that, for either role — see canCreateCaf's own comment on why admin isn't exempt from this one
-    // either). The row knows THAT it has a CAF, not which: they are looked up when it is clicked.
-    const printCafItem = !(type === 'RFA' && (MRQ_IS_ADMIN || MRQ_IS_FMD) && hasCaf) ? '' : `<button type="button" class="nha-menu-item" data-action="print-caf" title="Print the Certificate as to Availability of Funds of this RFA" onclick="mrq_closeMenus();mrq_printCafOfRfa(${id});">
+    // Print CAF: RFA rows only, for the Budget Officer or a superadmin — narrower than canCreateCaf above (any
+    // FMD user): printing itself is Budget Officer/admin only among FMD, at the user's own request (same
+    // restriction as the Process modal's own Print buttons — readone/memo-process-readone.php's
+    // mpr_renderPrint()) — once the RFA has a CAF (`hasCaf` — there is nothing to print before that). The row
+    // knows THAT it has a CAF, not which: they are looked up when it is clicked.
+    const printCafItem = !(type === 'RFA' && (MRQ_IS_ADMIN || MRQ_IS_BUDGET_OFFICER) && hasCaf) ? '' : `<button type="button" class="nha-menu-item" data-action="print-caf" title="Print the Certificate as to Availability of Funds of this RFA" onclick="mrq_closeMenus();mrq_printCafOfRfa(${id});">
                 ${printIcon}
                 Print CAF
             </button>`;
@@ -855,8 +871,13 @@ async function mrq_openPrint(url, opts = {}) {
     try {
         const json = await mrq_request(url);            // { success, doc, payload }
         window.PagePreloader?.hide();                   // the preview shows its own "generating" state
-        const partTwoChoice = json.doc === 'RFA' && (MRQ_IS_FMD || MRQ_IS_ADMIN);
-        await prp_open(json.payload, { type: json.doc, partTwoChoice });
+        const isRfa = json.doc === 'RFA';
+        // The Budget Officer (not a superadmin) never gets a choice here: Part I is the originating office's own
+        // part, not FMD's — only Part II (FMD's own figures) is theirs to print, forced on with no switch back
+        // to Full RFA at all. Every other FMD user (Division Chief and up) and admin keep the full switch.
+        const budgetOfficerOnly = isRfa && MRQ_IS_BUDGET_OFFICER && !MRQ_IS_ADMIN;
+        const partTwoChoice = isRfa && (MRQ_IS_FMD || MRQ_IS_ADMIN) && !budgetOfficerOnly;
+        await prp_open(json.payload, { type: json.doc, partTwoChoice, forcePart2: budgetOfficerOnly });
         if (opts.part2 && partTwoChoice && typeof prp_setMode === 'function') await prp_setMode(true);
     } catch (e) {
         mrq_toast(e.message, 'error');

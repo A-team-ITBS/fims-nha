@@ -196,6 +196,7 @@ class BudgetLineItemService
                            li.type_of_fund_id, tf.name AS type_of_fund, li.source_of_fund,
                            li.account_id, coa.account_code, coa.account_title,
                            li.proposed_amount, li.suggested_amount, li.adjustment, li.obligation,
+                           '.BudgetLineBalanceSql::revisedExpr('li').' AS revised_amount,
                            '.BudgetLineBalanceSql::availableExpr('li', 'ear')." AS available_amount,
                            ct.name AS component_name, sct.name AS sub_component_name, ps.name AS program_source_name
                     FROM {$this->table} li
@@ -218,7 +219,17 @@ class BudgetLineItemService
 
     /**
      * WHERE conditions of "an approved line item", narrowed by whichever of the filters are given. Shared by the COB
-     * list and by the list of available types of fund, so the two always agree.
+     * list and by the list of available types of fund, so the two always agree — and, since both are the only place
+     * either a CBA or an RFA/LAA picks which budget_req lines it may draw against, this one method is what makes a
+     * line "approved" for both.
+     *
+     * "Approved" is NOT one rule any more — CO and COE are no longer symmetric
+     * (BudgetReqService::submitForReview()'s own doc comment): a CO line (li.budget_req_project_id IS NOT NULL —
+     * the same "tied to a Project" test used elsewhere to tell CO from COE, e.g. fetchApproved()'s own
+     * account_code/account_title CASE) is approved the instant br.program_submitted_at is stamped — it has no
+     * review chain of its own, so br.status_id (which belongs to COE alone now) says nothing about it. A COE line
+     * (budget_req_project_id IS NULL) keeps the original rule: br.status_id must read 'Approved' — it still goes
+     * through the full Budget Officer -> Budget Head chain.
      *
      * An ACCOUNTS PAYABLE-sourced line (budget_line_items.source_of_fund) is excluded outright — a CBA may not be
      * issued against one, and neither the Memo Request form's COB list nor its Type of Fund dropdown (the two
@@ -233,7 +244,13 @@ class BudgetLineItemService
      */
     private function approvedConditions(string $programCode, string $subProgramCode, string $projectCode, string $fiscalYr, string $typeOfFundId = '', string $rcId = ''): array
     {
-        $where = ["st.status_for = 'budget_req'", "LOWER(st.name) = 'approved'", "COALESCE(UPPER(li.source_of_fund), '') != 'ACCOUNTS PAYABLE'"];
+        $where = [
+            "(
+                (li.budget_req_project_id IS NOT NULL AND br.program_submitted_at IS NOT NULL)
+                OR (li.budget_req_project_id IS NULL AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved')
+            )",
+            "COALESCE(UPPER(li.source_of_fund), '') != 'ACCOUNTS PAYABLE'",
+        ];
         if (trim($programCode) !== '') {
             $where[] = 'brpr.program_code = '.$this->str($programCode);
         }

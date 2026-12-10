@@ -69,7 +69,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
      head assets, duplicated here since that file is included mid-page
      rather than as a full standalone page render. -->
 
-<div class="fims-wrap" id="cpModule">
+<div class="fims-wrap fims-navy fims-num-plain" id="cpModule">
 
     <!-- same banner as User Access: app-page-header (styled by the global _shared/css/nha-fims.css) -->
     <div class="app-page-header">
@@ -528,7 +528,8 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 </div>
 
 <style>
-    #cpModule :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
+/* Shared (_shared/css/nha-fims.css), on #cpModule: fims-navy (the navy KPI card accent and primary buttons, also for the
+   embedded FTLA page) and fims-num-plain (plain numerals). */
 /* Classes local to this page (not part of the shared fims-treasury.css
    design system) — tab buttons reuse the real .fims-tab-underline look, but
    need no-border/background reset since <button> isn't styled by default
@@ -548,26 +549,8 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
 #prepChecksTable:not(.show-claimant-col) .prep-col-claimant { display: none; }
 #prepChecksTable:not(.show-reason-col) .prep-col-reason { display: none; }
 
-/* Dark-blue theme: this module's KPI cards reuse the shared .fims-card-*
-   classes (which are red/green/amber/violet elsewhere in the app), but here
-   they're just visual groupings, not meaningful status colors — so override
-   their accent to the brand blue-shade family for consistency with the rest
-   of this module (scoped to #cpModule only; other pages keep the rainbow). */
-#cpModule .fims-card-blue,
-#cpModule .fims-card-green,
-#cpModule .fims-card-amber,
-#cpModule .fims-card-red,
-#cpModule .fims-card-gray,
-#cpModule .fims-card-indigo,
-#cpModule .fims-card-violet { --fims-card-color: var(--afims-heading-fill); }
-
-/* Buttons: same single dark blue, scoped to this module only (the shared
-   .fims-btn-primary/-outline classes stay the lighter brand blue everywhere
-   else in the app). .fims-btn-danger is left red on purpose — it marks a
-   destructive action (Cancel Check), and that warning color is functional,
-   not decorative. */
-#cpModule .fims-btn-primary { background:var(--afims-heading-fill); color:var(--afims-text-on-dark); }
-#cpModule .fims-btn-primary:hover { background:var(--afims-dark-blue-deep); color:var(--afims-text-on-dark); }
+/* Outline buttons in the same navy as the primary ones (fims-navy), on this module only. .fims-btn-danger is left red on
+   purpose — it marks a destructive action (Cancel Check), and that warning color is functional, not decorative. */
 #cpModule .fims-btn-outline { color:var(--afims-heading-fill); border-color:var(--afims-heading-fill); }
 #cpModule .fims-btn-outline:hover { background:var(--afims-heading-fill); color:var(--afims-text-on-dark); }
 

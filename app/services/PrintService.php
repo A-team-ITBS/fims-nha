@@ -138,6 +138,14 @@ class PrintService
         }
 
         if (!empty($cfg['pdf_only'])) {
+            // the on-screen preview (payload `preview`) of a form that draws one as page images (DvPrintService::previewPages()):
+            // `pages` (base64 PNGs) instead of the PDF; when it can't, the PDF below
+            if (!empty($model['preview']) && method_exists($cfg['service'], 'previewPages')) {
+                $pages = (new $cfg['service']())->previewPages($model);
+                if ($pages) {
+                    return ['success' => true, 'filename' => $model['file_base'] . '.pdf', 'mime' => 'image/png', 'pages' => $pages];
+                }
+            }
             $bytes = (new $cfg['service']())->pdf($model);
 
             return $bytes === null
