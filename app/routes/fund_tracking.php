@@ -196,21 +196,18 @@ $app->get('/fund_tracking/project-budgets', function ($request, $response, $args
 })->add($jwtMiddleware);
 
 // -----------------------------------------------------------------------
-// GET /fund_tracking/projects-held?kind=SARO|TRUST|NDRRMC[&except_id=12] — the projects that already belong to another fund of that kind (JWT)
-// A project is funded by ONE SARO (Trust Fund, NDRRMC record): Part 2 of the forms leaves these out of their project pickers, and the save refuses them anyway
-// (FundTrackingAllocationService::prepare). `except_id` = the fund being edited (its own projects are not "held"). `kind` also takes "TRUST FUND".
-// `data`: [{ project_code, fund_id, reference_id, label }, …] — label = "SARO" / "Trust Fund" / "NDRRMC record"
+// GET /fund_tracking/projects-held[?except_id=12] — the projects that already belong to a SARO, a Trust Fund or an NDRRMC record — any of the three (JWT)
+// A project belongs to ONE fund record: Part 2 of the forms leaves these out of their project pickers, and the save refuses them anyway
+// (FundTrackingAllocationService::prepare). `except_id` = the fund being edited (its own projects are not "held"). `kind` is still accepted (the forms used to send it) but no longer
+// narrows anything — until 12-10 only funds of that same kind counted.
+// `data`: [{ project_code, fund_id, reference_id, label }, …] — label = the holder's own kind: "SARO" / "Trust Fund" / "NDRRMC record"
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/projects-held', function ($request, $response, $args) use ($Allocations) {
     try {
         $q = $request->getQueryParams();
-        $kind = FundTrackingAllocationService::kindOfTypeCode((string) ($q['kind'] ?? ''));
-        if ($kind === null) {
-            return $response->withJson(['success' => false, 'message' => 'kind must be SARO, TRUST or NDRRMC.'], 400);
-        }
         $except = isset($q['except_id']) && ctype_digit((string) $q['except_id']) ? (int) $q['except_id'] : null;
         $rows = [];
-        foreach ($Allocations->projectsHeld($kind, $except) as $code => $h) {
+        foreach ($Allocations->projectsHeld($except) as $code => $h) {
             $rows[] = ['project_code' => (string) $code] + $h;
         }
 

@@ -12,6 +12,7 @@ namespace PHPMaker2024\FIMS;
  * there, unchanged. The look is theirs (the shared nha-fims.css: banner, filters, summary cards, tree table, one "Actions" dropdown per row, modals).
  *
  * The tabs — each is the table of that page, with the same columns and the same rules:
+ *   (12-10: the All tab is HIDDEN FOR NOW — $_fr_showAllTab = false below; the page opens on SARO. Nothing of it was removed: flip the flag to bring it back.)
  *   All         every kind in one table: SAROs (each with the NCAs released under it), Trust Funds (each with the ORs received under it), NDRRMC records, and
  *               an NCA / OR that has no SARO / Trust Fund of its own. The columns are the union of the others; what a kind does not have is a dash.
  *   SARO        SAROs, each a parent row that expands into its NCAs. Amount · NCA Received · Unreleased · RFA Charged · Balance. (There is no NCA tab: an NCA
@@ -55,6 +56,9 @@ namespace PHPMaker2024\FIMS;
  */
 @session_start();
 $_fr_api = Config('API.FIMS_URL');
+// THE ALL TAB IS OFF FOR NOW (12-10): the page opens on the SARO tab and the All tab button is hidden. Everything the tab needs is still here — set this
+// to true and it is back, as the first tab and the one the page opens on. (?tab=all is ignored while it is off.)
+$_fr_showAllTab = false;
 
 // WHO MAY MANAGE FUNDS — decided by the user's office (uac.users.rc_id):
 //   the Financial Management Department (its rc_code 35-074-0000000-032 — compared by rc_code, not rc_id, whose format differs between datasets; rc_id 013 here)
@@ -342,8 +346,8 @@ if ($_fr_userId > 0) {
 
     <!-- ── TABS: the kind of record — the filter that matters most ── -->
     <div class="nha-tabs no-print" id="fr-tabs" role="tablist" aria-label="Kind of fund record">
-        <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="all">All <span class="nha-tab-cnt" id="fr-cnt-all"></span></button>
-        <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="saro">SARO <span class="nha-tab-cnt" id="fr-cnt-saro"></span></button>
+        <button type="button" class="nha-tab<?= $_fr_showAllTab ? ' active' : '' ?>" role="tab" aria-selected="<?= $_fr_showAllTab ? 'true' : 'false' ?>" data-tab="all"<?= $_fr_showAllTab ? '' : ' hidden style="display:none"' ?>>All <span class="nha-tab-cnt" id="fr-cnt-all"></span></button>
+        <button type="button" class="nha-tab<?= $_fr_showAllTab ? '' : ' active' ?>" role="tab" aria-selected="<?= $_fr_showAllTab ? 'false' : 'true' ?>" data-tab="saro">SARO <span class="nha-tab-cnt" id="fr-cnt-saro"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="trust">Trust Fund <span class="nha-tab-cnt" id="fr-cnt-trust"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="ndrrmc">NDRRMC <span class="nha-tab-cnt" id="fr-cnt-ndrrmc"></span></button>
     </div>
@@ -537,6 +541,7 @@ if ($_fr_userId > 0) {
 ═══════════════════════════════════════════════════════════════ */
 
 const FR_API = <?= json_encode($_fr_api) ?>;
+const FR_SHOW_ALL = <?= json_encode($_fr_showAllTab) ?>;   // false = the All tab is hidden for now ($_fr_showAllTab above)
 const FR_CAN_MANAGE = <?= json_encode($_fr_canManage) ?>;   // FMD / superadmin: every write action; everybody else View Details only (the API refuses them too)
 const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // the Accounting Department (rc_code 35-074-0000000-031) or the admin — the NCA row's "Create JEV" action
 const FR_U = {
@@ -578,8 +583,7 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR' };
    Each tab is one of the old pages: the tracking types it asks for (`types` — a tree tab asks for its children's type too, as `type` also decides
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
-// `refno` = the Reference No. typed on the SARO form (fund_tracking.reference_no), right after the ID — a SARO only; every other row (NCA, Trust Fund, OR, NDRRMC) shows a dash
-const FR_ALL_COLS = ['ref', 'refno', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
+const FR_ALL_COLS = ['ref', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
 // the kinds that have Part 2 — Fund Allocation and Assignment (FundTrackingAllocationService)
 const FR_PART2_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
 const FR_TABS = {
@@ -587,12 +591,12 @@ const FR_TABS = {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
         recvTitle: 'What a SARO has received as NCAs and what a Trust Fund has received as ORs — an NCA or an OR row shows its own amount',
-        min: 1480, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
+        min: 1330, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
         cols: FR_ALL_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1480, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        min: 1330, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
@@ -610,7 +614,7 @@ const FR_TABS = {
 
 /* ── State ──────────────────────────────────────────────────── */
 const fr = {
-    tab: 'all',               // the open tab (a key of FR_TABS)
+    tab: FR_SHOW_ALL ? 'all' : 'saro',   // the open tab (a key of FR_TABS)
     fyFrom: '', fyTo: '', search: '', agency: '',   // agency: the Trust Fund tab only
     page: 1, limit: 10,
     total: 0,                 // top-level rows matching the filters
@@ -789,8 +793,9 @@ const fr_ownAmountCell = r => (['NCA', 'OR'].includes(fr_typeCode(r)) ? '—' : 
 // The "+" beside a Trust Fund's OR Received amount: opens the OR form with this Trust Fund already picked (fr_addOr) — the way the "+" beside a SARO's NCA
 // Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund is never "full": an OR is a
 // receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
-// HIDDEN FOR NOW (user's request, 12-09): set FR_SHOW_ADD_OR to true to bring the "+" back — nothing else changes (fr_addOr and the OR form are untouched).
-const FR_SHOW_ADD_OR = false;
+// Was hidden on 12-09 at the user's request; BACK ON 12-10 ("regarding on the trust still add the + button"). FR_SHOW_ADD_OR = false hides it again — nothing else
+// changes (fr_addOr and the OR form are untouched). Only Trust Fund rows have it: an NDRRMC record has no ORs under it (it is a flat tab).
+const FR_SHOW_ADD_OR = true;
 function fr_addOrButton(r) {
     if (!FR_SHOW_ADD_OR || !FR_CAN_MANAGE) return '';
     const title = `Add an OR received under Trust Fund ${r.reference_id || '#' + r.id}`;
@@ -841,7 +846,6 @@ function fr_toolsCell(r) {
 function fr_cell(col, r, kids) {
     const saro = fr_typeCode(r) === 'SARO';
     switch (col) {
-        case 'refno':   { const no = String(r.reference_no ?? '').trim(); return `<td>${saro && no ? `<span class="nha-mono">${fr_esc(no)}</span>` : fr_dash}</td>`; }
         case 'desc':    return `<td>${fr_descCell(r)}</td>`;
         case 'agency':  return `<td>${fr_agencyCell(r)}</td>`;
         case 'remarks': return `<td>${fr_remarksCell(r)}</td>`;
@@ -916,7 +920,6 @@ function fr_childRow(c, isLast, cols) {
 const FR_HEAD = {
     ref:     t => `<th style="min-width:210px;"><span class="fr-th-add">${fr_esc(t.idHead)}
                 ${FR_CAN_MANAGE ? `<button type="button" id="fr-add" class="fr-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button>` : ''}</span></th>`,
-    refno:   () => '<th style="min-width:130px;" title="The Reference No. typed on the SARO form">Reference No.</th>',
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
     year:    () => '<th>Fiscal Year</th>',
@@ -1220,8 +1223,9 @@ function fr_reload() { return Promise.all([fr_loadCards(), fr_loadTable()]); }
 /* ── Tabs ────────────────────────────────────────────────────────
    A tab is a filter: the Fiscal Year range, the search, Per Page and the Amount Unit stay as they are. What goes is what only makes sense on the tab left —
    the open parent row, the page number, and the Agency (the Trust Fund tab's alone). */
+const fr_tabAllowed = tab => !!FR_TABS[tab] && (FR_SHOW_ALL || tab !== 'all');   // the All tab cannot be opened while it is hidden
 function fr_setTab(tab, load = true) {
-    if (!FR_TABS[tab]) return;
+    if (!fr_tabAllowed(tab)) return;
     const changed = tab !== fr.tab;
     fr.tab = tab;
     const t = FR_TABS[tab];
@@ -1386,7 +1390,6 @@ async function fr_view(id) {
 
         const agency = fr_agencyName(d);
         const info = [fr_vrow(type === 'SARO' ? 'SARO Date' : type === 'NCA' ? 'NCA Date' : received ? 'Date Recorded' : 'Date', has(d.date) ? fr_esc(fr_fmtDate(d.date)) : fr_dash)];
-        if (type === 'SARO' && has(d.reference_no)) info.unshift(fr_vrow('Reference No.', `<span class="nha-mono">${fr_esc(d.reference_no)}</span>`));   // the number typed on the SARO form (the generated one is the title's Reference ID)
         if (received) info.unshift(fr_vrow('Funding Agency', agency ? fr_esc(agency) : fr_dash));
         else if (type === 'OR') info.unshift(fr_vrow('Agency / LGU', agency ? fr_esc(agency) : fr_dash));
         else if (agency) info.push(fr_vrow('Agency', fr_esc(agency)));
@@ -1596,7 +1599,7 @@ function fr_addNca(id) {
     id = Number(id);
     if (!id || !FR_CAN_MANAGE) return Promise.resolve();
     const saro = fr_findRecord(id);
-    return fr_openType('NCA', { parent: { id, reference_id: saro ? saro.reference_id : '', reference_no: saro ? saro.reference_no : '', type: (saro && fr_typeCode(saro)) || 'SARO' } });
+    return fr_openType('NCA', { parent: { id, reference_id: saro ? saro.reference_id : '', type: (saro && fr_typeCode(saro)) || 'SARO' } });
 }
 
 // The "+" on a Trust Fund's OR Received amount: a new OR with that Trust Fund already picked (the form labels it as its pick-list does — by agency and reference)
@@ -1833,10 +1836,11 @@ function fr_bind() {
 /* ── Bootstrap ──────────────────────────────────────────────── */
 async function fr_boot() {
     fr_bind();
-    // ?tab=saro|trust|ndrrmc opens that tab (a link from elsewhere; nca is the SARO tab — an NCA is part of its SARO); anything else is All
+    // ?tab=saro|trust|ndrrmc opens that tab (a link from elsewhere; nca is the SARO tab — an NCA is part of its SARO); anything else is the first tab
+    // (SARO while the All tab is hidden — FR_SHOW_ALL — otherwise All; ?tab=all opens All only when it is shown)
     let want = new URLSearchParams(window.location.search).get('tab');
     if (want === 'nca') want = 'saro';
-    fr_setTab(FR_TABS[want] ? want : 'all', false);   // draws the columns, the notice and the cards for it — the load below is its first
+    fr_setTab(fr_tabAllowed(want) ? want : (FR_SHOW_ALL ? 'all' : 'saro'), false);   // draws the columns, the notice and the cards for it — the load below is its first
     fr_loadTable();
     fr_loadCards();
     await Promise.all([fr_loadYears(), fr_checkTypes(), fr_loadAgencies()]);

@@ -677,8 +677,8 @@ function fad_loadProjects() {
     if (!FAD.projects) FAD.projects = fad_req(`${FAD_BASE}/project/all`).then(j => j.data || []).catch(e => { FAD.projects = null; fad_toast('Could not load the projects: ' + e.message, 'error'); return []; });
     return FAD.projects;
 }
-// the projects a card can offer: the ones that hold funds under this funding (a From / reduction project must give something), or (To / increase) any project that no OTHER funding of this kind
-// has — a project is funded by one SARO only, so one that belongs to another SARO is left out (FAD.ctx.elsewhere; the API refuses it too). Each with its current assignment
+// the projects a card can offer: the ones that hold funds under this funding (a From / reduction project must give something), or (To / increase) any project that no OTHER funding
+// has — a project belongs to one SARO / Trust Fund / NDRRMC record only, so one that belongs to another funding is left out (FAD.ctx.elsewhere; the API refuses it too). Each with its current assignment
 async function fad_projectItems(role) {
     if (!FAD.ctx) return [];
     const assigned = new Map((FAD.ctx.assignments || []).map(a => [a.project_code, a]));

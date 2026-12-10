@@ -114,7 +114,6 @@ class FundTrackingServices
         'fiscal_year',
         'tracking_type_id',
         'reference_id',
-        'reference_no',        // the Reference No. TYPED on the SARO form (free text, optional, not unique, never generated; "02 - alter_table/97") — not the generated reference_id
         'is_supplemental',     // boolean (never NULL) — a Supplemental fund; the Supplemental Fund Tracking page sends TRUE ("03 - alter_table/93")
         'description',
         'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
@@ -159,7 +158,6 @@ class FundTrackingServices
                     ft_rec.fiscal_year,
                     ft_rec.tracking_type_id,
                     ft_rec.reference_id,
-                    ft_rec.reference_no,
                     ft_rec.is_supplemental,
                     ft_rec.description,
                     ft_rec.sub_program,
@@ -193,7 +191,6 @@ class FundTrackingServices
                     par.fiscal_year        AS par_fiscal_year,
                     par.tracking_type_id   AS par_tracking_type_id,
                     par.reference_id            AS par_reference_id,
-                    par.reference_no            AS par_reference_no,
                     par.description        AS par_description,
                     par.amount             AS par_amount,
                     par.date               AS par_date,
@@ -247,7 +244,6 @@ class FundTrackingServices
             'fiscal_year' => $row['par_fiscal_year'],
             'tracking_type_id' => $row['par_tracking_type_id'],
             'reference_id' => $row['par_reference_id'],
-            'reference_no' => $row['par_reference_no'],
             'description' => $row['par_description'],
             'amount' => $row['par_amount'],
             'date' => $row['par_date'],
@@ -274,7 +270,6 @@ class FundTrackingServices
             $row['par_fiscal_year'],
             $row['par_tracking_type_id'],
             $row['par_reference_id'],
-            $row['par_reference_no'],
             $row['par_description'],
             $row['par_amount'],
             $row['par_date'],
@@ -568,6 +563,25 @@ class FundTrackingServices
     }
 
     // -----------------------------------------------------------------------
+    // Does a (non-deleted) record other than $exceptId already have this Reference No.? Trimmed, case-insensitive — the same match the generator uses. A number the
+    // user TYPES (the forms let them change the generated one) must be one no other record has; there is no unique index, so this is the check.
+    // -----------------------------------------------------------------------
+    private function referenceTaken(string $reference, ?int $exceptId = null): bool
+    {
+        $reference = trim($reference);
+        if ($reference === '') {
+            return false;
+        }
+
+        $except = $exceptId !== null ? ' AND id <> '.(int) $exceptId : '';
+
+        return (int) App\ExecuteScalar(
+            "SELECT COUNT(*) FROM {$this->table} WHERE UPPER(BTRIM(reference_id)) = UPPER({$this->qs($reference)}) AND deleted_at IS NULL{$except}",
+            'DB'
+        ) > 0;
+    }
+
+    // -----------------------------------------------------------------------
     // fims.fund_tracking has no FOREIGN KEYs, so check here that what a
     // create/update request points at is real, and that its values fit the
     // column types (a bad value would otherwise surface as a raw SQL error).
@@ -591,8 +605,8 @@ class FundTrackingServices
             }
         }
 
-        if ($filled('reference_no') && mb_strlen(trim((string) $fields['reference_no'])) > 100) {
-            return 'reference_no must be 100 characters or fewer.';
+        if ($filled('reference_id') && mb_strlen(trim((string) $fields['reference_id'])) > 225) {
+            return 'reference_id must be 225 characters or fewer.';
         }
 
         if ($filled('bank_account_id')) {
@@ -2350,9 +2364,12 @@ class FundTrackingServices
             // A Reference No. is generated for the record (and for each child) that has none. Every request that generates one runs in a transaction
             // that holds the reference lock, so two at once never take the same number. A number the form SHOWED (`reference_suggested`, from
             // previewReferenceNumber()) is checked under that lock too: kept if it is still free and fits this record's type / year, else replaced.
+            // A number the caller TYPED (sent without `reference_suggested` — the forms let the user change the generated one) is kept as typed, under the same lock,
+            // unless another record already has it (then the request is refused: the user chose that number, so it is not swapped for another).
             $suggested = !empty($body['reference_suggested']) && $fields['reference_id'] !== '';
+            $typedReference = !$suggested && $fields['reference_id'] !== '';
             $referenceReplaced = false;
-            $needsReference = $fields['reference_id'] === '' || $suggested;
+            $needsReference = $fields['reference_id'] === '' || $suggested || $typedReference;
             foreach ($children as $child) {
                 $needsReference = $needsReference || trim((string) ($child['reference_id'] ?? '')) === '';
             }
@@ -2369,6 +2386,13 @@ class FundTrackingServices
                 $counters = [];
                 $dateGiven = isset($fields['date']) && is_string($fields['date']) ? $fields['date'] : null;
                 $yearOf = static fn (array $r): ?int => isset($r['fiscal_year']) && $r['fiscal_year'] !== '' ? (int) $r['fiscal_year'] : null;
+
+                if ($typedReference && $this->referenceTaken($fields['reference_id'])) {
+                    App\Execute('ROLLBACK', 'DB');
+                    $inTransaction = false;
+
+                    return ['success' => false, 'message' => "The Reference No. '{$fields['reference_id']}' is already used by another record. Type a different one, or leave it empty to have one generated."];
+                }
 
                 if ($suggested) {
                     $stem = $this->referenceStem((int) $fields['tracking_type_id'], $yearOf($fields), $dateGiven);
@@ -2549,6 +2573,11 @@ class FundTrackingServices
                     return ['success' => false, 'message' => 'reference_id cannot be blank.'];
                 }
                 $fields['reference_id'] = $referenceNumber;
+
+                // a CHANGED number must not be another record's (the same number in another letter case is the same number: that is only a respelling)
+                if (strcasecmp($referenceNumber, trim((string) ($existing['reference_id'] ?? ''))) !== 0 && $this->referenceTaken($referenceNumber, (int) $id)) {
+                    return ['success' => false, 'message' => "The Reference No. '{$referenceNumber}' is already used by another record. Type a different one."];
+                }
             }
 
             // A SARO / Trust Fund / NDRRMC record: its Fund Allocation and Assignment (`allocations`) — validated now, saved below

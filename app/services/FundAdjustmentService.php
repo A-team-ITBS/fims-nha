@@ -23,8 +23,8 @@ use PHPMaker2024\FIMS as App;
  *
  * FUND ASSIGNMENT of a project under a funding = what the funding gave it when it was saved — its Part 2 (fims.fund_tracking_allocation; a SARO, a Trust Fund or an NDRRMC record has one); a funding with none but a project_code is
  * assigned wholly to that project — + the SUM of `delta` of the lines of every APPROVED adjustment of that funding. The original rows are never rewritten.
- * ONE FUNDING PER PROJECT: a project that already belongs to another funding of the same kind (another SARO for a SARO...) cannot receive funds from this one — a realignment's TO project and an
- * increase's project must be one of this funding's own or one that no funding of the kind has (projectsHeldElsewhere(); check() refuses it, and the form does not offer it).
+ * ONE FUNDING PER PROJECT: a project that already belongs to another funding — a SARO, a Trust Fund or an NDRRMC record, of ANY type (12-10; it used to be the same type only) — cannot receive funds from this one — a realignment's TO project and an
+ * increase's project must be one of this funding's own or one that no funding has (projectsHeldElsewhere(); check() refuses it, and the form does not offer it).
  * What the RFAs have USED: for a SARO, the requested amounts of the approved RFAs charged to it are taken off the project they were for (BudgetAllocationService::chargedByProject(), by each RFA's project
  *   block), so a project's CURRENT fund assignment = given + approved adjustments − used by RFAs — what it has left to give away. The SARO's own balance has always followed the RFAs (the ledger); the projects now do too.
  * FUNDING AUTHORITY = fund_tracking.amount + the SUM of the AUTHORITY rows of the SARO ledger (SaroTransactionService, fims.saro_transaction): approving an INCREASE / REDUCTION appends one, so
@@ -313,9 +313,9 @@ class FundAdjustmentService
     }
 
     /**
-     * The projects that already belong to ANOTHER funding of the same kind as $fund (another SARO for a SARO, another Trust Fund for a Trust Fund, ...): project_code => { fund_id, reference_id,
-     * type_label } — the first such funding. What counts as "belongs" is FundTrackingAllocationService::projectsHeld() (its Part 2, a legacy project_code, an approved adjustment of that
-     * funding; any status, never a deleted one) — the same rule the SARO / Trust Fund / NDRRMC forms hold their Part 2 to. A project is funded by one SARO only: a realignment / increase
+     * The projects that already belong to ANOTHER funding (a SARO, a Trust Fund or an NDRRMC record — any of the three): project_code => { fund_id, reference_id,
+     * type_label } — the first such funding; type_label is THAT funding's own type. What counts as "belongs" is FundTrackingAllocationService::projectsHeld() (its Part 2, a legacy project_code, an approved adjustment of that
+     * funding; any status, never a deleted one) — the same rule the SARO / Trust Fund / NDRRMC forms hold their Part 2 to. A project belongs to one funding only: a realignment / increase
      * cannot hand it to a second one.
      *
      * @return array<string, array{fund_id:int,reference_id:string,type_label:string}>
@@ -328,11 +328,11 @@ class FundAdjustmentService
         }
         $out = [];
         try {
-            foreach ((new FundTrackingAllocationService())->projectsHeld($kind, (int) $fund['id']) as $code => $h) {
+            foreach ((new FundTrackingAllocationService())->projectsHeld((int) $fund['id']) as $code => $h) {
                 $out[(string) $code] = [
                     'fund_id' => $h['fund_id'],
                     'reference_id' => $h['reference_id'],
-                    'type_label' => self::FUND_TYPES[(string) $fund['type_code']] ?? (string) $fund['type_code'],
+                    'type_label' => $h['label'],
                 ];
             }
         } catch (\Throwable $e) {
@@ -459,7 +459,7 @@ class FundAdjustmentService
     /**
      * GET /fund_adjustment/fund/{id} — everything the form shows once a funding is picked: `fund` (Part 1 details), `status` (Part 2) and `assignments` (the projects that have a fund
      * assignment under it, with program, sub-program and the current assignment — what the From / reduction pickers offer; the To / increase pickers take any project that is not in `elsewhere` —
-     * the projects that belong to another funding of the same kind, each with that funding's reference — and 0 when it has no assignment yet).
+     * the projects that belong to another funding (any type), each with that funding's reference — and 0 when it has no assignment yet).
      */
     public function fundContext(int $id): array
     {
@@ -476,7 +476,7 @@ class FundAdjustmentService
                 $assignments[] = ['project_code' => (string) $code] + ($info[$code] ?? ['project_name' => '', 'program_code' => '', 'program_name' => '', 'sub_program_code' => '', 'sub_program_name' => '']) + $a;
             }
             usort($assignments, static fn (array $a, array $b): int => strcmp($a['project_code'], $b['project_code']));
-            // the projects that belong to another funding of this kind: the To / increase pickers leave them out (check() refuses them too), unless this funding has them as well
+            // the projects that belong to another funding (any type): the To / increase pickers leave them out (check() refuses them too), unless this funding has them as well
             $elsewhere = [];
             foreach ($this->projectsHeldElsewhere($row) as $code => $h) {
                 if (!isset($map[$code])) {
@@ -962,7 +962,7 @@ class FundAdjustmentService
                     $who = ($info[$c]['project_name'] ?? '') !== '' ? "{$c} — {$info[$c]['project_name']}" : $c;
                     $by = $held[$c]['reference_id'] !== '' ? $held[$c]['reference_id'] : '#'.$held[$c]['fund_id'];
 
-                    return [null, "Project {$who} already belongs to {$held[$c]['type_label']} {$by}, so it cannot be given funds from this one — a project is funded by one {$held[$c]['type_label']} only. Choose a project of this funding, or one that no {$held[$c]['type_label']} has yet."];
+                    return [null, "Project {$who} already belongs to {$held[$c]['type_label']} {$by}, so it cannot be given funds from this one — a project belongs to only one SARO, Trust Fund or NDRRMC record. Choose a project of this funding, or one that no funding has yet."];
                 }
             }
         }

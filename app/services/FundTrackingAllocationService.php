@@ -23,9 +23,10 @@ use PHPMaker2024\FIMS as App;
  *   The Allocated Amount itself is RECOMMENDED, NOT REQUIRED (12-08): a project can be saved with none (stored 0.00) and is then not checked against the COB;
  *   the caps only apply to the amounts that are given. At least one project is still needed.
  *
- * ONE FUND PER PROJECT (12-09): a project is funded by ONE SARO — and by one Trust Fund, one NDRRMC record. A Part 2 that includes a project that already belongs to ANOTHER fund of the same kind
- *   is refused (prepare(), $fundId = the fund being saved; a project already in its own saved Part 2 is never refused). projectsHeld() says which projects belong to which fund; the forms'
- *   Part 2 pickers leave them out (GET /fund_tracking/projects-held) and Fund Adjustment & Realignment holds its To / increase project to the same rule. A SARO and a Trust Fund may share a project.
+ * ONE FUND PER PROJECT (12-09, widened 12-10): a project belongs to ONE fund record in all — a SARO, a Trust Fund or an NDRRMC record, whichever has it first. A Part 2 that includes a project that already
+ *   belongs to ANOTHER such fund — of ANY of the three types, not only the same one — is refused (prepare(), $fundId = the fund being saved; a project already in its own saved Part 2 is never refused).
+ *   projectsHeld() says which projects belong to which fund; the forms' Part 2 pickers leave them out (GET /fund_tracking/projects-held) and Fund Adjustment & Realignment holds its To / increase
+ *   project to the same rule. (Until 12-10 a SARO and a Trust Fund could share a project — that was only ever my reading of "SARO"; the user then asked for all three.)
  *
  * WHO MAY MANAGE FUNDS — canManageFunds(): the Financial Management Department (GlobalService::isFmdUser — the user's RC, by rc_code) and the superadmin
  *   (GlobalService::isSuperAdminUser — the built-in administrator included). Only they add, edit, delete or import fund records (the write routes of
@@ -157,8 +158,8 @@ class FundTrackingAllocationService
      * @param bool  $strict      a save that holds the projects to the caps: every amount that is given (> 0) within the project's COB Approved Budget, and all of them within $sarAmount.
      *                           An amount left blank / 0 is allowed (recommended, not required) and is not checked.
      * @param bool  $requireOne  at least one project
-     * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — the wording of the messages, and which funds a project may not already belong to
-     * @param ?int   $fundId     the fund being saved (null = a new one): a project is funded by ONE fund of a kind, so one that already belongs to ANOTHER fund of this kind is refused
+     * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — the wording of the messages (the kind of the fund being saved)
+     * @param ?int   $fundId     the fund being saved (null = a new one): a project belongs to ONE fund record, so one that already belongs to ANOTHER SARO / Trust Fund / NDRRMC record is refused
      *                           (projectsHeld()) — unless the fund already has it in its saved Part 2 (an older duplicate does not stop it being saved)
      * @return array{0: ?list<array<string,mixed>>, 1: ?string} [rows, error]
      */
@@ -217,17 +218,17 @@ class FundTrackingAllocationService
             }
         }
 
-        // one project, one fund of this kind: it may not already belong to another SARO (Trust Fund, NDRRMC record) — see projectsHeld()
-        $held = $this->projectsHeld($kind, $fundId);
+        // one project, one fund: it may not already belong to another SARO, Trust Fund or NDRRMC record — see projectsHeld()
+        $held = $this->projectsHeld($fundId);
         if ($held) {
             $mine = $fundId ? array_column($this->forSaro($fundId), 'project_code') : [];
             foreach ($codes as $c) {
                 if (isset($held[$c]) && !in_array($c, $mine, true)) {
                     $who = ($found[$c]['project_name'] ?? '') !== '' ? "{$c} — {$found[$c]['project_name']}" : $c;
                     $by = $held[$c]['reference_id'] !== '' ? $held[$c]['reference_id'] : '#'.$held[$c]['fund_id'];
-                    $label = self::kindLabel($kind);
+                    $label = $held[$c]['label'];
 
-                    return [null, "Project {$who} is already assigned to {$label} {$by}. A project is funded by one {$label} only — choose another project, or take it off {$by} first."];
+                    return [null, "Project {$who} is already assigned to {$label} {$by}. A project can belong to only one SARO, Trust Fund or NDRRMC record — choose another project, or take it off {$by} first."];
                 }
             }
         }
@@ -279,19 +280,17 @@ class FundTrackingAllocationService
     }
 
     /**
-     * The projects that already belong to a fund of $kind ('SARO' | 'TRUST' | 'NDRRMC'), other than $exceptFundId: project_code => { fund_id, reference_id, label } — the first such fund.
+     * The projects that already belong to a SARO, a Trust Fund or an NDRRMC record (any of the three), other than $exceptFundId: project_code => { fund_id, reference_id, label } — the first such fund;
+     * `label` is that fund's own kind ("SARO" / "Trust Fund" / "NDRRMC record").
      * A project belongs to a fund when it is in the fund's Part 2 (fims.fund_tracking_allocation), is the project_code of a fund that has no Part 2 (saved before there was one), or was
-     * given to it by an approved Fund Adjustment of THAT fund (fims.fund_adjustment_line — left out when table 62 has not been run). A deleted fund does not, nor does an NCA / OR. A project is funded by one SARO only — a Trust Fund and a SARO may still share one.
+     * given to it by an approved Fund Adjustment of THAT fund (fims.fund_adjustment_line — left out when table 62 has not been run). A deleted fund does not, nor does an NCA / OR. A project belongs to one fund record only, whatever its type.
      * Used by prepare() (the Part 2 save), by Fund Adjustment (FundAdjustmentService) and by GET /fund_tracking/projects-held (what the Part 2 pickers leave out).
      *
      * @return array<string, array{fund_id:int,reference_id:string,label:string}>
      */
-    public function projectsHeld(string $kind, ?int $exceptFundId = null): array
+    public function projectsHeld(?int $exceptFundId = null): array
     {
-        $codes = implode(', ', array_map(fn (string $c): string => $this->str($c), self::KIND_CODES[$kind] ?? []));
-        if ($codes === '') {
-            return [];
-        }
+        $codes = implode(', ', array_map(fn (string $c): string => $this->str($c), array_merge(...array_values(self::KIND_CODES))));
         $except = (int) $exceptFundId;
         $legs = [
             "SELECT TRIM(a.project_code) AS project_code, a.fund_tracking_id AS fund_id FROM {$this->tableAlloc} a",
@@ -304,7 +303,7 @@ class FundTrackingAllocationService
         }
         $out = [];
         foreach (App\ExecuteRows(
-            'SELECT h.project_code, h.fund_id, ft.reference_id FROM ('.implode(' UNION ', $legs).")  h
+            'SELECT h.project_code, h.fund_id, ft.reference_id, tt.fund_tracking_code FROM ('.implode(' UNION ', $legs).")  h
                JOIN {$this->tableFt} ft ON ft.id = h.fund_id AND ft.deleted_at IS NULL
                JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = ft.tracking_type_id
               WHERE h.fund_id <> {$except} AND COALESCE(h.project_code, '') <> ''
@@ -312,7 +311,7 @@ class FundTrackingAllocationService
               ORDER BY h.fund_id, h.project_code",
             'DB'
         ) ?: [] as $r) {
-            $out[(string) $r['project_code']] ??= ['fund_id' => (int) $r['fund_id'], 'reference_id' => trim((string) ($r['reference_id'] ?? '')), 'label' => self::kindLabel($kind)];
+            $out[(string) $r['project_code']] ??= ['fund_id' => (int) $r['fund_id'], 'reference_id' => trim((string) ($r['reference_id'] ?? '')), 'label' => self::kindLabel(self::kindOfTypeCode((string) ($r['fund_tracking_code'] ?? '')) ?? 'SARO')];
         }
 
         return $out;

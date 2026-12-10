@@ -19,10 +19,12 @@
  * Trust Fund has them, so an NDRRMC record is a flat row.
  *
  * Part 1 — General Information (the client's Funding Authority and Agreement fields; "02 - alter_table/91" adds the columns):
- *   Reference ID → reference_id        Fiscal Year → fiscal_year        Funding Agency → agency_name (typed, or picked — see below). An NDRRMC record has NO
- *                                       Funding Agency (12-08): the field is hidden, not required and agency_name is never sent (an edit leaves a stored one as it is)
+ *   Reference ID → reference_id        Fiscal Year → fiscal_year        Funding Agency → agency_name (typed, or picked — see below), required for a Trust Fund AND an
+ *                                       NDRRMC record (12-08 hid it on the NDRRMC form; 12-10 it came back — the API asks for it, and the sample data has NDRRMC as an agency).
+ *                                       An NDRRMC record's is FIXED to "NDRRMC" (12-10, user's request — the field is shown but disabled, like Fund Source): a new record, and an
+ *                                       old one too, whatever agency it had stored (saving puts NDRRMC on it)
  *   Fund Source → fund_source           TF - NGA · TF - LGU · NDRRMC · Other External Funds. An NDRRMC record's is NDRRMC (fixed); a Trust Fund's is one of the
- *                                       others (the NDRRMC option is switched off there: an NDRRMC fund is added as an NDRRMC record, from its own tab)
+ *                                       others (the NDRRMC option is HIDDEN there — 12-10, user's request: it was only switched off before; an NDRRMC fund is added as an NDRRMC record, from its own tab)
  *   Name of External Fund → external_fund_name   shown only for "Other External Funds" ("02 - alter_table/92"): the outside fund's name, required then. It is picked from the
  *                                       external funds entered before (GET /fund_tracking/external-funds — the distinct names on saved records) or TYPED: a name not on the
  *                                       list is a NEW external fund and exists once this record is saved (no table of its own; a name that matches one in any letter case
@@ -63,11 +65,12 @@
  *                                any letter case (an inactive one too) uses that agency instead — fims.agency.name is unique
  *   (new) Fiscal Year          → fiscal_year, a plain 4-digit year TYPED in (digits only; 1900–2200) — not picked from fims.fiscal_year,
  *                                so a trust fund can be recorded for a year that list does not have (yet). The list page filters by it
- *   Reference No.              → GENERATED ("TF-<FISCAL YEAR>-<NNNN>", "NDRRMC-…"), read-only. A new record SHOWS the number it would get as
- *                                soon as the Fiscal Year is known (GET /fund_tracking/next-reference — nothing is reserved) and sends it back
- *                                with the save (reference_id + reference_suggested); the API re-checks it and issues the next free one if it was
- *                                taken meanwhile. No year / lookup failed → empty ("Generated when saved") and the API generates it on save.
- *                                A saved record shows its number and never sends it
+ *   Reference No.              → GENERATED ("TF-<FISCAL YEAR>-<NNNN>", "NDRRMC-…") but EDITABLE. A new record SHOWS the number it would get as
+ *                                soon as the Fiscal Year is known (GET /fund_tracking/next-reference — nothing is reserved) and, while it is left as
+ *                                shown, sends it back with the save (reference_id + reference_suggested); the API re-checks it and issues the next
+ *                                free one if it was taken meanwhile. A number typed over it is sent as typed (the API keeps it unless another record
+ *                                has it). No year / lookup failed → empty ("Generated when saved") and the API generates it on save.
+ *                                A saved record shows its number and sends it only when it was changed (it cannot be blanked)
  *   Date of SARO               → gone: the API stamps the date — the day the record is created — so the form never sends one
  *   Remarks → remarks;  Amount → amount
  *   OR No. (hidden link)       → gone. A Trust Fund is the PARENT of its ORs (the OR form picks the Trust Fund), and an
@@ -217,7 +220,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 <div class="nha-fg-row">
                     <div class="nha-fg">
                         <label for="tf-ref">Reference ID</label>
-                        <input type="text" id="tf-ref" maxlength="225" readonly tabindex="-1" autocomplete="off" placeholder="Generated when saved">
+                        <input type="text" id="tf-ref" maxlength="225" autocomplete="off" placeholder="Generated when saved">
                         <span class="tf-hint" id="tf-ref-hint">Assigned automatically when the record is saved</span>
                     </div>
                     <div class="nha-fg">
@@ -354,7 +357,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         multi:    API + '/upload/multi-upload',                 // groups document rows (document_name + link) under a new multiple_node_id
         projects: API + '/project/all',                         // Part 2: the projects a fund can be assigned to (each carries its Program and Sub-Program)
         budgets:  API + '/fund_tracking/project-budgets',       // Part 2: a project's COB Approved Budget for a fiscal year (loadBudgets)
-        held:     API + '/fund_tracking/projects-held',         // Part 2: the projects that already belong to ANOTHER fund of this kind — the pickers leave them out (loadHeld)
+        held:     API + '/fund_tracking/projects-held',         // Part 2: the projects that already belong to ANOTHER SARO / Trust Fund / NDRRMC record — the pickers leave them out (loadHeld)
     };
     const MAX_BYTES = 25 * 1024 * 1024;                         // a larger file is given as a link instead
     const STEPS = <?= json_encode($_tf_steps) ?>;               // true → the form is two steps (General Information, Fund Allocation and Assignment), then Save
@@ -375,7 +378,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         TRUST: {
             label: 'Trust Fund', noun: 'trust fund', saved: 'Trust fund', type: 'TRUST FUND',
             agencyHint: 'Select the agency or LGU that downloaded / released the trust fund — or type its name to add it',
-            sourceHint: 'The NDRRMC source is for NDRRMC records — add those on the NDRRMC tab',
+            sourceHint: '',
             reminders: [
                 'Trust Fund entries record funds received by NHA from an agency or LGU under a MOA or another funding agreement',
                 'Everything under Part 1 is required except Remarks; the Liquidation Deadline is asked for only when the fund is subject to liquidation. The date the entry itself is recorded is the day it is created',
@@ -388,7 +391,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         },
         NDRRMC: {
             label: 'NDRRMC', noun: 'NDRRMC record', saved: 'NDRRMC record', type: 'NDRRMC',
-            agencyHint: 'Select the agency that released the funds — or type its name to add it',
+            agencyHint: 'Fixed for an NDRRMC record',
             sourceHint: 'Fixed for an NDRRMC record',
             reminders: [
                 'NDRRMC entries record funds received by NHA from the National Disaster Risk Reduction and Management Council under a funding agreement — they are not SAROs',
@@ -422,12 +425,12 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         origExtFund: '',     // the external fund name of the record being edited
         docSeq: 0,           // numbers the document rows
         docsDirty: false,    // supporting documents were added / removed / replaced since the form opened
-        ref: { seq: 0, timer: null, suggested: '' },   // the Reference No. shown on a new record (refPreview): the number, and the guards for a lookup in flight
+        ref: { seq: 0, timer: null, suggested: '', saved: '' },   // the Reference No. shown on a new record (refPreview): the number, and the guards for a lookup in flight
         // Part 2 (STEPS only)
         step: 1,             // 1 = General Information, 2 = Fund Allocation and Assignment
         projects: null,      // every project (GET /project/all), once read
         projectsPromise: null, projectsErr: '',
-        held: null,          // Map project_code → { reference_id, … } of the projects another fund of this kind has (GET /fund_tracking/projects-held), read on every open; null until then
+        held: null,          // Map project_code → { reference_id, … } of the projects another fund record (SARO, Trust Fund or NDRRMC) has (GET /fund_tracking/projects-held), read on every open; null until then
         budgets: null,       // { project_code: COB Approved Budget } for the Fiscal Year on the form; null = not known (loadBudgets)
         budgetFy: '', budgetsPromise: null, budgetErr: '',
         allocs: [],          // the project cards on Part 2
@@ -966,11 +969,11 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         return S.projectsPromise;
     }
 
-    // The projects that already belong to ANOTHER Trust Fund (NDRRMC record): a project is funded by one fund of a kind only, so the Part 2 pickers do not offer them (the API refuses them too, so a
+    // The projects that already belong to ANOTHER fund record — a SARO, a Trust Fund or an NDRRMC record, any of the three: a project belongs to one fund record only, so the Part 2 pickers do not offer them (the API refuses them too, so a
     // list that cannot be read stays empty). Read on every open — for the record being edited, whose own projects are not "held" — and the open pickers redraw when it arrives.
     function loadHeld() {
         const seq = (S.heldSeq = (S.heldSeq || 0) + 1);
-        return api(U.held + '?kind=' + S.kind + (S.editId ? '&except_id=' + S.editId : ''))
+        return api(U.held + (S.editId ? '?except_id=' + S.editId : ''))
             .then(json => new Map((json.data || []).map(h => [h.project_code, h])))
             .catch(() => new Map())
             .then(map => { if (seq === S.heldSeq) { S.held = map; S.allocs.forEach(a => a.combo.redraw()); } });
@@ -1033,7 +1036,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         a.combo = makeCombo({
             input: q('.ta-project'), hidden: a.code,
             // a project already on another card is not offered again (the API refuses a duplicate too)
-            // …nor one that belongs to another fund of this kind (S.held)
+            // …nor one that belongs to another fund record of any type (S.held)
             items: () => { const used = allocUsed(a); return (S.projects || []).filter(p => !used.has(p.project_code) && (!S.held || !S.held.has(p.project_code) || p.project_code === a.code.value)); },
             match: p => [p.project_code, p.project_name, p.program_code, p.program_name, p.sub_program_code, p.sub_program_name].join(' '),
             key: p => p.project_code,
@@ -1230,20 +1233,42 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             + `Each amount must be within its project's Approved Budget and the projects together within the ${amountName()}.`;
     }
 
-    // What the kind decides in Part 1: an NDRRMC record's Fund Source is NDRRMC and fixed; a Trust Fund's is any of the others (the NDRRMC option is off there)
+    // What the kind decides in Part 1: an NDRRMC record's Fund Source is NDRRMC and fixed; a Trust Fund's is any of the others — the NDRRMC option is not in its list at all
+    // (hidden, not just greyed out: an <option> is removed rather than given `hidden`, which some browsers ignore). sourceOption(code) puts one back where it belongs.
+    function sourceOption(src, code) {
+        if ([...src.options].some(o => o.value === code)) return;
+        const at = FUND_SOURCES.findIndex(f => f[0] === code), label = FUND_SOURCES[at] ? FUND_SOURCES[at][1] : code;
+        const next = [...src.options].find(o => o.value !== '' && FUND_SOURCES.findIndex(f => f[0] === o.value) > at);
+        src.insertBefore(new Option(label, code), next || null);
+    }
     function applyKind() {
         const src = $('tf-source'), ndrrmc = S.kind === 'NDRRMC';
+        if (ndrrmc) sourceOption(src, 'NDRRMC');
+        else [...src.options].filter(o => o.value === 'NDRRMC').forEach(o => o.remove());
         for (const o of src.options) o.disabled = !ndrrmc ? o.value === 'NDRRMC' : o.value !== '' && o.value !== 'NDRRMC';
         if (ndrrmc) src.value = 'NDRRMC';
         else if (src.value === 'NDRRMC') src.value = '';
         src.disabled = ndrrmc;
         $('tf-source-hint').textContent = KINDS[S.kind].sourceHint;
-        // an NDRRMC record has no Funding Agency: the field goes (Fund Source takes the whole row); the Trust Fund keeps it
-        $('tf-agency-group').hidden = ndrrmc;
-        $('tf-source-group').style.gridColumn = ndrrmc ? '1 / -1' : '';
-        if (ndrrmc) { agencyCombo.hide(); $('tf-agency').classList.remove('tf-invalid'); }
-        syncAgencyHint();
+        syncAgencyLock();
         syncExtFund();
+    }
+
+    // An NDRRMC record is funded by NDRRMC, so its Funding Agency is FIXED to "NDRRMC" (user's request, 12-10): the field is disabled and holds NDRRMC — in the register's own
+    // spelling when it has the agency (any letter case), else as typed, which the Agency field then treats as a new agency to add on save. It is the same for an old record, whatever
+    // agency it had stored (the form saves NDRRMC over it, as it does with the Fund Source). A Trust Fund's field is open and starts empty. Called by applyKind() (the lock) and again
+    // once the agencies have been read and a saved record is shown (the value — the register's spelling is only known then).
+    const NDRRMC_AGENCY = 'NDRRMC';
+    function syncAgencyLock() {
+        const fixed = S.kind === 'NDRRMC';
+        $('tf-agency').disabled = fixed;
+        if (fixed) {
+            const name = S.agencyNames.get(nameKey(NDRRMC_AGENCY)) || NDRRMC_AGENCY;
+            agencyCombo.set(name, name);
+            agencyCombo.hide();
+            $('tf-agency').classList.remove('tf-invalid');
+        }
+        syncAgencyHint();
     }
 
     // The Name of External Fund box is there only while the Fund Source is Other External Funds (what was typed stays in it if the source is switched away and back)
@@ -1267,25 +1292,38 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     // else saved first the record just gets the next number. It is looked up again whenever the year changes (after a short pause while it is being
     // typed) and cleared until the answer is in. No 4-digit year yet, no tracking type, or the lookup fails → the field stays empty and the API generates the
     // number on save, as before. A saved record is never looked up.
+    // Did the user type their own number over the generated one? (a new record: anything but empty or the number the form showed)
+    const refTyped = () => { const t = $('tf-ref').value.trim(); return t !== '' && t !== S.ref.suggested; };
+
+    // The line under the field: what the number is right now
+    function refHint() {
+        const t = $('tf-ref').value.trim();
+        $('tf-ref-hint').textContent = S.editId ? (t !== S.ref.saved ? 'Changed — it must not be used by another record' : '')
+            : refTyped() ? 'Your own number — it must not be used by another record'
+            : S.ref.suggested ? 'Next number — you can change it' : 'Assigned automatically when the record is saved';
+    }
+
     function refPreview(now) {
-        const R = S.ref, input = $('tf-ref'), hint = $('tf-ref-hint');
+        const R = S.ref, input = $('tf-ref');
         clearTimeout(R.timer);
         const seq = ++R.seq;
+        if (S.editId) { R.suggested = ''; return; }
+        if (refTyped()) { refHint(); return; }   // the user typed their own number: it stays — no lookup, nothing overwritten
         R.suggested = '';
-        if (S.editId) return;
         input.value = '';
-        hint.textContent = 'Assigned automatically when the record is saved';
+        refHint();
         const typeId = S.typeIds[S.kind], fy = $('tf-year').value.trim();
         if (!typeId || !/^\d{4}$/.test(fy) || Number(fy) < 1900 || Number(fy) > 2200) return;
         const run = async () => {
             try {
                 const json = await api(U.nextRef + '?tracking_type_id=' + encodeURIComponent(typeId) + '&fiscal_year=' + encodeURIComponent(fy));
                 if (seq !== R.seq || S.editId) return;   // the kind / year changed, or the form was opened again, while this was on its way
+                if (refTyped()) return;                  // …or the user typed a number of their own meanwhile
                 const ref = json.data && json.data.reference_id ? String(json.data.reference_id) : '';
                 if (!ref) return;
                 R.suggested = ref;
                 input.value = ref;
-                hint.textContent = 'Next number — confirmed when the record is saved';
+                refHint();
                 if (STEPS) refreshAllocs();   // Part 2's summary shows the Reference ID
             } catch (_) { /* nothing shown: the API generates the number when the record is saved */ }
         };
@@ -1294,8 +1332,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
 
     function resetForm() {
         $('tf-form').reset();
-        clearTimeout(S.ref.timer); S.ref.seq++; S.ref.suggested = '';   // the number shown for the last record (and a lookup still on its way) is gone
-        $('tf-ref-hint').style.display = '';                // a new record: "assigned when saved" (populate() hides it for a saved one)
+        clearTimeout(S.ref.timer); S.ref.seq++; S.ref.suggested = ''; S.ref.saved = '';   // the number shown for the last record (and a lookup still on its way) is gone
+        refHint();                                          // a new record: "assigned when saved" (populate() clears it for a saved one)
         showErr('');
         agencyCombo.reset();
         extFundCombo.reset();
@@ -1320,14 +1358,19 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     function populate(r) {
         $('tf-year').value = r.fiscal_year != null ? String(r.fiscal_year) : '';
         $('tf-ref').value = r.reference_id || '';
-        $('tf-ref-hint').style.display = r.reference_id ? 'none' : '';   // only a new record is "assigned when saved"
+        S.ref.saved = r.reference_id || '';                 // what the record had when it was opened: it is sent only if the user changes it
+        refHint();
 
-        const agency = S.kind === 'NDRRMC' ? '' : (r.agency_name || (r.agency && r.agency.name) || '');   // an NDRRMC record has no Funding Agency field (a stored one is left as it is)
+        const agency = r.agency_name || (r.agency && r.agency.name) || '';
         S.origAgency = agency;                              // saved as it is unless the user changes it — never "created" afresh
         if (agency) agencyCombo.set(agency, agency);        // even a name that is no longer on the agency list
         syncAgencyHint();
 
-        if (S.kind !== 'NDRRMC') $('tf-source').value = r.fund_source || '';   // (an NDRRMC record's is fixed)
+        if (S.kind !== 'NDRRMC') {                          // (an NDRRMC record's is fixed)
+            // a Trust Fund saved earlier with the NDRRMC source (it was pickable once) still shows it, so its saved value is not lost — only the pick-list of a NEW one leaves it out
+            if (String(r.fund_source || '').toUpperCase() === 'NDRRMC') sourceOption($('tf-source'), 'NDRRMC');
+            $('tf-source').value = r.fund_source || '';
+        }
         const extFund = r.external_fund_name || '';
         S.origExtFund = extFund;                            // saved as it is unless the user changes it — never "added" afresh
         if (extFund) extFundCombo.set(extFund, extFund);
@@ -1390,15 +1433,17 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                         if (showMissingType()) return;
                     }
                     populate(rec);
+                    syncAgencyLock();               // an NDRRMC record's Funding Agency is NDRRMC, whatever it had stored
                 } catch (e) {
                     toast('Could not load record #' + S.editId + ': ' + e.message, 'error');
                     close();
                     return;
                 }
             } else {
+                syncAgencyLock();                           // a new NDRRMC record: Funding Agency = NDRRMC (the register's spelling, now that the agencies are read)
                 refPreview(true);                           // a new entry: the number it would get (the year is already filled in)
             }
-            if (STEPS) loadHeld();                          // Part 2: the projects another fund of this kind has (not waited for: the pickers redraw when it arrives)
+            if (STEPS) loadHeld();                          // Part 2: the projects another SARO / Trust Fund / NDRRMC record has (not waited for: the pickers redraw when it arrives)
         } finally {
             S.opening = false;
             window.PagePreloader?.hide();
@@ -1428,10 +1473,12 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         const subject = $('tf-liq').checked;
         const yr = Number($('tf-year').value);
         need('tf-year', 'Fiscal Year (a 4-digit year)', !/^\d{4}$/.test($('tf-year').value) || yr < 1900 || yr > 2200);
+        // the number can be changed, but a saved record cannot lose it (a new record left empty is simply generated)
+        need('tf-ref', 'Reference ID', !!S.editId && S.ref.saved !== '' && $('tf-ref').value.trim() === '');
         const otherExternal = $('tf-source').value === 'OTHER_EXTERNAL';
         need('tf-source', 'Fund Source', $('tf-source').value === '');
         need('tf-extfund', 'Name of External Fund', otherExternal && $('tf-extfund-name').value === '');
-        need('tf-agency', 'Funding Agency', S.kind !== 'NDRRMC' && $('tf-agency-name').value === '');
+        need('tf-agency', 'Funding Agency', $('tf-agency-name').value === '');
         need('tf-authority', 'Type of Funding Authority', $('tf-authority').value === '');
         need('tf-docref', 'Document Reference No.', v('tf-docref') === '');
         need('tf-agreed', 'Date of Agreement', !isDay(v('tf-agreed')));
@@ -1472,8 +1519,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
         let addedAgency = '';            // the agency created by THIS save, so a failure after it can say so
         const newExtFund = otherExternal && isNewExtFund() ? $('tf-extfund-name').value : '';   // an external fund nobody has used yet: this save adds it
         try {
-            // an agency that is not on the list yet is added to it first; the trust fund is then saved with that agency (an NDRRMC record has none)
-            const agency = S.kind === 'NDRRMC' ? { name: '', created: false } : await ensureAgency($('tf-agency-name').value);
+            // an agency that is not on the list yet is added to it first; the fund is then saved with that agency
+            const agency = await ensureAgency($('tf-agency-name').value);
             if (agency.created) addedAgency = agency.name;
             syncAgencyHint();            // it exists now: the "new agency" note goes
 
@@ -1494,10 +1541,14 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 amount: parseMoney(v('tf-amount')),
                 remarks: v('tf-remarks'),
             };
-            if (S.kind === 'NDRRMC') delete payload.agency_name;   // no Funding Agency on an NDRRMC record: not sent (an edit leaves a stored one untouched)
-            // The Reference No. the form showed (refPreview) goes back as a SUGGESTION: the API keeps it when it is still free, else issues the next one. A saved
-            // record sends none (its number stays as it is), and neither does a new one whose number could not be shown — the API generates it then.
-            if (!S.editId && S.ref.suggested) { payload.reference_id = S.ref.suggested; payload.reference_suggested = true; }
+            // The Reference No.: a new record that still has the number the form showed (refPreview) sends it as a SUGGESTION — the API keeps it when it is still free, else issues
+            // the next one. A number the user typed over it goes as typed (the API keeps it unless another record has it). An empty one is not sent: the API generates it. A saved
+            // record sends its number only when the user changed it.
+            const refVal = v('tf-ref');
+            if (!S.editId) {
+                if (refVal && refVal === S.ref.suggested) { payload.reference_id = refVal; payload.reference_suggested = true; }
+                else if (refVal) payload.reference_id = refVal;
+            } else if (refVal !== S.ref.saved) payload.reference_id = refVal;
             if (STEPS) {
                 // Part 2 owns the fund's projects: `allocations` is the whole set. The record's own project_code / sub_program follow the FIRST project (what the older screens still show).
                 if (allocSend()) {
@@ -1563,7 +1614,14 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
     $('tf-alloc-add').addEventListener('click', () => { const a = addAlloc(); S.allocDirty = true; a.card.querySelector('.ta-project').focus(); });
     // the Part 2 summary follows the Approved Funding Amount and the Reference ID being typed
     $('tf-amount').addEventListener('input', () => { if (STEPS) { syncAutoAlloc(); refreshAllocs(); } });
-    $('tf-ref').addEventListener('input', () => { if (STEPS) refreshAllocs(); });
+    // the Reference ID can be typed over: the hint follows it; left empty it goes back to the generated number (a saved record gets its own back)
+    $('tf-ref').addEventListener('input', () => { refHint(); if (STEPS) refreshAllocs(); });
+    $('tf-ref').addEventListener('change', () => {
+        if ($('tf-ref').value.trim() !== '') return;
+        if (S.editId) $('tf-ref').value = S.ref.saved; else refPreview(true);
+        refHint();
+        if (STEPS) refreshAllocs();
+    });
     $('tf-form').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.type !== 'submit') e.preventDefault(); });
     $('tf-close').addEventListener('click', close);
     $('tf-cancel').addEventListener('click', close);
