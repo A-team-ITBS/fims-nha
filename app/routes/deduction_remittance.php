@@ -11,7 +11,10 @@ use PHPMaker2024\FIMS\Service\DeductionRemittanceService;
  *   POST /deduction-remittance/start-dv                            {payroll_period_id, agency} an agency's "Create DV" (Accounting)
  *                                                                  → {payroll_remittance_id, …} to open Voucher?remittance={id}
  *   POST /deduction-remittance/{id}/unschedule                     drop an agency row whose DV was never saved (Accounting)
- *   POST /deduction-remittance/{id}/confirm                        {receipt_no, receipt_date} once its DV is released (Treasury / Accounting)
+ *   POST /deduction-remittance/{id}/remit                          {receipt_no, receipt_date, receipt_document_url} releases the
+ *                                                                  FOR_TREASURY DV AND confirms the receipt in one step (Treasury)
+ *   POST /deduction-remittance/{id}/confirm                        {receipt_no, receipt_date, receipt_document_url} fallback for a
+ *                                                                  DV released some other way than remit() (Treasury / Accounting)
  *   GET  /deduction-remittance/dv-data/{id}                        DV form fill (Voucher?remittance={id}): claimant = agency,
  *                                                                  amount, entry Dr payables / gov't share, Cr Accounts Payable
  */
@@ -63,13 +66,15 @@ $app->post('/deduction-remittance/start-dv', function ($request, $response, $arg
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
-$app->post('/deduction-remittance/{id:[0-9]+}/{action:unschedule|confirm}', function ($request, $response, $args) use ($DeductionRemittanceService, $dedRemJson) {
+$app->post('/deduction-remittance/{id:[0-9]+}/{action:unschedule|remit|confirm}', function ($request, $response, $args) use ($DeductionRemittanceService, $dedRemJson) {
     try {
         $id  = (int) $args['id'];
         $uid = (int) $request->getAttribute('user_id');
-        $r   = $args['action'] === 'unschedule'
-            ? $DeductionRemittanceService->unschedule($id, $uid)
-            : $DeductionRemittanceService->confirm($id, $request->getParsedBody() ?: [], $uid);
+        $r   = match ($args['action']) {
+            'unschedule' => $DeductionRemittanceService->unschedule($id, $uid),
+            'remit'      => $DeductionRemittanceService->remit($id, $request->getParsedBody() ?: [], $uid),
+            default      => $DeductionRemittanceService->confirm($id, $request->getParsedBody() ?: [], $uid),
+        };
 
         return $dedRemJson($response, $r);
     } catch (\Exception $e) {
