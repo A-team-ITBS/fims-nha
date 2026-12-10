@@ -8,7 +8,6 @@ echo $topMenu->toScript();
 
 // Sidebar menu
 $sideMenu = new Menu("menu", true, false);
-$sideMenu->addMenuItem(262, "mi_notification_reads", $Language->menuPhrase("262", "MenuText"), "NotificationReadsList", -1, "", AllowListMenu('{FIMS}notification_reads'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(9, "mi_MainDashboard", $Language->menuPhrase("9", "MenuText"), "MainDashboard", -1, "", AllowListMenu('{FIMS}MainDashboard.php'), false, false, "fas fa-chart-line", "", false, true);
 $sideMenu->addMenuItem(541, "mci_COB_Preparation", $Language->menuPhrase("541", "MenuText"), "", -1, "", true, false, true, "fas fa-file-circle-plus", "", false, true);
 $sideMenu->addMenuItem(81, "mi_budget_req_page", $Language->menuPhrase("81", "MenuText"), "BudgetReqPage", 541, "", AllowListMenu('{FIMS}budget-req-page.php'), false, false, "", "", false, true);
@@ -23,16 +22,19 @@ $sideMenu->addMenuItem(559, "mi_liquidation_voucher_page", $Language->menuPhrase
 $sideMenu->addMenuItem(208, "mi_JournalEntryVoucher", $Language->menuPhrase("208", "MenuText"), "JournalEntryVoucher", 549, "", AllowListMenu('{FIMS}JournalEntryVoucher.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(758, "mi_check_disbursement_voucher_page", $Language->menuPhrase("758", "MenuText"), "CheckDisbursementVoucherPage", 549, "", AllowListMenu('{FIMS}check-disbursement-voucher-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(974, "mi_admin_fee_page", $Language->menuPhrase("974", "MenuText"), "AdminFeePage", 549, "", AllowListMenu('{FIMS}admin-fee-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1134, "mci_Property,_Plant_and_Equipment", $Language->menuPhrase("1134", "MenuText"), "", -1, "", true, false, true, "fas fa-building", "", false, true);
+$sideMenu->addMenuItem(1135, "mi_certificate_of_accomplishment_page", $Language->menuPhrase("1135", "MenuText"), "CertificateOfAccomplishmentPage", 1134, "", AllowListMenu('{FIMS}certificate-of-accomplishment-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(867, "mi_construction_in_progress_page", $Language->menuPhrase("867", "MenuText"), "ConstructionInProgressPage", 1134, "", AllowListMenu('{FIMS}construction-in-progress-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(869, "mi_fixed_assets_page", $Language->menuPhrase("869", "MenuText"), "FixedAssetsPage", 1134, "", AllowListMenu('{FIMS}fixed-assets-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(976, "mi_investment_property_page", $Language->menuPhrase("976", "MenuText"), "InvestmentPropertyPage", 1134, "", AllowListMenu('{FIMS}investment-property-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(333, "mi_property_record_page", $Language->menuPhrase("333", "MenuText"), "PropertyRecordPage", 1134, "", AllowListMenu('{FIMS}property-record-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(984, "mi_asset_disposal_page", $Language->menuPhrase("984", "MenuText"), "AssetDisposalPage", 1134, "", AllowListMenu('{FIMS}asset-disposal-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(390, "mci_Inventory", $Language->menuPhrase("390", "MenuText"), "", -1, "", true, false, true, "fas fa-clipboard-check", "", false, true);
 $sideMenu->addMenuItem(91, "mi_IARModule", $Language->menuPhrase("91", "MenuText"), "IarModule", 390, "", AllowListMenu('{FIMS}IARModule.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(333, "mi_property_record_page", $Language->menuPhrase("333", "MenuText"), "PropertyRecordPage", 390, "", AllowListMenu('{FIMS}property-record-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(984, "mi_asset_disposal_page", $Language->menuPhrase("984", "MenuText"), "AssetDisposalPage", 390, "", AllowListMenu('{FIMS}asset-disposal-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(766, "mi_work_in_process_page", $Language->menuPhrase("766", "MenuText"), "WorkInProcessPage", 390, "", AllowListMenu('{FIMS}work-in-process-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(870, "mi_merchandise_inventory_page", $Language->menuPhrase("870", "MenuText"), "MerchandiseInventoryPage", 390, "", AllowListMenu('{FIMS}merchandise-inventory-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(868, "mi_property_and_equipment_for_distribution_page", $Language->menuPhrase("868", "MenuText"), "PropertyAndEquipmentForDistributionPage", 390, "", AllowListMenu('{FIMS}property-and-equipment-for-distribution-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(867, "mi_construction_in_progress_page", $Language->menuPhrase("867", "MenuText"), "ConstructionInProgressPage", 390, "", AllowListMenu('{FIMS}construction-in-progress-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(869, "mi_fixed_assets_page", $Language->menuPhrase("869", "MenuText"), "FixedAssetsPage", 390, "", AllowListMenu('{FIMS}fixed-assets-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(976, "mi_investment_property_page", $Language->menuPhrase("976", "MenuText"), "InvestmentPropertyPage", 390, "", AllowListMenu('{FIMS}investment-property-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1136, "mi_supplies_and_materials_page", $Language->menuPhrase("1136", "MenuText"), "SuppliesAndMaterialsPage", 390, "", AllowListMenu('{FIMS}supplies-and-materials-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(1000, "mi_inventory_management_page", $Language->menuPhrase("1000", "MenuText"), "InventoryManagementPage", 390, "", AllowListMenu('{FIMS}inventory-management-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(755, "mci_Monitoring", $Language->menuPhrase("755", "MenuText"), "", -1, "", true, false, true, "fas fa-chart-bar", "", false, true);
 $sideMenu->addMenuItem(400, "mi_cob_page", $Language->menuPhrase("400", "MenuText"), "CobPage", 755, "", AllowListMenu('{FIMS}cob-page.php'), false, false, "", "", false, true);

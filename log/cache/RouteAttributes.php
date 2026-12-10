@@ -160,8 +160,10 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -1068,9 +1070,19 @@
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
@@ -1617,6 +1629,7 @@
                 '/CbaMemoRequestPage[/{params:.*}]',
                 '/CbaReview[/{params:.*}]',
                 '/CbaReviewPage[/{params:.*}]',
+                '/CertificateOfAccomplishmentPage[/{params:.*}]',
                 '/ChangePass[/{params:.*}]',
                 '/ChangePassword2[/{params:.*}]',
                 '/ChartOfAccountsPage[/{params:.*}]',
@@ -1789,6 +1802,7 @@
                 '/SubsidiaryLedgerPage[/{params:.*}]',
                 '/SupplementalFundsPage[/{params:.*}]',
                 '/SupplierContractPage[/{params:.*}]',
+                '/SuppliesAndMaterialsPage[/{params:.*}]',
                 '/SystemsList[/{system_id}]',
                 '/SystemsAdd[/{system_id}]',
                 '/SystemsView[/{system_id}]',
@@ -1880,6 +1894,7 @@
                 'PHPMaker2024\\FIMS\\CbaMemoRequestPageController:custom',
                 'PHPMaker2024\\FIMS\\CbaReviewController:custom',
                 'PHPMaker2024\\FIMS\\CbaReviewPageController:custom',
+                'PHPMaker2024\\FIMS\\CertificateOfAccomplishmentPageController:custom',
                 'PHPMaker2024\\FIMS\\ChangePassController:custom',
                 'PHPMaker2024\\FIMS\\ChangePassword2Controller:custom',
                 'PHPMaker2024\\FIMS\\ChartOfAccountsPageController:custom',
@@ -2052,6 +2067,7 @@
                 'PHPMaker2024\\FIMS\\SubsidiaryLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\SupplementalFundsPageController:custom',
                 'PHPMaker2024\\FIMS\\SupplierContractPageController:custom',
+                'PHPMaker2024\\FIMS\\SuppliesAndMaterialsPageController:custom',
                 'PHPMaker2024\\FIMS\\SystemsController:list',
                 'PHPMaker2024\\FIMS\\SystemsController:add',
                 'PHPMaker2024\\FIMS\\SystemsController:view',
@@ -2095,6 +2111,9 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2876,6 +2895,9 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
             ],
             'name' => [
                 'custom.accountable_forms_registry_page',
@@ -2926,6 +2948,7 @@
                 'custom.cba_memo_request_page',
                 'custom.cba_review',
                 'custom.cba_review_page',
+                'custom.certificate_of_accomplishment_page',
                 'custom.ChangePass',
                 'custom.ChangePassword2',
                 'custom.chart_of_accounts_page',
@@ -3098,6 +3121,7 @@
                 'custom.subsidiary_ledger_page',
                 'custom.supplemental_funds_page',
                 'custom.supplier_contract_page',
+                'custom.supplies_and_materials_page',
                 'list.systems',
                 'add.systems',
                 'view.systems',
@@ -3141,6 +3165,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3667,6 +3693,8 @@
         $o[258],
         $o[259],
         $o[260],
+        $o[261],
+        $o[262],
     ],
     []
 );
