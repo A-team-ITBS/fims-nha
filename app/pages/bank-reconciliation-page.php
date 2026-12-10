@@ -42,7 +42,6 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                     <option value="">All Statuses</option>
                     <option value="RECONCILED">Reconciled</option>
                     <option value="UNRECONCILED">Unreconciled</option>
-                    <option value="PENDING">Not Yet Reconciled</option>
                 </select>
                 <input type="text" class="fims-input fims-input-sm" id="brSearch" placeholder="Search bank, account no., name…" style="width:240px">
                 <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="brFilterBtn"><i class="fas fa-filter mr-1"></i>Filter</button>
@@ -540,7 +539,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 const rows = (json && json.data) ? json.data : [];
                 document.getElementById('brTableSubtitle').textContent = 'Bank Reconciliation Listing (' + rows.length + ')';
                 if (!rows.length) {
-                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No bank accounts found.</td></tr>';
+                    tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No reconciliations yet — click “+ Bank Recon” to create one.</td></tr>';
                     return;
                 }
                 tbody.innerHTML = rows.map(function (r) {

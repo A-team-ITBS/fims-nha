@@ -13,16 +13,20 @@ namespace PHPMaker2024\FIMS;
  * less what has been obligated), in the Amount Unit picked (Million Pesos = the sheet). The Amount Unit filter (Pesos · Thousand Pesos · Million Pesos, Pesos by default) sets what the cards,
  * the table and that dialog show their amounts in; the figures themselves are always pesos. It is the statement the Status of Funds page shows (GET /fund_utilization/statement/{id}); the sheet's hidden NCA rows are left out.
  *
- * What the figures and the filters mean (and which funds are in the register — the approved ones: a SARO, a Trust Fund or an NDRRMC record that is still a draft or waiting for approval is not) is written up in app/services/FundUtilizationService.php. The page asks for the
+ * What the figures and the filters mean (and which funds are in the register — every saved SARO, Trust Fund and NDRRMC record) is written up in app/services/FundUtilizationService.php. The page asks for the
  * register ONCE (GET /fund_utilization/list?with_options=1: every fund, its figures, and what the filters offer) and filters in the browser — Region needs the figures of every fund, which
  * are the slow part, so a filter never goes back to the server. Refresh asks again. NDRRMC has no Released / Obligated / Disbursed columns: an RFA / LAA cannot be charged to an NDRRMC
  * record, so there is nothing of it to monitor but its authority.
+ *
+ * The modal has a "Go to Report" button: it goes to Registry → Status of Funds (StatusOfFundPage?saro=<id>), which opens the printable Status of Funds statement of that same SARO
+ * (status-of-fund-page.php, sof_openFromLink()). Only offered to a user who may open that page (the sidebar's own check).
  *
  *   /fund_utilization/list?with_options=1   (app/routes/fund_utilization.php)
  *   /fund_utilization/statement/{id}        the composition of the SARO clicked
  */
 @session_start();
 $_fu_api = Config('API.FIMS_URL');
+$_fu_canReport = function_exists(__NAMESPACE__ . '\AllowListMenu') ? (bool) AllowListMenu('{FIMS}status-of-fund-page.php') : false;
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -171,7 +175,12 @@ $_fu_api = Config('API.FIMS_URL');
         <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="fu-st-title">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="fu-st-title">Status of Funds</h3>
-                <button type="button" class="nha-modal-close" id="fu-st-close" aria-label="Close">&times;</button>
+                <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
+                    <?php if ($_fu_canReport) { ?>
+                    <button type="button" class="nha-btn nha-btn-ghost nha-btn-sm" id="fu-st-goto" title="Open this SARO's printable Status of Funds report in Registry → Status of Funds">Go to Report</button>
+                    <?php } ?>
+                    <button type="button" class="nha-modal-close" id="fu-st-close" aria-label="Close">&times;</button>
+                </div>
             </div>
             <div class="nha-modal-body fu-st-body" id="fu-st-body">
                 <div class="fu-st-msg" id="fu-st-msg">Loading…</div>
@@ -199,15 +208,16 @@ $_fu_api = Config('API.FIMS_URL');
 
 const FU_API = <?= json_encode($_fu_api) ?>;
 const FU_U = {
+    report: id => 'StatusOfFundPage?saro=' + encodeURIComponent(id),   // Registry → Status of Funds, which opens the statement of that SARO (a relative address, like the other pages' links)
     list:  FU_API + '/fund_utilization/list?with_options=1',
     stmt:  id => FU_API + '/fund_utilization/statement/' + encodeURIComponent(id),
 };
 
 // The three tabs. `released`: what the cash released under the fund is called ('' = the kind has none). `obligations`: whether an RFA / LAA can be charged to it.
 const FU_KINDS = {
-    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>approved SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to see what it is made of — its Status of Funds.' },
-    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>approved Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
-    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>approved NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
+    SARO:   { label: 'SARO',       released: 'NCA Released', obligations: true,  info: 'The <strong>SAROs</strong> of the SARO Registry. <strong>Funding Authority</strong> = the SARO\'s amount plus its approved Fund Adjustments · <strong>NCA Released</strong> = the NCAs released under it · <strong>Obligated</strong> = what the RFAs / LAAs under it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority. <strong>Click a SARO</strong> (its row) to see what it is made of — its Status of Funds.' },
+    TRUST:  { label: 'Trust Fund', released: 'OR Received',  obligations: true,  info: 'The <strong>Trust Funds</strong>. <strong>Funding Authority</strong> = the Trust Fund\'s amount · <strong>OR Received</strong> = the Official Receipts under it · <strong>Obligated</strong> = what the RFAs / LAAs charged to it have drawn · <strong>Disbursed</strong> = what the released vouchers have paid · <strong>Balance</strong> = authority less obligated · <strong>Utilization</strong> = obligated ÷ authority.' },
+    NDRRMC: { label: 'NDRRMC',     released: '',             obligations: false, info: 'The <strong>NDRRMC</strong> records. An RFA / LAA cannot be charged to an NDRRMC record, so there is nothing of it obligated or disbursed — only its <strong>Funding Authority</strong> is monitored here.' },
 };
 
 const $fu = id => document.getElementById(id);
@@ -224,7 +234,7 @@ const fu = {
     limit: 10,
     loaded: false,
     seq: 0,                   // bumped per load so a stale response never overwrites a newer one
-    st: { seq: 0, opener: null },   // the Status of Funds modal: seq is bumped by every open and by closing; opener = the SARO link to give the focus back to
+    st: { seq: 0, opener: null, id: null },   // the Status of Funds modal: seq is bumped by every open and by closing; opener = the SARO link to give the focus back to; id = the SARO it shows
 };
 
 /* ── API helpers ────────────────────────────────────────────── */
@@ -547,6 +557,7 @@ function fu_stFoot(d) {
 async function fu_openStatement(id, opener) {
     const st = fu.st, my = ++st.seq;
     st.opener = opener || null;
+    st.id = id;
     const row = fu.rows.find(r => String(r.id) === String(id));
     $fu('fu-st-title').textContent = 'Status of Funds' + (row ? ' — ' + (row.reference || '#' + row.id) : '');
     fu_stMsg('Loading the statement…');
@@ -668,6 +679,9 @@ function fu_bind() {
         fu_openStatement(b.closest('tr').dataset.id, b);
     });
     $fu('fu-st-close').addEventListener('click', fu_closeStatement);
+    // "Go to Report": the Status of Funds page, with the SARO of this modal opened in its statement (the button is not on the page for a user who may not open that page)
+    const goto = $fu('fu-st-goto');
+    if (goto) goto.addEventListener('click', () => { if (fu.st.id !== null && fu.st.id !== undefined && fu.st.id !== '') window.location.href = FU_U.report(fu.st.id); });
     $fu('fu-st-ov').addEventListener('click', e => { if (e.target === e.currentTarget) fu_closeStatement(); });   // the dim area around the box
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && $fu('fu-st-ov').classList.contains('open')) fu_closeStatement(); });
 }

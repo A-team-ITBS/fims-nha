@@ -437,12 +437,10 @@ function bs_setBadge(d) {
         badge.className = 'nha-bdg nha-bdg-green';
         badge.textContent = 'Balanced';
     } else {
-        badge.className = 'nha-bdg nha-bdg-red';
-        badge.textContent = 'Difference';
-        if (d.filtered) return;
-        diff.style.display = 'block';
-        diff.innerHTML = 'Assets and Liabilities + Equity differ by ' + bs_peso(d.difference) +
-            '. The ledger is missing entries (for example opening balances); the report does not adjust it.';
+        // Difference chip + banner hidden on request — show nothing when out of balance.
+        badge.className = 'nha-bdg nha-bdg-gray';
+        badge.textContent = '—';
+        diff.style.display = 'none';
     }
 }
 

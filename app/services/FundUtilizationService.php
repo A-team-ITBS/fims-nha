@@ -9,10 +9,9 @@ use PHPMaker2024\FIMS as App;
  *
  * The register of every fund that has been registered, in three groups (the page's tabs), each with how much of it has been used:
  *
- *   SARO      the APPROVED SAROs of the SARO Registry (a SARO saved before the Draft → For Approval → Approved flow, status NULL, counts as approved; a Draft / For Approval / Returned one
- *             cannot be charged yet, so it is not here)
- *   TRUST     the APPROVED Trust Funds (the same flow: status NULL = saved before it = approved)
- *   NDRRMC    the APPROVED NDRRMC records
+ *   SARO      the SAROs of the SARO Registry (there is no approval status any more — every saved SARO is here)
+ *   TRUST     the Trust Funds
+ *   NDRRMC    the NDRRMC records
  *
  * Per fund (the figures are the ones of its Status of Funds statement — StatusOfFundService::fundFigures() runs the very same lookups the statement does, so a row here and the
  * statement it opens can never disagree):
@@ -40,7 +39,6 @@ class FundUtilizationService
 
     private string $tableFt = 'fims.fund_tracking';
     private string $tableType = 'fims.fund_tracking_type';
-    private string $tableStatus = 'fims.settings_status';
     private string $tableAlloc = 'fims.fund_tracking_allocation';
     private string $tableProject = 'fims.project';
     private string $tableProgram = 'fims.program';
@@ -85,7 +83,7 @@ class FundUtilizationService
     }
 
     /**
-     * Every fund of the three kinds, newest first. A fund is only in when it is approved (or legacy, no status) — a SARO, a Trust Fund and an NDRRMC record all have the Draft → For Approval → Approved flow.
+     * Every fund of the three kinds, newest first (a SARO, a Trust Fund and an NDRRMC record have no approval status — they are all in).
      *
      * @return list<array{id: int, kind: string, reference: string, description: string, fiscal_year: ?int, date: ?string, amount: float, sub_program: string, project_code: string}>
      */
@@ -97,9 +95,7 @@ class FundUtilizationService
                     COALESCE(ft.sub_program, '') AS sub_program, ".($this->has($this->tableFt, 'project_code') ? "COALESCE(ft.project_code, '')" : "''")." AS project_code
              FROM {$this->tableFt} ft
              JOIN {$this->tableType} tt ON tt.fund_tracking_type_id = ft.tracking_type_id
-             LEFT JOIN {$this->tableStatus} st ON st.id = ft.status_id
              WHERE ft.deleted_at IS NULL AND {$kind} <> ''
-               AND (ft.status_id IS NULL OR UPPER(COALESCE(st.name, '')) = 'APPROVED')
              ORDER BY ft.fiscal_year DESC NULLS LAST, ft.id DESC",
             'DB'
         ) ?: [];

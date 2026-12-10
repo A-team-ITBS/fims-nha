@@ -29,6 +29,21 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 ?>
 
 <style>
+/* Details (left) + live Print Preview (right) — vr_loadPreview(); same look as Process RFA's mpr-split. */
+#vr-root .vr-split { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#vr-root .vr-body-col { flex: 1 1 58%; min-width: 0; overflow-y: auto; }
+#vr-root .vr-preview-pane { flex: 1 1 42%; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF); }
+#vr-root .vr-preview-pane[hidden] { display: none; }
+#vr-root .nha-modal.u-modal-full { height: 90vh; }   /* full height while the preview shows, so a short DV still gets a readable PDF pane */
+#vr-root .vr-preview-hdr { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; min-height: 40px; box-sizing: border-box; padding: 6px 16px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--afims-text-secondary, #475569); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+#vr-root .vr-preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: none; background: #fff; }
+#vr-root .vr-preview-frame[hidden], #vr-root .vr-preview-msg[hidden] { display: none; }
+#vr-root .vr-preview-msg { padding: 18px; text-align: center; font-size: 12.5px; color: #8A94A6; }
+@media (max-width: 991.98px) {
+    #vr-root .vr-split { flex-direction: column; overflow-y: auto; }
+    #vr-root .vr-body-col { overflow-y: visible; }
+    #vr-root .vr-preview-pane { border-left: none; border-top: 1px solid var(--afims-border, #E4ECF2); min-height: 520px; }
+}
     #vr-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 #vr-root .vr-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 #vr-root .vr-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
@@ -133,6 +148,10 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate { grid-column: 2; grid-row: 1; padding-right: 14px; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] .vr-vat-rate input, #vr-root .vje-ded-row[data-vat="1"] .vr-vat-wamt input { text-align: right; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: vje_recalcDeductions reads them) */
+#vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate, #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt, #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { display: none; }
+/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
+#vr-root .vje-ded-row[data-vat="1"][data-vat-type="exclusive"] > .vr-vat-rate, #vr-root .vje-ded-row[data-vat="1"][data-vat-type="exclusive"] > .vr-vat-wamt { display: block; }
 #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
 #vr-root .vr-vat-info input { width: 110px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent !important; font-size:var(--fs-sm); text-align: right; color: inherit; }
@@ -293,8 +312,17 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
                 <button type="button" class="nha-modal-close" onclick="vr_close()" aria-label="Close">&times;</button>
             </div>
 
-            <div class="nha-modal-body" id="vr-body">
-                <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
+            <!-- Details (left) + the DV's live Print Preview (right) — the same split as Process RFA (memo-process-readone.php's
+                 mpr-split): vr_loadPreview() fills the right pane with the official DV PDF, the same one Print opens. -->
+            <div class="vr-split">
+                <div class="nha-modal-body vr-body-col" id="vr-body">
+                    <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
+                </div>
+                <div class="vr-preview-pane no-print" id="vr-preview-pane" hidden>
+                    <div class="vr-preview-hdr"><span>Print Preview</span></div>
+                    <div class="vr-preview-msg" id="vr-preview-msg">Loading preview…</div>
+                    <iframe class="vr-preview-frame" id="vr-preview-frame" title="Disbursement Voucher print preview" hidden></iframe>
+                </div>
             </div>
 
             <div class="nha-modal-foot no-print">
@@ -380,15 +408,87 @@ async function vr_open(id) {
             } catch (e) { /* grouped card falls back to showing the raw account_code */ }
         }
         vr_render(vr_dv);
+        vr_loadPreview(vr_dv);   // not awaited: the details show at once, the PDF follows (every save reopens via vr_open, so it refreshes)
     } catch (e) {
         $vr('vr-body').innerHTML = `<div class="nha-error" style="display:flex;"><span>${vr_esc(e.message)}</span></div>`;
+        vr_hidePreview();
     } finally {
         window.PagePreloader?.hide();
     }
 }
 
+/* ── Live Print Preview (right pane) ── the official DV PDF (DvPrintService, POST print/dv with format pdf — the same payload
+   vr_print() opens in the shared print preview, prp_dvPayload()), shown beside the details like Process RFA's preview. The
+   modal widens to full size while it shows. Only the newest load may fill the pane (vr_previewSeq). */
+let vr_previewSeq = 0;
+let vr_previewUrl = null;
+
+async function vr_loadPreview(dv) {
+    const seq   = ++vr_previewSeq;
+    const pane  = $vr('vr-preview-pane');
+    const msg   = $vr('vr-preview-msg');
+    const frame = $vr('vr-preview-frame');
+    if (!pane || !msg || !frame) return;
+    pane.hidden = false;
+    const modal = $vr('vr-overlay').querySelector('.nha-modal');
+    modal?.classList.remove('u-modal-xl');
+    modal?.classList.add('u-modal-full');
+    msg.hidden = false;
+    msg.textContent = 'Loading preview…';
+    frame.hidden = true;
+    pane.querySelector('.prp-zoom')?.setAttribute('hidden', '');
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        const t = window.ew && window.ew.API_JWT_TOKEN;
+        if (t) headers['X-Authorization'] = 'Bearer ' + t;
+        const res  = await fetch(`${PRP_API}/print/dv`, {   // the shared print preview's own endpoint (PRP_API, included below)
+            method: 'POST', credentials: 'same-origin', headers,
+            body: JSON.stringify(Object.assign({}, prp_dvPayload(dv), { format: 'pdf', part: vr_dvPart(), preview: true })),   // the viewer's own print
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success || !(json.data || Array.isArray(json.pages))) throw new Error(json.message || `Request failed (${res.status}).`);
+        if (seq !== vr_previewSeq) return;
+        // page images (like the RFA preview — no PDF viewer controls, the zoom in the pane's header); else the PDF
+        const zoomBar = prp_zoomBar(pane.querySelector('.vr-preview-hdr'), () => $vr('vr-preview-frame'));
+        zoomBar.el.hidden = !Array.isArray(json.pages);
+        if (Array.isArray(json.pages)) {
+            if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
+            prp_showPages(frame, json.pages, zoomBar.zoom());
+            msg.hidden = true;
+            return;
+        }
+        frame.removeAttribute('sandbox');
+        frame.removeAttribute('srcdoc');
+        const bin = atob(json.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        if (vr_previewUrl) URL.revokeObjectURL(vr_previewUrl);
+        vr_previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        frame.src = vr_previewUrl + '#view=FitH';
+        frame.hidden = false;
+        msg.hidden = true;
+    } catch (e) {
+        if (seq !== vr_previewSeq) return;
+        msg.textContent = 'The preview could not be loaded' + (e.message ? ': ' + e.message : '.');
+    }
+}
+
+/** Back to the details only (an error loading the DV, or the modal closing). */
+function vr_hidePreview() {
+    vr_previewSeq++;
+    const pane = $vr('vr-preview-pane');
+    if (pane) pane.hidden = true;
+    const frame = $vr('vr-preview-frame');
+    if (frame) { frame.hidden = true; frame.removeAttribute('src'); frame.removeAttribute('srcdoc'); }
+    if (vr_previewUrl) { URL.revokeObjectURL(vr_previewUrl); vr_previewUrl = null; }
+    const modal = $vr('vr-overlay').querySelector('.nha-modal');
+    modal?.classList.remove('u-modal-full');
+    modal?.classList.add('u-modal-xl');
+}
+
 function vr_close() {
     $vr('vr-overlay').classList.remove('open');
+    vr_hidePreview();
 }
 
 document.addEventListener('keydown', e => {
@@ -402,7 +502,23 @@ $vr('vrr-overlay')?.addEventListener('mousedown', e => { if (e.target === e.curr
 // the payload is built by its prp_dvPayload() helper. Printing this DV's own Journal Entry Voucher(s)
 // is done from the Journal Entry Voucher register instead (each row's own Print action there).
 function vr_print() {
-    if (vr_dv) prp_open(prp_dvPayload(vr_dv), { type: 'DV' });
+    // FMD and Accounting print their own part onto the Originating office's printed copy (opens on it; Full DV is one click away);
+    // a superadmin gets both parts and opens on the Full DV; everyone else prints the whole DV
+    if (vr_dv) prp_open(prp_dvPayload(vr_dv), { type: 'DV', dvParts: vr_dvParts(), dvPart: vr_dvPart() });
+}
+
+/* The DV print parts (DvPrintService `part`) by the viewer's unit — VR_STAGE_HOLDER_RC's: FMD (013) prints the header, Particulars,
+   amount, OBLIGATION / F.P.A. / OBJECT CODE and its manager's name; Accounting (012) the entry rows, the TOTAL and the accountant's
+   name (DvPrintService::PART_FIELDS). UX only. */
+const VR_PART_RC = { '013': 'FMD', '012': 'ACCOUNTING' };
+function vr_dvParts() {
+    if (VR_IS_SYSADMIN) return ['FMD', 'ACCOUNTING'];
+    const part = VR_PART_RC[String(VR_RC_ID ?? '')];
+    return part ? [part] : [];
+}
+/** The print the viewer opens on (and the live preview shows): their unit's part, else the whole DV (''). */
+function vr_dvPart() {
+    return VR_IS_SYSADMIN ? '' : (VR_PART_RC[String(VR_RC_ID ?? '')] || '');
 }
 
 // BIR 2307 → the payee's Certificate of Creditable Tax Withheld at Source for this DV (Bir2307PrintService builds it from
@@ -1220,6 +1336,11 @@ function vje_addVatLine(idx, d, saved) {
     div.querySelector('.vje-ded-rate').addEventListener('input', () => vje_recalcDeductions());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
+        // Exclusive shows Rate/Amount and defaults the rate to the statutory 12%; leaving Exclusive
+        // clears it, since the Rate/Amount inputs are hidden for the other options.
+        const rateEl = div.querySelector('.vje-ded-rate');
+        if (r.value === 'exclusive') { if (!rateEl.value) rateEl.value = VJE_VAT_RATE; }
+        else rateEl.value = '';
         vje_recalcDeductions(); // vje_syncVat() + vje_syncAtcBases(): the ATC rows follow the new base, keeping their split
     }));
     vje_recalcDeductions();
@@ -1539,6 +1660,14 @@ const VJE_AP_ROOT = '2-01-01-010';
 function vje_apDefaultCode() { return vje_dv?.vendor_ap_account_code || VJE_AP_ROOT; }
 function vje_isApSl(code) { return String(code || '').startsWith(VJE_AP_ROOT + '-'); }
 
+/* A DV with a PO / Contract (typed on the DV, or carried by any of its RFAs) pays a liability already booked when the PO's delivery
+   / the contract's accomplishment was accepted (IAR / Infra IAR pro-forma: Dr the expense or asset, Cr "Accounts Payable 1"). So its
+   debit is that payable — GL 2-01-01-010, SL 2-01-01-010-01 Accounts Payable 1 — not the RFA's expense account again. */
+const VJE_AP1_SL = '2-01-01-010-01';
+function vje_hasPoContract(dv) {
+    return !!(String(dv?.po_number || '').trim() || (dv?.rfas ?? []).some(r => String(r.po_number || '').trim()));
+}
+
 /** Sets a line's account: an Accounts Payable sub-ledger code goes into slCode (the box shows its GL), anything else goes in the box. */
 function vje_setLineAccount(tr, code) {
     const input = tr.querySelector('.vje-acct-code');
@@ -1657,7 +1786,9 @@ function vje_syncAutoLines() {
     }
     const gross = Number(vje_dv?.gross_amount) || 0;
 
-    vje_upsertAutoLine('dr', { account_code: vje_dv?.account_code || '', debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
+    // PO / Contract: Dr Accounts Payable 1 (see VJE_AP1_SL), else the DV's own Account Code.
+    const drCode = vje_hasPoContract(vje_dv) ? VJE_AP1_SL : (vje_dv?.account_code || '');
+    vje_upsertAutoLine('dr', { account_code: drCode, debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
 
     // Reads the LIVE Deduction grid (vje_vatEditor()/vje_taxesEditor()), not a static vje_dv.deductions snapshot —
     // Accounting can now add/change/remove rows here, see vje_addDeductionLine()'s doc comment.
@@ -2128,6 +2259,8 @@ function vr_acctEntryHtml(dv) {
     });
     if (!drs.length && gross > 0) drs.push({ code: dv.account_code || '', desc: dv.account_title || title(dv.account_code) || dv.claimant_name || '', amt: gross });
     if (!drs.length) return '';
+    // PO / Contract: every RFA line debits Accounts Payable 1 instead (one row once grouped) — see VJE_AP1_SL.
+    if (vje_hasPoContract(dv)) drs.forEach(d => { d.code = VJE_AP1_SL; d.desc = title(VJE_AP1_SL) || 'Accounts Payable 1'; });
 
     let credited = 0;
     (dv.deductions ?? []).forEach(d => {
@@ -2169,13 +2302,20 @@ function vr_acctEntryHtml(dv) {
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((x, d) => x + d.amt, 0), totalCr = crs.reduce((x, d) => x + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
+    // An Accounts Payable sub-ledger (e.g. 2-01-01-010-01 Accounts Payable 1): the GL on the line, the SL under it — as in the grid (vje_renderSlLine()).
+    const acctCells = (r, cr) => {
+        const code = String(r.code || '');
+        if (!vje_isApSl(code)) return `<td>${vr_esc(code)}</td><td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(r.desc)}</td>`;
+        return `<td>${VJE_AP_ROOT}<div class="vje-sl-line"><span>SL</span>${vr_esc(code)}</div></td>`
+            + `<td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(title(VJE_AP_ROOT) || 'Accounts Payable')}<div class="vje-sl-line"><em>${vr_esc(r.desc)}</em></div></td>`;
+    };
     return `<div class="vr-doc-section">
         <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>
-                ${drsGrouped.map(d => `<tr><td>${vr_esc(d.code)}</td><td>${vr_esc(d.desc)}</td><td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
-                ${crsGrouped.map(c => `<tr><td>${vr_esc(c.code)}</td><td class="vr-ap-cr">${vr_esc(c.desc)}</td><td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
+                ${drsGrouped.map(d => `<tr>${acctCells(d, false)}<td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
+                ${crsGrouped.map(c => `<tr>${acctCells(c, true)}<td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
                 <tr class="vr-ap-total${bad ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(totalDr)}</td><td>${vr_fmtNum(totalCr)}</td></tr>
             </tbody>
         </table></div>

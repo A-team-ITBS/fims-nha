@@ -429,6 +429,7 @@ async function dna_load() {
     window.PagePreloader?.show();
     try {
         const params = new URLSearchParams({ search: dna_$('dna-filter-search').value || '', page: dna_page, limit: DNA_PAGE_SIZE });
+        if (typeof ifr_fcSel !== 'undefined' && ifr_fcSel.dna_rc_id) params.set('rc_id', ifr_fcSel.dna_rc_id);   // Regional Office/District Office filter
         const res  = await fetch(`${DNA_API}/donated?${params}`, { credentials: 'same-origin', headers: amp_authHeaders() });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load the donated assets.');

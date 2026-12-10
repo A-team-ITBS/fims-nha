@@ -161,6 +161,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -268,6 +270,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1736,6 +1748,8 @@
                 '/OfficesEdit[/{office_id}]',
                 '/OfficesDelete[/{office_id}]',
                 '/OpeningBalancePage[/{params:.*}]',
+                '/OrSiRegistryPage[/{params:.*}]',
+                '/OrSlInventoryPage[/{params:.*}]',
                 '/personaldata',
                 '/login[/{provider}]',
                 '/resetpassword',
@@ -2001,6 +2015,8 @@
                 'PHPMaker2024\\FIMS\\OfficesController:edit',
                 'PHPMaker2024\\FIMS\\OfficesController:delete',
                 'PHPMaker2024\\FIMS\\OpeningBalancePageController:custom',
+                'PHPMaker2024\\FIMS\\OrSiRegistryPageController:custom',
+                'PHPMaker2024\\FIMS\\OrSlInventoryPageController:custom',
                 'PHPMaker2024\\FIMS\\OthersController:personaldata',
                 'PHPMaker2024\\FIMS\\OthersController:login',
                 'PHPMaker2024\\FIMS\\OthersController:resetpassword',
@@ -2111,6 +2127,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -3055,6 +3077,8 @@
                 'edit.offices',
                 'delete.offices',
                 'custom.opening_balance_page',
+                'custom.or_si_registry_page',
+                'custom.or_sl_inventory_page',
                 'personaldata',
                 'login',
                 'resetpassword',
@@ -3165,6 +3189,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3695,6 +3721,8 @@
         $o[260],
         $o[261],
         $o[262],
+        $o[263],
+        $o[264],
     ],
     []
 );
