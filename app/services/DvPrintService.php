@@ -60,6 +60,8 @@ class DvPrintService
      *   paying_agency (overrides the agency line), payee_name, payee_address,
      *   payee_tin, particulars, gross_amount (or amount), deductions [{ description,
      *   amount }] (up to 12 lines + the total), total_deductions (default their sum),
+     *   obligation_amount (the DV's amount — what it charges to its RFA(s), a payroll DV's gross + government share;
+     *   default gross_amount): the AMOUNT column, Box B "in the amount of" and Box C "Approved For" + Amount in Words,
      *   accounting_entries [{ obligation, fpa, object_code, account_code, debit,
      *   credit }] (up to 10 rows; row 11 is the TOTAL of the debits / credits),
      *   Box A: cert_officer1_name / _title (one signer), + cert_officer2_name /
@@ -143,7 +145,9 @@ class DvPrintService
         $fmtOpt = static fn (float $n) => $n > 0 ? number_format($n, 2) : '';
         $isMain = strtoupper($t('route') ?: 'MAIN') !== 'REGIONAL';
         $gross  = PrintService::amount($p['gross_amount'] ?? $p['amount'] ?? null);
-        $two    = $t('cert_officer2_name') !== '';   // Box A with two co-signers
+        $oblig  = PrintService::amount($p['obligation_amount'] ?? null);
+        $amount = $oblig > 0 ? $oblig : $gross;
+        $two   = $t('cert_officer2_name') !== '';   // Box A with two co-signers
 
         $payee = $t('payee_name') . ($t('payee_address') !== '' ? ', ' . $t('payee_address') : '');
 
@@ -158,8 +162,13 @@ class DvPrintService
             'PAYEE'        => $payee,
             'TIN'          => $t('payee_tin'),
             'PARTICULARS'  => self::fitParticulars(trim((string) ($p['particulars'] ?? ''))),
-            'AMOUNT'       => $gross > 0 ? $fmt($gross) : '',
-            'AMOUNT_WORDS' => $gross > 0 ? $this->amountInWords($gross) : '',
+            // The DV's amount — what it charges to its RFA(s): the payload's obligation_amount (a payroll DV: gross + government
+            // share, e.g. 598,415.00), else the gross. Printed in the AMOUNT column, Box B ("in the amount of") and Box C
+            // ("Approved For" + Amount in Words).
+            'AMOUNT'       => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_OBLIG' => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_NET'   => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_WORDS' => $amount > 0 ? $this->amountInWords($amount) : '',
             // Box A — one signer centred (SIGN_1), or two side by side (SIGN_7 / SIGN_8)
             'SIGN_1' => $two ? '' : $t('cert_officer1_name'), 'POS_1' => $two ? '' : $t('cert_officer1_title'),
             'SIGN_7' => $two ? $t('cert_officer1_name') : '', 'POS_7' => $two ? $t('cert_officer1_title') : '',
