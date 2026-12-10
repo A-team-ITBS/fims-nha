@@ -568,37 +568,18 @@ class CollectionsService
 
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits']);
-        $this->autoJournalize($reportId, $userId);
 
+        // NOT auto-journalized here — collections-page.php's own save handler already does this
+        // right after store() returns (sequential per-leg POST /{id}/jev-prefill/{leg} calls, see
+        // its createJev()/toast "Report saved, but ... JEV failed ... use the row's JEV button to
+        // retry."). An earlier version of this method also called submitJev() for both legs
+        // internally, which raced against that same frontend flow: whichever leg this method
+        // reached first would succeed, then the frontend's own immediately-following call for
+        // that same leg would find it "already journalized" (or, worse, both calls could compute
+        // the same next JEV number before either committed, failing with a DB unique-constraint
+        // error surfaced as the generic "Failed to save the Journal Entry Voucher."). Removed —
+        // one caller, the frontend's, owns this now.
         return $this->ok(['collection_report_id' => $reportId]);
-    }
-
-    // Auto-generates both JEV legs (see submitJev()'s own docblock for what each books) right
-    // after a report is saved — Collections used to be "record first, journalize later" by
-    // design (this class's own docblock), requiring Accounting to manually open each report and
-    // submit its JEV, but in practice reports were piling up unjournalized since nobody did that
-    // follow-up step. Always books to the Main Office book (fims.books code MAIN-OFFICE), same
-    // book FtlaService::submitSettlementJev() defaults Settlement-to-Main to — Collections has no
-    // per-report book picker of its own to ask the user instead.
-    //
-    // Best-effort, not fatal: submitJev() already refuses (without side effects) when a leg has
-    // no lines yet or was already journalized (collection_jev_id/deposit_jev_id already set), both
-    // completely normal here (e.g. a report with only a Deposit section, or update() re-running
-    // this after the Collection leg was already journalized on a prior save) — those "failures"
-    // are swallowed silently rather than surfaced as a save error.
-    private function autoJournalize(int $reportId, int $userId): void
-    {
-        $bookId = App\ExecuteScalar("SELECT book_id FROM fims.books WHERE code = 'MAIN-OFFICE'", 'DB');
-        if (!$bookId) {
-            return;
-        }
-        foreach (['collection', 'deposit'] as $leg) {
-            try {
-                $this->submitJev($reportId, $leg, ['book_id' => $bookId], $userId);
-            } catch (\Exception $e) {
-                // Swallowed — see this method's own docblock.
-            }
-        }
     }
 
     // ── Update ── (lines are replaced wholesale — delete then reinsert.
@@ -690,9 +671,53 @@ class CollectionsService
         App\Execute("DELETE FROM {$this->tableDeposits} WHERE collection_report_id = {$reportId} AND is_swept = FALSE", 'DB');
         $this->insertLines($reportId, $lineResult['lines']);
         $this->insertDeposits($reportId, $depositResult['deposits'], $sweptMaxLine + 1);
-        $this->autoJournalize($reportId, (int) App\CurrentUserID());
+        // Not auto-journalized here — see store()'s own comment on why that was removed.
 
         return $this->ok(['collection_report_id' => $reportId]);
+    }
+
+    // Monthly Collections summary — one row per Region/Office per calendar month, aggregated
+    // from collection_reports' own total_collections/total_deposits columns (already the sum of
+    // that report's lines/deposits — see store()/update()) rather than re-summing
+    // collection_report_lines/collection_report_deposits, since a report's own totals are exactly
+    // what the flat register's stat cards already trust. Filters: rc_id, year (calendar year of
+    // report_date).
+    public function getMonthlySummary($params)
+    {
+        $where = ['1=1'];
+        $rcId = trim((string) ($params['rc_id'] ?? ''));
+        if ($rcId !== '') {
+            $where[] = 'cr.rc_id = ' . $this->str($rcId);
+        }
+        $year = trim((string) ($params['year'] ?? ''));
+        if (ctype_digit($year)) {
+            $where[] = 'EXTRACT(YEAR FROM cr.report_date) = ' . (int) $year;
+        }
+        $whereSql = implode(' AND ', $where);
+
+        $rows = App\ExecuteRowsAssociative(
+            "SELECT cr.rc_id, rc.rc_code, rc.rc_name,
+                    EXTRACT(YEAR FROM cr.report_date)::int AS year,
+                    EXTRACT(MONTH FROM cr.report_date)::int AS month,
+                    COUNT(*) AS report_count,
+                    COALESCE(SUM(cr.total_collections), 0) AS total_collections,
+                    COALESCE(SUM(cr.total_deposits), 0) AS total_deposits
+             FROM {$this->tableReports} cr
+             LEFT JOIN {$this->tableRc} rc ON rc.rc_id = cr.rc_id
+             WHERE {$whereSql}
+             GROUP BY cr.rc_id, rc.rc_code, rc.rc_name, year, month
+             ORDER BY year DESC, month DESC, rc.rc_code",
+            'DB'
+        ) ?: [];
+        foreach ($rows as &$row) {
+            $row['report_count'] = (int) $row['report_count'];
+            $row['total_collections'] = (float) $row['total_collections'];
+            $row['total_deposits'] = (float) $row['total_deposits'];
+            $row['net'] = round($row['total_collections'] - $row['total_deposits'], 2);
+        }
+        unset($row);
+
+        return $this->ok($rows);
     }
 
     // ── Delete ── (lines/deposits cascade via ON DELETE CASCADE)
