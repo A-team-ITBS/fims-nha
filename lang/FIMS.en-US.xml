@@ -98,9 +98,6 @@
     <menu id="1136">
       <phrase id="menutext" value="Supplies &amp; Materials" />
     </menu>
-    <menu id="1000">
-      <phrase id="menutext" value="Inventory Management" />
-    </menu>
     <menu id="755">
       <phrase id="menutext" value="Monitoring" />
     </menu>
@@ -136,6 +133,9 @@
     </menu>
     <menu id="981">
       <phrase id="menutext" value="Cross Access and Reversion" />
+    </menu>
+    <menu id="1000">
+      <phrase id="menutext" value="Inventory Management" />
     </menu>
     <menu id="551">
       <phrase id="menutext" value="Fund Management" />

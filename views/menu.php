@@ -35,7 +35,6 @@ $sideMenu->addMenuItem(766, "mi_work_in_process_page", $Language->menuPhrase("76
 $sideMenu->addMenuItem(870, "mi_merchandise_inventory_page", $Language->menuPhrase("870", "MenuText"), "MerchandiseInventoryPage", 390, "", AllowListMenu('{FIMS}merchandise-inventory-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(868, "mi_property_and_equipment_for_distribution_page", $Language->menuPhrase("868", "MenuText"), "PropertyAndEquipmentForDistributionPage", 390, "", AllowListMenu('{FIMS}property-and-equipment-for-distribution-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(1136, "mi_supplies_and_materials_page", $Language->menuPhrase("1136", "MenuText"), "SuppliesAndMaterialsPage", 390, "", AllowListMenu('{FIMS}supplies-and-materials-page.php'), false, false, "", "", false, true);
-$sideMenu->addMenuItem(1000, "mi_inventory_management_page", $Language->menuPhrase("1000", "MenuText"), "InventoryManagementPage", 390, "", AllowListMenu('{FIMS}inventory-management-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(755, "mci_Monitoring", $Language->menuPhrase("755", "MenuText"), "", -1, "", true, false, true, "fas fa-chart-bar", "", false, true);
 $sideMenu->addMenuItem(400, "mi_cob_page", $Language->menuPhrase("400", "MenuText"), "CobPage", 755, "", AllowListMenu('{FIMS}cob-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(756, "mi_rfa_laa_monitoring_page", $Language->menuPhrase("756", "MenuText"), "RfaLaaMonitoringPage", 755, "", AllowListMenu('{FIMS}rfa-laa-monitoring-page.php'), false, false, "", "", false, true);
@@ -47,6 +46,7 @@ $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "Me
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(981, "mi_cross_access_and_reversion_page", $Language->menuPhrase("981", "MenuText"), "CrossAccessAndReversionPage", 971, "", AllowListMenu('{FIMS}cross-access-and-reversion-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1000, "mi_inventory_management_page", $Language->menuPhrase("1000", "MenuText"), "InventoryManagementPage", 971, "", AllowListMenu('{FIMS}inventory-management-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(551, "mci_Fund_Management", $Language->menuPhrase("551", "MenuText"), "", -1, "", true, false, true, "fas fa-book", "", false, true);
 $sideMenu->addMenuItem(560, "mi_check_registry_page", $Language->menuPhrase("560", "MenuText"), "CheckRegistryPage", 551, "", AllowListMenu('{FIMS}check-registry-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(266, "mi_pricing_page", $Language->menuPhrase("266", "MenuText"), "PricingPage", 551, "", AllowListMenu('{FIMS}pricing-page.php'), false, false, "", "", false, true);
