@@ -365,6 +365,8 @@ class BudgetAllocationService
             if ($withFiles) {
                 $data['file_attachments'] = (new FileUploadServices())->attachmentsFor($data['multiple_node_id'] ?? null);
             }
+            // a payroll RFA (Payroll Management → Create RFA, fims.payroll_periods.rfa_allocation_id): the form hides its Requirements Checklist
+            $data['payroll_period_id'] = App\ExecuteScalar("SELECT payroll_period_id FROM fims.payroll_periods WHERE rfa_allocation_id = {$id} LIMIT 1", 'DB') ?: null;
 
             return ['success' => true, 'data' => $data];
         } catch (\Exception $e) {

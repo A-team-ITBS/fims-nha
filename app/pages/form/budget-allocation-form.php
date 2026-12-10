@@ -2254,6 +2254,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// created_at of the allocation being edited (set by populateEditForm). Stays
 	// null in add mode — nothing is saved yet, so the RFA print date is today's.
 	var CBA_CREATED_AT = null;
+	var CBA_IS_PAYROLL_RFA = false; // set on Edit from the API's payroll_period_id (populateEditForm)
 
 	// request_date of the allocation being edited (set by populateEditForm from a.request_date — fims.budget_allocation
 	// .request_date, "02 - alter_table/90": stamped once by the database at creation, DEFAULT CURRENT_DATE, never
@@ -2777,6 +2778,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 		CBA_CREATED_AT = a.created_at || null;
 		CBA_REQUEST_DATE = a.request_date || null;
+		CBA_IS_PAYROLL_RFA = !!a.payroll_period_id; // a payroll RFA (Payroll Management → Create RFA): no Requirements Checklist
 		// the record's own requesting office (its creator's RC, joined by the API), not the editing user's
 		CBA_REQ_RC = {
 			rc_id: a.requesting_rc_id || '',
@@ -3564,9 +3566,10 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (isCBA) renderRequirementsChecklist();
 
 		// Requirements Checklist ("Processing of RFA and Issuance of CAF") — RFA only, same re-render-on-toggle deal.
+		// A payroll RFA (made by Payroll Management → Create RFA) has no checklist — hidden; whatever it saved is kept as is.
 		var isRFA = document.getElementById('allocation_type').value === 'RFA';
 		var rfaRequirementsSection = document.getElementById('rfa_requirements_section');
-		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA ? '' : 'none';
+		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA && !CBA_IS_PAYROLL_RFA ? '' : 'none';
 		if (isRFA) renderRfaRequirementsChecklist();
 
 		// Requirements Checklist ("Issuance of Letter of Advice of Allotment (LAA)") — LAA only, same deal.
@@ -7854,6 +7857,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	function cbaResetState() {
 		CBA_CREATED_AT = null;
 		CBA_REQUEST_DATE = null;
+		CBA_IS_PAYROLL_RFA = false;
 		CBA_OPEN_DIRECT_COE = false;
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		CBA_OPEN_PAYEE = '';
