@@ -1644,7 +1644,7 @@ function vr_toggleRemitTax(key, refocus) {
     data-auto-source) is never touched. */
 function vje_syncAutoLines() {
     // A payroll DV's / remittance DV's entries are built by their own module (Dr each earnings account,
-    // Cr each payroll item's payable, Cr Accounts Payable net — PayrollManagementService::dvData();
+    // Cr each payroll item's payable, Cr Due to Officers and Employees net — PayrollManagementService::dvData();
     // Dr the agency's payables + government share, Cr Accounts Payable — DeductionRemittanceService::dvData())
     // and arrive balanced. The vendor-DV auto lines below (Dr Account Code for the gross, Cr each deduction
     // type, Cr AP) would take over / double those lines, so they are left exactly as saved.

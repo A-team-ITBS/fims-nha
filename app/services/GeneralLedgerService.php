@@ -328,6 +328,7 @@ class GeneralLedgerService
      * illustrated JEV-0002 (ACCOUNTING, setup) / JEV-0003 (TREASURY, payment) pair.
      */
     private const AP_ACCOUNT_CODE = '2-01-01-010'; // Accounts Payable — same hardcoded control account app/pages/voucher/{form,readone}.php's auto "Net Amount Payable" line already uses
+    private const DUE_TO_EMPLOYEES_CODE = '2-01-01-020'; // Due to Officers and Employees — the payroll DV's net pay payable (PayrollManagementService), settled the same way
 
     public function createPaymentJev(int $dvId, int $bankAccountId, float $amount, string $docRefNo, int $userId): array
     {
@@ -352,8 +353,8 @@ class GeneralLedgerService
              LEFT JOIN {$this->tableCoa} p ON p.account_id = c.parent_account_id
              WHERE jl.jev_id = " . (int) $setupJev['jev_id'] . '
                AND jl.credit > 0
-               AND (jl.account_code = ' . $this->str(self::AP_ACCOUNT_CODE) . '
-                    OR p.account_code = ' . $this->str(self::AP_ACCOUNT_CODE) . ')
+               AND (jl.account_code IN (' . $this->str(self::AP_ACCOUNT_CODE) . ', ' . $this->str(self::DUE_TO_EMPLOYEES_CODE) . ')
+                    OR p.account_code IN (' . $this->str(self::AP_ACCOUNT_CODE) . ', ' . $this->str(self::DUE_TO_EMPLOYEES_CODE) . '))
              ORDER BY jl.line_number LIMIT 1',
             'DB'
         );

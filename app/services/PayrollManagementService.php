@@ -949,7 +949,8 @@ class PayrollManagementService
         '2-02-01-010' => 'PAYROLL_WTAX',
     ];
     private const DV_DED_TYPE_OTHER = 'PAYROLL_OTHER';
-    private const DV_AP_ACCOUNT     = '2-01-01-010'; // Accounts Payable — what Treasury's payment entry debits
+    private const DV_AP_ACCOUNT     = '2-01-01-010'; // Accounts Payable — fallback payable for an unmapped government share
+    private const DV_NET_PAY_ACCOUNT = '2-01-01-020'; // Due to Officers and Employees — net pay owed to the employees (Treasury's payment entry debits it)
 
     /**
      * Government (employer) share: the payroll JEV recognizes it — Dr the share's expense account, Cr the agency's Due to … —
@@ -1174,7 +1175,7 @@ class PayrollManagementService
                 }
             }
             if ($net > 0) {
-                $lines[] = ['account_code' => self::DV_AP_ACCOUNT, 'description' => $particulars, 'debit' => 0, 'credit' => $net];
+                $lines[] = ['account_code' => self::DV_NET_PAY_ACCOUNT, 'description' => $particulars, 'debit' => 0, 'credit' => $net];
             }
 
             return ['success' => true, 'data' => [

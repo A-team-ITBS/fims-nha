@@ -2606,6 +2606,24 @@ function vf_renderRemitEntry(entryLines) {   // entryLines: a payroll remittance
     sec.style.display = '';
 }
 
+/**
+ * "B. Amount to Remit" of a payroll remittance DV (GSIS / BIR / … of a payroll month): the employee share, the government share and the
+ * total — the figures the hidden remittance card holds. Editing a saved DV only knows the total (DeductionRemittanceService::forDv()).
+ */
+function vf_renderPayrollRemitAmount(d) {
+    const box = $vf('vf-remit-sched');
+    if (!box) return;
+    const total = d.gross_amount ?? d.total_amount ?? (Number(String($vf('vf-gross').value || '').replace(/[^0-9.-]/g, '')) || 0);
+    const split = d.employee_share !== undefined
+        ? `<tr><td>Employee share</td><td class="r">${vf_peso(d.employee_share)}</td></tr><tr><td>Government share</td><td class="r">${vf_peso(d.employer_share)}</td></tr>`
+        : '';
+    box.innerHTML = `<div style="overflow-x:auto;"><table class="vf-rs-tbl vf-rs-amt"><thead><tr><th>${vf_esc(d.agency_name || 'Remittance')}</th><th class="r">Amount</th></tr></thead>
+        <tbody>${split}</tbody>
+        <tfoot><tr class="grand"><td>Total to remit<small> — ${vf_esc(d.label || '')} payroll</small></td><td class="r">${vf_peso(total)}</td></tr></tfoot></table></div>`;
+    box.classList.add('vf-remit-main');
+    box.style.display = '';
+}
+
 /* Open / close a tax's rows in the Amount to Remit table. From the keyboard the row has just been drawn again, so it gets the focus back. */
 function vf_toggleRemitTax(key, refocus) {
     if (vf_remitOpen.has(key)) vf_remitOpen.delete(key); else vf_remitOpen.add(key);
@@ -2738,19 +2756,28 @@ function vf_markRemittanceFields(d) {
     // (the vendor card, the second Status cell, the empty RFA breakdown box and the Gross / Less / Net table — the amount is shown once, in section B)
     $vf('vf-claimant-grid').classList.toggle('vf-remit-on', !!d);
     const dr = !!(d && d.dvRemit);
+    // A payroll remittance DV (GSIS / BIR / … of a payroll month) gets the same compact layout as the monthly Remittance DV: no RFA note,
+    // no empty RFA Breakdown box, no Deductions section (nothing is deducted from a remittance); B shows the amount (employee share ·
+    // government share · total) and the Payee — the agency — is locked. Its section A keeps its own grid (not the vf-remit-dv one).
+    const pr = !!(d && d.payroll_remittance_id && !dr);
+    const compact = dr || pr;
+    $vf('vf-claimant').readOnly = compact;
+    $vf('vf-claimant').title = compact ? 'The agency this remittance pays — set by the remittance' : '';
+    if (pr) vf_renderPayrollRemitAmount(d);
+    else if (!d) vf_renderRemitSchedule(null);
     $vf('vf-claimant-grid').classList.toggle('vf-remit-dv', dr);   // the monthly Remittance DV's own two-column section A (see the CSS) — no other form gets it
     $vf('vf-btn-submit').textContent = dr ? 'Save & Submit to Accounting' : 'Save & Submit to FMD';   // the monthly Remittance DV has no FMD step
     $vf('vf-claimant-title').textContent = d ? 'Claimant' : 'Claimant & RFA';
     $vf('vf-doc-status-td').style.display = dr ? 'none' : '';
-    $vf('vf-sec-b-hdr').textContent = dr ? 'B. Amount to Remit' : 'B. Amount and VAT Computation';
-    $vf('vf-rfa-breakdown').style.display = dr ? 'none' : '';
-    $vf('vf-sec-b-note').style.display = dr ? 'none' : '';
+    $vf('vf-sec-b-hdr').textContent = compact ? 'B. Amount to Remit' : 'B. Amount and VAT Computation';
+    $vf('vf-rfa-breakdown').style.display = compact ? 'none' : '';
+    $vf('vf-sec-b-note').style.display = compact ? 'none' : '';
     if (dr) $vf('vf-vendor-card').classList.remove('visible');
     // the monthly Remittance DV has no deductions to enter (the taxes it pays are the amount) — section C goes. Its accounting entry takes the letter C instead
     // (the same Accounting Entry section the other DVs show as D — vf_renderRemitEntry()) and Supporting Documents becomes D. Every other DV keeps them as they were.
-    $vf('vf-sec-ded').style.display = dr ? 'none' : '';
-    $vf('vf-sec-acct-hdr').textContent = (dr ? 'C' : 'D') + '. Accounting Entry (Auto-generated)';
-    $vf('vf-sec-e-hdr').textContent    = (dr ? 'D' : 'E') + '. Supporting Documents';
+    $vf('vf-sec-ded').style.display = compact ? 'none' : '';
+    $vf('vf-sec-acct-hdr').textContent = (compact ? 'C' : 'D') + '. Accounting Entry (Auto-generated)';
+    $vf('vf-sec-e-hdr').textContent    = (compact ? 'D' : 'E') + '. Supporting Documents';
     if (!d) $vf('vf-remit-sched').classList.remove('vf-remit-main');
     $vf('vf-rfa-req').style.display = d ? 'none' : '';
     $vf('vf-rfa-note').textContent  = d ? (d.rfa_note || '(not needed — payroll remittance, budgeted with the payroll)') : '(search and select one or more)';
