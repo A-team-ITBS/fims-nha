@@ -629,12 +629,15 @@ function ftlreq_defaultType() {
 // FROM Treasury); the plain "FTLA" register/bank-letter tab is Treasury's own side of that same
 // workflow. A regional user only ever needs the Request side — show ONLY FTLA Request there, and
 // the reverse (only the plain FTLA register, no Request) for everyone else (Main Office/
-// Accounting/HQ/Treasury).
+// HQ/Treasury). Accounting (RC 012) keeps BOTH: the register, and FTLA Request for its Admin Fee
+// Fund Transfer memos (the Administration Fee page's "Create FTLA Request Memo").
 function ftlreq_gateByRegion() {
     ftlreq_defaults().then(function (d) {
         const isRegion = !!d.is_region;
         const hide = (sel) => document.querySelector(sel)?.style.setProperty('display', 'none');
-        if (isRegion) {
+        if (d.is_accounting) {
+            // Accounting: hide nothing.
+        } else if (isRegion) {
             hide('#btn-new-ftla');
             hide('#ftla-tabs [data-tab="list"]');
             // The register tab defaults active — switch to Requests so a regional user doesn't
@@ -947,6 +950,27 @@ function ftlreq_close() {
     window._ftlaApp?._closeModal('modal-ftla-request');
 }
 
+/** ?open=<fund_transfer_id> opens that existing record's edit/status modal directly — e.g. the
+ *  Cash Movements tab's "Go to FTLA ↗" button on cross-access-and-reversion-page.php, which
+ *  otherwise duplicated this page's own View/Edit instead of just linking to it. Works whether
+ *  this script is running standalone (FtlaPage) or embedded (CheckDisbursementVoucherPage's
+ *  "FTLA" tab, #cpFtla) — same "click the outer CP tab first, if it exists" precedent
+ *  ftlreq_openFromUrl() already uses for ?ftla_request=1. */
+function ftl_openFromUrl(tries = 0) {
+    const q = new URLSearchParams(location.search);
+    const id = q.get('open');
+    if (!id) return;
+    if (typeof ftlm_open !== 'function') {
+        if (tries < 50) setTimeout(() => ftl_openFromUrl(tries + 1), 100);
+
+        return;
+    }
+    history.replaceState(null, '', location.pathname); // a refresh must not reopen it
+    document.querySelector('#cpTabNav [data-cp-tab="ftla"]')?.click();
+    document.querySelector('#ftla-tabs [data-tab="list"]')?.click();
+    ftlm_open(parseInt(id, 10));
+}
+
 /** FtlaPage?ftla_request=1&amount=…&particulars=…&subject=… opens the memo form filled in (once the page's app is ready), then clears the URL. */
 function ftlreq_openFromUrl(tries = 0) {
     const q = new URLSearchParams(location.search);
@@ -959,7 +983,31 @@ function ftlreq_openFromUrl(tries = 0) {
         for_title: q.get('for_title') || '', thru_title: q.get('thru_title') || '', sig_title: q.get('sig_title') || '', admin_fee_ids: q.get('admin_fee_ids') || '' });
 }
 
-/** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording. */
+/**
+ * The NHA letterhead of the live previews — NHA logo, "NATIONAL HOUSING AUTHORITY / Build Better More Housing", the Pambansang Pabahay and
+ * Bagong Pilipinas badges. Same markup/proportions as Treasury's _letterhead() (58px logo column, 54px logo height, 46px badge height) — see
+ * ftla-form.php's Review-step preview. Used by the New FTLA preview and the FTLA Request Memo preview (the printed memo gets it from the print service).
+ */
+function ftl_letterheadHtml() {
+    return `
+        <table style="width:100%;border-collapse:collapse;margin-bottom:10px;"><tr>
+            <td style="width:58px;vertical-align:middle;padding-right:8px;">
+                <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;object-fit:contain;">
+            </td>
+            <td style="vertical-align:middle;text-align:center;">
+                <div style="font-size:12.5pt;font-weight:900;letter-spacing:.01em;line-height:1.15;">NATIONAL HOUSING AUTHORITY</div>
+                <div style="font-size:8pt;color:#62657e;margin-top:1px;">Build Better More Housing</div>
+            </td>
+            <td style="text-align:right;vertical-align:middle;white-space:nowrap;">
+                <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
+                     style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
+                <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
+                     style="height:46px;vertical-align:middle;object-fit:contain;">
+            </td>
+        </tr></table>`;
+}
+
+/** Mirrors LaaRequestPrintService::html()'s memo layout with FtlaRequestPrintService's own wording, under the NHA letterhead. */
 function ftlreq_renderMemo(d) {
     const e  = s => ftlmEsc(s ?? '');
     const nb = s => (s !== '' && s != null) ? e(s) : '&nbsp;';
@@ -994,6 +1042,7 @@ function ftlreq_renderMemo(d) {
         : '';
 
     return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;line-height:1.2;padding:36px 48px;background:#fff;">
+        ${ftl_letterheadHtml()}
         <p style="margin:0 0 14px;">${nb(longDate(d.date))}</p>
         <p style="font-weight:bold;margin:0 0 14px;">MEMORANDUM</p>
         <table style="border-collapse:collapse;width:100%;">
@@ -1067,6 +1116,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     ftlreq_openFromUrl();
+    ftl_openFromUrl();
     ftlreq_gateByRegion();
 });
 </script>
@@ -2269,6 +2319,17 @@ document.addEventListener('DOMContentLoaded', () => {
         _statusBadge(s) {
             const meta = s ? ftla_wfMetaData[s] : null;
             const COLOR_MAP = { secondary: 'gray', primary: 'navy', info: 'teal', success: 'green', danger: 'red', warning: 'amber' };
+            // Built-in color per status (same as FtlaService::STATUSES), used when settings_status
+            // leaves a status at the neutral grey #6B7280 (its seeded "no color picked" value).
+            const BUILTIN = {
+                DRAFT: 'gray', FOR_RM_APPROVAL: 'amber', FOR_REVIEW: 'amber', FOR_APPROVAL: 'amber',
+                APPROVED: 'navy', TRANSMITTED: 'teal', VALIDATED: 'green', SUBMITTED_TO_ACCOUNTING: 'green',
+                COMPLETED: 'green', CANCELLED: 'red',
+            };
+            const code = String(s || '').toUpperCase();
+            if (BUILTIN[code] && (!meta || String(meta.color || '').toUpperCase() === '#6B7280')) {
+                return `<span class="nha-bdg nha-bdg-${BUILTIN[code]}">${meta?.name || s}</span>`;
+            }
             // Color comes from fims.settings_status (hex); a legacy color name still maps to a badge class.
             if (meta && /^#[0-9a-f]{6}$/i.test(meta.color || '')) {
                 return `<span class="nha-bdg" style="background:${meta.color}1F;color:${meta.color};">${meta.name || s}</span>`;
@@ -2462,24 +2523,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     </table>`;
             }
 
-            // Same letterhead markup/proportions as Treasury's _letterhead() (58px logo column,
-            // 54px logo height, 46px badge height) — see ftla-form.php's Review-step preview.
-            const letterhead = `
-                <table style="width:100%;border-collapse:collapse;margin-bottom:10px;"><tr>
-                    <td style="width:58px;vertical-align:middle;padding-right:8px;">
-                        <img src="/_shared/images/letterhead/nha-logo.png" alt="NHA" style="height:54px;display:block;object-fit:contain;">
-                    </td>
-                    <td style="vertical-align:middle;text-align:center;">
-                        <div style="font-size:12.5pt;font-weight:900;letter-spacing:.01em;line-height:1.15;">NATIONAL HOUSING AUTHORITY</div>
-                        <div style="font-size:8pt;color:#62657e;margin-top:1px;">Build Better More Housing</div>
-                    </td>
-                    <td style="text-align:right;vertical-align:middle;white-space:nowrap;">
-                        <img src="/_shared/images/letterhead/pambansang-pabahay.png" alt="Pambansang Pabahay"
-                             style="height:46px;margin-right:5px;vertical-align:middle;object-fit:contain;">
-                        <img src="/_shared/images/letterhead/bagong-pilipinas.png" alt="Bagong Pilipinas"
-                             style="height:46px;vertical-align:middle;object-fit:contain;">
-                    </td>
-                </tr></table>`;
+            // the shared NHA letterhead (ftl_letterheadHtml(), also on the FTLA Request Memo preview)
+            const letterhead = ftl_letterheadHtml();
 
             // Bank-letter signatories (sig1/sig2) are only ever entered at print time (the
             // Print modal's override fields) — FtlaService::_buildPrintPayload()'s own

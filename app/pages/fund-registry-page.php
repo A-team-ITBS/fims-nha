@@ -12,6 +12,7 @@ namespace PHPMaker2024\FIMS;
  * there, unchanged. The look is theirs (the shared nha-fims.css: banner, filters, summary cards, tree table, one "Actions" dropdown per row, modals).
  *
  * The tabs — each is the table of that page, with the same columns and the same rules:
+ *   (12-10: the All tab is HIDDEN FOR NOW — $_fr_showAllTab = false below; the page opens on SARO. Nothing of it was removed: flip the flag to bring it back.)
  *   All         every kind in one table: SAROs (each with the NCAs released under it), Trust Funds (each with the ORs received under it), NDRRMC records, and
  *               an NCA / OR that has no SARO / Trust Fund of its own. The columns are the union of the others; what a kind does not have is a dash.
  *   SARO        SAROs, each a parent row that expands into its NCAs. Amount · NCA Received · Unreleased · RFA Charged · Balance. (There is no NCA tab: an NCA
@@ -55,15 +56,17 @@ namespace PHPMaker2024\FIMS;
  */
 @session_start();
 $_fr_api = Config('API.FIMS_URL');
+// THE ALL TAB IS OFF FOR NOW (12-10): the page opens on the SARO tab and the All tab button is hidden. Everything the tab needs is still here — set this
+// to true and it is back, as the first tab and the one the page opens on. (?tab=all is ignored while it is off.)
+$_fr_showAllTab = false;
 
 // WHO MAY MANAGE FUNDS — decided by the user's office (uac.users.rc_id):
 //   the Financial Management Department (its rc_code 35-074-0000000-032 — compared by rc_code, not rc_id, whose format differs between datasets; rc_id 013 here)
 //   and the superadmin (the built-in administrator, or a user whose level list has -1) get everything: the "+" New Record, the "+" beside a SARO's NCA / a
-//   Trust Fund's OR, Edit, Create JEV, Submit for Approval, Approve / Return (a record that is For Approval — FMD or the admin, 12-08) and Delete.
+//   Trust Fund's OR, Edit and Delete. (There is no approval step: a saved SARO / Trust Fund / NDRRMC record has no status and is in effect as soon as it is saved.)
 //   Everybody else — Accounting, every other office, a user with no RC — gets View Details only.
 // The same rule as FundTrackingAllocationService::canManageFunds (GlobalService::isFmdUser / isSuperAdminUser), which the API enforces: the write routes of
-// app/routes/fund_tracking.php refuse everybody else with a 403, and the approval flags of each row (can_edit / can_submit / can_approve / can_return)
-// are false for them. FAILS CLOSED: a user that cannot be looked up, or a failed lookup, only reads.
+// app/routes/fund_tracking.php refuse everybody else with a 403. FAILS CLOSED: a user that cannot be looked up, or a failed lookup, only reads.
 // "Create JEV" (an NCA row's Actions menu — the JEV is for the NCA, not the SARO) is NOT part of that: it is for the ACCOUNTING DEPARTMENT — the logged-in user's office is the Accounting Department
 // (rc_code 35-074-0000000-031, rc_id 012 here; compared by rc_code like FMD's, whose rc_id format differs between datasets) — and for the ADMIN (the superadmin: the
 // built-in administrator, or a user whose level list has -1). FMD does not get it by being FMD. An Accounting user therefore sees View Details + Create JEV and none
@@ -129,11 +132,6 @@ if ($_fr_userId > 0) {
 
     /* ── Modals (shared .nha-overlay / .nha-modal) ── */
     #fr-root .fr-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
-    /* a record's status (Draft / For Approval / Approved / Returned): a pill in the colour its status has in Settings */
-    #fr-root .fr-st { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
-    #fr-root .fr-dec-text { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
-    #fr-root .fr-dec-err { display: none; margin-top: 6px; font-size: 12px; color: var(--afims-danger, #DC3545); }
-
     /* ── Tabs: the count is hidden until the summary has been read ── */
     #fr-root .nha-tab-cnt:empty { display: none; }
 
@@ -198,8 +196,8 @@ if ($_fr_userId > 0) {
 
     <!-- ── TABS: the kind of record — the filter that matters most ── -->
     <div class="nha-tabs nha-tabs-counted no-print" id="fr-tabs" role="tablist" aria-label="Kind of fund record">
-        <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-tab="all">All <span class="nha-tab-cnt" id="fr-cnt-all"></span></button>
-        <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="saro">SARO <span class="nha-tab-cnt" id="fr-cnt-saro"></span></button>
+        <button type="button" class="nha-tab<?= $_fr_showAllTab ? ' active' : '' ?>" role="tab" aria-selected="<?= $_fr_showAllTab ? 'true' : 'false' ?>" data-tab="all"<?= $_fr_showAllTab ? '' : ' hidden style="display:none"' ?>>All <span class="nha-tab-cnt" id="fr-cnt-all"></span></button>
+        <button type="button" class="nha-tab<?= $_fr_showAllTab ? '' : ' active' ?>" role="tab" aria-selected="<?= $_fr_showAllTab ? 'false' : 'true' ?>" data-tab="saro">SARO <span class="nha-tab-cnt" id="fr-cnt-saro"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="trust">Trust Fund <span class="nha-tab-cnt" id="fr-cnt-trust"></span></button>
         <button type="button" class="nha-tab" role="tab" aria-selected="false" data-tab="ndrrmc">NDRRMC <span class="nha-tab-cnt" id="fr-cnt-ndrrmc"></span></button>
     </div>
@@ -224,17 +222,6 @@ if ($_fr_userId > 0) {
                     <button class="nha-filter-clear-btn" id="fr-agency-clear" hidden type="button">×</button>
                 </div>
                 <datalist id="fr-agency-list"></datalist>
-            </div>
-            <!-- Status: the SARO, Trust Fund and NDRRMC tabs — a record's place in its Draft / For Approval / Approved / Returned flow (approval_status; one saved before the flow counts as Approved) -->
-            <div class="nha-filter-group nha-filter-group-sm" id="fr-status-group" style="display:none;">
-                <label class="nha-filter-label" for="fr-status">Status</label>
-                <select id="fr-status" class="nha-filter-select">
-                    <option value="">All</option>
-                    <option value="DRAFT">Draft</option>
-                    <option value="FOR_APPROVAL">For Approval</option>
-                    <option value="APPROVED">Approved</option>
-                    <option value="RETURNED">Returned</option>
-                </select>
             </div>
             <div class="nha-filter-group nha-filter-group-search">
                 <label class="nha-filter-label" for="fr-search" id="fr-search-label">Reference No.</label>
@@ -305,33 +292,7 @@ if ($_fr_userId > 0) {
             <div class="nha-modal-body" id="fr-view-body"></div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" id="fr-view-done">Close</button>
-                <!-- the flow of a SARO / Trust Fund / NDRRMC record (fr_viewActions shows what the signed-in user may do with this one) -->
-                <button type="button" class="nha-btn nha-btn-ghost" id="fr-view-submit" style="display:none;">Submit for Approval</button>
-                <button type="button" class="nha-btn nha-btn-ghost" id="fr-view-return" style="display:none;">Return</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="fr-view-approve" style="display:none;">Approve</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="fr-view-edit">Edit</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ══════════════ APPROVE / RETURN A SARO / TRUST FUND / NDRRMC RECORD (a Return needs its reason) ══════════════ -->
-    <div id="fr-dec-ov" class="nha-overlay no-print">
-        <div class="nha-modal u-modal-md">
-            <div class="nha-modal-hdr">
-                <h3 class="nha-modal-title" id="fr-dec-title">Approve</h3>
-                <button type="button" class="nha-modal-close" id="fr-dec-close" aria-label="Close">&times;</button>
-            </div>
-            <div class="nha-modal-body">
-                <p class="fr-dec-text" id="fr-dec-msg"></p>
-                <div class="nha-fg" id="fr-dec-remarks-group" style="display:none;margin-bottom:0;">
-                    <label for="fr-dec-remarks">Reason for returning <span class="nha-req">*</span></label>
-                    <textarea id="fr-dec-remarks" rows="4" maxlength="1000" style="width:100%;" placeholder="Tell the preparer what has to be corrected…"></textarea>
-                    <div class="fr-dec-err" id="fr-dec-err" role="alert"></div>
-                </div>
-            </div>
-            <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-ghost" id="fr-dec-cancel">Cancel</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="fr-dec-ok">Approve</button>
             </div>
         </div>
     </div>
@@ -367,9 +328,8 @@ if ($_fr_userId > 0) {
     $sarTypeFirst = true;
     $sarLockType = true;
     $sarOrForm = true;
-    // A SARO, a Trust Fund and an NDRRMC record are the two-step form here: Part 1 General Information, Part 2 Fund Allocation and Assignment, Save as Draft / Submit for
-    // Approval (their flow — FundTrackingAllocationService). The Status column, the Status filter and Submit / Approve / Return on this page are that flow's other half.
-    // $sarSaroSteps is the SARO form's switch, $tfSteps the Trust Fund / NDRRMC form's.
+    // A SARO, a Trust Fund and an NDRRMC record are the two-step form here: Part 1 General Information, Part 2 Fund Allocation and Assignment, then one Save
+    // (no draft, no approval — they have no status). $sarSaroSteps is the SARO form's switch, $tfSteps the Trust Fund / NDRRMC form's.
     $sarSaroSteps = true;
     $tfSteps = true;
     include __DIR__ . '/form/trust-fund-form.php';
@@ -431,16 +391,14 @@ if ($_fr_userId > 0) {
 ═══════════════════════════════════════════════════════════════ */
 
 const FR_API = <?= json_encode($_fr_api) ?>;
+const FR_SHOW_ALL = <?= json_encode($_fr_showAllTab) ?>;   // false = the All tab is hidden for now ($_fr_showAllTab above)
 const FR_CAN_MANAGE = <?= json_encode($_fr_canManage) ?>;   // FMD / superadmin: every write action; everybody else View Details only (the API refuses them too)
 const FR_CAN_CREATE_JEV = <?= json_encode($_fr_canCreateJev) ?>;   // the Accounting Department (rc_code 35-074-0000000-031) or the admin — the NCA row's "Create JEV" action
 const FR_U = {
     list:     FR_API + '/fund_tracking/list',
     read:     id => FR_API + '/fund_tracking/read/' + encodeURIComponent(id),
     del:      id => FR_API + '/fund_tracking/delete/' + encodeURIComponent(id),
-    submit:   id => FR_API + '/fund_tracking/submit/' + encodeURIComponent(id),     // a SARO / Trust Fund / NDRRMC record: Draft / Returned -> For Approval
-    approve:  id => FR_API + '/fund_tracking/approve/' + encodeURIComponent(id),    // For Approval -> Approved (FMD or the admin only)
-    ret:      id => FR_API + '/fund_tracking/return/' + encodeURIComponent(id),     // For Approval -> Returned, body { remarks } (FMD or the admin only) — the "reject"
-    summary:  FR_API + '/fund_tracking/fund_sourcing_determination',
+    summary: FR_API + '/fund_tracking/fund_sourcing_determination',
     years:    FR_API + '/fiscal_year/all',
     types:    FR_API + '/fund-tracking-type/all',
     agencies: FR_API + '/agency/all',
@@ -476,11 +434,8 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR' };
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
 const FR_ALL_COLS = ['ref', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
-// the SARO, Trust Fund and NDRRMC tabs add the record's Status (Draft / For Approval / Approved / Returned) before Actions
-const FR_SARO_COLS = [...FR_ALL_COLS.slice(0, -1), 'status', 'actions'];
-// the kinds that have Part 2 and the approval flow (FundTrackingAllocationService), and the tabs that list them
-const FR_FLOW_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
-const FR_FLOW_TABS = ['saro', 'trust', 'ndrrmc'];
+// the kinds that have Part 2 — Fund Allocation and Assignment (FundTrackingAllocationService)
+const FR_PART2_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
 const FR_TABS = {
     all: {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
@@ -490,27 +445,27 @@ const FR_TABS = {
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
-        cols: FR_SARO_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1430, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        cols: FR_ALL_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
+        min: 1330, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
-        cols: ['ref', 'agency', 'year', 'date', 'amount', 'recv', 'remarks', 'status', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: 'OR Received (₱)',
+        cols: ['ref', 'agency', 'year', 'date', 'amount', 'recv', 'remarks', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: 'OR Received (₱)',
         recvTitle: 'What has been received under a Trust Fund as ORs — an OR row shows its own amount',
-        min: 1220, searchLabel: 'Reference ID', add: 'New Trust Fund', kidsHint: 'its ORs', empty: 'No Trust Fund records found.',
+        min: 1120, searchLabel: 'Reference ID', add: 'New Trust Fund', kidsHint: 'its ORs', empty: 'No Trust Fund records found.',
     },
     // the NDRRMC form is the Trust Fund form (trust-fund-form.php), so the tab is the Trust Fund tab's columns without the ORs
     ndrrmc: {
         label: 'NDRRMC', types: ['NDRRMC'], tree: false, rootType: '', primary: 'NDRRMC',
-        cols: ['ref', 'agency', 'year', 'date', 'amount', 'remarks', 'status', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: '', recvTitle: '',
-        min: 1120, searchLabel: 'Reference ID', add: 'New NDRRMC record', kidsHint: '', empty: 'No NDRRMC records found.',
+        cols: ['ref', 'agency', 'year', 'date', 'amount', 'remarks', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: '', recvTitle: '',
+        min: 1020, searchLabel: 'Reference ID', add: 'New NDRRMC record', kidsHint: '', empty: 'No NDRRMC records found.',
     },
 };
 
 /* ── State ──────────────────────────────────────────────────── */
 const fr = {
-    tab: 'all',               // the open tab (a key of FR_TABS)
-    fyFrom: '', fyTo: '', search: '', agency: '', status: '',   // agency: the Trust Fund tab only; status: the SARO / Trust Fund / NDRRMC tabs (approval_status)
+    tab: FR_SHOW_ALL ? 'all' : 'saro',   // the open tab (a key of FR_TABS)
+    fyFrom: '', fyTo: '', search: '', agency: '',   // agency: the Trust Fund tab only
     page: 1, limit: 10,
     total: 0,                 // top-level rows matching the filters
     rows: [],                 // this page's rows, each with its `children` (the NCAs / ORs under a parent)
@@ -614,9 +569,6 @@ const FR_CARET = '<span class="nha-ft-caret__CLS__" aria-hidden="true"><svg view
 const FR_VIEW_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const FR_EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
 const FR_DELETE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
-const FR_CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
-const FR_RETURN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 010 10H9M3 10l4-4M3 10l4 4"/></svg>';
-const FR_SEND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6"/></svg>';
 const FR_JEV_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M12 11v6M9 14h6"/></svg>';
 const FR_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
@@ -691,8 +643,9 @@ const fr_ownAmountCell = r => (['NCA', 'OR'].includes(fr_typeCode(r)) ? '—' : 
 // The "+" beside a Trust Fund's OR Received amount: opens the OR form with this Trust Fund already picked (fr_addOr) — the way the "+" beside a SARO's NCA
 // Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund is never "full": an OR is a
 // receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
-// HIDDEN FOR NOW (user's request, 12-09): set FR_SHOW_ADD_OR to true to bring the "+" back — nothing else changes (fr_addOr and the OR form are untouched).
-const FR_SHOW_ADD_OR = false;
+// Was hidden on 12-09 at the user's request; BACK ON 12-10 ("regarding on the trust still add the + button"). FR_SHOW_ADD_OR = false hides it again — nothing else
+// changes (fr_addOr and the OR form are untouched). Only Trust Fund rows have it: an NDRRMC record has no ORs under it (it is a flat tab).
+const FR_SHOW_ADD_OR = true;
 function fr_addOrButton(r) {
     if (!FR_SHOW_ADD_OR || !FR_CAN_MANAGE) return '';
     const title = `Add an OR received under Trust Fund ${r.reference_id || '#' + r.id}`;
@@ -709,32 +662,18 @@ function fr_recvCell(r, kids) {
     return '—';
 }
 
-/* A SARO's / Trust Fund's / NDRRMC record's place in its flow (the API's `approval`, on every such row): a pill in the colour its status has in Settings. Any other kind has none. */
-const fr_color = c => (/^#[0-9a-f]{6}$/i.test(String(c || '')) ? c : '#6B7280');
-const fr_chip = a => (a ? `<span class="fr-st" style="background:${fr_color(a.color)}1A;color:${fr_color(a.color)};border:1px solid ${fr_color(a.color)}55;">${fr_esc(a.label || a.status)}</span>` : '');
-const fr_apprOf = r => (r && FR_FLOW_TYPES.includes(fr_typeCode(r)) && r.approval ? r.approval : null);
-const fr_statusCell = r => fr_chip(fr_apprOf(r)) || '—';
-
 // One "Actions" button per row that opens a menu — the same control as budget-prop-page.php: View Details, Edit, then Delete under a divider. A SARO that has
 // NCAs under it has no Delete at all (the API refuses it too: its NCAs would be left pointing at a hidden parent) — delete its NCAs first; an OR is not
 // deleted from here (as on the Trust Funds page); a Trust Fund that still has ORs is refused by the API, which says why. The cell stops the click from
 // reaching the row, which would expand / collapse it.
-// A SARO / Trust Fund / NDRRMC record that is waiting for its approver (and is not yours to act on) is locked: it cannot be edited or deleted until it is returned or approved.
 // Only FMD / the superadmin edit or delete anything (FR_CAN_MANAGE); everybody else gets View Details alone.
 const fr_canDelete = r => {
     if (!FR_CAN_MANAGE) return false;
-    const t = fr_typeCode(r), locked = !!(fr_apprOf(r) || {}).locked;
-    return t === 'OR' ? false : t === 'SARO' ? fr_kidsOf(r).length === 0 && !locked : !locked;
+    const t = fr_typeCode(r);
+    return t === 'OR' ? false : t === 'SARO' ? fr_kidsOf(r).length === 0 : true;
 };
 function fr_toolsCell(r) {
     const id = Number(r.id), type = fr_typeCode(r);
-    const a = fr_apprOf(r);   // the record's flow: Submit for Approval / Approve / Return appear when the signed-in user may do them
-    const item = (cls, icon, label, fn) => `<button type="button" role="menuitem" class="nha-menu-item${cls}" onclick="fr_closeMenus();${fn}">${icon}${label}</button>`;
-    const flow = a ? [
-        a.can_submit ? item('', FR_SEND_ICON, 'Submit for Approval', `fr_submitFund(${id})`) : '',
-        a.can_approve ? item('', FR_CHECK_ICON, 'Approve', `fr_decide(${id}, 'approve')`) : '',
-        a.can_return ? item('', FR_RETURN_ICON, 'Return', `fr_decide(${id}, 'return')`) : '',
-    ].join('') : '';
     // Create JEV: an NCA that has no Journal Entry Voucher yet, for the Accounting Department or the admin (FR_CAN_CREATE_JEV) — see fr_createJev
     const jev = type === 'NCA' && FR_CAN_CREATE_JEV && r.reference_id && !fr_hasJev(r)
         ? `<button type="button" role="menuitem" class="nha-menu-item" data-ref="${fr_esc(r.reference_id)}" onclick="fr_closeMenus();fr_createJev(this.dataset.ref)">${FR_JEV_ICON}Create JEV</button>` : '';
@@ -744,9 +683,8 @@ function fr_toolsCell(r) {
             <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" onclick="fr_toggleMenu(this)">${FR_MENU_ICON}Actions</button>
             <div class="nha-tools-dropdown" role="menu">
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_view(${id})">${FR_VIEW_ICON}View Details</button>
-                ${FR_CAN_MANAGE && (!a || a.can_edit) ? `<button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_edit(${id}, '${type}')">${FR_EDIT_ICON}Edit</button>` : ''}
+                ${FR_CAN_MANAGE ? `<button type="button" role="menuitem" class="nha-menu-item" onclick="fr_closeMenus();fr_edit(${id}, '${type}')">${FR_EDIT_ICON}Edit</button>` : ''}
                 ${jev}
-                ${flow}
                 ${fr_canDelete(r) ? `<div class="nha-menu-divider" role="separator"></div>
                 <button type="button" role="menuitem" class="nha-menu-item nha-menu-danger" onclick="fr_closeMenus();fr_delete(${id})">${FR_DELETE_ICON}Delete</button>` : ''}
             </div>
@@ -768,7 +706,6 @@ function fr_cell(col, r, kids) {
         case 'unrel':   return `<td class="nha-reg-num">${saro ? fr_unreleasedCell(r, kids) : '—'}</td>`;
         case 'charged': return `<td class="nha-reg-num">${saro ? fr_chargedCell(r) : '—'}</td>`;
         case 'balance': return `<td class="nha-reg-num">${saro ? fr_balanceCell(r) : '—'}</td>`;
-        case 'status':  return `<td>${fr_statusCell(r)}</td>`;
         case 'actions': return fr_toolsCell(r);
     }
     return '<td></td>';
@@ -843,7 +780,6 @@ const FR_HEAD = {
     charged: () => '<th style="text-align:right;" title="What the RFAs that have this SARO picked have taken off it — the total of its SARO transactions. The SARO\'s own Amount is never changed">RFA Charged (₱)</th>',
     balance: () => '<th style="text-align:right;" title="What is left of a SARO after the RFAs charged to it: its amount less RFA Charged">Balance (₱)</th>',
     remarks: () => '<th style="min-width:150px;">Remarks</th>',
-    status:  () => '<th style="min-width:110px;" title="Draft → For Approval → Approved (or Returned). A record saved before approvals existed shows as Approved">Status</th>',
     actions: () => '<th class="no-print" style="text-align:center;">Actions</th>',
 };
 
@@ -966,8 +902,7 @@ const fr_refLink = r =>
 
 /* ── Summary cards and the counts on the tabs ───────────────────
    From /fund_tracking/fund_sourcing_determination — an aggregate by tracking type, not the paginated table data, so the totals cover EVERY matching
-   record, not just the page on screen — except Supplemental ones (exclude_supplemental) and, with approved_only, a SARO / Trust Fund / NDRRMC record that
-   is not Approved yet (Draft / For Approval / Returned; its NCAs / ORs go with it) — the table still lists those, the totals do not. It follows the Fiscal
+   record, not just the page on screen — except Supplemental ones (exclude_supplemental). It follows the Fiscal
    Year range; the search narrows the table only. Total Records follows the open tab (every kind on All); a kind's own tab shows only its card, All shows all three. An API
    that does not send a block (not deployed yet) counts as none. */
 function fr_cardData(d) {
@@ -1001,12 +936,12 @@ function fr_renderCards(c) {
     const n = k => Number(c[k].count).toLocaleString();
     const total = fr_tabCount(c, fr.tab);
     $fr('fr-cards').innerHTML =
-        card('nha-sc-navy', 'Total Records', cnt(total), fr.tab === 'all' ? 'Approved SARO + NCA + Trust Fund + NDRRMC entries' : `Approved ${fr_esc(tab.label)} entries`) +
+        card('nha-sc-navy', 'Total Records', cnt(total), fr.tab === 'all' ? 'SARO + NCA + Trust Fund + NDRRMC entries' : `${fr_esc(tab.label)} entries`) +
         // a SARO and its NCAs are one thing: the card says how much of the SARO total has been released as NCAs
-        (shows('saro') ? card('nha-sc-blue', 'Total SARO', amt(c.saro.amount), `${n('saro')} approved SAROs · ${fr_esc(fr_peso(c.nca.amount))} received as ${n('nca')} NCAs`) : '') +
+        (shows('saro') ? card('nha-sc-blue', 'Total SARO', amt(c.saro.amount), `${n('saro')} SAROs · ${fr_esc(fr_peso(c.nca.amount))} received as ${n('nca')} NCAs`) : '') +
         (shows('trust') ? card('nha-sc-amber', 'Total Trust Fund', amt(c.trust.amount),
-            `${n('trust')} approved Trust Funds` + (c.trust.orAmount === null ? '' : ` · ${fr_esc(fr_peso(c.trust.orAmount))} received as ORs`)) : '') +
-        (shows('ndrrmc') ? card('nha-sc-purple', 'Total NDRRMC', amt(c.ndrrmc.amount), `${n('ndrrmc')} approved NDRRMC entries`) : '');
+            `${n('trust')} Trust Funds` + (c.trust.orAmount === null ? '' : ` · ${fr_esc(fr_peso(c.trust.orAmount))} received as ORs`)) : '') +
+        (shows('ndrrmc') ? card('nha-sc-purple', 'Total NDRRMC', amt(c.ndrrmc.amount), `${n('ndrrmc')} NDRRMC entries`) : '');
 }
 
 function fr_renderTabCounts() {
@@ -1023,7 +958,6 @@ async function fr_loadCards() {
         if (fr.fyFrom) p.set('fiscal_year_from', fr.fyFrom);
         if (fr.fyTo) p.set('fiscal_year_to', fr.fyTo);
         p.set('exclude_supplemental', '1');
-        p.set('approved_only', '1');                      // a SARO / Trust Fund / NDRRMC record that is not Approved yet is not in the totals
         const json = await fr_api(FR_U.summary + '?' + p);
         if (token !== fr.cardsReq) return;                // superseded by a newer request
         fr.cards = fr_cardData(json.data || {});
@@ -1107,7 +1041,6 @@ function fr_listParams(f = fr) {
     }
     if (f.search) p.set('search', f.search);
     if (f.agency && f.tab === 'trust') p.set('agency_or_program_search', f.agency);
-    if (f.status && FR_FLOW_TABS.includes(f.tab)) p.set('approval_status', f.status);   // the flow of a SARO / Trust Fund / NDRRMC record (those tabs' Status filter)
     return fr_filterParams(p, f);
 }
 
@@ -1140,8 +1073,9 @@ function fr_reload() { return Promise.all([fr_loadCards(), fr_loadTable()]); }
 /* ── Tabs ────────────────────────────────────────────────────────
    A tab is a filter: the Fiscal Year range, the search, Per Page and the Amount Unit stay as they are. What goes is what only makes sense on the tab left —
    the open parent row, the page number, and the Agency (the Trust Fund tab's alone). */
+const fr_tabAllowed = tab => !!FR_TABS[tab] && (FR_SHOW_ALL || tab !== 'all');   // the All tab cannot be opened while it is hidden
 function fr_setTab(tab, load = true) {
-    if (!FR_TABS[tab]) return;
+    if (!fr_tabAllowed(tab)) return;
     const changed = tab !== fr.tab;
     fr.tab = tab;
     const t = FR_TABS[tab];
@@ -1151,9 +1085,6 @@ function fr_setTab(tab, load = true) {
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    const flowTab = FR_FLOW_TABS.includes(tab);
-    $fr('fr-status-group').style.display = flowTab ? '' : 'none';
-    if (!flowTab && fr.status) { fr.status = ''; $fr('fr-status').value = ''; }   // the Status filter stays across the tabs that have it and goes with the All tab
     $fr('fr-agency-group').style.display = tab === 'trust' ? '' : 'none';
     if (tab !== 'trust' && fr.agency) { fr.agency = ''; $fr('fr-agency').value = ''; $fr('fr-agency-clear').hidden = true; }
     $fr('fr-search-label').textContent = t.searchLabel;
@@ -1187,7 +1118,6 @@ function fr_apply() {
     fr.fyTo = to;
     fr.search = $fr('fr-search').value.trim();
     fr.agency = fr.tab === 'trust' ? $fr('fr-agency').value.trim() : '';
-    fr.status = FR_FLOW_TABS.includes(fr.tab) ? $fr('fr-status').value : '';
     fr.limit = parseInt($fr('fr-limit').value) || 10;
     fr.expanded.clear();
     fr_reloadTable();
@@ -1196,7 +1126,7 @@ function fr_apply() {
 
 // Reset empties the filters; the tab stays (it is where you are, not a field)
 function fr_resetFilters() {
-    ['fr-fy-from', 'fr-fy-to', 'fr-search', 'fr-agency', 'fr-status'].forEach(id => { $fr(id).value = ''; });
+    ['fr-fy-from', 'fr-fy-to', 'fr-search', 'fr-agency'].forEach(id => { $fr(id).value = ''; });
     $fr('fr-search-clear').hidden = true;
     $fr('fr-agency-clear').hidden = true;
     $fr('fr-limit').value = '10';
@@ -1240,22 +1170,19 @@ const FR_DOC_ICON = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" 
 
 const fr_vrow = (label, valueHtml) => `<div class="nha-vd-row"><div class="nha-vd-k">${label}</div><div class="nha-vd-v">${valueHtml}</div></div>`;
 const fr_vsec = (title, innerHtml) => `<div class="nha-vd-sec"><h4 class="nha-vd-sec-hd">${title}</h4>${innerHtml}</div>`;
+// a signed amount for the View modal: green +₱… for an increase, red −₱… for a decrease, plain ₱0.00 for nothing
+const fr_signedPeso = v => {
+    const n = parseFloat(v) || 0;
+    return n < 0 ? `<span style="color:var(--afims-danger, #DC3545);">−${fr_esc(fr_pesoFull(-n))}</span>`
+        : n > 0 ? `<span style="color:var(--afims-success, #11A752);">+${fr_esc(fr_pesoFull(n))}</span>` : fr_esc(fr_pesoFull(0));
+};
 const fr_vstat = (label, v) => `<div class="nha-vd-stat"><div class="nha-vd-stat-l">${label}</div><div class="nha-vd-stat-v">${fr_esc(fr_pesoFull(v))}</div></div>`;
 
 /* ── View modal ─────────────────────────────────────────────────
    One modal for every kind, built from GET /fund_tracking/read/{id}: the sections a kind has, in the order of its own page's View Details — a SARO its NCA
    releases, Journal Entry Vouchers and RFA transactions; a Trust Fund its OR records. A SARO, a Trust Fund and an NDRRMC record also show their Part 2 (the projects
-   they are assigned to) and their approval. */
+   they are assigned to). */
 let fr_viewId = null, fr_viewType = '', fr_viewRef = '';
-
-// The buttons of the View modal follow the record: the flow of a SARO / Trust Fund / NDRRMC record shows what the signed-in user may do (Submit for Approval / Return / Approve, and Edit unless it is locked)
-function fr_viewActions(a) {
-    const show = (id, v) => { $fr(id).style.display = v ? '' : 'none'; };
-    show('fr-view-edit', FR_CAN_MANAGE && (!a || a.can_edit));
-    show('fr-view-submit', !!(a && a.can_submit));
-    show('fr-view-return', !!(a && a.can_return));
-    show('fr-view-approve', !!(a && a.can_approve));
-}
 
 async function fr_view(id) {
     window.PagePreloader?.show();
@@ -1269,18 +1196,20 @@ async function fr_view(id) {
         const parent = fr_parentOf(d);
         const kids = fr_kidsOf(d).filter(fr_belongs);   // /read returns every child, Supplemental ones included
         const kidType = FR_KID_TYPE[type];
-        const flow = FR_FLOW_TYPES.includes(type);   // has Part 2 and the approval flow
+        const part2 = FR_PART2_TYPES.includes(type);   // has Part 2 — Fund Allocation and Assignment
         const has = v => v !== null && v !== undefined && String(v).trim() !== '';
 
         // title: "<SARO ID | NCA ID | Reference No. | OR No. | NDRRMC ID> <ref>" and the kind of record as a badge
         $fr('fr-view-title').innerHTML = `${fr_esc(meta.idName)} <span class="nha-vd-ref">${fr_esc(d.reference_id || '#' + d.id)}</span>`
-            + (type ? `<span class="nha-vd-badge nha-bdg nha-bdg-navy">${fr_esc(meta.label.toUpperCase())}</span>` : '')
-            + (flow && d.approval ? ' ' + fr_chip(d.approval) : '');
-        const alloc = flow && Array.isArray(d.allocations) ? d.allocations : [];   // Part 2: the projects it is assigned to
+            + (type ? `<span class="nha-vd-badge nha-bdg nha-bdg-navy">${fr_esc(meta.label.toUpperCase())}</span>` : '');
+        const alloc = part2 && Array.isArray(d.allocations) ? d.allocations : [];   // Part 2: the projects it is assigned to
 
         // a parent with children: what it has received, and (a SARO) what it has left once they are deducted
         const received = type === FR_TRUST || type === 'NDRRMC';   // a fund received other than a SARO — its Part 1 is the funding agreement
-        let html = `<div class="nha-vd-stats">${fr_vstat(type === 'SARO' ? 'SARO Amount' : type === 'NCA' ? 'NCA Amount' : received ? 'Approved Funding Amount' : 'Amount', d.amount)}${kids.length ? fr_vstat(type === 'SARO' ? 'NCA Received' : 'OR Received', fr_sum(kids)) : ''}`
+        // what approved Fund Adjustments & Realignments changed: the amount above stays what was approved at first; the authority is that plus the approved increases / reductions
+        const authorityChanged = part2 && Number(d.authority_adjustment) !== 0 && d.funding_authority !== undefined;
+        const adjs = part2 && Array.isArray(d.fund_adjustments) ? d.fund_adjustments : [];   // the approved requests
+        let html = `<div class="nha-vd-stats">${fr_vstat(type === 'SARO' ? 'SARO Amount' : type === 'NCA' ? 'NCA Amount' : received ? 'Approved Funding Amount' : 'Amount', d.amount)}${authorityChanged ? fr_vstat('Funding Authority (revised)', d.funding_authority) : ''}${kids.length ? fr_vstat(type === 'SARO' ? 'NCA Received' : 'OR Received', fr_sum(kids)) : ''}`
             + `${type === 'SARO' && kids.length ? fr_vstat('Unreleased', (parseFloat(d.amount) || 0) - fr_sum(kids)) : ''}`
             + `${alloc.length ? fr_vstat('Allocated to Projects', d.allocated_total) : ''}`
             // what the RFAs attached to this SARO have taken off it, and what is left (the API works both out of the SARO's ledger; the Amount above is the original)
@@ -1316,7 +1245,7 @@ async function fr_view(id) {
         else if (agency) info.push(fr_vrow('Agency', fr_esc(agency)));
         if (has(d.description)) info.unshift(fr_vrow(type === FR_TRUST ? 'Name / Title' : type === 'SARO' ? 'Purpose / Particulars' : 'Description', `<span style="white-space:pre-line;">${fr_esc(d.description)}</span>`));
         if (has(d.purpose)) info.push(fr_vrow('Purpose', fr_esc(d.purpose)));
-        if (has(d.bank_account_no)) info.push(fr_vrow(type === 'NCA' ? 'Designated Bank' : 'Bank Account No.', fr_esc(d.bank_account_no)));
+        if (has(d.bank_account_no) && type !== 'SARO') info.push(fr_vrow(type === 'NCA' ? 'Designated Bank' : 'Bank Account No.', fr_esc(d.bank_account_no)));
         if (has(d.remarks)) info.push(fr_vrow('Remarks', fr_esc(d.remarks)));
         html += fr_vsec('Fund Information', `<div class="nha-vd-info">${info.join('')}</div>`);
 
@@ -1333,40 +1262,46 @@ async function fr_view(id) {
         }
 
         // Part 2 — Fund Allocation and Assignment (a SARO, a Trust Fund, an NDRRMC record): each project it is assigned to, the project's Approved Budget on the COB (as it was when the
-        // allocation was saved) and what the fund gives it — and its approval: where it is in the flow, and every change so far
-        if (flow) {
+        // allocation was saved) and what the fund gives it
+        if (part2) {
             const fundAmount = type === 'SARO' ? 'SARO Amount' : 'Approved Funding Amount';
             const total = parseFloat(d.allocated_total) || alloc.reduce((t, x) => t + (parseFloat(x.allocated_amount) || 0), 0);
             const left = (parseFloat(d.amount) || 0) - total;
+            // an approved adjustment, or an RFA charged to the SARO, has changed what some project has: show what it was given, what changed, what the RFAs used and what it has now
+            const revised = alloc.some(x => Number(x.adjusted || 0) !== 0 || Number(x.rfa_used || 0) !== 0);   // (an API that sends neither key — table 62 not run yet — leaves the view as it was)
+            const sumOf = k => alloc.reduce((t, x) => t + (parseFloat(x[k]) || 0), 0);
             html += fr_vsec(`Fund Allocation and Assignment (${alloc.length})`, alloc.length
                 ? `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
-                    <thead><tr><th>Project</th><th>Program › Sub-Program</th><th class="r">Approved Budget (COB)</th><th class="r">Allocated Amount</th></tr></thead>
+                    <thead><tr><th>Project</th><th>Program › Sub-Program</th><th class="r">Approved Budget (COB)</th><th class="r">Allocated Amount</th>${revised
+                        ? '<th class="r" title="What approved Fund Adjustments & Realignments added to (+) or took off (−) the project">Adjusted</th><th class="r" title="What the RFAs charged to this SARO have used of the project">Used by RFAs</th><th class="r" title="Allocated Amount + Adjusted − Used by RFAs: what the project has now">Current Fund Assignment</th>' : ''}</tr></thead>
                     <tbody>${alloc.map(x => `<tr>
-                        <td>${fr_esc(x.project_name || x.project_code)}<div class="nha-vd-muted nha-mono" style="font-size:11px;">${fr_esc(x.project_code)}</div></td>
+                        <td>${fr_esc(x.project_name || x.project_code)}${x.from_adjustment ? ' <span class="nha-vd-muted" style="font-size:11px;">via adjustment</span>' : ''}<div class="nha-vd-muted nha-mono" style="font-size:11px;">${fr_esc(x.project_code)}</div></td>
                         <td>${fr_esc([x.program_name || x.program_code, x.sub_program_name || x.sub_program_code].filter(Boolean).join(' › ')) || fr_dash}</td>
                         <td class="r">${x.approved_budget === null || x.approved_budget === undefined ? '—' : fr_esc(fr_pesoFull(x.approved_budget))}</td>
-                        <td class="r">${fr_esc(fr_pesoFull(x.allocated_amount))}</td>
+                        <td class="r">${fr_esc(fr_pesoFull(x.allocated_amount))}</td>${revised
+                            ? `<td class="r">${fr_signedPeso(x.adjusted)}</td><td class="r">${Number(x.rfa_used) ? fr_signedPeso(-Number(x.rfa_used)) : '—'}</td><td class="r"><strong>${fr_esc(fr_pesoFull(x.current_assignment))}</strong></td>` : ''}
                     </tr>`).join('')}
-                    <tr class="nha-vd-total"><td colspan="3">Total allocated</td><td class="r">${fr_esc(fr_pesoFull(total))}</td></tr>
-                    <tr class="nha-vd-total muted"><td colspan="3">Not yet allocated (${fundAmount} less the total)</td><td class="r">${fr_esc(fr_pesoFull(left))}</td></tr>
+                    <tr class="nha-vd-total"><td colspan="3">Total allocated</td><td class="r">${fr_esc(fr_pesoFull(total))}</td>${revised
+                        ? `<td class="r">${fr_signedPeso(sumOf('adjusted'))}</td><td class="r">${sumOf('rfa_used') ? fr_signedPeso(-sumOf('rfa_used')) : '—'}</td><td class="r">${fr_esc(fr_pesoFull(sumOf('current_assignment')))}</td>` : ''}</tr>
+                    <tr class="nha-vd-total muted"><td colspan="3">Not yet allocated (${fundAmount} less the total)</td><td class="r">${fr_esc(fr_pesoFull(left))}</td>${revised ? '<td colspan="3"></td>' : ''}</tr>
                     </tbody></table></div>`
-                : `<div class="nha-vd-info"><span class="nha-vd-muted">No project has been assigned to this ${fr_esc(fr_label(type))} yet${d.approval && d.approval.legacy ? ' — it was saved before the Fund Allocation and Assignment existed. Edit it to add them' : ''}.</span></div>`);
+                : `<div class="nha-vd-info"><span class="nha-vd-muted">No project has been assigned to this ${fr_esc(fr_label(type))} yet.</span></div>`);
 
-            const ap = d.approval, hist = Array.isArray(d.status_history) ? d.status_history : [];
-            if (ap) {
-                const rows = [fr_vrow('Status', fr_chip(ap) + (ap.legacy ? ' <span class="nha-vd-muted">saved before approvals were introduced — treated as approved</span>' : ''))];
-                if (ap.status === 'RETURNED' && ap.remarks) rows.push(fr_vrow('Returned because', `<span style="white-space:pre-line;">${fr_esc(ap.remarks)}</span>`));
-                if (ap.status === 'FOR_APPROVAL') rows.push(fr_vrow('Waiting for', `<span class="nha-vd-muted">${ap.can_approve ? 'you — Approve or Return it' : 'its approver — it is locked until then'}</span>`));
-                html += fr_vsec('Approval', `<div class="nha-vd-info">${rows.join('')}</div>`
-                    + (hist.length ? `<div class="nha-vd-tbl-wrap" style="margin-top:10px;"><table class="nha-vd-tbl">
-                        <thead><tr><th>Date</th><th>Status</th><th>By</th><th>Remarks</th></tr></thead>
-                        <tbody>${hist.map(h => `<tr>
-                            <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(h.changed_at))}</td>
-                            <td>${fr_esc(h.label || h.status)}</td>
-                            <td>${h.changed_by_name ? fr_esc(h.changed_by_name) : fr_dash}</td>
-                            <td>${h.remarks ? `<span style="white-space:pre-line;">${fr_esc(h.remarks)}</span>` : fr_dash}</td>
-                        </tr>`).join('')}</tbody></table></div>` : ''));
+            // the approved Fund Adjustments & Realignments of this fund — each with what it did to the projects' fund assignment (before → after, as it was approved)
+            if (adjs.length) {
+                const ADJ_BDG = { REALIGNMENT: 'nha-bdg-purple', INCREASE: 'nha-bdg-green', REDUCTION: 'nha-bdg-amber' };
+                html += fr_vsec(`Fund Adjustments & Realignments (${adjs.length})`, `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
+                    <thead><tr><th>Adjustment No.</th><th>Approved</th><th>Type</th><th>Project Fund Assignment</th><th class="r">Amount</th><th>Reason</th></tr></thead>
+                    <tbody>${adjs.map(a => `<tr>
+                        <td><span class="nha-mono">${fr_esc(a.adjustment_no)}</span>${a.document_ref_no ? `<div class="nha-vd-muted" style="font-size:11px;">${fr_esc(a.document_ref_no)}</div>` : ''}</td>
+                        <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(a.decided_at || a.adjustment_date))}</td>
+                        <td><span class="nha-bdg ${ADJ_BDG[a.adjustment_type] || 'nha-bdg-gray'} nha-bdg-xs">${fr_esc(a.type_label || a.adjustment_type)}</span></td>
+                        <td>${(a.lines || []).map(l => `<div>${fr_esc(l.project_name || l.project_code)} <span class="nha-vd-muted nha-mono" style="font-size:11px;">${fr_esc(fr_pesoFull(l.current_assignment))} → ${fr_esc(fr_pesoFull(l.revised_assignment))}</span></div>`).join('') || fr_dash}</td>
+                        <td class="r">${a.adjustment_type === 'REALIGNMENT' ? fr_esc(fr_pesoFull(a.amount)) : fr_signedPeso(a.adjustment_type === 'REDUCTION' ? -a.amount : a.amount)}</td>
+                        <td>${a.reason ? `<span style="white-space:pre-line;">${fr_esc(a.reason)}</span>` : fr_dash}</td>
+                    </tr>`).join('')}</tbody></table></div>`);
             }
+
         }
 
         // the NCAs released under this SARO / the ORs received under this Trust Fund
@@ -1398,7 +1333,7 @@ async function fr_view(id) {
                         <td>${j.particulars ? fr_esc(j.particulars) : fr_dash}</td>
                         <td class="r">${fr_esc(fr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : `<div class="frv-info"><span class="frv-muted">No Journal Entry Voucher is connected to this NCA yet. Use <b>Create JEV</b> in this NCA's Actions menu, or enter this NCA's number (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
+                : `<div class="nha-vd-info"><span class="nha-vd-muted">No Journal Entry Voucher is connected to this NCA yet. Use <b>Create JEV</b> in this NCA's Actions menu, or enter this NCA's number (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
@@ -1442,7 +1377,7 @@ async function fr_view(id) {
 
         $fr('fr-view-body').innerHTML = html;
         $fr('fr-view-body').scrollTop = 0;
-        fr_viewActions(flow ? d.approval || null : null);
+        $fr('fr-view-edit').style.display = FR_CAN_MANAGE ? '' : 'none';
         fr_openOverlay('fr-view-ov');
     } catch (e) {
         fr_toast(e.message, 'error');
@@ -1523,75 +1458,6 @@ function fr_addOr(id) {
     if (!id || !FR_CAN_MANAGE) return;
     const tf = fr_findRecord(id);
     return fr_openType('OR', { parent: { id, reference_id: tf ? tf.reference_id : '', agency_name: tf ? fr_agencyName(tf) : '', type: 'TRUST FUND' } });
-}
-
-/* ── The flow of a SARO / Trust Fund / NDRRMC record: Submit for Approval / Approve / Return ──────────────────────────────────────────
-   POST /fund_tracking/submit|approve|return/{id}. The API decides who may (the Financial Management Department — rc_code 35-074-0000000-032, rc_id 013 — or the admin / superadmin, the same for the three kinds;
-   the For Approval status's next actors in Settings are no longer consulted) and re-checks everything, so a refusal comes back with its reason and is shown as it comes (a submit with an incomplete Part 1 / Part 2 says what is
-   missing — Edit the record and finish it). An approve asks first, a return asks for the reason. After either, the cards and the table refresh, staying on the current page. */
-// what the record is called in the messages: "SARO", "Trust Fund", "NDRRMC"
-function fr_flowName(id) {
-    const rec = fr_findRecord(Number(id));
-    const t = rec ? fr_typeCode(rec) : (Number(id) === fr_viewId ? fr_viewType : '');
-    return FR_FLOW_TYPES.includes(t) ? fr_label(t) : 'Record';
-}
-async function fr_flow(url, body, done) {
-    window.PagePreloader?.show();
-    try {
-        const json = await fr_api(url, { method: 'POST', body: JSON.stringify(body || {}) });
-        fr_toast(json.message || done, 'success');
-        await fr_reload();
-        return true;
-    } catch (e) {
-        fr_toast(e.message, 'error');
-        return false;
-    } finally {
-        window.PagePreloader?.hide();
-    }
-}
-
-function fr_submitFund(id) {
-    if (!FR_CAN_MANAGE) return;
-    const name = fr_flowName(id);
-    fr_closeOverlay('fr-view-ov');
-    return fr_flow(FR_U.submit(Number(id)), {}, name + ' submitted for approval.');
-}
-
-let fr_decId = 0, fr_decKind = '';
-function fr_decide(id, kind) {
-    fr_decId = Number(id);
-    fr_decKind = kind === 'return' ? 'return' : 'approve';
-    const rec = fr_findRecord(fr_decId);
-    const ref = (rec && rec.reference_id) || (fr_decId === fr_viewId ? fr_viewRef : '#' + fr_decId);
-    const approve = fr_decKind === 'approve';
-    const name = fr_flowName(fr_decId);
-    $fr('fr-dec-title').textContent = (approve ? 'Approve' : 'Return') + ' ' + name + ' ' + ref;
-    $fr('fr-dec-msg').textContent = approve
-        ? `Approve this ${name}? It is then final: the ${name} and the projects it is assigned to can still be corrected with Edit, but it cannot go back to a draft.`
-        : `The ${name} goes back to its preparer, who can correct it and submit it again. Tell them what has to be corrected.`;
-    $fr('fr-dec-remarks-group').style.display = approve ? 'none' : '';
-    $fr('fr-dec-remarks').value = '';
-    $fr('fr-dec-err').style.display = 'none';
-    $fr('fr-dec-ok').textContent = approve ? 'Approve' : 'Return to Preparer';
-    fr_closeOverlay('fr-view-ov');
-    fr_openOverlay('fr-dec-ov');
-    if (!approve) setTimeout(() => $fr('fr-dec-remarks').focus(), 0);
-}
-
-async function fr_decideSubmit() {
-    if (!fr_decId) return;
-    const approve = fr_decKind === 'approve';
-    const remarks = $fr('fr-dec-remarks').value.trim();
-    if (!approve && !remarks) {
-        $fr('fr-dec-err').textContent = 'Enter the reason for returning the ' + fr_flowName(fr_decId) + '.';
-        $fr('fr-dec-err').style.display = 'block';
-        return;
-    }
-    $fr('fr-dec-ok').disabled = true;
-    const name = fr_flowName(fr_decId);
-    const ok = await fr_flow(approve ? FR_U.approve(fr_decId) : FR_U.ret(fr_decId), approve ? {} : { remarks }, name + (approve ? ' approved.' : ' returned.'));
-    $fr('fr-dec-ok').disabled = false;
-    if (ok) fr_closeOverlay('fr-dec-ov');
 }
 
 /* ── Delete ─────────────────────────────────────────────────────
@@ -1781,7 +1647,7 @@ function fr_bind() {
 
     $fr('fr-apply').addEventListener('click', fr_apply);
     $fr('fr-reset').addEventListener('click', fr_resetFilters);
-    ['fr-fy-from', 'fr-fy-to', 'fr-limit', 'fr-status'].forEach(id => $fr(id).addEventListener('change', fr_apply));
+    ['fr-fy-from', 'fr-fy-to', 'fr-limit'].forEach(id => $fr(id).addEventListener('change', fr_apply));
     $fr('fr-unit').addEventListener('change', e => fr_setUnit(e.target.value));
 
     // the two search boxes — the reference, and (Trust Fund tab) the agency: typing searches after a short pause
@@ -1798,13 +1664,6 @@ function fr_bind() {
     $fr('fr-view-close').addEventListener('click', () => fr_closeOverlay('fr-view-ov'));
     $fr('fr-view-done').addEventListener('click', () => fr_closeOverlay('fr-view-ov'));
     $fr('fr-view-edit').addEventListener('click', () => fr_edit(fr_viewId, fr_viewType));
-    $fr('fr-view-submit').addEventListener('click', () => fr_submitFund(fr_viewId));
-    $fr('fr-view-approve').addEventListener('click', () => fr_decide(fr_viewId, 'approve'));
-    $fr('fr-view-return').addEventListener('click', () => fr_decide(fr_viewId, 'return'));
-
-    $fr('fr-dec-close').addEventListener('click', () => fr_closeOverlay('fr-dec-ov'));
-    $fr('fr-dec-cancel').addEventListener('click', () => fr_closeOverlay('fr-dec-ov'));
-    $fr('fr-dec-ok').addEventListener('click', fr_decideSubmit);
 
     $fr('fr-pick-close').addEventListener('click', () => fr_closeOverlay('fr-pick-ov'));
     $fr('fr-pick-cancel').addEventListener('click', () => fr_closeOverlay('fr-pick-ov'));
@@ -1820,17 +1679,18 @@ function fr_bind() {
     $fr('fr-xm-submit').addEventListener('click', fr_exportSubmit);
 
     document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { fr_closeMenus(); ['fr-view-ov', 'fr-pick-ov', 'fr-xm-ov', 'fr-dec-ov'].forEach(fr_closeOverlay); }
+        if (e.key === 'Escape') { fr_closeMenus(); ['fr-view-ov', 'fr-pick-ov', 'fr-xm-ov'].forEach(fr_closeOverlay); }
     });
 }
 
 /* ── Bootstrap ──────────────────────────────────────────────── */
 async function fr_boot() {
     fr_bind();
-    // ?tab=saro|trust|ndrrmc opens that tab (a link from elsewhere; nca is the SARO tab — an NCA is part of its SARO); anything else is All
+    // ?tab=saro|trust|ndrrmc opens that tab (a link from elsewhere; nca is the SARO tab — an NCA is part of its SARO); anything else is the first tab
+    // (SARO while the All tab is hidden — FR_SHOW_ALL — otherwise All; ?tab=all opens All only when it is shown)
     let want = new URLSearchParams(window.location.search).get('tab');
     if (want === 'nca') want = 'saro';
-    fr_setTab(FR_TABS[want] ? want : 'all', false);   // draws the columns, the notice and the cards for it — the load below is its first
+    fr_setTab(fr_tabAllowed(want) ? want : (FR_SHOW_ALL ? 'all' : 'saro'), false);   // draws the columns, the notice and the cards for it — the load below is its first
     fr_loadTable();
     fr_loadCards();
     await Promise.all([fr_loadYears(), fr_checkTypes(), fr_loadAgencies()]);

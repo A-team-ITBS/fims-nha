@@ -47,6 +47,17 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-root .cb-unposted-banner { display: none; background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); }
     #cb-root .cb-unposted-banner.show { display: block; }
     #cb-root .cb-unposted-banner ul { margin: 8px 0 0; padding-left: 20px; }
+
+    /* Closing-scheduled banner (amber) + the Announce modal */
+    #cb-root .cb-schedule-banner { display: none; background: var(--afims-warning-soft, #FEF3C7); border-left: 4px solid var(--afims-warning, #F59E0B); color: var(--afims-warning-text, #92400E); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); }
+    #cb-root .cb-schedule-banner.show { display: block; }
+    #cb-announce-modal.cb-modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; align-items: center; justify-content: center; }
+    #cb-announce-modal.cb-modal-overlay.show { display: flex; }
+    #cb-announce-modal .cb-modal { background: var(--afims-surface, #fff); color: var(--afims-text, #1A1B21); width: 460px; max-width: 92vw; border-radius: 12px; padding: 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    #cb-announce-modal .cb-modal-title { margin: 0 0 6px; font-size: var(--fs-lg); font-weight: 700; }
+    #cb-announce-modal .cb-modal-sub { margin: 0 0 16px; font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+    #cb-announce-modal .cb-error { display: none; }
+    #cb-announce-modal .cb-error.show { display: block; }
     #cb-root .cb-reverse-btn { margin-left: 10px; padding: 4px 12px; border: 0; border-radius: 6px; background: var(--afims-danger); color: var(--afims-text-on-dark); cursor: pointer; font-size: var(--fs-sm); }
 
     #cb-root .cb-buttons { display: flex; gap: 10px; margin-top: 20px; }
@@ -117,6 +128,11 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         <ul id="cb-unposted-list"></ul>
     </div>
 
+    <!-- CLOSING SCHEDULED banner — set by "Announce Closing": the deadline Accounting was notified of -->
+    <div id="cb-schedule-banner" class="cb-schedule-banner no-print">
+        <strong>⏳ Closing announced:</strong> <span id="cb-schedule-msg"></span>
+    </div>
+
     <!-- FILTERS -->
     <div class="nha-filters no-print">
         <div class="nha-filter-row">
@@ -180,7 +196,23 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
         <div class="cb-buttons no-print">
             <button type="button" id="cb-close-btn" class="cb-btn-primary" disabled>Close Fiscal Year →</button>
+            <button type="button" id="cb-announce-btn" class="cb-btn-secondary" title="Notify Accounting that this book will be closed, and give them a deadline to post/approve pending JEVs">📢 Announce Closing</button>
             <button type="button" id="cb-cancel-btn" class="cb-btn-secondary">Cancel</button>
+        </div>
+    </div>
+
+    <!-- ANNOUNCE CLOSING modal — pick the target cut-off date/time, then notify Accounting -->
+    <div id="cb-announce-modal" class="cb-modal-overlay no-print">
+        <div class="cb-modal">
+            <h3 class="cb-modal-title">Announce Closing</h3>
+            <p class="cb-modal-sub">Notify Accounting that this book will be closed, with a deadline to post or approve any pending Journal Entry Vouchers first. The close itself stays a manual step.</p>
+            <label class="nha-filter-label" for="cb-announce-date">Target close date &amp; time</label>
+            <input type="datetime-local" id="cb-announce-date" class="nha-filter-select" style="width:100%;">
+            <div id="cb-announce-err" class="cb-error" style="margin-top:10px;"></div>
+            <div class="cb-buttons" style="margin-top:16px;">
+                <button type="button" id="cb-announce-confirm" class="cb-btn-primary">Notify Accounting →</button>
+                <button type="button" id="cb-announce-cancel" class="cb-btn-secondary">Cancel</button>
+            </div>
         </div>
     </div>
 
@@ -272,6 +304,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         document.getElementById('cb-success').classList.remove('show');
         document.getElementById('cb-locked-banner').style.display = 'none';
         document.getElementById('cb-unposted').classList.remove('show');
+        document.getElementById('cb-schedule-banner').classList.remove('show');
 
         try {
             const fy = $fy.value;
@@ -306,9 +339,11 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
             const unpostedCount = Number(data.data.unposted_count) || 0;
             showUnposted(data.data.unposted_jevs || [], unpostedCount);
+            showSchedule(data.data.schedule, unpostedCount);
 
             renderTable();
             $closeBtn.disabled = isLocked || accounts.length === 0 || unpostedCount > 0;
+            document.getElementById('cb-announce-btn').disabled = isLocked;  // no point announcing an already-closed book
             $loading.style.display = 'none';
             $form.style.display = 'block';
         } catch (e) {
@@ -340,6 +375,61 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             $list.appendChild(li);
         }
         $box.classList.add('show');
+    }
+
+    // Shows the amber "closing announced" banner when a deadline has been set (Announce Closing).
+    function showSchedule(schedule, unpostedCount) {
+        const $b = document.getElementById('cb-schedule-banner');
+        if (!schedule || !schedule.target_date) { $b.classList.remove('show'); return; }
+        const when = schedule.target_date_fmt || String(schedule.target_date);
+        const who = schedule.announced_by_name ? ` by ${schedule.announced_by_name}` : '';
+        const pending = unpostedCount > 0
+            ? ` ${unpostedCount} Journal Entry Voucher(s) still need posting/approval before then.`
+            : ' All Journal Entry Vouchers are posted — ready to close.';
+        document.getElementById('cb-schedule-msg').textContent =
+            `This book is scheduled to be closed on ${when}${who}. Accounting has been notified.${pending}`;
+        $b.classList.add('show');
+    }
+
+    // ── Announce Closing: pick a target date → notify Accounting ──
+    const $announceModal = document.getElementById('cb-announce-modal');
+    function openAnnounce() {
+        if (!$bid.value) { showError('Select a book first.'); return; }
+        const err = document.getElementById('cb-announce-err');
+        err.classList.remove('show'); err.textContent = '';
+        // Default the picker to one week out at 5:00 PM.
+        const d = new Date(); d.setDate(d.getDate() + 7); d.setHours(17, 0, 0, 0);
+        const pad = n => String(n).padStart(2, '0');
+        document.getElementById('cb-announce-date').value =
+            `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        $announceModal.classList.add('show');
+    }
+    function closeAnnounce() { $announceModal.classList.remove('show'); }
+
+    async function submitAnnounce() {
+        const err = document.getElementById('cb-announce-err');
+        const target = document.getElementById('cb-announce-date').value;
+        if (!target) { err.textContent = 'Please pick a target close date and time.'; err.classList.add('show'); return; }
+        const $btn = document.getElementById('cb-announce-confirm');
+        $btn.disabled = true;
+        try {
+            const resp = await fetch(`${API_URL}/closing_balance/announce`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Authorization': `Bearer ${JWT_TOKEN}` },
+                body: JSON.stringify({ fiscal_yr: $fy.value, book_id: $bid.value, target_date: target }),
+            });
+            const data = await resp.json();
+            if (!data.success) { err.textContent = data.message || 'Failed to announce the closing.'; err.classList.add('show'); return; }
+            closeAnnounce();
+            const $ok = document.getElementById('cb-success');
+            document.getElementById('cb-success-msg').textContent = data.message || 'Closing announced. Accounting has been notified.';
+            $ok.classList.add('show');
+            await loadForm();
+        } catch (e) {
+            err.textContent = 'Failed to announce the closing.'; err.classList.add('show');
+        } finally {
+            $btn.disabled = false;
+        }
     }
 
     // Render preview table
@@ -496,10 +586,21 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     $closeBtn.addEventListener('click', closeFiscalYear);
     $reverseBtn.addEventListener('click', reverseClosingBalance);
     $cancelBtn.addEventListener('click', () => window.history.back());
+    document.getElementById('cb-announce-btn').addEventListener('click', openAnnounce);
+    document.getElementById('cb-announce-confirm').addEventListener('click', submitAnnounce);
+    document.getElementById('cb-announce-cancel').addEventListener('click', closeAnnounce);
+    $announceModal.addEventListener('click', e => { if (e.target === $announceModal) closeAnnounce(); });
 
     // Init
     (async function init() {
         await Promise.all([loadFiscalYears(), loadBooks()]);
+        // Pre-scope from the URL when opened from the Trial Balance's Post-Closing stage
+        // (ClosingBalancePage?fiscal_yr=…&book_id=…): select the same Fiscal Year / Book and load its
+        // preview straight away, so the two pages stay on the same scope.
+        const qp = new URLSearchParams(location.search);
+        const qfy = qp.get('fiscal_yr'), qbook = qp.get('book_id');
+        if (qfy && [...$fy.options].some(o => o.value === qfy)) $fy.value = qfy;
+        if (qbook && [...$bid.options].some(o => o.value === qbook)) { $bid.value = qbook; loadForm(); }
     })();
 })();
 </script>

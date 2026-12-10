@@ -24,6 +24,26 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     #tb-root table.nha-xp-xl { min-width: 760px; }
     #tb-root table.nha-xp-xl td.rn { width: 34px; }
     #tb-root table.nha-xp-xl td.n { white-space: normal; }
+
+    /* Accounting-cycle stage selector — a segmented control (Pre-Closing · Adjusted · Post-Closing). */
+    #tb-root .tb-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; }
+    #tb-root .tb-seg-btn { border: 0; border-left: 1px solid #cbd5e1; background: #fff; color: #475569;
+        font: inherit; font-size: 13px; line-height: 1; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+    #tb-root .tb-seg-btn:first-child { border-left: 0; }
+    #tb-root .tb-seg-btn:hover { background: #f1f5f9; }
+    #tb-root .tb-seg-btn.is-active { background: #1e3a8a; color: #fff; font-weight: 600; }
+    #tb-root .tb-seg-btn.is-active:hover { background: #1e3a8a; }
+    #tb-root .tb-stage-note { margin: 8px 0 0; font-size: 12px; color: #64748b; }
+
+    /* Period Covered — two fixed-width date inputs + a dash (same shape as the Journals page). */
+    #tb-root .nha-filter-group.tb-filter-period { flex: 0 0 auto; min-width: 0; }
+    #tb-root .tb-period { display: flex; align-items: center; gap: 6px; }
+    #tb-root .tb-period input[type="date"] { width: 140px; flex: 0 0 auto; }
+    #tb-root .tb-period-dash { color: #62657E; }
+    /* Print button pushed to the right end of the filter row. */
+    #tb-root .nha-filter-group.tb-filter-print { margin-left: auto; align-self: flex-end; }
+    #tb-root .tb-closing-link { display: inline-block; margin-left: 8px; font-weight: 600; color: #1e3a8a; text-decoration: none; white-space: nowrap; }
+    #tb-root .tb-closing-link:hover { text-decoration: underline; }
 </style>
 
 <div id="tb-root" class="nha-root nha-fs">
@@ -94,6 +114,16 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     <div class="nha-filters no-print">
         <div class="nha-filter-row">
             <div class="nha-filter-group">
+                <label class="nha-filter-label">Stage</label>
+                <!-- The three points of the accounting cycle a Trial Balance is prepared at. The server folds in more
+                     JEV classifications at each stage (see GeneralLedgerService::fetchTrialBalance $stage). -->
+                <div id="tb-stage" class="tb-seg" role="tablist" aria-label="Trial balance stage">
+                    <button type="button" class="tb-seg-btn" data-stage="preclosing"  role="tab">Pre-Closing</button>
+                    <button type="button" class="tb-seg-btn" data-stage="adjusted"     role="tab">Adjusted</button>
+                    <button type="button" class="tb-seg-btn is-active" data-stage="postclosing" role="tab">Post-Closing</button>
+                </div>
+            </div>
+            <div class="nha-filter-group">
                 <label class="nha-filter-label">Fiscal Year</label>
                 <select id="tb-filter-fy" class="nha-filter-select">
                     <option value="">All Years</option>
@@ -102,14 +132,31 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label">Book</label>
                 <select id="tb-filter-book" class="nha-filter-select">
-                    <option value="">Consolidated</option>
+                    <option value="">All Books</option>
                 </select>
+            </div>
+            <!-- Period Covered — narrows the posted GL activity to postings dated within this range
+                 (GeneralLedgerService::fetchTrialBalance $fromDate/$toDate). Opening balances are always kept. -->
+            <div class="nha-filter-group tb-filter-period">
+                <label class="nha-filter-label">Period Covered</label>
+                <div class="tb-period">
+                    <input type="date" id="tb-filter-from" class="nha-filter-select" title="From date">
+                    <span class="tb-period-dash">–</span>
+                    <input type="date" id="tb-filter-to" class="nha-filter-select" title="To date">
+                </div>
             </div>
             <div class="nha-filter-group" hidden>
                 <label class="nha-filter-label">Status</label>
                 <span id="tb-badge" class="nha-bdg nha-bdg-gray">—</span>
             </div>
+            <div class="nha-filter-group tb-filter-print">
+                <button type="button" class="nha-btn" id="tb-print-btn" title="Print the Trial Balance for the current filters">
+                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+                    Print
+                </button>
+            </div>
         </div>
+        <p id="tb-stage-note" class="tb-stage-note"></p>
     </div>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
@@ -120,7 +167,7 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
             </td>
             <td class="nha-fs-title nha-fs-title-lg nha-fs-lh-c">
                 <div>NATIONAL HOUSING AUTHORITY</div>
-                <div>TRIAL BALANCE<span id="tb-report-book"></span></div>
+                <div><span id="tb-report-stage"></span>TRIAL BALANCE<span id="tb-report-book"></span></div>
                 <div>MAIN OFFICE</div>
                 <div class="nha-fs-title-sub"><span id="tb-report-date">—</span></div>
             </td>
@@ -183,6 +230,14 @@ const TB_API  = TB_BASE + '/general_ledger';
 const TB_FY_API = TB_BASE + '/fiscal_year/all';
 const TB_BOOK_API = TB_BASE + '/books/all';
 let tb_books = []; // [{book_id, name}] — kept around to label the report title
+let tb_stage = 'postclosing'; // accounting-cycle stage: 'preclosing' | 'adjusted' | 'postclosing' (default)
+
+// Stage → the title label and the one-line explanation shown under the filters.
+const TB_STAGES = {
+    preclosing:  { label: 'Pre-Closing',  note: 'Unadjusted — opening balances and regular postings only, before any adjusting or closing entries.' },
+    adjusted:    { label: 'Adjusted',     note: 'After adjusting entries (accruals, depreciation, prepayments), but before the year-end closing entries.' },
+    postclosing: { label: 'Post-Closing', note: 'After the year-end closing entries — nominal income and expense accounts are closed out, leaving the real accounts.' },
+};
 
 const $tb = id => document.getElementById(id);
 
@@ -195,8 +250,24 @@ function tb_authFetch(url, opts = {}) {
 
 async function tb_boot() {
     await Promise.all([tb_loadFiscalYears(), tb_loadBooks()]);
+    tb_applyUrlParams();   // deep links (e.g. the "Books closed" notification) scope the page: stage, fiscal_yr, book_id
     tb_bindEvents();
     tb_load();
+}
+
+/* Honour stage / fiscal_yr / book_id from the URL so a link can open the page on an exact scope + stage —
+   used by the Closing Balance "Books closed" notification (TrialBalancePage?stage=postclosing&fiscal_yr=…&book_id=…). */
+function tb_applyUrlParams() {
+    const q = new URLSearchParams(location.search);
+    const stage = q.get('stage');
+    if (stage && TB_STAGES[stage]) {
+        tb_stage = stage;
+        $tb('tb-stage')?.querySelectorAll('.tb-seg-btn').forEach(b => b.classList.toggle('is-active', b.dataset.stage === stage));
+    }
+    const fy = q.get('fiscal_yr');
+    if (fy && [...$tb('tb-filter-fy').options].some(o => o.value === fy)) $tb('tb-filter-fy').value = fy;
+    const book = q.get('book_id');
+    if (book && [...$tb('tb-filter-book').options].some(o => o.value === book)) $tb('tb-filter-book').value = book;
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tb_boot);
 else tb_boot();
@@ -205,6 +276,20 @@ function tb_bindEvents() {
     $tb('tb-refresh')?.addEventListener('click', tb_load);
     $tb('tb-filter-fy')?.addEventListener('change', tb_load);
     $tb('tb-filter-book')?.addEventListener('change', tb_load);
+    $tb('tb-filter-from')?.addEventListener('change', tb_load);
+    $tb('tb-filter-to')?.addEventListener('change', tb_load);
+    // Print button in the filter bar → the same PDF preview the header's Print / Export → PDF opens.
+    $tb('tb-print-btn')?.addEventListener('click', () => tb_openExport('pdf'));
+
+    // Stage segmented control: Pre-Closing · Adjusted · Post-Closing
+    $tb('tb-stage')?.addEventListener('click', e => {
+        const btn = e.target.closest('.tb-seg-btn');
+        if (!btn || btn.dataset.stage === tb_stage) return;
+        tb_stage = btn.dataset.stage;
+        $tb('tb-stage').querySelectorAll('.tb-seg-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+        tb_load();
+    });
+    tb_renderStageNote();
 
     // Print / Export: the header button's menu (PDF | Excel) → the preview modal
     $tb('tb-export')?.addEventListener('click', e => { e.stopPropagation(); tb_toggleMenu($tb('tb-export-menu').style.display === 'none'); });
@@ -256,7 +341,7 @@ async function tb_loadBooks() {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load books.');
         tb_books = json.data ?? [];
-        sel.innerHTML = '<option value="">Consolidated</option>' +
+        sel.innerHTML = '<option value="">All Books</option>' +
             tb_books.map(r => `<option value="${tb_esc(r.book_id)}">${tb_esc(r.name)}</option>`).join('');
     } catch (e) {
         tb_showError('Books: ' + e.message);
@@ -270,9 +355,13 @@ async function tb_load() {
     try {
         const fy   = $tb('tb-filter-fy').value;
         const book = $tb('tb-filter-book').value;
+        const from = $tb('tb-filter-from').value, to = $tb('tb-filter-to').value;
         const params = new URLSearchParams();
         if (fy) params.set('fiscal_yr', fy);
         if (book) params.set('book_id', book);
+        params.set('stage', tb_stage);
+        if (from) params.set('from_date', from);
+        if (to) params.set('to_date', to);
 
         const res  = await tb_authFetch(`${TB_API}/trial-balance?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -281,6 +370,7 @@ async function tb_load() {
 
         tb_renderDate(fy);
         tb_renderBookLabel(book);
+        tb_renderStageNote();
         tb_render(json);
     } catch (e) {
         tb_render({ data: [], total_debit: 0, total_credit: 0, balanced: true });
@@ -290,11 +380,20 @@ async function tb_load() {
     }
 }
 
-/* "As of December 31, {fiscal_yr}" when one year is picked; otherwise today's date (an all-years
-   trial balance is a running snapshot, not tied to one fiscal year-end). */
+/* The report's date line. With a Period Covered it reads the range ("For the period … to …" / "As of …" /
+   "From …"); otherwise "As of December 31, {fiscal_yr}" for one year, or today's date for all-years. */
 function tb_renderDate(fiscalYr) {
-    const d = fiscalYr ? new Date(Number(fiscalYr), 11, 31) : new Date();
-    $tb('tb-report-date').textContent = d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    const from = $tb('tb-filter-from').value, to = $tb('tb-filter-to').value;
+    const fmt = s => new Date(s + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    let text;
+    if (from && to)      text = `For the period ${fmt(from)} to ${fmt(to)}`;
+    else if (to)         text = `As of ${fmt(to)}`;
+    else if (from)       text = `From ${fmt(from)}`;
+    else {
+        const d = fiscalYr ? new Date(Number(fiscalYr), 11, 31) : new Date();
+        text = d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    }
+    $tb('tb-report-date').textContent = text;
 }
 
 /* "TRIAL BALANCE — CISFA" when one book is picked; plain "TRIAL BALANCE" for all books combined. */
@@ -302,6 +401,31 @@ function tb_renderBookLabel(bookId) {
     const book = tb_books.find(b => String(b.book_id) === String(bookId));
     $tb('tb-report-book').textContent = book ? ` — ${book.name}` : '';
 }
+
+/* The selected stage: a one-line explanation under the filters, and the "POST-CLOSING " prefix on the printed title.
+   On Post-Closing it also links to the Closing Balance Entry page — the tool that actually posts the year-end
+   CLOSING JEV this stage reflects (ClosingBalanceService; its JEV is jev_classification 'CLOSING', which is exactly
+   what this stage folds in). The link carries the current Fiscal Year / Book so that page opens on the same scope. */
+function tb_renderStageNote() {
+    const s = TB_STAGES[tb_stage] || TB_STAGES.postclosing;
+    const note = $tb('tb-stage-note');
+    if (note) {
+        let html = tb_esc(s.note);
+        if (tb_stage === 'postclosing') {
+            const p = new URLSearchParams();
+            const fy = $tb('tb-filter-fy').value, book = $tb('tb-filter-book').value;
+            if (fy) p.set('fiscal_yr', fy);
+            if (book) p.set('book_id', book);
+            const qs = p.toString();
+            html += ` <a href="ClosingBalancePage${qs ? '?' + qs : ''}" class="tb-closing-link">Open Closing Balance Entry →</a>`;
+        }
+        note.innerHTML = html;
+    }
+    $tb('tb-report-stage').textContent = s.label.toUpperCase() + ' ';
+}
+
+/* The stage label for file names / titles: "Pre-Closing" → "Pre-Closing". */
+function tb_stageLabel() { return (TB_STAGES[tb_stage] || TB_STAGES.postclosing).label; }
 
 /* ── Table ─────────────────────────────────────────────────── */
 let tb_last = { data: [], total_debit: 0, total_credit: 0 }; // last rendered result, reused by the Excel export
@@ -368,8 +492,8 @@ function tb_toggleMenu(open) {
     btn.setAttribute('aria-expanded', 'true');
 }
 
-/* The file name stem both formats share: Trial-Balance_<year | all-years> (the server builds the same one for the PDF). */
-function tb_fileStem() { return 'Trial-Balance_' + ($tb('tb-filter-fy').value || 'all-years'); }
+/* The file name stem both formats share: Trial-Balance_<stage>_<year | all-years> (the PDF keeps the server's own name). */
+function tb_fileStem() { return 'Trial-Balance_' + tb_stageLabel() + '_' + ($tb('tb-filter-fy').value || 'all-years'); }
 
 /* What the server prints: the rows the page loaded + the title block's labels. */
 function tb_printPayload() {
@@ -378,6 +502,7 @@ function tb_printPayload() {
         fiscal_yr: $tb('tb-filter-fy').value,
         as_of: $tb('tb-report-date').textContent,
         book_name: book ? book.name : '',
+        stage_label: tb_stageLabel().toUpperCase(),
         rows: (tb_last.data ?? []).map(r => ({
             major_group: r.major_group, account_group: '', account_group_code: '',
             account_title: r.account_title, account_code: r.account_code, total_debit: r.total_debit, total_credit: r.total_credit,
@@ -409,7 +534,7 @@ async function tb_openExport(format) {
     tb_x.format = format === 'xlsx' ? 'xlsx' : 'pdf';
     const pdf = tb_x.format === 'pdf';
     $tb('tb-x-title').textContent = 'Trial Balance — ' + (pdf ? 'PDF' : 'Excel');
-    $tb('tb-x-info').textContent = $tb('tb-report-date').textContent + ($tb('tb-report-book').textContent || '');
+    $tb('tb-x-info').textContent = tb_stageLabel() + ' · ' + $tb('tb-report-date').textContent + ($tb('tb-report-book').textContent || '');
     $tb('tb-x-print').hidden = !pdf;                       // an Excel file is downloaded, not printed
     $tb('tb-x-download').textContent = pdf ? 'Download PDF' : 'Download Excel';
     tb_xReady(false);
@@ -504,7 +629,7 @@ function tb_excelPreviewHtml() {
     const bookSel = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
     merged('NATIONAL HOUSING AUTHORITY', 'text-align:center;font-weight:700;');
     if (bookSel) merged(String(bookSel.name).toUpperCase(), 'text-align:center;font-weight:700;');
-    merged('TRIAL BALANCE', 'text-align:center;font-weight:700;');
+    merged(tb_stageLabel().toUpperCase() + ' TRIAL BALANCE', 'text-align:center;font-weight:700;');
     merged($tb('tb-report-date').textContent, 'text-align:center;font-weight:700;');
     row('<td></td><td></td><td></td><td></td>');
     const hd = 'font-weight:700;text-align:center;vertical-align:middle;border:1px solid #000;border-left:2px solid #000;';
@@ -558,7 +683,7 @@ function tb_buildWorkbook() {
     const bookSel = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
     title('NATIONAL HOUSING AUTHORITY');
     if (bookSel) title(String(bookSel.name).toUpperCase());
-    title('TRIAL BALANCE');
+    title(tb_stageLabel().toUpperCase() + ' TRIAL BALANCE');
     title($tb('tb-report-date').textContent);
     ws.addRow([]);
 

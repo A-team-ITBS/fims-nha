@@ -148,6 +148,10 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate { grid-column: 2; grid-row: 1; padding-right: 14px; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
 #vr-root .vje-ded-row[data-vat="1"] .vr-vat-rate input, #vr-root .vje-ded-row[data-vat="1"] .vr-vat-wamt input { text-align: right; }
+/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: vje_recalcDeductions reads them) */
+#vr-root .vje-ded-row[data-vat="1"] > .vr-vat-rate, #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-wamt, #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { display: none; }
+/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
+#vr-root .vje-ded-row[data-vat="1"][data-vat-type="exclusive"] > .vr-vat-rate, #vr-root .vje-ded-row[data-vat="1"][data-vat-type="exclusive"] > .vr-vat-wamt { display: block; }
 #vr-root .vje-ded-row[data-vat="1"] > .vje-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
 #vr-root .vje-ded-row[data-vat="1"] > .vr-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
 #vr-root .vr-vat-info input { width: 110px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent !important; font-size:var(--fs-sm); text-align: right; color: inherit; }
@@ -603,6 +607,7 @@ function vr_render(dv) {
                     <div class="vr-a-f"><dt>PO / Contract</dt><dd>${vr_esc(dv.po_number) || '—'}${Number(dv.po_amount) > 0 ? ` <small>(${vr_peso(dv.po_amount)})</small>` : ''}</dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Status</dt><dd><span class="nha-bdg ${vr_statusClass(dv.status)}">${vr_esc(dv.status === 'REJECTED' ? 'RETURNED' : dv.status)}</span></dd></div>
                     <div class="vr-a-f vr-a-full"><dt>Particulars</dt><dd class="vr-particulars" style="font-weight:400;">${vr_esc(dv.particulars) || '—'}</dd></div>
+                    ${[true, 't', 'true', 1, '1'].includes(dv.is_billing) ? `<div class="vr-a-f vr-a-full"><dt>Project Billing Voucher</dt><dd><span class="nha-bdg nha-bdg-blue">Yes — contractor's progress billing</span></dd></div>` : ''}
                 </div>`}
             </div>
         </div>
@@ -1332,6 +1337,11 @@ function vje_addVatLine(idx, d, saved) {
     div.querySelector('.vje-ded-rate').addEventListener('input', () => vje_recalcDeductions());
     div.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener('change', () => {
         div.dataset.vatType = r.value;
+        // Exclusive shows Rate/Amount and defaults the rate to the statutory 12%; leaving Exclusive
+        // clears it, since the Rate/Amount inputs are hidden for the other options.
+        const rateEl = div.querySelector('.vje-ded-rate');
+        if (r.value === 'exclusive') { if (!rateEl.value) rateEl.value = VJE_VAT_RATE; }
+        else rateEl.value = '';
         vje_recalcDeductions(); // vje_syncVat() + vje_syncAtcBases(): the ATC rows follow the new base, keeping their split
     }));
     vje_recalcDeductions();
@@ -1651,6 +1661,14 @@ const VJE_AP_ROOT = '2-01-01-010';
 function vje_apDefaultCode() { return vje_dv?.vendor_ap_account_code || VJE_AP_ROOT; }
 function vje_isApSl(code) { return String(code || '').startsWith(VJE_AP_ROOT + '-'); }
 
+/* A DV with a PO / Contract (typed on the DV, or carried by any of its RFAs) pays a liability already booked when the PO's delivery
+   / the contract's accomplishment was accepted (IAR / Infra IAR pro-forma: Dr the expense or asset, Cr "Accounts Payable 1"). So its
+   debit is that payable — GL 2-01-01-010, SL 2-01-01-010-01 Accounts Payable 1 — not the RFA's expense account again. */
+const VJE_AP1_SL = '2-01-01-010-01';
+function vje_hasPoContract(dv) {
+    return !!(String(dv?.po_number || '').trim() || (dv?.rfas ?? []).some(r => String(r.po_number || '').trim()));
+}
+
 /** Sets a line's account: an Accounts Payable sub-ledger code goes into slCode (the box shows its GL), anything else goes in the box. */
 function vje_setLineAccount(tr, code) {
     const input = tr.querySelector('.vje-acct-code');
@@ -1769,7 +1787,9 @@ function vje_syncAutoLines() {
     }
     const gross = Number(vje_dv?.gross_amount) || 0;
 
-    vje_upsertAutoLine('dr', { account_code: vje_dv?.account_code || '', debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
+    // PO / Contract: Dr Accounts Payable 1 (see VJE_AP1_SL), else the DV's own Account Code.
+    const drCode = vje_hasPoContract(vje_dv) ? VJE_AP1_SL : (vje_dv?.account_code || '');
+    vje_upsertAutoLine('dr', { account_code: drCode, debit: gross, credit: 0, description: vje_dv?.claimant_name || '' });
 
     // Reads the LIVE Deduction grid (vje_vatEditor()/vje_taxesEditor()), not a static vje_dv.deductions snapshot —
     // Accounting can now add/change/remove rows here, see vje_addDeductionLine()'s doc comment.
@@ -2124,10 +2144,13 @@ function vr_rfaBreakdownHtml(dv) {
     const gross = Number(dv.gross_amount) || 0;
     // An Admin Fee DV (dv.admin_fee, AdminFeeService::forDv()): ONE account line = the fee, on the billing's RFA (locked; the fee does not
     // use the RFA's balance) — its account is the saved entry's debit (dv.account_code, AdminFeeService::entryFor()), not a spread over the RFA's lines.
+    // The RFA's remaining balance is shown like any other DV's (for reference — the fee does not reduce it).
     if (dv.admin_fee) {
         const code = dv.account_code || '';
         const desc = dv.account_title || (VJE_COA.find(a => a.account_code === code) || {}).account_title || '';
         const rfaNos = (dv.rfas ?? []).map(r => vr_esc(r.allocation_number)).join(', ') || vr_esc(dv.admin_fee.rfa_number || '—');
+        const rfaBal = (dv.rfas ?? []).reduce((a, r) => a + (Number(r.remaining_balance) || 0), 0);
+        const balTxt = (dv.rfas ?? []).length ? vr_peso(rfaBal) : '—';
         return `<table class="vr-bd-table">
             <thead><tr>
                 <th style="text-align:left;">Account Code &ndash; Description</th>
@@ -2139,12 +2162,13 @@ function vr_rfaBreakdownHtml(dv) {
             <tbody><tr>
                 <td>${[code, desc].filter(Boolean).map(vr_esc).join(' - ') || '—'}</td>
                 <td>${rfaNos}</td>
-                <td class="vr-bd-muted" style="text-align:right;">billing's RFA — not used</td>
+                <td style="text-align:right;">${balTxt}</td>
                 <td><span class="vr-bd-amt">${vr_fmtNum(gross)}</span></td>
                 <td></td>
             </tr></tbody>
             <tfoot><tr class="vr-bd-gross">
-                <td colspan="3"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td colspan="2"><b>Gross amount</b> &middot; administration fee on billing DV ${vr_esc(dv.admin_fee.billing_dv_no || '')}</td>
+                <td class="vr-bd-muted">${balTxt}</td>
                 <td><b>${vr_peso(gross)}</b></td>
                 <td></td>
             </tr></tfoot>
@@ -2240,6 +2264,8 @@ function vr_acctEntryHtml(dv) {
     });
     if (!drs.length && gross > 0) drs.push({ code: dv.account_code || '', desc: dv.account_title || title(dv.account_code) || dv.claimant_name || '', amt: gross });
     if (!drs.length) return '';
+    // PO / Contract: every RFA line debits Accounts Payable 1 instead (one row once grouped) — see VJE_AP1_SL.
+    if (vje_hasPoContract(dv)) drs.forEach(d => { d.code = VJE_AP1_SL; d.desc = title(VJE_AP1_SL) || 'Accounts Payable 1'; });
 
     let credited = 0;
     (dv.deductions ?? []).forEach(d => {
@@ -2281,13 +2307,20 @@ function vr_acctEntryHtml(dv) {
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
     const totalDr = drs.reduce((x, d) => x + d.amt, 0), totalCr = crs.reduce((x, d) => x + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
+    // An Accounts Payable sub-ledger (e.g. 2-01-01-010-01 Accounts Payable 1): the GL on the line, the SL under it — as in the grid (vje_renderSlLine()).
+    const acctCells = (r, cr) => {
+        const code = String(r.code || '');
+        if (!vje_isApSl(code)) return `<td>${vr_esc(code)}</td><td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(r.desc)}</td>`;
+        return `<td>${VJE_AP_ROOT}<div class="vje-sl-line"><span>SL</span>${vr_esc(code)}</div></td>`
+            + `<td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(title(VJE_AP_ROOT) || 'Accounts Payable')}<div class="vje-sl-line"><em>${vr_esc(r.desc)}</em></div></td>`;
+    };
     return `<div class="vr-doc-section">
         <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>
-                ${drsGrouped.map(d => `<tr><td>${vr_esc(d.code)}</td><td>${vr_esc(d.desc)}</td><td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
-                ${crsGrouped.map(c => `<tr><td>${vr_esc(c.code)}</td><td class="vr-ap-cr">${vr_esc(c.desc)}</td><td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
+                ${drsGrouped.map(d => `<tr>${acctCells(d, false)}<td>${vr_fmtNum(d.amt)}</td><td></td></tr>`).join('')}
+                ${crsGrouped.map(c => `<tr>${acctCells(c, true)}<td></td><td>${vr_fmtNum(c.amt)}</td></tr>`).join('')}
                 <tr class="vr-ap-total${bad ? ' vr-ap-bad' : ''}"><td></td><td>Total</td><td>${vr_fmtNum(totalDr)}</td><td>${vr_fmtNum(totalCr)}</td></tr>
             </tbody>
         </table></div>

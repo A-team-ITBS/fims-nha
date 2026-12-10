@@ -59,8 +59,8 @@ class BankReconciliationService
         return json_encode(['success' => false, 'message' => $message]);
     }
 
-    // ── Listing: one row per saved reconciliation (every month, newest first), plus one "not yet
-    //    reconciled" row for a bank account that has none ──
+    // ── Listing: one row per saved reconciliation only (every month, newest first). Bank accounts with no
+    //    reconciliation yet are NOT listed — you create one from the "+ Bank Recon" button (pick bank + period). ──
     public function getList(array $params)
     {
         $search = trim((string) ($params['search'] ?? ''));
@@ -80,7 +80,7 @@ class BankReconciliationService
                     r.approval_status_id, ast.name AS approval_status, ast.color AS approval_color,
                     r.jev_id, r.jev_no, jst.name AS jev_status
              FROM {$this->tableBankAccounts} ba
-             LEFT JOIN {$this->tableRecon} r ON r.bank_account_id = ba.bank_account_id
+             JOIN {$this->tableRecon} r ON r.bank_account_id = ba.bank_account_id
              LEFT JOIN {$this->tableSettingsStatus} ast ON ast.id = r.approval_status_id
              LEFT JOIN {$this->tableJev} jv ON jv.jev_id = r.jev_id
              LEFT JOIN {$this->tableSettingsStatus} jst ON jst.id = jv.status_id

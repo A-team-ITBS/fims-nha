@@ -264,6 +264,19 @@ $_jel_voucherView = 'Voucher';
                         <label>Book <span class="nha-req">*</span></label>
                         <select id="jaf-book"><option value="">Select a book…</option></select>
                     </div>
+                    <!-- Nature of the entry. REGULAR is an ordinary General Journal entry; the rest are the period-end
+                         adjusting (Accrual / Depreciation / Prepayments) and Closing entries that the Trial Balance's
+                         Pre-Closing · Adjusted · Post-Closing stages separate on. -->
+                    <div class="nha-fg" style="max-width:220px;">
+                        <label>Classification <span class="nha-req">*</span></label>
+                        <select id="jaf-classification">
+                            <option value="REGULAR">Regular</option>
+                            <option value="ACCRUAL">Accrual (adjusting)</option>
+                            <option value="DEPRECIATION">Depreciation (adjusting)</option>
+                            <option value="PREPAYMENTS">Prepayments (adjusting)</option>
+                            <option value="CLOSING">Closing</option>
+                        </select>
+                    </div>
                     <div class="nha-fg" style="max-width:240px;">
                         <label>Responsibility Center</label>
                         <select id="jaf-rc"><option value="">— None —</option></select>
@@ -868,7 +881,7 @@ function jaf_ncaBind() {
 jaf_ncaBind();
 
 function jaf_setFieldsDisabled(disabled) {
-    ['jaf-date', 'jaf-book', 'jaf-rc', 'jaf-nca', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
+    ['jaf-date', 'jaf-book', 'jaf-classification', 'jaf-rc', 'jaf-nca', 'jaf-particulars'].forEach(id => { $jel(id).disabled = disabled; });
     jaf_ncaClose(); jaf_ncaSync();   // read-only: no list, no ×
     $jel('jaf-btn-save').style.display = disabled ? 'none' : '';
     $jel('jaf-btn-addline').disabled = disabled;
@@ -892,6 +905,7 @@ async function jaf_openAdd() {
     jaf_hideError();
     $jel('jaf-date').value = new Date().toISOString().slice(0, 10);
     $jel('jaf-book').value = '';
+    $jel('jaf-classification').value = 'REGULAR';
     $jel('jaf-rc').value = '';
     jaf_ncaSet(null);
     $jel('jaf-particulars').value = '';
@@ -1006,6 +1020,7 @@ async function jaf_loadForEdit(jevId, readOnly) {
         $jel('jaf-modal-title').textContent = readOnly ? `View Journal Entry Voucher — ${jel_esc(jev.jev_no)}` : `Edit Journal Entry Voucher — ${jel_esc(jev.jev_no)}`;
         $jel('jaf-date').value = String(jev.jev_date).slice(0, 10);
         $jel('jaf-book').value = jev.book_id || '';
+        $jel('jaf-classification').value = jev.jev_classification || 'REGULAR';
         $jel('jaf-rc').value = (jev.lines ?? []).find(l => l.rc_id)?.rc_id || '';
         // its NCA: the box shows the NCA number the JEV carries — with that NCA's details (the list's own row when it has it, else the one the JEV came
         // with); an ID that no NCA has (it was saved for an NCA that did not exist yet, or the NCA is gone) is kept as it is — just the ID
@@ -1401,6 +1416,7 @@ async function jaf_save() {
     const body = {
         jev_date    : $jel('jaf-date').value,
         book_id     : $jel('jaf-book').value,
+        jev_classification : $jel('jaf-classification').value,
         particulars : $jel('jaf-particulars').value.trim(),
         reference_id     : jaf_ncaSel ? jaf_ncaSel.reference_id : null,
         lines       : jaf_collectLines(),

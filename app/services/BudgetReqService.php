@@ -430,9 +430,17 @@ class BudgetReqService
             $budgetReqProjectId = $projectRow['budget_req_project_id'];
 
             foreach ($project['line_items'] as $lineItem) {
+                // suggested_amount = proposed_amount: a CO line has no Budget Processing step of its own any
+                // more to ever set this otherwise (it auto-approves on submission — submitForReview()'s own
+                // doc comment) — without it, suggested_amount stays the table's default (0) forever, and
+                // every "Available Amount" / "COB Balance" reading it (budget-allocation-form.php,
+                // BudgetLineItemService::approvedConditions()) would too. A COE line is NOT given this here —
+                // its own call sites (addCoeRequest()) leave it unset, same as before, so Budget Processing
+                // still gets to set the Budget Officer's own figure.
                 $lineItemService->create(array_merge($lineItem, [
                     'budget_reference_number' => $budgetReferenceNumber,
                     'budget_req_project_id' => $budgetReqProjectId,
+                    'suggested_amount' => $lineItem['proposed_amount'] ?? $lineItem['amount'] ?? null,
                 ]));
             }
 
