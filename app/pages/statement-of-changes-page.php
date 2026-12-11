@@ -22,6 +22,10 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
     #sc-root .sc-eq-label { padding-left: 24px; }
     #sc-root .sc-eq-gap > td { height: 10px; }
     #sc-root .sc-eq-empty { padding: 16px; }
+    /* Period Covered: two date inputs with a dash between them, sized like the other filter controls */
+    #sc-root .sc-period { display: flex; align-items: center; gap: 6px; }
+    #sc-root .sc-period input { width: 150px; }
+    #sc-root .sc-period-dash { color: var(--afims-text-muted); }
 </style>
 
 <div id="sc-root" class="nha-root nha-fs">
@@ -36,8 +40,9 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">Statement of Changes in Net Assets/Equity</h1>
-            <p class="app-page-subtitle">For the selected fiscal year: the opening balance, the surplus/(deficit) for the period and the
-                closing balance, based on approved and posted Journal Entry Vouchers.</p>
+            <p class="app-page-subtitle">The equity components (Accumulated Surplus, Government Equity, Contributed Capital) rolled forward —
+                the opening balance, the changes during the year and the closing balance — for the selected fiscal year and the year before it,
+                based on approved and posted Journal Entry Vouchers.</p>
         </div>
         <div class="app-page-header-actions">
             <button id="sc-refresh" type="button" class="nha-btn-hdr" title="Refresh">
@@ -49,12 +54,6 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
                 Print / Export &#9662;
             </button>
         </div>
-    </div>
-
-    <!-- ── TABS ───────────────────────────────────────────── -->
-    <div class="nha-tabs no-print" role="tablist">
-        <button type="button" class="nha-tab active" role="tab" id="sc-tab-summary" data-tab="summary" aria-selected="true">Summary</button>
-        <button type="button" class="nha-tab" role="tab" id="sc-tab-scnae" data-tab="scnae" aria-selected="false">SCNAE — Changes in Equity</button>
     </div>
 
     <!-- Format menu of the Print / Export button (fixed, so the banner's rounded corners can't clip it) -->
@@ -88,9 +87,6 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
         </div>
     </div>
 
-    <div id="sc-sample" class="nha-fs-alert nha-fs-alert-warn no-print" style="display:none;">
-        <strong>Sample data.</strong> These figures are made up to show the layout. They are not from the General Ledger.
-    </div>
 
     <!-- Error banner -->
     <div id="sc-error" class="nha-error" style="display:none;">
@@ -108,12 +104,31 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="sc-filter-book">Book</label>
                 <select id="sc-filter-book" class="nha-filter-select">
+                    <option value="">All Books</option>
+                </select>
+            </div>
+            <!-- Period Covered: date range used only for the printed "For the Period …" line; it does not change the computed figures. -->
+            <div class="nha-filter-group-fixed">
+                <label class="nha-filter-label" for="sc-filter-from">Period Covered</label>
+                <div class="sc-period">
+                    <input type="date" id="sc-filter-from" class="nha-filter-select" aria-label="Period covered — from">
+                    <span class="sc-period-dash">–</span>
+                    <input type="date" id="sc-filter-to" class="nha-filter-select" aria-label="Period covered — to">
+                </div>
+            </div>
+            <!-- View mirrors the entity scope (Consolidated = every book, or a single book); kept in step with Book. -->
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="sc-filter-view">View</label>
+                <select id="sc-filter-view" class="nha-filter-select">
                     <option value="">Consolidated</option>
                 </select>
             </div>
-            <div class="nha-filter-group">
-                <label class="nha-filter-label">Status</label>
-                <span id="sc-badge" class="nha-bdg nha-bdg-gray">—</span>
+            <div class="nha-filter-group-actions">
+                <button type="button" id="sc-print" class="nha-btn nha-btn-primary">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+                    Print
+                </button>
+                <button type="button" id="sc-clear" class="nha-btn nha-btn-outline">Clear</button>
             </div>
         </div>
     </div>
@@ -138,28 +153,11 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
         </tr></table>
     </div>
 
-    <!-- ── SCNAE TAB: equity components as columns, prior year above current year, one block per entity ── -->
-    <div id="sc-pane-scnae" style="display:none;">
+    <!-- ── SCNAE: equity components as columns, current year above prior year, one block per entity ── -->
+    <div id="sc-pane-scnae">
         <p class="nha-fs-hint" id="sc-eq-hint"></p>
-        <div id="sc-eq-wrap"></div>
-    </div>
-
-    <!-- ── TABLE ──────────────────────────────────────────── -->
-    <div id="sc-pane-summary" class="nha-table-wrap fims-report-table-wrap">
-        <div class="nha-tbl-scroll fims-report-table-scroll">
-            <table class="nha-tbl fims-report-table">
-                <thead id="sc-thead">
-                    <tr>
-                        <th>Description</th>
-                        <th class="text-end" id="sc-th-consolidated">Consolidated</th>
-                        <th class="text-end" id="sc-th-nha">NHA (Main Office)</th>
-                        <th class="text-end" id="sc-th-prev">Prior Year</th>
-                    </tr>
-                </thead>
-                <tbody id="sc-tbody">
-                    <tr><td colspan="4"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
-                </tbody>
-            </table>
+        <div id="sc-eq-wrap">
+            <div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>
         </div>
     </div>
 
@@ -168,10 +166,28 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
         <p>I HEREBY CERTIFY that the foregoing Statement of Changes in Net Assets/Equity is a true and
             complete statement of the changes in the net assets/equity as shown in the books of accounts, prepared and
             presented in conformity with International Public Sector Accounting Standards (IPSAS).</p>
-        <div class="nha-fs-cert-sig">
-            <div class="nha-fs-cert-line">Signature Over Printed Name</div>
-            <div>Head of Accounting Department</div>
-        </div>
+        <!-- Signatory blocks: Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager) -->
+        <table class="nha-fs-sigs" style="width:100%;margin-top:18px;">
+            <tr>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Certified Correct:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Officer-In-Charge, Accounting Department</div>
+                </td>
+                <td style="width:50%;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Recommending Approval:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>Group Manager, Financial Services Group</div>
+                </td>
+            </tr>
+            <tr>
+                <td colspan="2" style="text-align:center;vertical-align:top;padding:4px 10px 28px;">
+                    <div style="font-weight:700;margin-bottom:40px;">Approved by:</div>
+                    <div style="font-weight:700;text-transform:uppercase;border-top:1px solid #000;padding-top:3px;display:inline-block;min-width:220px;">&nbsp;</div>
+                    <div>General Manager</div>
+                </td>
+            </tr>
+        </table>
     </div>
 
 </div><!-- /#sc-root -->
@@ -183,14 +199,22 @@ $_sc_api = preg_match('~/api$~', $_sc_api) ? $_sc_api : $_sc_api . '/api';
 ═══════════════════════════════════════════════════════════════ */
 
 const SC_BASE = <?= json_encode($_sc_api) ?>;
-const SC_API  = SC_BASE + '/statement_of_changes';
-const SC_CONS_API = SC_BASE + '/statement_of_changes/consolidated';
 const SC_EQUITY_API = SC_BASE + '/statement_of_changes/equity';
 const SC_FY_API   = SC_BASE + '/fiscal_year/all';
 const SC_BOOK_API = SC_BASE + '/books/all';
 
 let sc_books = [];
-let sc_useSample = false;
+let sc_eqData = null;        // the last-loaded /statement_of_changes/equity payload
+let sc_eqEntities = [];      // the entities actually shown (Consolidated + active books)
+
+/* The signatory blocks printed under the certification (the audited NHA SCNAE):
+   Certified Correct (Accounting) · Recommending Approval (Financial Services) · Approved by (General Manager).
+   Titles only — the name line is left blank to be signed. */
+const SC_SIGNATORIES = [
+    { role: 'Certified Correct:',     name: '', title: 'Officer-In-Charge, Accounting Department' },
+    { role: 'Recommending Approval:', name: '', title: 'Group Manager, Financial Services Group' },
+    { role: 'Approved by:',           name: '', title: 'General Manager' },
+];
 
 const $sc = id => document.getElementById(id);
 
@@ -210,29 +234,23 @@ async function sc_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sc_boot);
 else sc_boot();
 
-/* Tabs: Summary (the existing table + Print / Export) | SCNAE (equity components as columns). The Book and Fiscal Year
-   filters and Refresh drive whichever tab is open; Print / Export only knows the Summary table, so it is hidden on SCNAE. */
-let sc_tab = 'summary';
-
-function sc_switchTab(tab) {
-    sc_tab = tab === 'scnae' ? 'scnae' : 'summary';
-    document.querySelectorAll('#sc-root .nha-tab').forEach(b => {
-        const on = b.dataset.tab === sc_tab;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    $sc('sc-pane-summary').style.display = sc_tab === 'summary' ? '' : 'none';
-    $sc('sc-pane-scnae').style.display   = sc_tab === 'scnae' ? '' : 'none';
-    $sc('sc-export').style.display       = sc_tab === 'summary' ? '' : 'none';
-    sc_toggleMenu(false);
-    sc_load();
-}
+/* The page shows one statement: the SCNAE roll-forward (equity components as columns, current year above the
+   prior year, one block per entity). The Fiscal Year / Book filters and Refresh drive it; Print / Export builds
+   the same statement as a PDF or Excel. */
+const sc_tab = 'scnae';
 
 function sc_bindEvents() {
-    document.querySelectorAll('#sc-root .nha-tab').forEach(b => b.addEventListener('click', () => sc_switchTab(b.dataset.tab)));
     $sc('sc-refresh')?.addEventListener('click', sc_load);
     $sc('sc-filter-fy')?.addEventListener('change', sc_load);
-    $sc('sc-filter-book')?.addEventListener('change', sc_load);
+    // Book and View pick the same entity scope — keep them in step, then reload.
+    $sc('sc-filter-book')?.addEventListener('change', () => { $sc('sc-filter-view').value = $sc('sc-filter-book').value; sc_load(); });
+    $sc('sc-filter-view')?.addEventListener('change', () => { $sc('sc-filter-book').value = $sc('sc-filter-view').value; sc_load(); });
+    // Period Covered only sets the printed "For the Period …" line — no reload, just refresh the date line.
+    $sc('sc-filter-from')?.addEventListener('change', sc_syncPeriod);
+    $sc('sc-filter-to')?.addEventListener('change', sc_syncPeriod);
+    // The filter bar's Print button is a shortcut to the PDF export.
+    $sc('sc-print')?.addEventListener('click', () => sc_openExport('pdf'));
+    $sc('sc-clear')?.addEventListener('click', sc_clearFilters);
 
     // Print / Export: the header button's menu (PDF | Excel) → the preview modal
     $sc('sc-export')?.addEventListener('click', e => { e.stopPropagation(); sc_toggleMenu($sc('sc-export-menu').style.display === 'none'); });
@@ -252,16 +270,6 @@ function sc_bindEvents() {
     $sc('sc-x-download')?.addEventListener('click', sc_downloadFile);
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && $sc('sc-overlay').classList.contains('open')) { e.preventDefault(); sc_closeExport(); }
-    });
-
-    Object.defineProperty(window, 'statement_of_changes', {
-        configurable: true,
-        get: () => sc_useSample,
-        set: v => {
-            sc_useSample = !!v;
-            $sc('sc-sample').style.display = sc_useSample ? 'block' : 'none';
-            sc_load();
-        },
     });
 }
 
@@ -285,20 +293,61 @@ async function sc_loadFiscalYears() {
 }
 
 async function sc_loadBooks() {
-    const sel = $sc('sc-filter-book');
+    const bookSel = $sc('sc-filter-book'), viewSel = $sc('sc-filter-view');
     try {
         const res = await sc_authFetch(SC_BOOK_API);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load books.');
         sc_books = json.data ?? [];
-        sel.innerHTML = '<option value="">Consolidated</option>' +
-            sc_books.filter(b => b.book_id !== undefined && b.name).map(r =>
-                `<option value="${sc_esc(r.book_id)}">${sc_esc(r.name)}</option>`
-            ).join('');
+        const opts = sc_books.filter(b => b.book_id !== undefined && b.name).map(r =>
+            `<option value="${sc_esc(r.book_id)}">${sc_esc(r.name)}</option>`
+        ).join('');
+        // Book and View are the same entity scope: "" = all books (Consolidated), or one book. Kept in step.
+        bookSel.innerHTML = '<option value="">All Books</option>' + opts;
+        viewSel.innerHTML = '<option value="">Consolidated</option>' + opts;
     } catch (e) {
         sc_showError('Books: ' + e.message);
     }
+}
+
+/* "September 1, 2026" from a <input type=date> value ("2026-09-01"); '' when empty/invalid. */
+function sc_fmtDate(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
+    if (!m) return '';
+    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    return `${months[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}`;
+}
+
+/* The "For the Period …" line: the chosen Period Covered when set, else the fiscal-year default
+   (the SCNAE's figures are always the full fiscal year and the year before it). */
+function sc_periodLine(fy) {
+    const from = sc_fmtDate($sc('sc-filter-from').value);
+    const to   = sc_fmtDate($sc('sc-filter-to').value);
+    if (from && to) return `For the Period ${from} to ${to}`;
+    if (from)       return `For the Period From ${from}`;
+    if (to)         return `For the Period Ended ${to}`;
+    return `For the Period Ended December 31, ${fy} and ${fy - 1}`;
+}
+
+/* Period Covered changed: refresh the on-screen hint and the print date line (no data reload). */
+function sc_syncPeriod() {
+    const fy = Number($sc('sc-filter-fy').value) || new Date().getFullYear();
+    const line = sc_periodLine(fy);
+    $sc('sc-eq-hint').textContent = `${line} · current year shown above the prior year · amounts in Philippine Peso`;
+    $sc('sc-report-date').textContent = line;
+}
+
+/* Clear: back to the default fiscal year, All Books / Consolidated, and no Period Covered. */
+function sc_clearFilters() {
+    const fySel = $sc('sc-filter-fy');
+    const now = String(new Date().getFullYear());
+    fySel.value = [...fySel.options].some(o => o.value === now) ? now : (fySel.options[0]?.value || '');
+    $sc('sc-filter-book').value = '';
+    $sc('sc-filter-view').value = '';
+    $sc('sc-filter-from').value = '';
+    $sc('sc-filter-to').value = '';
+    sc_load();
 }
 
 async function sc_load() {
@@ -306,42 +355,9 @@ async function sc_load() {
     sc_hideError();
     const fy = $sc('sc-filter-fy').value;
     const book = $sc('sc-filter-book').value;
-
-    if (sc_tab === 'scnae') {
-        try { await sc_loadEquity(Number(fy) || new Date().getFullYear(), book); }
-        catch (e) { sc_showError(e.message); }
-        finally { window.PagePreloader?.hide(); }
-        return;
-    }
-
-    try {
-        let data;
-        if (sc_useSample) {
-            data = sc_sampleData(Number(fy) || new Date().getFullYear());
-        } else {
-            const params = new URLSearchParams();
-            if (fy) params.set('fiscal_yr', fy);
-            if (book) {
-                const res = await sc_authFetch(`${SC_API}?${params}&book_id=${book}`);
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                const json = await res.json();
-                if (!json.success) throw new Error(json.message || 'Failed to load data.');
-                data = json.data;
-            } else {
-                const res = await sc_authFetch(`${SC_CONS_API}?${params}`);
-                if (!res.ok) throw new Error('HTTP ' + res.status);
-                const json = await res.json();
-                if (!json.success) throw new Error(json.message || 'Failed to load data.');
-                data = sc_normalizeConsolidated(json.data);
-            }
-        }
-        sc_renderTitle(Number(fy) || new Date().getFullYear(), book);
-        sc_renderTable(data, Number(fy) || new Date().getFullYear(), book);
-    } catch (e) {
-        sc_showError(e.message);
-    } finally {
-        window.PagePreloader?.hide();
-    }
+    try { await sc_loadEquity(Number(fy) || new Date().getFullYear(), book); }
+    catch (e) { sc_showError(e.message); }
+    finally { window.PagePreloader?.hide(); }
 }
 
 /* Print letterhead: consolidated (no book picked) shows "(In Philippine Peso)" and no entity line;
@@ -360,96 +376,8 @@ function sc_renderTitle(fy, bookId) {
     $sc('sc-report-date').textContent = 'For the Year Ended December 31, ' + fy;
 }
 
-// MAIN-OFFICE_BOOK_ID matches fims.books seed row 1 ("Main Office") — see "01 - table/41 - fims_books.sql".
-const SC_MAIN_OFFICE_BOOK_ID = 1;
-
-/* Consolidated endpoint returns by_book: { book_id: {opening, closing, surplus_deficit,
-   adjustments, book_name} } — sum every book for the Consolidated column and isolate
-   book_id=1 for the NHA (Main Office) column, into the single shape sc_renderTable reads
-   for both the single-entity and consolidated cases. */
-function sc_normalizeConsolidated(data) {
-    const byBook = data.by_book || {};
-    const books = Object.values(byBook);
-    const sum = (key) => round2(books.reduce((t, b) => t + Number(b[key] || 0), 0));
-    const nha = byBook[SC_MAIN_OFFICE_BOOK_ID] || null;
-
-    return {
-        opening_balance: { total: sum('opening') },
-        closing_balance: { total: sum('closing') },
-        surplus_deficit: sum('surplus_deficit'),
-        adjustments: sum('adjustments'),
-        nha: nha && {
-            opening_balance: { total: round2(nha.opening) },
-            closing_balance: { total: round2(nha.closing) },
-            surplus_deficit: round2(nha.surplus_deficit),
-            adjustments: round2(nha.adjustments),
-        },
-    };
-}
-
-function sc_renderTable(data, fy, book) {
-    const tbody = $sc('sc-tbody');
-    if (!data) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center">No data available.</td></tr>';
-        return;
-    }
-
-    // Single-book view: the selected book's own figures double as the NHA (Main Office) column
-    // only when that book IS Main Office; otherwise NHA stays blank. Consolidated view carries
-    // its own "nha" slice from sc_normalizeConsolidated.
-    const nhaData = book
-        ? (Number(book) === SC_MAIN_OFFICE_BOOK_ID ? data : null)
-        : data.nha;
-
-    const main = {
-        opening: data.opening_balance?.total || 0,
-        surplus: data.surplus_deficit || 0,
-        adjustments: data.adjustments || 0,
-    };
-    main.closing = round2(main.opening + main.surplus + main.adjustments);
-
-    const nha = nhaData && {
-        opening: nhaData.opening_balance?.total || 0,
-        surplus: nhaData.surplus_deficit || 0,
-        adjustments: nhaData.adjustments || 0,
-    };
-    if (nha) {
-        nha.closing = round2(nha.opening + nha.surplus + nha.adjustments);
-    }
-
-    const rows = [];
-
-    // Opening balance
-    rows.push({ description: 'BALANCE AT JANUARY 1, ' + fy, section: true, class: 'fims-report-table-group-row' });
-    rows.push({ description: '  Accumulated Surplus', amount: main.opening, nha: nha?.opening, class: 'fims-report-table-row' });
-
-    // Changes during period
-    rows.push({ description: 'CHANGES IN NET ASSETS/EQUITY FOR CY ' + fy, section: true, class: 'fims-report-table-group-row' });
-    rows.push({ description: '  Add/(Deduct): Surplus/(Deficit) for the period', amount: main.surplus, nha: nha?.surplus, class: 'fims-report-table-row' });
-    rows.push({ description: '  Adjustments (capital, dividends, impairment, prior-year — not yet broken out by type)', amount: main.adjustments, nha: nha?.adjustments, class: 'fims-report-table-row' });
-
-    const totalChanges = round2(main.surplus + main.adjustments);
-    const nhaTotalChanges = nha && round2(nha.surplus + nha.adjustments);
-    rows.push({ description: 'Net Changes in Net Assets/Equity', amount: totalChanges, nha: nhaTotalChanges, subtotal: true, class: 'fims-report-table-subtotal-row' });
-
-    // Closing balance
-    rows.push({ description: 'BALANCE AT DECEMBER 31, ' + fy, section: true, class: 'fims-report-table-group-row' });
-    rows.push({ description: '  Accumulated Surplus', amount: main.closing, nha: nha?.closing, grand: true, class: 'fims-report-table-grand-row' });
-
-    tbody.innerHTML = rows.map(r => {
-        if (r.section) {
-            return `<tr class="${r.class}"><td colspan="4">${sc_esc(r.description)}</td></tr>`;
-        }
-        // Negative figures are wrapped in a span (not the <td>) so the shared red colour wins over the cell's own text colour.
-        const amt = (v, str) => v < 0 ? `<span class="fims-report-table-neg">${str}</span>` : str;
-        const amtStr = amt(r.amount, formatNumber(r.amount));
-        const nhaStr = r.nha === null || r.nha === undefined ? '—' : amt(r.nha, formatNumber(r.nha));
-        return `<tr class="${r.class}"><td>${sc_esc(r.description)}</td><td class="text-end fims-report-table-num">${amtStr}</td><td class="text-end fims-report-table-num">${nhaStr}</td><td class="text-end fims-report-table-num"></td></tr>`;
-    }).join('');
-}
-
-/* ── SCNAE tab ─────────────────────────────────────────────── */
-/* GET /statement_of_changes/equity → { columns, entities: [{ name, has_activity, periods: [prior year, current year] }] }.
+/* ── SCNAE statement ───────────────────────────────────────── */
+/* GET /statement_of_changes/equity → { columns, entities: [{ name, has_activity, periods: [current year, prior year] }] }.
    Consolidated view: the Consolidated block, then every book that has any balance or movement. A picked book: just that book. */
 async function sc_loadEquity(fy, book) {
     const params = new URLSearchParams({ fiscal_yr: fy });
@@ -460,8 +388,18 @@ async function sc_loadEquity(fy, book) {
     if (!json.success) throw new Error(json.message || 'Failed to load data.');
 
     const d = json.data;
-    $sc('sc-eq-hint').textContent =`For the Year Ended December 31, ${fy} · prior year shown above the current year · amounts in Philippine Peso`;
+    const periodLine = sc_periodLine(fy);
+    $sc('sc-eq-hint').textContent = `${periodLine} · current year shown above the prior year · amounts in Philippine Peso`;
     const entities = (d.entities || []).filter(e => !e.book_id || book || e.has_activity);
+
+    // Remember what is on screen so Print / Export (PDF + Excel) builds the same equity-column
+    // statement, and set the print letterhead title (the Period Covered line, like the audited SCNAE).
+    sc_eqData = d;
+    sc_eqEntities = entities;
+    sc_renderTitle(fy, book);
+    $sc('sc-title-line2').textContent = 'STATEMENT OF CHANGES IN NET ASSETS/EQUITY';
+    $sc('sc-report-date').textContent = periodLine;
+
     $sc('sc-eq-wrap').innerHTML = entities.length
         ? entities.map(e => sc_equityBlock(e, d.columns)).join('')
         : '<div class="nha-table-wrap fims-report-table-wrap"><p class="text-center sc-eq-empty">No data available.</p></div>';
@@ -477,7 +415,7 @@ function sc_equityBlock(entity, columns) {
     const span = columns.length + 2;                              // label + one per equity column + Total
     const cells = v => columns.map(c => `<td class="text-end fims-report-table-num">${sc_equityAmt(v[c.key])}</td>`).join('')
         + `<td class="text-end fims-report-table-num">${sc_equityAmt(v.total)}</td>`;
-    const head = '<th></th>' + columns.map(c => `<th class="text-end">${sc_esc(c.label)}</th>`).join('') + '<th class="text-end">Total</th>';
+    const head = '<th></th>' + columns.map(c => `<th class="text-end">${sc_esc(c.label)}<br><span style="font-weight:400;font-size:.85em;">(Note 21)</span></th>`).join('') + '<th class="text-end">Total</th>';
 
     const body = (entity.periods || []).map((p, i) => {
         const rows = [];
@@ -501,60 +439,11 @@ function sc_equityBlock(entity, columns) {
     </div>`;
 }
 
-function sc_sampleData(fy) {
-    return {
-        fiscal_yr: fy,
-        opening_balance: { total: 100000000 },
-        surplus_deficit: 5000000,
-        adjustments: 0,
-    };
-}
-
-/* ── Excel / PDF ───────────────────────────────────────────── */
-/* Both are built from the table currently on screen (so they match the picked Book / Consolidated view). Amounts are parsed
-   back from the displayed text into real numbers; "—" (no NHA figure) becomes an empty cell. The page's Prior Year
-   column is never filled in, so it is left out of both. */
-function sc_parseAmount(text) {
-    const t = String(text || '').trim();
-    if (!/\d/.test(t)) return null;
-    const n = Number(t.replace(/[^0-9.]/g, ''));
-    return /^[(-]/.test(t) ? -n : n;
-}
-
 const SC_CERT = 'I HEREBY CERTIFY that the foregoing Statement of Changes in Net Assets/Equity is a true and complete statement of the changes in the net assets/equity as shown in the books of accounts, prepared and presented in conformity with International Public Sector Accounting Standards (IPSAS).';
 
-/* The table on screen as data — the ONE source the PDF payload, the Excel preview and the Excel workbook are all made from, so
-   the three can't disagree. rows[]: { cls (the row's classes), major (a colspan section band), title, values (amounts, null = blank) }. */
-function sc_sheetModel() {
-    const text = el => el.textContent.trim();
-    const nCols = 3; // Description, Consolidated/Book, NHA (Main Office)
-    const head = [...document.querySelectorAll('#sc-thead th')].slice(0, nCols).map(text);
-    const titleLines = [
-        { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
-        { text: text($sc('sc-title-line2')), bold: true },
-    ];
-    if ($sc('sc-title-line3').style.display !== 'none') titleLines.push({ text: text($sc('sc-title-line3')), bold: true });
-    titleLines.push({ text: text($sc('sc-report-date')), bold: false });
-    if ($sc('sc-title-peso').style.display !== 'none') titleLines.push({ text: text($sc('sc-title-peso')), bold: false });
-
-    const rows = [...document.querySelectorAll('#sc-tbody tr')].map(tr => {
-        const cells = [...tr.cells];
-        return { cls: tr.className, major: cells.length === 1, title: text(cells[0]), values: cells.slice(1, nCols).map(c => sc_parseAmount(c.textContent)) };
-    });
-    return { head, nCols, titleLines: titleLines.filter(l => l.text), rows };
-}
-
-/* The row's kind, as the server's print form names it (BalanceSheetPrintService). */
-function sc_rowKind(r) {
-    if (r.major) return 'major';
-    if (/grand-row/.test(r.cls)) return 'grand';
-    if (/subtotal-row/.test(r.cls)) return 'subtotal';
-    return 'account';
-}
-
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
-   PDF   — the server renders it (POST /print/sc → PrintService 'SC', Dompdf, like the other printed forms) from the table on
-           screen; the preview IS that PDF, so Print and Download give exactly what is shown.
+   PDF   — the server renders it (POST /print/sc → PrintService 'SC', Dompdf, like the other printed forms) from the SCNAE
+           statement on screen; the preview IS that PDF, so Print and Download give exactly what is shown.
    Excel — built here with ExcelJS from the same model (sc_buildWorkbook); the preview draws that sheet. */
 const SC_PRINT_API = SC_BASE + '/print/sc';
 const sc_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
@@ -573,20 +462,74 @@ function sc_toggleMenu(open) {
 /* The file name stem both formats share: Statement-of-Changes_<year> (the server builds the same one for the PDF). */
 function sc_fileStem() { return `Statement-of-Changes_${$sc('sc-filter-fy').value}`; }
 
-/* There is a loaded table to export (not loading, not the "No data available." message). */
+/* There is a loaded statement to export (not still loading, not the "No data available." message). */
 function sc_hasData() {
-    const trs = [...document.querySelectorAll('#sc-tbody tr')];
-    return trs.length > 0 && !document.querySelector('#sc-tbody .nha-loader') && !trs.some(tr => tr.cells.length === 1 && !tr.className);
+    return !!sc_eqData && sc_eqEntities.length > 0;
 }
 
-/* What the server prints: the table on screen. */
+/* What the server prints: the SCNAE equity-column statement on screen (one block per entity,
+   current year above prior year). */
 function sc_printPayload() {
-    const m = sc_sheetModel();
+    return sc_scnaePrintPayload();
+}
+
+/* ── SCNAE export ───────────────────────────────────────────────────────────────────
+   The audited NHA Statement of Changes in Net Assets/Equity: one block per entity (Consolidated,
+   then each active book), the current year's roll-forward above the prior year's, the equity
+   components as columns + Total, and the three signatory blocks. Built from the data on screen
+   (sc_eqData / sc_eqEntities) so the PDF, the Excel and the page can't disagree.
+
+   Row kinds map onto BalanceSheetPrintService's: the entity name is a `major` band, the opening
+   balance a `subtotal`, "CHANGES IN…" a `group` header, "Add/(Deduct):" / "Adjustments:" labels
+   `account` lines (no amounts), the movement lines `detail`, the closing balance a `grand` row. */
+function sc_numOrNull(v) {
+    return (v === null || v === undefined) ? null : Number(v);
+}
+
+function sc_scnaeExportModel() {
+    const d = sc_eqData || { columns: [] };
+    const fy = Number($sc('sc-filter-fy').value) || new Date().getFullYear();
+    const book = $sc('sc-filter-book').value;
+    const bookName = book ? (sc_books.find(b => String(b.book_id) === String(book))?.name || '') : '';
+
+    const titleLines = [
+        { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
+        { text: 'STATEMENT OF CHANGES IN NET ASSETS/EQUITY', bold: true },
+    ];
+    if (bookName) titleLines.push({ text: bookName.toUpperCase(), bold: true });
+    titleLines.push({ text: sc_periodLine(fy), bold: false });
+    titleLines.push({ text: '(In Philippine Peso)', bold: false });
+
+    const cols = d.columns || [];
+    const columns = ['', ...cols.map(c => c.label + ' (Note 21)'), 'Total'];
+    const nAmt = cols.length + 1;                                  // equity columns + Total
+    const blank = Array(nAmt).fill(null);
+    const valsOf = v => [...cols.map(c => sc_numOrNull(v[c.key])), sc_numOrNull(v.total)];
+
+    const rows = [];
+    sc_eqEntities.forEach(e => {
+        rows.push({ kind: 'major', title: e.name, values: blank.slice() });
+        (e.periods || []).forEach(p => {
+            rows.push({ kind: 'subtotal', title: p.opening_label, values: valsOf(p.opening) });
+            rows.push({ kind: 'group', title: p.changes_label, values: blank.slice() });
+            (p.rows || []).forEach(r => rows.push(r.type === 'label'
+                ? { kind: 'account', title: r.label, values: blank.slice() }
+                : { kind: 'detail', title: r.label, values: valsOf(r) }));
+            rows.push({ kind: 'grand', title: p.closing_label, values: valsOf(p.closing) });
+        });
+    });
+
+    return { titleLines, columns, rows, signatories: SC_SIGNATORIES };
+}
+
+function sc_scnaePrintPayload() {
+    const m = sc_scnaeExportModel();
     return {
         fiscal_yr: $sc('sc-filter-fy').value,
         lines: m.titleLines,
-        columns: m.head,
-        rows: m.rows.map(r => ({ kind: sc_rowKind(r), title: r.title, values: r.values })),
+        columns: m.columns,
+        rows: m.rows,
+        signatories: m.signatories,
     };
 }
 
@@ -693,10 +636,10 @@ function sc_downloadFile() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* The Excel preview: the sheet sc_buildWorkbook() writes (same model, same row order and styling rules), drawn as a spreadsheet —
-   keep the two in step. Amounts: zero "-", negative in brackets (the workbook's number format). */
+/* The Excel preview: the sheet sc_buildWorkbook() writes (same model, same row order and styling),
+   drawn as a spreadsheet — keep the two in step. */
 function sc_excelPreviewHtml() {
-    const m = sc_sheetModel(), n = m.nCols;
+    const m = sc_scnaeExportModel(), n = m.columns.length;
     const num = v => {
         if (v === null || v === undefined) return '';
         if (Math.abs(v) < 0.005) return '-';
@@ -712,38 +655,75 @@ function sc_excelPreviewHtml() {
     m.titleLines.forEach(l => merged(l.text, 'text-align:center;' + (l.bold ? 'font-weight:700;' : '')));
     blank();
     const hd = 'background:#D9E1F2;font-weight:700;border:1px solid #000;';
-    row(m.head.map((h, i) => `<td style="${hd}text-align:${i > 0 ? 'right' : 'center'};">${sc_esc(h)}</td>`).join(''));
+    row(m.columns.map((h, i) => `<td style="${hd}text-align:${i > 0 ? 'right' : 'left'};">${sc_esc(h)}</td>`).join(''));
 
     m.rows.forEach(r => {
-        if (r.major) { merged(r.title, 'background:#EDEDED;font-weight:700;'); return; }
-        const kind = sc_rowKind(r);
-        const total = kind === 'subtotal' || kind === 'grand';
-        const rule = total ? 'font-weight:700;border-top:1px solid #000;' + (kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '';
-        // as the workbook: every line indented one level
-        row(`<td style="padding-left:16px;white-space:normal;${rule}">${sc_esc(r.title)}</td>` + r.values.map(v => `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
+        if (r.kind === 'major') { merged(r.title, 'background:#EDEDED;font-weight:700;'); return; }
+        const total = r.kind === 'subtotal' || r.kind === 'grand';
+        const rule = total ? 'font-weight:700;border-top:1px solid #000;' + (r.kind === 'grand' ? 'border-bottom:3px double #000;' : '') : '';
+        const pad = r.kind === 'detail' ? 'padding-left:30px;' : (r.kind === 'account' ? 'padding-left:16px;' : '');
+        const bold = r.kind === 'group' ? 'font-weight:700;' : '';
+        row(`<td style="${pad}${bold}white-space:normal;${rule}">${sc_esc(r.title)}</td>` + r.values.map(v => `<td class="n" style="${rule}">${num(v)}</td>`).join(''));
     });
 
     blank();
     merged(SC_CERT, 'height:48px;vertical-align:top;white-space:normal;');
     blank();
-    blank();
-    row('<td style="border-top:1px solid #000;text-align:center;">Signature Over Printed Name</td>' + '<td></td>'.repeat(n - 1));
-    row('<td style="text-align:center;">Head of Accounting Department</td>' + '<td></td>'.repeat(n - 1));
+    // Signatory blocks: two per row, a trailing odd block in column A.
+    const sLeft = 1, sRight = Math.max(3, n - 1);
+    const sigCells = map => { let c = ''; for (let i = 1; i <= n; i++) { const mm = map[i]; c += `<td style="${mm ? (mm.style || '') : ''}">${mm ? mm.text : ''}</td>`; } return c; };
+    for (let i = 0; i < m.signatories.length; i += 2) {
+        const pair = [m.signatories[i], m.signatories[i + 1]].filter(Boolean);
+        const colsIdx = pair.length === 2 ? [sLeft, sRight] : [sLeft];
+        const roleMap = {}, nameMap = {}, titleMap = {};
+        pair.forEach((s, k) => {
+            roleMap[colsIdx[k]]  = { text: sc_esc(s.role), style: 'font-weight:700;' };
+            nameMap[colsIdx[k]]  = { text: s.name ? sc_esc(s.name) : '&nbsp;', style: 'border-top:1px solid #000;font-weight:700;' };
+            titleMap[colsIdx[k]] = { text: sc_esc(s.title) };
+        });
+        row(sigCells(roleMap));
+        blank(); blank();
+        row(sigCells(nameMap));
+        row(sigCells(titleMap));
+        blank();
+    }
 
-    const cols = ['<col style="width:34px">', ...m.head.map((_, i) => `<col style="width:${i === 0 ? 420 : 140}px">`)].join('');
-    const letters = m.head.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
-    return `<table class="nha-xp-xl"><colgroup>${cols}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
+    const colEls = ['<col style="width:34px">', ...m.columns.map((_, i) => `<col style="width:${i === 0 ? 300 : 130}px">`)].join('');
+    const letters = m.columns.map((_, i) => `<th>${String.fromCharCode(65 + i)}</th>`).join('');
+    return `<table class="nha-xp-xl"><colgroup>${colEls}</colgroup><thead><tr><th></th>${letters}</tr></thead><tbody>${out.join('')}</tbody></table>`;
+}
+
+/* The three signatory blocks (Certified Correct / Recommending Approval / Approved by) written into a
+   worksheet: two per row (column A + a right column), a trailing odd block in column A — so the Excel
+   matches the on-screen certification and the PDF. */
+function sc_writeSignatories(ws, nCols, thin) {
+    ws.addRow([]);
+    const leftCol = 1, rightCol = Math.max(3, nCols - 1);
+    const at = (r, c, v) => { const cell = ws.getRow(r).getCell(c); cell.value = v; return cell; };
+    for (let i = 0; i < SC_SIGNATORIES.length; i += 2) {
+        const pair = [SC_SIGNATORIES[i], SC_SIGNATORIES[i + 1]].filter(Boolean);
+        const colsIdx = pair.length === 2 ? [leftCol, rightCol] : [leftCol];
+        const roleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(roleRow, colsIdx[k], s.role).font = { bold: true }; });
+        ws.addRow([]); ws.addRow([]);                              // signing space
+        const nameRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { const c = at(nameRow, colsIdx[k], s.name || ''); c.font = { bold: true }; c.border = { top: thin }; });
+        const titleRow = ws.addRow([]).number;
+        pair.forEach((s, k) => { at(titleRow, colsIdx[k], s.title); });
+        ws.addRow([]);
+    }
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
 function sc_buildWorkbook() {
-    const { head: headCells, nCols, titleLines, rows } = sc_sheetModel();
+    const { titleLines, columns, rows, signatories } = sc_scnaeExportModel();
+    const nCols = columns.length;
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Changes in Net Assets', {
-        pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+        pageSetup: { paperSize: 9, orientation: nCols > 5 ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
-    ws.columns = [{ width: 70 }, { width: 22 }, { width: 22 }];
+    ws.columns = columns.map((_, i) => ({ width: i === 0 ? 46 : 20 }));
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin' };
     const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -758,16 +738,16 @@ function sc_buildWorkbook() {
     titleLines.forEach(l => title(l.text, l.bold));
     ws.addRow([]);
 
-    const head = ws.addRow(headCells);
+    const head = ws.addRow(columns);
     head.eachCell((c, i) => {
         c.font = { bold: true };
         c.fill = fill('FFD9E1F2');
         c.border = { top: thin, bottom: thin, left: thin, right: thin };
-        c.alignment = { horizontal: i > 1 ? 'right' : 'center', wrapText: true };
+        c.alignment = { horizontal: i > 1 ? 'right' : 'left', wrapText: true };
     });
 
-    rows.forEach(({ cls, major, title: rowTitle, values }) => {
-        if (major) { // section header (colspan)
+    rows.forEach(({ kind, title: rowTitle, values }) => {
+        if (kind === 'major') {
             const m = ws.addRow([rowTitle]);
             ws.mergeCells(m.number, 1, m.number, nCols);
             m.getCell(1).font = { bold: true };
@@ -775,11 +755,12 @@ function sc_buildWorkbook() {
             return;
         }
         const r = ws.addRow([rowTitle, ...values]);
-        r.getCell(2).numFmt = NUM;
-        r.getCell(3).numFmt = NUM;
-        r.getCell(1).alignment = { indent: 1, wrapText: true };
-        if (/subtotal-row|grand-row/.test(cls)) {
-            r.eachCell(c => { c.font = { bold: true }; c.border = { top: thin, bottom: /grand-row/.test(cls) ? { style: 'double' } : undefined }; });
+        for (let i = 2; i <= nCols; i++) r.getCell(i).numFmt = NUM;
+        if (kind === 'group')    r.getCell(1).font = { bold: true };
+        if (kind === 'account')  r.getCell(1).alignment = { indent: 1, wrapText: true };
+        if (kind === 'detail')   r.getCell(1).alignment = { indent: 2, wrapText: true };
+        if (kind === 'subtotal' || kind === 'grand') {
+            r.eachCell(c => { c.font = { bold: true }; c.border = { top: thin, bottom: kind === 'grand' ? { style: 'double' } : undefined }; });
         }
     });
 
@@ -788,12 +769,7 @@ function sc_buildWorkbook() {
     ws.mergeCells(cert.number, 1, cert.number, nCols);
     cert.getCell(1).alignment = { wrapText: true, vertical: 'top' };
     cert.height = 48;
-    ws.addRow([]);
-    ws.addRow([]);
-    const sig = ws.addRow(['Signature Over Printed Name']);
-    sig.getCell(1).border = { top: thin };
-    sig.getCell(1).alignment = { horizontal: 'center' };
-    ws.addRow(['Head of Accounting Department']).getCell(1).alignment = { horizontal: 'center' };
+    sc_writeSignatories(ws, nCols, thin);
 
     ws.views = [{ state: 'frozen', ySplit: head.number }];
 
@@ -817,14 +793,5 @@ function sc_esc(s) {
     const div = document.createElement('div');
     div.textContent = s;
     return div.innerHTML;
-}
-
-function formatNumber(n) {
-    if (!n && n !== 0) return '—';
-    return new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-}
-
-function round2(n) {
-    return Math.round(n * 100) / 100;
 }
 </script>
