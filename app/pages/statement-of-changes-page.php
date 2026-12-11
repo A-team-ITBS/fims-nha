@@ -390,7 +390,9 @@ async function sc_loadEquity(fy, book) {
     const d = json.data;
     const periodLine = sc_periodLine(fy);
     $sc('sc-eq-hint').textContent = `${periodLine} · current year shown above the prior year · amounts in Philippine Peso`;
-    const entities = (d.entities || []).filter(e => !e.book_id || book || e.has_activity);
+    // Consolidated (no Book picked) shows ONE combined block — every book summed into "Consolidated",
+    // not a block per book. Picking a Book shows just that book.
+    const entities = (d.entities || []).filter(e => book || !e.book_id);
 
     // Remember what is on screen so Print / Export (PDF + Excel) builds the same equity-column
     // statement, and set the print letterhead title (the Period Covered line, like the audited SCNAE).
