@@ -45,10 +45,6 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="is-export" type="button" class="nha-btn-hdr" title="Print or export the Income Statement — PDF or Excel" aria-haspopup="true" aria-expanded="false">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-                Print / Export &#9662;
-            </button>
         </div>
     </div>
 
@@ -94,8 +90,8 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
-    <div class="nha-filters no-print">
-        <div class="nha-filter-row">
+    <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
+        <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="is-filter-fy">Fiscal Year</label>
                 <select id="is-filter-fy" class="nha-filter-select"></select>
@@ -107,6 +103,14 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 </select>
             </div>
             <div class="nha-filter-group">
+                <label class="nha-filter-label">Period Covered</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="date" id="is-filter-period-from" class="nha-filter-select" style="flex:1;">
+                    <span style="color:#999;">−</span>
+                    <input type="date" id="is-filter-period-to" class="nha-filter-select" style="flex:1;">
+                </div>
+            </div>
+            <div class="nha-filter-group">
                 <label class="nha-filter-label" for="is-filter-view">View</label>
                 <select id="is-filter-view" class="nha-filter-select">
                     <option value="consolidated" selected>Consolidated</option>
@@ -115,7 +119,15 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 </select>
             </div>
         </div>
+        <button id="is-print-alt" type="button" class="nha-btn-hdr" title="Print or export the Income Statement" style="white-space:nowrap;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+            Print
+        </button>
+        <button id="is-clear" type="button" class="nha-btn-hdr nha-btn-outline" title="Reset the filters to their defaults" style="white-space:nowrap;">
+            Clear
+        </button>
     </div>
+    <p id="is-filter-note" class="nha-fs-hint no-print" style="display:none;"></p>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
     <div class="nha-fs-lh nha-fs-print-only" style="display:none;">
@@ -128,6 +140,7 @@ $_is_api = preg_match('~/api$~', $_is_api) ? $_is_api : $_is_api . '/api';
                 <div id="is-title-line2">STATEMENT OF FINANCIAL PERFORMANCE</div>
                 <div id="is-title-line3">MAIN OFFICE</div>
                 <div class="nha-fs-title-sub"><span id="is-report-date">—</span></div>
+                <div id="is-title-filter" class="nha-fs-title-sub" style="display:none;"></div>
                 <div id="is-title-peso" class="nha-fs-title-sub" style="display:none;">(In Philippine Peso)</div>
             </td>
             <td class="nha-fs-lh-r">
@@ -200,6 +213,7 @@ const IS_FY_API   = IS_BASE + '/fiscal_year/all';
 const IS_BOOK_API = IS_BASE + '/books/all';
 let is_books = [];        // [{book_id, name}] — labels the report title
 let is_useSample = false; // sample-data preview, toggled from the console (see is_bindEvents)
+let is_periodTimer = null; // debounce timer for the Period Covered date inputs
 
 // Section order + the running "Surplus/(Deficit)" checkpoint grand row shown right after it.
 const IS_SECTION_META = {
@@ -228,6 +242,20 @@ async function is_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', is_boot);
 else is_boot();
 
+/* Reset the filters to their defaults: current (or latest) fiscal year, All Books, no Period, Consolidated. */
+function is_clearFilters() {
+    const fy = $is('is-filter-fy');
+    const now = String(new Date().getFullYear());
+    const hasNow = [...fy.options].some(o => o.value === now);
+    fy.value = hasNow ? now : (fy.options[0]?.value ?? now);
+    $is('is-filter-book').value = '';
+    $is('is-filter-period-from').value = '';
+    $is('is-filter-period-to').value = '';
+    $is('is-filter-view').value = 'consolidated';
+    is_syncBookFilter();
+    is_load();
+}
+
 function is_bindEvents() {
     $is('is-refresh')?.addEventListener('click', is_load);
     $is('is-filter-fy')?.addEventListener('change', is_load);
@@ -235,8 +263,17 @@ function is_bindEvents() {
     $is('is-filter-view')?.addEventListener('change', () => { is_syncBookFilter(); is_load(); });
     is_syncBookFilter();
 
-    // Print / Export: the header button's menu (PDF | Excel) → the preview modal
+    // Period Covered: a change on either date reloads (debounced)
+    const is_periodChanged = () => { clearTimeout(is_periodTimer); is_periodTimer = setTimeout(is_load, 350); };
+    $is('is-filter-period-from')?.addEventListener('change', is_periodChanged);
+    $is('is-filter-period-to')?.addEventListener('change', is_periodChanged);
+
+    // Clear: reset every filter to its default, then reload.
+    $is('is-clear')?.addEventListener('click', is_clearFilters);
+
+    // Print / Export: the header button's menu (PDF | Excel) → the preview modal. The filter-row Print button opens the same menu.
     $is('is-export')?.addEventListener('click', e => { e.stopPropagation(); is_toggleMenu($is('is-export-menu').style.display === 'none'); });
+    $is('is-print-alt')?.addEventListener('click', e => { e.stopPropagation(); is_toggleMenu($is('is-export-menu').style.display === 'none'); });
     $is('is-export-menu')?.addEventListener('click', e => {
         e.stopPropagation();
         const item = e.target.closest('.nha-pop-item');
@@ -318,6 +355,12 @@ async function is_load() {
     const fy   = $is('is-filter-fy').value;
     const book = $is('is-filter-book').value;
     const view = $is('is-filter-view').value || 'consolidated';
+    const periodFrom = $is('is-filter-period-from').value;
+    const periodTo   = $is('is-filter-period-to').value;
+    const addFilters = params => {
+        if (periodFrom) params.set('period_from', periodFrom);
+        if (periodTo)   params.set('period_to', periodTo);
+    };
     try {
         if (view === 'consolidated') {
             let data;
@@ -326,14 +369,17 @@ async function is_load() {
             } else {
                 const params = new URLSearchParams();
                 if (fy) params.set('fiscal_yr', fy);
+                addFilters(params);
                 const res  = await is_authFetch(`${IS_CONS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
                 if (!json.success) throw new Error(json.message || 'Failed to load the Consolidated Statement of Financial Performance.');
                 data = json.data;
             }
+            is_mergeConsolidatedBooks(data, 'Main Office', 'CISFA', 'Main Office / CISFA');
             is_renderTitle(data.fiscal_yr, null, 'consolidated');
             is_renderConsolidated(data);
+            is_renderFilterNote(data);
         } else {
             let data;
             if (is_useSample) {
@@ -343,6 +389,7 @@ async function is_load() {
                 if (fy) params.set('fiscal_yr', fy);
                 if (book) params.set('book_id', book);
                 params.set('view_mode', view);
+                addFilters(params);
                 const res  = await is_authFetch(`${IS_API}?${params}`);
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const json = await res.json();
@@ -352,14 +399,36 @@ async function is_load() {
             is_renderTitle(data.fiscal_yr, book, view);
             is_renderSingleThead();
             is_render(data);
+            is_renderFilterNote(data);
         }
     } catch (e) {
+        is_renderFilterNote(null);
         if (view === 'consolidated') is_renderConsolidated(null, Number(fy) || new Date().getFullYear());
         else { is_renderSingleThead(); is_render(null, Number(fy) || new Date().getFullYear()); }
         is_showError('Could not load data: ' + e.message);
     } finally {
         window.PagePreloader?.hide();
     }
+}
+
+/* The filter line under the table title and in the PDF / Excel title block, e.g.
+   "Period: 01/01/2026 – 03/31/2026" — from the Period Covered inputs. */
+function is_filterText(d) {
+    const from = $is('is-filter-period-from')?.value;
+    const to   = $is('is-filter-period-to')?.value;
+    if (!from && !to) return '';
+    const fmt = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-PH', { year: 'numeric', month: '2-digit', day: '2-digit' }) : '…';
+    return 'Period: ' + fmt(from) + ' – ' + fmt(to);
+}
+
+/* Shows / hides the filter note and the title's filter line for the data just rendered. */
+function is_renderFilterNote(d) {
+    const text = is_filterText(d);
+    const note = $is('is-filter-note'), line = $is('is-title-filter');
+    line.textContent = text;
+    line.style.display = text ? 'block' : 'none';
+    note.textContent = text ? 'Filtered by ' + text + '.' : '';
+    note.style.display = text ? 'block' : 'none';
 }
 
 /* An account row's title as a link to that account's General Ledger, on this page's Fiscal year / Book
@@ -374,19 +443,20 @@ function is_accountTitleHtml(title, code, bookId) {
 }
 
 function is_renderTitle(fiscalYr, bookId, view) {
+    const fy = Number(fiscalYr);
     const line2 = $is('is-title-line2'), line3 = $is('is-title-line3'), peso = $is('is-title-peso');
     if (view === 'consolidated') {
         line2.innerHTML = 'Consolidated STATEMENTS OF FINANCIAL PERFORMANCE';
         line3.style.display = 'none';
         peso.style.display = 'block';
-        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fiscalYr;
+        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fy;
     } else {
-        line2.textContent = 'STATEMENT OF FINANCIAL PERFORMANCE';
-        const book = is_books.find(b => String(b.book_id) === String(bookId));
-        line3.textContent = book ? book.name.toUpperCase() : 'MAIN OFFICE';
-        line3.style.display = 'block';
-        peso.style.display = 'none';
-        $is('is-report-date').textContent = 'For the Year Ended December 31, ' + fiscalYr;
+        // COA format: "<Detailed|Condensed> STATEMENTS OF FINANCIAL PERFORMANCE" / "For the Period Ended December 31, <fy> and <fy-1>" / "(In Philippine Peso)"
+        const prefix = view === 'detailed' ? 'Detailed ' : (view === 'condensed' ? 'Condensed ' : '');
+        line2.textContent = prefix + 'STATEMENTS OF FINANCIAL PERFORMANCE';
+        line3.style.display = 'none';
+        peso.style.display = 'block';
+        $is('is-report-date').textContent = 'For the Period Ended December 31, ' + fy + ' and ' + (fy - 1);
     }
 }
 
@@ -399,6 +469,38 @@ function is_renderSingleThead() {
         <th class="text-end" id="is-th-prev">Prior Year</th>
         <th class="text-end">INCREASE (DECREASE)</th>
     </tr>`;
+}
+
+/* Combine two of the consolidated columns into one (NHA presents Main Office and CISFA together):
+   the kept book absorbs the merged book's figures in every per-book map, the merged book's column is
+   dropped, and the kept column is relabelled. The TOTAL column is unchanged (it already sums all books).
+   Matched by name so it survives book_id changes; a no-op if either book is absent. */
+function is_mergeConsolidatedBooks(d, keepName, mergeName, label) {
+    if (!d || !Array.isArray(d.books)) return d;
+    const keepBook  = d.books.find(b => b.name === keepName);
+    const mergeBook = d.books.find(b => b.name === mergeName);
+    if (!keepBook || !mergeBook) return d;
+    const keepId = String(keepBook.book_id), mergeId = String(mergeBook.book_id);
+
+    d.books = d.books.filter(b => b.book_id !== mergeBook.book_id);
+    if (label) keepBook.name = label;
+
+    // Fold the merged book into the kept book in every { book_id: amount } map, then drop it.
+    const fold = obj => {
+        if (!obj || typeof obj !== 'object') return;
+        if (Array.isArray(obj)) { obj.forEach(fold); return; }
+        Object.keys(obj).forEach(k => {
+            const v = obj[k];
+            if ((k === 'by_book' || k.endsWith('_by_book')) && v && typeof v === 'object') {
+                v[keepId] = (Number(v[keepId]) || 0) + (Number(v[mergeId]) || 0);
+                delete v[mergeId];
+            } else if (v && typeof v === 'object') {
+                fold(v);
+            }
+        });
+    };
+    fold(d);
+    return d;
 }
 
 /* ── Consolidated table (multi-entity: one column per fims.books entity + TOTAL) ──────────── */
@@ -483,11 +585,11 @@ function is_render(d, fallbackFy) {
     const grand = (title, cur, prev) =>
         `<tr class="fims-report-table-grand-row"><td>${is_esc(title)}</td>${noteCell('')}${amounts(cur, prev)}</tr>`;
 
-    // A condensed group "expands" (header + subgroup lines + "Total <group>") when it has 2+ real,
-    // non-zero subgroups. When a section has only one such group its "Total <group>" would just repeat
-    // the section total alongside it, so it is suppressed and the section flows straight to its total.
-    const is_expands = g => (Number(g.balance) || Number(g.prev_balance)) &&
-        (g.subgroups || []).filter(sg => sg.group_title && (Number(sg.balance) || Number(sg.prev_balance))).length >= 2;
+    // A condensed group "expands" (header + subgroup lines + "Total <group>") when it has 2+ titled
+    // subgroups. When a section has only one such group its "Total <group>" would just repeat the
+    // section total alongside it, so it is suppressed and the section flows straight to its total.
+    // Every standard line item is listed, including those that are zero in both years (shown as 0.00).
+    const is_expands = g => (g.subgroups || []).filter(sg => sg.group_title).length >= 2;
 
     d.sections.forEach(s => {
         const meta = IS_SECTION_META[s.key] || {};
@@ -495,17 +597,18 @@ function is_render(d, fallbackFy) {
         html.push(`<tr class="fims-report-table-major-row"><td colspan="${nCols}">${is_esc(s.label)}</td></tr>`);
         s.groups.forEach(g => {
             if (isCondensed) {
-                // COA Condensed: a group with two or more real (titled, non-zero) subgroups prints as a
-                // header (its Note) + one line per subgroup + a "Total <group>"; a group that is a single
-                // line (one/empty subgroup) prints as that one line, carrying the Note and the amounts.
-                if (!Number(g.balance) && !Number(g.prev_balance)) return;   // drop groups with nothing in either year
-                const subs = (g.subgroups || []).filter(sg => sg.group_title && (Number(sg.balance) || Number(sg.prev_balance)));
+                // COA Condensed: a group with two or more titled subgroups prints as a header (its Note)
+                // + one line per subgroup + a "Total <group>"; a group that is a single line (one/empty
+                // subgroup) prints as that one line, carrying the Note and the amounts. Zero lines are kept.
+                const subs = (g.subgroups || []).filter(sg => sg.group_title);
                 if (subs.length >= 2) {
                     html.push(headerRow(g.group_title, g.note));
                     subs.forEach(sg => html.push(row('fims-report-table-row', sg.group_title, sg.balance, sg.prev_balance)));
                     if (expandingCount > 1) html.push(row('fims-report-table-subtotal-row', 'Total ' + g.group_title, g.balance, g.prev_balance));
                 } else {
-                    html.push(row('fims-report-table-row', g.group_title, g.balance, g.prev_balance, g.note));
+                    // A one-line group (one/empty subgroup) sits at the group level too — same row style as a
+                    // header, but carrying the note AND the amounts (there are no subgroup lines beneath it).
+                    html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance, g.note));
                 }
             } else {
                 html.push(row('fims-report-table-group-row', g.group_title, g.balance, g.prev_balance));
@@ -718,6 +821,7 @@ function is_sheetModel() {
     ];
     if ($is('is-title-line3').style.display !== 'none') titleLines.push({ text: text($is('is-title-line3')), bold: true });
     titleLines.push({ text: text($is('is-report-date')), bold: false });
+    if ($is('is-title-filter').style.display !== 'none') titleLines.push({ text: text($is('is-title-filter')), bold: false });
     if ($is('is-title-peso').style.display !== 'none') titleLines.push({ text: text($is('is-title-peso')), bold: false });
 
     const rows = [...document.querySelectorAll('#is-tbody tr')].map(tr => {
@@ -749,7 +853,7 @@ const IS_PRINT_API = IS_BASE + '/print/is';
 const is_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function is_toggleMenu(open) {
-    const menu = $is('is-export-menu'), btn = $is('is-export');
+    const menu = $is('is-export-menu'), btn = $is('is-print-alt') || $is('is-export');
     if (!menu || !btn) return;
     if (!open) { menu.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); return; }
     menu.style.display = '';
@@ -1013,7 +1117,8 @@ function is_buildWorkbook() {
         }
 
         const isGrand = /grand-row/.test(cls), isSub = /subtotal-row/.test(cls);
-        if (/group-row/.test(cls) && !/subgroup/.test(cls)) r.getCell(1).font = { bold: true };
+        // Condensed hierarchy: group lines (headers + one-line groups) indent 1, subgroup detail lines indent 2.
+        if (/group-row/.test(cls) && !/subgroup/.test(cls)) { r.getCell(1).font = { bold: true }; if (notesIdx !== -1) r.getCell(1).alignment = { indent: 1 }; }
         if (/subgroup-row/.test(cls)) r.getCell(1).alignment = { indent: 1 };
         if (/^fims-report-table-row/.test(cls)) r.getCell(1).alignment = { indent: 2 };
         if (isSub || isGrand) {

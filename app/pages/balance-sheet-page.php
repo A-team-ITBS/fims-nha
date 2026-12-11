@@ -120,6 +120,9 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
             Print
         </button>
+        <button id="bs-clear" type="button" class="nha-btn-hdr nha-btn-outline" title="Reset the filters to their defaults" style="white-space:nowrap;">
+            Clear
+        </button>
     </div>
 
     <div id="bs-diff" class="nha-fs-alert nha-fs-alert-danger no-print" style="display:none;"></div>
@@ -230,6 +233,20 @@ async function bs_boot() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bs_boot);
 else bs_boot();
 
+/* Reset the filters to their defaults: current (or latest) fiscal year, All Books, no Period, Consolidated. */
+function bs_clearFilters() {
+    const fy = $bs('bs-filter-fy');
+    const now = String(new Date().getFullYear());
+    const hasNow = [...fy.options].some(o => o.value === now);
+    fy.value = hasNow ? now : (fy.options[0]?.value ?? now);
+    $bs('bs-filter-book').value = '';
+    $bs('bs-filter-period-from').value = '';
+    $bs('bs-filter-period-to').value = '';
+    $bs('bs-filter-view').value = 'consolidated';
+    bs_syncBookFilter();
+    bs_load();
+}
+
 function bs_bindEvents() {
     $bs('bs-refresh')?.addEventListener('click', bs_load);
     $bs('bs-filter-fy')?.addEventListener('change', bs_load);
@@ -241,6 +258,9 @@ function bs_bindEvents() {
     const bs_periodChanged = () => { clearTimeout(bs_periodTimer); bs_periodTimer = setTimeout(bs_load, 350); };
     $bs('bs-filter-period-from')?.addEventListener('change', bs_periodChanged);
     $bs('bs-filter-period-to')?.addEventListener('change', bs_periodChanged);
+
+    // Clear: reset every filter to its default, then reload.
+    $bs('bs-clear')?.addEventListener('click', bs_clearFilters);
 
     // Print / Export: the header button's menu (PDF | Excel) → the preview modal.
     // The filter-row Print button opens the same menu.
@@ -471,8 +491,25 @@ function bs_renderConsolidated(d, fallbackFy) {
     const badge = $bs('bs-badge'), diff = $bs('bs-diff');
     diff.style.display = 'none';
 
-    const books = d ? d.books : [];
-    const colCount = 1 + books.length + 1; // Account Title, one per book, TOTAL
+    // Main Office and CISFA are shown as ONE column (CISFA folds into Main Office); the TOTAL column is
+    // unaffected since it already sums every book. mergeMap: source book_id → the column it folds into.
+    let books = d ? d.books.slice() : [];
+    const mergeMap = {};
+    const main  = books.find(b => /main office/i.test(b.name || ''));
+    const cisfa = books.find(b => /cisfa/i.test(b.name || ''));
+    if (main && cisfa) {
+        mergeMap[cisfa.book_id] = main.book_id;
+        books = books.filter(b => b.book_id !== cisfa.book_id)
+                     .map(b => b.book_id === main.book_id ? { ...b, name: main.name + ' / ' + cisfa.name } : b);
+    }
+    // A display column's value = its own book plus any book folded into it.
+    const colValue = (byBook, bookId) => {
+        let v = Number(byBook?.[bookId] ?? 0);
+        for (const src in mergeMap) if (String(mergeMap[src]) === String(bookId)) v += Number(byBook?.[src] ?? 0);
+        return v;
+    };
+
+    const colCount = 1 + books.length + 1; // Account Title, one per (display) book, TOTAL
 
     $bs('bs-thead').innerHTML = `<tr>
         <th>Accounts</th>
@@ -488,7 +525,7 @@ function bs_renderConsolidated(d, fallbackFy) {
     }
 
     const html = [];
-    const amounts = byBook => books.map(b => `<td class="text-end nha-mono fims-report-table-num">${bs_peso(byBook[b.book_id] ?? 0)}</td>`).join('');
+    const amounts = byBook => books.map(b => `<td class="text-end nha-mono fims-report-table-num">${bs_peso(colValue(byBook, b.book_id))}</td>`).join('');
     const row = (cls, title, byBook, total, code) => {
         const isAccount = cls === 'fims-report-table-row';
         const netValue = isAccount && /^Net Value-/.test(String(title || ''));
@@ -518,7 +555,7 @@ function bs_renderConsolidated(d, fallbackFy) {
         if (s.key === 'non_current_liabilities') html.push(grand('Total Liabilities', d.totals.total_liabilities_by_book, d.totals.total_liabilities));
         if (s.key === 'equity') {
             const combined = {};
-            books.forEach(b => { combined[b.book_id] = (d.totals.total_liabilities_by_book[b.book_id] ?? 0) + (d.totals.total_equity_by_book[b.book_id] ?? 0); });
+            books.forEach(b => { combined[b.book_id] = colValue(d.totals.total_liabilities_by_book, b.book_id) + colValue(d.totals.total_equity_by_book, b.book_id); });
             html.push(grand('Total Liabilities and Net Assets / Equity', combined, d.totals.total_liabilities_and_equity));
         }
     });

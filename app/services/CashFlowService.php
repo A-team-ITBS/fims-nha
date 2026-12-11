@@ -97,39 +97,75 @@ class CashFlowService
     ];
 
     /**
-     * @param int|null $fiscalYr The fiscal year this statement covers (default: current year)
-     * @param int|null $bookId   Optional fims.books filter; null = all books
-     * @param string $method     'indirect' (default) or 'direct' cash flow method
+     * A GL posting falls in the statement's "current" window: a posting_date between $from and $to
+     * (either bound optional) when a Period Covered is given, otherwise the whole fiscal year $fy
+     * (fiscal_yr, or posting_date's year when fiscal_yr is null). $from/$to must already be validated
+     * as YYYY-MM-DD by the caller (the route does); they are inlined as SQL date literals.
      */
-    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null, string $method = 'indirect'): array
+    private function windowSql(string $alias, int $fy, ?string $from, ?string $to): string
+    {
+        $conds = [];
+        if ($from !== null) {
+            $conds[] = "{$alias}.posting_date >= DATE '{$from}'";
+        }
+        if ($to !== null) {
+            $conds[] = "{$alias}.posting_date <= DATE '{$to}'";
+        }
+        if ($conds) {
+            return '(' . implode(' AND ', $conds) . ')';
+        }
+
+        return 'COALESCE(' . $alias . '.fiscal_yr, EXTRACT(YEAR FROM ' . $alias . '.posting_date)::int) = ' . $fy;
+    }
+
+    /** True when a Period Covered date range is in effect (so the "previous year" column is not applicable). */
+    private function periodActive(?string $from, ?string $to): bool
+    {
+        return $from !== null || $to !== null;
+    }
+
+    /**
+     * @param int|null    $fiscalYr   The fiscal year this statement covers (default: current year)
+     * @param int|null    $bookId     Optional fims.books filter; null = all books
+     * @param string      $method     'indirect' (default) or 'direct' cash flow method
+     * @param string|null $periodFrom Optional Period Covered start date (YYYY-MM-DD); narrows the current column
+     * @param string|null $periodTo   Optional Period Covered end date (YYYY-MM-DD)
+     *
+     * When a Period Covered is given, the current column covers exactly that date range (and the
+     * Previous-Year column is not applicable — it is zero), the beginning cash is anchored at the
+     * range's start instead of January 1.
+     */
+    public function fetchCashFlow(?int $fiscalYr = null, ?int $bookId = null, string $method = 'indirect', ?string $periodFrom = null, ?string $periodTo = null): array
     {
         if ($method !== 'direct') {
-            return $this->fetchCashFlowIndirect($fiscalYr, $bookId);
+            return $this->fetchCashFlowIndirect($fiscalYr, $bookId, $periodFrom, $periodTo);
         }
 
         try {
-            $fy   = $fiscalYr ?: (int) date('Y');
-            $prev = $fy - 1;
-            $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
-            $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $fy      = $fiscalYr ?: (int) date('Y');
+            $prev    = $fy - 1;
+            $active  = $this->periodActive($periodFrom, $periodTo);
+            $book    = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $winCur  = $this->windowSql('g', $fy, $periodFrom, $periodTo);
+            $winPrev = $active ? '1 = 0' : $this->windowSql('g', $prev, null, null);
 
             $rows = App\ExecuteRows(
                 "SELECT g.account_code,
                         c.account_title,
-                        SUM(CASE WHEN {$yr} = {$fy}   THEN g.debit  ELSE 0 END) AS debit_cur,
-                        SUM(CASE WHEN {$yr} = {$fy}   THEN g.credit ELSE 0 END) AS credit_cur,
-                        SUM(CASE WHEN {$yr} = {$prev} THEN g.debit  ELSE 0 END) AS debit_prev,
-                        SUM(CASE WHEN {$yr} = {$prev} THEN g.credit ELSE 0 END) AS credit_prev
+                        SUM(CASE WHEN {$winCur}  THEN g.debit  ELSE 0 END) AS debit_cur,
+                        SUM(CASE WHEN {$winCur}  THEN g.credit ELSE 0 END) AS credit_cur,
+                        SUM(CASE WHEN {$winPrev} THEN g.debit  ELSE 0 END) AS debit_prev,
+                        SUM(CASE WHEN {$winPrev} THEN g.credit ELSE 0 END) AS credit_prev
                  FROM {$this->tableGl} g
                  JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-                 WHERE ({$yr} = {$fy} OR {$yr} = {$prev}){$book}
+                 WHERE ({$winCur} OR {$winPrev}){$book}
                    AND " . self::NOT_CLOSING_SQL . "
                  GROUP BY g.account_code, c.account_title",
                 'DB'
             ) ?: [];
 
-            $beginCur  = $this->cashBalanceBefore($fy, $bookId);
-            $beginPrev = $this->cashBalanceBefore($prev, $bookId);
+            $beginCur  = $this->cashBalanceBefore($fy, $bookId, $active ? $periodFrom : null);
+            $beginPrev = $active ? 0.0 : $this->cashBalanceBefore($prev, $bookId);
 
             return ['success' => true, 'method' => 'direct', 'data' => $this->build($rows, $fy, $prev, $bookId, $beginCur, $beginPrev) + $this->jevNotes($fy, $bookId)];
         } catch (\Exception $e) {
@@ -140,49 +176,439 @@ class CashFlowService
     }
 
     /**
+     * The columns shown on the Consolidated statement, as book-id groups: Main Office folds CISFA into
+     * it (books 1 + 2 → one "Main Office" column); NGC (3) and MPLC/PPMO (4) stand alone. Each column's
+     * value is the sum of its member books. Only columns with at least one existing book are kept.
+     *
+     * @return array{columns: array<int, array<int>>, books: array<int, array{book_id:int,name:string}>, members: array<int>}
+     */
+    private function consolidatedColumns(): array
+    {
+        $nameOf = [];
+        foreach (App\ExecuteRows("SELECT book_id, name FROM fims.books WHERE book_id IN (1, 2, 3, 4)", 'DB') ?: [] as $b) {
+            $nameOf[(int) $b['book_id']] = $b['name'];
+        }
+
+        $defs = [
+            ['book_id' => 1, 'name' => $nameOf[1] ?? 'Main Office', 'members' => [1, 2]],   // Main Office + CISFA
+            ['book_id' => 3, 'name' => $nameOf[3] ?? 'NGC',         'members' => [3]],
+            ['book_id' => 4, 'name' => $nameOf[4] ?? 'MPLC / PPMO', 'members' => [4]],
+        ];
+
+        $columns = [];
+        $books   = [];
+        foreach ($defs as $d) {
+            $members = array_values(array_intersect($d['members'], array_keys($nameOf)));
+            if (!$members) {
+                continue;
+            }
+            $columns[$d['book_id']] = $members;
+            $books[] = ['book_id' => $d['book_id'], 'name' => $d['name']];
+        }
+
+        return ['columns' => $columns, 'books' => $books, 'members' => array_values(array_unique(array_merge([], ...array_values($columns))))];
+    }
+
+    /**
+     * Consolidated Statement of Cash Flows — one column per NHA office grouping (Main Office [+ CISFA],
+     * NGC, MPLC/PPMO) side by side plus a TOTAL column, for a single fiscal year. Mirrors the printed
+     * NHA "Consolidated Statements of Cash Flow" form.
+     *
+     * Reuses fetchCashFlow() once per member book and pivots those single-book results into the column
+     * groups, so every column is the sum of its member books and the TOTAL is their sum — the three
+     * activity sections and the cash roll-forward tie out exactly, as in the single-book view. Honours
+     * the chosen method: 'direct' gives the named cash-flow lines per column, 'indirect' the Net-Income
+     * reconciliation per column.
+     *
+     * @param int|null    $fiscalYr   The fiscal year this statement covers (default: current year)
+     * @param string      $method     'indirect' (default) or 'direct' cash flow method
+     * @param string|null $periodFrom Optional Period Covered start date (YYYY-MM-DD)
+     * @param string|null $periodTo   Optional Period Covered end date (YYYY-MM-DD)
+     */
+    public function fetchCashFlowConsolidated(?int $fiscalYr = null, string $method = 'indirect', ?string $periodFrom = null, ?string $periodTo = null): array
+    {
+        try {
+            $fy     = $fiscalYr ?: (int) date('Y');
+            $method = $method === 'direct' ? 'direct' : 'indirect';
+
+            ['columns' => $columns, 'books' => $books, 'members' => $memberIds] = $this->consolidatedColumns();
+
+            // Each member book's single-book statement, reusing all existing derivation logic.
+            $perBook = [];
+            foreach ($memberIds as $bid) {
+                $res = $this->fetchCashFlow($fy, $bid, $method, $periodFrom, $periodTo);
+                if (empty($res['success'])) {
+                    return ['success' => false, 'message' => 'Failed to fetch book ' . $bid . ' for consolidation.'];
+                }
+                $perBook[$bid] = $res['data'];
+            }
+
+            $data = $method === 'direct'
+                ? $this->pivotDirect($perBook, $columns)
+                : $this->pivotIndirect($perBook, $columns);
+
+            return [
+                'success' => true,
+                'method'  => $method,
+                'data'    => ['fiscal_yr' => $fy, 'books' => $books] + $data,
+            ];
+        } catch (\Exception $e) {
+            App\LogError('CashFlowService::fetchCashFlowConsolidated ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the Consolidated Statement of Cash Flows.'];
+        }
+    }
+
+    /**
+     * Pivot the per-book direct-method results (sections + lines) into column groups + TOTAL.
+     * $columns maps each column's id to its member book-ids (a column's value is the members' sum).
+     */
+    private function pivotDirect(array $perBook, array $columns): array
+    {
+        $template = (array) ($perBook[array_key_first($perBook)]['sections'] ?? []);   // all books share LINE_ITEMS order
+        $colSum = function (array $members, callable $get) use ($perBook) {
+            $t = 0.0;
+            foreach ($members as $m) {
+                $t += (float) $get($perBook[$m]);
+            }
+
+            return round($t, 2);
+        };
+
+        $sections = [];
+        foreach ($template as $si => $sec) {
+            $lines = [];
+            foreach ($sec['lines'] as $li => $ln) {
+                $byBook = [];
+                foreach ($columns as $colId => $members) {
+                    $byBook[$colId] = $colSum($members, static fn ($d) => $d['sections'][$si]['lines'][$li]['cur'] ?? 0);
+                }
+                $lines[] = [
+                    'key'     => $ln['key'],
+                    'label'   => $ln['label'],
+                    'indent'  => !empty($ln['indent']),
+                    'by_book' => $byBook,
+                    'total'   => round(array_sum($byBook), 2),
+                ];
+            }
+            $subByBook = [];
+            foreach ($columns as $colId => $members) {
+                $subByBook[$colId] = $colSum($members, static fn ($d) => $d['sections'][$si]['subtotal_cur'] ?? 0);
+            }
+            $sections[] = [
+                'key'              => $sec['key'],
+                'label'            => $sec['label'],
+                'lines'            => $lines,
+                'subtotal_by_book' => $subByBook,
+                'subtotal_total'   => round(array_sum($subByBook), 2),
+            ];
+        }
+
+        return ['sections' => $sections, 'totals' => $this->pivotTotals($perBook, $columns)];
+    }
+
+    /** Pivot the per-book indirect-method results (reconciliation + section flows) into column groups + TOTAL. */
+    private function pivotIndirect(array $perBook, array $columns): array
+    {
+        $pick = function (array $path) use ($perBook, $columns) {
+            $byBook = [];
+            foreach ($columns as $colId => $members) {
+                $t = 0.0;
+                foreach ($members as $m) {
+                    $v = $perBook[$m];
+                    foreach ($path as $k) {
+                        $v = $v[$k] ?? 0;
+                    }
+                    $t += (float) $v;
+                }
+                $byBook[$colId] = round($t, 2);
+            }
+
+            return ['by_book' => $byBook, 'total' => round(array_sum($byBook), 2)];
+        };
+
+        return [
+            'operating_reconciliation' => [
+                'net_income'      => $pick(['operating_reconciliation', 'net_income_cur']),
+                'depreciation'    => $pick(['operating_reconciliation', 'depreciation_cur']),
+                'working_capital' => $pick(['operating_reconciliation', 'working_capital_cur']),
+                'operating_cf'    => $pick(['operating_reconciliation', 'operating_cf_cur']),
+            ],
+            'investing_cf' => $pick(['investing_cf_cur']),
+            'financing_cf' => $pick(['financing_cf_cur']),
+            'totals'       => $this->pivotTotals($perBook, $columns),
+        ];
+    }
+
+    /**
+     * Detailed Statement of Cash Flows — the printed NHA "Detailed Statements of Cash Flow": the Direct
+     * method broken out into Cash Inflows / Cash Outflows groups (with Total Cash Inflows / Total Cash
+     * Outflows subtotals) and the full set of named program lines, Current Year and Previous Year.
+     *
+     * Each printed line maps to chart-of-accounts code(s) where one exists; the many program-specific
+     * lines that have no dedicated account (Marawi, Yolanda, NLEX, named trust funds, …) print at 0 so
+     * the layout matches the form line-for-line — the same convention the rest of this statement uses.
+     * The server is handed a flat, ordered list of render rows (kind + label + the two amounts), so the
+     * page and the exports draw the hierarchy without re-deriving it.
+     *
+     * @param string|null $periodFrom Optional Period Covered start (YYYY-MM-DD); narrows the current column
+     * @param string|null $periodTo   Optional Period Covered end (YYYY-MM-DD)
+     */
+    public function fetchCashFlowDetailed(?int $fiscalYr = null, ?int $bookId = null, ?string $periodFrom = null, ?string $periodTo = null): array
+    {
+        try {
+            $fy      = $fiscalYr ?: (int) date('Y');
+            $prev    = $fy - 1;
+            $active  = $this->periodActive($periodFrom, $periodTo);
+            $book    = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $winCur  = $this->windowSql('g', $fy, $periodFrom, $periodTo);
+            $winPrev = $active ? '1 = 0' : $this->windowSql('g', $prev, null, null);
+
+            $rows = App\ExecuteRows(
+                "SELECT g.account_code, c.account_title,
+                        SUM(CASE WHEN {$winCur}  THEN g.debit  ELSE 0 END) AS cur_debit,
+                        SUM(CASE WHEN {$winCur}  THEN g.credit ELSE 0 END) AS cur_credit,
+                        SUM(CASE WHEN {$winPrev} THEN g.debit  ELSE 0 END) AS prev_debit,
+                        SUM(CASE WHEN {$winPrev} THEN g.credit ELSE 0 END) AS prev_credit
+                 FROM {$this->tableGl} g
+                 JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+                 WHERE ({$winCur} OR {$winPrev}){$book}
+                   AND " . self::NOT_CLOSING_SQL . "
+                 GROUP BY g.account_code, c.account_title",
+                'DB'
+            ) ?: [];
+
+            $byAccount = [];
+            foreach ($rows as $r) {
+                $byAccount[$r['account_code']] = [
+                    'title'       => $r['account_title'],
+                    'cur_debit'   => (float) $r['cur_debit'],
+                    'cur_credit'  => (float) $r['cur_credit'],
+                    'prev_debit'  => (float) $r['prev_debit'],
+                    'prev_credit' => (float) $r['prev_credit'],
+                ];
+            }
+
+            $out    = [];
+            $netCur = 0.0;
+            $netPrev = 0.0;
+
+            foreach ($this->detailedSpec() as $sec) {
+                $out[]  = ['kind' => 'major', 'label' => $sec['label']];
+                $secCur = 0.0;
+                $secPrev = 0.0;
+                foreach ($sec['groups'] as $g) {
+                    $out[] = ['kind' => 'group', 'label' => $g['label']];
+                    $sign  = $g['kind'] === 'outflow' ? -1 : 1;   // outflow group shows magnitudes; inflow shows as-is
+                    $gCur  = 0.0;
+                    $gPrev = 0.0;
+                    // Walk the group's items (a flat line, or a nested sub-group of lines).
+                    $walk = function (array $items, int $indent) use (&$walk, &$out, &$gCur, &$gPrev, $byAccount, $sign) {
+                        foreach ($items as $it) {
+                            if (isset($it['subgroup'])) {
+                                $out[] = ['kind' => 'subgroup', 'label' => $it['subgroup']];
+                                $walk($it['items'], $indent + 1);
+
+                                continue;
+                            }
+                            $cur = round($this->lineValue($it, $byAccount, 'cur'), 2);
+                            $prv = round($this->lineValue($it, $byAccount, 'prev'), 2);
+                            $gCur  += $cur;   // signed (inflow +, outflow −) — section net uses these
+                            $gPrev += $prv;
+                            $out[] = ['kind' => 'line', 'label' => $it['label'], 'indent' => $indent, 'cur' => $sign * $cur, 'prev' => $sign * $prv];
+                        }
+                    };
+                    $walk($g['items'], 1);
+                    $out[]   = ['kind' => 'subtotal', 'label' => $g['total_label'], 'cur' => round($sign * $gCur, 2), 'prev' => round($sign * $gPrev, 2)];
+                    $secCur  += $gCur;
+                    $secPrev += $gPrev;
+                }
+                $out[]   = ['kind' => 'section_total', 'label' => $sec['net_label'], 'cur' => round($secCur, 2), 'prev' => round($secPrev, 2)];
+                $netCur  += $secCur;
+                $netPrev += $secPrev;
+            }
+
+            $beginCur  = $this->cashBalanceBefore($fy, $bookId, $active ? $periodFrom : null);
+            $beginPrev = $active ? 0.0 : $this->cashBalanceBefore($prev, $bookId);
+            $netCur    = round($netCur, 2);
+            $netPrev   = round($netPrev, 2);
+
+            $out[] = ['kind' => 'grand', 'label' => 'Net Increase/(Decrease) in Cash and Cash Equivalents', 'cur' => $netCur, 'prev' => $netPrev];
+            $out[] = ['kind' => 'line', 'label' => 'Add: Cash and Cash Equivalents - Beginning', 'indent' => 0, 'cur' => round($beginCur, 2), 'prev' => round($beginPrev, 2)];
+            $out[] = ['kind' => 'grand', 'label' => 'Cash and Cash Equivalents, Ending', 'cur' => round($beginCur + $netCur, 2), 'prev' => round($beginPrev + $netPrev, 2)];
+
+            return ['success' => true, 'method' => 'direct', 'data' => [
+                'fiscal_yr' => $fy,
+                'prev_year' => $prev,
+                'book_id'   => $bookId,
+                'rows'      => $out,
+            ] + $this->jevNotes($fy, $bookId)];
+        } catch (\Exception $e) {
+            App\LogError('CashFlowService::fetchCashFlowDetailed ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to fetch the Detailed Statement of Cash Flows.'];
+        }
+    }
+
+    /**
+     * The printed "Detailed Statements of Cash Flow" hierarchy: each section → Cash Inflows / Cash
+     * Outflows group(s) → named lines (some nested in a sub-group). Each line carries the same meta
+     * lineValue() reads (mode / normal / codes / prefixes); 'none' is a printed line with no chart
+     * account yet, so it prints 0. Mappings reuse LINE_ITEMS' codes where the concept already exists.
+     */
+    private function detailedSpec(): array
+    {
+        $op = 'operating';
+        $inv = 'investing';
+        $fin = 'financing';
+
+        return [
+            [
+                'label'     => 'CASH FLOWS FROM OPERATING ACTIVITIES',
+                'net_label' => 'Net Cash Provided by (Used in) Operating Activities',
+                'groups'    => [
+                    [
+                        'label' => 'Cash Inflows:', 'kind' => 'inflow', 'total_label' => 'Total Cash Inflows',
+                        'items' => [
+                            ['label' => 'Collection of Receivables from Awardees/Beneficiaries/Entities', 'section' => $op, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['1-03-01-160', '1-03-01-270']],
+                            ['label' => 'Collection of Administration Fee', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Miscellaneous Income', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Rental Income from DOTC', 'section' => $op, 'mode' => 'none'],
+                            ['subgroup' => 'Borrowed (Revert) from Trust Funds:', 'items' => [
+                                ['label' => 'Emergency Housing Assistance Program for Calamity victims', 'section' => $op, 'mode' => 'none'],
+                                ['label' => 'NHA General Fund', 'section' => $op, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['2-04-01-010']],
+                                ['label' => 'Housing Program for Marawi Transitional Project', 'section' => $op, 'mode' => 'none'],
+                                ['label' => 'Inter-Agency Council for Pasig River Urban Development', 'section' => $op, 'mode' => 'none'],
+                            ]],
+                            ['label' => 'Cash Donations Received', 'section' => $op, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['4-04-02-010']],
+                            ['label' => 'Refund from BTr re: Remittance in compliance to RA No. 11469 (Bayanihan to Heal as One Act)', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Proceeds from Closure of Expropriated Account', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Subsidies from NG', 'section' => $op, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['4-03-01-010']],
+                            ['label' => 'Interest Earned on Savings/Time Deposit', 'section' => $op, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['4-02-02-210']],
+                        ],
+                    ],
+                    [
+                        'label' => 'Cash Outflows:', 'kind' => 'outflow', 'total_label' => 'Total Cash Outflows',
+                        'items' => [
+                            ['label' => 'Personnel Services', 'section' => $op, 'mode' => 'net', 'normal' => 'debit', 'prefixes' => ['5-01']],
+                            ['label' => 'Maintenance & Other Operating Expense', 'section' => $op, 'mode' => 'net', 'normal' => 'debit', 'prefixes' => ['5-02'], 'excludePrefixes' => ['5-02-14']],
+                            ['label' => 'Purchase of office supplies & materials', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Payment of Prepaid Expenses', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Payment of guaranty deposit', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Payment to contractors (other housing programs)', 'section' => $op, 'mode' => 'net', 'normal' => 'debit', 'codes' => ['1-01-02-030-03', '1-01-02-030-04']],
+                            ['label' => 'Resettlement projects for AFP/PNP', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Temporary shelters for Internally Displaced Persons of Marawi', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Relocation Expenses-Housing Material Loan- Northrail/Southrail', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Housing for Families living along Danger Areas', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Emergency Housing Assistance for Calamity Victims', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Various Resettlement Program', 'section' => $op, 'mode' => 'net', 'normal' => 'debit', 'codes' => ['1-01-02-030-02']],
+                            ['label' => 'Housing Program for Typhoon Yolanda Victims', 'section' => $op, 'mode' => 'none'],
+                            ['label' => "Resettlement Program for ISFs- Supreme Court's Mandamus to clear Manila bay", 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Implementation of NLEX', 'section' => $op, 'mode' => 'none'],
+                            ['label' => 'Financial Expenses', 'section' => $op, 'mode' => 'net', 'normal' => 'debit', 'prefixes' => ['5-03']],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'label'     => 'CASH FLOWS FROM INVESTING ACTIVITIES',
+                'net_label' => 'Net Cash Provided by (Used in) Investing Activities',
+                'groups'    => [
+                    [
+                        'label' => 'Cash Outflows:', 'kind' => 'outflow', 'total_label' => 'Total Cash Outflows',
+                        'items' => [
+                            ['label' => 'Purchase of property and equipment', 'section' => $inv, 'mode' => 'net', 'normal' => 'debit', 'prefixes' => ['1-06'], 'excludeTitleLike' => '%Accumulated%'],
+                            ['label' => 'Collections on sale of PPE & unserviceable property', 'section' => $inv, 'mode' => 'net', 'normal' => 'credit', 'codes' => ['4-05-01-170']],
+                        ],
+                    ],
+                ],
+            ],
+            [
+                'label'     => 'CASH FLOWS FROM FINANCING ACTIVITIES',
+                'net_label' => 'Net Cash Provided by (Used in) Financing Activities',
+                'groups'    => [
+                    [
+                        'label' => 'Cash Outflows:', 'kind' => 'outflow', 'total_label' => 'Total Cash Outflows',
+                        'items' => [
+                            ['label' => 'Payment of Cash Dividend', 'section' => $fin, 'mode' => 'net', 'normal' => 'debit', 'codes' => ['2-99-99-090']],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+    }
+
+    /** The cash roll-forward (Net Increase, Beginning, Ending), each as column groups + TOTAL. */
+    private function pivotTotals(array $perBook, array $columns): array
+    {
+        $out = [];
+        foreach (['net_increase' => 'net_increase_cur', 'beginning' => 'beginning_cur', 'ending' => 'ending_cur'] as $key => $src) {
+            $byBook = [];
+            foreach ($columns as $colId => $members) {
+                $t = 0.0;
+                foreach ($members as $m) {
+                    $t += (float) ($perBook[$m]['totals'][$src] ?? 0);
+                }
+                $byBook[$colId] = round($t, 2);
+            }
+            $out[$key . '_by_book'] = $byBook;
+            $out[$key . '_total']   = round(array_sum($byBook), 2);
+        }
+
+        return $out;
+    }
+
+    /**
      * INDIRECT METHOD: Reconciles from Net Income to Operating Cash Flow
      * Net Income + non-cash adjustments + working capital changes = Operating Cash Flow
      */
-    private function fetchCashFlowIndirect(?int $fiscalYr, ?int $bookId): array
+    private function fetchCashFlowIndirect(?int $fiscalYr, ?int $bookId, ?string $periodFrom = null, ?string $periodTo = null): array
     {
         try {
-            $fy   = $fiscalYr ?: (int) date('Y');
-            $prev = $fy - 1;
+            $fy     = $fiscalYr ?: (int) date('Y');
+            $prev   = $fy - 1;
+            $active = $this->periodActive($periodFrom, $periodTo);
 
-            // Get Net Income from Income Statement
-            $incomeService = new IncomeStatementService();
-            $incomeResult = $incomeService->fetchIncomeStatement($fy, $bookId);
-            if (!$incomeResult['success']) {
-                return ['success' => false, 'message' => 'Failed to fetch income data for indirect method.'];
+            // Net Income (surplus after subsidy). For a full year this comes from the Income Statement
+            // (so the two statements agree exactly); for a Period Covered it is the period-scoped surplus
+            // straight from the GL (the same definition: credits less debits over revenue + expense accounts).
+            if ($active) {
+                $netIncomeCur = $this->periodSurplus($bookId, $periodFrom, $periodTo);
+            } else {
+                $incomeService = new IncomeStatementService();
+                $incomeResult = $incomeService->fetchIncomeStatement($fy, $bookId);
+                if (!$incomeResult['success']) {
+                    return ['success' => false, 'message' => 'Failed to fetch income data for indirect method.'];
+                }
+                $netIncomeCur = (float) ($incomeResult['data']['totals']['surplus_after_subsidy'] ?? 0);
+                $incomeResultPrev = $incomeService->fetchIncomeStatement($prev, $bookId);
+                $netIncomePrev = $incomeResultPrev['success'] ? (float) ($incomeResultPrev['data']['totals']['surplus_after_subsidy'] ?? 0) : 0;
             }
-            $netIncomeCur = (float) ($incomeResult['data']['totals']['surplus_after_subsidy'] ?? 0);
-
-            $incomeResultPrev = $incomeService->fetchIncomeStatement($prev, $bookId);
-            $netIncomePrev = $incomeResultPrev['success'] ? (float) ($incomeResultPrev['data']['totals']['surplus_after_subsidy'] ?? 0) : 0;
+            $netIncomePrev = $active ? 0.0 : ($netIncomePrev ?? 0);
 
             // Get non-cash adjustments (depreciation, amortization, etc.)
-            $depCur  = $this->sumNonCashExpenses($fy, $bookId);
-            $depPrev = $this->sumNonCashExpenses($prev, $bookId);
+            $depCur  = $this->sumNonCashExpenses($fy, $bookId, $periodFrom, $periodTo);
+            $depPrev = $active ? 0.0 : $this->sumNonCashExpenses($prev, $bookId);
 
             // Get working capital changes (AR, AP, Inventory)
-            $wcChangeCur  = $this->calculateWorkingCapitalChange($fy, $bookId);
-            $wcChangePrev = $this->calculateWorkingCapitalChange($prev, $bookId);
+            $wcChangeCur  = $this->calculateWorkingCapitalChange($fy, $bookId, $periodFrom, $periodTo);
+            $wcChangePrev = $active ? 0.0 : $this->calculateWorkingCapitalChange($prev, $bookId);
 
             // Operating Cash Flow = Net Income + Non-Cash Items + WC Changes
             $operatingCFCur  = round($netIncomeCur + $depCur + $wcChangeCur, 2);
             $operatingCFPrev = round($netIncomePrev + $depPrev + $wcChangePrev, 2);
 
             // Investing & Financing activities (same as direct method)
-            $investingCur  = $this->sumSectionFlow('investing', $fy, $bookId);
-            $investingPrev = $this->sumSectionFlow('investing', $prev, $bookId);
-            $financingCur  = $this->sumSectionFlow('financing', $fy, $bookId);
-            $financingPrev = $this->sumSectionFlow('financing', $prev, $bookId);
+            $investingCur  = $this->sumSectionFlow('investing', $fy, $bookId, $periodFrom, $periodTo);
+            $investingPrev = $active ? 0.0 : $this->sumSectionFlow('investing', $prev, $bookId);
+            $financingCur  = $this->sumSectionFlow('financing', $fy, $bookId, $periodFrom, $periodTo);
+            $financingPrev = $active ? 0.0 : $this->sumSectionFlow('financing', $prev, $bookId);
 
             $netCur  = round($operatingCFCur + $investingCur + $financingCur, 2);
             $netPrev = round($operatingCFPrev + $investingPrev + $financingPrev, 2);
 
-            $beginCur  = $this->cashBalanceBefore($fy, $bookId);
-            $beginPrev = $this->cashBalanceBefore($prev, $bookId);
+            $beginCur  = $this->cashBalanceBefore($fy, $bookId, $active ? $periodFrom : null);
+            $beginPrev = $active ? 0.0 : $this->cashBalanceBefore($prev, $bookId);
 
             return [
                 'success' => true,
@@ -222,17 +648,17 @@ class CashFlowService
         }
     }
 
-    /** Sum of non-cash expense accounts (depreciation, amortization) for the fiscal year */
-    private function sumNonCashExpenses(?int $fy, ?int $bookId): float
+    /** Sum of non-cash expense accounts (depreciation, amortization) for the window (fiscal year or Period Covered) */
+    private function sumNonCashExpenses(?int $fy, ?int $bookId, ?string $from = null, ?string $to = null): float
     {
-        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $win  = $this->windowSql('g', (int) $fy, $from, $to);
         $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
 
         $row = App\ExecuteRow(
             "SELECT COALESCE(SUM(g.debit - g.credit), 0) AS total
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-             WHERE {$yr} = {$fy}
+             WHERE {$win}
                AND c.is_non_cash_expense = TRUE{$book}
                AND " . self::NOT_CLOSING_SQL,
             'DB'
@@ -250,9 +676,9 @@ class CashFlowService
      * Cash and Cash Equivalents (1-01) are left out: the change in cash is what the statement explains, not part of the
      * reconciliation (counting it would cancel the operating cash flow against itself).
      */
-    private function calculateWorkingCapitalChange(?int $fy, ?int $bookId): float
+    private function calculateWorkingCapitalChange(?int $fy, ?int $bookId, ?string $from = null, ?string $to = null): float
     {
-        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $win  = $this->windowSql('g', (int) $fy, $from, $to);
         $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
 
         $row = App\ExecuteRow(
@@ -267,7 +693,7 @@ class CashFlowService
                     ), 0) AS total
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-             WHERE {$yr} = " . (int) $fy . "{$book}
+             WHERE {$win}{$book}
                AND " . self::NOT_CLOSING_SQL,
             'DB'
         );
@@ -275,10 +701,34 @@ class CashFlowService
         return (float) ($row['total'] ?? 0);
     }
 
-    /** Sum investing or financing section flows for the fiscal year */
-    private function sumSectionFlow(string $section, ?int $fy, ?int $bookId): float
+    /**
+     * Period-scoped surplus (surplus after subsidy) straight from the GL: credits less debits over all
+     * revenue and expense accounts (chart class 4 and 5), excluding the year-end Closing Entry — the same
+     * quantity IncomeStatementService reports as surplus_after_subsidy, but for an arbitrary date range.
+     * Used by the Indirect method when a Period Covered is set (the Income Statement is fiscal-year only).
+     */
+    private function periodSurplus(?int $bookId, ?string $from, ?string $to): float
     {
-        $byAccount = $this->getAccountData($fy, $bookId);
+        $win  = $this->windowSql('g', 0, $from, $to);
+        $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+
+        $row = App\ExecuteRow(
+            "SELECT COALESCE(SUM(g.credit - g.debit), 0) AS total
+               FROM {$this->tableGl} g
+               JOIN {$this->tableCoa} c ON c.account_code = g.account_code
+              WHERE {$win}
+                AND (c.account_code LIKE '4%' OR c.account_code LIKE '5%'){$book}
+                AND " . self::NOT_CLOSING_SQL,
+            'DB'
+        );
+
+        return (float) ($row['total'] ?? 0);
+    }
+
+    /** Sum investing or financing section flows for the window (fiscal year or Period Covered) */
+    private function sumSectionFlow(string $section, ?int $fy, ?int $bookId, ?string $from = null, ?string $to = null): float
+    {
+        $byAccount = $this->getAccountData($fy, $bookId, $from, $to);
         $total = 0.0;
 
         foreach (self::LINE_ITEMS as $meta) {
@@ -290,20 +740,20 @@ class CashFlowService
         return $total;
     }
 
-    /** Fetch GL data for account-based calculations */
-    private function getAccountData(?int $fy, ?int $bookId): array
+    /** Fetch GL data for account-based calculations (current window: fiscal year or Period Covered) */
+    private function getAccountData(?int $fy, ?int $bookId, ?string $from = null, ?string $to = null): array
     {
-        $yr   = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
+        $win  = $this->windowSql('g', (int) $fy, $from, $to);
         $book = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
 
         $rows = App\ExecuteRows(
             "SELECT g.account_code,
                     c.account_title,
-                    SUM(CASE WHEN {$yr} = {$fy} THEN g.debit ELSE 0 END) AS cur_debit,
-                    SUM(CASE WHEN {$yr} = {$fy} THEN g.credit ELSE 0 END) AS cur_credit
+                    SUM(CASE WHEN {$win} THEN g.debit ELSE 0 END) AS cur_debit,
+                    SUM(CASE WHEN {$win} THEN g.credit ELSE 0 END) AS cur_credit
              FROM {$this->tableGl} g
              JOIN {$this->tableCoa} c ON c.account_code = g.account_code
-             WHERE {$yr} = {$fy}{$book}
+             WHERE {$win}{$book}
                AND " . self::NOT_CLOSING_SQL . "
              GROUP BY g.account_code, c.account_title",
             'DB'
@@ -328,8 +778,27 @@ class CashFlowService
      * that Opening Balance, and earlier postings already inside an Opening Balance are never added again. No anchor →
      * every 1-01 posting before $fy (GL rows with no book_id too, when no book is picked, as before).
      */
-    private function cashBalanceBefore(int $fy, ?int $bookId): float
+    private function cashBalanceBefore(int $fy, ?int $bookId, ?string $beforeDate = null): float
     {
+        // Period Covered: beginning cash is the balance the day before the range starts — the January-1
+        // balance of that start date's year plus the 1-01 GL movements from that January 1 up to the day
+        // before the start date. (A valid YYYY-MM-DD; validated by the route.)
+        if ($beforeDate !== null) {
+            $startYear = (int) substr($beforeDate, 0, 4);
+            $book      = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
+            $row = App\ExecuteRow(
+                "SELECT COALESCE(SUM(g.debit - g.credit), 0) AS d
+                   FROM {$this->tableGl} g
+                  WHERE g.account_code LIKE '1-01%'
+                    AND g.posting_date >= DATE '{$startYear}-01-01'
+                    AND g.posting_date <  DATE '{$beforeDate}'{$book}
+                    AND " . self::NOT_CLOSING_SQL,
+                'DB'
+            );
+
+            return $this->cashBalanceBefore($startYear, $bookId) + (float) ($row['d'] ?? 0);
+        }
+
         $yr     = 'COALESCE(g.fiscal_yr, EXTRACT(YEAR FROM g.posting_date)::int)';
         $book   = $bookId !== null ? ' AND g.book_id = ' . (int) $bookId : '';
         $bookOb = $bookId !== null ? ' AND ob.book_id = ' . (int) $bookId : '';
