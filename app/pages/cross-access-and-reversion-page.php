@@ -273,7 +273,9 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     <select id="ca-mr-status" class="nha-filter-select">
                         <option value="">All</option>
                         <option value="PENDING">Pending</option>
-                        <option value="APPROVED">Approved</option>
+                        <option value="APPROVED">Approved — awaiting document</option>
+                        <option value="DOCUMENT_UPLOADED">Document Uploaded — FTLA generation failed</option>
+                        <option value="GENERATED">Generated</option>
                         <option value="REJECTED">Rejected</option>
                     </select>
                 </div>
@@ -297,6 +299,8 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                 <div class="nha-pag-btns" id="ca-mr-pag-controls"></div>
             </div>
         </div>
+        <!-- Single shared file input behind "Upload Document" — see pickMovementDocument(). -->
+        <input type="file" id="ca-mr-upload-file" style="display:none" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png">
     </div>
 
     <!-- ═══════════ PANEL: Pool Requests ═══════════ -->
@@ -406,7 +410,7 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
                     </div>
                     <div class="nha-fg">
                         <label class="form-label">Transfer Amount (PHP) *</label>
-                        <input type="text" class="form-control" id="ca-mv-amount" inputmode="decimal" placeholder="0.00">
+                        <input type="text" class="form-control" id="ca-mv-amount" inputmode="decimal" placeholder="0.00" style="text-align:right;">
                     </div>
                     <div class="nha-fg">
                         <label class="form-label">FTLA Number</label>
@@ -465,6 +469,29 @@ $apiBaseUrl  = json_encode(rtrim((string) $apiBase, '/') . '/');
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" data-ca-close="ca-modal-reject">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="ca-reject-save">Reject</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ MODAL: Supporting Document Preview ═══════════ -->
+    <div class="nha-overlay" id="ca-modal-doc-preview" role="dialog" aria-modal="true">
+        <div class="nha-modal u-modal-lg">
+            <div class="nha-modal-hdr">
+                <div><div class="nha-modal-title">Supporting Document</div></div>
+                <button type="button" class="nha-modal-close" data-ca-close="ca-modal-doc-preview">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="nha-modal-body" style="padding:0;">
+                <!-- A presigned object-storage URL (see withSupportingDocumentViewUrls()) renders
+                     fine in an <iframe> for both PDFs and images — no separate image/PDF branching
+                     needed. "Open in a new tab" below covers a type the iframe can't render inline
+                     (e.g. .docx, which just downloads instead). -->
+                <iframe id="ca-doc-preview-frame" src="about:blank" style="width:100%;height:70vh;border:0;display:block;"></iframe>
+            </div>
+            <div class="nha-modal-foot">
+                <a id="ca-doc-preview-newtab" href="#" target="_blank" rel="noopener" class="nha-btn nha-btn-ghost">Open in New Tab ↗</a>
+                <button type="button" class="nha-btn nha-btn-primary" data-ca-close="ca-modal-doc-preview">Close</button>
             </div>
         </div>
     </div>
@@ -606,6 +633,13 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
     const CA_API = (window.CAConfig?.apiBaseUrl || '/api/') + 'cross-access';
     const FTLA_API = (window.CAConfig?.apiBaseUrl || '/api/') + 'ftla';
+    // CheckDisbursementVoucherPage, NOT the standalone FtlaPage — Treasury's actual FTLA
+    // Preparation workflow lives embedded in its "FTLA" tab (#cpFtla), same AF_FTLA target
+    // admin-fee-page.php's own "Create FTLA Request Memo" redirect already uses. GetUrl() (not
+    // a bare '/CheckDisbursementVoucherPage' literal) so this resolves correctly on a sub-folder
+    // deployment too. ftla-page.php's own ftl_openFromUrl() reads ?open=<fund_transfer_id>,
+    // switches to that embedded tab, and opens the record's edit modal.
+    const FTLA_PAGE_URL = <?= json_encode(GetUrl('CheckDisbursementVoucherPage')) ?>;
 
     const ca = {
         bankAccounts: [],
@@ -618,6 +652,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         currentPoolMembers: [], // the pool modal's working MEMBER-role list before save (Master is tracked separately, below)
         currentPoolMaster: '', // the pool modal's working Master-role bank_account_id before save
         detailId: null,
+        canRequest: false, canApprove: false, // GET /cross-access/my-scope — gates Request/Upload vs Approve/Reject/Generate buttons, see loadMyScope()
     };
 
     function $(id) { return document.getElementById(id); }
@@ -632,6 +667,32 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         if (!el) return;
         const n = parseAmount(el.value);
         el.value = n ? n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+    }
+    // Reformats with commas on every keystroke (not just on blur), preserving caret position by
+    // counting digits before the caret — same approach as collections-page.php's own
+    // liveFormatAmount(), reused here verbatim for the Movement/Pool amount fields.
+    function liveFormatAmount(el) {
+        const caret = el.selectionStart;
+        const digitsBeforeCaret = (el.value.slice(0, caret).match(/[0-9]/g) || []).length;
+
+        let cleaned = el.value.replace(/[^0-9.]/g, '');
+        const firstDot = cleaned.indexOf('.');
+        if (firstDot !== -1) {
+            cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+        }
+        const dotIndex = cleaned.indexOf('.');
+        const intPart = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex);
+        const decPart = dotIndex === -1 ? null : cleaned.slice(dotIndex + 1);
+        const formattedInt = intPart ? Number(intPart).toLocaleString('en-US') : '';
+        el.value = decPart !== null ? formattedInt + '.' + decPart : formattedInt;
+
+        let count = 0;
+        let pos = el.value.length;
+        for (let i = 0; i < el.value.length; i++) {
+            if (/[0-9]/.test(el.value[i])) count++;
+            if (count >= digitsBeforeCaret) { pos = i + 1; break; }
+        }
+        el.setSelectionRange(pos, pos);
     }
 
     function toast(msg, type) {
@@ -662,7 +723,13 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
 
     // ── Modal open/close — same .nha-overlay/.open convention as admin-fee-page.php ──
     function openModal(id) { $(id)?.classList.add('open'); }
-    function closeModal(id) { $(id)?.classList.remove('open'); }
+    function closeModal(id) {
+        $(id)?.classList.remove('open');
+        // Stops the iframe from continuing to hold/play the document in the background once
+        // the modal is closed (and clears it so the next preview doesn't briefly flash the
+        // previous document before its own src loads).
+        if (id === 'ca-modal-doc-preview') $('ca-doc-preview-frame').src = 'about:blank';
+    }
     document.querySelectorAll('[data-ca-close]').forEach(btn =>
         btn.addEventListener('click', () => closeModal(btn.dataset.caClose)));
     document.querySelectorAll('#ca-root .nha-overlay').forEach(overlay =>
@@ -782,10 +849,17 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 <td>${r.is_temporary ? fmtDate(r.repayment_due_date) : '—'}</td>
                 <td class="text-center">${statusBadge(r.status)}</td>
                 <td class="text-center">
-                    <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openDetail(${r.fund_transfer_id})">View</button>
-                    ${r.status === 'DRAFT' ? `<button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openMovement(${r.fund_transfer_id})">Edit</button>` : ''}
+                    <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.goToFtla(${r.fund_transfer_id})">Go to FTLA ↗</button>
                 </td>
             </tr>`).join('');
+    }
+
+    // Redirects to the standalone FTLA Preparation page instead of this page's own View/Edit
+    // modals — Cash Movements is just a type-scoped view of the SAME fims.fund_transfers records
+    // ftla-page.php's own register already manages in full (status tracking, print, JEV, etc.),
+    // so editing belongs there, not duplicated here.
+    function goToFtla(fundTransferId) {
+        window.location.href = FTLA_PAGE_URL + '?open=' + encodeURIComponent(fundTransferId);
     }
 
     function renderMovementsPagination() {
@@ -851,6 +925,7 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     }
     $('ca-mv-type')?.addEventListener('change', onMovementTypeChange);
     $('ca-mv-temp')?.addEventListener('change', e => { $('ca-mv-repay-wrap').style.display = e.target.checked ? '' : 'none'; });
+    $('ca-mv-amount')?.addEventListener('input', () => liveFormatAmount($('ca-mv-amount')));
     $('ca-mv-amount')?.addEventListener('blur', () => formatAmountInput($('ca-mv-amount')));
 
     async function showAccountBalanceHint(bankId, hintElId) {
@@ -933,6 +1008,8 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 purpose: $('ca-mv-purpose').value.trim(),
                 justification: $('ca-mv-justification').value.trim(),
                 reverses_transfer_id: $('ca-mv-type').value === 'REVERSION' ? ($('ca-mv-reverses').value || null) : null,
+                is_temporary: $('ca-mv-temp').checked,
+                repayment_due_date: $('ca-mv-repay-date').value || null,
             };
             if (!reqBody.to_bank_account_id) { errEl.textContent = 'To Account is required.'; errEl.style.display = ''; return; }
             if (!(reqBody.transfer_amount > 0)) { errEl.textContent = 'Transfer Amount must be greater than zero.'; errEl.style.display = ''; return; }
@@ -1355,7 +1432,10 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
     // (see saveMovement()'s request-vs-edit branch above). Approve calls
     // FtlaService::create() server-side; Reject requires a reason.
     // ══════════════════════════════════════════════════════
-    const REQ_STATUS_BADGE = { PENDING: 'nha-bdg-amber', APPROVED: 'nha-bdg-green', REJECTED: 'nha-bdg-red' };
+    const REQ_STATUS_BADGE = {
+        PENDING: 'nha-bdg-amber', APPROVED: 'nha-bdg-blue', DOCUMENT_UPLOADED: 'nha-bdg-blue',
+        GENERATED: 'nha-bdg-green', REJECTED: 'nha-bdg-red',
+    };
 
     async function loadMovementRequests() {
         const tbody = $('ca-mr-tbody');
@@ -1388,14 +1468,37 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 <td class="text-right nha-amt">${money(r.transfer_amount)}</td>
                 <td><div>${esc(r.purpose)}</div><small class="u-text-xs" style="color:var(--muted)">${esc(r.justification)}</small></td>
                 <td>${esc((r.requested_at || '').slice(0, 10))}</td>
-                <td class="text-center"><span class="nha-bdg ${REQ_STATUS_BADGE[r.status] || 'nha-bdg-gray'}">${esc(r.status)}</span></td>
                 <td class="text-center">
-                    ${r.status === 'PENDING' ? `
+                    <span class="nha-bdg ${REQ_STATUS_BADGE[r.status] || 'nha-bdg-gray'}">${esc((r.status || '').replace('_', ' '))}</span>
+                    ${r.supporting_document_view_url ? `<br><button type="button" class="u-text-xs" style="background:none;border:0;padding:0;color:var(--navy,#0035A9);text-decoration:underline;cursor:pointer;" onclick="CA.openDocPreview(${r.request_id})">Document ↗</button>` : ''}
+                </td>
+                <td class="text-center">
+                    ${r.status === 'PENDING' ? (ca.canApprove ? `
                         <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.approveMovementRequest(${r.request_id})">Approve</button>
                         <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openRejectModal('movement', ${r.request_id})">Reject</button>
-                    ` : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
+                    ` : `<small class="u-text-xs" style="color:var(--muted)">Awaiting Treasury's review</small>`)
+                    : r.status === 'APPROVED' ? (ca.canRequest ? `
+                        <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.pickMovementDocument(${r.request_id})">Upload Document</button>
+                    ` : `<small class="u-text-xs" style="color:var(--muted)">Awaiting FMD's supporting document</small>`)
+                    : r.status === 'DOCUMENT_UPLOADED' ? (ca.canApprove ? `
+                        <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.generateMovementFtla(${r.request_id})">Retry Generate FTLA</button>
+                        <br><small class="u-text-xs" style="color:var(--red)">Document uploaded but FTLA generation failed — retry.</small>
+                    ` : `<small class="u-text-xs" style="color:var(--muted)">FTLA generation failed — waiting on Treasury to retry</small>`)
+                    : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
                 </td>
             </tr>`).join('');
+    }
+
+    // Opens the uploaded supporting document inline instead of a new browser tab — looks the
+    // record up from the already-loaded ca.mr.records rather than passing the (possibly
+    // query-string-heavy, quote-unsafe) presigned URL straight through an inline onclick.
+    function openDocPreview(requestId) {
+        const r = ca.mr.records.find(x => x.request_id === requestId);
+        const url = r && r.supporting_document_view_url;
+        if (!url) return;
+        $('ca-doc-preview-frame').src = url;
+        $('ca-doc-preview-newtab').href = url;
+        openModal('ca-modal-doc-preview');
     }
 
     function renderMovementRequestsPagination() {
@@ -1430,8 +1533,58 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
             }
         };
         if (typeof nha_confirm === 'function') {
-            nha_confirm('Approve Movement Request', 'This will create the real FTLA (as Draft). Continue?', 'Approve', 'navy', run);
-        } else if (confirm('Approve this Movement Request? This will create the real FTLA.')) {
+            nha_confirm('Approve Movement Request', 'This marks the request Approved — FMD still needs to upload the approved supporting document before the FTLA is generated. Continue?', 'Approve', 'navy', run);
+        } else if (confirm('Approve this Movement Request? FMD will still need to upload the approved supporting document before the FTLA is generated.')) {
+            run();
+        }
+    }
+
+    // ── Upload Supporting Document (FMD, after Treasury's Approve) ──
+    // Reuses the same shared /api/upload/file endpoint Collections' deposit slip upload uses —
+    // the file itself is uploaded first, then its returned link is attached to the request via
+    // uploadMovementDocument(). caUploadDocState tracks which request the hidden file input is
+    // currently uploading for (there's one shared input, not one per row).
+    let caUploadDocState = null;
+    function pickMovementDocument(id) {
+        caUploadDocState = id;
+        $('ca-mr-upload-file').click();
+    }
+    $('ca-mr-upload-file')?.addEventListener('change', async function () {
+        const file = this.files && this.files[0];
+        const id = caUploadDocState;
+        this.value = '';
+        if (!file || !id) return;
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const token = window.ew?.API_JWT_TOKEN || '';
+            const uploadRes = await fetch('/api/upload/file', { method: 'POST', headers: { 'X-Authorization': `Bearer ${token}` }, body: fd }).then(r => r.json());
+            if (!uploadRes.success) { toast(uploadRes.message || 'Upload failed.', 'error'); return; }
+            const res = await apiPost(CA_API, `movement-requests/${id}/upload-document`, { document_url: uploadRes.link });
+            toast(res.message || 'Supporting document uploaded.', 'success');
+            loadMovementRequests();
+        } catch (e) {
+            toast('Failed to upload: ' + e.message, 'error');
+        }
+    });
+
+    // ── Generate FTLA (Treasury, after FMD's document upload) ──
+    async function generateMovementFtla(id) {
+        const run = async () => {
+            try {
+                const res = await apiPost(CA_API, `movement-requests/${id}/generate`, {});
+                toast(res.message || 'FTLA generated.', 'success');
+                loadMovementRequests();
+                loadMovements();
+                loadStats();
+                if (tabLoaded.reversionMonitoring) loadReversionMonitoring();
+            } catch (e) {
+                toast('Failed to generate: ' + e.message, 'error');
+            }
+        };
+        if (typeof nha_confirm === 'function') {
+            nha_confirm('Generate FTLA', 'This will create the real FTLA (as Draft) from this request. Continue?', 'Generate', 'navy', run);
+        } else if (confirm('Generate the FTLA for this Movement Request?')) {
             run();
         }
     }
@@ -1474,10 +1627,11 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
                 <td>${esc((r.requested_at || '').slice(0, 10))}</td>
                 <td class="text-center"><span class="nha-bdg ${REQ_STATUS_BADGE[r.status] || 'nha-bdg-gray'}">${esc(r.status)}</span></td>
                 <td class="text-center">
-                    ${r.status === 'PENDING' ? `
+                    ${r.status === 'PENDING' ? (ca.canApprove ? `
                         <button class="nha-btn nha-btn-primary nha-btn-sm" onclick="CA.approvePoolRequest(${r.request_id})">Approve</button>
                         <button class="nha-btn nha-btn-ghost nha-btn-sm" onclick="CA.openRejectModal('pool', ${r.request_id})">Reject</button>
-                    ` : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
+                    ` : `<small class="u-text-xs" style="color:var(--muted)">Awaiting Treasury's review</small>`)
+                    : (r.status === 'REJECTED' ? `<small class="u-text-xs" style="color:var(--red)">${esc(r.rejection_reason || '')}</small>` : '—')}
                 </td>
             </tr>`).join('');
     }
@@ -1630,9 +1784,21 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         $('ca-panel-pool-requests').classList.toggle('active', tab === 'pool-requests');
         $('ca-panel-reversion-monitoring').classList.toggle('active', tab === 'reversion-monitoring');
         // The header's "Request …" action button is tab-aware — only the one relevant to the
-        // active tab shows, instead of always showing Request Movement regardless of tab.
-        $('ca-btn-new-movement').style.display = tab === 'movements' ? '' : 'none';
-        $('ca-btn-new-pool-hdr').style.display = tab === 'pooling' ? '' : 'none';
+        // active tab shows, instead of always showing Request Movement regardless of tab. Hidden
+        // entirely for a Treasury-only user (see loadMyScope()) — it only reviews, never requests
+        // (a Super Admin still gets it, since canRequest is true for them too).
+        //
+        // "Home tab" for each button depends on whether Cash Movements/Cash Pooling are even
+        // visible to this account (ca.canApprove — see loadMyScope()'s own tab-hiding): someone
+        // who still sees those tabs (Treasury/Super Admin) gets the original pairing; FMD (or
+        // any other requester-only account, which never sees "movements"/"pooling" at all) would
+        // otherwise never land on a tab where the button could show, since loadMyScope() forces
+        // them onto "movement-requests" and that tab never equals 'movements' — pair the button
+        // with the request-queue tab they actually use instead.
+        const movementHomeTab = ca.canApprove ? 'movements' : 'movement-requests';
+        const poolHomeTab = ca.canApprove ? 'pooling' : 'pool-requests';
+        $('ca-btn-new-movement').style.display = (tab === movementHomeTab && ca.canRequest) ? '' : 'none';
+        $('ca-btn-new-pool-hdr').style.display = (tab === poolHomeTab && ca.canRequest) ? '' : 'none';
         if (tab === 'pooling' && !tabLoaded.pooling) { tabLoaded.pooling = true; loadPools(); }
         if (tab === 'movement-requests' && !tabLoaded.movementRequests) { tabLoaded.movementRequests = true; loadMovementRequests(); }
         if (tab === 'pool-requests' && !tabLoaded.poolRequests) { tabLoaded.poolRequests = true; loadPoolRequests(); }
@@ -1673,10 +1839,49 @@ window.CAConfig = { apiBaseUrl: <?= $apiBaseUrl ?> };
         openDetail, openMovement: openMovementModal, openPool: openPoolModal, deletePool,
         openPoolMovement: openPoolMovementModal, removePoolMember,
         approveMovementRequest, approvePoolRequest, openRejectModal, createReversion,
+        pickMovementDocument, generateMovementFtla, openDocPreview, goToFtla,
     };
 
+    // Hides whichever half of the Movement/Pool Requests workflow the logged-in account can't
+    // act on — same server-side rule (CrossAccessService::seesAllRequests()) already restricting
+    // the data itself (getMovementRequests()/getPoolRequests()), just mirrored here so FMD never
+    // sees an Approve/Reject/Generate button that would just fail server-side, and a Treasury-
+    // only user never sees a Request/Upload button meant for the requester side. A Super Admin
+    // gets both (canRequest AND canApprove) — "show all" — rather than being treated as
+    // Treasury-only.
+    async function loadMyScope() {
+        try {
+            const res = await apiGet(CA_API, 'my-scope');
+            ca.canRequest = !!(res.data && res.data.can_request);
+            ca.canApprove = !!(res.data && res.data.can_approve);
+        } catch (e) {
+            ca.canRequest = true;
+            ca.canApprove = false;
+        }
+        document.body.classList.toggle('ca-can-approve', ca.canApprove);
+        document.body.classList.toggle('ca-can-request', ca.canRequest);
+        // Request Movement / Request New Pool are the requester's own entry point — a Treasury-
+        // only user never requests, only reviews, so both header buttons are hidden entirely for
+        // it regardless of which tab is active (switchTab() still governs which ONE shows for
+        // anyone who canRequest, between the two).
+        if (!ca.canRequest) {
+            $('ca-btn-new-movement').style.display = 'none';
+            $('ca-btn-new-pool-hdr').style.display = 'none';
+        }
+        // Cash Movements / Cash Pooling are the raw, already-generated records (fims.fund_
+        // transfers/fims.cash_pools directly) — Treasury/Super Admin's own working view, not
+        // something FMD (or any other requester-only account) needs; FMD only ever deals with
+        // the Request tabs. Hidden entirely rather than just emptied, same as the header buttons
+        // above. Falls back to the Movement Requests tab instead of landing on a hidden one.
+        if (!ca.canApprove) {
+            document.querySelector('#ca-tabs [data-tab="movements"]').style.display = 'none';
+            document.querySelector('#ca-tabs [data-tab="pooling"]').style.display = 'none';
+            switchTab('movement-requests');
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
-        await Promise.all([loadWorkflowMeta(), loadBankAccounts()]);
+        await Promise.all([loadWorkflowMeta(), loadBankAccounts(), loadMyScope()]);
         loadStats();
         loadMovements();
     });

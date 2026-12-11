@@ -272,7 +272,7 @@ function dr_render() {
                 ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a><div class="dr-hint">${dr_esc(a.remittance_dv_status || '')}</div>`
                 : '—';
             const paid = (a.status === 'REMITTED' || a.status === 'CONFIRMED')
-                ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}</div>` : '—';
+                ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}${a.receipt_document_view_url ? ` · <a href="${dr_esc(a.receipt_document_view_url)}" target="_blank" rel="noopener" class="dr-link">Proof ↗</a>` : ''}</div>` : '—';
             const act = dr_agencyAction(a, i);
             return `<tr class="dr-sub">
                 <td><a href="#" class="dr-link" title="View the items and employees" onclick="dr_openDetail(${i}); return false;">${dr_esc(a.agency_name)}</a></td>
@@ -321,6 +321,18 @@ function dr_agencyMain(a, i) {
         return dr_can.create_dv
             ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_startDv(${Number(a.payroll_period_id)}, '${dr_esc(a.agency)}', this)" title="A DV paying ${dr_esc(a.agency_name)} for ${dr_esc(a.label)} — no RFA needed">Create DV</button>`
             : '<span class="dr-hint">Waiting for Accounting</span>';
+    }
+    if (a.status === 'IN_DV') {
+        // remittance_dv_status collapses every non-released DV state (DRAFT, FOR_FMD, FOR_
+        // ACCOUNTING, FOR_TREASURY, …) into the one display_status IN_DV — only once it's
+        // actually FOR_TREASURY is there anything for Treasury to do yet; earlier than that
+        // it's just still working through FMD/Accounting review. "Remit" releases the DV and
+        // records the proof in one step — no separate check-preparation step (see remit()'s
+        // own docblock: a GSIS/PhilHealth/Pag-IBIG/BIR remittance is paid by bank transfer, not
+        // by issuing an NHA check).
+        return a.remittance_dv_status === 'FOR_TREASURY' && dr_can.remit
+            ? `<button type="button" class="nha-btn-act dr-btn-tr" onclick="dr_openStep('remit', ${i})">Remit</button>`
+            : `<span class="dr-hint">${dr_esc(a.remittance_dv_status || 'In review')}</span>`;
     }
     if (a.status === 'REMITTED' && dr_can.confirm) {
         return `<button type="button" class="nha-btn-act dr-btn-tr" onclick="dr_openStep('confirm', ${i})">Confirm Receipt</button>`;
@@ -380,7 +392,8 @@ async function dr_openDetail(i) {
     }
 }
 
-/* ── Step: confirm receipt (Treasury / Accounting) — paying it is the remittance DV ── */
+/* ── Step: remit (Treasury — releases the FOR_TREASURY DV and confirms the receipt in one go)
+   or confirm receipt (fallback for a DV already released some other way) ── */
 let dr_step = null;
 function dr_openStep(kind, i) {
     const r = dr_rows[i];
@@ -388,20 +401,55 @@ function dr_openStep(kind, i) {
     const amount = r.scheduled_amount ?? r.total;
     $dr('dr-act-sum').innerHTML = `<dt>Payroll month</dt><dd>${dr_esc(r.label)}</dd><dt>Agency</dt><dd>${dr_esc(r.agency_name)}</dd>`
         + `<dt>Remittance DV</dt><dd>${dr_esc(r.remittance_dv_no || '—')}</dd><dt>Total remitted</dt><dd>${dr_peso(amount)}</dd>`;
-    $dr('dr-act-title').textContent = 'Confirm Receipt';
-    $dr('dr-act-save').textContent = 'Confirm';
+    $dr('dr-act-title').textContent = kind === 'remit' ? 'Remit' : 'Confirm Receipt';
+    $dr('dr-act-save').textContent = kind === 'remit' ? 'Remit' : 'Confirm';
     $dr('dr-act-form').innerHTML = `<div><label for="dr-in-or">Agency receipt / confirmation no. <span class="nha-req">*</span></label><input type="text" id="dr-in-or"></div>
-        <div><label for="dr-in-ordate">Receipt date <span class="nha-req">*</span></label><input type="date" id="dr-in-ordate" value="${dr_today()}"></div>`;
+        <div><label for="dr-in-ordate">Receipt date <span class="nha-req">*</span></label><input type="date" id="dr-in-ordate" value="${dr_today()}"></div>
+        <div class="dr-full"><label for="dr-in-doc">${kind === 'remit' ? 'Proof of remittance' : 'Proof of payment'} <span class="nha-req">*</span></label>
+            <input type="file" id="dr-in-doc" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png">
+            <div class="dr-hint" id="dr-in-doc-status"></div>
+        </div>`;
     $dr('dr-act-msg').className = 'dr-msg';
     $dr('dr-act-save').disabled = false;
+    dr_step.documentUrl = '';
+    $dr('dr-in-doc').addEventListener('change', e => { const f = e.target.files[0]; if (f) dr_uploadDoc(f); });
     $dr('dr-act-overlay').classList.add('open');
+}
+
+// Uploads straight to the shared /api/upload/file endpoint (same as Collections' deposit slip /
+// Cross Access's supporting document) — the object-storage key it returns is what confirm()
+// stores as receipt_document_url, not the file itself.
+async function dr_uploadDoc(file) {
+    const statusEl = $dr('dr-in-doc-status');
+    statusEl.textContent = 'Uploading ' + file.name + '…';
+    statusEl.style.color = '';
+    const fd = new FormData();
+    fd.append('file', file);
+    const t = window.ew && window.ew.API_JWT_TOKEN;
+    const res = await dr_json(await fetch('/api/upload/file', { method: 'POST', headers: t ? { 'X-Authorization': 'Bearer ' + t } : {}, body: fd }));
+    if (!res.success) {
+        statusEl.textContent = res.message || 'Upload failed.';
+        statusEl.style.color = 'var(--red-txt, #B42318)';
+        dr_step.documentUrl = '';
+        return;
+    }
+    dr_step.documentUrl = res.link;
+    statusEl.textContent = 'Attached: ' + file.name;
+    statusEl.style.color = '';
 }
 
 async function dr_saveStep() {
     if (!dr_step) return;
-    const { r } = dr_step;
-    const path = `deduction-remittance/${Number(r.payroll_remittance_id)}/confirm`;
-    const body = { receipt_no: $dr('dr-in-or').value.trim(), receipt_date: $dr('dr-in-ordate').value };
+    const { r, kind, documentUrl } = dr_step;
+    if (!documentUrl) {
+        $dr('dr-act-msg').className = 'dr-msg err';
+        $dr('dr-act-msg').textContent = kind === 'remit'
+            ? 'Attach the proof of remittance before remitting.'
+            : 'Attach the agency\'s proof of payment before confirming.';
+        return;
+    }
+    const path = `deduction-remittance/${Number(r.payroll_remittance_id)}/${kind === 'remit' ? 'remit' : 'confirm'}`;
+    const body = { receipt_no: $dr('dr-in-or').value.trim(), receipt_date: $dr('dr-in-ordate').value, receipt_document_url: documentUrl };
     $dr('dr-act-save').disabled = true;
     try {
         const json = await dr_json(await dr_authFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));

@@ -95,6 +95,41 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     </div>
 
     <!-- ══════════════════════════════════════════════
+         Monthly Collections — one row per Region/Office per calendar month
+         (collection_reports' own total_collections/total_deposits, summed —
+         see CollectionsService::getMonthlySummary()), a bird's-eye view on
+         top of the flat line-by-line register above.
+    ══════════════════════════════════════════════ -->
+    <div class="fims-table-panel" style="margin-top:14px;">
+        <div class="fims-panel-header">
+            <div class="fims-panel-title">Monthly Collections</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <select class="fims-select fims-input-sm" id="colMonthlyRc" style="width:220px;">
+                    <option value="">All Regions / Offices</option>
+                </select>
+                <select class="fims-select fims-input-sm" id="colMonthlyYear" style="width:110px;">
+                    <option value="">All Years</option>
+                </select>
+            </div>
+        </div>
+        <div class="fims-table-wrap">
+            <table class="fims-table" id="colMonthlyTable">
+                <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th>Region / Office</th>
+                        <th class="text-center">Reports</th>
+                        <th class="text-right">Total Collections</th>
+                        <th class="text-right">Total Deposits</th>
+                        <th class="text-right">Net</th>
+                    </tr>
+                </thead>
+                <tbody id="colMonthlyTableBody"><tr class="fims-empty"><td colspan="6">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════
          MODAL: Register Collection Report
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-col-report" style="display:none;">
@@ -108,7 +143,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <input type="hidden" id="col_report_id">
 
                     <div class="fims-form-section-title">Report Details</div>
-                    <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;">
+                    <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr 0.7fr 1fr;gap:12px;">
                         <div class="fims-form-group">
                             <label class="fims-label">Region / Office *</label>
                             <select class="fims-select" id="col_rc_id">
@@ -129,6 +164,17 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                         <div class="fims-form-group">
                             <label class="fims-label">Collecting Office</label>
                             <input type="text" class="fims-input" id="col_collecting_office">
+                        </div>
+                        <div class="fims-form-group">
+                            <!-- A Collecting Officer's report is still daily under the hood
+                                 (report_date stays a real date — CollectionsService's docblock,
+                                 Monthly Collections' own grouping just sums these up afterward) —
+                                 this Month field is purely a faster way to fill Date when a report
+                                 is effectively "for this month" rather than a specific day: picking
+                                 one sets Date to that month's last day, which stays independently
+                                 editable afterward if a different exact day is meant instead. -->
+                            <label class="fims-label">Month</label>
+                            <input type="month" class="fims-input" id="col_report_month">
                         </div>
                         <div class="fims-form-group">
                             <label class="fims-label">Date *</label>
@@ -199,7 +245,19 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                                  purely informational. Sits beside the Deposit table rather
                                  than above it so both are visible at once while entering lines. -->
                             <div style="min-width:0;border-left:1px solid var(--fims-border,#E5E7EB);padding-left:16px;">
-                                <div class="fims-form-section-title" style="margin-top:14px;">Collected Collections in this Region</div>
+                                <!-- Same bird's-eye grouping as the Monthly Collections panel on the main page
+                                     (CollectionsService::getMonthlySummary()), just scoped to this Region/Office
+                                     only — a quick "how much has this region collected/deposited per month so
+                                     far" reference while registering, instead of only the flat line-by-line list
+                                     below it. ── -->
+                                <div class="fims-form-section-title" style="margin-top:14px;">Monthly Collections (this Region)</div>
+                                <div class="fims-table-wrap" style="max-height:160px;overflow-y:auto;margin-bottom:14px;">
+                                    <table class="fims-table">
+                                        <thead><tr><th>Month</th><th class="text-right">Collections</th><th class="text-right">Deposits</th></tr></thead>
+                                        <tbody id="col-monthly-for-region-body"><tr class="fims-empty"><td colspan="3">—</td></tr></tbody>
+                                    </table>
+                                </div>
+                                <div class="fims-form-section-title">Collected Collections in this Region</div>
                                 <div id="col-collected-summary" style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-bottom:6px;">Select a Region/Office above to view its collected collections.</div>
                                 <div class="fims-table-wrap" style="max-height:320px;overflow-y:auto;">
                                     <table class="fims-table">
@@ -895,8 +953,43 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         if (matches.length === 1) sel.value = matches[0].collecting_officer_id;
 
         colLoadCollectedForRegion(rcId);
+        colLoadMonthlyForRegion(rcId);
     }
     document.getElementById('col_rc_id').addEventListener('change', colOnRegionChange);
+
+    // Month -> Date convenience (see the Month field's own comment in the modal markup) — sets
+    // Date to that month's last day; Date itself is still the real, independently-editable field.
+    document.getElementById('col_report_month').addEventListener('change', function () {
+        const v = this.value; // "YYYY-MM"
+        if (!/^\d{4}-\d{2}$/.test(v)) return;
+        const [y, m] = v.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate(); // day 0 of next month = last day of this month
+        document.getElementById('col_report_date').value = v + '-' + String(lastDay).padStart(2, '0');
+    });
+
+    // Monthly Collections, scoped to whichever Region/Office is selected above — see this
+    // section's own comment in the modal markup. Reuses the same /monthly-summary endpoint as
+    // the main page's Monthly Collections panel, just filtered to one rc_id.
+    function colLoadMonthlyForRegion(rcId) {
+        const tbody = document.getElementById('col-monthly-for-region-body');
+        if (!rcId) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">—</td></tr>'; return; }
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">Loading…</td></tr>';
+        fetch(API + '/monthly-summary?rc_id=' + encodeURIComponent(rcId), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const rows = (json && json.data) ? json.data : [];
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">No collection reports yet.</td></tr>'; return; }
+                tbody.innerHTML = rows.map(function (r) {
+                    const monthName = new Date(r.year, r.month - 1, 1).toLocaleDateString('en-US', { month: 'short' });
+                    return '<tr>' +
+                        '<td>' + escapeHtml(monthName + ' ' + r.year) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_collections) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_deposits) + '</td>' +
+                        '</tr>';
+                }).join('');
+            })
+            .catch(function () { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">Could not reach the server.</td></tr>'; });
+    }
 
     // ── "Collected Collections in this Region" reference list (Deposit
     // section) — see that section's own comment for why this exists. Kept
@@ -1186,9 +1279,11 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         document.getElementById('col_rc_id').value = '';
         document.getElementById('col_collecting_officer_id').innerHTML = '<option value="">— Select Region first —</option>';
         document.getElementById('col_collecting_office').value = '';
+        document.getElementById('col_report_month').value = '';
         document.getElementById('col_report_date').value = '';
         colShowAllAccounts = false;
         colLoadCollectedForRegion('');
+        colLoadMonthlyForRegion('');
         // Each row's Account Code / Bank dropdown lives on <body> (see
         // wireColLineCoaSearch()'s comment), not inside col-lines-body /
         // col-deposits-body — wiping those containers' innerHTML alone
@@ -1516,6 +1611,56 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             .catch(function () { toast('Could not reach the server.', true); btn.disabled = false; });
     });
 
-    loadLookups().then(function () { loadCollectionsAndDeposits(); });
+    // ── Monthly Collections (bird's-eye summary, grouped by month) ──
+    function colMonthlyParams() {
+        const params = new URLSearchParams();
+        const rcId = document.getElementById('colMonthlyRc').value;
+        const year = document.getElementById('colMonthlyYear').value;
+        if (rcId) params.set('rc_id', rcId);
+        if (year) params.set('year', year);
+        return params;
+    }
+    function loadColMonthly() {
+        const tbody = document.getElementById('colMonthlyTableBody');
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">Loading…</td></tr>';
+        fetch(API + '/monthly-summary?' + colMonthlyParams().toString(), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const rows = (json && json.data) ? json.data : [];
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">No collection reports found.</td></tr>'; return; }
+                // The Year filter's own options are derived from whatever's actually in the data
+                // (no separate lookup endpoint) — refreshed on every load so a new report's year
+                // shows up without needing a page reload.
+                const yearSel = document.getElementById('colMonthlyYear');
+                const curYear = yearSel.value;
+                const years = Array.from(new Set(rows.map(r => r.year))).sort((a, b) => b - a);
+                yearSel.innerHTML = '<option value="">All Years</option>' + years.map(y => '<option value="' + y + '">' + y + '</option>').join('');
+                yearSel.value = curYear;
+
+                tbody.innerHTML = rows.map(function (r) {
+                    const monthName = new Date(r.year, r.month - 1, 1).toLocaleDateString('en-US', { month: 'long' });
+                    return '<tr>' +
+                        '<td>' + escapeHtml(monthName + ' ' + r.year) + '</td>' +
+                        '<td>' + (r.rc_code ? escapeHtml(r.rc_code + ' — ' + r.rc_name) : '<span class="fims-text-muted">—</span>') + '</td>' +
+                        '<td class="text-center">' + r.report_count + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_collections) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_deposits) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.net) + '</td>' +
+                        '</tr>';
+                }).join('');
+            })
+            .catch(function () { tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">Could not reach the server.</td></tr>'; });
+    }
+    document.getElementById('colMonthlyRc').addEventListener('change', loadColMonthly);
+    document.getElementById('colMonthlyYear').addEventListener('change', loadColMonthly);
+
+    loadLookups().then(function () {
+        loadCollectionsAndDeposits();
+        // regions is populated by loadLookups() — reused here instead of a second lookup fetch.
+        document.getElementById('colMonthlyRc').innerHTML = '<option value="">All Regions / Offices</option>' + regions.map(function (rc) {
+            return '<option value="' + rc.rc_id + '">' + escapeHtml(rc.rc_code + ' — ' + rc.rc_name) + '</option>';
+        }).join('');
+        loadColMonthly();
+    });
 })();
 </script>

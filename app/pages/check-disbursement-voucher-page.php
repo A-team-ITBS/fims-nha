@@ -18,6 +18,23 @@
  * verbatim rather than copied — same convention as reusing
  * readone/print-preview-readone.php.
  *
+ * A third top-level tab, "Remittances", is the SAME full-embed technique
+ * applied to app/pages/remittance-page.php (its own #dr-root, dr_-prefixed
+ * globals, $dr() helper) — a remittance DV's check is released through this
+ * exact module, so Treasury can confirm the agency's receipt (DeductionRemittanceService::
+ * confirm(), the "Confirm Receipt" step) without leaving it either. This is
+ * NOT a re-port of TREASURY's own remittances.php (Payment of Salaries,
+ * Wages, Benefits and Remittances — SRS 3.1.1.2.3): that reference page
+ * models remittance as Treasury itself picking a bank account and marking a
+ * remittance_schedule row paid directly (its own upload-proof/update-status
+ * modals), which doesn't fit this project's architecture — here a
+ * remittance is just another disbursement voucher (fims.payroll_remittances,
+ * claimant = the agency) that runs through the SAME DV → Check Preparation →
+ * release pipeline as any other DV; remittance-page.php already has its own
+ * "Confirm Receipt" step for the agency's returned OR/receipt number once
+ * that check is released, so embedding it here (not duplicating a second,
+ * competing UI against the same table) was the fit.
+ *
  * NOT here: Check Registry (blank check stock/booklets inventory) — split
  * out into its own standalone page, app/pages/check-registry-page.php (see
  * that file's docblock), reusing the same backend. Inventory (RAF, Report
@@ -83,6 +100,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     <div class="fims-tabs-underline mb-3" id="cpTabNav">
         <button class="fims-tab-underline active" data-cp-tab="prep">Check Preparation</button>
         <button class="fims-tab-underline" data-cp-tab="ftla">FTLA Preparation</button>
+        <button class="fims-tab-underline" data-cp-tab="remit">Remittances</button>
     </div>
 
     <div id="cpPrep">
@@ -154,6 +172,16 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     ══════════════════════════════════════════════ -->
     <div id="cpFtla" style="display:none">
         <?php include __DIR__ . '/ftla-page.php'; ?>
+    </div>
+
+    <!-- ══════════════════════════════════════════════
+         TAB: Remittances — full embed of app/pages/remittance-page.php (see
+         this file's docblock). Its own #dr-root wrapper, KPI cards, month/
+         agency table, and Confirm Receipt step all come along as-is; only
+         hidden/shown via display, same as cpPrep/cpFtla.
+    ══════════════════════════════════════════════ -->
+    <div id="cpRemit" style="display:none">
+        <?php include __DIR__ . '/remittance-page.php'; ?>
     </div>
 
     <!-- ══════════════════════════════════════════════
@@ -654,7 +682,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
     // ftla-page.php) already loads its own data immediately on page load
     // regardless of which pane is visible, so there's no lazy-init to do
     // here the way the old prep/released/cancel tabs needed. ──
-    const cpTabPaneIds = { prep: 'cpPrep', ftla: 'cpFtla' };
+    const cpTabPaneIds = { prep: 'cpPrep', ftla: 'cpFtla', remit: 'cpRemit' };
     document.querySelectorAll('#cpTabNav [data-cp-tab]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             document.querySelectorAll('#cpTabNav .fims-tab-underline').forEach(b => b.classList.remove('active'));
@@ -1258,8 +1286,12 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
             '</div>'
         );
 
+        // PCHC format (plain/blank-stock overlay printing — nha-chk--plain, see _shared/css/
+        // nha-fims.css) is now the default for every render (preview AND actual print), not just
+        // an opt-in preview toggle — pass {plain:false} explicitly to get the old pre-printed-
+        // stock layout (stamp/header labels/date guides/box borders) instead.
         return '' +
-        '<div class="nha-chk' + (opts.isDup ? ' nha-chk--dup' : '') + (opts.showDv ? ' nha-chk--show-dv' : '') + '">' +
+        '<div class="nha-chk' + (opts.isDup ? ' nha-chk--dup' : '') + (opts.showDv ? ' nha-chk--show-dv' : '') + (opts.plain !== false ? ' nha-chk--plain' : '') + '">' +
             '<div class="nha-chk-stamp"><span>DOCUMENTARY STAMPS PAID</span></div>' +
             '<div class="nha-chk-body">' +
                 '<div class="nha-chk-header">' +
@@ -1472,7 +1504,7 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
                 previewCheckId = c.check_id;
                 document.getElementById('previewSubtitle').textContent = 'Check #' + c.check_number + (c.status ? ' — ' + c.status : '');
                 document.getElementById('check-preview-content').innerHTML = buildCheckFragment(c, {});
-                document.getElementById('chk-pchc-preview').checked = false;
+                document.getElementById('chk-pchc-preview').checked = true;
                 document.getElementById('chk-show-dv').checked = false;
                 openModal('m-check-preview');
             })

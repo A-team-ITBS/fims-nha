@@ -121,6 +121,7 @@ class DeductionRemittanceService
                 }
             }
 
+            $fileUploads = new FileUploadServices();
             $out = [];
             foreach ($groups as $g) {
                 $rem = $rems[$g['payroll_period_id'] . '|' . $g['agency']] ?? null;
@@ -143,6 +144,7 @@ class DeductionRemittanceService
                     'remittance_method' => $rem['paid_method'] ?? null,
                     'receipt_no'        => $rem['remittance_receipt_no'] ?? null,
                     'receipt_date'      => $rem['receipt_date'] ?? null,
+                    'receipt_document_view_url' => $fileUploads->viewUrlFor($rem['receipt_document_url'] ?? null),
                     'remarks'           => $rem['remarks'] ?? null,
                 ];
                 $out[] = $row;
@@ -347,15 +349,89 @@ class DeductionRemittanceService
     }
 
     /**
+     * Treasury's single "Remit" action — releases the remittance DV (FOR_TREASURY -> RELEASED,
+     * DisbursementVoucherService::changeStatus()) AND records the agency's receipt/proof in the
+     * same step, instead of a separate "release the check" step (Check Preparation) followed
+     * later by a separate "confirm receipt" step. A GSIS/PhilHealth/Pag-IBIG/BIR remittance is
+     * paid by bank transfer, not by issuing an NHA check, so there's no check row to prepare —
+     * changeStatus() alone is enough to release it; its payment entry (Dr Accounts Payable / Cr
+     * Cash) was already posted to the GL back when the DV went FOR_ACCOUNTING -> FOR_TREASURY
+     * (see that method's own comment), so nothing else needs to happen on release itself.
+     *
+     * Treasury-only (not Accounting, unlike confirm()) — releasing a DV FOR_TREASURY -> RELEASED
+     * is already a Treasury-only transition per DisbursementVoucherService::authorizeTransition(),
+     * so this matches that rather than the broader CONFIRM_RCS.
+     */
+    public function remit(int $id, array $b, int $userId): array
+    {
+        $no  = trim((string) ($b['receipt_no'] ?? ''));
+        $date = trim((string) ($b['receipt_date'] ?? ''));
+        $doc = trim((string) ($b['receipt_document_url'] ?? ''));
+        if ($no === '' || !$this->validDate($date)) {
+            return ['success' => false, 'message' => 'The agency\'s receipt / confirmation no. and its date are required.'];
+        }
+        // Proof of remittance is required BEFORE the DV is even released, not after — Treasury's
+        // only job here is remitting with proof on file, not remitting first and filing it later.
+        if ($doc === '') {
+            return ['success' => false, 'message' => 'A proof of remittance document is required before this can be remitted.'];
+        }
+        if ($err = $this->authorize([self::RC_TREASURY], 'Only Treasury staff can remit.')) {
+            return $err;
+        }
+        try {
+            $rem = $this->find($id);
+            if (!$rem) {
+                return ['success' => false, 'httpCode' => 404, 'message' => 'Remittance not found.'];
+            }
+            if ($rem['display_status'] !== 'IN_DV' || $rem['remittance_dv_status'] !== 'FOR_TREASURY') {
+                return ['success' => false, 'httpCode' => 409, 'message' => $rem['remittance_dv_no']
+                    ? "The remittance DV {$rem['remittance_dv_no']} is {$rem['remittance_dv_status']} — it must be FOR_TREASURY before it can be remitted."
+                    : 'Create the remittance DV first and have it approved through to Treasury.'];
+            }
+
+            $released = (new DisbursementVoucherService())->changeStatus((int) $rem['remittance_dv_id'], 'RELEASED', $userId);
+            if (!($released['success'] ?? false)) {
+                return $released;
+            }
+
+            $u = $this->userOrNull($userId);
+            App\Execute(
+                "UPDATE {$this->table} SET remittance_status = 'CONFIRMED', remittance_receipt_no = " . $this->str($no) . ', receipt_date = ' . $this->str($date) . ',
+                        receipt_document_url = ' . $this->str($doc) . ",
+                        remittance_date = CURRENT_DATE, remittance_method = 'BANK_TRANSFER',
+                        amount_remitted = total_amount, amount_pending = 0, updated_by = {$u}, updated_at = CURRENT_TIMESTAMP
+                  WHERE payroll_remittance_id = {$id} AND remittance_status = 'SCHEDULED'",
+                'DB'
+            );
+            GlobalService::logStatusChange(self::STATUS_FOR, $id, 'CONFIRMED', $userId ?: null);
+
+            return ['success' => true, 'message' => 'Remittance released and confirmed.'];
+        } catch (\Throwable $e) {
+            App\LogError('DeductionRemittanceService::remit ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to remit.'];
+        }
+    }
+
+    /**
      * Treasury / Accounting: the agency's official receipt / confirmation, once the remittance is REMITTED (its DV was
-     * released by Treasury). Records the DV's release date and check no. as the remittance date / reference.
+     * released by Treasury) — a fallback for a remittance DV released some other way than remit() above (e.g. a
+     * physical check still prepared through Check Preparation for an older/legacy remittance). Records the DV's
+     * release date and check no. as the remittance date / reference.
      */
     public function confirm(int $id, array $b, int $userId): array
     {
         $no   = trim((string) ($b['receipt_no'] ?? ''));
         $date = trim((string) ($b['receipt_date'] ?? ''));
+        $doc  = trim((string) ($b['receipt_document_url'] ?? ''));
         if ($no === '' || !$this->validDate($date)) {
             return ['success' => false, 'message' => 'The agency\'s receipt / confirmation no. and its date are required.'];
+        }
+        // Confirming a remittance without the agency's own proof of payment on file is exactly
+        // the gap this step exists to close — Treasury/Accounting's only job here is remitting
+        // AND filing the proof, not just typing in a number.
+        if ($doc === '') {
+            return ['success' => false, 'message' => 'A proof of payment document is required to confirm this remittance.'];
         }
         try {
             if ($err = $this->authorize(self::CONFIRM_RCS, 'Only Treasury or Accounting staff can confirm a remittance.')) {
@@ -373,6 +449,7 @@ class DeductionRemittanceService
             $u = $this->userOrNull($userId);
             App\Execute(
                 "UPDATE {$this->table} SET remittance_status = 'CONFIRMED', remittance_receipt_no = " . $this->str($no) . ', receipt_date = ' . $this->str($date) . ',
+                        receipt_document_url = ' . $this->str($doc) . ',
                         remittance_date = COALESCE(remittance_date, ' . $this->strOrNull($rem['paid_date'] ? substr((string) $rem['paid_date'], 0, 10) : '') . '),
                         remittance_no = COALESCE(remittance_no, ' . $this->strOrNull($rem['paid_ref'] ?? '') . '),
                         remittance_method = COALESCE(remittance_method, ' . $this->strOrNull($rem['paid_method'] ?? '') . "),
@@ -806,7 +883,8 @@ class DeductionRemittanceService
         $rc = $s['rc_id'] ?? null;
 
         return ['create_dv' => $s['is_admin'] || in_array($rc, self::DV_RCS, true),
-            'confirm' => $s['is_admin'] || in_array($rc, self::CONFIRM_RCS, true)];
+            'confirm' => $s['is_admin'] || in_array($rc, self::CONFIRM_RCS, true),
+            'remit' => $s['is_admin'] || $rc === self::RC_TREASURY];
     }
 
     /**

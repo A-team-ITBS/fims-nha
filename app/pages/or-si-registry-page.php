@@ -1,0 +1,422 @@
+<?php
+/**
+ * OR/SI Registry — Series Management.
+ *
+ * Ported from TREASURY's Invoice Inventory module (_assets/TREASURY/app/pages/
+ * invoiceinventory.php) — "Series Management" tab only. That reference page's other tabs
+ * (Authority Wide, Per Officer, Low Stock Alerts, Delivery Log) are a separate per-officer
+ * RAF/delivery-accountability feature, not ported here.
+ *
+ * A "series" is the BIR-authorized numbering range (Authority to Print) for a book of Official
+ * Receipts or Sales Invoices — series_code, its invoice_type (free text, not an enum — e.g.
+ * "Official Receipt", "Sales Invoice", same as TREASURY), the series_from–series_to range
+ * itself, and a low-stock threshold. Not yet linked to fims.official_receipts.or_no (plain
+ * varchar there, no series FK) — this page only tracks the authorized ranges themselves.
+ *
+ * "Auto-split" in the New Series modal lets one big authorized range be registered as several
+ * smaller series rows in one save (e.g. a 5,000-number authority split into 50-number series,
+ * each -01/-02/... appended to the base code) — a pure Series Management convenience for how
+ * the range gets recorded, same as TREASURY's own saveSeries()/save-batch split.
+ *
+ * API: app/routes/or_si_registry.php → app/services/OrSiRegistryService.php.
+ * Markup/CSS classes (fims-stat-grid, fims-table-panel, fims-modal-overlay, etc.) come from
+ * _shared/css/nha-fims.css — same convention as check-registry-page.php (also ported from a
+ * TREASURY inventory-style page, re-styled to this project's own fims-* classes instead of
+ * reusing TREASURY's raw ii-* markup).
+ */
+
+namespace PHPMaker2024\FIMS;
+
+$orsiCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
+?>
+<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $orsiCssVer ?>" />
+
+<div class="fims-wrap fims-treasury" id="orsiModule">
+
+    <div class="app-page-header">
+        <div class="app-page-header-icon"><i class="fas fa-layer-group"></i></div>
+        <div>
+            <h1 class="app-page-title">OR/SI Registry</h1>
+            <p class="app-page-subtitle">Official Receipt / Sales Invoice series management — Authority to Print ranges</p>
+        </div>
+    </div>
+
+    <div class="fims-stat-grid" id="orsiKpiCards" style="grid-template-columns:repeat(4,1fr)">
+        <div class="fims-stat-card fims-card-blue">
+            <div class="fims-stat-top"><span class="fims-stat-label">Total Series</span></div>
+            <div class="fims-stat-value" id="orsiKpiTotal">0</div>
+        </div>
+        <div class="fims-stat-card fims-card-green">
+            <div class="fims-stat-top"><span class="fims-stat-label">Active</span></div>
+            <div class="fims-stat-value" id="orsiKpiActive">0</div>
+        </div>
+        <div class="fims-stat-card fims-card-amber">
+            <div class="fims-stat-top"><span class="fims-stat-label">Low Stock</span></div>
+            <div class="fims-stat-value" id="orsiKpiLowStock">0</div>
+        </div>
+        <div class="fims-stat-card fims-card-red">
+            <div class="fims-stat-top"><span class="fims-stat-label">Depleted / Cancelled</span></div>
+            <div class="fims-stat-value" id="orsiKpiInactive">0</div>
+        </div>
+    </div>
+
+    <div class="fims-table-panel" style="border-radius:var(--fims-radius-lg) var(--fims-radius-lg) 0 0;border-bottom:none;margin-bottom:0">
+        <div class="fims-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <select class="fims-select fims-input-sm" id="orsiFilterType" style="width:170px">
+                    <option value="">Invoice Type: All</option>
+                    <option value="Official Receipt">Official Receipt</option>
+                    <option value="Sales Invoice">Sales Invoice</option>
+                </select>
+                <input type="number" class="fims-input fims-input-sm" id="orsiFilterYear" placeholder="Year" style="width:100px">
+                <select class="fims-select fims-input-sm" id="orsiFilterStatus" style="width:150px">
+                    <option value="">Status: All</option>
+                    <option value="ACTIVE">Active</option>
+                    <option value="DEPLETED">Depleted</option>
+                    <option value="CANCELLED">Cancelled</option>
+                </select>
+                <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="orsiFilterBtn"><i class="fas fa-filter mr-1"></i>Filter</button>
+                <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" id="orsiResetBtn">Reset</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="fims-table-panel" style="border-radius:0 0 var(--fims-radius-lg) var(--fims-radius-lg)">
+        <div class="fims-panel-header">
+            <div class="fims-panel-title">Invoice Series</div>
+            <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="orsiNewBtn"><i class="fas fa-plus mr-1"></i>New Series</button>
+        </div>
+        <div class="fims-table-wrap">
+            <table class="fims-table" id="orsiTable">
+                <thead>
+                    <tr>
+                        <th>Series Code</th><th>Invoice Type</th><th>Year</th>
+                        <th class="text-center">Series From</th><th class="text-center">Series To</th>
+                        <th class="text-center">Authority Count</th><th class="text-center">Low Stock Threshold</th>
+                        <th class="text-center">Status</th><th class="text-center" style="width:80px">Actions</th>
+                    </tr>
+                </thead>
+                <tbody><tr class="fims-empty"><td colspan="9">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════
+         MODAL: New / Edit Series
+    ══════════════════════════════════════════════ -->
+    <div class="fims-modal-overlay" id="m-series" style="display:none;">
+        <div class="fims-modal-dialog u-modal-md">
+            <div class="fims-modal-content">
+                <div class="fims-modal-header">
+                    <div><div class="fims-modal-title" id="orsiModalTitle">New Invoice Series</div></div>
+                    <button class="fims-modal-close" data-close="m-series">&times;</button>
+                </div>
+                <div class="fims-modal-body">
+                    <input type="hidden" id="ser-id">
+                    <div id="orsiError" class="fims-alert fims-alert-danger" style="display:none;"><div class="fims-alert-body"></div></div>
+                    <div class="row g-2">
+                        <div class="col-md-6"><label class="fims-label">Series Code <span class="text-danger">*</span></label>
+                            <input type="text" class="fims-input" id="ser-code" placeholder="e.g. NHA-OR-2026-A"></div>
+                        <div class="col-md-6"><label class="fims-label">Invoice Type <span class="text-danger">*</span></label>
+                            <select class="fims-select" id="ser-type">
+                                <option value="">— Select —</option>
+                                <option value="Official Receipt">Official Receipt</option>
+                                <option value="Sales Invoice">Sales Invoice</option>
+                            </select></div>
+                        <div class="col-md-6"><label class="fims-label">Year Issued <span class="text-danger">*</span></label>
+                            <input type="number" class="fims-input" id="ser-year" min="2000" max="2099"></div>
+                        <div class="col-md-6"><label class="fims-label">Low Stock Threshold (series)</label>
+                            <input type="number" class="fims-input" id="ser-threshold" value="1200" min="1"></div>
+                        <div class="col-md-6"><label class="fims-label">Series From (start no.) <span class="text-danger">*</span></label>
+                            <input type="number" class="fims-input" id="ser-from" placeholder="e.g. 1"></div>
+                        <div class="col-md-6"><label class="fims-label">Series To (end no.) <span class="text-danger">*</span></label>
+                            <input type="number" class="fims-input" id="ser-to" placeholder="e.g. 5000"></div>
+                        <div class="col-md-12" id="ser-status-wrap" style="display:none;">
+                            <label class="fims-label">Status</label>
+                            <select class="fims-select" id="ser-status">
+                                <option value="ACTIVE">Active</option>
+                                <option value="DEPLETED">Depleted</option>
+                                <option value="CANCELLED">Cancelled</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="ser-range-preview" style="display:none;margin-top:10px;" class="fims-alert fims-alert-success"><div class="fims-alert-body">Authority count: <strong id="ser-range-count">—</strong> series</div></div>
+
+                    <!-- Auto-split (new series only) -->
+                    <div id="orsi-split-wrap" class="mt-3" style="border-top:1px solid var(--fims-border);padding-top:12px;">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="orsi-split-enabled" checked>
+                            <label class="form-check-label fw-semibold" for="orsi-split-enabled">Auto-split series</label>
+                        </div>
+                        <div id="orsi-split-options">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+                                <label class="mb-0">Split by</label>
+                                <input type="number" id="orsi-split-size" class="fims-input fims-input-sm" style="width:80px" value="50" min="1">
+                                <label class="mb-0">series</label>
+                            </div>
+                            <div id="orsi-split-preview" class="u-text-xs" style="max-height:120px;overflow-y:auto;color:var(--fims-text-subtle);"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="fims-modal-footer">
+                    <button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-close="m-series">Cancel</button>
+                    <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="orsiSaveBtn">Save Series</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="orsiToast" style="display:none;position:fixed;bottom:20px;right:20px;z-index:2000;padding:10px 16px;border-radius:8px;color:#fff;font-size:13px;"></div>
+</div>
+
+<script>
+(function () {
+    const API = '/api/or-si-registry';
+    const JWT = (typeof ew !== 'undefined' && ew.API_JWT_TOKEN) ? ew.API_JWT_TOKEN : '';
+
+    function authHeaders(extra) {
+        return Object.assign({ 'X-Requested-With': 'XMLHttpRequest', 'X-Authorization': 'Bearer ' + JWT }, extra || {});
+    }
+    function toast(msg, isError) {
+        const el = document.getElementById('orsiToast');
+        if (!el) return;
+        el.textContent = msg;
+        el.style.background = isError ? '#dc2626' : '#16a34a';
+        el.style.display = 'block';
+        setTimeout(() => { el.style.display = 'none'; }, 3500);
+    }
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function num(n) { return Number(n || 0).toLocaleString(); }
+    function openModal(id) { const m = document.getElementById(id); if (m) m.style.display = 'flex'; }
+    function closeModal(id) { const m = document.getElementById(id); if (m) m.style.display = 'none'; }
+    document.querySelectorAll('#orsiModule [data-close]').forEach(function (btn) {
+        btn.addEventListener('click', function () { closeModal(this.dataset.close); });
+    });
+    document.querySelectorAll('#orsiModule .fims-modal-overlay').forEach(function (overlay) {
+        overlay.addEventListener('click', function (e) { if (e.target === overlay) closeModal(overlay.id); });
+    });
+
+    // ── List / Filters ──
+    let orsiRows = [];
+    const ORSI_STATUS_BADGE = { ACTIVE: 'fims-badge-green', DEPLETED: 'fims-badge-gray', CANCELLED: 'fims-badge-red' };
+
+    function buildParams() {
+        const params = new URLSearchParams();
+        const type = document.getElementById('orsiFilterType').value;
+        const year = document.getElementById('orsiFilterYear').value.trim();
+        const status = document.getElementById('orsiFilterStatus').value;
+        if (type) params.set('invoice_type', type);
+        if (year) params.set('year', year);
+        if (status) params.set('status', status);
+        return params;
+    }
+
+    function renderKpis() {
+        const total = orsiRows.length;
+        const active = orsiRows.filter(r => r.status === 'ACTIVE');
+        const lowStock = active.filter(r => r.authority_count <= r.low_stock_threshold).length;
+        const inactive = orsiRows.filter(r => r.status !== 'ACTIVE').length;
+        document.getElementById('orsiKpiTotal').textContent = num(total);
+        document.getElementById('orsiKpiActive').textContent = num(active.length);
+        document.getElementById('orsiKpiLowStock').textContent = num(lowStock);
+        document.getElementById('orsiKpiInactive').textContent = num(inactive);
+    }
+
+    function renderTable() {
+        const tbody = document.querySelector('#orsiTable tbody');
+        if (!orsiRows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">No series found.</td></tr>'; return; }
+        tbody.innerHTML = orsiRows.map(function (s) {
+            const isLow = s.status === 'ACTIVE' && s.authority_count <= s.low_stock_threshold;
+            return '<tr' + (isLow ? ' style="background:#FFFBEB;"' : '') + '>' +
+                '<td><strong>' + escapeHtml(s.series_code) + '</strong></td>' +
+                '<td>' + escapeHtml(s.invoice_type) + '</td>' +
+                '<td>' + escapeHtml(String(s.year_issued)) + '</td>' +
+                '<td class="text-center">' + num(s.series_from) + '</td>' +
+                '<td class="text-center">' + num(s.series_to) + '</td>' +
+                '<td class="text-center"><strong>' + num(s.authority_count) + '</strong>' + (isLow ? ' <i class="fas fa-exclamation-triangle" style="color:#dc2626;" title="Low stock"></i>' : '') + '</td>' +
+                '<td class="text-center">' + num(s.low_stock_threshold) + '</td>' +
+                '<td class="text-center"><span class="fims-badge ' + (ORSI_STATUS_BADGE[s.status] || 'fims-badge-gray') + '">' + escapeHtml(s.status) + '</span></td>' +
+                '<td class="text-center"><button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-edit-series="' + s.series_id + '"><i class="fas fa-edit"></i></button></td>' +
+                '</tr>';
+        }).join('');
+        tbody.querySelectorAll('[data-edit-series]').forEach(function (btn) {
+            btn.addEventListener('click', function () { openEditSeries(parseInt(this.dataset.editSeries, 10)); });
+        });
+    }
+
+    function loadSeries() {
+        const tbody = document.querySelector('#orsiTable tbody');
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Loading…</td></tr>';
+        fetch(API + '/series?' + buildParams().toString(), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                orsiRows = (json && json.data) ? json.data : [];
+                renderKpis();
+                renderTable();
+            })
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="9">Could not reach the server.</td></tr>'; });
+    }
+    document.getElementById('orsiFilterBtn').addEventListener('click', loadSeries);
+    document.getElementById('orsiResetBtn').addEventListener('click', function () {
+        document.getElementById('orsiFilterType').value = '';
+        document.getElementById('orsiFilterYear').value = '';
+        document.getElementById('orsiFilterStatus').value = '';
+        loadSeries();
+    });
+
+    // ── New / Edit Series modal ──
+    function updateRangePreview() {
+        const from = parseInt(document.getElementById('ser-from').value, 10) || 0;
+        const to = parseInt(document.getElementById('ser-to').value, 10) || 0;
+        const box = document.getElementById('ser-range-preview');
+        if (from > 0 && to >= from) {
+            box.style.display = '';
+            document.getElementById('ser-range-count').textContent = num(to - from + 1);
+        } else {
+            box.style.display = 'none';
+        }
+    }
+    document.getElementById('ser-from').addEventListener('input', updateRangePreview);
+    document.getElementById('ser-to').addEventListener('input', updateRangePreview);
+
+    // Splits [from, to] into consecutive chunks of at most `size` — e.g. buildSplitChunks(1, 120, 50)
+    // -> [{from:1,to:50},{from:51,to:100},{from:101,to:120}]. Mirrors TREASURY's own chunking.
+    function buildSplitChunks(from, to, size) {
+        const chunks = [];
+        let current = from, idx = 1;
+        while (current <= to) {
+            const end = Math.min(current + size - 1, to);
+            chunks.push({ from: current, to: end, idx: idx });
+            current = end + 1;
+            idx++;
+        }
+        return chunks;
+    }
+    function updateSplitPreview() {
+        const from = parseInt(document.getElementById('ser-from').value, 10) || 0;
+        const to = parseInt(document.getElementById('ser-to').value, 10) || 0;
+        const size = parseInt(document.getElementById('orsi-split-size').value, 10) || 50;
+        const code = document.getElementById('ser-code').value.trim();
+        const prev = document.getElementById('orsi-split-preview');
+        if (!from || !to || from > to) { prev.innerHTML = ''; return; }
+        const chunks = buildSplitChunks(from, to, size);
+        prev.innerHTML = chunks.map(function (c) {
+            const suffix = chunks.length > 1 ? '-' + String(c.idx).padStart(2, '0') : '';
+            return '<div>' + escapeHtml(code + suffix) + ': ' + num(c.from) + ' &ndash; ' + num(c.to) + ' (' + num(c.to - c.from + 1) + ' series)</div>';
+        }).join('');
+    }
+    ['ser-from', 'ser-to', 'ser-code', 'orsi-split-size'].forEach(id => document.getElementById(id).addEventListener('input', updateSplitPreview));
+    document.getElementById('orsi-split-enabled').addEventListener('change', function () {
+        document.getElementById('orsi-split-options').style.display = this.checked ? '' : 'none';
+    });
+
+    function clearSeriesForm() {
+        ['ser-id', 'ser-code', 'ser-type', 'ser-from', 'ser-to'].forEach(id => { document.getElementById(id).value = ''; });
+        document.getElementById('ser-year').value = new Date().getFullYear();
+        document.getElementById('ser-threshold').value = '1200';
+        document.getElementById('ser-status').value = 'ACTIVE';
+        document.getElementById('ser-status-wrap').style.display = 'none';
+        document.getElementById('ser-range-preview').style.display = 'none';
+        document.getElementById('orsiError').style.display = 'none';
+        document.getElementById('orsi-split-wrap').style.display = '';
+        document.getElementById('orsi-split-enabled').checked = true;
+        document.getElementById('orsi-split-options').style.display = '';
+        document.getElementById('orsi-split-preview').innerHTML = '';
+    }
+    document.getElementById('orsiNewBtn').addEventListener('click', function () {
+        clearSeriesForm();
+        document.getElementById('orsiModalTitle').textContent = 'New Invoice Series';
+        openModal('m-series');
+    });
+
+    function openEditSeries(id) {
+        const s = orsiRows.find(r => r.series_id === id);
+        if (!s) return;
+        document.getElementById('ser-id').value = s.series_id;
+        document.getElementById('ser-code').value = s.series_code;
+        document.getElementById('ser-type').value = s.invoice_type;
+        document.getElementById('ser-year').value = s.year_issued;
+        document.getElementById('ser-from').value = s.series_from;
+        document.getElementById('ser-to').value = s.series_to;
+        document.getElementById('ser-threshold').value = s.low_stock_threshold;
+        document.getElementById('ser-status').value = s.status;
+        document.getElementById('ser-status-wrap').style.display = '';
+        document.getElementById('orsiError').style.display = 'none';
+        // Auto-split only makes sense when registering a brand-new range — editing an existing
+        // series edits that one row, never splits it into others.
+        document.getElementById('orsi-split-wrap').style.display = 'none';
+        document.getElementById('orsiModalTitle').textContent = 'Edit Series: ' + s.series_code;
+        updateRangePreview();
+        openModal('m-series');
+    }
+
+    function showError(msg) {
+        const el = document.getElementById('orsiError');
+        el.querySelector('.fims-alert-body').textContent = msg;
+        el.style.display = '';
+    }
+
+    document.getElementById('orsiSaveBtn').addEventListener('click', function () {
+        const errEl = document.getElementById('orsiError');
+        errEl.style.display = 'none';
+        const seriesId = document.getElementById('ser-id').value;
+        const baseCode = document.getElementById('ser-code').value.trim();
+        const invoiceType = document.getElementById('ser-type').value.trim();
+        const yearIssued = document.getElementById('ser-year').value;
+        const fromVal = document.getElementById('ser-from').value;
+        const toVal = document.getElementById('ser-to').value;
+        const threshold = document.getElementById('ser-threshold').value;
+        const status = document.getElementById('ser-status').value;
+
+        if (!baseCode) { showError('Series Code is required.'); return; }
+        if (!invoiceType) { showError('Invoice Type is required.'); return; }
+        if (!yearIssued) { showError('Year Issued is required.'); return; }
+        const fromN = parseInt(fromVal, 10), toN = parseInt(toVal, 10);
+        if (!(fromN >= 0) || !(toN >= fromN)) { showError('Series To must be greater than or equal to Series From.'); return; }
+
+        const btn = this;
+        const splitEnabled = document.getElementById('orsi-split-enabled').checked;
+        const splitWrapVisible = document.getElementById('orsi-split-wrap').style.display !== 'none';
+
+        function afterSave(res) {
+            btn.disabled = false;
+            if (!res.success) { showError(res.message || 'Save failed.'); return; }
+            closeModal('m-series');
+            toast(res.message || 'Series saved.');
+            loadSeries();
+        }
+
+        btn.disabled = true;
+        if (splitEnabled && splitWrapVisible && !seriesId) {
+            const size = parseInt(document.getElementById('orsi-split-size').value, 10) || 50;
+            const chunks = buildSplitChunks(fromN, toN, size);
+            if (chunks.length > 1) {
+                const items = chunks.map(function (c) {
+                    const suffix = '-' + String(c.idx).padStart(2, '0');
+                    return {
+                        series_code: baseCode + suffix, invoice_type: invoiceType, year_issued: yearIssued,
+                        series_from: String(c.from), series_to: String(c.to), low_stock_threshold: threshold, status: status,
+                    };
+                });
+                fetch(API + '/series/save-batch', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ items }) })
+                    .then(r => r.json()).then(afterSave);
+                return;
+            }
+        }
+
+        const data = {
+            series_id: seriesId, series_code: baseCode, invoice_type: invoiceType, year_issued: yearIssued,
+            series_from: fromVal, series_to: toVal, low_stock_threshold: threshold, status: status,
+        };
+        fetch(API + '/series/save', { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(data) })
+            .then(r => r.json()).then(afterSave);
+    });
+
+    // ── Boot ──
+    loadSeries();
+})();
+</script>

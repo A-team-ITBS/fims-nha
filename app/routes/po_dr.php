@@ -19,7 +19,8 @@ $app->get('/po-dr/list', function ($request, $response, $args) use ($PoDrService
         (string) ($params['rc_id'] ?? ''),        // filter: requesting office (responsibility_code.rc_id)
         (string) ($params['vendor_id'] ?? ''),    // filter: supplier (vendors.vendor_id)
         (string) ($params['date_from'] ?? ''),    // filter: PO Date from (YYYY-MM-DD)
-        (string) ($params['date_to'] ?? '')       // filter: PO Date to (YYYY-MM-DD)
+        (string) ($params['date_to'] ?? ''),      // filter: PO Date to (YYYY-MM-DD)
+        (string) ($params['accepted'] ?? '')      // the PO card (0 = delivery not accepted yet) / the Inspected card (1 = delivery accepted)
     ));
 })->add($jwtMiddleware);
 
