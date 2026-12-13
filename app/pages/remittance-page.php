@@ -403,8 +403,18 @@ function dr_openStep(kind, i) {
         + `<dt>Remittance DV</dt><dd>${dr_esc(r.remittance_dv_no || '—')}</dd><dt>Total remitted</dt><dd>${dr_peso(amount)}</dd>`;
     $dr('dr-act-title').textContent = kind === 'remit' ? 'Remit' : 'Confirm Receipt';
     $dr('dr-act-save').textContent = kind === 'remit' ? 'Remit' : 'Confirm';
+    // Remit (not the confirm-only fallback) also needs a Bank Account — it's what gets credited
+    // on the payment JEV remit() auto-creates (Dr Accounts Payable / Cr Cash in Bank), the same
+    // JEV a check-based DV release would otherwise get from CheckProcessingService::saveCheck();
+    // a remittance has no check-preparation step of its own to have triggered that, so remit()
+    // has to be the one asking.
+    const bankField = kind === 'remit'
+        ? `<div class="dr-full"><label for="dr-in-bank">Bank Account (remitted from) <span class="nha-req">*</span></label>
+            <select id="dr-in-bank"><option value="">Loading…</option></select></div>`
+        : '';
     $dr('dr-act-form').innerHTML = `<div><label for="dr-in-or">Agency receipt / confirmation no. <span class="nha-req">*</span></label><input type="text" id="dr-in-or"></div>
         <div><label for="dr-in-ordate">Receipt date <span class="nha-req">*</span></label><input type="date" id="dr-in-ordate" value="${dr_today()}"></div>
+        ${bankField}
         <div class="dr-full"><label for="dr-in-doc">${kind === 'remit' ? 'Proof of remittance' : 'Proof of payment'} <span class="nha-req">*</span></label>
             <input type="file" id="dr-in-doc" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png">
             <div class="dr-hint" id="dr-in-doc-status"></div>
@@ -413,7 +423,23 @@ function dr_openStep(kind, i) {
     $dr('dr-act-save').disabled = false;
     dr_step.documentUrl = '';
     $dr('dr-in-doc').addEventListener('change', e => { const f = e.target.files[0]; if (f) dr_uploadDoc(f); });
+    if (kind === 'remit') dr_loadBankAccounts();
     $dr('dr-act-overlay').classList.add('open');
+}
+
+// Lazy-loaded once — cross-module call to Check Processing's own bank-accounts lookup (same
+// precedent as this project's other cross-module calls, e.g. collections-page.php's own
+// /api/collecting-officers/all), rather than duplicating a second bank-accounts endpoint here.
+let dr_bankAccounts = null;
+function dr_loadBankAccounts() {
+    const sel = $dr('dr-in-bank');
+    const fill = () => { sel.innerHTML = '<option value="">— Select Bank Account —</option>' + dr_bankAccounts.map(b => `<option value="${b.bank_account_id}">${dr_esc(b.bank_name)} — ${dr_esc(b.account_name)}</option>`).join(''); };
+    if (dr_bankAccounts) { fill(); return; }
+    const t = window.ew && window.ew.API_JWT_TOKEN;
+    fetch('/api/check-processing/preparation/bank-accounts', { headers: t ? { 'X-Authorization': 'Bearer ' + t } : {} })
+        .then(r => r.json())
+        .then(function (json) { dr_bankAccounts = (json && json.data) ? json.data : []; fill(); })
+        .catch(() => { sel.innerHTML = '<option value="">Could not load bank accounts</option>'; });
 }
 
 // Uploads straight to the shared /api/upload/file endpoint (same as Collections' deposit slip /
@@ -448,8 +474,14 @@ async function dr_saveStep() {
             : 'Attach the agency\'s proof of payment before confirming.';
         return;
     }
+    if (kind === 'remit' && !$dr('dr-in-bank').value) {
+        $dr('dr-act-msg').className = 'dr-msg err';
+        $dr('dr-act-msg').textContent = 'Select which bank account this was remitted from.';
+        return;
+    }
     const path = `deduction-remittance/${Number(r.payroll_remittance_id)}/${kind === 'remit' ? 'remit' : 'confirm'}`;
     const body = { receipt_no: $dr('dr-in-or').value.trim(), receipt_date: $dr('dr-in-ordate').value, receipt_document_url: documentUrl };
+    if (kind === 'remit') body.bank_account_id = $dr('dr-in-bank').value;
     $dr('dr-act-save').disabled = true;
     try {
         const json = await dr_json(await dr_authFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
