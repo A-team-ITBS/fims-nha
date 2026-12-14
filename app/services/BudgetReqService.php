@@ -647,6 +647,7 @@ class BudgetReqService
     }
 
     /**
+     * @param bool   $keepPrograms true = do not blank the headers' 'programs' for an originating-office caller (the "View Proposal" COB shows the CO the Budget Officer encoded / submitted).
      * @param bool   $excludeSupplemental true on the proposal screens: leave out the supplemental projects' lines and what exists only for them (requests, programs, projects), and
      *                                    keep them out of the counts, the totals and the pagination. False (default) = everything, as the Budget Amendment form's line picker needs.
      * @param string $rcCodeFrom only requests of RCs whose rc_code sorts at or after this value (e.g.
@@ -655,7 +656,7 @@ class BudgetReqService
      *                           rc_office_type) and that RC's parent (rc_parent_id / _code / _name), which
      *                           the tree view of the budget request list groups by.
      */
-    public function fetchAlls(?int $page = null, int $limit = 10, string $fiscalYr = '', string $programCode = '', string $rcId = '', string $rcCodeFrom = '', int $userId = 0, string $alsoIncludeRcId = '', bool $excludeSupplemental = false): array
+    public function fetchAlls(?int $page = null, int $limit = 10, string $fiscalYr = '', string $programCode = '', string $rcId = '', string $rcCodeFrom = '', int $userId = 0, string $alsoIncludeRcId = '', bool $excludeSupplemental = false, bool $keepPrograms = false): array
     {
         try {
             $excludeSupplemental = self::excludeSupplemental($excludeSupplemental);   // skipped on a database without the tag column (03 - alter_table/63)
@@ -752,14 +753,14 @@ class BudgetReqService
             if ($page === null) {
                 $data = App\ExecuteRows($joinSql.' ORDER BY br.fiscal_yr DESC, br.budget_reference_number DESC', 'DB') ?: [];
 
-                return ['success' => true, 'data' => $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $userId)];
+                return ['success' => true, 'data' => $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $keepPrograms ? 0 : $userId)];
             }
 
             $offset = ($page - 1) * $limit;
 
             $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->table} br WHERE {$whereSql}", 'DB');
             $data = App\ExecuteRows($joinSql." ORDER BY br.fiscal_yr DESC, br.budget_reference_number DESC LIMIT {$limit} OFFSET {$offset}", 'DB') ?: [];
-            $data = $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $userId);
+            $data = $this->stripProgramsForOriginatingOffice($this->attachProgramsToHeaders($data, $excludeSupplemental), $keepPrograms ? 0 : $userId);
 
             $totalAmount = (float) App\ExecuteScalar(
                 "SELECT COALESCE(SUM(li.proposed_amount), 0) FROM {$this->tableLineItems} li

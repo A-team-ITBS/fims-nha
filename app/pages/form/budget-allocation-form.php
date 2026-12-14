@@ -747,6 +747,24 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 			border-color: color-mix(in srgb, var(--afims-success, #11A752) 60%, var(--afims-border, #E4ECF2));
 		}
 
+		/* Flashed on #cba_supporting_docs_section when Submit is blocked for having no documents
+		   attached — removed again on the next addSupportingDocRow()/file pick (sdocClearMissing()
+		   below). Pulses a few times (rather than sitting static) so it keeps catching the eye while
+		   sdocScrollTo()'s own scroll animation is still under way. */
+		.cba-form-container .form-section.sdoc-missing {
+			animation: sdoc-pulse 1s ease-in-out 3;
+		}
+		@keyframes sdoc-pulse {
+			0%, 100% {
+				border-color: var(--afims-border, #E4ECF2);
+				box-shadow: 0 1px 2px rgba(15, 32, 69, .05);
+			}
+			50% {
+				border-color: var(--afims-danger, #DC3545);
+				box-shadow: 0 0 0 4px color-mix(in srgb, var(--afims-danger, #DC3545) 18%, transparent);
+			}
+		}
+
 		/* custom.css restyles every .form-select under .content-wrapper with higher
 		   specificity (36px tall, stronger border, blue focus ring), which left the
 		   selects shorter than the text inputs beside them. This block matches that
@@ -1773,7 +1791,7 @@ $cbaAllowedTypes = array_values(array_intersect(['CBA', 'RFA', 'LAA', 'CFA'], ar
 		</div>
 
 		<!-- ── Supporting Documents ───────────────────────────────────── -->
-		<div class="form-section">
+		<div class="form-section" id="cba_supporting_docs_section">
 			<h2 class="section-header">Supporting Documents</h2>
 			<p class="input-hint" style="margin-bottom:12px;">
 				Drag &amp; drop a file (max 25MB) for each document, or add a link/reference instead.
@@ -7090,6 +7108,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var SDOC_MAX_BYTES = 25 * 1024 * 1024; // 25MB
 
 	function addSupportingDocRow(docLabel) {
+		sdocClearMissing();
 		_sdocCount++;
 		var idx = _sdocCount;
 		var list = document.getElementById('supporting_docs_list');
@@ -7129,6 +7148,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			'</div>' +
 			'<input type="text" class="form-input sdoc-link" id="sdoc_link_' + idx + '"' +
 			' placeholder="e.g. https://drive.google.com/…"' +
+			' oninput="sdocClearMissing()"' +
 			' style="display:none;margin-top:8px;">' +
 			'<p class="sdoc-upload-note" id="sdoc_note_' + idx + '" style="display:none;"></p>' +
 			'<input type="hidden" class="sdoc-name" id="sdoc_name_' + idx + '" value="">' +
@@ -7305,6 +7325,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 
 				document.getElementById('sdoc_link_' + idx).value = json.link;
 				sdocShowChip(idx, file.name, sdocFormatSize(file.size), json.preview_url);
+				sdocClearMissing();
 			})
 			.catch(function(err) {
 				dz.classList.remove('uploading');
@@ -7320,6 +7341,71 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		document.getElementById('sdoc_chip_' + idx).style.display = 'none';
 		document.getElementById('sdoc_dz_' + idx).style.display = 'block';
 		sdocSetNote(idx, '', false);
+	}
+
+	// requestAnimationFrame id of whatever sdocScrollTo() loop is currently running, so a second
+	// call (e.g. Submit pressed again before the first scroll finished) cancels the old one instead
+	// of fighting it for control of container.scrollTop every frame — two competing loops is what
+	// actually reads as "jumps instantly" (each frame fights the other's interpolated value, and the
+	// last one to write wins, so what paints is effectively a flicker straight to the final spot).
+	var _sdocScrollRaf = null;
+
+	// Eased scroll of the modal body (#cba-modal-body — the thing that actually scrolls; the page
+	// behind it doesn't) to center `el` within it. Measures on a rAF *after* the one this is called
+	// from (not immediately): the Swal "Supporting Document Required" dialog's own close reflow can
+	// still be mid-flight on the frame its promise resolves on, so measuring right away sometimes
+	// captures a pre-settled layout and computes a near-zero distance — then the browser's own
+	// pending reflow paints the real, correct position a frame later with no animation of ours
+	// attached to it, which is what reads as an instant jump.
+	function sdocScrollTo(el, duration) {
+		if (_sdocScrollRaf) cancelAnimationFrame(_sdocScrollRaf);
+		duration = duration || 900;
+
+		requestAnimationFrame(function() {
+			requestAnimationFrame(function() {
+				var container = document.getElementById('cba-modal-body');
+				if (!container || !el) return;
+
+				var containerRect = container.getBoundingClientRect();
+				var elRect = el.getBoundingClientRect();
+				var start = container.scrollTop;
+				var target = start + (elRect.top - containerRect.top) - (containerRect.height / 2 - elRect.height / 2);
+				target = Math.max(0, Math.min(target, container.scrollHeight - container.clientHeight));
+
+				var distance = target - start;
+				var startTime = null;
+
+				function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; } // easeInOutQuad
+
+				function step(now) {
+					if (startTime === null) startTime = now;
+					var elapsed = Math.min((now - startTime) / duration, 1);
+					container.scrollTop = start + distance * ease(elapsed);
+					_sdocScrollRaf = elapsed < 1 ? requestAnimationFrame(step) : null;
+				}
+				_sdocScrollRaf = requestAnimationFrame(step);
+			});
+		});
+	}
+
+	// Scrolls the Supporting Documents section into view and flashes it red (.sdoc-missing, see the
+	// CSS above) when Submit is blocked for having none attached — so the user lands right on the
+	// section instead of having to scroll the modal body themselves to find what's missing.
+	function sdocFlagMissing() {
+		var section = document.getElementById('cba_supporting_docs_section');
+		if (!section) return;
+		// Remove + reflow + re-add so the pulse animation restarts even if Submit was already
+		// pressed once before and the class never got cleared.
+		section.classList.remove('sdoc-missing');
+		void section.offsetWidth;
+		section.classList.add('sdoc-missing');
+		sdocScrollTo(section);
+	}
+
+	// Cleared the moment the user adds another row or picks/links a file — no need to wait for a
+	// second failed Submit to notice the red border is gone.
+	function sdocClearMissing() {
+		document.getElementById('cba_supporting_docs_section')?.classList.remove('sdoc-missing');
 	}
 
 	function getSupportingDocs() {
@@ -7676,6 +7762,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (!CBA_EDIT_MODE && getSupportingDocs().length === 0) {
 			await cbaNotify('Supporting Document Required',
 				'Please attach at least one supporting document before submitting.', 'warning');
+			sdocFlagMissing();
 			return;
 		}
 

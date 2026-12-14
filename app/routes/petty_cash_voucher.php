@@ -1,0 +1,94 @@
+<?php
+
+namespace PHPMaker2024\FIMS;
+
+use PHPMaker2024\FIMS\Service\PettyCashVoucherService;
+
+/**
+ * Petty Cash Vouchers (PCV) — fims.petty_cash_vouchers, the Petty Cash Voucher tab of
+ * app/pages/pcf-page.php (form/pcv-form.php). Step 4 of the Petty Cash flow — see
+ * PettyCashVoucherService's own docblock.
+ */
+$PettyCashVoucherService = new PettyCashVoucherService();
+
+$pettyCashVoucherFilters = static function (array $p): array {
+    return [
+        'search' => (string) ($p['search'] ?? ''),
+        'status_code' => (string) ($p['status_code'] ?? ''),
+        'petty_cash_fund_id' => $p['petty_cash_fund_id'] ?? null,
+    ];
+};
+
+// The statuses defined for this module (the tab's Status filter).
+$app->get('/petty-cash-vouchers/statuses', function ($request, $response, $args) use ($PettyCashVoucherService) {
+    try {
+        $result = $PettyCashVoucherService->fetchStatuses();
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-vouchers/statuses ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The registry list: page, limit + the filters above. `summary` covers every matching row.
+$app->get('/petty-cash-vouchers/list', function ($request, $response, $args) use ($PettyCashVoucherService, $pettyCashVoucherFilters) {
+    try {
+        $params = $request->getQueryParams();
+        $page = isset($params['page']) ? (int) $params['page'] : 1;
+        $limit = isset($params['limit']) ? (int) $params['limit'] : 15;
+
+        $result = $PettyCashVoucherService->fetchAll($page, $limit, $pettyCashVoucherFilters($params));
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-vouchers/list ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// One voucher.
+$app->get('/petty-cash-vouchers/read/{id}', function ($request, $response, $args) use ($PettyCashVoucherService) {
+    try {
+        $result = $PettyCashVoucherService->fetchById($args['id']);
+
+        return $response->withJson($result, $result['success'] ? 200 : 404);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-vouchers/read ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Record a new PCV — the creator (created_by) comes from the verified JWT, never from the body.
+$app->post('/petty-cash-vouchers/add', function ($request, $response, $args) use ($PettyCashVoucherService) {
+    try {
+        $userId = $request->getAttribute('user_id');
+        $result = $PettyCashVoucherService->create(
+            $request->getParsedBody() ?: [],
+            $userId !== null ? (int) $userId : null
+        );
+
+        return $response->withJson($result, $result['success'] ? 201 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /petty-cash-vouchers/add ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Delete (soft) — only while still Issued; the row stays so its PCV number is never reissued.
+$app->delete('/petty-cash-vouchers/delete/{id}', function ($request, $response, $args) use ($PettyCashVoucherService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashVoucherService->delete($args['id'], $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('DELETE /petty-cash-vouchers/delete ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);

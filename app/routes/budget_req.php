@@ -73,7 +73,7 @@ $app->get('/budget_req/all', function ($request, $response, $args) use ($BudgetR
         // "View Proposal" asks for it. Off by default: the Budget Amendment form's line picker reads this same list and must still see those lines.
         // (A named argument: fetchAlls() has gained parameters before $excludeSupplemental, and a positional `true` silently landed on the wrong one.)
         $noSupp = in_array(strtolower(trim((string) ($params['exclude_supplemental'] ?? ''))), ['1', 'true', 'yes'], true);
-        $result = $BudgetReqService->fetchAlls(null, 10, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '', (int) $request->getAttribute('user_id'), excludeSupplemental: $noSupp);
+        $result = $BudgetReqService->fetchAlls(null, 10, $params['fiscal_yr'] ?? '', $params['program_code'] ?? '', $rcId, $params['rc_code_from'] ?? '', (int) $request->getAttribute('user_id'), excludeSupplemental: $noSupp, keepPrograms: in_array(strtolower(trim((string) ($params['include_programs'] ?? ''))), ['1', 'true', 'yes'], true));
 
         return $response->withJson($result);
     } catch (\Exception $e) {
