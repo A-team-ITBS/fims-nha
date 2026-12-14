@@ -125,6 +125,9 @@
     <menu id="1000">
       <phrase id="menutext" value="OR/SI Registry" />
     </menu>
+    <menu id="1141">
+      <phrase id="menutext" value="Income / Expense Monitoring" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -2086,6 +2089,9 @@
     </table>
     <table id="dof_operations_page">
       <phrase id="tblcaption" value="Financial Operations (Table 31)" />
+    </table>
+    <table id="income_expense_monitoring">
+      <phrase id="tblcaption" value="Income / Expense Monitoring" />
     </table>
   </project>
 </ew-language>

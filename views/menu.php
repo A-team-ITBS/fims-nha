@@ -43,6 +43,7 @@ $sideMenu->addMenuItem(978, "mi_project_costing_page", $Language->menuPhrase("97
 $sideMenu->addMenuItem(993, "mi_fund_utilization_monitoring_page", $Language->menuPhrase("993", "MenuText"), "FundUtilizationMonitoringPage", 755, "", AllowListMenu('{FIMS}fund-utilization-monitoring-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(996, "mi_expense_processing_page", $Language->menuPhrase("996", "MenuText"), "ExpenseProcessingPage", 755, "", AllowListMenu('{FIMS}expense-processing-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(1000, "mi_or_si_registry_page", $Language->menuPhrase("1000", "MenuText"), "OrSiRegistryPage", 755, "", AllowListMenu('{FIMS}or-si-registry-page.php'), false, false, "", "", false, true);
+$sideMenu->addMenuItem(1141, "mi_income_expense_monitoring", $Language->menuPhrase("1141", "MenuText"), "IncomeExpenseMonitoring", 755, "", AllowListMenu('{FIMS}income_expense_monitoring.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(971, "mci_Transactions", $Language->menuPhrase("971", "MenuText"), "", -1, "", true, false, true, "fas fa-exchange-alt", "", false, true);
 $sideMenu->addMenuItem(866, "mi_fund_sweeping_page", $Language->menuPhrase("866", "MenuText"), "FundSweepingPage", 971, "", AllowListMenu('{FIMS}fund-sweeping-page.php'), false, false, "", "", false, true);
 $sideMenu->addMenuItem(757, "mi_collections_page", $Language->menuPhrase("757", "MenuText"), "CollectionsPage", 971, "", AllowListMenu('{FIMS}collections-page.php'), false, false, "", "", false, true);
