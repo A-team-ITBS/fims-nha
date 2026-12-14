@@ -9,8 +9,9 @@ use PHPMaker2024\FIMS\Service\ExpenseProcessingService;
  * app/pages/expense-processing-page.php (ExpenseProcessingPage). See ExpenseProcessingService for what is listed and how.
  *
  *   GET /expense-processing/filters   the drop-downs: fiscal_years, books, groups (5-01 … 5-05), stages
- *   GET /expense-processing/list      the rows (data) + totals per stage; filters: fiscal_year, kind (DV | JEV), stage, group,
- *                                     book_id, date_from, date_to, q
+ *   GET /expense-processing/list      the rows (data) + totals per stage; filters: fiscal_year, stage, group, book_id, date_from,
+ *                                     date_to, q — and kind (DV | JEV), which the page no longer offers (its Type filter was removed
+ *                                     2026-12-14; the page's Stage filter is labelled "Status")
  */
 
 $ExpenseProcessingService = new ExpenseProcessingService();

@@ -42,6 +42,10 @@ class AdminFeeService
         'admin_fee_payee_vendor_code' => 'V-SB-005',       // fims.vendors.vendor_code of the NHA Corporate Fund
     ];
     public const PAYEE_NAME = 'NHA Corporate Fund';         // used only when the payee vendor is not on file
+    // The schedule's "Less: Admin Expenses for the period" (the export dialog's field, its preview row and the .xlsx row). Hidden for now
+    // (2026-12-14, user request; the source of the amount is still open — plan AFEE-SCHED-1210 Q5): the dialog hides the field, the
+    // preview and the file leave the row out, and ADMIN FEE TO BE COLLECTED = the with-fund total. Set to true to bring all three back.
+    public const SHOW_ADMIN_EXPENSES = false;
 
     private const STATUS_FOR    = 'admin_fee_billings';   // fims.settings_status.status_for of the row statuses (looked up by status_code)
 
@@ -829,6 +833,7 @@ class AdminFeeService
                 'totals'  => ['period' => $periodTotal, 'prior' => $priorTotal, 'total' => $total, 'to_collect' => $total['with_fund']],
                 'below_rate' => (bool) array_filter($allLines, fn ($l) => $l['below_rate']),
                 'funds'   => $this->scheduleFunds(),
+                'show_expenses' => self::SHOW_ADMIN_EXPENSES,   // the page shows the Admin Expenses field / row only when true
             ]];
         } catch (\Throwable $e) {
             App\LogError('AdminFeeService::schedule ' . $e->getMessage());
@@ -841,14 +846,14 @@ class AdminFeeService
      * The schedule as BAPD's Excel sheet (plan AFEE-SCHED-1210 step 2), one worksheet via XlsxWriter:
      *   Administration Fee of «fund» / For the period «…»; the column headers; per month a label row, its lines (or "No transactions")
      *   and a "Total «Month»" row; "ADDITIONAL (FROM PRIOR PERIODS)" when there are prior lines; TOTAL DISBURSEMENTS FOR THE PERIOD;
-     *   Less: Admin Expenses for the period (?expenses=, typed in the export dialog — plan Q5); ADMIN FEE TO BE COLLECTED (= with-fund total
-     *   − expenses); the MC 2016-050 footnote(s); Prepared by / Reviewed by / Certified correct (?prepared_name=&prepared_position=
+     *   Less: Admin Expenses for the period (?expenses=, typed in the export dialog — plan Q5; only while SHOW_ADMIN_EXPENSES is true, else
+     *   the row is left out and ?expenses= ignored); ADMIN FEE TO BE COLLECTED (= with-fund total − expenses); the MC 2016-050 footnote(s); Prepared by / Reviewed by / Certified correct (?prepared_name=&prepared_position=
      *   &reviewed_name=&reviewed_position=&certified_name=&certified_position=). Amounts are numbers (#,##0.00), not formulas.
      * Filters as schedule(). Returns { success, filename, mime, data (base64) }.
      */
     public function scheduleXlsx(array $f): array
     {
-        $exp = trim(str_replace(',', '', (string) ($f['expenses'] ?? '')));
+        $exp = self::SHOW_ADMIN_EXPENSES ? trim(str_replace(',', '', (string) ($f['expenses'] ?? ''))) : '';
         if ($exp !== '' && (!is_numeric($exp) || (float) $exp < 0)) {
             return ['success' => false, 'message' => 'The admin expenses must be a number, zero or more.'];
         }
@@ -963,9 +968,11 @@ class AdminFeeService
             $x->set($r, 9, 'TOTAL DISBURSEMENTS FOR THE PERIOD OF ' . strtoupper($d['period']['label']), $s['totLbl']);
             $sum($r, $t, $s['totNum']);
             $x->rowHeight($r++, 28);
-            $x->set($r, 9, 'Less: Admin Expenses for the period', $s['totLbl']);
-            $x->set($r, 12, $expenses, $s['totNum']);
-            $r++;
+            if (self::SHOW_ADMIN_EXPENSES) {
+                $x->set($r, 9, 'Less: Admin Expenses for the period', $s['totLbl']);
+                $x->set($r, 12, $expenses, $s['totNum']);
+                $r++;
+            }
             $x->set($r, 9, 'ADMIN FEE TO BE COLLECTED', $s['grandLbl']);
             $x->set($r, 12, round($d['totals']['to_collect'] - $expenses, 2), $s['grand']);
             $x->rowHeight($r, 18);
