@@ -4,8 +4,10 @@ namespace PHPMaker2024\FIMS;
 $_coa_api = Config('API.FIMS_URL');
 ?>
 
-<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
+<link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 <style>
+    /* page-only (the header, KPI cards, filters, table, code tag and Add button come from nha-fims.css): the blue Actions
+       button and its menu, the Account column (toggle, code chip, title), the Yes / No pills, the pager, and their dark mode */
     .coa-action-dropdown {
         position: relative;
         display: inline-block;
@@ -80,6 +82,23 @@ $_coa_api = Config('API.FIMS_URL');
         border-left:1px solid rgba(15,32,69,.08); }
     #coa-root .coa-chip-seg.is-root { color:#1A1B21;background:#EEF1F7;border-left:0; }
     #coa-root .coa-title { font-weight:700;color:var(--afims-heading-fill, #000E3E); }
+    #coa-root .coa-acct { display:flex;align-items:center;gap:8px; }   /* padding-left (the tree depth) is set per row */
+    #coa-root .coa-toggle-ico { display:inline-block;transform:rotate(0deg);transition:transform .15s; }
+    #coa-root .coa-toggle-ico.open { transform:rotate(90deg); }
+    #coa-root .coa-toggle-spacer { display:inline-block;width:22px;height:22px;flex-shrink:0; }
+    #coa-root .coa-row-root { background:rgba(15,32,69,.035); }   /* a top-level account */
+
+    /* ── Yes / No and Active / Inactive pills ── */
+    #coa-root .coa-pill { display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:600;
+        background:rgba(169,170,184,.18);color:var(--afims-text-disabled, #6B6D7A); }
+    #coa-root .coa-pill.on { background:rgba(17,167,82,.12);color:var(--afims-success, #11A752); }
+
+    /* ── Pager: ← Previous · Page N of M · Next → (hidden when everything fits on one page) ── */
+    #coa-root .coa-pag { display:flex;align-items:center;gap:8px;margin-left:auto; }
+    #coa-root .coa-pag[hidden] { display:none; }
+    #coa-root .coa-pag-btn { padding:6px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;background:var(--afims-surface, #FFFFFF);
+        cursor:pointer;font-size:12px;font-weight:600; }
+    #coa-root .coa-pag-info { font-size:12px; }
 
     /* ── Dark mode ──
        Account column: --afims-heading-fill stays navy (a fill colour), so the title and toggle were navy on navy.
@@ -131,7 +150,7 @@ $_coa_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="coa-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add an account">
+            <button id="coa-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="Add an account">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add Account
             </button>
@@ -217,10 +236,10 @@ $_coa_api = Config('API.FIMS_URL');
         </div>
         <div class="nha-pag-wrap">
             <span class="nha-pag-info">Showing <strong><span id="coa-page-from">0</span>–<span id="coa-page-to">0</span></strong> of <strong><span id="coa-total">0</span></strong> account(s)</span>
-            <div id="coa-pagination-controls" style="display:flex;align-items:center;gap:8px;margin-left:auto;">
-                <button id="coa-page-prev" type="button" onclick="coa_prevPage()" style="padding:6px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;background:var(--afims-surface, #FFFFFF);cursor:pointer;font-size:12px;font-weight:600;">← Previous</button>
-                <span id="coa-page-info" style="font-size:12px;">Page <span id="coa-page-num">1</span></span>
-                <button id="coa-page-next" type="button" onclick="coa_nextPage()" style="padding:6px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;background:var(--afims-surface, #FFFFFF);cursor:pointer;font-size:12px;font-weight:600;">Next →</button>
+            <div id="coa-pagination-controls" class="coa-pag">
+                <button id="coa-page-prev" type="button" class="coa-pag-btn" onclick="coa_prevPage()">← Previous</button>
+                <span id="coa-page-info" class="coa-pag-info">Page <span id="coa-page-num">1</span></span>
+                <button id="coa-page-next" type="button" class="coa-pag-btn" onclick="coa_nextPage()">Next →</button>
             </div>
         </div>
     </div>
@@ -472,16 +491,15 @@ function coa_renderTable(rows) {
         const expanded = !coa_collapsed.has(r.account_id);
         const toggle = r._hasChildren
             ? `<button type="button" class="coa-toggle" onclick="coa_toggleNode('${coa_escAttr(r.account_id)}')" title="${expanded ? 'Collapse' : 'Expand'}">
-                   <span style="display:inline-block;transform:rotate(${expanded ? 90 : 0}deg);transition:transform .15s;">›</span>
+                   <span class="coa-toggle-ico${expanded ? ' open' : ''}">›</span>
                </button>`
-            : `<span style="width:22px;height:22px;flex-shrink:0;display:inline-block;"></span>`;
-        const rowBg = r._depth === 0 ? 'background:rgba(15,32,69,.035);' : '';
+            : `<span class="coa-toggle-spacer"></span>`;
 
-        return `<tr style="${rowBg}">
+        return `<tr${r._depth === 0 ? ' class="coa-row-root"' : ''}>
         <td class="nha-td-seq">${i + 1}</td>
         <td><code class="nha-code">${coa_esc(r.account_id)}</code></td>
         <td>
-            <div style="display:flex;align-items:center;gap:8px;padding-left:${indent}px;">
+            <div class="coa-acct" style="padding-left:${indent}px;">
                 ${toggle}
                 ${coa_codeChip(r.account_code)}
                 <span class="coa-title">${coa_esc(r.account_title)}</span>
@@ -533,10 +551,8 @@ function coa_renderPagination(totalRows, totalPages) {
     const nextBtn = $coa('coa-page-next');
     const pageInfo = $coa('coa-page-info');
 
-    if (totalPages <= 1) {
-        $coa('coa-pagination-controls').style.display = 'none';
-    } else {
-        $coa('coa-pagination-controls').style.display = 'flex';
+    $coa('coa-pagination-controls').hidden = totalPages <= 1;
+    if (totalPages > 1) {
         prevBtn.disabled = coa_currentPage === 1;
         nextBtn.disabled = coa_currentPage === totalPages;
         pageInfo.innerHTML = `Page <span id="coa-page-num">${coa_currentPage}</span> of ${totalPages}`;
@@ -569,9 +585,7 @@ function coa_codeChip(code) {
 }
 
 function coa_pill(text, on) {
-    const bg = on ? 'rgba(17,167,82,.12)' : 'rgba(169,170,184,.18)';
-    const fg = on ? 'var(--afims-success, #11A752)' : 'var(--afims-text-disabled, #6B6D7A)';
-    return `<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:600;background:${bg};color:${fg};">${text}</span>`;
+    return `<span class="coa-pill${on ? ' on' : ''}">${text}</span>`;
 }
 function coa_boolBadge(val) {
     const on = val === true || val === 't' || val === 'true' || val === 1;

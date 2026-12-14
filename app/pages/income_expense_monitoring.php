@@ -10,6 +10,8 @@ namespace PHPMaker2024\FIMS;
  * GL, revenue 4-… / expenses 5-…, subsidy 4-03 apart, Closing Entry out). Click an office → its revenue / expense accounts and its JEVs.
  * Offices only (2026-12-14, user request: the "By Book" tab, the Excel "By Book" sheet and the "Show" filter were removed); the Book filter
  * still narrows the figures to one book.
+ * Pagination (2026-12-14, like the Chart of Accounts): 20 tree rows a page, counted over the rows that are open (a closed group's
+ * offices don't count); the TOTAL — CONSOLIDATED row stays on top of every page. The Excel still has every office.
  */
 $_iem_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
@@ -113,6 +115,14 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
                 <tbody id="iem-body"><tr><td colspan="8"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr></tbody>
             </table>
         </div>
+        <div class="nha-pag-wrap no-print">
+            <span class="nha-pag-info">Showing <strong><span id="iem-page-from">0</span>–<span id="iem-page-to">0</span></strong> of <strong><span id="iem-page-total">0</span></strong> row(s)</span>
+            <div class="nha-pag-btns" id="iem-pagination" hidden>
+                <button type="button" class="nha-pag-btn" id="iem-page-prev">← Previous</button>
+                <span class="nha-pag-info" id="iem-page-info">Page 1</span>
+                <button type="button" class="nha-pag-btn" id="iem-page-next">Next →</button>
+            </div>
+        </div>
         <p class="nha-tbl-note" id="iem-note"></p>
     </div>
 
@@ -159,7 +169,8 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
 const IEM_API = <?= json_encode($_iem_api) ?>;
 const IEM_JEV = <?= json_encode(GetUrl('JournalEntryVoucher')) ?>;   // ?view_jev=<jev_id>&status=<code> opens the JEV
 const $iem = id => document.getElementById(id);
-const iem = { data: null, open: new Set(), allOpen: true, seq: 0, timer: null };
+const iem = { data: null, open: new Set(), allOpen: true, seq: 0, timer: null, page: 1 };
+const IEM_PAGE_SIZE = 20;   // tree rows a page (the TOTAL row is extra, on every page)
 const IEM_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const iem_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -212,6 +223,7 @@ async function iem_load() {
         const r = await iem_req('income-expense-monitoring/summary', iem_filters());
         if (seq !== iem.seq) return;
         iem.data = r.data;
+        iem.page = 1;
         iem_kpis();
         iem_note();
         iem_render();
@@ -220,6 +232,7 @@ async function iem_load() {
         iem.data = null;
         $iem('iem-body').innerHTML = `<tr><td colspan="8"><div class="nha-error">${iem_esc(e.message)}</div></td></tr>`;
         $iem('iem-note').innerHTML = '';
+        iem_pager(0);
     }
 }
 function iem_kpis() {
@@ -282,7 +295,7 @@ const iem_totalRow = () => { const t = { ...iem.data.totals, type: 'total', key:
     return `<tr class="nha-tree-total nha-tree-row" data-scope="all" tabindex="0"><td></td><td>TOTAL — CONSOLIDATED</td>${iem_cells(t)}${iem_actions(t)}</tr>`; };
 function iem_render() {
     if (!iem.data) return;
-    const rows = [iem_totalRow()];
+    const rows = [];   // the open tree rows; one page of them is drawn under the TOTAL row
     const tree = iem_filterTree(iem.data.offices);
     if (iem.allOpen) { iem.open = new Set(iem_paths(iem.data.offices)); iem.allOpen = false; }   // fully open: every responsibility center shows
     const forceOpen = !!iem_q();
@@ -299,9 +312,25 @@ function iem_render() {
         if (kids && open) walk(n.children, d + 1, p);
     });
     walk(tree, 0, '');
-    if (!tree.length) rows.push('<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><div class="nha-empty-title">No office matches the search.</div></div></td></tr>');
-    $iem('iem-body').innerHTML = rows.join('');
+    iem_pager(rows.length);
+    const start = (iem.page - 1) * IEM_PAGE_SIZE;
+    const page = rows.slice(start, start + IEM_PAGE_SIZE);
+    if (!tree.length) page.push('<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><div class="nha-empty-title">No office matches the search.</div></div></td></tr>');
+    $iem('iem-body').innerHTML = iem_totalRow() + page.join('');
 }
+// "Showing X–Y of Z row(s)" and ← Previous · Page N of M · Next → (hidden when everything fits on one page) — like the Chart of Accounts
+function iem_pager(total) {
+    const last = Math.max(1, Math.ceil(total / IEM_PAGE_SIZE));
+    iem.page = Math.min(Math.max(1, iem.page), last);
+    $iem('iem-page-from').textContent = total ? (iem.page - 1) * IEM_PAGE_SIZE + 1 : 0;
+    $iem('iem-page-to').textContent = Math.min(iem.page * IEM_PAGE_SIZE, total);
+    $iem('iem-page-total').textContent = total;
+    $iem('iem-pagination').hidden = last <= 1;
+    $iem('iem-page-info').textContent = `Page ${iem.page} of ${last}`;
+    $iem('iem-page-prev').classList.toggle('disabled', iem.page === 1);
+    $iem('iem-page-next').classList.toggle('disabled', iem.page === last);
+}
+function iem_goPage(step) { iem.page += step; iem_render(); }
 
 // ── Actions menu (fixed position so the scrolling table never clips it) ──
 function iem_closeMenus() {
@@ -524,7 +553,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await iem_loadFilters();
     iem_load();
     ['iem-f-fy', 'iem-f-from', 'iem-f-to', 'iem-f-book'].forEach(id => $iem(id).addEventListener('change', iem_load));
-    $iem('iem-f-q').addEventListener('input', () => { clearTimeout(iem.timer); iem.timer = setTimeout(iem_render, 250); });
+    $iem('iem-f-q').addEventListener('input', () => { clearTimeout(iem.timer); iem.timer = setTimeout(() => { iem.page = 1; iem_render(); }, 250); });
     $iem('iem-clear').addEventListener('click', () => {
         $iem('iem-f-fy').selectedIndex = 0;
         $iem('iem-f-from').value = '1'; $iem('iem-f-to').value = '12';
@@ -533,6 +562,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         iem_load();
     });
     $iem('iem-refresh').addEventListener('click', iem_load);
+    $iem('iem-page-prev').addEventListener('click', () => iem_goPage(-1));
+    $iem('iem-page-next').addEventListener('click', () => iem_goPage(1));
     $iem('iem-excel').addEventListener('click', iem_openExcel);
     $iem('iem-xp-download').addEventListener('click', iem_downloadExcel);
     $iem('iem-xp-close').addEventListener('click', iem_closeExcel);
