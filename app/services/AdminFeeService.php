@@ -718,6 +718,413 @@ class AdminFeeService
         return $rows;
     }
 
+    // ═══ Schedule (plan AFEE-SCHED-1210) ═════════════════════════════════════════════════════
+
+    private const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    /**
+     * The Administration Fee Schedule of one fund for a period — BAPD's Excel "Administration Fee of «fund» / For the period …" (read-only;
+     * the xlsx export lays this out). Filters: program_code, sub_program_code — the "fund" until Accounting settles what a fund is (plan Q1) —
+     * and from / to = 'YYYY-MM' (default: the current quarter; at most 24 months).
+     *
+     *   Months   one group per month of the period, each with its lines (billing DVs RELEASED that month, any row status) and a subtotal;
+     *            a month without lines is still listed ("No transactions").
+     *   Prior    billing DVs released BEFORE the period that FMD approved within it (the fee recognized late, once funds were available)
+     *            or that FMD disapproved (no available fund — carried until collected) — the Excel's "Additional (from prior periods)".
+     *   Line     amount = the billing's gross; fee = fee_amount (below_rate when under gross × rate — the "less than 3% to match the available
+     *            funds" footnote); with_fund = the fee when APPROVED, no_fund = the fee when DISAPPROVED, neither while DRAFT / FOR_FMD (plan Q3).
+     *            JEV no. = the billing DV's own (SETUP) JEV, the entry that recorded the billing; check no. from fims.checks; SARO from
+     *            fund_tracking.dv_id; region = the billing's office, else the project's, else its first RFA's requesting office
+     *            (district → its region; as Project Costing).
+     *   Totals   period + prior; to_collect = the with-fund total (the admin expenses are deducted at export time — plan Q5).
+     */
+    public function schedule(array $f): array
+    {
+        try {
+            $period = $this->schedulePeriod((string) ($f['from'] ?? ''), (string) ($f['to'] ?? ''));
+            if (isset($period['error'])) {
+                return ['success' => false, 'message' => $period['error']];
+            }
+            [$from, $to] = [$period['from'], $period['to']];   // first day of the first month, last day of the last month (Y-m-d)
+
+            $prog = trim((string) ($f['program_code'] ?? ''));
+            $sub  = trim((string) ($f['sub_program_code'] ?? ''));
+            $where = [];
+            if ($prog !== '') {
+                $where[] = 'b.program_code = ' . $this->str($prog);
+            }
+            if ($sub !== '') {
+                $where[] = 'b.sub_program_code = ' . $this->str($sub);
+            }
+            $rel = 'COALESCE(b.released_at, dv.treasury_released_at)::date';
+            $f0 = $this->str($from);
+            $f1 = $this->str($to);
+            $where[] = "(({$rel} BETWEEN {$f0} AND {$f1})
+                         OR ({$rel} < {$f0} AND ((bs.status_code = 'APPROVED' AND b.fmd_decided_at::date BETWEEN {$f0} AND {$f1})
+                                                OR bs.status_code = 'DISAPPROVED')))";
+
+            $rows = App\ExecuteRows(
+                "SELECT b.admin_fee_id, b.program_code, b.sub_program_code, b.project_code, b.gross_amount, b.rate, b.fee_amount, b.fmd_remarks,
+                        bs.status_code AS status, bs.name AS status_name, {$rel} AS released_date,
+                        dv.dv_no, dv.claimant_name, dv.particulars, pj.project_name, {$this->rfaSql()} AS rfa_number,
+                        (SELECT j.jev_no FROM fims.journal_entry_vouchers j LEFT JOIN {$this->tSt} js ON js.id = j.status_id
+                          WHERE j.dv_id = dv.dv_id AND j.jev_type = 'SETUP' AND COALESCE(js.name, '') <> 'REVERSED'
+                          ORDER BY j.jev_id DESC LIMIT 1) AS jev_no,
+                        (SELECT string_agg(c.check_number, ', ' ORDER BY c.check_id) FROM fims.checks c
+                          WHERE c.dv_id = dv.dv_id AND UPPER(COALESCE(c.status, '')) NOT IN ('CANCELLED', 'VOID', 'VOIDED')) AS check_no,
+                        (SELECT string_agg(t.reference_id, ', ' ORDER BY t.id) FROM fims.fund_tracking t
+                          WHERE t.dv_id = dv.dv_id AND t.deleted_at IS NULL) AS saro,
+                        CASE WHEN rc.rc_id IS NULL THEN NULL
+                             WHEN LOWER(TRIM(COALESCE(rc.office_type, ''))) = 'district' AND rc.parent_rc_id IS NOT NULL THEN COALESCE(prc.rc_name, rc.parent_rc_id::text)
+                             WHEN LOWER(TRIM(COALESCE(rc.office_type, ''))) = 'regional' THEN rc.rc_name
+                             ELSE 'Central Office' END AS region,
+                        fdv.dv_no AS fee_dv_no, fst.name AS fee_dv_status, ft.ftla_number AS memo_ftla_no
+                   FROM {$this->tBill} b
+                   JOIN {$this->tSt} bs ON bs.id = b.status_id
+                   JOIN {$this->tDv} dv ON dv.dv_id = b.dv_id
+                   LEFT JOIN {$this->tProject} pj ON pj.project_code = b.project_code
+                   LEFT JOIN LATERAL (SELECT COALESCE(b.rc_id, pj.rc_id, (SELECT a.requesting_rc_id FROM {$this->tAlloc} a
+                                                                  WHERE a.allocation_id = ANY(dv.rfa_allocation_ids) ORDER BY a.allocation_id LIMIT 1)) AS rc_id) o ON TRUE
+                   LEFT JOIN {$this->tRc} rc ON rc.rc_id = o.rc_id
+                   LEFT JOIN {$this->tRc} prc ON prc.rc_id = rc.parent_rc_id
+                   LEFT JOIN {$this->tDv} fdv ON fdv.dv_id = b.disbursement_voucher_id
+                   LEFT JOIN {$this->tSt} fst ON fst.id = fdv.status_id
+                   LEFT JOIN {$this->tFt} ft ON ft.fund_transfer_id = b.fund_transfer_id AND ft.status <> 'CANCELLED'
+                  WHERE " . implode(' AND ', $where) . "
+                  ORDER BY {$rel}, dv.dv_no, b.admin_fee_id", 'DB') ?: [];
+
+            // every month of the period, in order, even the empty ones
+            $months = [];
+            for ($d = new \DateTimeImmutable($from); $d->format('Y-m-d') <= $to; $d = $d->modify('first day of next month')) {
+                $months[$d->format('Y-m')] = ['month' => $d->format('Y-m'), 'label' => strtoupper(self::MONTHS[(int) $d->format('n')] . ' ' . $d->format('Y')),
+                    'lines' => [], 'subtotal' => null];
+            }
+            $prior = [];
+            foreach ($rows as $r) {
+                $line = $this->scheduleLine($r);
+                $key = substr((string) $r['released_date'], 0, 7);
+                if ((string) $r['released_date'] < $from) {
+                    $prior[] = $line;
+                } elseif (isset($months[$key])) {
+                    $months[$key]['lines'][] = $line;
+                }
+            }
+            $periodLines = [];
+            foreach ($months as &$m) {
+                $m['subtotal'] = $this->scheduleSum($m['lines']);
+                array_push($periodLines, ...$m['lines']);
+            }
+            unset($m);
+            $allLines = array_merge($periodLines, $prior);
+
+            $periodTotal = $this->scheduleSum($periodLines);
+            $priorTotal  = $this->scheduleSum($prior);
+            $total       = $this->scheduleSum($allLines);
+
+            return ['success' => true, 'data' => [
+                'fund'    => $this->scheduleFund($prog, $sub),
+                'period'  => ['from' => substr($from, 0, 7), 'to' => substr($to, 0, 7), 'label' => $period['label']],
+                'months'  => array_values($months),
+                'prior'   => ['lines' => $prior, 'subtotal' => $priorTotal],
+                'totals'  => ['period' => $periodTotal, 'prior' => $priorTotal, 'total' => $total, 'to_collect' => $total['with_fund']],
+                'below_rate' => (bool) array_filter($allLines, fn ($l) => $l['below_rate']),
+                'funds'   => $this->scheduleFunds(),
+            ]];
+        } catch (\Throwable $e) {
+            App\LogError('AdminFeeService::schedule ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to build the Administration Fee schedule.'];
+        }
+    }
+
+    /**
+     * The schedule as BAPD's Excel sheet (plan AFEE-SCHED-1210 step 2), one worksheet via XlsxWriter:
+     *   Administration Fee of «fund» / For the period «…»; the column headers; per month a label row, its lines (or "No transactions")
+     *   and a "Total «Month»" row; "ADDITIONAL (FROM PRIOR PERIODS)" when there are prior lines; TOTAL DISBURSEMENTS FOR THE PERIOD;
+     *   Less: Admin Expenses for the period (?expenses=, typed in the export dialog — plan Q5); ADMIN FEE TO BE COLLECTED (= with-fund total
+     *   − expenses); the MC 2016-050 footnote(s); Prepared by / Reviewed by / Certified correct (?prepared_name=&prepared_position=
+     *   &reviewed_name=&reviewed_position=&certified_name=&certified_position=). Amounts are numbers (#,##0.00), not formulas.
+     * Filters as schedule(). Returns { success, filename, mime, data (base64) }.
+     */
+    public function scheduleXlsx(array $f): array
+    {
+        $exp = trim(str_replace(',', '', (string) ($f['expenses'] ?? '')));
+        if ($exp !== '' && (!is_numeric($exp) || (float) $exp < 0)) {
+            return ['success' => false, 'message' => 'The admin expenses must be a number, zero or more.'];
+        }
+        $expenses = round((float) $exp, 2);
+
+        $res = $this->schedule($f);
+        if (!$res['success']) {
+            return $res;
+        }
+        $d = $res['data'];
+
+        try {
+            $all = [];
+            foreach ($d['months'] as $m) {
+                array_push($all, ...$m['lines']);
+            }
+            array_push($all, ...$d['prior']['lines']);
+            // the fee column's heading carries the rate: the lines' one rate, else the Active rate, else none
+            $rates = array_values(array_unique(array_map(fn ($l) => rtrim(rtrim(number_format((float) $l['rate'], 4, '.', ''), '0'), '.'), $all)));
+            $rate  = count($rates) === 1 ? $rates[0] : (count($rates) === 0 ? rtrim(rtrim(number_format((float) ($this->activeRate()['rate'] ?? 3), 4, '.', ''), '0'), '.') : '');
+            $feeHead = ($rate !== '' ? "{$rate}% " : '') . 'Admin Fee*';
+
+            $x = new XlsxWriter('Admin Fee Schedule');
+            $font = fn (array $o = []) => array_merge(['name' => 'Arial', 'sz' => 10], $o);
+            $line = 'BFBFBF';
+            $num = '#,##0.00';
+            $s = [
+                'title'   => $x->style(['font' => $font(['sz' => 13, 'bold' => true])]),
+                'sub'     => $x->style(['font' => $font(['sz' => 11])]),
+                'head'    => $x->style(['font' => $font(['bold' => true]), 'fill' => 'D9E1F2', 'border' => '8EA9DB', 'align' => ['h' => 'center', 'v' => 'center', 'wrap' => true]]),
+                'month'   => $x->style(['font' => $font(['bold' => true])]),
+                'cell'    => $x->style(['font' => $font(), 'border' => $line, 'align' => ['v' => 'top', 'wrap' => true]]),
+                'center'  => $x->style(['font' => $font(), 'border' => $line, 'align' => ['h' => 'center', 'v' => 'top']]),
+                'num'     => $x->style(['font' => $font(), 'border' => $line, 'align' => ['h' => 'right', 'v' => 'top'], 'numFmt' => $num]),
+                'none'    => $x->style(['font' => $font(['italic' => true, 'color' => '595959']), 'border' => $line]),
+                'subLbl'  => $x->style(['font' => $font(['bold' => true]), 'align' => ['h' => 'right']]),
+                'subNum'  => $x->style(['font' => $font(['bold' => true]), 'border' => '808080', 'align' => ['h' => 'right'], 'numFmt' => $num]),
+                'totLbl'  => $x->style(['font' => $font(['bold' => true]), 'align' => ['h' => 'right', 'wrap' => true]]),
+                'totNum'  => $x->style(['font' => $font(['bold' => true]), 'fill' => 'F2F2F2', 'border' => '808080', 'align' => ['h' => 'right'], 'numFmt' => $num]),
+                'grand'   => $x->style(['font' => $font(['bold' => true, 'sz' => 11]), 'fill' => 'FFF2CC', 'border' => '808080', 'align' => ['h' => 'right'], 'numFmt' => $num]),
+                'grandLbl' => $x->style(['font' => $font(['bold' => true, 'sz' => 11]), 'align' => ['h' => 'right']]),
+                'note'    => $x->style(['font' => $font(['italic' => true, 'sz' => 9])]),
+                'sigLbl'  => $x->style(['font' => $font(['bold' => true])]),
+                'sigName' => $x->style(['font' => $font(['bold' => true])]),
+                'sigPos'  => $x->style(['font' => $font()]),
+            ];
+            $cols = [['Date', 11], ['JEV No.', 15], ['DV No.', 12], ['Check #', 11], ['Fund (RFA)', 14], ['SARO', 18], ['Region', 18],
+                ['Payee', 26], ['Project', 28], ['Particulars', 46], ['Amount', 17], [$feeHead, 15],
+                ['Admin Fee for Collection (With Available Fund)', 17], ['Balance (No Available Fund)', 16], ['Remarks', 28]];
+            $last = count($cols) - 1;
+            foreach ($cols as $i => [, $w]) {
+                $x->colWidth($i, $w);
+            }
+            $sum = fn (int $r, array $t, int $st) => array_map(fn ($k, $c) => $x->set($r, $c, (float) $t[$k], $st), ['amount', 'fee', 'with_fund', 'no_fund'], [10, 11, 12, 13]);
+
+            $r = 0;
+            $x->set($r, 0, 'Administration Fee of ' . $d['fund']['title'], $s['title']);
+            $x->merge($r, 0, $r, $last);
+            $x->rowHeight($r++, 20);
+            $x->set($r, 0, 'For the period ' . $d['period']['label'], $s['sub']);
+            $x->merge($r, 0, $r, $last);
+            $r += 2;
+            foreach ($cols as $i => [$h]) {
+                $x->set($r, $i, $h, $s['head']);
+            }
+            $x->rowHeight($r, 42);
+            $x->freeze($r + 1);
+            $r++;
+
+            $lines = function (array $ls) use ($x, &$r, $s) {
+                foreach ($ls as $l) {
+                    $vals = [$l['date'] ? date('m/d/Y', strtotime($l['date'])) : '', $l['jev_no'], $l['dv_no'], $l['check_no'], $l['rfa'], $l['saro'],
+                        $l['region'], $l['payee'], $l['project'], $l['particulars']];
+                    foreach ($vals as $c => $v) {
+                        $x->set($r, $c, (string) ($v ?? ''), $c <= 4 ? $s['center'] : $s['cell']);
+                    }
+                    $x->set($r, 10, $l['amount'], $s['num']);
+                    $x->set($r, 11, $l['fee'], $s['num']);
+                    $x->set($r, 12, $l['with_fund'] ?: '', $s['num']);
+                    $x->set($r, 13, $l['no_fund'] ?: '', $s['num']);
+                    $x->set($r, 14, trim($l['remarks'] . ($l['below_rate'] ? ($l['remarks'] !== '' ? '; ' : '') . 'Fee below the rate**' : '')), $s['cell']);
+                    $r++;
+                }
+            };
+            foreach ($d['months'] as $m) {
+                $x->set($r, 0, $m['label'], $s['month']);
+                $x->merge($r, 0, $r, 3);
+                $r++;
+                if (!$m['lines']) {
+                    $x->set($r, 0, '', $s['none']);
+                    $x->set($r, 1, 'No transactions', $s['none']);
+                    $x->merge($r, 1, $r, $last);
+                    $r++;
+                } else {
+                    $lines($m['lines']);
+                }
+                $x->set($r, 9, 'Total ' . ucwords(strtolower($m['label'])), $s['subLbl']);
+                $sum($r, $m['subtotal'], $s['subNum']);
+                $r += 2;
+            }
+            if ($d['prior']['lines']) {
+                $x->set($r, 0, 'ADDITIONAL (FROM PRIOR PERIODS)', $s['month']);
+                $x->merge($r, 0, $r, 5);
+                $r++;
+                $lines($d['prior']['lines']);
+                $x->set($r, 9, 'Total prior periods', $s['subLbl']);
+                $sum($r, $d['prior']['subtotal'], $s['subNum']);
+                $r += 2;
+            }
+
+            $t = $d['totals']['total'];
+            $x->set($r, 9, 'TOTAL DISBURSEMENTS FOR THE PERIOD OF ' . strtoupper($d['period']['label']), $s['totLbl']);
+            $sum($r, $t, $s['totNum']);
+            $x->rowHeight($r++, 28);
+            $x->set($r, 9, 'Less: Admin Expenses for the period', $s['totLbl']);
+            $x->set($r, 12, $expenses, $s['totNum']);
+            $r++;
+            $x->set($r, 9, 'ADMIN FEE TO BE COLLECTED', $s['grandLbl']);
+            $x->set($r, 12, round($d['totals']['to_collect'] - $expenses, 2), $s['grand']);
+            $x->rowHeight($r, 18);
+            $r += 2;
+
+            $rateTxt = $rate !== '' ? $rate : '3';
+            $x->set($r++, 0, "*Administration Fee of {$rateTxt}% is based on the attached MC 2016-050, as amended.", $s['note']);
+            if ($d['below_rate']) {
+                $x->set($r++, 0, "**Administration Fee is less than {$rateTxt}% to make it equivalent to the remaining / available funds.", $s['note']);
+            }
+            if (array_filter($all, fn ($l) => !in_array($l['status'], ['APPROVED', 'DISAPPROVED'], true))) {
+                $x->set($r++, 0, 'Lines not yet decided by FMD (Draft / For FMD Approval) are in the fee column only, not in With / No Available Fund.', $s['note']);
+            }
+            $r += 2;
+
+            // signatories: Prepared by (col 0) · Reviewed by (col 7) · Certified correct (col 11)
+            $sig = [[0, 'PREPARED BY:', 'prepared'], [7, 'REVIEWED BY:', 'reviewed'], [11, 'CERTIFIED CORRECT:', 'certified']];
+            foreach ($sig as [$c, $label, $k]) {
+                $x->set($r, $c, $label, $s['sigLbl']);
+                $x->set($r + 3, $c, strtoupper(trim((string) ($f["{$k}_name"] ?? ''))), $s['sigName']);
+                $x->set($r + 4, $c, trim((string) ($f["{$k}_position"] ?? '')), $s['sigPos']);
+            }
+
+            $name = preg_replace('/[^A-Za-z0-9 ._()&-]+/', ' ', "Admin Fee - {$d['fund']['title']} - {$d['period']['label']}");
+
+            return ['success' => true, 'filename' => trim(preg_replace('/\s+/', ' ', $name)) . '.xlsx',
+                'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($x->render())];
+        } catch (\Throwable $e) {
+            App\LogError('AdminFeeService::scheduleXlsx ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to build the Administration Fee schedule file.'];
+        }
+    }
+
+    /** One schedule line from a schedule() row. */
+    private function scheduleLine(array $r): array
+    {
+        $gross = round((float) $r['gross_amount'], 2);
+        $fee   = round((float) $r['fee_amount'], 2);
+        $atRate = round($gross * (float) $r['rate'] / 100, 2);
+        $status = (string) $r['status'];
+        $remarks = [];
+        if (!in_array($status, ['APPROVED', 'DISAPPROVED'], true)) {
+            $remarks[] = (string) $r['status_name'];
+        }
+        if (trim((string) $r['fmd_remarks']) !== '') {
+            $remarks[] = 'FMD: ' . trim((string) $r['fmd_remarks']);
+        }
+        if (!empty($r['fee_dv_no'])) {
+            $remarks[] = 'Admin Fee DV ' . $r['fee_dv_no'] . (!empty($r['fee_dv_status'])
+                ? ' (' . ucwords(strtolower(str_replace('_', ' ', (string) $r['fee_dv_status']))) . ')' : '');   // FOR_TREASURY → For Treasury
+        }
+        if (!empty($r['memo_ftla_no'])) {
+            $remarks[] = 'FTLA ' . $r['memo_ftla_no'];
+        }
+
+        return [
+            'admin_fee_id' => (int) $r['admin_fee_id'],
+            'date'        => (string) $r['released_date'],
+            'jev_no'      => $r['jev_no'],
+            'dv_no'       => $r['dv_no'],
+            'check_no'    => $r['check_no'],
+            'rfa'         => $r['rfa_number'],
+            'saro'        => $r['saro'],
+            'region'      => $r['region'],
+            'payee'       => $r['claimant_name'],
+            'project'     => $r['project_name'] ?: $r['project_code'],
+            'particulars' => $r['particulars'],
+            'amount'      => $gross,
+            'rate'        => (float) $r['rate'],
+            'fee'         => $fee,
+            'fee_at_rate' => $atRate,
+            'below_rate'  => $fee < $atRate - 0.005,
+            'with_fund'   => $status === 'APPROVED' ? $fee : 0.0,
+            'no_fund'     => $status === 'DISAPPROVED' ? $fee : 0.0,
+            'status'      => $status,
+            'status_name' => $r['status_name'],
+            'remarks'     => implode('; ', $remarks),
+        ];
+    }
+
+    /** Count and sums (amount, fee, with fund, no fund) of schedule lines. */
+    private function scheduleSum(array $lines): array
+    {
+        $s = ['count' => count($lines), 'amount' => 0.0, 'fee' => 0.0, 'with_fund' => 0.0, 'no_fund' => 0.0];
+        foreach ($lines as $l) {
+            foreach (['amount', 'fee', 'with_fund', 'no_fund'] as $k) {
+                $s[$k] += (float) $l[$k];
+            }
+        }
+        foreach (['amount', 'fee', 'with_fund', 'no_fund'] as $k) {
+            $s[$k] = round($s[$k], 2);
+        }
+
+        return $s;
+    }
+
+    /**
+     * The period: from / to as 'YYYY-MM' → ['from' => first day, 'to' => last day, 'label' => "October to December 2025"]; both empty = the
+     * current quarter (Asia/Manila). Returns ['error' => …] for a bad value, to before from, or more than 24 months.
+     */
+    private function schedulePeriod(string $from, string $to): array
+    {
+        $from = trim($from);
+        $to   = trim($to);
+        if ($from === '' && $to === '') {
+            $now = new \DateTimeImmutable('now', new \DateTimeZone('Asia/Manila'));
+            $q0  = intdiv((int) $now->format('n') - 1, 3) * 3 + 1;
+            $from = $now->format('Y') . '-' . str_pad((string) $q0, 2, '0', STR_PAD_LEFT);
+            $to   = $now->format('Y') . '-' . str_pad((string) ($q0 + 2), 2, '0', STR_PAD_LEFT);
+        }
+        $to = $to === '' ? $from : $to;
+        $from = $from === '' ? $to : $from;
+        foreach ([$from, $to] as $v) {
+            if (!preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $v)) {
+                return ['error' => 'The period must be given as YYYY-MM (from / to).'];
+            }
+        }
+        if ($to < $from) {
+            return ['error' => 'The period\'s end month is before its start month.'];
+        }
+        $a = new \DateTimeImmutable($from . '-01');
+        $b = new \DateTimeImmutable($to . '-01');
+        $span = ((int) $b->format('Y') - (int) $a->format('Y')) * 12 + (int) $b->format('n') - (int) $a->format('n') + 1;
+        if ($span > 24) {
+            return ['error' => 'The period can cover at most 24 months.'];
+        }
+        $ma = self::MONTHS[(int) $a->format('n')];
+        $mb = self::MONTHS[(int) $b->format('n')];
+        $label = $from === $to ? "{$ma} {$a->format('Y')}"
+            : ($a->format('Y') === $b->format('Y') ? "{$ma} to {$mb} {$b->format('Y')}" : "{$ma} {$a->format('Y')} to {$mb} {$b->format('Y')}");
+
+        return ['from' => $a->format('Y-m-d'), 'to' => $b->modify('last day of this month')->format('Y-m-d'), 'label' => $label];
+    }
+
+    /** The schedule's fund heading: the sub-program, else the program, else every program. */
+    private function scheduleFund(string $prog, string $sub): array
+    {
+        $pn = $prog !== '' ? App\ExecuteScalar("SELECT program_name FROM {$this->tProgram} WHERE program_code = {$this->str($prog)}", 'DB') : null;
+        $sn = $sub !== '' ? App\ExecuteScalar("SELECT sub_program_name FROM fims.sub_program WHERE sub_program_code = {$this->str($sub)}", 'DB') : null;
+        $title = $sub !== '' ? ($sn ?: $sub) : ($prog !== '' ? ($pn ?: $prog) : 'All Programs');
+
+        return ['program_code' => $prog ?: null, 'program_name' => $pn ?: null, 'sub_program_code' => $sub ?: null,
+            'sub_program_name' => $sn ?: null, 'title' => (string) $title];
+    }
+
+    /** The funds that have billings (program › sub-program, with names) — the export dialog's choices. */
+    private function scheduleFunds(): array
+    {
+        return array_map(fn ($r) => ['program_code' => $r['program_code'], 'program_name' => $r['program_name'],
+            'sub_program_code' => $r['sub_program_code'], 'sub_program_name' => $r['sub_program_name'], 'billings' => (int) $r['n']],
+            App\ExecuteRows(
+                "SELECT b.program_code, p.program_name, b.sub_program_code, sp.sub_program_name, COUNT(*) AS n
+                   FROM {$this->tBill} b
+                   LEFT JOIN {$this->tProgram} p ON p.program_code = b.program_code
+                   LEFT JOIN fims.sub_program sp ON sp.sub_program_code = b.sub_program_code
+                  GROUP BY 1, 2, 3, 4 ORDER BY 1, 3", 'DB') ?: []);
+    }
+
     // ═══ Helpers ══════════════════════════════════════════════════════════════════════════
 
     /** What the current user may do (superadmin: everything). */

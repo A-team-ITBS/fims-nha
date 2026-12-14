@@ -1994,6 +1994,32 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-root .ftla-preview-inner       { transform-origin: top left; background: var(--afims-surface, #FFFFFF); box-shadow: 0 2px 12px rgba(0,0,0,.13); }
 .nha-root .ftla-preview-placeholder { padding: 60px 40px; text-align: center; color: var(--afims-border-strong, #A9AAB8); font-size: 13px; }
 
+/* Spreadsheet preview — an .xlsx export drawn as its sheet before download (in a .ftla-preview-panel; first used by the
+   Administration Fee Schedule). Cell classes: x-title / x-sub (title rows), x-hd (column header), x-month (group label), x-c (bordered cell),
+   x-ctr / x-num (centred / right), x-none ("No transactions"), x-slbl / x-snum (subtotal), x-tot (grand total fill), x-grand (to collect),
+   x-note (footnote), x-sig (signatory label / name). */
+.nha-root .nha-xls-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.nha-root .nha-xls-bar .ftla-preview-label { margin: 0; }
+.nha-root .nha-xls-zoom { padding: 3px 8px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; font-size: var(--fs-xs); background: var(--afims-surface, #FFFFFF); color: var(--afims-text, #1A1B21); }
+.nha-root .ftla-preview-panel:has(> .nha-xls-wrap) { display: flex; flex-direction: column; overflow: hidden; }   /* the sheet scrolls, the bar stays */
+.nha-root .nha-xls-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.nha-root .nha-xls-sheet { display: inline-block; background: #FFFFFF; box-shadow: 0 2px 12px rgba(0,0,0,.13); padding: 18px 18px 26px; }
+.nha-root .nha-xls { border-collapse: collapse; table-layout: fixed; font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000000; }
+.nha-root .nha-xls td { padding: 2px 4px; vertical-align: top; overflow-wrap: anywhere; height: 16px; }
+.nha-root .nha-xls .x-title { font-size: 14px; font-weight: 700; }
+.nha-root .nha-xls .x-sub { font-size: 12px; }
+.nha-root .nha-xls .x-hd { font-weight: 700; background: #D9E1F2; border: 1px solid #8EA9DB; text-align: center; vertical-align: middle; height: 46px; }
+.nha-root .nha-xls .x-month, .nha-root .nha-xls .x-sig { font-weight: 700; }
+.nha-root .nha-xls .x-c { border: 1px solid #BFBFBF; }
+.nha-root .nha-xls .x-ctr { text-align: center; }
+.nha-root .nha-xls .x-num { text-align: right; white-space: nowrap; }
+.nha-root .nha-xls .x-none { font-style: italic; color: #595959; border: 1px solid #BFBFBF; }
+.nha-root .nha-xls .x-slbl { font-weight: 700; text-align: right; }
+.nha-root .nha-xls .x-snum { font-weight: 700; text-align: right; white-space: nowrap; border: 1px solid #808080; }
+.nha-root .nha-xls .x-tot { background: #F2F2F2; }
+.nha-root .nha-xls .x-grand { font-size: 12px; font-weight: 700; background: #FFF2CC; }
+.nha-root .nha-xls .x-note { font-style: italic; font-size: 10px; }
+
 /* Modal step counter / status */
 .nha-root .ftla-step-info { font-size: 11px; color: var(--muted); }
 .nha-root .nha-pag-btns-lg { gap: 8px; }
