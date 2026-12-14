@@ -1399,7 +1399,7 @@ includes `app/pages/expense-processing-page.php`, plus menu item 993 and the use
 
 | Piece | Files |
 |---|---|
-| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the Stage filter. Filters: fiscal year (defaults to the latest), type DV / JEV, stage, expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row |
+| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the stage filter, labelled **Status**. Filters: fiscal year (defaults to the latest), status (the stage), expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row. The Type (DV / JEV) filter was removed 2026-12-14; the table still shows a Type column, and the API still accepts `kind` |
 | API | `app/routes/expense_processing.php`: `GET /expense-processing/filters`, `GET /expense-processing/list` (rows + totals per stage) |
 | Service | `app/services/ExpenseProcessingService.php` |
 
