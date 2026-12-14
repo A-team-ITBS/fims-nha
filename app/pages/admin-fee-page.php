@@ -239,7 +239,8 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
                     <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-from">From Month</label><input type="month" id="af-x-from" class="nha-fm-input"></div>
                     <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-to">To Month</label><input type="month" id="af-x-to" class="nha-fm-input"></div>
                 </div>
-                <div class="nha-fm-group">
+                <?php /* hidden until the schedule data says AdminFeeService::SHOW_ADMIN_EXPENSES (af_xLoad shows it) */ ?>
+                <div class="nha-fm-group" id="af-x-exp-group" hidden>
                     <label class="nha-fm-label" for="af-x-exp">Less: Admin Expenses for the Period</label>
                     <input type="text" id="af-x-exp" class="nha-fm-input" inputmode="decimal" placeholder="0.00" autocomplete="off">
                     <p class="nha-fm-hint">Optional. Deducted from the fee with available fund to give the Admin Fee to be Collected. Not saved.</p>
@@ -325,12 +326,15 @@ const af_project = r => `<b>${af_esc(r.program_code || '')}</b> ${af_esc(r.progr
 function af_toast(msg, type = 'info') {
     if (window.Swal) Swal.mixin({ toast: true, position: 'top-end', showConfirmButton: false, timer: 3500 }).fire({ icon: type, title: msg });
 }
+// Give the path WITHOUT a leading slash (billings, billings/<id>/decide …); this adds it. On a sub-folder deployment
+// _shared/subfolder-prefix.php puts the folder in front of every quoted string that starts with a slash, so a path written with one
+// went out as …/api/admin-fee/fims-nha/billings (401 on dev-bms). The base (AF_API / AFR_API) already carries the folder.
 async function af_req(method, path, body) {
     const headers = { Accept: 'application/json' };
     const t = window.ew && window.ew.API_JWT_TOKEN;
     if (t) headers['X-Authorization'] = 'Bearer ' + t;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch(AF_API + path, { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const res = await fetch(AF_API + '/' + String(path).replace(/^\/+/, ''), { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) throw new Error(json.message || 'HTTP ' + res.status);
     return json;
@@ -391,7 +395,7 @@ async function af_load() {
     await af_busy(async () => {
         let r;
         try {
-            r = await af_req('GET', '/billings');
+            r = await af_req('GET', 'billings');
         } catch (e) {
             af_showNoData(e.message);   // never leave the table on "Loading…"
             throw e;                    // af_busy shows the error as a toast
@@ -557,7 +561,7 @@ async function af_decide(id, decision) {
         }
     }
     await af_busy(async () => {
-        const res = await af_req('POST', `/billings/${id}/decide`, { decision, remarks });
+        const res = await af_req('POST', `billings/${id}/decide`, { decision, remarks });
         af_toast(res.message, 'success');
         await af_load();
     });
@@ -569,7 +573,7 @@ async function af_returnAll() {
     const ok = rows.filter(x => x.fmd_decision === 'APPROVED').length;
     if (!(await af_confirm('Submit all to Accounting?', `${rows.length} billing${rows.length === 1 ? '' : 's'} go back to Accounting: ${ok} approved, ${rows.length - ok} disapproved.`))) return;
     await af_busy(async () => {
-        const res = await af_req('POST', '/billings/return');
+        const res = await af_req('POST', 'billings/return');
         af_toast(res.message, 'success');
         await af_load();
     });
@@ -578,7 +582,7 @@ async function af_remove(id) {
     const r = af.rows.find(x => String(x.admin_fee_id) === String(id));
     if (!(await af_confirm('Remove billing?', `DV ${r.dv_no} is removed from the table and can be picked again later.`))) return;
     await af_busy(async () => {
-        const res = await af_req('DELETE', '/billings/' + id);
+        const res = await af_req('DELETE', 'billings/' + id);
         af_toast(res.message, 'success');
         await af_load();
     });
@@ -591,7 +595,7 @@ async function af_submitAll() {
     const fee = drafts.reduce((t, r) => t + Number(r.fee_amount), 0);
     if (!(await af_confirm('Submit all to FMD?', `${drafts.length} draft billing${drafts.length === 1 ? '' : 's'} (admin fee ₱ ${af_money(fee)}) go to FMD for approval. They can no longer be removed.`))) return;
     await af_busy(async () => {
-        const r = await af_req('POST', '/billings/submit');
+        const r = await af_req('POST', 'billings/submit');
         af_toast(r.message, 'success');
         await af_load();
     });
@@ -675,7 +679,7 @@ async function af_loadAvail() {
     const q = new URLSearchParams({ search: $af('af-p-search').value.trim(), program_code: $af('af-p-program').value,
         released_from: $af('af-p-from').value, released_to: $af('af-p-to').value });
     await af_busy(async () => {
-        const r = await af_req('GET', '/available-dvs?' + q);
+        const r = await af_req('GET', 'available-dvs?' + q);
         af.avail = r.data;
         if (!af.programsLoaded) {
             $af('af-p-program').insertAdjacentHTML('beforeend', r.programs.map(p => `<option value="${af_esc(p.program_code)}">${af_esc(p.program_code)} — ${af_esc(p.program_name)}</option>`).join(''));
@@ -715,7 +719,7 @@ async function af_addPicked() {
     const ids = af.avail.filter(d => af.picked.has(d.dv_id)).map(d => d.dv_id);
     if (!ids.length) return;
     await af_busy(async () => {
-        const r = await af_req('POST', '/billings', { dv_ids: ids });
+        const r = await af_req('POST', 'billings', { dv_ids: ids });
         af_toast(r.message, 'success');
         af_closePick();
         await af_load();
@@ -745,7 +749,7 @@ async function af_openExport() {
     // the funds that have billings (from the schedule route; any period gives the same list)
     const sel = $af('af-x-fund'), keep = sel.value;
     try {
-        const r = await af_req('GET', '/schedule');
+        const r = await af_req('GET', 'schedule');
         af.funds = r.data?.funds || [];
         sel.innerHTML = af.funds.length
             ? af.funds.map((f, i) => `<option value="${i}">${af_esc(f.program_code)} ${af_esc(f.program_name || '')} › ${af_esc(f.sub_program_name || f.sub_program_code || '(no sub-program)')} (${f.billings})</option>`).join('')
@@ -787,9 +791,10 @@ function af_xLoad() {
         box.innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading the preview…</div>';
         try {
             const q = new URLSearchParams({ program_code: f.program_code || '', sub_program_code: f.sub_program_code || '', from, to });
-            const r = await af_req('GET', '/schedule?' + q.toString());
+            const r = await af_req('GET', 'schedule?' + q.toString());
             if (seq !== af.xSeq) return;
             af.xData = r.data;
+            $af('af-x-exp-group').hidden = !af_xShowExp();
             af_xRender();
         } catch (e) {
             if (seq !== af.xSeq) return;
@@ -799,8 +804,11 @@ function af_xLoad() {
         }
     }, 250);
 }
-// The typed admin expenses: a number ≥ 0 (commas allowed), 0 when empty, null when invalid.
+// Whether the schedule shows "Less: Admin Expenses for the period" — the server decides (AdminFeeService::SHOW_ADMIN_EXPENSES).
+function af_xShowExp() { return !!af.xData?.show_expenses; }
+// The typed admin expenses: a number ≥ 0 (commas allowed), 0 when empty or hidden, null when invalid.
 function af_xExpenses() {
+    if (!af_xShowExp()) return 0;
     const v = $af('af-x-exp').value.replace(/,/g, '').trim();
     if (v === '') return 0;
     const n = Number(v);
@@ -850,7 +858,7 @@ function af_xRender() {
             + totalRow('Total prior periods', d.prior.subtotal, 'x-slbl', 'x-snum') + gap;
     }
     h += totalRow('TOTAL DISBURSEMENTS FOR THE PERIOD OF ' + String(d.period.label).toUpperCase(), d.totals.total, 'x-slbl', 'x-snum x-tot');
-    h += `<tr>${blank(9)}${td('Less: Admin Expenses for the period', 'x-slbl')}${blank(2)}${td(exp === null ? '—' : money(exp), 'x-snum x-tot')}${blank(2)}</tr>`;
+    if (af_xShowExp()) h += `<tr>${blank(9)}${td('Less: Admin Expenses for the period', 'x-slbl')}${blank(2)}${td(exp === null ? '—' : money(exp), 'x-snum x-tot')}${blank(2)}</tr>`;
     h += `<tr>${blank(9)}${td('ADMIN FEE TO BE COLLECTED', 'x-slbl')}${blank(2)}${td(exp === null ? '—' : money(d.totals.to_collect - exp), 'x-snum x-grand')}${blank(2)}</tr>` + gap;
     const rateTxt = rate !== '' ? rate : '3';
     h += `<tr>${td(`*Administration Fee of ${rateTxt}% is based on the attached MC 2016-050, as amended.`, 'x-note', N)}</tr>`;
@@ -886,7 +894,7 @@ async function af_export() {
     const from = $af('af-x-from').value, to = $af('af-x-to').value;
     if (!from || !to) { af_toast('Give the period (From and To months).', 'warning'); return; }
     if (to < from) { af_toast('The To month is before the From month.', 'warning'); return; }
-    const exp = $af('af-x-exp').value.replace(/,/g, '').trim();
+    const exp = af_xShowExp() ? $af('af-x-exp').value.replace(/,/g, '').trim() : '';
     if (exp !== '' && !(Number(exp) >= 0)) { af_toast('The admin expenses must be a number, zero or more.', 'warning'); return; }
 
     const sign = {};
@@ -901,7 +909,7 @@ async function af_export() {
     const btn = $af('af-x-go'), label = btn.textContent;
     btn.disabled = true; btn.textContent = 'Generating…';
     try {
-        const json = await af_req('GET', '/schedule/export?' + q.toString());
+        const json = await af_req('GET', 'schedule/export?' + q.toString());
         const bin = atob(json.data), bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const a = document.createElement('a');
