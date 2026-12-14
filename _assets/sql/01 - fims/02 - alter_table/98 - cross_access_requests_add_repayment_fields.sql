@@ -5,5 +5,5 @@
 -- created never got flagged is_temporary/repayment_due_date either, meaning Reversion Monitoring
 -- never picked it up. Mirrors fims.fund_transfers' own is_temporary/repayment_due_date columns.
 ALTER TABLE fims.cross_access_requests
-    ADD COLUMN is_temporary boolean NOT NULL DEFAULT FALSE,
-    ADD COLUMN repayment_due_date date;
+    ADD COLUMN IF NOT EXISTS is_temporary boolean NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS repayment_due_date date;
