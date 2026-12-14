@@ -410,7 +410,10 @@ function rl_birFormBtn() {
     const btn = (type, label, title) => `<button type="button" class="nha-btn nha-btn-outline" style="margin-left:8px;" onclick="prp_open({ fiscal_yr: ${y}, month: ${m} }, { type: '${type}' })"
         title="${rl_esc(title)} — ${rl_esc(rl_sum.period_label)}">${label}</button>`;
     const ewt = (rl_lines || []).filter(l => l.form_key === 'EWT').reduce((a, l) => a + (Number(l.amount) || 0), 0);   // not a withholding VAT / percentage tax line: those are not on the 0619-E
-    return ewt > 0 && m % 3 !== 0 ? btn('BIR0619E', 'BIR 0619-E', 'BIR Form 0619-E — the monthly remittance form of the EWT withheld') : '';
+    // BIR 1604-E — the annual return of the whole year's EWT (Bir1604ePrintService), offered from any month of that year
+    const annual = `<button type="button" class="nha-btn nha-btn-outline" style="margin-left:8px;" onclick="prp_open({ fiscal_yr: ${y} }, { type: 'BIR1604E' })"
+        title="BIR Form 1604-E — the annual information return of the EWT withheld in ${y}, with the alphalist of payees">BIR 1604-E</button>`;
+    return (ewt > 0 && m % 3 !== 0 ? btn('BIR0619E', 'BIR 0619-E', 'BIR Form 0619-E — the monthly remittance form of the EWT withheld') : '') + annual;
 }
 
 /* ── 2. The lists ──────────────────────────────────────────── */

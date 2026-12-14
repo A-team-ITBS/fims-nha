@@ -522,12 +522,13 @@ function vr_dvPart() {
 }
 
 // BIR 2307 → the payee's Certificate of Creditable Tax Withheld at Source for this DV (Bir2307PrintService builds it from
-// the DV id: its ATC lines, the vendor, NHA's payor details). Offered only when the DV withholds an EWT / percentage tax
-// (an ATC line that isn't withholding VAT — WV… is not on a 2307) and isn't cancelled — see vr_render().
+// the DV id: its ATC lines, the vendor, NHA's payor details). Offered only when the DV withholds an EWT / percentage tax /
+// government withholding VAT (an ATC line with tax, or a VAT deduction line with an amount) and isn't cancelled — see vr_render().
 function vr_hasBir2307(dv) {
     // a CoSW payroll DV: one 2307 per worker, from the imported payroll's tax (the preview's worker picker) — it has no ATC lines
-    return dv?.status !== 'CANCELLED' && ((dv?.atc_lines ?? []).some(a =>
-        Number(a.withholding_tax) > 0 && !String(a.atc_code || '').toUpperCase().startsWith('WV')) || dv?.payroll?.payroll_type === 'COSW');
+    return dv?.status !== 'CANCELLED' && ((dv?.atc_lines ?? []).some(a => Number(a.withholding_tax) > 0)
+        || (dv?.deductions ?? []).some(d => d.code === 'VAT' && Number(d.deduction_amount) > 0)
+        || dv?.payroll?.payroll_type === 'COSW');
 }
 function vr_printBir2307() {
     if (vr_dv) prp_open({ dv_id: vr_dv.dv_id }, { type: 'BIR2307' });

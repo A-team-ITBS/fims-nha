@@ -352,6 +352,38 @@ $app->post('/print/bir1604c/excel', function ($request, $response, $args) {
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// BIR 1604-E of a year (Remittance List), prefilled for the print preview's Edit Form (Bir1604ePrintService::prefill()): ?year= → { success,
+// data: { editable (quarters: date / bank / TRA / penalties), locked: { quarters [4 × tax, remit_dvs], payees, agent_* } } } — 400 for a year without EWT.
+$app->get('/print/prefill/bir1604e', function ($request, $response, $args) {
+    try {
+        return $response->withJson(['success' => true, 'data' => (new Service\Bir1604ePrintService())->prefill((int) ($request->getQueryParams()['year'] ?? 0))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('GET /print/prefill/bir1604e ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The 1604-E's alphalist of payees (Schedule 3) as Excel — the print preview's "Alphalist (Excel)": { fiscal_yr } → { success, filename, mime,
+// data (base64 .xlsx) } — 400 for a year without EWT.
+$app->post('/print/bir1604e/excel', function ($request, $response, $args) {
+    try {
+        $svc = new Service\Bir1604ePrintService();
+        $m   = $svc->model($request->getParsedBody() ?: []);
+
+        return $response->withJson(['success' => true, 'filename' => 'BIR1604E-Alphalist-' . (int) ($m['data']['year'] ?? 0) . '.xlsx',
+            'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'data' => base64_encode($svc->xlsx($m))]);
+    } catch (\InvalidArgumentException $e) {
+        return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
+    } catch (\Throwable $e) {
+        LogError('POST /print/bir1604e/excel ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // Current holder of a signatory role: ?role=FMD%20Department%20Manager → { success, name|null }
 // name is "FIRST M. LAST[, SUFFIX]"; add &format=first_last for just "FIRST LAST" (what the CBA prints for the
 // FMD Department Manager — the user holding that uac.user_levels role, first_name + last_name of uac.users).

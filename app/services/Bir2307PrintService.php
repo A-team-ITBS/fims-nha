@@ -23,8 +23,9 @@ use PHPMaker2024\FIMS as App;
  *     within the printed period's quarter (a DV month outside it → the 1st month);
  *   - payee: the DV's vendor (name, TIN, address), else the DV's claimant / claimant address / TIN;
  *   - Part III: the DV's ATC lines with tax withheld (fims.disbursement_voucher_atc_lines + fims.atc_codes) — income-tax
- *     codes (WI / WC …) in the EWT table (rows 1–10), percentage-tax codes (WB…) in the business-tax table (rows
- *     13–22); withholding VAT (WV…) is not on a 2307; over 10 rows per table are left off (the form has 10);
+ *     codes (WI / WC …) in the EWT table (rows 1–10), percentage-tax (WB…) and government withholding VAT (WV…, or the
+ *     DV's VAT deduction line when it has no WV line) in the business-tax table (rows 13–22); over 10 rows per table are
+ *     left off (the form has 10);
  *   - payor + default signatory: fims.app_settings (bir_payor_* / bir_signatory_*), else the old module's values
  *     (FALLBACK — NATIONAL HOUSING AUTHORITY, CRISALYN T. HUGO …).
  * A DV without an EWT / percentage-tax line has no 2307: prefill() / model() throw (→ HTTP 400 with the reason).
@@ -148,7 +149,7 @@ class Bir2307PrintService
             $r['description'] = $v['descriptions'][$i] ?? '';
         }
         unset($r);
-        $isBiz = static fn ($r) => str_starts_with($r['atc_code'], 'WB');
+        $isBiz = static fn ($r) => str_starts_with($r['atc_code'], 'WB') || str_starts_with($r['atc_code'], 'WV') || $r['atc_code'] === '';
         $ewt   = array_values(array_filter($rows, static fn ($r) => !$isBiz($r)));
         $biz   = array_values(array_filter($rows, $isBiz));
         foreach ([[$ewt, 'EWT_', 1, ''], [$biz, 'WBT_', 13, '_2']] as [$tbl, $descPrefix, $firstRow, $totSuffix]) {
@@ -236,12 +237,27 @@ class Bir2307PrintService
                  ORDER BY l.line_number, l.dv_atc_line_id",
                 'DB'
             ) ?: [];
+            // Government withholding VAT is certified on the 2307 too (the client's BIR table: 1600-VT, certificate 2307), in the
+            // business-tax table with the percentage taxes. A WV… ATC line carries it; a DV that withheld VAT only as a VAT
+            // deduction line (no WV ATC line — the same lines BIR 1600-VT counts) gets that line, ATC blank.
+            if (!array_filter($lines, static fn ($l) => str_starts_with($l['atc_code'], 'WV'))) {
+                foreach (App\ExecuteRows(
+                    "SELECT '' AS atc_code, d.rate, d.gross_amount AS tax_base, d.deduction_amount AS withholding_tax, 'Withholding VAT' AS description
+                     FROM fims.disbursement_voucher_deductions d
+                     JOIN fims.deduction_types t ON t.deduction_type_id = d.deduction_type_id
+                     WHERE d.dv_id = {$dvId} AND t.code = 'VAT' AND COALESCE(d.deduction_amount, 0) > 0
+                     ORDER BY d.line_number",
+                    'DB'
+                ) ?: [] as $vat) {
+                    $lines[] = $vat;
+                }
+            }
         }
-        $lines = array_values(array_filter($lines, static fn ($l) => !str_starts_with($l['atc_code'], 'WV')));   // VAT withheld: not a 2307
-        $isBiz = static fn ($l) => str_starts_with($l['atc_code'], 'WB');
+        // business tax (second table): percentage tax (WB…) and withholding VAT (WV… or a VAT deduction line); the rest is EWT
+        $isBiz = static fn ($l) => str_starts_with($l['atc_code'], 'WB') || str_starts_with($l['atc_code'], 'WV') || $l['atc_code'] === '';
         $rows  = array_merge(array_values(array_filter($lines, static fn ($l) => !$isBiz($l))), array_values(array_filter($lines, $isBiz)));
         if (!$rows) {
-            throw new \InvalidArgumentException("DV {$dv['dv_no']} has no withholding tax (EWT / percentage tax) to certify on a BIR 2307.");
+            throw new \InvalidArgumentException("DV {$dv['dv_no']} has no withholding tax (EWT / percentage tax / withholding VAT) to certify on a BIR 2307.");
         }
 
         $set = self::agencySettings();
