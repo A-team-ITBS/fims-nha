@@ -274,6 +274,9 @@ body { font-family: var(--font-body); }
     background: var(--page-bg);
     padding: 20px 0;
 }
+/* a nested .nha-root around an included form / modal (form/*.php inside a page's own root): it only scopes the .nha-root styles,
+   so it takes no space and has no background of its own — <div class="nha-root nha-root-embed"> */
+.nha-root.nha-root-embed { padding: 0; background: none; }
 
 /* ════════════════════════════════════════════════════════════
    LOADING OVERLAY
@@ -591,6 +594,8 @@ body { font-family: var(--font-body); }
 /* colour variants: green for an Add / Create action, brand blue for a second action */
 .nha-root .nha-btn-hdr-green { background: var(--afims-success, #11A752); }
 .nha-root .nha-btn-hdr-blue  { background: var(--afims-primary, #0035A9); }
+/* a disabled page or header button (e.g. Submit for Review until one Draft year is picked) — faded, no pointer */
+.nha-root :is(.nha-btn, .nha-btn-hdr):disabled { opacity: .45; cursor: not-allowed; }
 
 /* Header-context button (appears on dark toolbar) */
 .nha-root .nha-btn-hdr-ghost {
@@ -699,6 +704,8 @@ body { font-family: var(--font-body); }
 @media (max-width: 900px) {
     .nha-root .nha-summary { grid-template-columns: repeat(2, 1fr); }
 }
+/* two cards: add nha-summary-2 so they fill the row (Budget Requirements) */
+.nha-root .nha-summary.nha-summary-2 { grid-template-columns: repeat(2, 1fr); }
 /* three cards: add nha-summary-3 so they fill the row */
 .nha-root .nha-summary.nha-summary-3 { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 900px) {
@@ -1422,6 +1429,23 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-root .nha-tbl-bar-tools .nha-filter-select { width: auto; height: 30px; font-size: var(--fs-sm); }
 .nha-root :is(.nha-sc, .nha-kpi-card).nha-sc-plain { border-left: 1px solid var(--bdr); }
 
+/* ── FIXED-LAYOUT TABLE · ROW TOGGLE   (added 2026-12-14; used by Budget Requirements' FMD list) ──
+   .nha-tbl-fixed      on a .nha-tbl: table-layout:fixed, so the column widths set on its <th>s hold while rows are hidden / shown
+                       (auto layout re-measures only the visible rows, and the columns jump); headers and cells wrap instead of
+                       widening the table.
+   .nha-row-toggle     a chevron <button> that expands / collapses a row's child rows: <button class="nha-row-toggle [collapsed]">
+                       <svg>right-pointing chevron</svg></button>. It points down while expanded and right once .collapsed; the page
+                       toggles .collapsed and the child rows' hidden attribute. .nha-row-toggle-spacer keeps a row without children aligned. */
+.nha-root .nha-tbl.nha-tbl-fixed { table-layout: fixed; }
+.nha-root .nha-tbl.nha-tbl-fixed thead th { white-space: normal; }
+.nha-root .nha-tbl.nha-tbl-fixed td { overflow-wrap: break-word; }
+.nha-root .nha-row-toggle { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex-shrink: 0;
+    border: none; background: none; padding: 0; cursor: pointer; color: var(--muted); }
+.nha-root .nha-row-toggle:hover { color: var(--navy); }
+.nha-root .nha-row-toggle svg { transition: transform .15s; transform: rotate(90deg); }
+.nha-root .nha-row-toggle.collapsed svg { transform: rotate(0deg); }
+.nha-root .nha-row-toggle-spacer { display: inline-block; width: 18px; flex-shrink: 0; }
+
 /* ════════════════════════════════════════════════════════════
    ERROR BANNER
 ════════════════════════════════════════════════════════════ */
@@ -2094,7 +2118,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-menu-trigger svg { width: 12px; height: 12px; flex-shrink: 0; }
 .nha-tools-dropdown {
     display: none; position: fixed;
-    min-width: 165px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--afims-border, #E4ECF2);
+    min-width: 170px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--afims-border, #E4ECF2);
     border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12);
     z-index: 9999; padding: 4px 0; text-align: left;   /* left even when the menu sits in a centred cell */
 }
@@ -2114,6 +2138,11 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 /* a destructive item (Delete): <button class="nha-menu-item nha-menu-danger"> */
 .nha-menu-item.nha-menu-danger { color: var(--afims-danger, #DC3545); }
 .nha-menu-item.nha-menu-danger:hover, .nha-menu-item.nha-menu-danger:focus-visible { background: var(--afims-danger-soft, #FAE1E3); color: var(--afims-danger, #DC3545); }
+/* a switched-off item (e.g. Edit on an approved request): <button class="nha-menu-item" disabled> — faded, no hover */
+.nha-menu-item:disabled { opacity: .5; cursor: not-allowed; }
+.nha-menu-item:disabled:hover { background: none; color: var(--afims-text, #1A1B21); }
+/* the older spelling <a class="nha-menu-item danger">: plain text, red only on hover */
+.nha-menu-item.danger:hover, .nha-menu-item.danger:focus-visible { background: var(--afims-danger-soft, #FAE1E3); color: var(--afims-danger, #DC3545); }
 /* Dark mode, opt in with nha-tools-dark on the page root: a brand-blue trigger, a dark dropdown, and a hovered item
    in white (the navy hover text of the light theme can't be read on the dark surface). A dropdown that is moved to <body>
    when it opens (out of the page root) carries nha-tools-dark itself: <div class="nha-tools-dropdown nha-tools-dark">. */

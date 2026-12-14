@@ -340,7 +340,7 @@ A record takes ONE CIP / WIP account entry at most (other accounts may be added 
   `POST /admin-fee/billings/{id}/decide`, `POST /admin-fee/billings/return` (FMD, RC 013), `GET /admin-fee/dv-data/{id}` (the Admin Fee DV form fill).
 - `GET /admin-fee/schedule?program_code=&sub_program_code=&from=YYYY-MM&to=YYYY-MM` - the Administration Fee Schedule of one fund for a period (read-only;
   default this quarter, at most 24 months). `GET /admin-fee/schedule/export` - the same as an .xlsx (`{success, filename, mime, data}` base64), extra params
-  `expenses`, `prepared_name|position`, `reviewed_name|position`, `certified_name|position`; the page's "Export Schedule (.xlsx)" button calls it.
+  `expenses` (ignored while `AdminFeeService::SHOW_ADMIN_EXPENSES` is false — hidden for now), `prepared_name|position`, `reviewed_name|position`, `certified_name|position`; the page's "Export Schedule (.xlsx)" button calls it.
   Open to anyone who can open the page. See the Developer Guide §8.12.
 
 ### pricing_requests.php (`PricingRequestService`, tables `fims.pricing_requests` / `fims.pricing_request_attachments`; page `app/pages/pricing-page.php`)
