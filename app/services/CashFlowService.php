@@ -395,7 +395,10 @@ class CashFlowService
             $netCur = 0.0;
             $netPrev = 0.0;
 
-            foreach ($this->detailedSpec() as $sec) {
+            // The layout is editable (Cash Flow Line Setup) — read it from the DB (seeded from detailedSpec()).
+            $spec = (new \PHPMaker2024\FIMS\Service\CashFlowDetailedLineService())->buildSpec();
+
+            foreach ($spec as $sec) {
                 $out[]  = ['kind' => 'major', 'label' => $sec['label']];
                 $secCur = 0.0;
                 $secPrev = 0.0;
@@ -457,8 +460,12 @@ class CashFlowService
      * Outflows group(s) → named lines (some nested in a sub-group). Each line carries the same meta
      * lineValue() reads (mode / normal / codes / prefixes); 'none' is a printed line with no chart
      * account yet, so it prints 0. Mappings reuse LINE_ITEMS' codes where the concept already exists.
+     *
+     * This is the DEFAULT layout. At runtime the editable layout comes from
+     * CashFlowDetailedLineService::buildSpec() (fims.cash_flow_detailed_lines), which seeds itself from
+     * this method the first time, so a fresh install matches this exactly until someone edits it.
      */
-    private function detailedSpec(): array
+    public function detailedSpec(): array
     {
         $op = 'operating';
         $inv = 'investing';

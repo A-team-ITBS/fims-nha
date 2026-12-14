@@ -7,6 +7,13 @@ namespace PHPMaker2024\FIMS;
 // fims.general_ledger, via GET /cash_flow (CashFlowService.php). Laid out like the printed NHA
 // form: Particulars / Note / Current Year / Previous Year, ending with the Cash and Cash
 // Equivalents roll-forward (Beginning + Net Increase/(Decrease) = Ending). Read-only.
+
+// Sub-route: /CashFlowPage/setup renders the editable Detailed-line layout manager instead of the report.
+if (preg_match('~/CashFlowPage/setup~i', (string) ($_SERVER['REQUEST_URI'] ?? ''))) {
+    include __DIR__ . '/cash-flow-line-setup-page.php';
+    return;
+}
+
 $_cf_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
 ?>
@@ -128,6 +135,10 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
         <button id="cf-clear" type="button" class="nha-btn-hdr nha-btn-outline" title="Reset the filters to their defaults" style="white-space:nowrap;">
             Clear
         </button>
+        <a id="cf-manage-lines" href="/CashFlowPage/setup" class="nha-btn-hdr nha-btn-outline" title="Add, edit or delete the Detailed report's lines" style="white-space:nowrap; display:none;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+            Manage lines
+        </a>
     </div>
 
     <!-- ── REPORT TITLE (shown only on print) ────────────── -->
@@ -235,6 +246,8 @@ function cf_syncBookFilter() {
     book.closest('.nha-filter-group').style.opacity = consolidated ? 0.5 : 1;
     method.disabled = detailed;
     method.closest('.nha-filter-group').style.opacity = detailed ? 0.5 : 1;
+    const manage = $cf('cf-manage-lines');
+    if (manage) manage.style.display = detailed ? '' : 'none';
 }
 
 /* Reset every filter to its default (current/latest year, All Books, no Period, Consolidated, Indirect), then reload. */
