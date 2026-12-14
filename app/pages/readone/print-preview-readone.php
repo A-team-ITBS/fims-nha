@@ -294,6 +294,10 @@ const PRP_TYPES = {
     BIR1604C: { title: 'BIR Form 1604-C — Annual Information Return of Income Taxes Withheld on Compensation', print: 'print/bir1604c', pdfOnly: true,
                excel: 'print/bir1604c/excel', excelLabel: 'Alphalist (Excel)',
                prefill: p => 'print/prefill/bir1604c?year=' + encodeURIComponent(p.fiscal_yr), form: 'prp_ffForm1604c' },
+    // payload { fiscal_yr } — from the Remittance List; `excel`: the alphalist of payees (Schedule 3)
+    BIR1604E: { title: 'BIR Form 1604-E — Annual Information Return of Creditable Income Taxes Withheld (Expanded)', print: 'print/bir1604e', pdfOnly: true,
+               excel: 'print/bir1604e/excel', excelLabel: 'Alphalist (Excel)',
+               prefill: p => 'print/prefill/bir1604e?year=' + encodeURIComponent(p.fiscal_yr), form: 'prp_ffForm1604e' },
 };
 let prp_type = 'CBA';
 // The print paths carry no leading "/" (the "/" is joined here, outside any quoted literal): on a sub-folder
@@ -1279,6 +1283,122 @@ function prp_ffForm1604c(box, data) {
         const i = Number(el.dataset.month);
         prp_payload.months[i][el.dataset.mkey] = el.value;
         changed(el, ((ed.months || [])[i] || {})[el.dataset.mkey]);
+        recalc();
+    }));
+    box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {
+        prp_payload[el.dataset.check] = el.checked;
+        el.closest('label').classList.toggle('edited', el.checked !== !!ed[el.dataset.check]);
+        prp_ffDirty = true;
+    }));
+}
+
+/**
+ * The BIR 1604-E's Edit Form (Bir1604ePrintService::prefill()): Schedule 1's Taxes Withheld per quarter is locked to that quarter's EWT on the
+ * Remittance List (its 1601-EQ item 19); the date of remittance (prefilled from the quarter's 3rd-month BIR Remittance DV), drawee bank,
+ * TRA / eROR / eAR no. and penalties are typed, with NHA's RDO / contact / email and the signatory. Schedule 3 (the payees) is shown locked;
+ * "Alphalist (Excel)" downloads it. Each quarter's Total Amount Remitted follows as it's typed — the server computes it the same way.
+ */
+function prp_ffForm1604e(box, data) {
+    const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const peso = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const ed = data.editable || {}, lk = data.locked || {}, qs = lk.quarters || [], payees = lk.payees || [];
+    prp_payload = Object.assign({ fiscal_yr: prp_payload.fiscal_yr }, ed, { quarters: (ed.quarters || []).map(q => Object.assign({}, q)) });
+
+    const cell = (no, label, inner, opts = {}) => `<div class="prp-ff-cell ${opts.locked ? 'is-locked' : 'is-editable'}" style="${opts.style || ''}">
+        <div class="prp-ff-lbl">${no ? `<span class="prp-ff-no">${no}</span>` : ''}${label}</div>${inner}</div>`;
+    const inp  = (k, attrs = '') => `<input type="text" data-key="${k}" value="${esc(ed[k])}" autocomplete="off" ${attrs}>`;
+    const lock = v => `<input type="text" value="${esc(v)}" readonly tabindex="-1">`;
+    const line = (...cells) => `<div class="prp-ff-line">${cells.join('')}</div>`;
+    const L = { locked: true };
+    const mono = "text-align:right;font-family:'IBM Plex Mono',monospace;";
+    const th = 'padding:6px 8px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;text-align:left;background:var(--afims-surface-subtle,#F4F7FA);';
+    const td = 'padding:5px 8px;border-top:1px solid var(--afims-border,#E4ECF2);font-size:var(--fs-sm);';
+    const qVal = (i, k) => esc(((ed.quarters || [])[i] || {})[k] ?? '');
+    const qIn = (i, k, attrs = '') => `<input type="text" data-q="${i}" data-qkey="${k}" value="${qVal(i, k)}" autocomplete="off" ${attrs}>`;
+    const Q = ['1st Quarter', '2nd Quarter', '3rd Quarter', '4th Quarter'];
+    const qRows = Q.map((name, i) => `<tr>
+            <td style="padding:4px 8px;font-weight:600;">${name}</td>
+            <td style="padding:2px 4px;"><input type="date" data-q="${i}" data-qkey="date" value="${qVal(i, 'date')}"></td>
+            <td style="padding:2px 4px;">${qIn(i, 'bank')}</td>
+            <td style="padding:2px 4px;">${qIn(i, 'tra')}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" value="${peso((qs[i] || {}).tax)}" readonly tabindex="-1" style="${mono}"></td>
+            <td style="padding:2px 4px;">${qIn(i, 'penalties', `inputmode="decimal" style="${mono}"`)}</td>
+            <td style="padding:2px 4px;"><input type="text" class="lock" id="prp-ff-qrem-${i}" readonly tabindex="-1" style="${mono}"></td>
+        </tr>`).join('');
+    const pending = qs.map((q, i) => Number(q.not_remitted) > 0 ? `${Q[i]} (₱${peso(q.not_remitted)})` : '').filter(Boolean);
+    const fits = payees.length <= Number(lk.rows || 3);
+    const pRows = payees.map((p, i) => `<tr><td style="${td}">${i + 1}</td><td style="${td}">${esc(p.tin) || '<i>no TIN</i>'}</td><td style="${td}">${esc(p.name)}</td>
+        <td style="${td}font-weight:600;">${esc(p.atc_code) || '—'}</td><td style="${td}text-align:right;">${peso(p.income)}</td>
+        <td style="${td}text-align:right;">${p.rate !== null ? esc(Number(p.rate)) + '%' : '—'}</td><td style="${td}text-align:right;font-weight:600;">${peso(p.tax)}</td></tr>`).join('');
+    const noTin = payees.filter(p => !String(p.tin || '').trim()).length;
+
+    box.innerHTML = `
+        <div class="prp-ff-note">For the year ${esc(lk.year)} — the EWT withheld on ${esc(lk.vouchers)} released voucher(s) on the Remittance List (a percentage tax is filed on 1600-PT,
+            a withholding VAT on 1600-VT, and both are left out). Each quarter's Taxes Withheld is locked to its BIR 1601-EQ item 19. The date of remittance is prefilled from the
+            quarter's 3rd-month BIR Remittance DV — type the drawee bank and TRA / eROR no.${pending.length ? ` Not remitted yet: ${pending.join(', ')}.` : ''}
+            Schedule 2 (BIR 1606) and Schedule 4 (exempt payees) are not used and print blank.
+            ${fits ? 'Schedule 3 lists every payee on the form.' : `Schedule 3 has ${payees.length} payees — more than the form's ${esc(lk.rows || 3)} rows, so the form prints only its TOTAL; <b>Alphalist (Excel)</b> downloads the full list.`}
+            ${noTin ? ` <b>${noTin} payee(s) have no TIN</b> — add it on the vendor / DV before filing.` : ''} Changes here apply to this printout only.</div>
+        <div class="prp-ff-legend"><span><i class="lg-edit"></i>You can fill in or change</span><span><i class="lg-lock"></i>Locked — from the Remittance List / NHA</span>
+            <span><i class="lg-chg"></i>Changed from the prefilled value</span></div>
+        <div class="prp-ff-form">
+            <div class="prp-ff-head"><div class="prp-ff-formno">BIR Form No.<b>1604-E</b>January 2018 (ENCS)</div>
+                <div class="prp-ff-title">Annual Information Return of Creditable Income Taxes Withheld (Expanded) / Income Payments Exempt from Withholding Tax</div></div>
+            ${line(cell('1', 'For the Year', lock(lk.year), L),
+                   cell('2', 'Amended Return?', `<label style="display:flex;gap:6px;align-items:center;font-weight:400;"><input type="checkbox" data-check="amended" style="width:auto;"${ed.amended ? ' checked' : ''}> Yes</label>`),
+                   cell('3', 'Number of Sheet/s Attached', inp('sheets_attached', 'maxlength="2"')))}
+            <div class="prp-ff-part">Part I - Background Information</div>
+            ${line(cell('4', 'TIN', lock(lk.agent_tin), L), cell('5', 'RDO Code', inp('rdo_code', 'maxlength="3"')))}
+            ${line(cell('6', "Withholding Agent's Name", lock(lk.agent_name), L))}
+            ${line(cell('7', 'Registered Address', lock(lk.agent_address), { locked: true, style: 'flex:4 1 300px;' }), cell('7A', 'ZIP Code', lock(lk.agent_zip), L))}
+            ${line(cell('8', 'Category', lock('Government'), L), cell('9', 'Contact Number', inp('contact_number', 'maxlength="11"')), cell('10', 'Email Address', inp('email', 'maxlength="29"')))}
+            <div class="prp-ff-part">Schedule 1 - Remittance per BIR Form No. 1601-EQ</div>
+            <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;min-width:820px;">
+                <thead><tr><th style="${th}">Quarter</th><th style="${th}">Date of Remittance</th><th style="${th}">Drawee Bank / Agency</th><th style="${th}">TRA / eROR / eAR No.</th>
+                    <th style="${th}text-align:right;">Taxes Withheld</th><th style="${th}text-align:right;">Penalties</th><th style="${th}text-align:right;">Total Amount Remitted</th></tr></thead>
+                <tbody>${qRows}</tbody>
+                <tfoot><tr><td style="padding:6px 8px;font-weight:700;">TOTAL</td><td colspan="3"></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;">${peso(qs.reduce((s, q) => s + Number(q.tax || 0), 0))}</td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-qpen"></td><td style="padding:6px 8px;${mono}font-weight:700;" id="prp-ff-qtot"></td></tr></tfoot>
+            </table></div>
+            <div class="prp-ff-part">Schedule 3 - Alphalist of Payees Subject to Expanded Withholding Tax</div>
+            <div style="overflow-x:auto;max-height:260px;"><table style="width:100%;border-collapse:collapse;">
+                <thead><tr><th style="${th}">Seq</th><th style="${th}">TIN</th><th style="${th}">Name of Payee</th><th style="${th}">ATC</th>
+                    <th style="${th}text-align:right;">Income Payment</th><th style="${th}text-align:right;">Rate</th><th style="${th}text-align:right;">Tax Withheld</th></tr></thead>
+                <tbody>${pRows}</tbody>
+                <tfoot><tr><td colspan="4" style="padding:6px 8px;font-weight:700;">TOTAL</td><td style="padding:6px 8px;${mono}font-weight:700;">${peso(lk.income)}</td><td></td>
+                    <td style="padding:6px 8px;${mono}font-weight:700;">${peso(lk.tax)}</td></tr></tfoot>
+            </table></div>
+            <div class="prp-ff-part">Signature (Non-Individual)</div>
+            ${line(cell('', 'Printed Name <span style="font-weight:400;">(pre-filled — editable)</span>', inp('signatory_name'), { style: 'flex:2 1 260px;' }),
+                   cell('', 'Title / Designation', inp('signatory_title'), { style: 'flex:2 1 260px;' }))}
+            ${line(cell('', "Tax Agent Accreditation No. / Attorney's Roll No.", inp('tax_agent_no')),
+                   cell('', 'Date of Issue', `<input type="date" data-key="tax_agent_issue" value="${esc(ed.tax_agent_issue)}">`),
+                   cell('', 'Date of Expiry', `<input type="date" data-key="tax_agent_expiry" value="${esc(ed.tax_agent_expiry)}">`))}
+        </div>`;
+
+    // each quarter's Total Amount Remitted = taxes withheld + penalties, and the TOTAL row (the server computes them the same way)
+    const num = v => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    const recalc = () => {
+        let tp = 0, tt = 0;
+        prp_payload.quarters.forEach((q, i) => {
+            const p = num(q.penalties), t = Math.round((Number((qs[i] || {}).tax || 0) + p) * 100) / 100;
+            tp += p; tt += t;
+            $prp('prp-ff-qrem-' + i).value = peso(t);
+        });
+        $prp('prp-ff-qpen').textContent = peso(tp);
+        $prp('prp-ff-qtot').textContent = peso(tt);
+    };
+    recalc();
+    const changed = (el, original) => { el.classList.toggle('edited', el.value !== String(original ?? '')); prp_ffDirty = true; };
+    box.querySelectorAll('[data-key]').forEach(el => el.addEventListener('input', () => {
+        prp_payload[el.dataset.key] = el.value;
+        changed(el, ed[el.dataset.key]);
+    }));
+    box.querySelectorAll('[data-q]').forEach(el => el.addEventListener('input', () => {
+        const i = Number(el.dataset.q);
+        prp_payload.quarters[i][el.dataset.qkey] = el.value;
+        changed(el, ((ed.quarters || [])[i] || {})[el.dataset.qkey]);
         recalc();
     }));
     box.querySelectorAll('[data-check]').forEach(el => el.addEventListener('change', () => {

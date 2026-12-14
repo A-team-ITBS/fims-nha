@@ -136,7 +136,10 @@ class DvPrintService
             }
             $code = trim((string) ($e['account_code'] ?? ''));
             $gl   = $glOf[$code] ?? $code;
-            $key  = $gl !== '' ? $gl : '#' . count($rows);   // a line without an account stays its own row
+            // one row per GL and side: a GL both debited and credited (a PO / Contract DV: Dr Accounts Payable 1, Cr the vendor's
+            // Accounts Payable — both SLs of 2-01-01-010) keeps a debit row and a credit row, not one row netting both columns
+            $side = PrintService::amount($e['debit'] ?? $e['debit_amount'] ?? null) != 0.0 ? 'D' : 'C';
+            $key  = $gl !== '' ? $gl . '|' . $side : '#' . count($rows);   // a line without an account stays its own row
             if (!isset($rows[$key])) {
                 $rows[$key] = ['obligation' => $e['obligation'] ?? '', 'fpa' => $e['fpa'] ?? '', 'object_code' => $e['object_code'] ?? '',
                                'account_code' => $gl, 'debit' => 0.0, 'credit' => 0.0];
