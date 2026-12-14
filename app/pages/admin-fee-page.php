@@ -18,6 +18,8 @@ namespace PHPMaker2024\FIMS;
  *        Draft FTLA, FtlaService::saveMemo()) and print. On Submit the billings are linked (admin_fee_billings.fund_transfer_id,
  *        AdminFeeService::linkMemo()): they leave Collect Admin Fee and show "In FTLA", "Collected" when the FTLA is COMPLETED;
  *        a cancelled FTLA frees them.
+ *   5. Anyone who can open the page: "Export Schedule (.xlsx)" → the Administration Fee Schedule of one fund (program › sub-program) for a
+ *      quarter / month range, as in BAPD's Excel workbook (GET /admin-fee/schedule/export → AdminFeeService::scheduleXlsx(); plan AFEE-SCHED-1210).
  * The rate: app/pages/admin-fee-rates-page.php.
  */
 $_af_api = rtrim((string) Config('API.FIMS_URL'), '/');
@@ -69,6 +71,10 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
             <button id="af-dv" type="button" class="nha-btn-hdr" hidden>
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 <span id="af-dv-label">Collect Admin Fee</span>
+            </button>
+            <button id="af-export" type="button" class="nha-btn-hdr" title="Download the Administration Fee Schedule of one fund for a period, as in BAPD's Excel workbook">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                Export Schedule (.xlsx)
             </button>
         </div>
     </div>
@@ -199,6 +205,75 @@ $_af_api = preg_match('~/api$~', $_af_api) ? $_af_api : $_af_api . '/api';
         </div>
     </div>
 
+    <!-- ── EXPORT SCHEDULE: the Administration Fee Schedule of one fund for a period (.xlsx; plan AFEE-SCHED-1210) ── -->
+    <div class="nha-overlay" id="af-x-overlay">
+        <div class="nha-modal nha-modal-ftla u-modal-w-90 u-modal-h-90" role="dialog" aria-modal="true" aria-labelledby="af-x-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="af-x-title">Export Administration Fee Schedule</h3>
+                <button type="button" class="nha-modal-close" id="af-x-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body nha-modal-body-split">
+              <div class="ftla-form-panel">
+                <p class="nha-fm-section">Schedule</p>
+                <div class="nha-fm-group">
+                    <label class="nha-fm-label" for="af-x-fund">Fund (Program › Sub-Program)</label>
+                    <select id="af-x-fund" class="nha-fm-input"><option value="">Loading…</option></select>
+                </div>
+                <div class="nha-fg-row">
+                    <div class="nha-fm-group">
+                        <label class="nha-fm-label" for="af-x-q">Period</label>
+                        <select id="af-x-q" class="nha-fm-input">
+                            <option value="1">Q1 (Jan – Mar)</option>
+                            <option value="2">Q2 (Apr – Jun)</option>
+                            <option value="3">Q3 (Jul – Sep)</option>
+                            <option value="4">Q4 (Oct – Dec)</option>
+                            <option value="custom">Custom months…</option>
+                        </select>
+                    </div>
+                    <div class="nha-fm-group">
+                        <label class="nha-fm-label" for="af-x-year">Year</label>
+                        <input type="number" id="af-x-year" class="nha-fm-input" min="2000" max="2100" step="1">
+                    </div>
+                </div>
+                <div class="nha-fg-row" id="af-x-custom" hidden>
+                    <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-from">From Month</label><input type="month" id="af-x-from" class="nha-fm-input"></div>
+                    <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-to">To Month</label><input type="month" id="af-x-to" class="nha-fm-input"></div>
+                </div>
+                <div class="nha-fm-group">
+                    <label class="nha-fm-label" for="af-x-exp">Less: Admin Expenses for the Period</label>
+                    <input type="text" id="af-x-exp" class="nha-fm-input" inputmode="decimal" placeholder="0.00" autocomplete="off">
+                    <p class="nha-fm-hint">Optional. Deducted from the fee with available fund to give the Admin Fee to be Collected. Not saved.</p>
+                </div>
+
+                <p class="nha-fm-section">Signatories <span class="u-text-muted" style="text-transform:none;letter-spacing:0;font-weight:normal;">— remembered on this browser</span></p>
+                <?php foreach (['prepared' => 'Prepared by', 'reviewed' => 'Reviewed by', 'certified' => 'Certified correct'] as $_k => $_l): ?>
+                <div class="nha-fg-row">
+                    <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-<?= $_k ?>-name"><?= $_l ?></label><input type="text" id="af-x-<?= $_k ?>-name" class="nha-fm-input" placeholder="Name" maxlength="120" autocomplete="off"></div>
+                    <div class="nha-fm-group"><label class="nha-fm-label" for="af-x-<?= $_k ?>-position">Position</label><input type="text" id="af-x-<?= $_k ?>-position" class="nha-fm-input" maxlength="120" autocomplete="off"></div>
+                </div>
+                <?php endforeach; ?>
+              </div>
+              <!-- the schedule drawn as the .xlsx will look (same data as the download; refreshed as the form changes) -->
+              <div class="ftla-preview-panel">
+                <div class="nha-xls-bar">
+                    <span class="ftla-preview-label">Preview — as the .xlsx file</span>
+                    <select id="af-x-zoom" class="nha-xls-zoom" title="Preview size" aria-label="Preview size">
+                        <option value="1">100%</option>
+                        <option value="0.75">75%</option>
+                        <option value="fit">Fit to width (whole sheet)</option>
+                    </select>
+                </div>
+                <div class="nha-xls-wrap" id="af-x-preview"><div class="ftla-preview-placeholder">Pick the fund and the period.</div></div>
+              </div>
+            </div>
+            <div class="nha-modal-foot split">
+                <span class="af-sel-sum" id="af-x-sum"></span>
+                <button type="button" class="nha-btn nha-btn-ghost" id="af-x-cancel">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="af-x-go">Download (.xlsx)</button>
+            </div>
+        </div>
+    </div>
+
 </div><!-- /#af-root -->
 
 
@@ -211,7 +286,7 @@ const AF_API = <?= json_encode($_af_api) ?> + '/admin-fee';
 // ?ftla_request=1&amount=&particulars=&subject=[&rfa=] switches to that tab and opens the FTLA Request Memo filled in
 const AF_FTLA = <?= json_encode(GetUrl('CheckDisbursementVoucherPage')) ?>;
 const AF_VOUCHER = <?= json_encode(GetUrl('Voucher')) ?>; // DV Processing → Disbursement Voucher: ?admin_fee=<id> (new Admin Fee DV of one billing), ?dv=<dv_id> (view)
-const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), timer: null, programsLoaded: false, page: 1 };
+const af = { rows: [], perms: {}, rate: null, avail: [], picked: new Set(), dvPick: new Set(), funds: [], timer: null, programsLoaded: false, page: 1 };
 const AF_PAGE_SIZE = 15;   // rows per page of the main table (the TOTAL row counts every filtered row, not only the page)
 const $af = id => document.getElementById(id);
 const af_esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -296,7 +371,17 @@ function af_boot() {
     const AF_FILTERS = ['af-f-fy', 'af-f-status', 'af-f-program', 'af-f-rc'];
     AF_FILTERS.forEach(id => $af(id).addEventListener('change', () => { af.page = 1; af_render(); }));   // a filter change goes back to page 1
     $af('af-f-reset').addEventListener('click', () => { AF_FILTERS.forEach(id => { $af(id).value = ''; }); af.page = 1; af_render(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { af_closePick(); af_closeDv(); } });
+    $af('af-export').addEventListener('click', af_openExport);
+    ['af-x-close', 'af-x-cancel'].forEach(id => $af(id).addEventListener('click', af_closeExport));
+    $af('af-x-go').addEventListener('click', af_export);
+    ['af-x-q', 'af-x-year'].forEach(id => $af(id).addEventListener('change', () => { af_syncExportPeriod(); af_xLoad(); }));
+    ['af-x-fund', 'af-x-from', 'af-x-to'].forEach(id => $af(id).addEventListener('change', af_xLoad));
+    // expenses and signatories change only the drawing, not the data
+    ['af-x-exp', ...['prepared', 'reviewed', 'certified'].flatMap(k => [`af-x-${k}-name`, `af-x-${k}-position`])]
+        .forEach(id => $af(id).addEventListener('input', af_xRender));
+    $af('af-x-zoom').addEventListener('change', af_xZoom);
+    window.addEventListener('resize', () => { if ($af('af-x-overlay').classList.contains('open')) af_xZoom(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { af_closePick(); af_closeDv(); af_closeExport(); } });
     af_load();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', af_boot); else af_boot();
@@ -635,5 +720,200 @@ async function af_addPicked() {
         af_closePick();
         await af_load();
     });
+}
+
+/* ── Export Schedule (.xlsx) — GET /admin-fee/schedule/export (AdminFeeService::scheduleXlsx(), plan AFEE-SCHED-1210) ──
+   One fund (program › sub-program) for a quarter or a custom month range; admin expenses and the signatories are typed here
+   (the signatories are remembered in localStorage, the expenses are not). The file comes back as base64 JSON and is saved as a blob. */
+const AF_SIGN_KEY = 'fims.adminFee.scheduleSignatories';
+const AF_SIGNERS = { prepared: 'Sr. Corporate Accountant', reviewed: 'Chief Corporate Accountant', certified: 'Division Manager, BAPD' };   // default positions (BAPD workbooks)
+const af_ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+async function af_openExport() {
+    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
+    if (!$af('af-x-year').value) {
+        $af('af-x-year').value = now.getFullYear();
+        $af('af-x-q').value = String(Math.floor(now.getMonth() / 3) + 1);
+        af_syncExportPeriod();
+    }
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(AF_SIGN_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+    Object.keys(AF_SIGNERS).forEach(k => {
+        $af(`af-x-${k}-name`).value = saved[k]?.name ?? $af(`af-x-${k}-name`).value;
+        $af(`af-x-${k}-position`).value = saved[k]?.position ?? ($af(`af-x-${k}-position`).value || AF_SIGNERS[k]);
+    });
+    $af('af-x-overlay').classList.add('open');
+    // the funds that have billings (from the schedule route; any period gives the same list)
+    const sel = $af('af-x-fund'), keep = sel.value;
+    try {
+        const r = await af_req('GET', '/schedule');
+        af.funds = r.data?.funds || [];
+        sel.innerHTML = af.funds.length
+            ? af.funds.map((f, i) => `<option value="${i}">${af_esc(f.program_code)} ${af_esc(f.program_name || '')} › ${af_esc(f.sub_program_name || f.sub_program_code || '(no sub-program)')} (${f.billings})</option>`).join('')
+            : '<option value="">No billings yet</option>';
+        if (keep !== '' && sel.querySelector(`option[value="${keep}"]`)) sel.value = keep;
+    } catch (e) {
+        af.funds = [];
+        sel.innerHTML = '<option value="">The funds could not be loaded</option>';
+        af_toast(e.message, 'error');
+    }
+    $af('af-x-go').disabled = !af.funds.length;
+    af_xLoad();
+}
+function af_closeExport() { $af('af-x-overlay').classList.remove('open'); }
+// Quarter + year fill From / To; "Custom months…" shows them for editing.
+function af_syncExportPeriod() {
+    const q = $af('af-x-q').value, y = parseInt($af('af-x-year').value, 10);
+    $af('af-x-custom').hidden = q !== 'custom';
+    if (q !== 'custom' && y) {
+        $af('af-x-from').value = af_ym(y, (q - 1) * 3 + 1);
+        $af('af-x-to').value = af_ym(y, (q - 1) * 3 + 3);
+    }
+}
+/* ── the preview: GET /admin-fee/schedule (the same data scheduleXlsx() writes) drawn as the sheet, beside the form ── */
+const AF_XCOLS = [['Date', 11], ['JEV No.', 15], ['DV No.', 12], ['Check #', 11], ['Fund (RFA)', 14], ['SARO', 18], ['Region', 18],
+    ['Payee', 26], ['Project', 28], ['Particulars', 46], ['Amount', 17], ['', 15],
+    ['Admin Fee for Collection (With Available Fund)', 17], ['Balance (No Available Fund)', 16], ['Remarks', 28]];   // as scheduleXlsx(): [heading, width in characters]
+const af_xRate = v => String(parseFloat(Number(v).toFixed(4)));   // 3.0000 → "3"
+// Fetch the schedule for the fund + period in the form (debounced; a late answer for an older choice is dropped).
+function af_xLoad() {
+    clearTimeout(af.xTimer);
+    af.xTimer = setTimeout(async () => {
+        const f = af.funds?.[parseInt($af('af-x-fund').value, 10)];
+        const from = $af('af-x-from').value, to = $af('af-x-to').value;
+        const seq = (af.xSeq = (af.xSeq || 0) + 1);
+        const box = $af('af-x-preview');
+        if (!f || !from || !to) { af.xData = null; box.innerHTML = '<div class="ftla-preview-placeholder">Pick the fund and the period.</div>'; af_xSummary(); return; }
+        if (to < from) { af.xData = null; box.innerHTML = '<div class="ftla-preview-placeholder">The To month is before the From month.</div>'; af_xSummary(); return; }
+        box.innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading the preview…</div>';
+        try {
+            const q = new URLSearchParams({ program_code: f.program_code || '', sub_program_code: f.sub_program_code || '', from, to });
+            const r = await af_req('GET', '/schedule?' + q.toString());
+            if (seq !== af.xSeq) return;
+            af.xData = r.data;
+            af_xRender();
+        } catch (e) {
+            if (seq !== af.xSeq) return;
+            af.xData = null;
+            box.innerHTML = `<div class="ftla-preview-placeholder">${af_esc(e.message)}</div>`;
+            af_xSummary();
+        }
+    }, 250);
+}
+// The typed admin expenses: a number ≥ 0 (commas allowed), 0 when empty, null when invalid.
+function af_xExpenses() {
+    const v = $af('af-x-exp').value.replace(/,/g, '').trim();
+    if (v === '') return 0;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+function af_xSummary() {
+    const d = af.xData, exp = af_xExpenses(), out = $af('af-x-sum');
+    if (!d) { out.textContent = ''; return; }
+    const lines = d.months.reduce((n, m) => n + m.lines.length, 0) + d.prior.lines.length;
+    out.innerHTML = `<b>${lines}</b> line${lines === 1 ? '' : 's'} · fee <b>₱ ${af_money(d.totals.total.fee)}</b> · to be collected `
+        + (exp === null ? '<span class="nha-fm-hint-danger">— check the admin expenses</span>' : `<b>₱ ${af_money(d.totals.to_collect - exp)}</b>`);
+}
+// Draw af.xData the way scheduleXlsx() lays out the sheet (same rows, columns, labels and footnotes).
+function af_xRender() {
+    const d = af.xData;
+    af_xSummary();
+    if (!d) return;
+    const exp = af_xExpenses();
+    const all = [...d.months.flatMap(m => m.lines), ...d.prior.lines];
+    const rates = [...new Set(all.map(l => af_xRate(l.rate)))];
+    const rate = rates.length === 1 ? rates[0] : (rates.length === 0 ? af_xRate(af.rate?.rate ?? 3) : '');
+    const N = AF_XCOLS.length;
+    const td = (v, cls = '', span = 1) => `<td${cls ? ` class="${cls}"` : ''}${span > 1 ? ` colspan="${span}"` : ''}>${v}</td>`;
+    const blank = n => (n > 0 ? `<td colspan="${n}"></td>` : '');
+    const money = v => af_money(v);
+    const sums = (t, cls) => ['amount', 'fee', 'with_fund', 'no_fund'].map(k => td(money(t[k]), cls)).join('');
+    const date = v => { if (!v) return ''; const [y, m, dd] = String(v).slice(0, 10).split('-'); return `${m}/${dd}/${y}`; };
+    const line = l => '<tr>'
+        + [date(l.date), l.jev_no, l.dv_no, l.check_no, l.rfa].map(v => td(af_esc(v ?? ''), 'x-c x-ctr')).join('')
+        + [l.saro, l.region, l.payee, l.project, l.particulars].map(v => td(af_esc(v ?? ''), 'x-c')).join('')
+        + td(money(l.amount), 'x-c x-num') + td(money(l.fee), 'x-c x-num')
+        + td(l.with_fund ? money(l.with_fund) : '', 'x-c x-num') + td(l.no_fund ? money(l.no_fund) : '', 'x-c x-num')
+        + td(af_esc([l.remarks, l.below_rate ? 'Fee below the rate**' : ''].filter(Boolean).join('; ')), 'x-c') + '</tr>';
+    const totalRow = (label, t, lblCls, numCls) => `<tr>${blank(9)}${td(af_esc(label), lblCls)}${sums(t, numCls)}${blank(1)}</tr>`;
+    const gap = `<tr><td colspan="${N}"></td></tr>`;
+
+    let h = `<tr>${td('Administration Fee of ' + af_esc(d.fund.title), 'x-title', N)}</tr>`
+        + `<tr>${td('For the period ' + af_esc(d.period.label), 'x-sub', N)}</tr>` + gap
+        + '<tr>' + AF_XCOLS.map(([t], i) => td(af_esc(i === 11 ? `${rate !== '' ? rate + '% ' : ''}Admin Fee*` : t), 'x-hd')).join('') + '</tr>';
+    d.months.forEach(m => {
+        h += `<tr>${td(af_esc(m.label), 'x-month', 4)}${blank(N - 4)}</tr>`;
+        h += m.lines.length ? m.lines.map(line).join('') : `<tr>${td('', 'x-none')}${td('No transactions', 'x-none', N - 1)}</tr>`;
+        h += totalRow('Total ' + m.label.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()), m.subtotal, 'x-slbl', 'x-snum') + gap;
+    });
+    if (d.prior.lines.length) {
+        h += `<tr>${td('ADDITIONAL (FROM PRIOR PERIODS)', 'x-month', 6)}${blank(N - 6)}</tr>` + d.prior.lines.map(line).join('')
+            + totalRow('Total prior periods', d.prior.subtotal, 'x-slbl', 'x-snum') + gap;
+    }
+    h += totalRow('TOTAL DISBURSEMENTS FOR THE PERIOD OF ' + String(d.period.label).toUpperCase(), d.totals.total, 'x-slbl', 'x-snum x-tot');
+    h += `<tr>${blank(9)}${td('Less: Admin Expenses for the period', 'x-slbl')}${blank(2)}${td(exp === null ? '—' : money(exp), 'x-snum x-tot')}${blank(2)}</tr>`;
+    h += `<tr>${blank(9)}${td('ADMIN FEE TO BE COLLECTED', 'x-slbl')}${blank(2)}${td(exp === null ? '—' : money(d.totals.to_collect - exp), 'x-snum x-grand')}${blank(2)}</tr>` + gap;
+    const rateTxt = rate !== '' ? rate : '3';
+    h += `<tr>${td(`*Administration Fee of ${rateTxt}% is based on the attached MC 2016-050, as amended.`, 'x-note', N)}</tr>`;
+    if (d.below_rate) h += `<tr>${td(`**Administration Fee is less than ${rateTxt}% to make it equivalent to the remaining / available funds.`, 'x-note', N)}</tr>`;
+    if (all.some(l => !['APPROVED', 'DISAPPROVED'].includes(l.status))) {
+        h += `<tr>${td('Lines not yet decided by FMD (Draft / For FMD Approval) are in the fee column only, not in With / No Available Fund.', 'x-note', N)}</tr>`;
+    }
+    h += gap + gap;
+    // signatories: Prepared by (col 0) · Reviewed by (col 7) · Certified correct (col 11)
+    const SIG = [['PREPARED BY:', 'prepared', 7], ['REVIEWED BY:', 'reviewed', 4], ['CERTIFIED CORRECT:', 'certified', 4]];
+    const sigRow = fn => '<tr>' + SIG.map(([lbl, k, span]) => fn(lbl, k, span)).join('') + '</tr>';
+    h += sigRow((lbl, k, span) => td(lbl, 'x-sig', span)) + gap + gap
+        + sigRow((lbl, k, span) => td(af_esc($af(`af-x-${k}-name`).value.trim().toUpperCase()), 'x-sig', span))
+        + sigRow((lbl, k, span) => td(af_esc($af(`af-x-${k}-position`).value.trim()), '', span));
+
+    const px = AF_XCOLS.map(([, w]) => Math.round(w * 7));   // ~7 px per Excel character
+    const cols = px.map(w => `<col style="width:${w}px">`).join('');
+    $af('af-x-preview').innerHTML = `<div class="nha-xls-sheet"><table class="nha-xls" style="width:${px.reduce((a, b) => a + b, 0)}px"><colgroup>${cols}</colgroup><tbody>${h}</tbody></table></div>`;
+    af_xZoom();
+}
+// 100% / 75% scroll sideways (the sheet is ~2,000 px wide, as in Excel); "Fit to width" shrinks the whole sheet into the pane.
+function af_xZoom() {
+    const sheet = $af('af-x-preview').querySelector('.nha-xls-sheet');
+    if (!sheet) return;
+    const z = $af('af-x-zoom').value;
+    sheet.style.zoom = 1;
+    sheet.style.zoom = z === 'fit' ? Math.min(1, ($af('af-x-preview').clientWidth - 2) / sheet.offsetWidth) : z;
+}
+async function af_export() {
+    const f = af.funds?.[parseInt($af('af-x-fund').value, 10)];
+    if (!f) { af_toast('Pick the fund first.', 'warning'); return; }
+    af_syncExportPeriod();
+    const from = $af('af-x-from').value, to = $af('af-x-to').value;
+    if (!from || !to) { af_toast('Give the period (From and To months).', 'warning'); return; }
+    if (to < from) { af_toast('The To month is before the From month.', 'warning'); return; }
+    const exp = $af('af-x-exp').value.replace(/,/g, '').trim();
+    if (exp !== '' && !(Number(exp) >= 0)) { af_toast('The admin expenses must be a number, zero or more.', 'warning'); return; }
+
+    const sign = {};
+    const q = new URLSearchParams({ program_code: f.program_code || '', sub_program_code: f.sub_program_code || '', from, to, expenses: exp });
+    Object.keys(AF_SIGNERS).forEach(k => {
+        sign[k] = { name: $af(`af-x-${k}-name`).value.trim(), position: $af(`af-x-${k}-position`).value.trim() };
+        q.set(`${k}_name`, sign[k].name);
+        q.set(`${k}_position`, sign[k].position);
+    });
+    try { localStorage.setItem(AF_SIGN_KEY, JSON.stringify(sign)); } catch (e) { /* private mode: not remembered */ }
+
+    const btn = $af('af-x-go'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Generating…';
+    try {
+        const json = await af_req('GET', '/schedule/export?' + q.toString());
+        const bin = atob(json.data), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([bytes], { type: json.mime })); a.download = json.filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        af_toast(`Downloaded ${json.filename}`, 'success');
+        af_closeExport();
+    } catch (e) {
+        af_toast(e.message, 'error');
+    } finally {
+        btn.disabled = false; btn.textContent = label;
+    }
 }
 </script>
