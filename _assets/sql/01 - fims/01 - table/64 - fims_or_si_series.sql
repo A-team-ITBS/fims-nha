@@ -7,7 +7,7 @@
 --
 -- Not linked by FK to fims.official_receipts.or_no (plain varchar there, no series concept yet)
 -- — this table only tracks the authorized ranges themselves, same scope as what was ported.
-CREATE TABLE fims.or_si_series (
+CREATE TABLE IF NOT EXISTS fims.or_si_series (
     series_id           SERIAL PRIMARY KEY,
     series_code         VARCHAR(50) NOT NULL,
     invoice_type        VARCHAR(50) NOT NULL,  -- free text, e.g. "Official Receipt", "Sales Invoice" (datalist-suggested, not an enum — mirrors TREASURY)
@@ -27,6 +27,6 @@ CREATE TABLE fims.or_si_series (
     CONSTRAINT fk_or_si_series_updated_by FOREIGN KEY (updated_by) REFERENCES uac.users(user_id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_or_si_series_status ON fims.or_si_series (status);
-CREATE INDEX idx_or_si_series_invoice_type ON fims.or_si_series (invoice_type);
-CREATE INDEX idx_or_si_series_year ON fims.or_si_series (year_issued);
+CREATE INDEX IF NOT EXISTS idx_or_si_series_status ON fims.or_si_series (status);
+CREATE INDEX IF NOT EXISTS idx_or_si_series_invoice_type ON fims.or_si_series (invoice_type);
+CREATE INDEX IF NOT EXISTS idx_or_si_series_year ON fims.or_si_series (year_issued);
