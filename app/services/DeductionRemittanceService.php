@@ -367,6 +367,7 @@ class DeductionRemittanceService
         $no  = trim((string) ($b['receipt_no'] ?? ''));
         $date = trim((string) ($b['receipt_date'] ?? ''));
         $doc = trim((string) ($b['receipt_document_url'] ?? ''));
+        $bankAccountId = (int) ($b['bank_account_id'] ?? 0);
         if ($no === '' || !$this->validDate($date)) {
             return ['success' => false, 'message' => 'The agency\'s receipt / confirmation no. and its date are required.'];
         }
@@ -374,6 +375,9 @@ class DeductionRemittanceService
         // only job here is remitting with proof on file, not remitting first and filing it later.
         if ($doc === '') {
             return ['success' => false, 'message' => 'A proof of remittance document is required before this can be remitted.'];
+        }
+        if ($bankAccountId <= 0) {
+            return ['success' => false, 'message' => 'Select which bank account this was remitted from.'];
         }
         if ($err = $this->authorize([self::RC_TREASURY], 'Only Treasury staff can remit.')) {
             return $err;
@@ -388,17 +392,46 @@ class DeductionRemittanceService
                     ? "The remittance DV {$rem['remittance_dv_no']} is {$rem['remittance_dv_status']} — it must be FOR_TREASURY before it can be remitted."
                     : 'Create the remittance DV first and have it approved through to Treasury.'];
             }
+            $dvId = (int) $rem['remittance_dv_id'];
 
-            $released = (new DisbursementVoucherService())->changeStatus((int) $rem['remittance_dv_id'], 'RELEASED', $userId);
+            $u = $this->userOrNull($userId);
+
+            // Same pattern as CheckProcessingService::saveCheck() for a regular check-based DV
+            // release — creates AND posts the PAYMENT Journal Entry (Dr Accounts Payable / Cr Cash
+            // in Bank) before moving the DV to RELEASED, since there's no "prepare a check" step
+            // of its own here to have triggered it (a remittance is paid by bank transfer, not an
+            // NHA check). createPaymentJev() is a no-op (posted = false) when the DV's setup JEV
+            // never routed through Accounts Payable, so there's nothing to post in that case.
+            // Must run BEFORE changeStatus(): that method opens and COMMITs its own transaction,
+            // which would commit this one too, so a failure after it could no longer be rolled back.
+            App\Execute('BEGIN', 'DB');
+            $glService  = new GeneralLedgerService();
+            $paymentJev = $glService->createPaymentJev($dvId, $bankAccountId, (float) $rem['total_amount'], 'Remittance to ' . self::AGENCIES[$rem['remittance_agency']], $userId);
+            if (!($paymentJev['success'] ?? false)) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return ['success' => false, 'message' => $paymentJev['message']];
+            }
+            if (!empty($paymentJev['data']['jev_id'])) {
+                $posted = $glService->postJev((int) $paymentJev['data']['jev_id'], $userId);
+                if (!($posted['success'] ?? false)) {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return ['success' => false, 'message' => $posted['message']];
+                }
+            }
+
+            $released = (new DisbursementVoucherService())->changeStatus($dvId, 'RELEASED', $userId);
             if (!($released['success'] ?? false)) {
+                App\Execute('ROLLBACK', 'DB');
+
                 return $released;
             }
 
-            $u = $this->userOrNull($userId);
             App\Execute(
                 "UPDATE {$this->table} SET remittance_status = 'CONFIRMED', remittance_receipt_no = " . $this->str($no) . ', receipt_date = ' . $this->str($date) . ',
                         receipt_document_url = ' . $this->str($doc) . ",
-                        remittance_date = CURRENT_DATE, remittance_method = 'BANK_TRANSFER',
+                        remittance_date = CURRENT_DATE, remittance_method = 'BANK_TRANSFER', bank_account_id = {$bankAccountId},
                         amount_remitted = total_amount, amount_pending = 0, updated_by = {$u}, updated_at = CURRENT_TIMESTAMP
                   WHERE payroll_remittance_id = {$id} AND remittance_status = 'SCHEDULED'",
                 'DB'
@@ -407,6 +440,7 @@ class DeductionRemittanceService
 
             return ['success' => true, 'message' => 'Remittance released and confirmed.'];
         } catch (\Throwable $e) {
+            App\Execute('ROLLBACK', 'DB');
             App\LogError('DeductionRemittanceService::remit ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to remit.'];
