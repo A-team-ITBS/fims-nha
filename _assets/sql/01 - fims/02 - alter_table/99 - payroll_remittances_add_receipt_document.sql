@@ -7,4 +7,4 @@
 -- supporting_document_url — never a browsable URL by itself; resolved to a fresh presigned view
 -- URL on every read via FileUploadServices::viewUrlFor().
 ALTER TABLE fims.payroll_remittances
-    ADD COLUMN receipt_document_url text;
+    ADD COLUMN IF NOT EXISTS receipt_document_url text;
