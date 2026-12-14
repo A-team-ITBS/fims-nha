@@ -1,4 +1,4 @@
-<ew-language date="2026/12/10" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/14" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
@@ -241,6 +241,18 @@
     </menu>
     <menu id="972">
       <phrase id="menutext" value="Status of Fund" />
+    </menu>
+    <menu id="1137">
+      <phrase id="menutext" value="Comparison of Budget and Actual" />
+    </menu>
+    <menu id="1138">
+      <phrase id="menutext" value="Statement of Cash Flow (DOF)" />
+    </menu>
+    <menu id="1139">
+      <phrase id="menutext" value="Net Domestic Financing (Annex A-5)" />
+    </menu>
+    <menu id="1140">
+      <phrase id="menutext" value="Financial Operations (Table 31)" />
     </menu>
     <menu id="394">
       <phrase id="menutext" value="Ledgers" />
@@ -2062,6 +2074,18 @@
     </table>
     <table id="supplies_and_materials_page">
       <phrase id="tblcaption" value="Supplies &amp; Materials" />
+    </table>
+    <table id="scbaa_page">
+      <phrase id="tblcaption" value="Comparison of Budget and Actual" />
+    </table>
+    <table id="dof_cash_flow_page">
+      <phrase id="tblcaption" value="Statement of Cash Flow (DOF)" />
+    </table>
+    <table id="dof_financing_page">
+      <phrase id="tblcaption" value="Net Domestic Financing (Annex A-5)" />
+    </table>
+    <table id="dof_operations_page">
+      <phrase id="tblcaption" value="Financial Operations (Table 31)" />
     </table>
   </project>
 </ew-language>
