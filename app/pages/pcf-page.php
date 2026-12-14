@@ -36,6 +36,19 @@
 namespace PHPMaker2024\FIMS;
 
 $_pcf_api = Config('API.FIMS_URL');
+
+// The Petty Cash Voucher tab (step 4 of the flow) is meant to be the custodian's own screen, not
+// every user who can open this registry — gated to the Petty Cash Custodian role (uac.user_levels
+// id 18, "00 - uac/04 - seed_data/08 - petty_cash_custodian_role.sql") plus System Administrator,
+// same -1 admin-bypass convention fund-registry-page.php/pricing-page.php already use.
+//
+// COMMENTED OUT FOR NOW — role 18 has not been assigned to any test account yet, so gating on it
+// hides the tab from everyone. Uncomment once a custodian account has that role, and delete the
+// `true` fallback below.
+// $_pcf_userId = (int) CurrentUserID();
+// $_pcf_userLevels = array_map('intval', explode(',', (string) CurrentUserLevel()));
+// $_pcf_canViewVoucher = $_pcf_userId === -1 || in_array(-1, $_pcf_userLevels, true) || in_array(18, $_pcf_userLevels, true);
+$_pcf_canViewVoucher = true;
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
@@ -92,8 +105,36 @@ $_pcf_api = Config('API.FIMS_URL');
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Establish Petty Cash Fund
             </button>
+            <?php if ($_pcf_canViewVoucher): ?>
+            <!-- Shown instead of "Establish Petty Cash Fund" while the Petty Cash Voucher tab is
+                 selected (pcf_switchTab). pcv_triggerAdd() needs a fund picked in that tab's filter. -->
+            <!-- Between Refresh and Add: shown only while a fund is funded (its Disbursement Voucher Released) but not yet
+                 acknowledged by the custodian — pcv_refreshAckButton(). PCVs can't be recorded until it is acknowledged. -->
+            <button id="pcv-ack" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-warning, #D97706);" title="Confirm you received the fund's money" onclick="pcv_acknowledgeFund()">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                Acknowledge Fund
+            </button>
+            <button id="pcv-add" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Add a petty cash voucher" onclick="pcv_triggerAdd()">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                Add Petty Cash Voucher
+            </button>
+            <?php endif; ?>
         </div>
     </div>
+
+    <!-- ── TABS — Petty Cash Fund (the registry below) / Petty Cash Voucher (step 4 of the
+         flow: once the custodian acknowledges the fund, they record disbursements against it
+         here). Same tab pattern app/pages/accountable-officer-page.php uses. The Voucher tab is
+         a placeholder for now — its list/form lands in a later change. Only shown to the Petty
+         Cash Custodian role (+ System Administrator) — see $_pcf_canViewVoucher above. ── -->
+    <div class="nha-tabs no-print">
+        <button type="button" class="nha-tab active" data-pcf-tab="fund" onclick="pcf_switchTab('fund')">Petty Cash Fund</button>
+        <?php if ($_pcf_canViewVoucher): ?>
+        <button type="button" class="nha-tab" data-pcf-tab="voucher" onclick="pcf_switchTab('voucher')">Petty Cash Voucher</button>
+        <?php endif; ?>
+    </div>
+
+    <div id="pcf-tab-fund">
 
     <!-- ── KPI CARDS (every row matching the filters, not just this page) ── -->
     <div class="nha-summary">
@@ -189,6 +230,111 @@ $_pcf_api = Config('API.FIMS_URL');
     <!-- Read-only View modal (Actions → View): pcfv_open(id). -->
     <?php include __DIR__ . '/readone/pcf-readone.php'; ?>
 
+    </div><!-- /#pcf-tab-fund -->
+
+    <?php if ($_pcf_canViewVoucher): ?>
+    <!-- ── Petty Cash Voucher tab — Petty Cash Custodian role only. Step 4 of the Petty Cash flow:
+         recording disbursements against an acknowledged fund ("sundin na lang natin yung layout
+         nila"). Backed by app/routes/petty_cash_voucher.php -> PettyCashVoucherService ->
+         fims.petty_cash_vouchers; the Add/Liquidate modals live in form/pcv-form.php. ── -->
+    <div id="pcf-tab-voucher" style="display:none;">
+
+        <!-- The Add Petty Cash Voucher button lives in the page header (#pcv-add) — pcv_triggerAdd()
+             requires a fund to be picked first (the Fund filter below doubles as that picker), then
+             hands its context to form/pcv-form.php's pcvf_openAdd(). -->
+
+        <!-- ── KPI CARDS ── -->
+        <div class="nha-summary">
+            <div class="nha-sc nha-sc-navy">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">Total Vouchers</div>
+                    <div class="nha-sc-val" id="pcv-kpi-total">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Matches current filters</p>
+            </div>
+            <div class="nha-sc nha-sc-green">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">Released</div>
+                    <div class="nha-sc-val" id="pcv-kpi-released">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Already disbursed</p>
+            </div>
+            <div class="nha-sc nha-sc-amber">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">For Liquidation</div>
+                    <div class="nha-sc-val" id="pcv-kpi-liquidation">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Awaiting liquidation</p>
+            </div>
+            <div class="nha-sc nha-sc-blue">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">Total Amount</div>
+                    <div class="nha-sc-val" id="pcv-kpi-amount">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Vouchers matching current filters</p>
+            </div>
+        </div>
+
+        <!-- ── FILTERS ── -->
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Petty Cash Fund</label>
+                    <select id="pcv-filter-fund" class="nha-filter-select">
+                        <option value="">All Funds</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="pcv-filter-status" class="nha-filter-select">
+                        <option value="">All Status</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-search">
+                    <label class="nha-filter-label">Search</label>
+                    <div class="nha-filter-search-wrap">
+                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <input type="text" id="pcv-filter-search" class="nha-filter-input" placeholder="Search PCV no., payee, particulars…">
+                        <button class="nha-filter-clear-btn" id="pcv-search-clear" hidden type="button">&times;</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── TABLE ── -->
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>PCV No.</th>
+                            <th>Petty Cash Fund</th>
+                            <th>Particulars</th>
+                            <th style="text-align:right;">Amount</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pcv-tbody">
+                        <tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No petty cash vouchers found.</span><p class="nha-kpi-sub">This list, its filters and the voucher form land in a later change.</p></div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap">
+                <span class="nha-pag-info">Showing <strong><span id="pcv-from">0</span>–<span id="pcv-to">0</span></strong> of <strong><span id="pcv-total">0</span></strong></span>
+                <div id="pcv-pagination" class="nha-pag-btns"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Add Petty Cash Voucher modal — pcvf_openAdd(). Liquidation lives on the Liquidation Voucher page. -->
+    <?php include __DIR__ . '/form/pcv-form.php'; ?>
+    <?php endif; ?>
+
 </div><!-- /#pcf-root -->
 
 <script>
@@ -205,8 +351,11 @@ const PCF_PAGE_SIZE = 15;
 const PCF_RFA_URL = <?= json_encode(GetUrl('RfaLaaMemoRequestPage')) ?>;
 // Disbursement Voucher list: where "Create Cash Advance DV" goes (pcf_createCashAdvanceDv).
 const PCF_VOUCHER_URL = <?= json_encode(GetUrl('Voucher')) ?>;
+// Liquidation Voucher page: where a PCV's Liquidate / View Liquidation goes (pcv_openLiquidation).
+const PCF_LV_URL = <?= json_encode(GetUrl('LiquidationVoucherPage')) ?>;
 
 let pcf_page = 1;
+let pcf_activeTab = 'fund';   // set by pcf_switchTab(); the header Refresh reloads whichever tab is showing
 // Loaded once on boot and reused by both the filters and the modal.
 let pcf_officers = [];
 let pcf_rcs      = [];
@@ -251,6 +400,231 @@ function pcf_moneyShort(n) {
     return pcf_money(v);
 }
 
+/* ── Tabs — Petty Cash Fund / Petty Cash Voucher (shell for now). The Voucher
+   button+panel only exist in the DOM for the Petty Cash Custodian role (see
+   $_pcf_canViewVoucher in pcf-page.php), so this guards against them being absent. ───────── */
+function pcf_switchTab(tab) {
+    document.querySelectorAll('#pcf-root .nha-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.pcfTab === tab));
+    $pcf('pcf-tab-fund').style.display = tab === 'fund' ? '' : 'none';
+    const voucherTab = $pcf('pcf-tab-voucher');
+    if (voucherTab) voucherTab.style.display = tab === 'voucher' ? '' : 'none';
+    // Header action follows the tab: Establish Petty Cash Fund <-> Add Petty Cash Voucher.
+    $pcf('pcf-add').style.display = tab === 'voucher' ? 'none' : '';
+    const addVoucher = $pcf('pcv-add');
+    if (addVoucher) addVoucher.style.display = tab === 'voucher' ? '' : 'none';
+    pcf_activeTab = tab;
+    pcv_refreshAckButton();   // after pcf_activeTab is updated — it only shows on the Petty Cash Voucher tab
+}
+
+/* ══════════════════════════════════════════════════════════════
+   PETTY CASH VOUCHER TAB   prefix: pcv_
+   API: app/routes/petty_cash_voucher.php -> PettyCashVoucherService -> fims.petty_cash_vouchers.
+   The Add modal (pcvf_openAdd, actually hitting these same endpoints
+   now) live in form/pcv-form.php — pcv_load() below is what they call back into on save, same as
+   pcf_load() is for the Fund tab.
+═══════════════════════════════════════════════════════════════ */
+let pcv_page = 1;
+const PCV_PAGE_SIZE = 15;
+// Loaded once on boot, reused by the Fund filter AND by form/pcv-form.php (pcv_funds, looked up by
+// id there) so the Add modal can show the fund's custodian/fund-source without a second fetch.
+let pcv_funds = [];
+
+/* Funds still waiting for the custodian's acknowledgement (funded — DV Released — but not yet confirmed received).
+   The header's "Acknowledge Fund" button shows only while there is one. */
+function pcv_pendingAckFunds() { return pcv_funds.filter(f => f.ack_state === 'FOR_ACKNOWLEDGEMENT'); }
+function pcv_refreshAckButton() {
+    const b = $pcf('pcv-ack');
+    if (b) b.style.display = pcf_activeTab === 'voucher' && pcv_pendingAckFunds().length ? '' : 'none';
+}
+
+/* "Acknowledge Fund": the custodian confirms receiving the fund's money. Acts on the fund picked in the Fund filter, else the
+   only one waiting; with several waiting and none picked, asks to pick one. */
+async function pcv_acknowledgeFund() {
+    const pending = pcv_pendingAckFunds();
+    const pickedId = $pcf('pcv-filter-fund')?.value;
+    const fund = pending.find(f => String(f.petty_cash_fund_id) === String(pickedId)) || (pending.length === 1 ? pending[0] : null);
+    if (!fund) { pcf_toast('Select the Petty Cash Fund to acknowledge in the Fund filter first.', 'error'); return; }
+    const amt = Number(fund.funding_amount) || 0;
+    const ask = await Swal.fire({
+        icon: 'question',
+        title: 'Acknowledge this fund?',
+        html: `Confirm you have received <b>₱${amt.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</b> for <b>${pcf_esc(fund.pcf_number)}</b>.<br><br>Once acknowledged you can record Petty Cash Vouchers against it.`,
+        input: 'textarea',
+        inputLabel: 'Remarks (optional)',
+        inputPlaceholder: 'e.g. received in full, check no., date received…',
+        inputAttributes: { maxlength: 500 },
+        showCancelButton: true,
+        confirmButtonText: 'Yes, I received it',
+        cancelButtonText: 'Cancel',
+    });
+    if (!ask.isConfirmed) return;
+    try {
+        await pcf_api(`/petty-cash-funds/acknowledge/${encodeURIComponent(fund.petty_cash_fund_id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remarks: (ask.value || '').trim() }) });
+        pcf_toast('Fund acknowledged — you can now add Petty Cash Vouchers.', 'success');
+        await pcv_loadFundFilter();
+        pcf_load();
+    } catch (e) {
+        pcf_toast(e.message || 'Failed to acknowledge the fund.', 'error');
+    }
+}
+
+// The Fund filter's options — every established, ACTIVE fund (not just this page's own list), so the
+// custodian can pick one even if it isn't on the current Petty Cash Fund tab's page. Best-effort:
+// a failure here just leaves the filter at "All Funds" rather than blocking the tab.
+async function pcv_loadFundFilter() {
+    const sel = $pcf('pcv-filter-fund');
+    if (!sel) return;
+    try {
+        const json = await pcf_api('/petty-cash-funds/all?status_code=ACTIVE,ACKNOWLEDGED');
+        pcv_funds = json.data ?? [];
+        const keep = sel.value;
+        sel.querySelectorAll('option[data-fund]').forEach(o => o.remove());   // reloading after an acknowledgement must not duplicate them
+        sel.insertAdjacentHTML('beforeend', pcv_funds.map(f =>
+            `<option data-fund="1" value="${pcf_esc(f.petty_cash_fund_id)}">${pcf_esc(f.pcf_number)} — ${pcf_esc(f.officer_name)}${f.ack_state === 'FOR_ACKNOWLEDGEMENT' ? ' (to acknowledge)' : ''}</option>`
+        ).join(''));
+        sel.value = keep;
+        // Only one fund to work with: pick it for the custodian instead of making them open the filter ("All Funds" can't take a voucher).
+        if (!sel.value && pcv_funds.length === 1) {
+            sel.value = String(pcv_funds[0].petty_cash_fund_id);
+            if (typeof pcv_load === 'function') { pcv_page = 1; pcv_load(); }
+        }
+        pcv_refreshAckButton();
+    } catch (e) {
+        pcf_toast('Could not load petty cash funds: ' + e.message, 'error');
+    }
+}
+
+function pcv_bindEvents() {
+    $pcf('pcv-filter-fund')?.addEventListener('change', () => { pcv_page = 1; pcv_load(); });
+    $pcf('pcv-filter-status')?.addEventListener('change', () => { pcv_page = 1; pcv_load(); });
+
+    let searchTimer;
+    const searchEl = $pcf('pcv-filter-search');
+    const clearBtn = $pcf('pcv-search-clear');
+    searchEl?.addEventListener('input', () => {
+        if (clearBtn) clearBtn.hidden = !searchEl.value;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => { pcv_page = 1; pcv_load(); }, 300);
+    });
+    clearBtn?.addEventListener('click', () => {
+        if (searchEl) { searchEl.value = ''; searchEl.focus(); }
+        clearBtn.hidden = true;
+        pcv_page = 1;
+        pcv_load();
+    });
+}
+
+async function pcv_load() {
+    const tbody = $pcf('pcv-tbody');
+    if (!tbody) return;
+    try {
+        const params = new URLSearchParams({
+            search             : $pcf('pcv-filter-search')?.value || '',
+            status_code        : $pcf('pcv-filter-status')?.value || '',
+            petty_cash_fund_id : $pcf('pcv-filter-fund')?.value || '',
+            page               : pcv_page,
+            limit              : PCV_PAGE_SIZE,
+        });
+        const json = await pcf_api(`/petty-cash-vouchers/list?${params}`);
+
+        pcv_renderTable(json.data ?? []);
+        pcv_renderPagination(json.pagination ?? {});
+
+        const s = json.summary ?? {};
+        $pcf('pcv-kpi-total').textContent       = json.pagination?.total ?? (json.data ?? []).length;
+        $pcf('pcv-kpi-released').textContent    = s.released ?? '—';
+        $pcf('pcv-kpi-liquidation').textContent = s.for_liquidation ?? '—';
+        $pcf('pcv-kpi-amount').textContent      = pcf_money(s.total_amount);
+    } catch (e) {
+        pcv_renderTable([], e.message);
+        pcf_toast(e.message, 'error');
+    }
+}
+
+function pcv_statusBadge(row) {
+    const name = row.status_name || 'Unknown';
+    const color = row.status_color || '#64748B';
+    return `<span class="nha-bdg" style="background:${pcf_esc(color)}1A;color:${pcf_esc(color)};border:1px solid ${pcf_esc(color)}40;">${pcf_esc(name)}</span>`;
+}
+
+function pcv_renderTable(rows, errMsg) {
+    const tbody = $pcf('pcv-tbody');
+    if (errMsg) {
+        tbody.innerHTML = `<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${pcf_esc(errMsg)}</span></div></td></tr>`;
+        return;
+    }
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No petty cash vouchers found.</span></div></td></tr>';
+        return;
+    }
+    const offset = (pcv_page - 1) * PCV_PAGE_SIZE;
+    tbody.innerHTML = rows.map((r, i) => {
+        const particulars = (r.particulars || []).map(p => p.expense_name).filter(Boolean).join(', ');
+        const isIssued = String(r.status_code || '').toUpperCase() === 'ISSUED';
+        return `<tr>
+        <td class="nha-td-seq">${offset + i + 1}</td>
+        <td><code class="nha-code">${pcf_esc(r.pcv_number || '—')}</code></td>
+        <td>${pcf_esc(r.pcf_number || '—')}</td>
+        <td>${pcf_esc(particulars || '—')}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;">${pcf_money(r.net_amount)}</td>
+        <td>${pcv_statusBadge(r)}</td>
+        <td>
+            ${isIssued ? `<button type="button" class="nha-btn nha-btn-ghost nha-btn-xs" onclick="pcv_openLiquidation(${Number(r.petty_cash_voucher_id)})">Liquidate</button>`
+                : String(r.status_code || '').toUpperCase() === 'LIQUIDATED' ? `<button type="button" class="nha-btn nha-btn-ghost nha-btn-xs" onclick="pcv_openLiquidation(${Number(r.petty_cash_voucher_id)})">View Liquidation</button>` : '—'}
+        </td>
+    </tr>`;
+    }).join('');
+}
+
+function pcv_renderPagination(p) {
+    const { current_page = 1, last_page = 1, total = 0, per_page = PCV_PAGE_SIZE } = p;
+    const from = total > 0 ? (current_page - 1) * per_page + 1 : 0;
+    const to   = total > 0 ? Math.min(current_page * per_page, total) : 0;
+    $pcf('pcv-from').textContent  = from;
+    $pcf('pcv-to').textContent    = to;
+    $pcf('pcv-total').textContent = total;
+
+    const container = $pcf('pcv-pagination');
+    if (last_page <= 1) { container.innerHTML = ''; return; }
+    const pages = [];
+    for (let i = Math.max(1, current_page - 2); i <= Math.min(last_page, current_page + 2); i++) {
+        pages.push(`<button class="nha-pag-btn${i === current_page ? ' active' : ''}" onclick="pcv_goTo(${i})">${i}</button>`);
+    }
+    container.innerHTML =
+        `<button class="nha-pag-btn${current_page === 1 ? ' disabled' : ''}" onclick="pcv_goTo(${current_page - 1})">‹</button>` +
+        pages.join('') +
+        `<button class="nha-pag-btn${current_page === last_page ? ' disabled' : ''}" onclick="pcv_goTo(${current_page + 1})">›</button>`;
+}
+
+function pcv_goTo(page) { if (page >= 1) { pcv_page = page; pcv_load(); } }
+
+/* "Add Petty Cash Voucher" header button — the Fund filter doubles as the fund picker: a voucher is
+   always recorded against ONE fund, so pick it there first rather than adding a second selector
+   inside the modal. Hands the fund's display info to pcvf_openAdd() (form/pcv-form.php) so the
+   modal's Payee/Fund Source summary doesn't need its own fetch. */
+function pcv_triggerAdd() {
+    let fundId = $pcf('pcv-filter-fund')?.value;
+    if (!fundId) {
+        // No fund picked: use the only acknowledged one, if there is exactly one.
+        const ready = pcv_funds.filter(f => f.ack_state === 'ACKNOWLEDGED');
+        if (ready.length === 1) { fundId = String(ready[0].petty_cash_fund_id); $pcf('pcv-filter-fund').value = fundId; pcv_page = 1; pcv_load(); }
+    }
+    if (!fundId) { pcf_toast(pcv_funds.length ? 'Select a Petty Cash Fund first (Petty Cash Fund filter).' : 'No Petty Cash Fund is available yet.', 'error'); return; }
+    const fund = pcv_funds.find(f => String(f.petty_cash_fund_id) === String(fundId));
+    if (fund && fund.ack_state !== 'ACKNOWLEDGED') {
+        pcf_toast(fund.ack_state === 'FOR_ACKNOWLEDGEMENT' ? 'Acknowledge the fund first (Acknowledge Fund button).' : 'This fund has not been funded yet — its Disbursement Voucher must be Released first.', 'error');
+        return;
+    }
+    pcvf_openAdd({
+        petty_cash_fund_id: Number(fundId),
+        payee_name: fund?.officer_name || '',
+        fund_source: fund?.fund_source_name || '',
+        // the fund's own GL + custodian SL: where the voucher's net is credited in its Accounting Entries
+        coa_account_id: fund?.coa_account_id || '', coa_account_code: fund?.coa_account_code || '', coa_account_title: fund?.coa_account_title || '',
+        sl_account_code: fund?.sl_account_code || '', sl_account_title: fund?.sl_account_title || '',
+    });
+}
+
 /* ── Boot ──────────────────────────────────────────────────── */
 async function pcf_boot() {
     // Lookups first: the Status / Fund Source filters are built from them, and
@@ -258,6 +632,9 @@ async function pcf_boot() {
     await pcf_loadLookups();
     pcf_bindEvents();
     pcf_load();
+    pcv_bindEvents();
+    pcv_loadFundFilter();
+    pcv_load();
 }
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', pcf_boot);
@@ -325,7 +702,10 @@ async function pcf_loadLookups() {
    form/pcf-form.php). "Establish Petty Cash Fund" stays here: it is this page's
    header button, even though what it opens is the form's. */
 function pcf_bindEvents() {
-    $pcf('pcf-refresh').addEventListener('click', () => { pcf_page = 1; pcf_load(); });
+    $pcf('pcf-refresh').addEventListener('click', () => {
+        if (pcf_activeTab === 'voucher') { pcv_page = 1; pcv_load(); return; }
+        pcf_page = 1; pcf_load();
+    });
     $pcf('pcf-add').addEventListener('click', () => pcf_openModal('add'));
     pcf_bindModalEvents();
 
@@ -388,7 +768,14 @@ async function pcf_load() {
 function pcf_statusBadge(row) {
     const name = row.status_name || 'Unknown';
     const color = row.status_color || '#64748B';
-    return `<span class="nha-bdg" style="background:${pcf_esc(color)}1A;color:${pcf_esc(color)};border:1px solid ${pcf_esc(color)}40;">${pcf_esc(name)}</span>`;
+    const badge = (n, c) => `<span class="nha-bdg" style="background:${pcf_esc(c)}1A;color:${pcf_esc(c)};border:1px solid ${pcf_esc(c)}40;">${pcf_esc(n)}</span>`;
+    // An Active fund also shows where it is in the funding flow (derived — see PettyCashFundService's ack_state): its Disbursement Voucher
+    // not Released yet -> Released, waiting for the custodian -> Acknowledged (PCVs can be recorded).
+    const ack = { AWAITING_FUNDING: ['Awaiting funding', '#6B7280'], FOR_ACKNOWLEDGEMENT: ['For acknowledgement', '#D97706'], ACKNOWLEDGED: ['Acknowledged', '#16A34A'] }[row.ack_state];
+    const isActive = String(row.status_code || '').toUpperCase() === 'ACTIVE';
+    return isActive && ack
+        ? `<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">${badge(name, color)}${badge(ack[0], ack[1])}</div>`
+        : badge(name, color);
 }
 
 function pcf_renderTable(rows, errMsg) {
@@ -433,6 +820,8 @@ function pcf_actionMenu(r) {
     // Once the fund has been linked to an RFA (pcf.allocation_id, written when that RFA saves) the action
     // opens it instead of offering to raise a second one for the same establishment.
     const rfaId = Number(r.allocation_id) || 0;
+    // A live (not cancelled) Disbursement Voucher already raised against the fund's RFA: view it instead of offering to create another.
+    const dvId  = Number(r.dv_id) || 0;
     return `<div class="nha-tools-menu">
         <button type="button" class="nha-menu-trigger" onclick="pcf_toggleMenu(this)">
             <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
@@ -454,9 +843,9 @@ function pcf_actionMenu(r) {
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-3-3v6m-7 7h14a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0015.586 3H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                 ${rfaId ? 'View RFA' : 'Create RFA'}
             </a>
-            ${rfaId ? `<a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_createCashAdvanceDv(${id});">
+            ${rfaId ? `<a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();${dvId ? `pcf_viewDv(${dvId});` : `pcf_createCashAdvanceDv(${id});`}">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                Create Cash Advance DV
+                ${dvId ? 'View DV' : 'Create Cash Advance DV'}
             </a>` : ''}
             <div class="pcf-menu-divider"></div>
             <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_setStatus(${id}, '${isClosed ? 'ACTIVE' : 'CLOSED'}');">
@@ -574,6 +963,17 @@ function pcf_viewRfa(allocationId) {
    (the obligation this pays out against, which brings the amount, particulars and entry with it) and its
    accountable officer. Offered only once the fund HAS an RFA — there is nothing to draw against before
    that — and the opener reads pcf.allocation_id back out of the fund itself. */
+/* Row Actions → View DV: the fund's Cash Advance DV already exists, so open it on the Voucher page (?dv=<dv_id>
+   opens its view modal on load) instead of raising a second one. */
+// Liquidation Voucher page: opens that PCV's liquidation, or the New Liquidation form with it preselected.
+function pcv_openLiquidation(pcvId) {
+    window.location.href = PCF_LV_URL + '?pcv=' + encodeURIComponent(pcvId);
+}
+
+function pcf_viewDv(dvId) {
+    window.location.href = PCF_VOUCHER_URL + '?dv=' + encodeURIComponent(dvId);
+}
+
 function pcf_createCashAdvanceDv(fundId) {
     window.location.href = PCF_VOUCHER_URL + '?pcf=' + encodeURIComponent(fundId);
 }
