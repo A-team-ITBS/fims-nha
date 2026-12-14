@@ -125,6 +125,9 @@
     <menu id="1000">
       <phrase id="menutext" value="OR/SI Registry" />
     </menu>
+    <menu id="1141">
+      <phrase id="menutext" value="Income / Expense Monitoring" />
+    </menu>
     <menu id="971">
       <phrase id="menutext" value="Transactions" />
     </menu>
@@ -172,6 +175,9 @@
     </menu>
     <menu id="998">
       <phrase id="menutext" value="Fund Adjustment and Realignment" />
+    </menu>
+    <menu id="1142">
+      <phrase id="menutext" value="Actual Fund Receipt" />
     </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
@@ -2086,6 +2092,12 @@
     </table>
     <table id="dof_operations_page">
       <phrase id="tblcaption" value="Financial Operations (Table 31)" />
+    </table>
+    <table id="income_expense_monitoring">
+      <phrase id="tblcaption" value="Income / Expense Monitoring" />
+    </table>
+    <table id="actual_fund_receipt_page">
+      <phrase id="tblcaption" value="Actual Fund Receipt" />
     </table>
   </project>
 </ew-language>
