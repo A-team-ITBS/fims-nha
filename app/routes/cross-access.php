@@ -25,6 +25,13 @@ $app->get('/cross-access/stats', function ($request, $response) use ($CrossAcces
     return $caReply($response, $CrossAccessService->getStats());
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// The logged-in user's own scope on this page — is_treasury (rc_id '014') or not — so the
+// frontend can hide Treasury-only buttons (Approve/Reject/Generate FTLA) from FMD and FMD-only
+// buttons (Request Movement/Request New Pool/Upload Document) from Treasury.
+$app->get('/cross-access/my-scope', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->getCurrentUserScope($caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 $app->get('/cross-access/accounts/{id:[0-9]+}/balance', function ($request, $response, $args) use ($CrossAccessService, $caReply) {
     return $caReply($response, $CrossAccessService->getAccountBalance((int) $args['id']));
 })->add($accessMiddleware)->add($jwtMiddleware);
@@ -75,8 +82,8 @@ $app->post('/cross-access/pool-movements', function ($request, $response) use ($
 
 // ── Movement Requests (Cash Movements: CROSS_ACCESS/INTER_ACCOUNT/REVERSION) — "Request
 // Movement" no longer creates the fund_transfers row directly; Approve does. ──
-$app->get('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply) {
-    return $caReply($response, $CrossAccessService->getMovementRequests($request->getQueryParams()));
+$app->get('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->getMovementRequests($request->getQueryParams(), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 $app->post('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
@@ -91,10 +98,23 @@ $app->post('/cross-access/movement-requests/{id:[0-9]+}/reject', function ($requ
     return $caReply($response, $CrossAccessService->rejectMovementRequest((int) $args['id'], $caBody($request), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// FMD's step after Treasury's approval — the file itself is uploaded through the shared
+// /api/upload/file endpoint first; this just links the returned URL onto the request.
+$app->post('/cross-access/movement-requests/{id:[0-9]+}/upload-document', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    $body = $caBody($request);
+    return $caReply($response, $CrossAccessService->uploadMovementDocument((int) $args['id'], trim((string) ($body['document_url'] ?? '')), $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Treasury's final step — generates the actual FTLA (FtlaService::create()), gated on the
+// approved supporting document being on file.
+$app->post('/cross-access/movement-requests/{id:[0-9]+}/generate', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->generateMovementFtla((int) $args['id'], $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // ── Pool Requests (Cash Pooling) — "New Pool" no longer creates fims.cash_pools directly;
 // Approve does, via the same createPool() a direct create would have gone through. ──
-$app->get('/cross-access/pool-requests', function ($request, $response) use ($CrossAccessService, $caReply) {
-    return $caReply($response, $CrossAccessService->getPoolRequests($request->getQueryParams()));
+$app->get('/cross-access/pool-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->getPoolRequests($request->getQueryParams(), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 $app->post('/cross-access/pool-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {

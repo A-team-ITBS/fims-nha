@@ -264,19 +264,17 @@ $_jel_voucherView = 'Voucher';
                         <label>Book <span class="nha-req">*</span></label>
                         <select id="jaf-book"><option value="">Select a book…</option></select>
                     </div>
-                    <!-- Nature of the entry. REGULAR is an ordinary General Journal entry; the rest are the period-end
-                         adjusting (Accrual / Depreciation / Prepayments) and Closing entries that the Trial Balance's
-                         Pre-Closing · Adjusted · Post-Closing stages separate on. -->
-                    <div class="nha-fg" style="max-width:220px;">
-                        <label>Classification <span class="nha-req">*</span></label>
-                        <select id="jaf-classification">
-                            <option value="REGULAR">Regular</option>
-                            <option value="ACCRUAL">Accrual (adjusting)</option>
-                            <option value="DEPRECIATION">Depreciation (adjusting)</option>
-                            <option value="PREPAYMENTS">Prepayments (adjusting)</option>
-                            <option value="CLOSING">Closing</option>
-                        </select>
-                    </div>
+                    <!-- Classification is NOT user-entered. The modules set it from the transaction that creates the JEV
+                         (Closing → CLOSING, Fixed-asset depreciation → DEPRECIATION, Opening balances → OPENING, everything else → REGULAR).
+                         The select stays in the DOM, hidden, so an existing JEV keeps its stored value when edited here. -->
+                    <select id="jaf-classification" hidden>
+                        <option value="REGULAR">Regular</option>
+                        <option value="ACCRUAL">Accrual (adjusting)</option>
+                        <option value="DEPRECIATION">Depreciation (adjusting)</option>
+                        <option value="PREPAYMENTS">Prepayments (adjusting)</option>
+                        <option value="CLOSING">Closing</option>
+                        <option value="OPENING">Opening</option>
+                    </select>
                     <div class="nha-fg" style="max-width:240px;">
                         <label>Responsibility Center</label>
                         <select id="jaf-rc"><option value="">— None —</option></select>
@@ -494,7 +492,7 @@ function jel_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const isStandalone = !r.dv_id;
         const rowClick = isStandalone
-            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_loadForEdit(${r.jev_id}, true)`)
+            ? (r.jev_status === 'DRAFT' ? `jaf_openEdit(${r.jev_id})` : `jaf_viewPrint(${r.jev_id})`)
             : `jel_print(${r.dv_id}, null, ${r.jev_id})`;
         const actions = jel_actionButtons(r, isStandalone);
         return `<tr style="cursor:pointer;" onclick="${rowClick}">
@@ -535,7 +533,7 @@ function jel_actionButtons(r, isStandalone) {
     const viewItem = isStandalone
         ? (r.jev_status === 'DRAFT'
             ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_openEdit(${r.jev_id});">${JEL_ICON_EDIT}Edit</a>`
-            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_loadForEdit(${r.jev_id}, true);">${JEL_ICON_VIEW}View</a>`)
+            : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jaf_viewPrint(${r.jev_id});">${JEL_ICON_VIEW}View</a>`)
         : `<a class="nha-menu-item" href="javascript:void(0);" onclick="jel_closeMenus(); jel_print(${r.dv_id}, null, ${r.jev_id});">${JEL_ICON_VIEW}View</a>`;
 
     // Hidden once the current user has already taken a step on this JEV (acted_by_me, from the list
@@ -1073,8 +1071,8 @@ function jaf_addLine(line) {
         <td class="jaf-line-no" style="text-align:center;color:var(--afims-text-muted,#62657E);"></td>
         <td><input type="text" class="nha-filter-input jaf-acct" style="width:100%;" placeholder="Select / search account code or name…" value="${jel_esc(jaf_acctLabel(line?.account_code))}"></td>
         <td><input type="text" class="nha-filter-input jaf-desc" style="width:100%;" placeholder="Particulars / sub-ledger (optional)" value="${jel_esc(line?.description)}"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? line.debit : ''}" oninput="jaf_onAmountInput(this, 'debit')"></td>
-        <td><input type="number" step="0.01" min="0" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? line.credit : ''}" oninput="jaf_onAmountInput(this, 'credit')"></td>
+        <td><input type="text" inputmode="decimal" autocomplete="off" class="nha-filter-input jaf-debit text-end" style="width:100%;" placeholder="0.00" value="${line?.debit > 0 ? Number(line.debit).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}" oninput="jaf_onAmountInput(this, 'debit')" onfocus="jaf_unformatAmountField(this)" onblur="jaf_formatAmountField(this)"></td>
+        <td><input type="text" inputmode="decimal" autocomplete="off" class="nha-filter-input jaf-credit text-end" style="width:100%;" placeholder="0.00" value="${line?.credit > 0 ? Number(line.credit).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}" oninput="jaf_onAmountInput(this, 'credit')" onfocus="jaf_unformatAmountField(this)" onblur="jaf_formatAmountField(this)"></td>
         <td><button type="button" class="jaf-remove-btn" title="Remove line" onclick="jaf_removeLine(${id})">&times;</button></td>
     `;
     $jel('jaf-lines-tbody').appendChild(tr);
@@ -1416,7 +1414,7 @@ async function jaf_save() {
     const body = {
         jev_date    : $jel('jaf-date').value,
         book_id     : $jel('jaf-book').value,
-        jev_classification : $jel('jaf-classification').value,
+        jev_classification : $jel('jaf-classification').value || 'REGULAR',
         particulars : $jel('jaf-particulars').value.trim(),
         reference_id     : jaf_ncaSel ? jaf_ncaSel.reference_id : null,
         lines       : jaf_collectLines(),

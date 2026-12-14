@@ -13,20 +13,22 @@ namespace PHPMaker2024\FIMS;
  *
  * The tabs — each is the table of that page, with the same columns and the same rules:
  *   (12-10: the All tab is HIDDEN FOR NOW — $_fr_showAllTab = false below; the page opens on SARO. Nothing of it was removed: flip the flag to bring it back.)
- *   All         every kind in one table: SAROs (each with the NCAs released under it), Trust Funds (each with the ORs received under it), NDRRMC records, and
+ *   All         every kind in one table: SAROs (each with the NCAs released under it), Trust Funds (each with the ORs received under it), NDRRMC records (the same), and
  *               an NCA / OR that has no SARO / Trust Fund of its own. The columns are the union of the others; what a kind does not have is a dash.
  *   SARO        SAROs, each a parent row that expands into its NCAs. Amount · NCA Received · Unreleased · RFA Charged · Balance. (There is no NCA tab: an NCA
  *               belongs to a SARO. One with no SARO — which the NCA form cannot create — is listed on the All tab only.)
  *   Trust Fund  Trust Funds, each a parent row that expands into its ORs; an OR with no Trust Fund is a top-level row of its own ("OR · no Trust Fund").
- *   NDRRMC      the NDRRMC records, flat.
+ *   NDRRMC      the NDRRMC records, each a parent row that expands into its ORs — the Trust Fund tab's table (12-14: "make it similar to trust fund so it also
+ *               have OR on it"). An OR is added from the "+" beside an NDRRMC record's OR Received amount; the OR form lists Trust Funds AND NDRRMC records as the
+ *               record an OR can be recorded under ($sarOrParentTypes). An OR under an NDRRMC record is a child of it only: it is not a row of the Trust Fund tab.
  * The amount of a child — an NCA, an OR — is in the "Received" column (the SARO register's NCA Received); a parent's own Received is the total of its
  * children. A tab is only a filter: the Fiscal Year range, the search, the Amount Unit and Per Page stay as they are when it changes (the agency
  * search belongs to the Trust Fund tab alone).
  *
  * Entries: the "+" in the first column's header opens the form for the tab's kind of record (SARO tab → a SARO, Trust Fund → a Trust Fund, NDRRMC → an
  * NDRRMC record); on the All tab it first asks "What are you adding?" (a SARO, a Trust Fund or an NDRRMC record). The "+" beside a SARO's NCA Received
- * amount opens the NCA form with that SARO already picked — the only way to add an NCA — and the "+" beside a Trust Fund's OR Received amount the OR form with that Trust Fund picked — as
- * on the pages above. Two forms, both modals in their own files, included below:
+ * amount opens the NCA form with that SARO already picked — the only way to add an NCA — and the "+" beside a Trust Fund's (or an NDRRMC record's) OR Received amount the OR form
+ * with that Trust Fund (NDRRMC record) picked — as on the pages above. Two forms, both modals in their own files, included below:
  *   form/saro-processing-form.php   SARO, NCA and OR             window.sarModal.open(id?, { type, parent })   → calls window.sr_reload() after a save
  *   form/trust-fund-form.php        Trust Fund and NDRRMC        window.trustFundModal.open(id?, { type })     → calls window.tfl_reload() after a save
  * Both are shown the same way (a modal, sections, the same fields where a kind has them); a kind shows only the fields it has — a SARO its
@@ -35,7 +37,7 @@ namespace PHPMaker2024\FIMS;
  * No., Date of Agreement, Subject to Liquidation → Liquidation Deadline, Approved Funding Amount; "02 - alter_table/91" adds the columns). The SARO form is
  * told which type it opens (the tab or the picker) and so shows no Tracking Type choice ($sarLockType): a record's type cannot be changed from it. Edit opens
  * whichever form fits the row. (An NDRRMC record entered on the SARO form before this — with a project and description — keeps them; editing it
- * here leaves them as they are, since this form has no such fields.)
+ * here leaves them as they are, since this form has no such fields.) An OR is the SARO form's third type: its Trust Fund / NDRRMC record is picked from one list.
  *
  * Data comes from the FIMS API only:
  *   /fund_tracking/list  /fund_tracking/read/{id}  /fund_tracking/delete/{id}  /fund_tracking/fund_sourcing_determination   (fims.fund_tracking)
@@ -52,7 +54,7 @@ namespace PHPMaker2024\FIMS;
  * RFAs charged to a SARO (the RFA Charged and Balance columns, the SARO's transactions in View Details): see saro-registry-page.php — unchanged. A SARO's
  * "Unreleased" is its amount less its NCAs. View Details is a modal of this page built from /fund_tracking/read/{id}; Delete (last item of a row's Actions
  * menu) asks first, then calls DELETE /fund_tracking/delete/{id} — not offered for a SARO that still has NCAs, nor for an OR (as on the Trust Funds page);
- * the API refuses a Trust Fund that still has ORs and says why.
+ * the API refuses a Trust Fund / NDRRMC record that still has ORs and says why.
  */
 @session_start();
 $_fr_api = Config('API.FIMS_URL');
@@ -328,6 +330,8 @@ if ($_fr_userId > 0) {
     $sarTypeFirst = true;
     $sarLockType = true;
     $sarOrForm = true;
+    // an OR can be recorded under a Trust Fund or an NDRRMC record (12-14): the OR form's parent pick-list offers both
+    $sarOrParentTypes = ['TRUST_FUND', 'NDRRMC'];
     // A SARO, a Trust Fund and an NDRRMC record are the two-step form here: Part 1 General Information, Part 2 Fund Allocation and Assignment, then one Save
     // (no draft, no approval — they have no status). $sarSaroSteps is the SARO form's switch, $tfSteps the Trust Fund / NDRRMC form's.
     $sarSaroSteps = true;
@@ -419,15 +423,15 @@ const FR_TYPES = {
     SARO:      { label: 'SARO',       idName: 'SARO ID',       hint: 'Special Allotment Release Order' },
     NCA:       { label: 'NCA',        idName: 'NCA Number',    hint: 'Notice of Cash Allocation — released under a SARO' },
     [FR_TRUST]: { label: 'Trust Fund', idName: 'Reference ID',  hint: 'Funds downloaded to NHA under a MOA — the ORs received are recorded under it' },
-    OR:        { label: 'OR',         idName: 'OR No.',        hint: 'Official Receipt — linked to a Trust Fund' },
-    NDRRMC:    { label: 'NDRRMC',     idName: 'Reference ID',  hint: 'Funds received from the National Disaster Risk Reduction and Management Council — not a SARO' },
+    OR:        { label: 'OR',         idName: 'OR No.',        hint: 'Official Receipt — linked to a Trust Fund or an NDRRMC record' },
+    NDRRMC:    { label: 'NDRRMC',     idName: 'Reference ID',  hint: 'Funds received from the National Disaster Risk Reduction and Management Council — not a SARO; the ORs received are recorded under it' },
 };
 // "What are you adding?" (the All tab's "+") offers these — an NCA is added from its SARO's own "+", an OR from its Trust Fund's
 const FR_PICK = ['SARO', FR_TRUST, 'NDRRMC'];
 // the one tracking type that has a migration (the others are in the seed data)
 const FR_MIGRATION = { NDRRMC: '88 - fund_tracking_type_add_ndrrmc.sql' };
-// what a parent's children are: the NCAs released under a SARO, the ORs received under a Trust Fund
-const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR' };
+// what a parent's children are: the NCAs released under a SARO, the ORs received under a Trust Fund or an NDRRMC record
+const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR', NDRRMC: 'OR' };
 
 /* ── Tabs ─────────────────────────────────────────────────────────
    Each tab is one of the old pages: the tracking types it asks for (`types` — a tree tab asks for its children's type too, as `type` also decides
@@ -440,7 +444,7 @@ const FR_TABS = {
     all: {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
-        recvTitle: 'What a SARO has received as NCAs and what a Trust Fund has received as ORs — an NCA or an OR row shows its own amount',
+        recvTitle: 'What a SARO has received as NCAs and what a Trust Fund or an NDRRMC record has received as ORs — an NCA or an OR row shows its own amount',
         min: 1330, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
@@ -454,11 +458,14 @@ const FR_TABS = {
         recvTitle: 'What has been received under a Trust Fund as ORs — an OR row shows its own amount',
         min: 1120, searchLabel: 'Reference ID', add: 'New Trust Fund', kidsHint: 'its ORs', empty: 'No Trust Fund records found.',
     },
-    // the NDRRMC form is the Trust Fund form (trust-fund-form.php), so the tab is the Trust Fund tab's columns without the ORs
+    // the NDRRMC form is the Trust Fund form (trust-fund-form.php) and the tab is the Trust Fund tab's table: each record a parent row that expands into its ORs.
+    // Its roots are NDRRMC records only (rootType) — an OR with no parent is not an NDRRMC thing, so it stays a row of the Trust Fund tab; the ORs under an NDRRMC record
+    // still come back as its children (`type` also picks the children).
     ndrrmc: {
-        label: 'NDRRMC', types: ['NDRRMC'], tree: false, rootType: '', primary: 'NDRRMC',
-        cols: ['ref', 'agency', 'year', 'date', 'amount', 'remarks', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: '', recvTitle: '',
-        min: 1020, searchLabel: 'Reference ID', add: 'New NDRRMC record', kidsHint: '', empty: 'No NDRRMC records found.',
+        label: 'NDRRMC', types: ['NDRRMC', 'OR'], tree: true, rootType: 'NDRRMC', primary: 'NDRRMC',
+        cols: ['ref', 'agency', 'year', 'date', 'amount', 'recv', 'remarks', 'actions'], idHead: 'Reference ID', descHead: '', recvHead: 'OR Received (₱)',
+        recvTitle: 'What has been received under an NDRRMC record as ORs — an OR row shows its own amount',
+        min: 1120, searchLabel: 'Reference ID', add: 'New NDRRMC record', kidsHint: 'its ORs', empty: 'No NDRRMC records found.',
     },
 };
 
@@ -580,7 +587,7 @@ const fr_label = t => (FR_TYPES[t] ? FR_TYPES[t].label : (t || '—'));
 const fr_kids = r => (Array.isArray(r.children) ? r.children : []);
 const fr_parentOf = r => (Array.isArray(r.parent) && r.parent.length ? r.parent[0] : null);
 const fr_sum = list => list.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
-// a parent's own children: the NCAs under a SARO, the ORs under a Trust Fund (children are asked for by type, but /read returns every child)
+// a parent's own children: the NCAs under a SARO, the ORs under a Trust Fund or an NDRRMC record (children are asked for by type, but /read returns every child)
 const fr_kidsOf = r => { const k = FR_KID_TYPE[fr_typeCode(r)]; return k ? fr_kids(r).filter(c => fr_typeCode(c) === k) : []; };
 // a child that belongs on this register — /read returns every child, a Supplemental one included
 const fr_belongs = r => !r.is_supplemental;
@@ -640,31 +647,31 @@ function fr_dateCell(r) {
 // Amount: a SARO's, a Trust Fund's, an NDRRMC record's own amount. An NCA's / an OR's amount is a receipt: it is under Received (a dash here).
 const fr_ownAmountCell = r => (['NCA', 'OR'].includes(fr_typeCode(r)) ? '—' : fr_amountCell(r.amount));
 
-// The "+" beside a Trust Fund's OR Received amount: opens the OR form with this Trust Fund already picked (fr_addOr) — the way the "+" beside a SARO's NCA
-// Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund is never "full": an OR is a
-// receipt, and nothing caps the receipts at the trust fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
+// The "+" beside a Trust Fund's (or an NDRRMC record's) OR Received amount: opens the OR form with this record already picked (fr_addOr) — the way the "+" beside a
+// SARO's NCA Received amount opens the NCA form. It stops the click from reaching the row, which would expand / collapse it. A Trust Fund / NDRRMC record is never
+// "full": an OR is a receipt, and nothing caps the receipts at the fund's amount, so unlike an NCA's "+" this one is never switched off. FMD / the superadmin only.
 // Was hidden on 12-09 at the user's request; BACK ON 12-10 ("regarding on the trust still add the + button"). FR_SHOW_ADD_OR = false hides it again — nothing else
-// changes (fr_addOr and the OR form are untouched). Only Trust Fund rows have it: an NDRRMC record has no ORs under it (it is a flat tab).
+// changes (fr_addOr and the OR form are untouched). Trust Fund and NDRRMC rows have it (12-14: the NDRRMC tab got its ORs).
 const FR_SHOW_ADD_OR = true;
 function fr_addOrButton(r) {
     if (!FR_SHOW_ADD_OR || !FR_CAN_MANAGE) return '';
-    const title = `Add an OR received under Trust Fund ${r.reference_id || '#' + r.id}`;
+    const title = `Add an OR received under ${fr_label(fr_typeCode(r))} ${r.reference_id || '#' + r.id}`;
     return `<button type="button" class="nha-ft-add fr-add-or" title="${fr_esc(title)}" aria-label="${fr_esc(title)}"
         onclick="event.stopPropagation();fr_addOr(${Number(r.id)})">${FR_PLUS_ICON}</button>`;
 }
 
-// Received: a SARO's NCAs, a Trust Fund's ORs (the total of its children, with the "+" that adds one); an NCA's / an OR's own amount
+// Received: a SARO's NCAs, a Trust Fund's / an NDRRMC record's ORs (the total of its children, with the "+" that adds one); an NCA's / an OR's own amount
 function fr_recvCell(r, kids) {
     const t = fr_typeCode(r);
     if (t === 'SARO') return `<span class="nha-ft-add-cell">${kids.length ? fr_amountCell(fr_sum(kids)) : '—'}${fr_addNcaButton(r, kids)}</span>`;
-    if (t === FR_TRUST) return `<span class="nha-ft-add-cell">${kids.length ? fr_amountCell(fr_sum(kids)) : '—'}${fr_addOrButton(r)}</span>`;
+    if (t === FR_TRUST || t === 'NDRRMC') return `<span class="nha-ft-add-cell">${kids.length ? fr_amountCell(fr_sum(kids)) : '—'}${fr_addOrButton(r)}</span>`;
     if (t === 'NCA' || t === 'OR') return fr_amountCell(r.amount);
     return '—';
 }
 
 // One "Actions" button per row that opens a menu — the same control as budget-prop-page.php: View Details, Edit, then Delete under a divider. A SARO that has
 // NCAs under it has no Delete at all (the API refuses it too: its NCAs would be left pointing at a hidden parent) — delete its NCAs first; an OR is not
-// deleted from here (as on the Trust Funds page); a Trust Fund that still has ORs is refused by the API, which says why. The cell stops the click from
+// deleted from here (as on the Trust Funds page); a Trust Fund / NDRRMC record that still has ORs is refused by the API, which says why. The cell stops the click from
 // reaching the row, which would expand / collapse it.
 // Only FMD / the superadmin edit or delete anything (FR_CAN_MANAGE); everybody else gets View Details alone.
 const fr_canDelete = r => {
@@ -712,10 +719,10 @@ function fr_cell(col, r, kids) {
 }
 
 /* ── Rows ────────────────────────────────────────────────────────
-   A parent row (a SARO with its NCAs, a Trust Fund with its ORs) is the strong row and expands; a row with no children — an NDRRMC record, an NCA /
-   OR with no parent — is a top-level row of its own with nothing to expand. A child is a recessed row under its parent, with a tree connector. */
+   A parent row (a SARO with its NCAs, a Trust Fund or an NDRRMC record with its ORs) is the strong row and expands; a row with no children — an NCA /
+   OR with no parent, or a parent that has none yet — is a top-level row of its own with nothing to expand. A child is a recessed row under its parent, with a tree connector. */
 
-// What a top-level row IS: a SARO / Trust Fund says how many NCAs / ORs sit beneath it; an NCA says whether it has a SARO, an OR whether it has a Trust Fund.
+// What a top-level row IS: a SARO / Trust Fund / NDRRMC record says how many NCAs / ORs sit beneath it; an NCA says whether it has a SARO, an OR whether it has a Trust Fund.
 function fr_tags(r, kids) {
     const t = fr_typeCode(r);
     const tag = (cls, text, title) => `<span class="nha-ft-tag ${cls}"${title ? ` title="${fr_esc(title)}"` : ''}>${fr_esc(text)}</span>`;
@@ -731,7 +738,7 @@ function fr_tags(r, kids) {
             ? tag('nha-ft-tag-child', 'OR') + tag('nha-ft-tag-none', `${fr_label(fr_typeCode(p)).toUpperCase()} ${p.reference_id || '#' + p.id}`, 'The record this OR belongs to')
             : tag('nha-ft-tag-child', 'OR · no Trust Fund', 'This OR has no parent Trust Fund');
     }
-    const kid = t === 'SARO' ? 'NCA' : t === FR_TRUST ? 'OR' : '';
+    const kid = FR_KID_TYPE[t] || '';
     return tag('nha-ft-tag-parent', fr_label(t).toUpperCase())
         + (kid ? (kids.length ? tag('nha-ft-tag-count', `${kids.length} ${kid}`, `${kids.length} ${kid} under this ${fr_label(t)}`) : tag('nha-ft-tag-none', `No ${kid} yet`)) : '');
 }
@@ -907,14 +914,18 @@ const fr_refLink = r =>
    that does not send a block (not deployed yet) counts as none. */
 function fr_cardData(d) {
     const g = d.government_funds || {}, s = d.special_funds || {}, n = d.ndrrmc_funds || {}, o = d.or_funds || null;
+    // The ORs are split by what they are recorded under: `ndrrmc_or_amount` is those under an NDRRMC record, so the Trust Fund card is every other OR. An API that does
+    // not send the split yet (not deployed) has no way to tell them apart: the Trust Fund card keeps the whole OR total, the NDRRMC card shows no OR figure.
+    const split = !!o && o.ndrrmc_or_amount !== undefined;
+    const ndrrmcOr = split ? (o.ndrrmc_or_amount || 0) : null;
     return {
         saro:   { amount: g.saro_allocation || 0, count: g.saro_record_count || 0 },
         nca:    { amount: g.nca_received || 0, count: g.nca_record_count || 0 },
-        trust:  { amount: s.trust_funds || 0, count: s.trust_funds_record_count || 0, orAmount: o ? (o.or_amount || 0) : null },
-        ndrrmc: { amount: n.ndrrmc_amount || 0, count: n.ndrrmc_record_count || 0 },
+        trust:  { amount: s.trust_funds || 0, count: s.trust_funds_record_count || 0, orAmount: o ? Math.max(0, (o.or_amount || 0) - (ndrrmcOr || 0)) : null },
+        ndrrmc: { amount: n.ndrrmc_amount || 0, count: n.ndrrmc_record_count || 0, orAmount: ndrrmcOr },
     };
 }
-// the records each tab counts (the SARO tab counts its SAROs and the Trust Fund tab its Trust Funds — the NCAs and ORs are their children; All counts every entry)
+// the records each tab counts (the SARO tab counts its SAROs, the Trust Fund tab its Trust Funds and the NDRRMC tab its NDRRMC records — the NCAs and ORs are their children; All counts every entry)
 const fr_tabCount = (c, tab) => (c ? (tab === 'all' ? c.saro.count + c.nca.count + c.trust.count + c.ndrrmc.count : c[tab].count) : null);
 
 // Total Records follows the open tab; of the three kind cards, All shows every one and a kind's own tab shows only its card (the others are about
@@ -941,7 +952,8 @@ function fr_renderCards(c) {
         (shows('saro') ? card('nha-sc-blue', 'Total SARO', amt(c.saro.amount), `${n('saro')} SAROs · ${fr_esc(fr_peso(c.nca.amount))} received as ${n('nca')} NCAs`) : '') +
         (shows('trust') ? card('nha-sc-amber', 'Total Trust Fund', amt(c.trust.amount),
             `${n('trust')} Trust Funds` + (c.trust.orAmount === null ? '' : ` · ${fr_esc(fr_peso(c.trust.orAmount))} received as ORs`)) : '') +
-        (shows('ndrrmc') ? card('nha-sc-purple', 'Total NDRRMC', amt(c.ndrrmc.amount), `${n('ndrrmc')} NDRRMC entries`) : '');
+        (shows('ndrrmc') ? card('nha-sc-purple', 'Total NDRRMC', amt(c.ndrrmc.amount),
+            `${n('ndrrmc')} NDRRMC entries` + (c.ndrrmc.orAmount === null ? '' : ` · ${fr_esc(fr_peso(c.ndrrmc.orAmount))} received as ORs`)) : '');
 }
 
 function fr_renderTabCounts() {
@@ -1017,10 +1029,11 @@ function fr_renderNotice() {
 }
 
 /* ── Load ────────────────────────────────────────────────────────
-   GET /fund_tracking/list?type=…  — a tree tab (All, SARO, Trust Fund) adds roots_only=1: only the top-level records come back, each with a `children`
+   GET /fund_tracking/list?type=…  — a tree tab (All, SARO, Trust Fund, NDRRMC) adds roots_only=1: only the top-level records come back, each with a `children`
    array of the NCAs / ORs whose parent it is, and page/limit count those top-level rows, so paging walks the parents — a parent's children are never split
-   across pages. The SARO tab keeps its roots to SAROs (root_type=SARO; the NCAs still come back as children); the Trust Fund tab does NOT, so an OR with
-   no Trust Fund is a top-level row of its own instead of vanishing. A flat tab (NCA, NDRRMC) is the plain list.
+   across pages. The SARO tab keeps its roots to SAROs (root_type=SARO; the NCAs still come back as children) and the NDRRMC tab to NDRRMC records (root_type=NDRRMC;
+   their ORs come back as children); the Trust Fund tab does NOT, so an OR with no Trust Fund is a top-level row of its own instead of vanishing (an OR under an
+   NDRRMC record has a parent, so it is not a root and does not show there). Every tab is a tree now; a flat one would be the plain list.
    Fiscal Year and the search narrow the top-level rows only; a parent that matches always shows all of its children. The search is the reference
    (reference_id); the Trust Fund tab's Agency is agency_or_program_search — free text against the agency name. */
 // the filters every list request shares — from the Filters bar, or (for the Export modal) from the filters picked there (f)
@@ -1230,7 +1243,8 @@ async function fr_view(id) {
         if (has(d.project_code) && !alloc.length) classification.push(fr_vrow('Project Code', `<span class="nha-mono">${fr_esc(d.project_code)}</span>`));
         if (has(d.sub_program) && !alloc.length) classification.push(fr_vrow('Sub-Program Code', `<span class="nha-mono">${fr_esc(d.sub_program)}</span>`));
         if (parent) {
-            classification.push(fr_vrow(type === 'NCA' ? 'SARO Reference ID' : type === 'OR' ? 'Trust Fund' : 'Parent Fund',
+            // an OR is recorded under a Trust Fund or an NDRRMC record: the row says which
+            classification.push(fr_vrow(type === 'NCA' ? 'SARO Reference ID' : type === 'OR' ? (fr_typeCode(parent) === 'NDRRMC' ? 'NDRRMC Record' : 'Trust Fund') : 'Parent Fund',
                 `<a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();fr_view(${Number(parent.id)})">${fr_esc(parent.reference_id || '#' + parent.id)}</a> `
                 + `<span class="nha-vd-muted">${fr_esc(parent.tracking_type?.fund_tracking_code || '')}</span>`));
         } else if (type === 'OR') {
@@ -1392,8 +1406,8 @@ async function fr_view(id) {
        fixed by the form). It is told the type on every open (see $sarLockType), so a record's type is never chosen — or changed — inside it.
      Trust Fund            — window.trustFundModal.open(id?); it calls window.tfl_reload() after a save.
    Both refresh the cards and the table, staying on the current page. There is no "New Entry" button: the "+" in the first column's header adds the tab's
-   kind of record (fr_add; on the All tab it asks which first), the "+" beside a SARO's NCA Received amount an NCA under it, the "+" beside a Trust Fund's
-   OR Received amount an OR under it. */
+   kind of record (fr_add; on the All tab it asks which first), the "+" beside a SARO's NCA Received amount an NCA under it, the "+" beside a Trust Fund's or an
+   NDRRMC record's OR Received amount an OR under it. */
 window.sr_reload = fr_reload;
 window.tfl_reload = fr_reload;
 
@@ -1452,12 +1466,13 @@ function fr_addNca(id) {
     return fr_openType('NCA', { parent: { id, reference_id: saro ? saro.reference_id : '', type: (saro && fr_typeCode(saro)) || 'SARO' } });
 }
 
-// The "+" on a Trust Fund's OR Received amount: a new OR with that Trust Fund already picked (the form labels it as its pick-list does — by agency and reference)
+// The "+" on a Trust Fund's / an NDRRMC record's OR Received amount: a new OR with that record already picked (the form labels it as its pick-list does — by agency and reference)
 function fr_addOr(id) {
     id = Number(id) || 0;
     if (!id || !FR_CAN_MANAGE) return;
     const tf = fr_findRecord(id);
-    return fr_openType('OR', { parent: { id, reference_id: tf ? tf.reference_id : '', agency_name: tf ? fr_agencyName(tf) : '', type: 'TRUST FUND' } });
+    const type = tf && fr_typeCode(tf) === 'NDRRMC' ? 'NDRRMC' : 'TRUST FUND';
+    return fr_openType('OR', { parent: { id, reference_id: tf ? tf.reference_id : '', agency_name: tf ? fr_agencyName(tf) : '', type } });
 }
 
 /* ── Delete ─────────────────────────────────────────────────────

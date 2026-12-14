@@ -76,6 +76,14 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
+/* Font sizes of the Amount-to-Remit tables. _shared/js/custom.js injects `td, th { font-size: calc(1em * var(--td-scale)) !important }`, so a cell inside the opened
+   tax's nested table compounds the scale of the cell around it and came out far too large; a normal declaration cannot beat that rule, so these are !important too
+   and use rem × --td-scale (the Theme Settings table-size control still scales them). */
+#vf-root .vf-rs-tbl th { font-size: calc(0.6875rem * var(--td-scale, 1)) !important; }   /* 11px headings */
+#vf-root .vf-rs-tbl td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }   /* 12px rows */
+#vf-root .vf-rs-amt tr.vf-rs-tax > td { font-size: calc(0.8125rem * var(--td-scale, 1)) !important; }   /* 13px tax rows */
+#vf-root .vf-rs-amt tfoot tr.grand td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }
+#vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: calc(0.9375rem * var(--td-scale, 1)) !important; }   /* 15px total to remit */
 /* Remittance DV: section A spans the whole card (no RFA column) with the vendor and claimant side by side; section B is just the amount */
 #vf-root #vf-claimant-grid.vf-remit-on { grid-template-columns: 1fr; margin-bottom: 0; }
 #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-items: start; }

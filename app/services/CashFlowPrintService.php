@@ -26,9 +26,13 @@ class CashFlowPrintService
     {
         $p['widths'] = $p['widths'] ?? [54, 8, 19, 19];
         $p['aligns'] = $p['aligns'] ?? ['left', 'center', 'right', 'right'];
-        $m = (new BalanceSheetPrintService())->model($p, 'Statement-of-Cash-Flows', self::CERTIFICATION);
+        $view = strtolower((string) ($p['view'] ?? ''));
+        $prefix = $view === 'consolidated' ? 'Consolidated-Statement-of-Cash-Flows'
+            : ($view === 'detailed' ? 'Detailed-Statement-of-Cash-Flows'
+            : ($view === 'condensed' ? 'Condensed-Statement-of-Cash-Flows' : 'Statement-of-Cash-Flows'));
+        $m = (new BalanceSheetPrintService())->model($p, $prefix, self::CERTIFICATION);
         $fy = PrintService::text($p['fiscal_yr'] ?? '');
-        $m['file_base'] = 'Statement-of-Cash-Flows_' . (preg_match('/^\d{4}$/', $fy) ? $fy : 'all-years');
+        $m['file_base'] = $prefix . '_' . (preg_match('/^\d{4}$/', $fy) ? $fy : 'all-years');
 
         return $m;
     }

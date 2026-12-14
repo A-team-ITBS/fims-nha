@@ -27,7 +27,7 @@ $_vl_rfa = (int) ($_GET['rfa'] ?? 0);
 // because the DV needs both halves of it — the RFA it was established by (the obligation this pays against) and its
 // accountable officer (the custodian, who is the claimant) — see vf_openForPcf(), which builds on vf_openForRfa().
 $_vl_pcf = (int) ($_GET['pcf'] ?? 0);
-$_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['remit_period'] ?? '')) ? (string) $_GET['remit_period'] : ''; // Remittance List "Create DV": the month (YYYY-MM) whose withheld taxes (EWT + VAT + Penalty Tax, all vendors) to pay to BIR in one DV
+$_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['remit_period'] ?? '')) ? (string) $_GET['remit_period'] : ''; // Remittance List "Create DV": the month (YYYY-MM) whose withheld taxes (EWT + VAT + percentage tax, all vendors; no Penalty Tax) to pay to BIR in one DV
 ?>
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />

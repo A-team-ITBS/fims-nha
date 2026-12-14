@@ -315,12 +315,18 @@ the opt-in `.nha-legacy` form kit → token wiring.
   | Empty / failed state | `nha-empty nha-empty-sm` + `nha-empty-title` / `nha-empty-text` ("No data available.") |
   | Secondary line in a cell | `nha-td-sub`, `nha-td-xs`; dates `nha-td-date`; links `nha-tbl-link` |
   | Small coloured tag | `nha-bdg nha-bdg-<colour> nha-bdg-xs` (amber, green, red, blue, teal, purple, orange, gray) |
-  | KPI cards | `nha-summary` (4 columns, responsive) + `nha-sc`; no coloured stripe → add `nha-sc-plain`; small stats → `nha-kpi-grid` + `nha-kpi-card nha-kpi-static` + `nha-kpi-label` / `nha-kpi-val nha-kpi-val-md` |
+  | KPI cards | `nha-summary` (4 columns, responsive; `nha-summary-2` / `nha-summary-3` for two / three cards) + `nha-sc`; no coloured stripe → add `nha-sc-plain`; small stats → `nha-kpi-grid` + `nha-kpi-card nha-kpi-static` + `nha-kpi-label` / `nha-kpi-val nha-kpi-val-md` |
   | Bar above a table / footnote under it | `nha-tbl-bar` (`nha-tbl-bar-hint`, `nha-tbl-bar-tools`) / `nha-tbl-note` |
   | Expandable tree table | `nha-tbl nha-tree` with `nha-tree-row`, `nha-tree-group`, `nha-tree-d0`, `nha-tree-total`, `nha-tree-code`, `nha-tree-name` (`style="--d:<depth>"`), `nha-tree-caret [open]`, `nha-tree-sub`, `nha-tree-detail` |
+| Parent row with child rows that open and close | chevron `<button class="nha-row-toggle [collapsed]">` (spacer `nha-row-toggle-spacer` on a row without children); the page toggles `.collapsed` and the child rows' `hidden` |
+| Column widths that must hold while rows are hidden / shown | `nha-tbl nha-tbl-fixed` (fixed layout, headers and cells wrap); set the widths in the page's `<style>` |
   | Tabs | `nha-tabs` / `nha-tab` + panels `nha-panel` (`.active` shows it) |
-  | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` |
-  | Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |
+  | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` (Delete: `nha-menu-danger`, or the older `danger`, red on hover only; a switched-off item: the `disabled` attribute) |
+  | Green Add / Create button in the page banner | `nha-btn-hdr nha-btn-hdr-green` (a second action: `nha-btn-hdr-blue`) |
+| A client-side pager under a table (e.g. Income and Expense Monitoring, Expense Processing) | `nha-pag-wrap` › `nha-pag-info` + `nha-pag-btns` › `nha-pag-btn` (`.active`, `.disabled`); set `hidden` on `nha-pag-btns` when there is one page only (the shared `[hidden]` rule hides it) — not inline-styled buttons |
+| Wrapper of an included form / modal (`form/*.php`) | `<div class="nha-root nha-root-embed">` — scopes the `.nha-root` styles without padding or background (not `style="padding:0;background:none"`) |
+| Disabled button | the `disabled` attribute — `nha-btn` / `nha-btn-hdr` fade and show a not-allowed cursor |
+| Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |
   | % with a small bar | `fims-coverage-bar` › `fims-coverage-fill fims-progress-fill` (`danger` / `warning` / `success`) |
 
   A value computed at run time (a bar's `width:${pct}%`) may stay inline. A **print preview window** opened with
@@ -423,6 +429,21 @@ in a narrow `.nha-filter-group` (the `-sm` / `-md` / `-lg` caps are 150 / 180 / 
 filter — the Fund Sourcing Dashboard's (since removed) Program box sat on top of Amount Unit. A selector with the same weight as the shared class cannot beat that rule, so
 give the page's own filter group an **ID-scoped** override (`#my-root .my-group .nha-filter-input { min-width: 0; }`) and set the group's width on the page
 class. Selects are not affected; only `type=text` / `password` without a `size` attribute.
+
+### Sub-folder deployment: never pass an API path that starts with a slash
+
+On dev-bms the app runs under `/fims-nha/`. `_shared/subfolder-prefix.php` (PHP `auto_prepend_file`, only when nginx sets
+`FIMS_SUBPATH`) puts the folder in front of every quoted string in the page that starts with `/` and a letter (`'/login'` →
+`'/fims-nha/login'`) — except a string right after a `+` (`BASE + '/x'`), because the base (`Config('API.FIMS_URL')`) already has it.
+So a request helper that takes the path as an **argument** breaks there: `af_req('GET', '/billings')` became
+`…/api/admin-fee/fims-nha/billings` (401). Locally (no sub-folder) it works, so this only shows on dev.
+
+- Join the path inside the helper and pass it without the slash: `fetch(AF_API + '/' + path)`, `af_req('GET', 'billings')`,
+  `` af_req('POST', `billings/${id}/decide`) `` — or build the URL in a template literal / after a `+`
+  (`` fetch(`${BRV_API}/list?…`) ``).
+- Fixed this way 2026-12-14: `admin-fee-page.php`, `admin-fee-rates-page.php`. **Still written the old way** (they will 401 on dev):
+  `asset-disposal-page.php` (`adp_get` / `adp_post`), `pcf-page.php` + `form/pcf-form.php` + `readone/pcf-readone.php` (`pcf_api`),
+  `special-program-fund-ledger-page.php` (`spf_req`).
 
 ### Default dev login
 
@@ -1267,6 +1288,10 @@ POST   /admin-fee/billings/submit            Accounting: every DRAFT → FOR_FMD
 POST   /admin-fee/billings/{id}/decide       FMD: {decision: APPROVED | DISAPPROVED | '' (undo), remarks}
 POST   /admin-fee/billings/return            FMD: every FOR_FMD row decided → APPROVED / DISAPPROVED
 GET    /admin-fee/dv-data/{id}               the Admin Fee DV form fill for one APPROVED billing, incl. rfa_allocation_ids (Accounting)
+GET    /admin-fee/schedule                   read-only Administration Fee Schedule of one fund for a period (?program_code=&sub_program_code=
+                                             &from=YYYY-MM&to=YYYY-MM; default this quarter, max 24 months) — plan AFEE-SCHED-1210, see below
+GET    /admin-fee/schedule/export            the same schedule as an .xlsx download, JSON {success, filename, mime, data base64}; extra
+                                             params: expenses (Less: Admin Expenses, ≥ 0; ignored while hidden), prepared_/reviewed_/certified_ name + position
 
 FTLA Request Memo (app/routes/ftla.php, registered before /ftla/{id}):
 GET    /ftla/allocations?type=RFA|LAA        Approved RFAs / LAAs for the dropdowns (RFA: + budget / paid / remaining)
@@ -1274,6 +1299,32 @@ GET    /ftla/memo/defaults                   the Type options + the user's defau
 POST   /ftla/memo   POST /ftla/memo/{id}     save the memo as a Draft FTLA; ?submit=1 = Submit to Treasury (locks it)
 GET    /ftla/memo/{id}   GET /ftla/memo/list one memo / the memos (?memo_status=&search=&page=&page_size=) — not used by the page
 ```
+
+Administration Fee Schedule (`AdminFeeService::schedule()` + `scheduleXlsx()`, 2026-12-10; steps 1–3 of plan AFEE-SCHED-1210).
+On `admin-fee-page.php` the header button **Export Schedule (.xlsx)** opens a modal: fund (the `funds` list of `GET /admin-fee/schedule`),
+period (quarter + year, or Custom months), admin expenses, three signatories (name + position, kept in localStorage
+`fims.adminFee.scheduleSignatories`; default positions Sr. Corporate Accountant / Chief Corporate Accountant / Division Manager, BAPD);
+"Download (.xlsx)" calls the export route and saves the base64 file as a blob. The modal is 90% of the screen
+(`u-modal-w-90 u-modal-h-90`, split body: the form left, a **live preview** right). The preview re-reads `GET /admin-fee/schedule` when the fund
+or period changes (debounced; a late answer for an older choice is dropped) and redraws on every expenses / signatory keystroke, with
+the same rows, columns, labels and footnotes as `scheduleXlsx()` (`af_xRender()` — change both together). Zoom 100% / 75% / Fit to width.
+Sheet styles: the shared `.nha-xls*` classes in nha-fims.css (Excel look: header fill D9E1F2, grand total FFF2CC, Arial). It rebuilds BAPD's Excel schedule "Administration Fee of «fund» / For the period …":
+- **Fund** = program › sub-program for now (`program_code`, `sub_program_code`; Accounting still has to say what a "fund" is). `funds` lists
+  the program / sub-programs that have billings.
+- **Months**: every month of the period, each with its lines (billing DVs *released* that month, any row status) and a subtotal; an empty
+  month is still listed. **Prior**: billing DVs released before the period that FMD approved within it, or that FMD disapproved (no
+  available fund — carried until collected).
+- **Line**: date (release), JEV no. (the billing DV's own SETUP JEV), DV no., check no. (`fims.checks`), RFA, SARO (`fund_tracking.dv_id`),
+  region (billing office → project office → first RFA's office; district → its region), payee, project, particulars, amount (gross),
+  fee (`fee_amount`; `below_rate` when under gross × rate), with_fund (APPROVED) / no_fund (DISAPPROVED), remarks (status, FMD remarks,
+  Admin Fee DV, FTLA memo).
+- **Totals**: period, prior, total; `to_collect` = the with-fund total (admin expenses are deducted at export time).
+- **xlsx** (`scheduleXlsx()`, `XlsxWriter`, one sheet "Admin Fee Schedule", A4 landscape fit-to-width, frozen below the header):
+  title + "For the period …" → 15-column header (row 4) → per month a label row, its lines (or "No transactions") and "Total «Month»"
+  → "ADDITIONAL (FROM PRIOR PERIODS)" when there are prior lines → TOTAL DISBURSEMENTS FOR THE PERIOD, Less: Admin Expenses,
+  ADMIN FEE TO BE COLLECTED (= with-fund total − expenses) → footnotes (MC 2016-050; below-rate note; pending-lines note) →
+  Prepared / Reviewed / Certified correct signatories. Filename "Admin Fee - «fund» - «period».xlsx". xlsx only (no PDF).
+- **Hidden for now** (2026-12-14): `AdminFeeService::SHOW_ADMIN_EXPENSES = false` — the modal hides the admin expenses field, the preview and the file leave out the "Less: Admin Expenses" row, `?expenses=` is ignored, and ADMIN FEE TO BE COLLECTED = the with-fund total. `GET /admin-fee/schedule` returns the flag as `show_expenses`; set the constant to `true` to bring all three back.
 
 **Who may act** — by office (`uac.users.rc_id`, `GlobalService::getUserRcScope()`), **not** by user level, the same as the DV chain:
 Accounting RC `012` selects, submits, removes, maintains the rate and creates the DV; FMD RC `013` approves / disapproves and sends back;
@@ -1349,7 +1400,7 @@ includes `app/pages/expense-processing-page.php`, plus menu item 993 and the use
 
 | Piece | Files |
 |---|---|
-| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the Stage filter. Filters: fiscal year (defaults to the latest), type DV / JEV, stage, expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row |
+| Page | `app/pages/expense-processing-page.php` (root `#ep-root`, prefix `ep_`). Stage KPI cards: In Process, For Payment, Paid / Posted, Total; clicking one sets the stage filter, labelled **Status**. Filters: fiscal year (defaults to the latest), status (the stage), expense group 5-01 … 5-05, book, date range, search. A client-paged table (20 rows) with Open DV (`Voucher?dv=`) / Open JEV (`JournalEntryVoucher?view_jev=&status=`). Excel (ExcelJS) of every filtered row. The Type (DV / JEV) filter was removed 2026-12-14; the table still shows a Type column, and the API still accepts `kind` |
 | API | `app/routes/expense_processing.php`: `GET /expense-processing/filters`, `GET /expense-processing/list` (rows + totals per stage) |
 | Service | `app/services/ExpenseProcessingService.php` |
 

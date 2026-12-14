@@ -70,6 +70,37 @@ class BalanceSheetService
     // row on the page and, here, to know which account a computed "Net Value" row pairs with.
     private const CONTRA_PATTERN = '/^(Accumulated Depreciation|Allowance for Impairment)/i';
 
+    // "Notes" column of the Condensed Statement of Financial Position — the Note-to-Financial-
+    // Statements number shown beside each group, per the COA-NHA printed format. Keyed by the
+    // normalized group title (noteKey(): lowercased, non-alphanumerics stripped). These numbers
+    // follow the NHA notes-to-FS presentation; adjust here if Accounting renumbers the notes.
+    private const NOTE_MAP = [
+        'cashandcashequivalents'      => '6',
+        'receivables'                 => '7',
+        'inventories'                 => '8',
+        'othercurrentassets'          => '9',
+        'investments'                 => '10',
+        'investmentproperty'          => '11',
+        'propertyplantandequipment'   => '12',
+        'othernoncurrentassets'       => '13',
+        'financialliabilities'        => '14',
+        'interagencypayables'         => '15',
+        'trustliabilities'            => '16',
+        'billsbondsloanspayable'      => '17',
+        'otherpayables'               => '18',
+        'deferredcreditsunearnedincome'        => '19',
+        'deferredcreditsunearnedrevenueincome' => '19',   // live chart title variant
+        'provisions'                  => '20',
+        'governmentequity'            => '21',
+    ];
+
+    // "Other Assets" is one chart group used in both asset sections; its note differs by section
+    // (Other Current Assets = 9, Other Non-Current Assets = 13 in the COA format). Keyed by section.
+    private const NOTE_MAP_BY_SECTION = [
+        'current_assets'     => ['otherassets' => '9'],
+        'non_current_assets' => ['otherassets' => '13'],
+    ];
+
     /** The recursive CTEs shared by both queries below: every leaf's GL-level ancestor (gl_of),
      *  plus its level-2 group and level-3 subgroup (nullable), by depth from the class root. */
     private function hierarchyCte(): string
@@ -330,6 +361,13 @@ class BalanceSheetService
         return ((int) $p[0]) . '-' . ($p[1] ?? '00');
     }
 
+    /** Normalize a group title for NOTE_MAP lookup: lowercase, drop every non-alphanumeric
+     *  (so "Property, Plant and Equipment" -> "propertyplantandequipment"). */
+    private function noteKey(?string $title): string
+    {
+        return preg_replace('/[^a-z0-9]/', '', strtolower((string) $title));
+    }
+
     /**
      * Consolidated Statement of Financial Position — one column per fims.books entity
      * (Main Office, CISFA, NGC, MPLC/PPMO) side by side, plus a TOTAL column, "as at" one
@@ -518,15 +556,19 @@ class BalanceSheetService
                 if ($viewMode !== 'detailed') {
                     $g['subgroups'] = [];
                 }
+                // "condensed" shows a Notes column (COA "Condensed Statements of Financial Position")
+                // referencing the Notes to Financial Statements — a per-group number (see NOTE_MAP),
+                // with a section-specific fallback for titles reused across sections ("Other Assets").
+                if ($viewMode === 'condensed') {
+                    $nk = $this->noteKey($g['group_title']);
+                    $g['note'] = self::NOTE_MAP[$nk]
+                        ?? (self::NOTE_MAP_BY_SECTION[$s['key']][$nk] ?? '');
+                }
             }
             unset($g);
             $s['groups']        = array_values($s['groups']);
             $s['subtotal']      = round($s['subtotal'], 2);
             $s['prev_subtotal'] = round($s['prev_subtotal'], 2);
-            // "condensed" drops the groups too, down to just the section total (e.g. "Total Current Assets").
-            if ($viewMode === 'condensed') {
-                $s['groups'] = [];
-            }
         }
         unset($s);
 

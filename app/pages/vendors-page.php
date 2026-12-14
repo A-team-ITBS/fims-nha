@@ -449,7 +449,7 @@ function vnd_actionMenu(r) {
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                 Edit
             </a>
-            <a class="nha-menu-item" href="javascript:void(0);" onclick="vnd_closeMenus();vnd_openSlModal(${id}, '${vnd_escAttr(r.coa_account_id)}', '${vnd_escAttr(r.sl_code || '')}');">
+            <a class="nha-menu-item" href="javascript:void(0);" onclick="vnd_closeMenus();vnd_openSlModal(${id}, '${vnd_escAttr(r.coa_account_id)}', '${vnd_escAttr(r.sl_code || '')}', '${vnd_escAttr(r.vendor_name || '')}');">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.658 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
                 Link SL
             </a>
@@ -763,6 +763,11 @@ async function vnd_formLoadSlCodesForAccount(accountId, preselectId = null) {
         if (!json.success || !json.data?.length) {
             $vnd('vnd-form-sl-empty-note').style.display = 'block';
             $vnd('vnd-form-sl-dropdown').style.display = 'none';
+            // No SL in the chart of accounts yet: auto-fill the create field with the vendor name.
+            const vendorName = ($vnd('vnd-vendor-name')?.value || '').trim();
+            if (!$vnd('vnd-form-sl-new-title').value.trim() && vendorName) {
+                $vnd('vnd-form-sl-new-title').value = vendorName;
+            }
             return;
         }
 
@@ -875,8 +880,10 @@ async function vnd_formCreateSlAccount() {
 }
 
 /* ── SL Modal Functions ─────────────────────────────────────── */
-function vnd_openSlModal(vendorId, accountId, currentSl) {
+let vnd_slVendorName = '';
+function vnd_openSlModal(vendorId, accountId, currentSl, vendorName = '') {
     $vnd('vnd-sl-vendor-id').value = vendorId;
+    vnd_slVendorName = vendorName || '';
 
     // Reset GL section
     $vnd('vnd-sl-gl-account-id').value = '';
@@ -1014,6 +1021,10 @@ async function vnd_loadSlCodesForAccount(accountId, preselectId = null) {
             // Quiet inline note instead of an overlapping dropdown box.
             $vnd('vnd-sl-empty-note').style.display = 'block';
             $vnd('vnd-sl-dropdown').style.display = 'none';
+            // No SL in the chart of accounts yet: auto-fill the create field with the vendor name.
+            if (!$vnd('vnd-sl-new-title').value.trim() && vnd_slVendorName) {
+                $vnd('vnd-sl-new-title').value = vnd_slVendorName;
+            }
             return;
         }
 

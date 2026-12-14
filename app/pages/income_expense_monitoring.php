@@ -6,9 +6,12 @@ namespace PHPMaker2024\FIMS;
  * income-expense-monitoring-page.php — Income and Expense Monitoring (page IncomeExpenseMonitoringPage; API
  * app/routes/income_expense_monitoring.php → IncomeExpenseMonitoringService). Read-only, GL-based.
  * Total revenue, expenses and surplus / (deficit) per departmental book — the 17 regional offices (their districts roll up) and the
- * head-office staff departments (under their groups) — and per book (Main Office, CISFA, NGC, MPLC / PPMO), with the consolidated
- * total on top. Same figures as the Income Statement (posted GL, revenue 4-… / expenses 5-…, subsidy 4-03 apart, Closing Entry out).
- * Click an office or a book → its revenue / expense accounts and its JEVs.
+ * head-office staff departments (under their groups) — with the consolidated total on top. Same figures as the Income Statement (posted
+ * GL, revenue 4-… / expenses 5-…, subsidy 4-03 apart, Closing Entry out). Click an office → its revenue / expense accounts and its JEVs.
+ * Offices only (2026-12-14, user request: the "By Book" tab, the Excel "By Book" sheet and the "Show" filter were removed); the Book filter
+ * still narrows the figures to one book.
+ * Pagination (2026-12-14, like the Chart of Accounts): 20 tree rows a page, counted over the rows that are open (a closed group's
+ * offices don't count); the TOTAL — CONSOLIDATED row stays on top of every page. The Excel still has every office.
  */
 $_iem_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
@@ -30,10 +33,10 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">Income and Expense Monitoring</h1>
-            <p class="app-page-subtitle">Total revenue, expenses and surplus / (deficit) per departmental book (17 regional offices and the staff departments) and per book, from the posted General Ledger</p>
+            <p class="app-page-subtitle">Total revenue, expenses and surplus / (deficit) per departmental book (17 regional offices and the staff departments), from the posted General Ledger</p>
         </div>
         <div class="app-page-header-actions">
-            <button id="iem-excel" type="button" class="nha-btn-hdr" title="Preview, then download both views as Excel (.xlsx)">
+            <button id="iem-excel" type="button" class="nha-btn-hdr" title="Preview, then download the offices as Excel (.xlsx)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
                 Excel
             </button>
@@ -77,13 +80,6 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
                 <label class="nha-filter-label" for="iem-f-book">Book</label>
                 <select id="iem-f-book" class="nha-filter-select"><option value="">All Books</option></select>
             </div>
-            <div class="nha-filter-group">
-                <label class="nha-filter-label" for="iem-f-show">Show</label>
-                <select id="iem-f-show" class="nha-filter-select">
-                    <option value="">All offices</option>
-                    <option value="posted">Offices with postings only</option>
-                </select>
-            </div>
             <div class="nha-filter-group nha-filter-group-search">
                 <label class="nha-filter-label" for="iem-f-q">Search</label>
                 <div class="nha-filter-search-wrap">
@@ -96,14 +92,9 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
         </div>
     </div>
 
-    <div class="nha-tabs no-print" role="tablist">
-        <button type="button" class="nha-tab active" data-view="office" role="tab">By Office (Departmental)</button>
-        <button type="button" class="nha-tab" data-view="book" role="tab">By Book</button>
-    </div>
-
     <div class="nha-table-wrap">
         <div class="nha-tbl-bar">
-            <span class="nha-tbl-bar-hint" id="iem-hint">Click an office to see its revenue and expense accounts and its JEVs.</span>
+            <span class="nha-tbl-bar-hint" id="iem-hint">Click an office to see its revenue and expense accounts and its JEVs. A regional office includes its district offices; a group includes its departments.</span>
             <div class="nha-tbl-bar-tools" id="iem-tree-tools">
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="iem-expand">Expand all</button>
                 <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" id="iem-collapse">Collapse all</button>
@@ -124,6 +115,14 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
                 <tbody id="iem-body"><tr><td colspan="8"><div class="nha-loader"><span class="nha-spinner-sm"></span> Loading…</div></td></tr></tbody>
             </table>
         </div>
+        <div class="nha-pag-wrap no-print">
+            <span class="nha-pag-info">Showing <strong><span id="iem-page-from">0</span>–<span id="iem-page-to">0</span></strong> of <strong><span id="iem-page-total">0</span></strong> row(s)</span>
+            <div class="nha-pag-btns" id="iem-pagination" hidden>
+                <button type="button" class="nha-pag-btn" id="iem-page-prev">← Previous</button>
+                <span class="nha-pag-info" id="iem-page-info">Page 1</span>
+                <button type="button" class="nha-pag-btn" id="iem-page-next">Next →</button>
+            </div>
+        </div>
         <p class="nha-tbl-note" id="iem-note"></p>
     </div>
 
@@ -141,7 +140,6 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
                         <button type="button" class="nha-btn nha-btn-primary" id="iem-xp-download" disabled>Download Excel</button>
                     </span>
                 </div>
-                <div class="nha-tabs" id="iem-xp-tabs" role="tablist" aria-label="Sheets"></div>
                 <div class="nha-xp-stage">
                     <div class="nha-xp-msg" id="iem-xp-msg">Loading preview&hellip;</div>
                     <div class="nha-xp-sheet" id="iem-xp-sheet" hidden></div>
@@ -171,7 +169,8 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
 const IEM_API = <?= json_encode($_iem_api) ?>;
 const IEM_JEV = <?= json_encode(GetUrl('JournalEntryVoucher')) ?>;   // ?view_jev=<jev_id>&status=<code> opens the JEV
 const $iem = id => document.getElementById(id);
-const iem = { data: null, view: 'office', open: new Set(), allOpen: true, seq: 0, timer: null };
+const iem = { data: null, open: new Set(), allOpen: true, seq: 0, timer: null, page: 1 };
+const IEM_PAGE_SIZE = 20;   // tree rows a page (the TOTAL row is extra, on every page)
 const IEM_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const iem_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -224,6 +223,7 @@ async function iem_load() {
         const r = await iem_req('income-expense-monitoring/summary', iem_filters());
         if (seq !== iem.seq) return;
         iem.data = r.data;
+        iem.page = 1;
         iem_kpis();
         iem_note();
         iem_render();
@@ -232,6 +232,7 @@ async function iem_load() {
         iem.data = null;
         $iem('iem-body').innerHTML = `<tr><td colspan="8"><div class="nha-error">${iem_esc(e.message)}</div></td></tr>`;
         $iem('iem-note').innerHTML = '';
+        iem_pager(0);
     }
 }
 function iem_kpis() {
@@ -256,16 +257,16 @@ function iem_note() {
     $iem('iem-note').innerHTML = parts.join(' ');
 }
 
-// ── the table: offices (a tree) or books ──
+// ── the table: the offices, as a tree ──
 const iem_q = () => $iem('iem-f-q').value.trim().toLowerCase();
-// the tree after the search and "with postings only": a node stays when it (or a node under it) matches
+// the tree after the search: a node stays when it (or a node under it) matches; a matching office keeps all its children
 function iem_filterTree(nodes) {
-    const q = iem_q(), postedOnly = $iem('iem-f-show').value === 'posted';
+    const q = iem_q();
     const keep = n => {
         const kids = iem_filterTree(n.children || []);
-        const self = (!q || `${n.code} ${n.label}`.toLowerCase().includes(q)) && (!postedOnly || n.lines > 0);
+        const self = !q || `${n.code} ${n.label}`.toLowerCase().includes(q);
         if (n.type === 'section') return kids.length ? { ...n, children: kids } : null;
-        if (self) return { ...n, children: q ? (n.children || []).filter(c => !postedOnly || c.lines > 0) : kids };
+        if (self) return { ...n, children: q ? (n.children || []) : kids };
         return kids.length ? { ...n, children: kids } : null;
     };
     return nodes.map(keep).filter(Boolean);
@@ -278,7 +279,7 @@ const iem_cells = n => `<td class="amt-cell u-nowrap">${iem_amt(n.revenue)}</td>
     <td class="amt-cell u-nowrap">${iem_amt(n.surplus_before_subsidy)}</td><td class="amt-cell u-nowrap">${iem_amt(n.subsidy)}</td>
     <td class="amt-cell u-nowrap"><b>${iem_amt(n.surplus)}</b></td>`;
 // the detail scope of a row (none for a section)
-const iem_scope = n => ({ office: `rc:${n.key}`, own: `own:${n.key}`, none: '__none', book: `book:${n.key}`, total: 'all' }[n.type] || '');
+const iem_scope = n => ({ office: `rc:${n.key}`, own: `own:${n.key}`, none: '__none', total: 'all' }[n.type] || '');
 const IEM_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 const IEM_VIEW_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const iem_actions = n => {
@@ -294,20 +295,7 @@ const iem_totalRow = () => { const t = { ...iem.data.totals, type: 'total', key:
     return `<tr class="nha-tree-total nha-tree-row" data-scope="all" tabindex="0"><td></td><td>TOTAL — CONSOLIDATED</td>${iem_cells(t)}${iem_actions(t)}</tr>`; };
 function iem_render() {
     if (!iem.data) return;
-    const office = iem.view === 'office';
-    $iem('iem-th-name').textContent = office ? 'Office' : 'Book';
-    $iem('iem-tree-tools').hidden = !office;
-    $iem('iem-hint').textContent = office
-        ? 'Click an office to see its revenue and expense accounts and its JEVs. A regional office includes its district offices; a group includes its departments.'
-        : 'Click a book to see its revenue and expense accounts and its JEVs.';
-    const rows = [iem_totalRow()];
-    if (!office) {
-        iem.data.books.forEach(b => rows.push(`<tr class="nha-tree-row" data-scope="${iem_esc(iem_scope(b))}" tabindex="0">
-            <td class="nha-tree-code">${iem_esc(b.code)}</td><td class="nha-tree-name" style="--d:0">${iem_esc(b.label)}
-            <span class="nha-tree-sub">${b.lines} posted line${b.lines === 1 ? '' : 's'}</span></td>${iem_cells(b)}${iem_actions(b)}</tr>`));
-        $iem('iem-body').innerHTML = rows.join('');
-        return;
-    }
+    const rows = [];   // the open tree rows; one page of them is drawn under the TOTAL row
     const tree = iem_filterTree(iem.data.offices);
     if (iem.allOpen) { iem.open = new Set(iem_paths(iem.data.offices)); iem.allOpen = false; }   // fully open: every responsibility center shows
     const forceOpen = !!iem_q();
@@ -324,9 +312,25 @@ function iem_render() {
         if (kids && open) walk(n.children, d + 1, p);
     });
     walk(tree, 0, '');
-    if (!tree.length) rows.push('<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><div class="nha-empty-title">No office matches the search.</div></div></td></tr>');
-    $iem('iem-body').innerHTML = rows.join('');
+    iem_pager(rows.length);
+    const start = (iem.page - 1) * IEM_PAGE_SIZE;
+    const page = rows.slice(start, start + IEM_PAGE_SIZE);
+    if (!tree.length) page.push('<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><div class="nha-empty-title">No office matches the search.</div></div></td></tr>');
+    $iem('iem-body').innerHTML = iem_totalRow() + page.join('');
 }
+// "Showing X–Y of Z row(s)" and ← Previous · Page N of M · Next → (hidden when everything fits on one page) — like the Chart of Accounts
+function iem_pager(total) {
+    const last = Math.max(1, Math.ceil(total / IEM_PAGE_SIZE));
+    iem.page = Math.min(Math.max(1, iem.page), last);
+    $iem('iem-page-from').textContent = total ? (iem.page - 1) * IEM_PAGE_SIZE + 1 : 0;
+    $iem('iem-page-to').textContent = Math.min(iem.page * IEM_PAGE_SIZE, total);
+    $iem('iem-page-total').textContent = total;
+    $iem('iem-pagination').hidden = last <= 1;
+    $iem('iem-page-info').textContent = `Page ${iem.page} of ${last}`;
+    $iem('iem-page-prev').classList.toggle('disabled', iem.page === 1);
+    $iem('iem-page-next').classList.toggle('disabled', iem.page === last);
+}
+function iem_goPage(step) { iem.page += step; iem_render(); }
 
 // ── Actions menu (fixed position so the scrolling table never clips it) ──
 function iem_closeMenus() {
@@ -405,8 +409,8 @@ function iem_tabJevs(list, more) {
 function iem_close() { $iem('iem-overlay').classList.remove('open'); }
 
 /* ── Excel: menu-less, the same flow as the Income Statement's export — Excel → preview → Download Excel ──────────────────
-   iem_sheetModel() is the ONE source the preview and the workbook are both made from, so the two can't disagree. Two sheets:
-   By Office (every office of the tree as on screen — the search / "Show" applied — fully expanded) and By Book. Same styling as
+   iem_sheetModel() is the ONE source the preview and the workbook are both made from, so the two can't disagree. One sheet,
+   By Office: every office of the tree as on screen (the search applied), fully expanded. Same styling as
    the Income Statement's workbook: centred title lines, a #D9E1F2 header, amounts #,##0.00 with ( ) for negatives and "-" for
    zero, the TOTAL row bold with a top rule and a double bottom rule, sections in a grey band, offices indented by level. */
 const IEM_NUM = '#,##0.00;(#,##0.00);"-"';
@@ -431,13 +435,11 @@ function iem_sheetModel() {
         walk(kids, depth + 1);
     });
     walk(iem_filterTree(d.offices), 0);
-    const books = [total, ...d.books.map(b => ({ kind: 'line', code: b.code || '', title: b.label, depth: 0, values: iem_amounts(b) }))];
     return {
         stem: `Income-Expense-Monitoring_FY${d.period.fiscal_year}` + (d.period.month_from === 1 && d.period.month_to === 12 ? '' : `_M${d.period.month_from}-${d.period.month_to}`),
         info: sub,
         sheets: [
             { name: 'By Office', titleLines: titles('BY OFFICE (DEPARTMENTAL)'), head: head('Office'), rows: office },
-            { name: 'By Book', titleLines: titles('BY BOOK'), head: head('Book'), rows: books },
         ],
     };
 }
@@ -504,7 +506,6 @@ function iem_xpState(msg, err) {
 }
 function iem_xpShow(i) {
     iem_xp.sheet = i;
-    $iem('iem-xp-tabs').querySelectorAll('.nha-tab').forEach(b => b.classList.toggle('active', Number(b.dataset.sheet) === i));
     $iem('iem-xp-sheet').innerHTML = iem_xpSheetHtml(iem_xp.model.sheets[i]);
     $iem('iem-xp-sheet').hidden = false;
     $iem('iem-xp-sheet').closest('.nha-xp-stage').scrollTop = 0;
@@ -516,7 +517,6 @@ async function iem_openExcel() {
     iem_xp.file = null;
     iem_xp.model = iem_sheetModel();
     $iem('iem-xp-info').textContent = iem_xp.model.info;
-    $iem('iem-xp-tabs').innerHTML = iem_xp.model.sheets.map((sh, i) => `<button type="button" class="nha-tab" role="tab" data-sheet="${i}">${iem_esc(sh.name)}</button>`).join('');
     $iem('iem-xp-download').disabled = true;
     $iem('iem-xp-sheet').hidden = true;
     iem_xpState('Loading preview…', '');
@@ -525,7 +525,7 @@ async function iem_openExcel() {
         const buf = await iem_buildWorkbook(iem_xp.model).xlsx.writeBuffer();
         if (my !== iem_xp.seq) return;   // closed or reopened while building
         iem_xp.file = { blob: new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename: iem_xp.model.stem + '.xlsx' };
-        iem_xpShow(iem.view === 'book' ? 1 : 0);   // opens on the sheet of the tab on screen
+        iem_xpShow(0);   // the one sheet, By Office
         iem_xpState('', '');
         $iem('iem-xp-download').disabled = false;
     } catch (e) {
@@ -553,29 +553,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     await iem_loadFilters();
     iem_load();
     ['iem-f-fy', 'iem-f-from', 'iem-f-to', 'iem-f-book'].forEach(id => $iem(id).addEventListener('change', iem_load));
-    $iem('iem-f-show').addEventListener('change', iem_render);
-    $iem('iem-f-q').addEventListener('input', () => { clearTimeout(iem.timer); iem.timer = setTimeout(iem_render, 250); });
+    $iem('iem-f-q').addEventListener('input', () => { clearTimeout(iem.timer); iem.timer = setTimeout(() => { iem.page = 1; iem_render(); }, 250); });
     $iem('iem-clear').addEventListener('click', () => {
         $iem('iem-f-fy').selectedIndex = 0;
         $iem('iem-f-from').value = '1'; $iem('iem-f-to').value = '12';
-        ['iem-f-book', 'iem-f-show', 'iem-f-q'].forEach(id => { $iem(id).value = ''; });
+        ['iem-f-book', 'iem-f-q'].forEach(id => { $iem(id).value = ''; });
         iem.allOpen = true;
         iem_load();
     });
     $iem('iem-refresh').addEventListener('click', iem_load);
+    $iem('iem-page-prev').addEventListener('click', () => iem_goPage(-1));
+    $iem('iem-page-next').addEventListener('click', () => iem_goPage(1));
     $iem('iem-excel').addEventListener('click', iem_openExcel);
     $iem('iem-xp-download').addEventListener('click', iem_downloadExcel);
     $iem('iem-xp-close').addEventListener('click', iem_closeExcel);
     $iem('iem-xp-overlay').addEventListener('click', e => { if (e.target === $iem('iem-xp-overlay')) iem_closeExcel(); });
-    $iem('iem-xp-tabs').addEventListener('click', e => { const b = e.target.closest('[data-sheet]'); if (b) iem_xpShow(Number(b.dataset.sheet)); });
     $iem('iem-expand').addEventListener('click', () => { if (iem.data) { iem.open = new Set(iem_paths(iem.data.offices)); iem_render(); } });
     $iem('iem-collapse').addEventListener('click', () => { iem.open.clear(); iem_render(); });
-    document.querySelectorAll('#iem-root > .nha-tabs .nha-tab').forEach(b => b.addEventListener('click', () => {
-        document.querySelectorAll('#iem-root > .nha-tabs .nha-tab').forEach(x => x.classList.toggle('active', x === b));
-        iem.view = b.dataset.view;
-        iem_render();
-    }));
-    // a row with offices under it opens / closes; any other row (an office, a book, TOTAL) opens its detail
+    // a row with offices under it opens / closes; any other row (an office, TOTAL) opens its detail
     const onRow = tr => {
         if (!tr) return;
         if (tr.dataset.kids) {

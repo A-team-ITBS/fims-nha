@@ -725,7 +725,7 @@ class PoDrService
     }
 
     /** One entry per PO number: { po_number, iar_number, …, receipts: [ … ] } (paginated). */
-    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $dateFrom = '', string $dateTo = ''): array
+    public function fetchAlls(int $page = 1, int $limit = 10, string $search = '', string $rcId = '', string $vendorId = '', string $dateFrom = '', string $dateTo = '', string $accepted = ''): array
     {
         try {
             $where = '1=1';
@@ -761,6 +761,15 @@ class PoDrService
                 $where .= " AND EXISTS (SELECT 1 FROM fims.budget_allocation f WHERE {$rfa})";
             }
 
+            // the Inspected card (every delivery accepted — Actions → Delivery Acceptance) counts over the same search / filters, and its filter keeps only those
+            $inspected = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->h} i WHERE {$where} AND i.delivery_accepted IS TRUE", 'DB');
+            $open      = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->h} i WHERE {$where} AND i.delivery_accepted IS NOT TRUE", 'DB');   // the PO card: not delivery accepted yet
+            if ($accepted === '1') {
+                $where .= ' AND i.delivery_accepted IS TRUE';
+            } elseif ($accepted === '0') {
+                $where .= ' AND i.delivery_accepted IS NOT TRUE';
+            }
+
             $limit  = max(1, $limit);
             $page   = max(1, $page);
             $offset = ($page - 1) * $limit;
@@ -793,7 +802,7 @@ class PoDrService
             return [
                 'success'    => true,
                 'data'       => $data,
-                'summary'    => ['total_po_amount' => round($sumPo, 2), 'total_dr_amount' => round($sumDr, 2)],
+                'summary'    => ['total_po_amount' => round($sumPo, 2), 'total_dr_amount' => round($sumDr, 2), 'inspected' => $inspected, 'po' => $open],
                 'pagination' => [
                     'total'        => $total,
                     'per_page'     => $limit,

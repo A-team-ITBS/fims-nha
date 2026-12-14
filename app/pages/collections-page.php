@@ -18,9 +18,8 @@
 
 namespace PHPMaker2024\FIMS;
 
-$colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
 ?>
-<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= $colCssVer ?>" />
+<link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 
 <div class="fims-wrap" id="colModule">
 
@@ -41,7 +40,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
          screens. Type + Detail columns carry what used to be two different
          table shapes (GL Account for a Collection line, Bank Account +
          Period Covered + Swept for a Deposit line). -->
-    <div class="fims-stat-grid" id="colStats" style="grid-template-columns:repeat(4,1fr)">
+    <div class="fims-stat-grid" id="colStats">
         <div class="fims-stat-card fims-card-blue">
             <div class="fims-stat-top"><span class="fims-stat-label">Collection Lines</span><span class="fims-stat-icon"><i class="fas fa-file-alt"></i></span></div>
             <div class="fims-stat-value" data-kpi="collections_total">0</div>
@@ -62,13 +61,13 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     <div class="fims-table-panel">
         <div class="fims-panel-header">
             <div class="fims-panel-title" id="colSubtitle">Collections &amp; Deposits (0)</div>
-            <div style="display:flex;gap:8px;align-items:center;">
-                <select class="fims-select fims-input-sm" id="colTypeFilter" style="width:140px;">
+            <div class="col-hdr-tools">
+                <select class="fims-select fims-input-sm" id="colTypeFilter">
                     <option value="">All Types</option>
                     <option value="collection">Collections</option>
                     <option value="deposit">Deposits</option>
                 </select>
-                <input type="text" class="fims-input fims-input-sm" id="colSearch" placeholder="Search Collecting Office, Region, GL Account, or Bank…" style="max-width:300px;">
+                <input type="text" class="fims-input fims-input-sm" id="colSearch" placeholder="Search Collecting Office, Region, GL Account, or Bank…">
                 <button type="button" class="fims-btn fims-btn-primary fims-btn-sm" id="colRegisterBtn">
                     <i class="fas fa-plus mr-1"></i>Register Collection / Deposit
                 </button>
@@ -78,18 +77,53 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             <table class="fims-table" id="colTable">
                 <thead>
                     <tr>
-                        <th style="width:36px">#</th>
+                        <th>#</th>
                         <th>Date</th>
                         <th>Region / Office</th>
                         <th>Collecting Office</th>
-                        <th style="width:90px">Type</th>
+                        <th>Type</th>
                         <th>Detail</th>
                         <th class="text-right">Amount</th>
-                        <th class="text-center" style="width:80px">Swept</th>
-                        <th class="text-center" style="width:80px">Actions</th>
+                        <th class="text-center">Swept</th>
+                        <th class="text-center">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="colTableBody"><tr class="fims-empty"><td colspan="9">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════
+         Monthly Collections — one row per Region/Office per calendar month
+         (collection_reports' own total_collections/total_deposits, summed —
+         see CollectionsService::getMonthlySummary()), a bird's-eye view on
+         top of the flat line-by-line register above.
+    ══════════════════════════════════════════════ -->
+    <div class="fims-table-panel col-panel-gap">
+        <div class="fims-panel-header">
+            <div class="fims-panel-title">Monthly Collections</div>
+            <div class="col-hdr-tools">
+                <select class="fims-select fims-input-sm" id="colMonthlyRc">
+                    <option value="">All Regions / Offices</option>
+                </select>
+                <select class="fims-select fims-input-sm" id="colMonthlyYear">
+                    <option value="">All Years</option>
+                </select>
+            </div>
+        </div>
+        <div class="fims-table-wrap">
+            <table class="fims-table" id="colMonthlyTable">
+                <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th>Region / Office</th>
+                        <th class="text-center">Reports</th>
+                        <th class="text-right">Total Collections</th>
+                        <th class="text-right">Total Deposits</th>
+                        <th class="text-right">Net</th>
+                    </tr>
+                </thead>
+                <tbody id="colMonthlyTableBody"><tr class="fims-empty"><td colspan="6">Loading…</td></tr></tbody>
             </table>
         </div>
     </div>
@@ -99,7 +133,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-col-report" style="display:none;">
         <div class="fims-modal-dialog u-modal-2xl">
-            <div class="fims-modal-content" style="max-height:92vh;">
+            <div class="fims-modal-content col-modal-tall">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Register Collection &amp; Deposit</div></div>
                     <button class="fims-modal-close" data-close="m-col-report">&times;</button>
@@ -108,7 +142,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <input type="hidden" id="col_report_id">
 
                     <div class="fims-form-section-title">Report Details</div>
-                    <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;">
+                    <div class="fims-form-grid col-grid-report">
                         <div class="fims-form-group">
                             <label class="fims-label">Region / Office *</label>
                             <select class="fims-select" id="col_rc_id">
@@ -131,6 +165,17 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                             <input type="text" class="fims-input" id="col_collecting_office">
                         </div>
                         <div class="fims-form-group">
+                            <!-- A Collecting Officer's report is still daily under the hood
+                                 (report_date stays a real date — CollectionsService's docblock,
+                                 Monthly Collections' own grouping just sums these up afterward) —
+                                 this Month field is purely a faster way to fill Date when a report
+                                 is effectively "for this month" rather than a specific day: picking
+                                 one sets Date to that month's last day, which stays independently
+                                 editable afterward if a different exact day is meant instead. -->
+                            <label class="fims-label">Month</label>
+                            <input type="month" class="fims-input" id="col_report_month">
+                        </div>
+                        <div class="fims-form-group">
                             <label class="fims-label">Date *</label>
                             <input type="date" class="fims-input" id="col_report_date">
                         </div>
@@ -147,15 +192,15 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                          (it only requires AT LEAST ONE of the two sections to have a
                          line, not both). -->
                     <div id="col-lines-section">
-                        <div class="fims-form-section-title" style="margin-top:14px;">Collection(s)</div>
-                        <div style="overflow-x:auto;">
-                            <table class="fims-table" id="col-lines-table" style="table-layout:fixed;width:100%;min-width:420px;">
-                                <thead><tr><th>Account Code</th><th style="width:160px">Amount</th><th style="width:56px"></th></tr></thead>
+                        <div class="fims-form-section-title col-sec-gap">Collection(s)</div>
+                        <div class="col-x-scroll">
+                            <table class="fims-table" id="col-lines-table">
+                                <thead><tr><th>Account Code</th><th>Amount</th><th></th></tr></thead>
                                 <tbody id="col-lines-body"></tbody>
                             </table>
                         </div>
-                        <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="col-lines-add-btn" style="margin-top:10px;"><i class="fas fa-plus mr-1"></i>Add Line</button>
-                        <div style="text-align:right;font-size:13px;font-weight:700;margin-top:6px;">
+                        <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="col-lines-add-btn"><i class="fas fa-plus mr-1"></i>Add Line</button>
+                        <div class="col-total">
                             Total: <span id="col-lines-total">₱0.00</span>
                         </div>
                     </div>
@@ -165,26 +210,26 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                          "optional, not hidden-to-become-optional" reasoning as
                          col-lines-section above. -->
                     <div id="col-deposits-section">
-                        <div style="display:grid;grid-template-columns:1fr 380px;gap:16px;align-items:start;">
-                            <div style="min-width:0;">
-                                <div class="fims-form-section-title" style="margin-top:14px;">Deposit</div>
-                                <div style="overflow-x:auto;">
-                                    <table class="fims-table" id="col-deposits-table" style="table-layout:fixed;width:100%;min-width:720px;">
+                        <div class="col-dep-grid">
+                            <div class="col-min0">
+                                <div class="fims-form-section-title col-sec-gap">Deposit</div>
+                                <div class="col-x-scroll">
+                                    <table class="fims-table" id="col-deposits-table">
                                         <thead>
                                             <tr>
                                                 <th>Bank</th>
-                                                <th style="width:135px">Period From</th>
-                                                <th style="width:135px">Period To</th>
-                                                <th style="width:130px">Amount</th>
-                                                <th style="width:170px">Deposit Slip</th>
-                                                <th style="width:56px"></th>
+                                                <th>Period From</th>
+                                                <th>Period To</th>
+                                                <th>Amount</th>
+                                                <th>Deposit Slip</th>
+                                                <th></th>
                                             </tr>
                                         </thead>
                                         <tbody id="col-deposits-body"></tbody>
                                     </table>
                                 </div>
-                                <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="col-deposits-add-btn" style="margin-top:10px;"><i class="fas fa-plus mr-1"></i>Add Line</button>
-                                <div style="text-align:right;font-size:13px;font-weight:700;margin-top:6px;">
+                                <button type="button" class="fims-btn fims-btn-outline fims-btn-sm" id="col-deposits-add-btn"><i class="fas fa-plus mr-1"></i>Add Line</button>
+                                <div class="col-total">
                                     Total: <span id="col-deposits-total">₱0.00</span>
                                 </div>
                             </div>
@@ -198,10 +243,22 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                                  change (colOnRegionChange()) — never submitted itself,
                                  purely informational. Sits beside the Deposit table rather
                                  than above it so both are visible at once while entering lines. -->
-                            <div style="min-width:0;border-left:1px solid var(--fims-border,#E5E7EB);padding-left:16px;">
-                                <div class="fims-form-section-title" style="margin-top:14px;">Collected Collections in this Region</div>
-                                <div id="col-collected-summary" style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-bottom:6px;">Select a Region/Office above to view its collected collections.</div>
-                                <div class="fims-table-wrap" style="max-height:320px;overflow-y:auto;">
+                            <div class="col-side">
+                                <!-- Same bird's-eye grouping as the Monthly Collections panel on the main page
+                                     (CollectionsService::getMonthlySummary()), just scoped to this Region/Office
+                                     only — a quick "how much has this region collected/deposited per month so
+                                     far" reference while registering, instead of only the flat line-by-line list
+                                     below it. ── -->
+                                <div class="fims-form-section-title col-sec-gap">Monthly Collections (this Region)</div>
+                                <div class="fims-table-wrap col-scroll-160">
+                                    <table class="fims-table">
+                                        <thead><tr><th>Month</th><th class="text-right">Collections</th><th class="text-right">Deposits</th></tr></thead>
+                                        <tbody id="col-monthly-for-region-body"><tr class="fims-empty"><td colspan="3">—</td></tr></tbody>
+                                    </table>
+                                </div>
+                                <div class="fims-form-section-title">Collected Collections in this Region</div>
+                                <div id="col-collected-summary" class="col-muted-sm">Select a Region/Office above to view its collected collections.</div>
+                                <div class="fims-table-wrap col-scroll-320">
                                     <table class="fims-table">
                                         <thead><tr><th>Date</th><th>GL Account</th><th class="text-right">Amount</th><th>Status</th></tr></thead>
                                         <tbody id="col-collected-list-body"><tr class="fims-empty"><td colspan="4">—</td></tr></tbody>
@@ -226,7 +283,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-col-preview" style="display:none;">
         <div class="fims-modal-dialog u-modal-2xl">
-            <div class="fims-modal-content" style="max-height:92vh;">
+            <div class="fims-modal-content col-modal-tall">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Preview — Review before saving</div></div>
                     <button class="fims-modal-close" data-close="m-col-preview">&times;</button>
@@ -256,10 +313,10 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     <button class="fims-modal-close" data-close="m-col-jev">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <div id="colJevAlready" style="display:none;padding:10px 14px;border-radius:8px;background:var(--fims-success-soft,#E4F6EC);color:var(--fims-success,#1D8A4C);font-size:13px;margin-bottom:12px;"></div>
-                    <div id="colJevWarnings" style="display:none;padding:10px 14px;border-radius:8px;background:var(--fims-warning-soft,#FDF3E0);color:var(--fims-warning,#B8860B);font-size:13px;margin-bottom:12px;"></div>
+                    <div id="colJevAlready" class="col-alert col-alert-ok" hidden></div>
+                    <div id="colJevWarnings" class="col-alert col-alert-warn" hidden></div>
                     <div id="colJevForm">
-                        <div class="fims-form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+                        <div class="fims-form-grid col-grid-3">
                             <div class="fims-form-group">
                                 <label class="fims-label">JEV Date</label>
                                 <input type="text" class="fims-input" id="colJevDate" disabled>
@@ -268,15 +325,15 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                                 <label class="fims-label">Book *</label>
                                 <select class="fims-select" id="colJevBook"><option value="">Select a book…</option></select>
                             </div>
-                            <div class="fims-form-group" style="grid-column:span 1;">
+                            <div class="fims-form-group">
                                 <label class="fims-label">Particulars</label>
                                 <input type="text" class="fims-input" id="colJevParticulars">
                             </div>
                         </div>
-                        <table class="fims-table" style="margin-top:12px;">
-                            <thead><tr><th>Account</th><th class="text-right" style="width:140px">Debit</th><th class="text-right" style="width:140px">Credit</th></tr></thead>
+                        <table class="fims-table col-mt-12">
+                            <thead><tr><th>Account</th><th class="text-right col-th-140">Debit</th><th class="text-right col-th-140">Credit</th></tr></thead>
                             <tbody id="colJevLinesBody"></tbody>
-                            <tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right" id="colJevTotalDebit">₱0.00</td><td class="text-right" id="colJevTotalCredit">₱0.00</td></tr></tfoot>
+                            <tfoot><tr class="col-tfoot-total"><td>Total</td><td class="text-right" id="colJevTotalDebit">₱0.00</td><td class="text-right" id="colJevTotalCredit">₱0.00</td></tr></tfoot>
                         </table>
                     </div>
                 </div>
@@ -288,7 +345,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         </div>
     </div>
 
-    <div id="colToast" style="display:none;position:fixed;bottom:20px;right:20px;padding:12px 18px;border-radius:8px;color:#fff;font-size:14px;z-index:9999;"></div>
+    <div id="colToast" class="col-toast" hidden></div>
 
 </div>
 
@@ -320,6 +377,78 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
 #colModule #col-lines-table td:last-child, #colModule #col-deposits-table td:last-child {
     padding:6px 8px; text-align:center;
 }
+
+/* ── Layout and look that used to be inline style="…" (moved here 2026-12-14, same values). The modals keep their
+   style="display:none;" — the shared .fims-modal-overlay is display:flex, and openModal()/closeModal() switch it. ── */
+#colModule #colStats { grid-template-columns:repeat(4,1fr); }
+#colModule .col-hdr-tools { display:flex; gap:8px; align-items:center; }
+#colModule #colTypeFilter { width:140px; }
+#colModule #colSearch { max-width:300px; }
+#colModule #colMonthlyRc { width:220px; }
+#colModule #colMonthlyYear { width:110px; }
+#colModule #colTable th:nth-child(1) { width:36px; }
+#colModule #colTable th:nth-child(5) { width:90px; }
+#colModule #colTable th:nth-child(8), #colModule #colTable th:nth-child(9) { width:80px; }
+#colModule .col-panel-gap { margin-top:14px; }
+#colModule .col-modal-tall { max-height:92vh; }
+#colModule .col-grid-report { display:grid; grid-template-columns:1fr 1fr 1fr 0.7fr 1fr; gap:12px; }
+#colModule .col-grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+#colModule .col-grid-4 { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:12px; font-size:13px; }
+/* custom.css lets the items of an INLINE grid inside a modal shrink ([style*="grid-template-columns"] > * { min-width:0 }) —
+   these grids are classes now, so they say it themselves */
+#colModule :is(.col-grid-report, .col-grid-3, .col-grid-4, .col-dep-grid) > * { min-width:0; }
+#colModule .fims-form-section-title.col-sec-gap { margin-top:14px; }
+#colModule .col-x-scroll { overflow-x:auto; }
+#colModule #col-lines-table { table-layout:fixed; width:100%; min-width:420px; }
+#colModule #col-lines-table th:nth-child(2) { width:160px; }
+#colModule #col-lines-table th:nth-child(3), #colModule #col-deposits-table th:nth-child(6) { width:56px; }
+#colModule #col-deposits-table { table-layout:fixed; width:100%; min-width:720px; }
+#colModule #col-deposits-table th:nth-child(2), #colModule #col-deposits-table th:nth-child(3) { width:135px; }
+#colModule #col-deposits-table th:nth-child(4) { width:130px; }
+#colModule #col-deposits-table th:nth-child(5) { width:170px; }
+#colModule #col-lines-add-btn, #colModule #col-deposits-add-btn { margin-top:10px; }
+#colModule .col-total { text-align:right; font-size:13px; font-weight:700; margin-top:6px; }
+#colModule .col-dep-grid { display:grid; grid-template-columns:1fr 380px; gap:16px; align-items:start; }
+#colModule .col-min0 { min-width:0; }
+#colModule .col-side { min-width:0; border-left:1px solid var(--fims-border,#E5E7EB); padding-left:16px; }
+#colModule .fims-table-wrap.col-scroll-160 { max-height:160px; overflow-y:auto; margin-bottom:14px; }
+#colModule .fims-table-wrap.col-scroll-320 { max-height:320px; overflow-y:auto; }
+#colModule .col-muted-sm { font-size:12px; color:var(--fims-text-muted,#6B7280); margin-bottom:6px; }
+#colModule .col-mt-12 { margin-top:12px; }
+#colModule .fims-table th.col-th-140 { width:140px; }
+#colModule .fims-table th.col-th-160 { width:160px; }
+#colModule .col-tfoot-total { font-weight:700; }
+#colModule td.col-td-indent { padding-left:24px; }
+#colModule .col-sl { font-size:12px; color:var(--fims-text-muted,#6B7280); }
+#colModule .col-sub-muted { font-size:11px; color:var(--fims-text-muted,#6B7280); }
+#colModule .col-note { font-size:12px; color:var(--fims-text-muted,#6B7280); margin-top:10px; }
+#colModule .col-row-swept { opacity:0.75; }
+/* the JEV modal's notes: green / amber (warnings); an error turns the first one red */
+#colModule .col-alert { padding:10px 14px; border-radius:8px; font-size:13px; margin-bottom:12px; }
+#colModule .col-alert[hidden] { display:none; }
+#colModule .col-alert-ok { background:var(--fims-success-soft,#E4F6EC); color:var(--fims-success,#1D8A4C); }
+#colModule .col-alert-warn { background:var(--fims-warning-soft,#FDF3E0); color:var(--fims-warning,#B8860B); }
+#colModule .col-alert-ok.col-alert-err { background:var(--fims-danger-soft,#FAE1E3); color:var(--fims-danger,#C0392B); }
+/* a row's combo box: the search input with a caret on its right */
+#colModule .col-combo { position:relative; }
+#colModule .fims-input.col-combo-input { padding-right:26px; }
+#colModule .col-combo-caret { position:absolute; right:9px; top:50%; transform:translateY(-50%); font-size:10px; color:var(--fims-text-subtle,#99A1B3); pointer-events:none; }
+#colModule .fims-input.col-amt-input { text-align:right; }
+#colModule .col-slip-status { font-size:11px; margin-top:3px; }
+#colModule .col-text-danger { color:var(--fims-danger, #DC3545); }
+/* the combo boxes' option lists sit on <body> (outside #colModule) so a scrolling ancestor can't clip them; JS sets their
+   position and switches display */
+.col-dd { display:none; position:fixed; background:#fff; border:1px solid #E4ECF2; border-radius:6px; max-height:200px; overflow-y:auto; z-index:9500; box-shadow:0 4px 12px rgba(0,0,0,.15); }
+.col-dd .col-dd-item { padding:7px 12px; cursor:pointer; font-size:12.5px; border-bottom:1px solid #F4F7FA; }
+.col-dd .col-dd-other { padding:7px 12px; cursor:pointer; font-size:12.5px; font-weight:600; color:var(--afims-primary-text,#0035A9); }
+.col-dd :is(.col-dd-item, .col-dd-other):hover { background:#F4F7FA; }
+.col-dd .col-dd-empty { padding:8px 12px; font-size:12px; color:var(--fims-text-subtle); }
+.col-dd .col-dd-sub { font-size:11px; color:var(--fims-text-subtle,#99A1B3); margin-top:1px; }
+/* the toast (bottom right): green, or red for an error */
+#colModule .col-toast { position:fixed; bottom:20px; right:20px; padding:12px 18px; border-radius:8px; color:#fff; font-size:14px; z-index:9999; }
+#colModule .col-toast.is-ok { background:#16a34a; }
+#colModule .col-toast.is-error { background:#dc2626; }
+#colModule .col-toast[hidden] { display:none; }
 </style>
 
 <script>
@@ -339,9 +468,10 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         const el = document.getElementById('colToast');
         if (!el) return;
         el.textContent = msg;
-        el.style.background = isError ? '#dc2626' : '#16a34a';
-        el.style.display = 'block';
-        setTimeout(() => { el.style.display = 'none'; }, 3500);
+        el.classList.toggle('is-error', !!isError);
+        el.classList.toggle('is-ok', !isError);
+        el.hidden = false;
+        setTimeout(() => { el.hidden = true; }, 3500);
     }
 
     function escapeHtml(str) {
@@ -474,13 +604,13 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 // <td> itself — the input only fills the td's CONTENT box, so
                 // anchoring the chevron to the td instead left it sitting in
                 // the cell's own right padding, outside the visible input box.
-                '<div style="position:relative;">' +
-                    '<input type="text" class="fims-input fims-input-sm col-line-coa-search" autocomplete="off" ' +
-                        'style="padding-right:26px;" placeholder="Click or type to search…" value="' + escapeHtml(colLineLabel(account)) + '">' +
-                    '<i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--fims-text-subtle,#99A1B3);pointer-events:none;"></i>' +
+                '<div class="col-combo">' +
+                    '<input type="text" class="fims-input fims-input-sm col-line-coa-search col-combo-input" autocomplete="off" ' +
+                        'placeholder="Click or type to search…" value="' + escapeHtml(colLineLabel(account)) + '">' +
+                    '<i class="fas fa-chevron-down col-combo-caret"></i>' +
                 '</div>' +
             '</td>' +
-            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-line-amount" style="text-align:right;" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"></td>' +
+            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-line-amount col-amt-input" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"></td>' +
             '<td><button type="button" class="fims-btn fims-btn-ghost fims-btn-sm" data-remove-col-line><i class="fas fa-trash"></i></button></td>';
         const lineAmountEl = tr.querySelector('.col-line-amount');
         lineAmountEl.addEventListener('input', function () { liveFormatAmount(lineAmountEl); recalcColLinesTotal(); });
@@ -517,7 +647,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         // panel lives on <body>, a sibling of the modal overlay, not a
         // descendant of it, so a lower z-index here would render underneath
         // the modal instead of on top of it.
-        dropdown.style.cssText = 'display:none;position:fixed;background:#fff;border:1px solid #E4ECF2;border-radius:6px;max-height:200px;overflow-y:auto;z-index:9500;box-shadow:0 4px 12px rgba(0,0,0,.15);';
+        dropdown.classList.add('col-dd');
         document.body.appendChild(dropdown);
 
         function positionDropdown() {
@@ -543,29 +673,27 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             // needed to switch forward again later). Either way, re-renders
             // this same dropdown still filtered by whatever's currently typed.
             const showOtherHtml = showingAll
-                ? '<div class="col-line-coa-show-other" style="padding:7px 12px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--afims-primary-text,#0035A9);">' +
+                ? '<div class="col-line-coa-show-other col-dd-other">' +
                     '<i class="fas fa-rotate-left mr-1"></i>Back to default accounts' +
                   '</div>'
-                : '<div class="col-line-coa-show-other" style="padding:7px 12px;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--afims-primary-text,#0035A9);">' +
+                : '<div class="col-line-coa-show-other col-dd-other">' +
                     '<i class="fas fa-ellipsis-h mr-1"></i>Show other accounts' +
                   '</div>';
 
             if (!matches.length) {
-                dropdown.innerHTML = '<div style="padding:8px 12px;font-size:12px;color:var(--fims-text-subtle);">No matching accounts</div>' + showOtherHtml;
+                dropdown.innerHTML = '<div class="col-dd-empty">No matching accounts</div>' + showOtherHtml;
             } else {
                 // SL code (this account's own code) leads, bold, on its own
                 // line; the GL parent it rolls up to sits beneath it, small
                 // and muted — same "SL first, GL for context" emphasis as
                 // the label text itself (colLineLabel()).
                 dropdown.innerHTML = matches.map(a =>
-                    '<div class="col-line-coa-item" data-id="' + a.account_id + '" style="padding:7px 12px;cursor:pointer;font-size:12.5px;border-bottom:1px solid #F4F7FA;">' +
+                    '<div class="col-line-coa-item col-dd-item" data-id="' + a.account_id + '">' +
                         '<div><strong>' + escapeHtml(a.account_code) + '</strong> — ' + escapeHtml(a.account_title) + '</div>' +
-                        (a.parent_code ? '<div style="font-size:11px;color:var(--fims-text-subtle,#99A1B3);margin-top:1px;">GL: ' + escapeHtml(a.parent_code) + ' — ' + escapeHtml(a.parent_title) + '</div>' : '') +
+                        (a.parent_code ? '<div class="col-dd-sub">GL: ' + escapeHtml(a.parent_code) + ' — ' + escapeHtml(a.parent_title) + '</div>' : '') +
                     '</div>'
                 ).join('') + showOtherHtml;
                 dropdown.querySelectorAll('.col-line-coa-item').forEach(function (item) {
-                    item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                    item.addEventListener('mouseout', () => item.style.background = 'transparent');
                     item.addEventListener('click', function () {
                         const account = colResolveAccount(this.dataset.id);
                         hidden.value = this.dataset.id;
@@ -576,8 +704,6 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             }
             const showOtherEl = dropdown.querySelector('.col-line-coa-show-other');
             if (showOtherEl) {
-                showOtherEl.addEventListener('mouseover', () => showOtherEl.style.background = '#F4F7FA');
-                showOtherEl.addEventListener('mouseout', () => showOtherEl.style.background = 'transparent');
                 showOtherEl.addEventListener('click', function () {
                     if (showingAll) {
                         colShowAllAccounts = false;
@@ -663,15 +789,15 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         tr.innerHTML =
             '<td>' +
                 '<input type="hidden" class="col-dep-bank" value="' + (bankAccountId || '') + '">' +
-                '<div style="position:relative;">' +
-                    '<input type="text" class="fims-input fims-input-sm col-dep-bank-search" autocomplete="off"' + disabledAttr +
-                        ' style="padding-right:26px;" placeholder="Click or type to search…" value="' + escapeHtml(colDepBankLabel(bank)) + '">' +
-                    (isSwept ? '' : '<i class="fas fa-chevron-down" style="position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--fims-text-subtle,#99A1B3);pointer-events:none;"></i>') +
+                '<div class="col-combo">' +
+                    '<input type="text" class="fims-input fims-input-sm col-dep-bank-search col-combo-input" autocomplete="off"' + disabledAttr +
+                        ' placeholder="Click or type to search…" value="' + escapeHtml(colDepBankLabel(bank)) + '">' +
+                    (isSwept ? '' : '<i class="fas fa-chevron-down col-combo-caret"></i>') +
                 '</div>' +
             '</td>' +
             '<td><input type="date" class="fims-input fims-input-sm col-dep-from" value="' + (periodFrom || '') + '"' + disabledAttr + '></td>' +
             '<td><input type="date" class="fims-input fims-input-sm col-dep-to" value="' + (periodTo || '') + '"' + disabledAttr + '></td>' +
-            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-dep-amount" style="text-align:right;" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"' + disabledAttr + '></td>' +
+            '<td><input type="text" inputmode="decimal" class="fims-input fims-input-sm col-dep-amount col-amt-input" value="' + (amount ? parseFloat(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '') + '"' + disabledAttr + '></td>' +
             // Real file upload (POST /api/upload/file — same pattern as
             // fidelity-bond-page.php's initFbUpload()), not a pasted link —
             // col-dep-slip (hidden) holds the stable object key to resubmit;
@@ -683,7 +809,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             '<td>' +
                 '<input type="hidden" class="col-dep-slip" value="' + escapeHtml(slipUrl) + '">' +
                 '<input type="file" class="fims-input fims-input-sm col-dep-slip-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"' + disabledAttr + '>' +
-                '<div class="col-dep-slip-status" style="font-size:11px;margin-top:3px;">' +
+                '<div class="col-dep-slip-status col-slip-status">' +
                     (slipUrl ? 'Attached' + (depositSlipViewUrl ? ' — <a href="' + escapeHtml(depositSlipViewUrl) + '" target="_blank" rel="noopener">Open ↗</a>' : '') : '') +
                 '</div>' +
             '</td>' +
@@ -691,7 +817,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         tr.dataset.swept = isSwept ? '1' : '0';
         let dropdown = null;
         if (isSwept) {
-            tr.style.opacity = '0.75';
+            tr.classList.add('col-row-swept');
         } else {
             wireColDepSlipUpload(tr);
             dropdown = wireColDepBankSearch(tr);
@@ -723,12 +849,12 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             if (!file) return;
             if (file.size > COL_DEP_SLIP_MAX_BYTES) {
                 status.textContent = file.name + ' is over the 25MB limit.';
-                status.style.color = 'var(--fims-danger, #DC3545)';
+                status.classList.add('col-text-danger');
                 fileInput.value = '';
                 return;
             }
             status.textContent = 'Uploading ' + file.name + '…';
-            status.style.color = '';
+            status.classList.remove('col-text-danger');
             fileInput.disabled = true;
             const fd = new FormData();
             fd.append('file', file);
@@ -738,19 +864,19 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                     fileInput.disabled = false;
                     if (!json.success) {
                         status.textContent = json.message || 'Upload failed.';
-                        status.style.color = 'var(--fims-danger, #DC3545)';
+                        status.classList.add('col-text-danger');
                         fileInput.value = '';
                         return;
                     }
                     hidden.value = json.link;
-                    status.style.color = '';
+                    status.classList.remove('col-text-danger');
                     status.innerHTML = 'Attached: ' + escapeHtml(file.name) +
                         (json.preview_url ? ' — <a href="' + escapeHtml(json.preview_url) + '" target="_blank" rel="noopener">Open ↗</a>' : '');
                 })
                 .catch(function () {
                     fileInput.disabled = false;
                     status.textContent = 'Could not reach the server.';
-                    status.style.color = 'var(--fims-danger, #DC3545)';
+                    status.classList.add('col-text-danger');
                     fileInput.value = '';
                 });
         });
@@ -765,7 +891,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         const search   = tr.querySelector('.col-dep-bank-search');
         const dropdown = document.createElement('div');
         dropdown.className = 'col-dep-bank-dropdown';
-        dropdown.style.cssText = 'display:none;position:fixed;background:#fff;border:1px solid #E4ECF2;border-radius:6px;max-height:200px;overflow-y:auto;z-index:9500;box-shadow:0 4px 12px rgba(0,0,0,.15);';
+        dropdown.classList.add('col-dd');
         document.body.appendChild(dropdown);
 
         function positionDropdown() {
@@ -780,16 +906,14 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 b.account_name.toLowerCase().includes(q) || (b.bank_name || '').toLowerCase().includes(q)
             ) : bankAccounts).slice(0, 50);
             if (!matches.length) {
-                dropdown.innerHTML = '<div style="padding:8px 12px;font-size:12px;color:var(--fims-text-subtle);">No matching banks</div>';
+                dropdown.innerHTML = '<div class="col-dd-empty">No matching banks</div>';
             } else {
                 dropdown.innerHTML = matches.map(b =>
-                    '<div class="col-dep-bank-item" data-id="' + b.bank_account_id + '" style="padding:7px 12px;cursor:pointer;font-size:12.5px;border-bottom:1px solid #F4F7FA;">' +
+                    '<div class="col-dep-bank-item col-dd-item" data-id="' + b.bank_account_id + '">' +
                         '<strong>' + escapeHtml(b.account_name) + '</strong> — ' + escapeHtml(b.bank_name || '') +
                     '</div>'
                 ).join('');
                 dropdown.querySelectorAll('.col-dep-bank-item').forEach(function (item) {
-                    item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                    item.addEventListener('mouseout', () => item.style.background = 'transparent');
                     item.addEventListener('click', function () {
                         const bank = bankAccounts.find(b => String(b.bank_account_id) === this.dataset.id);
                         hidden.value = this.dataset.id;
@@ -895,8 +1019,43 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         if (matches.length === 1) sel.value = matches[0].collecting_officer_id;
 
         colLoadCollectedForRegion(rcId);
+        colLoadMonthlyForRegion(rcId);
     }
     document.getElementById('col_rc_id').addEventListener('change', colOnRegionChange);
+
+    // Month -> Date convenience (see the Month field's own comment in the modal markup) — sets
+    // Date to that month's last day; Date itself is still the real, independently-editable field.
+    document.getElementById('col_report_month').addEventListener('change', function () {
+        const v = this.value; // "YYYY-MM"
+        if (!/^\d{4}-\d{2}$/.test(v)) return;
+        const [y, m] = v.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate(); // day 0 of next month = last day of this month
+        document.getElementById('col_report_date').value = v + '-' + String(lastDay).padStart(2, '0');
+    });
+
+    // Monthly Collections, scoped to whichever Region/Office is selected above — see this
+    // section's own comment in the modal markup. Reuses the same /monthly-summary endpoint as
+    // the main page's Monthly Collections panel, just filtered to one rc_id.
+    function colLoadMonthlyForRegion(rcId) {
+        const tbody = document.getElementById('col-monthly-for-region-body');
+        if (!rcId) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">—</td></tr>'; return; }
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">Loading…</td></tr>';
+        fetch(API + '/monthly-summary?rc_id=' + encodeURIComponent(rcId), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const rows = (json && json.data) ? json.data : [];
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">No collection reports yet.</td></tr>'; return; }
+                tbody.innerHTML = rows.map(function (r) {
+                    const monthName = new Date(r.year, r.month - 1, 1).toLocaleDateString('en-US', { month: 'short' });
+                    return '<tr>' +
+                        '<td>' + escapeHtml(monthName + ' ' + r.year) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_collections) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_deposits) + '</td>' +
+                        '</tr>';
+                }).join('');
+            })
+            .catch(function () { tbody.innerHTML = '<tr class="fims-empty"><td colspan="3">Could not reach the server.</td></tr>'; });
+    }
 
     // ── "Collected Collections in this Region" reference list (Deposit
     // section) — see that section's own comment for why this exists. Kept
@@ -1155,7 +1314,7 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 '<td>' + regionLabel + '</td>' +
                 '<td>' + escapeHtml(row.collecting_office || '—') + '</td>' +
                 '<td><span class="fims-badge fims-badge-amber">Deposit</span></td>' +
-                '<td>' + bankLabel + '<br><span style="font-size:11px;color:var(--fims-text-muted,#6B7280);">' + period + '</span></td>' +
+                '<td>' + bankLabel + '<br><span class="col-sub-muted">' + period + '</span></td>' +
                 '<td class="text-right">' + fmtPeso(row.amount) + '</td>' +
                 '<td class="text-center">' + depositSweptBadge(row.is_swept) + '</td>' +
                 '<td class="text-center">' +
@@ -1186,9 +1345,11 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         document.getElementById('col_rc_id').value = '';
         document.getElementById('col_collecting_officer_id').innerHTML = '<option value="">— Select Region first —</option>';
         document.getElementById('col_collecting_office').value = '';
+        document.getElementById('col_report_month').value = '';
         document.getElementById('col_report_date').value = '';
         colShowAllAccounts = false;
         colLoadCollectedForRegion('');
+        colLoadMonthlyForRegion('');
         // Each row's Account Code / Bank dropdown lives on <body> (see
         // wireColLineCoaSearch()'s comment), not inside col-lines-body /
         // col-deposits-body — wiping those containers' innerHTML alone
@@ -1303,16 +1464,16 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
         // JEV entries each section will lead to (same shape the server builds in
         // CollectionsService::proformaJev() — shown here so what's being registered is clear).
         function jevTable(title, rows, totalDr, totalCr) {
-            return '<div class="fims-form-section-title" style="margin-top:14px;">' + title + '</div>' +
-                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right" style="width:140px">Debit</th><th class="text-right" style="width:140px">Credit</th></tr></thead><tbody>' + rows +
-                '</tbody><tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right">' + fmtPeso(totalDr) + '</td><td class="text-right">' + fmtPeso(totalCr) + '</td></tr></tfoot></table>';
+            return '<div class="fims-form-section-title col-sec-gap">' + title + '</div>' +
+                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right col-th-140">Debit</th><th class="text-right col-th-140">Credit</th></tr></thead><tbody>' + rows +
+                '</tbody><tfoot><tr class="col-tfoot-total"><td>Total</td><td class="text-right">' + fmtPeso(totalDr) + '</td><td class="text-right">' + fmtPeso(totalCr) + '</td></tr></tfoot></table>';
         }
         let jevHtml = '';
         if (p.lines.length) {
             const rows = '<tr><td>' + escapeHtml(COL_CASH_OFFICERS_LABEL) + '</td><td class="text-right">' + fmtPeso(totalLines) + '</td><td></td></tr>' +
                 p.lines.map(function (l) {
                     const a = colResolveAccount(l.coa_account_id);
-                    return '<tr><td style="padding-left:24px;">' + escapeHtml(a ? a.account_code + ' — ' + a.account_title : l.coa_account_id) + '</td><td></td><td class="text-right">' + fmtPeso(l.amount) + '</td></tr>';
+                    return '<tr><td class="col-td-indent">' + escapeHtml(a ? a.account_code + ' — ' + a.account_title : l.coa_account_id) + '</td><td></td><td class="text-right">' + fmtPeso(l.amount) + '</td></tr>';
                 }).join('');
             jevHtml += jevTable('Collection JEV (Dr Cash-Collecting Officers / Cr Collection lines)', rows, totalLines, totalLines);
         }
@@ -1320,26 +1481,26 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             const rows = p.deposits.map(function (d) {
                 const b = bankAccounts.find(x => String(x.bank_account_id) === String(d.bank_account_id));
                 return '<tr><td>' + escapeHtml(b ? ((b.account_code ? b.account_code + ' — ' : '') + b.account_name) : d.bank_account_id) + '</td><td class="text-right">' + fmtPeso(d.amount) + '</td><td></td></tr>';
-            }).join('') + '<tr><td style="padding-left:24px;">' + escapeHtml(COL_CASH_OFFICERS_LABEL) + '</td><td></td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr>';
+            }).join('') + '<tr><td class="col-td-indent">' + escapeHtml(COL_CASH_OFFICERS_LABEL) + '</td><td></td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr>';
             jevHtml += jevTable('Deposit JEV (Dr Bank accounts / Cr Cash-Collecting Officers)', rows, totalDeps, totalDeps);
         }
 
         document.getElementById('colPreviewBody').innerHTML =
             '<div class="fims-form-section-title">Report Details</div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;font-size:13px;">' +
+            '<div class="col-grid-4">' +
                 '<div><div class="fims-label">Region / Office</div>' + escapeHtml(region ? region.rc_code + ' — ' + region.rc_name : '—') + '</div>' +
                 '<div><div class="fims-label">Collecting Officer</div>' + escapeHtml(officerName) + '</div>' +
                 '<div><div class="fims-label">Collecting Office</div>' + escapeHtml(p.collecting_office || '—') + '</div>' +
                 '<div><div class="fims-label">Date</div>' + escapeHtml(p.report_date) + '</div>' +
             '</div>' +
-            (p.lines.length ? '<div class="fims-form-section-title" style="margin-top:14px;">Collection(s)</div>' +
-                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right" style="width:160px">Amount</th></tr></thead><tbody>' + lineRows +
-                '</tbody><tfoot><tr style="font-weight:700;"><td>Total</td><td class="text-right">' + fmtPeso(totalLines) + '</td></tr></tfoot></table>' : '') +
-            (p.deposits.length ? '<div class="fims-form-section-title" style="margin-top:14px;">Deposit</div>' +
-                '<table class="fims-table"><thead><tr><th>Bank</th><th>Period Covered</th><th class="text-right" style="width:160px">Amount</th></tr></thead><tbody>' + depRows +
-                '</tbody><tfoot><tr style="font-weight:700;"><td colspan="2">Total</td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr></tfoot></table>' : '') +
+            (p.lines.length ? '<div class="fims-form-section-title col-sec-gap">Collection(s)</div>' +
+                '<table class="fims-table"><thead><tr><th>Account</th><th class="text-right col-th-160">Amount</th></tr></thead><tbody>' + lineRows +
+                '</tbody><tfoot><tr class="col-tfoot-total"><td>Total</td><td class="text-right">' + fmtPeso(totalLines) + '</td></tr></tfoot></table>' : '') +
+            (p.deposits.length ? '<div class="fims-form-section-title col-sec-gap">Deposit</div>' +
+                '<table class="fims-table"><thead><tr><th>Bank</th><th>Period Covered</th><th class="text-right col-th-160">Amount</th></tr></thead><tbody>' + depRows +
+                '</tbody><tfoot><tr class="col-tfoot-total"><td colspan="2">Total</td><td class="text-right">' + fmtPeso(totalDeps) + '</td></tr></tfoot></table>' : '') +
             jevHtml +
-            '<div style="font-size:12px;color:var(--fims-text-muted,#6B7280);margin-top:10px;">Confirm &amp; Save registers the report and creates the Journal Entry Vouchers above as Drafts under the Main Office book.</div>';
+            '<div class="col-note">Confirm &amp; Save registers the report and creates the Journal Entry Vouchers above as Drafts under the Main Office book.</div>';
     }
 
     // The Preview no longer asks which Book to post under — every Collection/Deposit JEV it
@@ -1436,9 +1597,9 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             if (l.sl_code) {
                 const slLabel = l.sl_name ? (l.sl_name + ' (' + l.sl_code + ')') : l.sl_code;
                 row += '<tr>' +
-                    '<td style="padding-left:24px;font-size:12px;color:var(--fims-text-muted,#6B7280);">↳ SL: ' + escapeHtml(slLabel) + '</td>' +
-                    '<td class="text-right" style="font-size:12px;color:var(--fims-text-muted,#6B7280);">' + (l.debit > 0 ? fmtPeso(l.debit) : '') + '</td>' +
-                    '<td class="text-right" style="font-size:12px;color:var(--fims-text-muted,#6B7280);">' + (l.credit > 0 ? fmtPeso(l.credit) : '') + '</td>' +
+                    '<td class="col-td-indent col-sl">↳ SL: ' + escapeHtml(slLabel) + '</td>' +
+                    '<td class="text-right col-sl">' + (l.debit > 0 ? fmtPeso(l.debit) : '') + '</td>' +
+                    '<td class="text-right col-sl">' + (l.credit > 0 ? fmtPeso(l.credit) : '') + '</td>' +
                     '</tr>';
             }
             return row;
@@ -1450,8 +1611,8 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
     window.openJevModal = function (reportId, leg) {
         colJevState = { reportId: reportId, leg: leg };
         document.getElementById('colJevTitle').textContent = (leg === 'collection' ? 'Collection' : 'Deposit') + ' Journal Entry Voucher';
-        document.getElementById('colJevAlready').style.display = 'none';
-        document.getElementById('colJevWarnings').style.display = 'none';
+        document.getElementById('colJevAlready').hidden = true;
+        document.getElementById('colJevWarnings').hidden = true;
         document.getElementById('colJevForm').style.display = '';
         document.getElementById('colJevSubmitBtn').style.display = '';
         document.getElementById('colJevSubmitBtn').disabled = true;
@@ -1465,9 +1626,8 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 if (!json.success) {
                     document.getElementById('colJevForm').style.display = 'none';
                     document.getElementById('colJevSubmitBtn').style.display = 'none';
-                    document.getElementById('colJevAlready').style.display = '';
-                    document.getElementById('colJevAlready').style.background = 'var(--fims-danger-soft,#FAE1E3)';
-                    document.getElementById('colJevAlready').style.color = 'var(--fims-danger,#C0392B)';
+                    document.getElementById('colJevAlready').hidden = false;
+                    document.getElementById('colJevAlready').classList.add('col-alert-err');
                     document.getElementById('colJevAlready').textContent = json.message || 'Could not prepare this Journal Entry Voucher.';
                     return;
                 }
@@ -1485,13 +1645,13 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
                 colJevRenderLines(d.lines || []);
                 document.getElementById('colJevSubmitBtn').disabled = false;
                 if (d.warnings && d.warnings.length) {
-                    document.getElementById('colJevWarnings').style.display = '';
+                    document.getElementById('colJevWarnings').hidden = false;
                     document.getElementById('colJevWarnings').innerHTML = d.warnings.map(w => escapeHtml(w)).join('<br>');
                 }
             })
             .catch(function () {
                 document.getElementById('colJevForm').style.display = 'none';
-                document.getElementById('colJevAlready').style.display = '';
+                document.getElementById('colJevAlready').hidden = false;
                 document.getElementById('colJevAlready').textContent = 'Could not reach the server.';
             });
     };
@@ -1516,6 +1676,56 @@ $colCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css')
             .catch(function () { toast('Could not reach the server.', true); btn.disabled = false; });
     });
 
-    loadLookups().then(function () { loadCollectionsAndDeposits(); });
+    // ── Monthly Collections (bird's-eye summary, grouped by month) ──
+    function colMonthlyParams() {
+        const params = new URLSearchParams();
+        const rcId = document.getElementById('colMonthlyRc').value;
+        const year = document.getElementById('colMonthlyYear').value;
+        if (rcId) params.set('rc_id', rcId);
+        if (year) params.set('year', year);
+        return params;
+    }
+    function loadColMonthly() {
+        const tbody = document.getElementById('colMonthlyTableBody');
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">Loading…</td></tr>';
+        fetch(API + '/monthly-summary?' + colMonthlyParams().toString(), { headers: authHeaders() })
+            .then(r => r.json())
+            .then(function (json) {
+                const rows = (json && json.data) ? json.data : [];
+                if (!rows.length) { tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">No collection reports found.</td></tr>'; return; }
+                // The Year filter's own options are derived from whatever's actually in the data
+                // (no separate lookup endpoint) — refreshed on every load so a new report's year
+                // shows up without needing a page reload.
+                const yearSel = document.getElementById('colMonthlyYear');
+                const curYear = yearSel.value;
+                const years = Array.from(new Set(rows.map(r => r.year))).sort((a, b) => b - a);
+                yearSel.innerHTML = '<option value="">All Years</option>' + years.map(y => '<option value="' + y + '">' + y + '</option>').join('');
+                yearSel.value = curYear;
+
+                tbody.innerHTML = rows.map(function (r) {
+                    const monthName = new Date(r.year, r.month - 1, 1).toLocaleDateString('en-US', { month: 'long' });
+                    return '<tr>' +
+                        '<td>' + escapeHtml(monthName + ' ' + r.year) + '</td>' +
+                        '<td>' + (r.rc_code ? escapeHtml(r.rc_code + ' — ' + r.rc_name) : '<span class="fims-text-muted">—</span>') + '</td>' +
+                        '<td class="text-center">' + r.report_count + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_collections) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.total_deposits) + '</td>' +
+                        '<td class="text-right">' + fmtPeso(r.net) + '</td>' +
+                        '</tr>';
+                }).join('');
+            })
+            .catch(function () { tbody.innerHTML = '<tr class="fims-empty"><td colspan="6">Could not reach the server.</td></tr>'; });
+    }
+    document.getElementById('colMonthlyRc').addEventListener('change', loadColMonthly);
+    document.getElementById('colMonthlyYear').addEventListener('change', loadColMonthly);
+
+    loadLookups().then(function () {
+        loadCollectionsAndDeposits();
+        // regions is populated by loadLookups() — reused here instead of a second lookup fetch.
+        document.getElementById('colMonthlyRc').innerHTML = '<option value="">All Regions / Offices</option>' + regions.map(function (rc) {
+            return '<option value="' + rc.rc_id + '">' + escapeHtml(rc.rc_code + ' — ' + rc.rc_name) + '</option>';
+        }).join('');
+        loadColMonthly();
+    });
 })();
 </script>
