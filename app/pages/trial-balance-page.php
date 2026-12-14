@@ -42,6 +42,24 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
     #tb-root .tb-period-dash { color: #62657E; }
     /* Print button pushed to the right end of the filter row. */
     #tb-root .nha-filter-group.tb-filter-print { margin-left: auto; align-self: flex-end; }
+
+    /* Worksheet: all three stages side by side. Wide sheet, with a rule separating each stage's Dr/Cr pair. */
+    #tb-root .tb-ws-table { min-width: 880px; }
+    #tb-root .tb-ws-table th, #tb-root .tb-ws-table td { white-space: nowrap; }
+    #tb-root .tb-ws-table .tb-ws-acct { min-width: 240px; white-space: normal; }
+    #tb-root .tb-ws-table th.text-center { text-align: center; }
+    /* A left rule opens each stage group (on the Debit column of each pair). */
+    #tb-root .tb-ws-table th.tb-ws-pre, #tb-root .tb-ws-table td.tb-ws-pre,
+    #tb-root .tb-ws-table th.tb-ws-adj, #tb-root .tb-ws-table td.tb-ws-adj,
+    #tb-root .tb-ws-table th.tb-ws-post, #tb-root .tb-ws-table td.tb-ws-post {
+        border-left: 2px solid var(--afims-border, #d7dce5);
+    }
+    /* Tint each stage header group so the three blocks read apart at a glance. */
+    #tb-root .tb-ws-table thead th.tb-ws-grp.tb-ws-pre  { background: var(--afims-primary-soft, #e8edf9); }
+    #tb-root .tb-ws-table thead th.tb-ws-grp.tb-ws-adj  { background: #fdf0d9; }
+    #tb-root .tb-ws-table thead th.tb-ws-grp.tb-ws-post { background: #eef1f5; }
+    #tb-root .tb-ws-table .tb-ws-num { font-variant-numeric: tabular-nums; }
+    #tb-root .nha-tbl.tb-ws-table .fims-report-table-major-row td { border-left: 0; }
     #tb-root .tb-closing-link { display: inline-block; margin-left: 8px; font-weight: 600; color: #1e3a8a; text-decoration: none; white-space: nowrap; }
     #tb-root .tb-closing-link:hover { text-decoration: underline; }
 </style>
@@ -121,6 +139,7 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                     <button type="button" class="tb-seg-btn" data-stage="preclosing"  role="tab">Pre-Closing</button>
                     <button type="button" class="tb-seg-btn" data-stage="adjusted"     role="tab">Adjusted</button>
                     <button type="button" class="tb-seg-btn is-active" data-stage="postclosing" role="tab">Post-Closing</button>
+                    <button type="button" class="tb-seg-btn tb-seg-ws" data-stage="worksheet" role="tab" title="Show all three stages side by side">Worksheet</button>
                 </div>
             </div>
             <div class="nha-filter-group">
@@ -180,8 +199,8 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
 
     <!-- ── OPENING BALANCE NOTE (screen only) — the Opening Balance JEVs these figures include ── -->
 
-    <!-- ── TABLE ──────────────────────────────────────────── -->
-    <div class="nha-table-wrap fims-report-table-wrap">
+    <!-- ── SINGLE-STAGE TABLE ─────────────────────────────── -->
+    <div id="tb-single-view" class="nha-table-wrap fims-report-table-wrap">
         <div class="nha-tbl-scroll fims-report-table-scroll">
             <table class="nha-tbl fims-report-table">
                 <thead>
@@ -200,6 +219,42 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                         <td colspan="2">Total</td>
                         <td class="text-end nha-mono fims-report-table-num" id="tb-total-debit">₱ 0.00</td>
                         <td class="text-end nha-mono fims-report-table-num" id="tb-total-credit">₱ 0.00</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- ── WORKSHEET TABLE — all three stages side by side ── -->
+    <div id="tb-worksheet-view" class="nha-table-wrap fims-report-table-wrap" style="display:none;">
+        <div class="nha-tbl-scroll fims-report-table-scroll">
+            <table class="nha-tbl fims-report-table tb-ws-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2" class="tb-ws-acct">Accounts</th>
+                        <th rowspan="2">Acct. Code</th>
+                        <th colspan="2" class="text-center tb-ws-grp tb-ws-pre">Pre-Closing</th>
+                        <th colspan="2" class="text-center tb-ws-grp tb-ws-adj">Adjusted</th>
+                        <th colspan="2" class="text-center tb-ws-grp tb-ws-post">Post-Closing</th>
+                    </tr>
+                    <tr>
+                        <th class="text-end tb-ws-pre">Debit</th><th class="text-end">Credit</th>
+                        <th class="text-end tb-ws-adj">Debit</th><th class="text-end">Credit</th>
+                        <th class="text-end tb-ws-post">Debit</th><th class="text-end">Credit</th>
+                    </tr>
+                </thead>
+                <tbody id="tb-ws-tbody">
+                    <tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                </tbody>
+                <tfoot>
+                    <tr class="fims-report-table-total-row">
+                        <td colspan="2">Total</td>
+                        <td class="text-end nha-mono fims-report-table-num tb-ws-pre" id="tb-ws-pre-d">₱ 0.00</td>
+                        <td class="text-end nha-mono fims-report-table-num" id="tb-ws-pre-c">₱ 0.00</td>
+                        <td class="text-end nha-mono fims-report-table-num tb-ws-adj" id="tb-ws-adj-d">₱ 0.00</td>
+                        <td class="text-end nha-mono fims-report-table-num" id="tb-ws-adj-c">₱ 0.00</td>
+                        <td class="text-end nha-mono fims-report-table-num tb-ws-post" id="tb-ws-post-d">₱ 0.00</td>
+                        <td class="text-end nha-mono fims-report-table-num" id="tb-ws-post-c">₱ 0.00</td>
                     </tr>
                 </tfoot>
             </table>
@@ -237,6 +292,7 @@ const TB_STAGES = {
     preclosing:  { label: 'Pre-Closing',  note: 'Unadjusted — opening balances and regular postings only, before any adjusting or closing entries.' },
     adjusted:    { label: 'Adjusted',     note: 'After adjusting entries (accruals, depreciation, prepayments), but before the year-end closing entries.' },
     postclosing: { label: 'Post-Closing', note: 'After the year-end closing entries — nominal income and expense accounts are closed out, leaving the real accounts.' },
+    worksheet:   { label: 'Worksheet',    note: 'All three stages side by side. Opening balances are included in every column; each column balances on its own.' },
 };
 
 const $tb = id => document.getElementById(id);
@@ -278,8 +334,8 @@ function tb_bindEvents() {
     $tb('tb-filter-book')?.addEventListener('change', tb_load);
     $tb('tb-filter-from')?.addEventListener('change', tb_load);
     $tb('tb-filter-to')?.addEventListener('change', tb_load);
-    // Print button in the filter bar → the same PDF preview the header's Print / Export → PDF opens.
-    $tb('tb-print-btn')?.addEventListener('click', () => tb_openExport('pdf'));
+    // Print button in the filter bar → PDF preview for a single stage; the worksheet exports to Excel instead.
+    $tb('tb-print-btn')?.addEventListener('click', () => tb_openExport(tb_stage === 'worksheet' ? 'xlsx' : 'pdf'));
 
     // Stage segmented control: Pre-Closing · Adjusted · Post-Closing
     $tb('tb-stage')?.addEventListener('click', e => {
@@ -349,28 +405,41 @@ async function tb_loadBooks() {
 }
 
 /* ── Load ──────────────────────────────────────────────────── */
+/* The filters shared by every request (fiscal year, book, Period Covered) — the stage is added per call. */
+function tb_commonParams() {
+    const p = new URLSearchParams();
+    const fy = $tb('tb-filter-fy').value, book = $tb('tb-filter-book').value;
+    const from = $tb('tb-filter-from').value, to = $tb('tb-filter-to').value;
+    if (fy) p.set('fiscal_yr', fy);
+    if (book) p.set('book_id', book);
+    if (from) p.set('from_date', from);
+    if (to) p.set('to_date', to);
+    return p;
+}
+
+/* Show the single-stage table or the worksheet table, per the selected view. */
+function tb_setView() {
+    const ws = tb_stage === 'worksheet';
+    $tb('tb-single-view').style.display = ws ? 'none' : '';
+    $tb('tb-worksheet-view').style.display = ws ? '' : 'none';
+}
+
 async function tb_load() {
     window.PagePreloader?.show();
     tb_hideError();
+    const fy = $tb('tb-filter-fy').value, book = $tb('tb-filter-book').value;
+    tb_renderDate(fy);
+    tb_renderBookLabel(book);
+    tb_renderStageNote();
+    tb_setView();
     try {
-        const fy   = $tb('tb-filter-fy').value;
-        const book = $tb('tb-filter-book').value;
-        const from = $tb('tb-filter-from').value, to = $tb('tb-filter-to').value;
-        const params = new URLSearchParams();
-        if (fy) params.set('fiscal_yr', fy);
-        if (book) params.set('book_id', book);
+        if (tb_stage === 'worksheet') { await tb_loadWorksheet(); return; }
+        const params = tb_commonParams();
         params.set('stage', tb_stage);
-        if (from) params.set('from_date', from);
-        if (to) params.set('to_date', to);
-
         const res  = await tb_authFetch(`${TB_API}/trial-balance?${params}`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load the Trial Balance.');
-
-        tb_renderDate(fy);
-        tb_renderBookLabel(book);
-        tb_renderStageNote();
         tb_render(json);
     } catch (e) {
         tb_render({ data: [], total_debit: 0, total_credit: 0, balanced: true });
@@ -378,6 +447,79 @@ async function tb_load() {
     } finally {
         window.PagePreloader?.hide();
     }
+}
+
+/* ── Worksheet: all three stages side by side ──────────────────
+   Reuses the same endpoint once per stage (same fiscal year / book / period), then merges the per-account rows
+   by account_code so each account shows its Debit/Credit under Pre-Closing, Adjusted and Post-Closing. */
+let tb_lastWorksheet = { rows: [], totals: { preclosing: {d:0,c:0}, adjusted: {d:0,c:0}, postclosing: {d:0,c:0} } };
+const TB_WS_STAGES = ['preclosing', 'adjusted', 'postclosing'];
+
+async function tb_loadWorksheet() {
+    try {
+        const results = await Promise.all(TB_WS_STAGES.map(s => {
+            const p = tb_commonParams(); p.set('stage', s);
+            return tb_authFetch(`${TB_API}/trial-balance?${p}`).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)));
+        }));
+        results.forEach((j, i) => { if (!j.success) throw new Error(j.message || ('Failed to load ' + TB_WS_STAGES[i])); });
+
+        const map = new Map();
+        TB_WS_STAGES.forEach((s, idx) => {
+            (results[idx].data ?? []).forEach(r => {
+                let row = map.get(r.account_code);
+                if (!row) {
+                    row = { account_code: r.account_code, account_title: r.account_title, major_group: r.major_group,
+                            preclosing: {d:0,c:0}, adjusted: {d:0,c:0}, postclosing: {d:0,c:0} };
+                    map.set(r.account_code, row);
+                }
+                row[s] = { d: Number(r.total_debit) || 0, c: Number(r.total_credit) || 0 };
+                if (!row.account_title && r.account_title) row.account_title = r.account_title;
+                if (!row.major_group && r.major_group) row.major_group = r.major_group;
+            });
+        });
+        const rows = [...map.values()].sort((a, b) => String(a.account_code).localeCompare(String(b.account_code)));
+        tb_lastWorksheet = { rows, totals: {
+            preclosing:  { d: Number(results[0].total_debit) || 0, c: Number(results[0].total_credit) || 0 },
+            adjusted:    { d: Number(results[1].total_debit) || 0, c: Number(results[1].total_credit) || 0 },
+            postclosing: { d: Number(results[2].total_debit) || 0, c: Number(results[2].total_credit) || 0 },
+        }};
+        tb_renderWorksheet();
+    } catch (e) {
+        tb_lastWorksheet = { rows: [], totals: { preclosing: {d:0,c:0}, adjusted: {d:0,c:0}, postclosing: {d:0,c:0} } };
+        tb_renderWorksheet();
+        tb_showError('Could not load worksheet: ' + e.message);
+    }
+}
+
+function tb_renderWorksheet() {
+    const { rows, totals } = tb_lastWorksheet;
+    const tbody = $tb('tb-ws-tbody');
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Nothing posted yet.</span></div></td></tr>';
+    } else {
+        let lastMajor = null;
+        const cell = (v, cls) => `<td class="text-end nha-mono fims-report-table-num tb-ws-num${cls ? ' ' + cls : ''}">${tb_pesoOrDash(v)}</td>`;
+        tbody.innerHTML = rows.map(r => {
+            let header = '';
+            if (r.major_group !== lastMajor) {
+                header += `<tr class="fims-report-table-major-row"><td colspan="8">${tb_esc(r.major_group)}</td></tr>`;
+                lastMajor = r.major_group;
+            }
+            return header + `<tr class="fims-report-table-row">
+                <td class="tb-ws-acct">${tb_esc(r.account_title) || '—'}</td>
+                <td class="nha-mono fims-report-table-num">${tb_esc(r.account_code)}</td>
+                ${cell(r.preclosing.d, 'tb-ws-pre')}${cell(r.preclosing.c)}
+                ${cell(r.adjusted.d, 'tb-ws-adj')}${cell(r.adjusted.c)}
+                ${cell(r.postclosing.d, 'tb-ws-post')}${cell(r.postclosing.c)}
+            </tr>`;
+        }).join('');
+    }
+    $tb('tb-ws-pre-d').textContent  = tb_peso(totals.preclosing.d);
+    $tb('tb-ws-pre-c').textContent  = tb_peso(totals.preclosing.c);
+    $tb('tb-ws-adj-d').textContent  = tb_peso(totals.adjusted.d);
+    $tb('tb-ws-adj-c').textContent  = tb_peso(totals.adjusted.c);
+    $tb('tb-ws-post-d').textContent = tb_peso(totals.postclosing.d);
+    $tb('tb-ws-post-c').textContent = tb_peso(totals.postclosing.c);
 }
 
 /* The report's date line. With a Period Covered it reads the range ("For the period … to …" / "As of …" /
@@ -525,6 +667,15 @@ function tb_releaseFile() {
 }
 
 async function tb_openExport(format) {
+    // Worksheet view: the sheet is too wide for the portrait PDF, so it exports to Excel directly (no preview).
+    if (tb_stage === 'worksheet') {
+        if (format !== 'xlsx') { tb_showError('PDF is per stage. Switch to a single stage for PDF, or export the Worksheet to Excel.'); return; }
+        if (!(tb_lastWorksheet.rows ?? []).length) { tb_showError('Nothing to export — no postings yet.'); return; }
+        if (!window.ExcelJS) { tb_showError('Excel library failed to load. Check your internet connection and reload.'); return; }
+        tb_hideError();
+        tb_downloadWorksheetXlsx();
+        return;
+    }
     if (!(tb_last.data ?? []).length) { tb_showError('Nothing to export — no postings yet.'); return; }
     if (format === 'xlsx' && !window.ExcelJS) { tb_showError('Excel library failed to load. Check your internet connection and reload.'); return; }
     tb_hideError();
@@ -658,6 +809,90 @@ function tb_excelPreviewHtml() {
 
     return `<table class="nha-xp-xl"><colgroup><col style="width:34px"><col style="width:380px"><col style="width:120px"><col style="width:140px"><col style="width:140px"></colgroup>`
         + `<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead><tbody>${out.join('')}</tbody></table>`;
+}
+
+/* ── Worksheet Excel (all three stages) ────────────────────── */
+/* Builds and downloads the side-by-side worksheet as .xlsx — no preview (the sheet is wide; it goes straight to a file). */
+async function tb_downloadWorksheetXlsx() {
+    const buf = await tb_buildWorksheetWorkbook().xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Trial-Balance-Worksheet_' + ($tb('tb-filter-fy').value || 'all-years') + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* The worksheet sheet: title block, a two-row header (Account · Code · Pre-Closing[Dr,Cr] · Adjusted[Dr,Cr] ·
+   Post-Closing[Dr,Cr]), Major-group rows, one row per account with all six figures, then the six-column total. */
+function tb_buildWorksheetWorkbook() {
+    const { rows, totals } = tb_lastWorksheet;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('TB Worksheet', {
+        pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    });
+    ws.columns = [{ width: 46 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 16 }];
+    const NUM = '#,##0.00;(#,##0.00);"-"';
+    const thin = { style: 'thin' };
+    const med  = { style: 'medium' };
+
+    const title = (text, bold = true) => {
+        const r = ws.addRow([text]);
+        ws.mergeCells(r.number, 1, r.number, 8);
+        r.getCell(1).alignment = { horizontal: 'center' };
+        r.getCell(1).font = { bold, size: 11 };
+    };
+    const bookSel = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
+    title('NATIONAL HOUSING AUTHORITY');
+    if (bookSel) title(String(bookSel.name).toUpperCase());
+    title('TRIAL BALANCE — WORKSHEET');
+    title($tb('tb-report-date').textContent);
+    ws.addRow([]);
+
+    // Two-row header. ACCOUNT / ACCOUNT CODE span both rows; each stage spans its Debit+Credit pair.
+    const h1 = ws.addRow(['ACCOUNT', 'ACCOUNT CODE', 'PRE-CLOSING', '', 'ADJUSTED', '', 'POST-CLOSING', '']);
+    const h2 = ws.addRow(['', '', 'Debit', 'Credit', 'Debit', 'Credit', 'Debit', 'Credit']);
+    ws.mergeCells(h1.number, 1, h2.number, 1);
+    ws.mergeCells(h1.number, 2, h2.number, 2);
+    ws.mergeCells(h1.number, 3, h1.number, 4);
+    ws.mergeCells(h1.number, 5, h1.number, 6);
+    ws.mergeCells(h1.number, 7, h1.number, 8);
+    [h1, h2].forEach(hr => [1,2,3,4,5,6,7,8].forEach(i => {
+        const c = hr.getCell(i);
+        c.font = { bold: true };
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.border = { top: hr === h1 ? med : thin, bottom: hr === h2 ? med : thin,
+            left: (i === 1 || i === 3 || i === 5 || i === 7) ? med : thin, right: (i === 8) ? med : thin };
+    }));
+
+    let lastMajor = null;
+    rows.forEach(r => {
+        if (r.major_group !== lastMajor) {
+            const m = ws.addRow([r.major_group]);
+            ws.mergeCells(m.number, 1, m.number, 8);
+            m.getCell(1).font = { bold: true };
+            lastMajor = r.major_group;
+        }
+        const row = ws.addRow([r.account_title || '—', r.account_code ?? '',
+            Number(r.preclosing.d || 0), Number(r.preclosing.c || 0),
+            Number(r.adjusted.d || 0), Number(r.adjusted.c || 0),
+            Number(r.postclosing.d || 0), Number(r.postclosing.c || 0)]);
+        row.getCell(1).alignment = { indent: 2 };
+        row.getCell(2).alignment = { horizontal: 'center' };
+        for (let i = 3; i <= 8; i++) row.getCell(i).numFmt = NUM;
+    });
+
+    const tot = ws.addRow(['Total', '',
+        Number(totals.preclosing.d || 0), Number(totals.preclosing.c || 0),
+        Number(totals.adjusted.d || 0), Number(totals.adjusted.c || 0),
+        Number(totals.postclosing.d || 0), Number(totals.postclosing.c || 0)]);
+    ws.mergeCells(tot.number, 1, tot.number, 2);
+    tot.eachCell(c => { c.font = { bold: true }; c.border = { top: thin, bottom: { style: 'double' } }; });
+    for (let i = 3; i <= 8; i++) tot.getCell(i).numFmt = NUM;
+
+    ws.views = [{ state: 'frozen', ySplit: h2.number }];
+    return wb;
 }
 
 /* ── Excel workbook ────────────────────────────────────────── */
