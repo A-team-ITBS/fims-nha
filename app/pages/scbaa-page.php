@@ -188,7 +188,9 @@ function sb_bindEvents() {
     $sb('sb-refresh').addEventListener('click', sb_load);
     $sb('sb-clear').addEventListener('click', () => {
         const fy = $sb('sb-filter-fy');
-        if (fy.options.length) fy.selectedIndex = 0;
+        const cur = String(new Date().getFullYear());
+        if ([...fy.options].some(o => o.value === cur)) fy.value = cur;
+        else if (fy.options.length) fy.selectedIndex = 0;
         $sb('sb-filter-book').value = '';
         sb_load();
     });
@@ -214,17 +216,18 @@ function sb_bindEvents() {
 
 async function sb_loadFiscalYears() {
     const sel = $sb('sb-filter-fy');
+    const cur = new Date().getFullYear();
     try {
         const res = await sb_authFetch(SB_FY_API);
         const json = await res.json();
-        const years = (json.data || json || []).map(r => r.fiscal_yr ?? r.year ?? r).filter(Boolean);
+        const years = (json.data || json || []).map(r => r.fiscal_yr ?? r.year ?? r).filter(Boolean).map(Number);
+        years.push(cur); // always offer the current year
         const uniq = [...new Set(years)].sort((a, b) => b - a);
-        if (!uniq.length) uniq.push(new Date().getFullYear());
         sel.innerHTML = uniq.map(y => `<option value="${y}">${y}</option>`).join('');
     } catch (e) {
-        const y = new Date().getFullYear();
-        sel.innerHTML = `<option value="${y}">${y}</option>`;
+        sel.innerHTML = `<option value="${cur}">${cur}</option>`;
     }
+    sel.value = String(cur); // default to the current year
 }
 
 async function sb_loadBooks() {
