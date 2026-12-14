@@ -212,6 +212,7 @@ return [
     "dof_financing_page" => \DI\create(DofFinancingPage::class),
     "dof_operations_page" => \DI\create(DofOperationsPage::class),
     "income_expense_monitoring" => \DI\create(IncomeExpenseMonitoring::class),
+    "actual_fund_receipt_page" => \DI\create(ActualFundReceiptPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

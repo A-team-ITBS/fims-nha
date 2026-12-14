@@ -311,7 +311,9 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}dof-operations-page.php","-2","0"],
     ["{FIMS}dof-operations-page.php","0","0"],
     ["{FIMS}income_expense_monitoring.php","-2","0"],
-    ["{FIMS}income_expense_monitoring.php","0","0"]];
+    ["{FIMS}income_expense_monitoring.php","0","0"],
+    ["{FIMS}actual-fund-receipt-page.php","-2","0"],
+    ["{FIMS}actual-fund-receipt-page.php","0","0"]];
 
 /**
  * Tables
@@ -468,4 +470,5 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["dof-cash-flow-page.php","dof_cash_flow_page","Statement of Cash Flow (DOF)",true,"{FIMS}","DofCashFlowPage"],
     ["dof-financing-page.php","dof_financing_page","Net Domestic Financing (Annex A-5)",true,"{FIMS}","DofFinancingPage"],
     ["dof-operations-page.php","dof_operations_page","Financial Operations (Table 31)",true,"{FIMS}","DofOperationsPage"],
-    ["income_expense_monitoring.php","income_expense_monitoring","Income / Expense Monitoring",true,"{FIMS}","IncomeExpenseMonitoring"]];
+    ["income_expense_monitoring.php","income_expense_monitoring","Income / Expense Monitoring",true,"{FIMS}","IncomeExpenseMonitoring"],
+    ["actual-fund-receipt-page.php","actual_fund_receipt_page","Actual Fund Receipt",true,"{FIMS}","ActualFundReceiptPage"]];

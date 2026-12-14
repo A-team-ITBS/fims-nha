@@ -176,6 +176,9 @@
     <menu id="998">
       <phrase id="menutext" value="Fund Adjustment and Realignment" />
     </menu>
+    <menu id="1142">
+      <phrase id="menutext" value="Actual Fund Receipt" />
+    </menu>
     <menu id="865">
       <phrase id="menutext" value="Payroll" />
     </menu>
@@ -2092,6 +2095,9 @@
     </table>
     <table id="income_expense_monitoring">
       <phrase id="tblcaption" value="Income / Expense Monitoring" />
+    </table>
+    <table id="actual_fund_receipt_page">
+      <phrase id="tblcaption" value="Actual Fund Receipt" />
     </table>
   </project>
 </ew-language>
