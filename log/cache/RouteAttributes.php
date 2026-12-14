@@ -166,6 +166,8 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -274,6 +276,16 @@
     [
         'PHPMaker2024\\FIMS\\Attributes\\Map' => [
             'methods' => [
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
                 [
                     'GET',
                     'POST',
@@ -1619,6 +1631,7 @@
             'pattern' => [
                 '/AccountableFormsRegistryPage[/{params:.*}]',
                 '/AccountableOfficerPage[/{params:.*}]',
+                '/ActualFundReceiptPage[/{params:.*}]',
                 '/AdminFeePage[/{params:.*}]',
                 '/AdminFeeRatesPage[/{params:.*}]',
                 '/AggregatedAuditLogsList',
@@ -1740,6 +1753,7 @@
                 '/GeneralLedgerPage[/{params:.*}]',
                 '/IarModule[/{params:.*}]',
                 '/IdGenerator[/{params:.*}]',
+                '/IncomeExpenseMonitoring[/{params:.*}]',
                 '/IncomeStatementPage[/{params:.*}]',
                 '/InventoryManagementPage[/{params:.*}]',
                 '/InvestmentPropertyPage[/{params:.*}]',
@@ -1890,6 +1904,7 @@
             'handler' => [
                 'PHPMaker2024\\FIMS\\AccountableFormsRegistryPageController:custom',
                 'PHPMaker2024\\FIMS\\AccountableOfficerPageController:custom',
+                'PHPMaker2024\\FIMS\\ActualFundReceiptPageController:custom',
                 'PHPMaker2024\\FIMS\\AdminFeePageController:custom',
                 'PHPMaker2024\\FIMS\\AdminFeeRatesPageController:custom',
                 'PHPMaker2024\\FIMS\\AggregatedAuditLogsController:list',
@@ -2011,6 +2026,7 @@
                 'PHPMaker2024\\FIMS\\GeneralLedgerPageController:custom',
                 'PHPMaker2024\\FIMS\\IarModuleController:custom',
                 'PHPMaker2024\\FIMS\\IdGeneratorController:custom',
+                'PHPMaker2024\\FIMS\\IncomeExpenseMonitoringController:custom',
                 'PHPMaker2024\\FIMS\\IncomeStatementPageController:custom',
                 'PHPMaker2024\\FIMS\\InventoryManagementPageController:custom',
                 'PHPMaker2024\\FIMS\\InvestmentPropertyPageController:custom',
@@ -2159,6 +2175,12 @@
                 'PHPMaker2024\\FIMS\\WorkInProcessPageController:custom',
             ],
             'middleware' => [
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -2968,6 +2990,7 @@
             'name' => [
                 'custom.accountable_forms_registry_page',
                 'custom.accountable_officer_page',
+                'custom.actual_fund_receipt_page',
                 'custom.admin_fee_page',
                 'custom.admin_fee_rates_page',
                 'list.aggregated_audit_logs',
@@ -3089,6 +3112,7 @@
                 'custom.general_ledger_page',
                 'custom.IARModule',
                 'custom.IDGenerator',
+                'custom.income_expense_monitoring',
                 'custom.income_statement_page',
                 'custom.inventory_management_page',
                 'custom.investment_property_page',
@@ -3237,6 +3261,8 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3779,6 +3805,8 @@
         $o[266],
         $o[267],
         $o[268],
+        $o[269],
+        $o[270],
     ],
     []
 );
