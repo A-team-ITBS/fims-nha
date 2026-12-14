@@ -1170,7 +1170,7 @@ async function bpr_send(action, body, failMessage) {
 
         bgr_toast(json.message, 'success');
         bpr_closeModal();
-        window.bgr_afterSave?.();
+        window.bgr_afterSave?.(action, { budget_reference_number: bpr_ctx.budget_reference_number });
     } catch (e) {
         bpr_showErr(e.message);
     } finally {

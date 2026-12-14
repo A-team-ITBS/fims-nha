@@ -1290,7 +1290,10 @@ function vf_renderRfaBreakdown() {
         <td rowspan="${r.span}" style="text-align:right;vertical-align:top;">${vf_peso(r.rfa.remaining_balance)}</td>` : ''}
         <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
         ${r.first && showFinal ? `<td rowspan="${r.span}" style="text-align:center;vertical-align:top;">
-            <label class="vf-final-payment"><input type="checkbox" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', this.checked)" ${vf_rfaFinalPayment[r.rfa.allocation_id] ? 'checked' : ''}> Final</label>
+            <div class="vf-final-payment" data-rfa="${vf_esc(r.rfa.allocation_id)}" style="display:flex;gap:10px;justify-content:center;">
+                <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', true)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === true ? 'checked' : ''}> Full</label>
+                <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', false)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === false ? 'checked' : ''}> Partial</label>
+            </div>
         </td>` : ''}
         <td></td>
     </tr>`).join('');
@@ -3024,6 +3027,14 @@ function vf_validate() {
             const r = vf_rfas[id];
             if (r && Number(r.budget_amount) > 0 && amt - (Number(r.remaining_balance) || 0) > 0.005) {
                 errors.push(`${r.allocation_number}: its Amount lines total ${vf_peso(amt)}, more than its remaining balance (${vf_peso(r.remaining_balance)}).`);
+            }
+        });
+    }
+    // Full/Partial payment is required for every RFA that shows the choice (Admin Fee DVs don't show it).
+    if (!vf_adminFeeId && !vf_remittanceId && !vf_dvRemit) {
+        vf_selectedRfaIds.forEach(id => {
+            if (typeof vf_rfaFinalPayment[String(id)] !== 'boolean') {
+                errors.push(`${vf_rfas[id]?.allocation_number || 'RFA'}: choose Full or Partial payment.`);
             }
         });
     }

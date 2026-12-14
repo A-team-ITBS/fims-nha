@@ -246,7 +246,7 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
                         <th style="width:17%;">Submission Ref No.</th>
                         <th style="width:34%;">Region / Originating Unit</th>
                         <th style="width:10%;">Date Submitted</th>
-                        <th class="text-end" style="width:16%;">Amount</th>
+                        <th class="text-end" style="width:16%;">Proposed Amount</th>
                         <th style="width:13%;">Status</th>
                         <th style="width:10%;">Actions</th>
                     </tr>
@@ -266,12 +266,13 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
                         <th># Projects</th>
                         <th># Line Items</th>
                         <th>Proposed Amount</th>
+                        <th>Approved Amount</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="bgr-tbody">
-                    <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
             <?php } ?>
@@ -613,19 +614,21 @@ function bgr_programTotals(program) {
     const projects = program.projects ?? [];
     let lineItemCount = 0;
     let amount = 0;
+    let approved = 0;   // Approved Amount = the line items' revised amount
     projects.forEach(project => {
         const lineItems = project.line_items ?? [];
         lineItemCount += lineItems.length;
-        lineItems.forEach(li => { amount += Number(li.proposed_amount || 0); });
+        lineItems.forEach(li => { amount += Number(li.proposed_amount || 0); approved += Number(li.revised_amount || 0); });
     });
-    return { projectCount: projects.length, lineItemCount, amount };
+    return { projectCount: projects.length, lineItemCount, amount, approved };
 }
 
 // COE row only — header.coe_line_items is flat already (no Project to count).
 function bgr_coeTotals(header) {
     const lineItems = header.coe_line_items ?? [];
     const amount = lineItems.reduce((sum, li) => sum + Number(li.proposed_amount || 0), 0);
-    return { projectCount: 0, lineItemCount: lineItems.length, amount };
+    const approved = lineItems.reduce((sum, li) => sum + Number(li.revised_amount || 0), 0);
+    return { projectCount: 0, lineItemCount: lineItems.length, amount, approved };
 }
 
 function bgr_actionButtons(flatRow, idx) {
@@ -995,13 +998,13 @@ function bgr_renderTable(headers) {
     bgr_flatRows = bgr_flattenRows(headers);
 
     if (!bgr_flatRows.length) {
-        tbody.innerHTML = '<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
         return;
     }
 
     tbody.innerHTML = bgr_flatRows.map((flatRow, idx) => {
         const { header, program, isCoe } = flatRow;
-        const totals = isCoe ? bgr_coeTotals(header) : (program ? bgr_programTotals(program) : { projectCount: 0, lineItemCount: 0, amount: 0 });
+        const totals = isCoe ? bgr_coeTotals(header) : (program ? bgr_programTotals(program) : { projectCount: 0, lineItemCount: 0, amount: 0, approved: 0 });
 
         return `<tr>
             <td class="nha-td-seq">${idx + 1}</td>
@@ -1020,6 +1023,7 @@ function bgr_renderTable(headers) {
             <td class="text-end">${totals.projectCount}</td>
             <td class="text-end">${totals.lineItemCount}</td>
             <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(totals.amount)}</div></td>
+            <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(totals.approved)}</div></td>
             <td>${(() => { const s = bgr_rowStatus(header, isCoe, program); return bgr_statusBadge(s.name, s.color); })()}</td>
             <td>${bgr_actionButtons(flatRow, idx)}</td>
         </tr>`;

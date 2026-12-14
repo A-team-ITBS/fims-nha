@@ -54,6 +54,8 @@ class PettyCashFundService
     public const STATUS_FOR_APPROVAL = 'FOR_APPROVAL';
     public const STATUS_RETURNED = 'RETURNED';
     public const STATUS_ACTIVE = 'ACTIVE';
+    /** The custodian has confirmed receiving the fund's money — the only status Petty Cash Vouchers can be recorded against. */
+    public const STATUS_ACKNOWLEDGED = 'ACKNOWLEDGED';
     public const STATUS_CLOSED = 'CLOSED';
 
     /**
@@ -122,6 +124,7 @@ class PettyCashFundService
                 LEFT JOIN {$this->tableTypeOfFund} tf ON tf.type_of_fund_id = pcf.type_of_fund_id
                 LEFT JOIN {$this->tableStatus} st ON st.id = pcf.status_id
                 LEFT JOIN {$this->tableCoa} coa ON coa.account_id = pcf.coa_account_id
+                LEFT JOIN {$this->tableCoa} slc ON slc.account_id = pcf.sl_code
                 LEFT JOIN {$this->tableAllocation} rfa ON rfa.allocation_id = pcf.allocation_id AND rfa.deleted_at IS NULL";
     }
 
@@ -138,7 +141,37 @@ class PettyCashFundService
                 tf.name AS fund_source_name,
                 st.name AS status_name, st.status_code, st.color AS status_color,
                 coa.account_code AS coa_account_code, coa.account_title AS coa_account_title,
-                rfa.request_referrence_no AS rfa_reference_no, rfa.allocation_number AS rfa_number";
+                slc.account_code AS sl_account_code, slc.account_title AS sl_account_title,
+                rfa.request_referrence_no AS rfa_reference_no, rfa.allocation_number AS rfa_number,
+                (SELECT dv.dv_id FROM fims.disbursement_vouchers dv
+                   LEFT JOIN fims.settings_status dvst ON dvst.id = dv.status_id
+                  WHERE pcf.allocation_id IS NOT NULL AND pcf.allocation_id = ANY(dv.rfa_allocation_ids)
+                    AND dv.admin_fee_id IS NULL AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                  ORDER BY dv.dv_id DESC LIMIT 1) AS dv_id,
+                (SELECT dv.dv_no FROM fims.disbursement_vouchers dv
+                   LEFT JOIN fims.settings_status dvst ON dvst.id = dv.status_id
+                  WHERE pcf.allocation_id IS NOT NULL AND pcf.allocation_id = ANY(dv.rfa_allocation_ids)
+                    AND dv.admin_fee_id IS NULL AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                  ORDER BY dv.dv_id DESC LIMIT 1) AS dv_no,
+                -- Acknowledgement lives in fims.status_change_log (status 'ACKNOWLEDGED'): when / who / remarks come from there.
+                (SELECT l.changed_at FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund' AND l.record_id = pcf.petty_cash_fund_id::text AND l.status = 'ACKNOWLEDGED' ORDER BY l.status_change_log_id DESC LIMIT 1) AS acknowledged_at,
+                (SELECT l.changed_by FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund' AND l.record_id = pcf.petty_cash_fund_id::text AND l.status = 'ACKNOWLEDGED' ORDER BY l.status_change_log_id DESC LIMIT 1) AS acknowledged_by,
+                (SELECT l.remarks FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund' AND l.record_id = pcf.petty_cash_fund_id::text AND l.status = 'ACKNOWLEDGED' ORDER BY l.status_change_log_id DESC LIMIT 1) AS acknowledgement_remarks,
+                pcf.acknowledged_amount,
+                (SELECT dv.dv_id FROM fims.disbursement_vouchers dv
+                   JOIN fims.settings_status dvst ON dvst.id = dv.status_id AND dvst.name = 'RELEASED'
+                  WHERE pcf.allocation_id IS NOT NULL AND pcf.allocation_id = ANY(dv.rfa_allocation_ids) AND dv.admin_fee_id IS NULL
+                  ORDER BY dv.dv_id DESC LIMIT 1) AS funding_dv_id,
+                (SELECT dv.net_amount FROM fims.disbursement_vouchers dv
+                   JOIN fims.settings_status dvst ON dvst.id = dv.status_id AND dvst.name = 'RELEASED'
+                  WHERE pcf.allocation_id IS NOT NULL AND pcf.allocation_id = ANY(dv.rfa_allocation_ids) AND dv.admin_fee_id IS NULL
+                  ORDER BY dv.dv_id DESC LIMIT 1) AS funding_amount,
+                CASE WHEN EXISTS (SELECT 1 FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund' AND l.record_id = pcf.petty_cash_fund_id::text AND l.status = 'ACKNOWLEDGED') THEN 'ACKNOWLEDGED'
+                     WHEN EXISTS (SELECT 1 FROM fims.disbursement_vouchers dv
+                                    JOIN fims.settings_status dvst ON dvst.id = dv.status_id AND dvst.name = 'RELEASED'
+                  WHERE pcf.allocation_id IS NOT NULL AND pcf.allocation_id = ANY(dv.rfa_allocation_ids) AND dv.admin_fee_id IS NULL)
+                          THEN 'FOR_ACKNOWLEDGEMENT'
+                     ELSE 'AWAITING_FUNDING' END AS ack_state";
     }
 
     /**
@@ -246,7 +279,9 @@ class PettyCashFundService
             }
             $statusCode = trim((string) ($filters['status_code'] ?? ''));
             if ($statusCode !== '') {
-                $where[] = 'st.status_code = ' . $this->str(strtoupper($statusCode));
+                // one code, or several comma-separated (e.g. ACTIVE,ACKNOWLEDGED)
+                $codes = array_filter(array_map('trim', explode(',', strtoupper($statusCode))));
+                $where[] = 'st.status_code IN (' . implode(', ', array_map(fn ($c) => $this->str($c), $codes)) . ')';
             }
             $rcId = trim((string) ($filters['rc_id'] ?? ''));
             if ($rcId !== '') {
@@ -254,6 +289,9 @@ class PettyCashFundService
             }
             if (($fundId = $this->intOrNull($filters['type_of_fund_id'] ?? null)) !== null) {
                 $where[] = "pcf.type_of_fund_id = {$fundId}";
+            }
+            if (!empty($filters['acknowledged'])) {
+                $where[] = "EXISTS (SELECT 1 FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund' AND l.record_id = pcf.petty_cash_fund_id::text AND l.status = 'ACKNOWLEDGED')";
             }
             if (($officerId = $this->intOrNull($filters['accountable_officer_id'] ?? null)) !== null) {
                 $where[] = "pcf.accountable_officer_id = {$officerId}";
@@ -267,10 +305,10 @@ class PettyCashFundService
 
             // Across every matching row — see the method docblock.
             $summary = App\ExecuteRow(
-                "SELECT COUNT(*) FILTER (WHERE st.status_code = 'ACTIVE')       AS active,
+                "SELECT COUNT(*) FILTER (WHERE st.status_code IN ('ACTIVE', 'ACKNOWLEDGED')) AS active,
                         COUNT(*) FILTER (WHERE st.status_code = 'FOR_APPROVAL') AS for_approval,
                         COUNT(*) FILTER (WHERE st.status_code = 'CLOSED')       AS closed,
-                        COALESCE(SUM(pcf.authorized_amount) FILTER (WHERE st.status_code = 'ACTIVE'), 0) AS authorized_total
+                        COALESCE(SUM(pcf.authorized_amount) FILTER (WHERE st.status_code IN ('ACTIVE', 'ACKNOWLEDGED')), 0) AS authorized_total
                  " . $this->fromJoinSql() . " WHERE {$whereSql}",
                 'DB'
             ) ?: [];
@@ -679,6 +717,10 @@ class PettyCashFundService
                 return $this->fail("Petty cash fund #{$id} not found.");
             }
 
+            // Re-activating a fund that was already acknowledged puts it back to Acknowledged, not to Active (it was received already).
+            if ($statusCode === self::STATUS_ACTIVE && (int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.status_change_log WHERE status_for = " . $this->str(self::STATUS_FOR) . " AND record_id = '{$id}' AND status = 'ACKNOWLEDGED'", 'DB') > 0) {
+                $statusCode = self::STATUS_ACKNOWLEDGED;
+            }
             $targetId = $this->statusIdByCode($statusCode);
             if ($targetId === null) {
                 return $this->fail("\"{$statusCode}\" is not a status defined for petty cash funds.");
@@ -709,6 +751,59 @@ class PettyCashFundService
             App\LogError('PettyCashFundService::changeStatus ' . $e->getMessage());
 
             return $this->fail('Failed to change the petty cash fund status.');
+        }
+    }
+
+    /**
+     * The custodian confirms they received the fund's money. Allowed once the Disbursement Voucher raised against the fund's
+     * RFA is RELEASED (the fund is "for acknowledgement"), and only once. Records who/when/how much; PCVs can be recorded
+     * against the fund only after this (PettyCashVoucherService::create()).
+     */
+    public function acknowledge(int|string $id, array $body, ?int $userId = null): array
+    {
+        try {
+            $id  = (int) $id;
+            $row = App\ExecuteRow(
+                'SELECT ' . $this->selectColumnsSql() . ' ' . $this->fromJoinSql() . " WHERE pcf.petty_cash_fund_id = {$id} AND pcf.deleted_at IS NULL",
+                'DB'
+            );
+            if (!$row) {
+                return $this->fail("Petty cash fund #{$id} not found.");
+            }
+            if (strtoupper((string) $row['status_code']) !== 'ACTIVE') {
+                return $this->fail('Only an Active fund can be acknowledged.');
+            }
+            if ($row['ack_state'] === 'ACKNOWLEDGED') {
+                return $this->fail('This fund has already been acknowledged.');
+            }
+            if ($row['ack_state'] !== 'FOR_ACKNOWLEDGEMENT') {
+                return $this->fail("This fund hasn't been funded yet — its Disbursement Voucher must be Released first.");
+            }
+            $remarks = trim((string) ($body['remarks'] ?? ''));
+            // What was acknowledged (amount / funding DV), then the acknowledgement itself — written straight to fims.status_change_log
+            // (not GlobalService::logStatusChange(), which swallows a failed insert) because that row IS the acknowledgement: no row, no PCVs.
+            $ackStatusId = $this->statusIdByCode(self::STATUS_ACKNOWLEDGED);
+            if ($ackStatusId === null) {
+                return $this->fail('The Acknowledged status is not set up yet — run seed 50 - petty_cash_fund_acknowledged_status.sql.');
+            }
+            App\Execute(
+                "UPDATE {$this->table} SET status_id = {$ackStatusId}, acknowledged_amount = " . (float) $row['funding_amount']
+                . ', acknowledged_dv_id = ' . (int) $row['funding_dv_id']
+                . ", updated_at = CURRENT_TIMESTAMP WHERE petty_cash_fund_id = {$id}",
+                'DB'
+            );
+            App\Execute(
+                'INSERT INTO fims.status_change_log (status_for, record_id, status, remarks, changed_by, changed_at) VALUES ('
+                . $this->str(self::STATUS_FOR) . ', ' . $this->str((string) $id) . ", 'ACKNOWLEDGED', " . $this->sqlStrOrNull($remarks) . ', '
+                . ($userId !== null && $userId > 0 ? $userId : 'NULL') . ', CURRENT_TIMESTAMP)',
+                'DB'
+            );
+
+            return ['success' => true, 'message' => 'Receipt of the fund acknowledged — you can now record Petty Cash Vouchers.'];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashFundService::acknowledge ' . $e->getMessage());
+
+            return $this->fail('Failed to acknowledge the petty cash fund.');
         }
     }
 
