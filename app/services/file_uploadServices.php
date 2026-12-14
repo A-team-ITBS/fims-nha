@@ -318,7 +318,59 @@ class FileUploadServices
             return [];
         }
 
-        return array_map(fn (array $r) => [
+        return array_map(fn (array $r) => $this->attachmentEntry($r), $rows);
+    }
+
+    /**
+     * attachmentsFor() for several batches in ONE query — { multiple_node_id (lower-case) => [ the same entries attachmentsFor() returns ] }.
+     * A batch with no active document is simply absent from the map. For a list of records that each keep a multiple_node_id.
+     *
+     * @param list<?string> $multipleNodeIds
+     * @return array<string, list<array<string,mixed>>>
+     */
+    public function attachmentsForMany(array $multipleNodeIds): array
+    {
+        $ids = [];
+        foreach ($multipleNodeIds as $id) {
+            $id = strtolower(trim((string) $id));
+            if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $id)) {
+                $ids[$id] = true;
+            }
+        }
+        if (!$ids) {
+            return [];
+        }
+        $in = implode(', ', array_map(fn (string $id) => $this->q($id) . '::uuid', array_keys($ids)));
+
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT fa.id, fa.multiple_node_id, fa.file_node_id, fa.created_by, fa.created_at, fa.deleted_at,
+                        fm.id AS file_id, fm.node_id AS file_node, fm.document_name, fm.link, fm.deleted_at AS file_deleted_at
+                 FROM {$this->tableFileAttachments} fa
+                 JOIN {$this->table} fm ON fm.node_id = fa.file_node_id
+                 WHERE fa.multiple_node_id IN ({$in})
+                   AND fa.deleted_at IS NULL AND fm.deleted_at IS NULL
+                 ORDER BY fa.id",
+                'DB'
+            ) ?: [];
+        } catch (\Throwable $e) {
+            App\LogError('FileUploadServices::attachmentsForMany ' . $e->getMessage());
+
+            return [];
+        }
+
+        $byBatch = [];
+        foreach ($rows as $r) {
+            $byBatch[strtolower((string) $r['multiple_node_id'])][] = $this->attachmentEntry($r);
+        }
+
+        return $byBatch;
+    }
+
+    /** One attachments row (file_attachments joined to its ip_filemeta row) in the shape both attachmentsFor() and attachmentsForMany() return. */
+    private function attachmentEntry(array $r): array
+    {
+        return [
             'id'               => (int) $r['id'],
             'multiple_node_id' => $r['multiple_node_id'],
             'file_node_id'     => $r['file_node_id'],
@@ -333,6 +385,6 @@ class FileUploadServices
                 'view_url'      => $this->viewUrlFor($r['link']),
                 'deleted_at'    => $r['file_deleted_at'],
             ],
-        ], $rows);
+        ];
     }
 }

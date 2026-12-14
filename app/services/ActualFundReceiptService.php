@@ -200,7 +200,7 @@ class ActualFundReceiptService
     {
         return "WITH r AS (
                     SELECT x.receipt_id, x.fund_tracking_id, x.receipt_date, x.amount_received, x.bank_credit_reference_no,
-                           x.supporting_document_url, x.created_by, x.created_at, x.updated_at,
+                           x.multiple_node_id, x.created_by, x.created_at, x.updated_at,
                            SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id ORDER BY x.receipt_date, x.receipt_id) AS received_to_date,
                            SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id) AS fund_received_total
                       FROM {$this->table} x
@@ -218,14 +218,14 @@ class ActualFundReceiptService
 
     /**
      * Adds what the page needs to receipt rows from receiptsCte() + fundColumns(): the kind and label of the fund, the numbers as numbers,
-     * the balance and both statuses, and a fresh link to the supporting document.
+     * the balance and both statuses, and its supporting documents (`documents`: document_name, link and a fresh view_url each; `document_count`).
      *
      * @param list<array<string,mixed>> $rows
      * @return list<array<string,mixed>>
      */
     private function decorate(array $rows): array
     {
-        $files = new FileUploadServices();
+        $docs = (new FileUploadServices())->attachmentsForMany(array_column($rows, 'multiple_node_id'));
         foreach ($rows as &$r) {
             $type = (string) ($r['type_code'] ?? '');
             $r['receipt_id'] = (int) $r['receipt_id'];
@@ -240,7 +240,11 @@ class ActualFundReceiptService
             $r['status'] = self::statusOf($r['received_to_date'], $r['fund_amount']);
             $r['status_label'] = self::statusLabel($r['status']);
             $r['fund_status'] = self::statusOf($r['fund_received_total'], $r['fund_amount']);
-            $r['document_view_url'] = $files->viewUrlFor($r['supporting_document_url'] ?? null);
+            $r['documents'] = array_map(
+                static fn (array $a) => ['document_name' => $a['file_meta']['document_name'], 'link' => $a['file_meta']['link'], 'view_url' => $a['file_meta']['view_url']],
+                $docs[strtolower((string) ($r['multiple_node_id'] ?? ''))] ?? []
+            );
+            $r['document_count'] = count($r['documents']);
         }
         unset($r);
 
@@ -393,8 +397,10 @@ class ActualFundReceiptService
 
     /**
      * Records a receipt (no `receipt_id`) or corrects one (its `receipt_id`; the fund it is for cannot be changed — delete it and record another).
-     * Treasury types: receipt_date (YYYY-MM-DD), amount_received (> 0), bank_credit_reference_no, and optionally supporting_document_url
-     * (the key POST /api/upload/file returned). A new receipt names its fund with fund_tracking_id.
+     * Treasury types: receipt_date (YYYY-MM-DD), amount_received (> 0), bank_credit_reference_no, and optionally `documents` — the Supporting
+     * Documents as [{document_name, link}] (link = the key POST /api/upload/file returned, or a typed link), saved as one upload batch the way the
+     * SARO form saves its documents. Leave `documents` out to keep a receipt's documents as they are; send [] to remove them all.
+     * A new receipt names its fund with fund_tracking_id.
      * Returns { receipt_id, status, status_label, received_total, balance } — the status of the FUND after this receipt.
      */
     public function save(array $data, int $userId): string
@@ -448,8 +454,6 @@ class ActualFundReceiptService
         if (mb_strlen($ref) > 100) {
             return $this->err('Bank Credit Reference No. is too long (100 characters at most).');
         }
-        $doc = trim((string) ($data['supporting_document_url'] ?? ''));
-
         // the same bank credit reference twice on one fund is a double entry
         $dupe = App\ExecuteScalar(
             "SELECT receipt_id FROM {$this->table}
@@ -461,12 +465,19 @@ class ActualFundReceiptService
             return $this->err("Bank Credit Reference No. \"{$ref}\" is already recorded for this fund.");
         }
 
-        $docSql = $doc === '' ? 'NULL' : $this->str($doc);
+        // The documents go up LAST, once everything the receipt itself can be refused for has passed — a receipt that is then rejected would
+        // leave a batch of files nobody points at. null = not sent, keep what the receipt has.
+        $documents = $this->saveDocuments($data, $userId);
+        if (isset($documents['error'])) {
+            return $documents['error'];
+        }
+        $batch = $documents['sql'];
+        $docSet = $batch === null ? '' : ", multiple_node_id = {$batch}";
         try {
             if ($receiptId > 0) {
                 App\Execute(
                     "UPDATE {$this->table} SET receipt_date = {$this->str($date)}, amount_received = {$amount},
-                            bank_credit_reference_no = {$this->str($ref)}, supporting_document_url = {$docSql},
+                            bank_credit_reference_no = {$this->str($ref)}{$docSet},
                             updated_by = {$this->userSql($userId)}, updated_at = CURRENT_TIMESTAMP
                       WHERE receipt_id = {$receiptId}",
                     'DB'
@@ -474,8 +485,8 @@ class ActualFundReceiptService
             } else {
                 $row = App\ExecuteRow(
                     "INSERT INTO {$this->table}
-                        (fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, supporting_document_url, created_by)
-                     VALUES ({$fundId}, {$this->str($date)}, {$amount}, {$this->str($ref)}, {$docSql}, {$this->userSql($userId)})
+                        (fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, multiple_node_id, created_by)
+                     VALUES ({$fundId}, {$this->str($date)}, {$amount}, {$this->str($ref)}, " . ($batch ?? 'NULL') . ", {$this->userSql($userId)})
                      RETURNING receipt_id",
                     'DB'
                 );
@@ -486,6 +497,44 @@ class ActualFundReceiptService
         }
 
         return $this->ok(['receipt_id' => $receiptId] + $this->fundStanding($fundId, $fund['amount']));
+    }
+
+    /**
+     * Saves the `documents` a save request carries as one upload batch (fims.ip_filemeta + fims.file_attachments, the same path the SARO form uses).
+     * Returns ['sql' => …] — null = `documents` was not sent (keep what the receipt has), 'NULL' = none left (clears them), or the new batch's
+     * uuid literal — or ['error' => <the failure answer>].
+     *
+     * @return array{sql: ?string}|array{error: string}
+     */
+    private function saveDocuments(array $data, int $userId): array
+    {
+        if (!array_key_exists('documents', $data)) {
+            return ['sql' => null];
+        }
+        $docs = [];
+        foreach (is_array($data['documents']) ? $data['documents'] : [] as $d) {
+            if (!is_array($d)) {
+                return ['error' => $this->err('The supporting documents are not valid.')];
+            }
+            $name = isset($d['document_name']) && is_scalar($d['document_name']) ? trim((string) $d['document_name']) : '';
+            $link = isset($d['link']) && is_scalar($d['link']) ? trim((string) $d['link']) : '';
+            if ($name === '' && $link === '') {
+                continue;   // an empty row of the form
+            }
+            $docs[] = ['document_name' => $name, 'link' => $link];
+        }
+        if (!$docs) {
+            return ['sql' => 'NULL'];
+        }
+
+        $up = (new FileUploadServices())->multiUpload(['file_data' => $docs], $userId > 0 ? $userId : null);
+        if (empty($up['success']) || empty($up['multiple_node_id'])) {
+            $why = (is_array($up['errors'] ?? null) ? ($up['errors'][0] ?? '') : '') ?: ($up['message'] ?? '');
+
+            return ['error' => $this->err('The supporting documents could not be saved' . ($why !== '' ? ': ' . $why : '.'))];
+        }
+
+        return ['sql' => $this->str((string) $up['multiple_node_id']) . '::uuid'];
     }
 
     /** Removes a receipt from its fund's total (soft delete). */

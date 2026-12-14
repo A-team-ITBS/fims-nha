@@ -89,13 +89,13 @@ class FundTrackingServices
 
     // Part 1 of a Trust Fund / NDRRMC record — the funding agreement ("02 - alter_table/91"; trust-fund-form.php). code => the label the forms show.
     // A request is checked against the codes (normalizeAgreementFields()); the forms keep the same two lists.
-    private const FUND_SOURCES = [
+    public const FUND_SOURCES = [
         'TF_NGA' => 'TF - NGA',
         'TF_LGU' => 'TF - LGU',
         'NDRRMC' => 'NDRRMC',
         'OTHER_EXTERNAL' => 'Other External Funds',
     ];
-    private const FUNDING_AUTHORITY_TYPES = [
+    public const FUNDING_AUTHORITY_TYPES = [
         'MOA' => 'MOA',
         'FUND_TRANSFER_AGREEMENT' => 'Fund Transfer Agreement',
         'GRANT_AGREEMENT' => 'Grant Agreement',
