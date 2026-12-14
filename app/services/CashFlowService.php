@@ -189,10 +189,12 @@ class CashFlowService
             $nameOf[(int) $b['book_id']] = $b['name'];
         }
 
+        // Column groupings by book-id. Main Office folds CISFA into it (books 1 + 2); the column label
+        // is its member books' names joined, so a combined column reads "Main Office / CISFA".
         $defs = [
-            ['book_id' => 1, 'name' => $nameOf[1] ?? 'Main Office', 'members' => [1, 2]],   // Main Office + CISFA
-            ['book_id' => 3, 'name' => $nameOf[3] ?? 'NGC',         'members' => [3]],
-            ['book_id' => 4, 'name' => $nameOf[4] ?? 'MPLC / PPMO', 'members' => [4]],
+            ['book_id' => 1, 'members' => [1, 2]],   // Main Office + CISFA
+            ['book_id' => 3, 'members' => [3]],      // NGC
+            ['book_id' => 4, 'members' => [4]],      // MPLC / PPMO
         ];
 
         $columns = [];
@@ -203,7 +205,7 @@ class CashFlowService
                 continue;
             }
             $columns[$d['book_id']] = $members;
-            $books[] = ['book_id' => $d['book_id'], 'name' => $d['name']];
+            $books[] = ['book_id' => $d['book_id'], 'name' => implode(' / ', array_map(static fn ($m) => $nameOf[$m], $members))];
         }
 
         return ['columns' => $columns, 'books' => $books, 'members' => array_values(array_unique(array_merge([], ...array_values($columns))))];

@@ -390,9 +390,11 @@ async function sc_loadEquity(fy, book) {
     const d = json.data;
     const periodLine = sc_periodLine(fy);
     $sc('sc-eq-hint').textContent = `${periodLine} · current year shown above the prior year · amounts in Philippine Peso`;
-    // Consolidated (no Book picked) shows ONE combined block — every book summed into "Consolidated",
-    // not a block per book. Picking a Book shows just that book.
-    const entities = (d.entities || []).filter(e => book || !e.book_id);
+    // Consolidated (no Book picked): the audited NHA layout — the "Consolidated" block (every book summed)
+    // followed by one block per entity book that has activity (Main Office, CISFA, NGC, MPLC/PPMO). With only
+    // Main Office posting today this reads as "Consolidated" + "Main Office", mirroring the audited
+    // "Consolidated" + "NHA" sections. Picking a Book shows just that book.
+    const entities = (d.entities || []).filter(e => book ? true : (!e.book_id || e.has_activity));
 
     // Remember what is on screen so Print / Export (PDF + Excel) builds the same equity-column
     // statement, and set the print letterhead title (the Period Covered line, like the audited SCNAE).
