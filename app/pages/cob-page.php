@@ -15,8 +15,8 @@ $_cob_showNote = false;
           next to this page, so a changed stylesheet is never served stale). */ ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
-#cob-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 900px) { #cob-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
+/* From nha-fims.css: the header, the 4-card KPI row (nha-summary's default), filters, the bar over the table (nha-tbl-bar / -hint / -tools),
+   right-aligned amount headings (th.text-right), a zero's dash (nha-reg-dash). What follows is the COB sheet's own look. */
 
 /* the COB Monitoring sheet: Code | Name | eight amount columns. No colour coding — the hierarchy is shown by indentation, the caret and bold group rows. */
 /* Column widths: Code and Actions are narrow, Name takes what is left (never less than 300px, so a name does not wrap word by word), each amount column is at
@@ -25,16 +25,12 @@ $_cob_showNote = false;
 #cob-root .cob-tbl { min-width: 1340px; table-layout: auto; }
 #cob-root .cob-tbl th, #cob-root .cob-tbl td { box-sizing: border-box; }
 #cob-root .cob-tbl thead th { cursor: default; vertical-align: middle; white-space: normal; line-height: 1.3; padding: 10px 10px; }
-#cob-root .cob-tbl thead th.text-end { text-align: right; }
-#cob-root .cob-tbl thead th.text-end, #cob-root .cob-tbl td.cob-num { min-width: 116px; }
+#cob-root .cob-tbl thead th.text-right, #cob-root .cob-tbl td.cob-num { min-width: 116px; }
 #cob-root .cob-tbl thead th:nth-child(1), #cob-root .cob-tbl td.cob-code { width: 84px; min-width: 84px; }
 #cob-root .cob-tbl thead th:nth-child(2) { min-width: 260px; }
 #cob-root .cob-tbl thead th:last-child { width: 72px; }
-#cob-root .cob-tbl .cob-code { white-space: nowrap; font-family: 'IBM Plex Mono', monospace; font-size: 12px; }   /* same colour and weight as the row's own text */
+#cob-root .cob-tbl .cob-code { white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-sm); }   /* same colour and weight as the row's own text */
 
-#cob-root .cob-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--afims-border, #E4ECF2); }
-#cob-root .cob-hint { font-size: 12px; color: var(--afims-text-muted, #62657E); }
-#cob-root .cob-tool-btns { display: flex; gap: 6px; }
 #cob-root .cob-note { margin: 0; padding: 10px 14px; font-size: 11.5px; line-height: 1.5; color: var(--afims-text-muted, #62657E); border-top: 1px solid var(--afims-border, #E4ECF2); }
 
 /* tree rows */
@@ -66,10 +62,9 @@ $_cob_showNote = false;
 #cob-root .cob-caret-sp { display: none; }
 #cob-root .cob-sub { font-size: 11.5px; font-weight: 400; color: var(--afims-text-muted, #62657E); }
 #cob-root .cob-unassigned { font-style: italic; color: #B45309; }
-#cob-root .cob-num { font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right; white-space: nowrap; }
+#cob-root .cob-num { font-family: var(--font-mono); font-size: var(--fs-sm); text-align: right; white-space: nowrap; }
 #cob-root .cob-neg { color: #dc2626; }
 #cob-root .cob-pos { color: var(--green-txt, #0C7539); }
-#cob-root .cob-dash { color: var(--afims-text-disabled, #A9AAB8); }
 #cob-root .cob-clip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--afims-primary-text, #0035A9); }
 #cob-root .cob-clip svg { width: 12px; height: 12px; stroke: currentColor; }
 /* the TOTAL row sits at the top of the body, so its rule is underneath it */
@@ -204,9 +199,9 @@ $_cob_showNote = false;
     ] as $_cob_tab => $_cob_levels) { ?>
     <div class="nha-panel<?php echo $_cob_tab === 'program' ? ' active' : ''; ?>" id="cob-panel-<?php echo $_cob_tab; ?>" role="tabpanel">
         <div class="nha-table-wrap">
-            <div class="cob-toolbar no-print">
-                <span class="cob-hint"><span id="cob-info-<?php echo $_cob_tab; ?>"><?php echo htmlspecialchars($_cob_levels); ?></span> · <span class="cob-unit-note">Amounts in ₱</span></span>
-                <span class="cob-tool-btns">
+            <div class="nha-tbl-bar no-print">
+                <span class="nha-tbl-bar-hint"><span id="cob-info-<?php echo $_cob_tab; ?>"><?php echo htmlspecialchars($_cob_levels); ?></span> · <span class="cob-unit-note">Amounts in ₱</span></span>
+                <span class="nha-tbl-bar-tools">
                     <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" data-act="expand" data-tab="<?php echo $_cob_tab; ?>">Expand all</button>
                     <button type="button" class="nha-btn nha-btn-outline nha-btn-sm" data-act="collapse" data-tab="<?php echo $_cob_tab; ?>">Collapse all</button>
                 </span>
@@ -218,7 +213,7 @@ $_cob_showNote = false;
                             <th>Code</th>
                             <th>Name</th>
                             <?php foreach ($_cob_cols as [$_k, $_label, $_hint]) { ?>
-                            <th class="text-end" data-col="<?php echo $_k; ?>" title="<?php echo htmlspecialchars($_hint); ?>"><?php echo htmlspecialchars($_label); ?></th>
+                            <th class="text-right" data-col="<?php echo $_k; ?>" title="<?php echo htmlspecialchars($_hint); ?>"><?php echo htmlspecialchars($_label); ?></th>
                             <?php } ?>
                             <th class="no-print">Actions</th>
                         </tr>
@@ -324,7 +319,7 @@ function cob_fmt(v) {
 // the table, as on the sheet: no sign (the heading says ₱ and the unit), a dash for zero, a negative in red brackets
 function cob_num(v) {
     const n = Number(v || 0);
-    if (Math.abs(n) < 0.005) return '<span class="cob-dash">-</span>';
+    if (Math.abs(n) < 0.005) return '<span class="nha-reg-dash">-</span>';
     return n < 0 ? `<span class="cob-neg">(${cob_scaled(-n)})</span>` : cob_scaled(n);
 }
 
@@ -553,7 +548,7 @@ function cob_nodeLabel(n, tab) {
 // increase, or what a realignment received) + in green. Every other column keeps the sheet's brackets.
 function cob_signed(v) {
     const n = Number(v || 0);
-    if (Math.abs(n) < 0.005) return '<span class="cob-dash">-</span>';
+    if (Math.abs(n) < 0.005) return '<span class="nha-reg-dash">-</span>';
     return n < 0 ? `<span class="cob-neg">−${cob_scaled(-n)}</span>` : `<span class="cob-pos">+${cob_scaled(n)}</span>`;
 }
 // The Amendment / Realignment cell. A project (or a COE request) shows the TOTAL of every approved amendment and realignment on it to date — the server's revision_amount, the same figure
