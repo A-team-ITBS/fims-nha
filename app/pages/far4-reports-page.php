@@ -45,10 +45,6 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 4 — PDF or Excel" aria-haspopup="true" aria-expanded="false">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-                Print / Export &#9662;
-            </button>
         </div>
     </div>
 
@@ -90,8 +86,8 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
-    <div class="nha-filters no-print">
-        <div class="nha-filter-row">
+    <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
+        <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group">
                 <label class="nha-filter-label" for="far-fy">Fiscal Year</label>
                 <select id="far-fy" class="nha-filter-select"></select>
@@ -101,6 +97,10 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
                 <select id="far-month" class="nha-filter-select"></select>
             </div>
         </div>
+        <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 4 — PDF or Excel" aria-haspopup="true" aria-expanded="false" style="white-space:nowrap;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+            Print / Export &#9662;
+        </button>
     </div>
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->

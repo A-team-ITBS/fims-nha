@@ -7,7 +7,7 @@ use PHPMaker2024\FIMS\Service\RemittanceListService;
 /**
  * Remittance List (Deductions) API — the page app/pages/remittance-list-page.php (Reports menu). The page has a month filter, a summary of the
  * month's remittance and ONE "Create DV" button: it opens the new-DV form (the Voucher page's own, shown on the Remittance List page) filled
- * with dv-data below — every BIR tax (EWT · Withholding VAT · Penalty Tax) of every vendor of the month in the one DV; saving that form creates
+ * with dv-data below — every BIR tax (EWT · Withholding VAT · Percentage Tax; not Penalty Tax) of every vendor of the month in the one DV; saving that form creates
  * the DV through DisbursementVoucherService::create(), which links the month's vouchers.
  *   GET /remittance-list/by-dv?page=&limit=&fiscal_yr=&period=&type=&agency=&status=&search=  one page of VOUCHERS, each with its matching lines + totals
  *   GET /remittance-list/list?page=&limit=&fiscal_yr=&period=&type=&agency=&status=&search=   one page of withheld lines (flat) + totals
@@ -17,9 +17,12 @@ use PHPMaker2024\FIMS\Service\RemittanceListService;
  *   GET /remittance-list/tax-summary?period=YYYY-MM                                             the "Summary of Tax Deductions" of ONE month in detail: totals, per tax and ATC code, per vendor (with TIN), and the Remittance DVs already made
  *   GET /remittance-list/taxes?fiscal_yr=&period=&scope={OPEN|REMITTED|ALL}                     the month's tax lines: OPEN = what the next Create DV pays, REMITTED = already in a Remittance DV, ALL = both (the page's summary of taxes withheld)
  *   GET /remittance-list/breakdown?period=YYYY-MM                                               the month's tax lines by ATC code for the breakdown under each tax: { EWT | VAT | PT: { rows, base, amount } } (EWT rows pair an individual's code with a non-individual's)
- *   GET /remittance-list/atc-codes?period=YYYY-MM                                             the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
+ *   GET /remittance-list/tax-rows?period=YYYY-MM                                                Tab 1: the month's taxes by ATC code, flat: { EWT | VAT | PT: { rows, base, amount } }
+ *   GET /remittance-list/schedule?period=YYYY-MM&tax={EWT|VAT|PT}                                Tab 2: the Schedule of Internal Revenue Taxes Withheld — lines by fund (the check's bank account) in check-number order, OTHERS = no check
+ *   GET /remittance-list/alphalist?period=YYYY-MM&tax={EWT|VAT|PT}                               Tab 3: the Alphabetical List of Payees — one row per TIN and ATC code, with the withholding agent
+ *   GET /remittance-list/atc-codes?period=YYYY-MM                                           the sheet of BIR Form 0619-E / 1601-EQ for the month: only the ATC codes of its EWT lines on the remit list (wording and rate from fims.atc_codes), [{individual, non_individual, nature, rate}] — the page's "BIR Form" preview
  *   GET /remittance-list/dv-data/{YYYY-MM}                                                      Remittance DV form fill for that month's withholding (all taxes, all vendors)
- * period = 'YYYY-MM' (the voucher's DV date). See RemittanceListService for what is listed and when a voucher's deductions appear.
+ * period = 'YYYY-MM' (the date of the voucher's check (its DV date until a check is prepared)). See RemittanceListService for what is listed and when a voucher's deductions appear.
  */
 $RemittanceListService = new RemittanceListService();
 $remittanceListKeys    = ['fiscal_yr', 'period', 'type', 'agency', 'status', 'search'];
@@ -121,6 +124,45 @@ $app->get('/remittance-list/breakdown', function ($request, $response, $args) us
         return $response->withJson($result, $result['success'] ? 200 : 400);
     } catch (\Exception $e) {
         LogError('GET /remittance-list/breakdown ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Tab 1 — the month's taxes by ATC code, flat (the workbook's SUMMARY sheet)
+$app->get('/remittance-list/tax-rows', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->fetchTaxRows(array_intersect_key($request->getQueryParams(), ['period' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/tax-rows ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Tab 2 — the Schedule of Internal Revenue Taxes Withheld of one tax, by fund (bank account of the check) and in check-number order
+$app->get('/remittance-list/schedule', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->fetchSchedule(array_intersect_key($request->getQueryParams(), ['period' => 1, 'tax' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/schedule ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Tab 3 — the Alphabetical List of Payees (one row per TIN and ATC code) attached to the month's BIR return
+$app->get('/remittance-list/alphalist', function ($request, $response, $args) use ($RemittanceListService) {
+    try {
+        $result = $RemittanceListService->fetchAlphalist(array_intersect_key($request->getQueryParams(), ['period' => 1, 'tax' => 1]));
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /remittance-list/alphalist ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }
