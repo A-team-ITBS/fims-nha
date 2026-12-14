@@ -1138,8 +1138,8 @@ class FundTrackingServices
             // the is_supplemental flag further down.
             // NDRRMC (the NDRRMC Registry's own type, "88 - fund_tracking_type_add_ndrrmc.sql") is totalled in the same query but reported in
             // its own `ndrrmc_funds` block — it is not part of the SARO / NCA / Trust figures. null until that row exists.
-            // The OR type (the Official Receipts recorded under Trust Funds) is totalled the same way into `or_funds`, for the Funding Registry's
-            // Trust Fund card — also not part of the Trust figure above (that is the Trust Funds' own amount).
+            // The OR type (the Official Receipts recorded under Trust Funds and NDRRMC records) is totalled the same way into `or_funds`, for the Funding Registry's
+            // Trust Fund / NDRRMC cards — also not part of the Trust figure above (that is the Trust Funds' own amount); the ones under an NDRRMC record are split out below.
             $typeIdMap = [
                 'SARO'   => $this->resolveTrackingTypeId('SARO'),
                 'NCA'    => $this->resolveTrackingTypeId('NCA'),
@@ -1204,6 +1204,24 @@ class FundTrackingServices
 
             $get = fn (?int $id, string $field) => $id !== null ? ($byId[$id][$field] ?? null) : null;
 
+            // The ORs recorded under an NDRRMC record, on their own (the same filters as the totals above): the Funding Registry's Trust Fund card is every OR
+            // but these, and its NDRRMC card is these. An OR is under an NDRRMC record when its parent_id is one.
+            $ndrrmcOrAmount = 0.0;
+            $ndrrmcOrCount = 0;
+            if ($typeIdMap['OR'] !== null && $typeIdMap['NDRRMC'] !== null) {
+                $ndrrmcOrRows = App\ExecuteRows(
+                    'SELECT COALESCE(SUM(ft_rec.amount), 0) AS total_amount, COUNT(ft_rec.id) AS record_count
+                       FROM '.$this->table.' ft_rec
+                       JOIN '.$this->table.' ft_par ON ft_par.id = ft_rec.parent_id AND ft_par.deleted_at IS NULL
+                      WHERE ft_rec.tracking_type_id = '.(int) $typeIdMap['OR'].'
+                        AND ft_par.tracking_type_id = '.(int) $typeIdMap['NDRRMC'].'
+                        AND '.implode(' AND ', array_merge($filters, $excludeCond !== '' ? [$excludeCond] : [])),
+                    'DB'
+                ) ?: [];
+                $ndrrmcOrAmount = (float) ($ndrrmcOrRows[0]['total_amount'] ?? 0);
+                $ndrrmcOrCount = (int) ($ndrrmcOrRows[0]['record_count'] ?? 0);
+            }
+
             $saroAllocation = (float) ($get($typeIdMap['SARO'], 'total_amount') ?? 0);
             $ncaReceived = (float) ($get($typeIdMap['NCA'], 'total_amount') ?? 0);
             $trustFunds = (float) ($get($typeIdMap['TRUST'], 'total_amount') ?? 0);
@@ -1232,10 +1250,13 @@ class FundTrackingServices
                         'ndrrmc_amount' => (float) ($get($typeIdMap['NDRRMC'], 'total_amount') ?? 0),
                         'ndrrmc_record_count' => (int) ($get($typeIdMap['NDRRMC'], 'record_count') ?? 0),
                     ],
-                    // the Official Receipts (OR) recorded under Trust Funds — what has actually been received (the Funding Registry's Trust Fund card)
+                    // the Official Receipts (OR) recorded under Trust Funds and NDRRMC records — what has actually been received (the Funding Registry's Trust Fund and
+                    // NDRRMC cards). or_amount / or_record_count are EVERY OR; ndrrmc_or_* are the ones under an NDRRMC record (the Trust Fund card is the rest)
                     'or_funds' => [
                         'or_amount' => (float) ($get($typeIdMap['OR'], 'total_amount') ?? 0),
                         'or_record_count' => (int) ($get($typeIdMap['OR'], 'record_count') ?? 0),
+                        'ndrrmc_or_amount' => $ndrrmcOrAmount,
+                        'ndrrmc_or_record_count' => $ndrrmcOrCount,
                     ],
                 ],
                 'filters' => [

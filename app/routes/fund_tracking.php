@@ -461,7 +461,8 @@ $app->post('/fund_tracking/import-trust-fund', function ($request, $response, $a
 // SARO / NCA / Trust totals; the Supplemental total itself is not affected).
 // The response also has `ndrrmc_funds` { ndrrmc_amount, ndrrmc_record_count } — the NDRRMC tracking type's total, for the NDRRMC Registry's
 // cards (it follows the same filters and is not part of the SARO / NCA / Trust figures). `or_funds` { or_amount, or_record_count } is the same for the OR
-// tracking type (Official Receipts under Trust Funds) — the Funding Registry's Trust Fund card.
+// tracking type (Official Receipts under Trust Funds and NDRRMC records) — the Funding Registry's Trust Fund / NDRRMC cards; it also carries
+// `ndrrmc_or_amount` / `ndrrmc_or_record_count`, the ORs whose parent is an NDRRMC record (the Trust Fund card is or_amount less these).
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/fund_sourcing_determination', function ($request, $response, $args) use ($Services) {
     try {

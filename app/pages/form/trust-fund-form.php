@@ -15,8 +15,8 @@
  *   After a successful save the modal closes and calls window.tfl_reload() when the host defines it.
  *
  * The same form is the NDRRMC form: window.trustFundModal.open(id?, { type: 'NDRRMC' }) saves under the NDRRMC tracking type (an edit takes the kind from the record).
- * Everything else is shared — an NDRRMC record is a fund received by NHA other than a SARO, just like a Trust Fund. Its ORs are NOT part of this form: only a
- * Trust Fund has them, so an NDRRMC record is a flat row.
+ * Everything else is shared — an NDRRMC record is a fund received by NHA other than a SARO, just like a Trust Fund. The ORs of either are NOT part of this form: an
+ * OR is its own entry, added with the "+" beside the record's OR Received amount on the Funding Registry (12-14: the NDRRMC tab has its ORs too, like the Trust Fund tab).
  *
  * Part 1 — General Information (the client's Funding Authority and Agreement fields; "02 - alter_table/91" adds the columns):
  *   Reference ID → reference_id        Fiscal Year → fiscal_year        Funding Agency → agency_name (typed, or picked — see below), required for a Trust Fund AND an
@@ -398,6 +398,8 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
                 'Everything under Part 1 is required except Remarks; the Liquidation Deadline is asked for only when the fund is subject to liquidation. The date the entry itself is recorded is the day it is created',
                 'The Approved Funding Amount is what the agreement approves',
                 'Attach the signed agreement and other papers under Supporting Documents (optional) — upload a file, or paste a link for one over 25MB',
+                'What has actually been received is recorded as Official Receipts (ORs) under it — ORs are not entered here: once the record is saved, use the <strong>+</strong> beside its OR Received amount on the register, which opens the OR form with this NDRRMC record already picked',
+                'An NDRRMC record cannot be deleted while ORs are still linked to it',
             ],
         },
     };
