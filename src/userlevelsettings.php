@@ -301,7 +301,15 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}certificate-of-accomplishment-page.php","-2","0"],
     ["{FIMS}certificate-of-accomplishment-page.php","0","0"],
     ["{FIMS}supplies-and-materials-page.php","-2","0"],
-    ["{FIMS}supplies-and-materials-page.php","0","0"]];
+    ["{FIMS}supplies-and-materials-page.php","0","0"],
+    ["{FIMS}scbaa-page.php","-2","0"],
+    ["{FIMS}scbaa-page.php","0","0"],
+    ["{FIMS}dof-cash-flow-page.php","-2","0"],
+    ["{FIMS}dof-cash-flow-page.php","0","0"],
+    ["{FIMS}dof-financing-page.php","-2","0"],
+    ["{FIMS}dof-financing-page.php","0","0"],
+    ["{FIMS}dof-operations-page.php","-2","0"],
+    ["{FIMS}dof-operations-page.php","0","0"]];
 
 /**
  * Tables
@@ -453,4 +461,8 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["funding_agency_page.php","funding_agency_page","Funding Agency",true,"{FIMS}","FundingAgencyPage"],
     ["or-si-registry-page.php","or_si_registry_page","OR/SL Inventory Management",true,"{FIMS}","OrSiRegistryPage"],
     ["certificate-of-accomplishment-page.php","certificate_of_accomplishment_page","Certificate of Accomplishment",true,"{FIMS}","CertificateOfAccomplishmentPage"],
-    ["supplies-and-materials-page.php","supplies_and_materials_page","Supplies & Materials",true,"{FIMS}","SuppliesAndMaterialsPage"]];
+    ["supplies-and-materials-page.php","supplies_and_materials_page","Supplies & Materials",true,"{FIMS}","SuppliesAndMaterialsPage"],
+    ["scbaa-page.php","scbaa_page","Comparison of Budget and Actual",true,"{FIMS}","ScbaaPage"],
+    ["dof-cash-flow-page.php","dof_cash_flow_page","Statement of Cash Flow (DOF)",true,"{FIMS}","DofCashFlowPage"],
+    ["dof-financing-page.php","dof_financing_page","Net Domestic Financing (Annex A-5)",true,"{FIMS}","DofFinancingPage"],
+    ["dof-operations-page.php","dof_operations_page","Financial Operations (Table 31)",true,"{FIMS}","DofOperationsPage"]];

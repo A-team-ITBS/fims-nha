@@ -163,8 +163,12 @@
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone ($p['PHPMaker2024\\FIMS\\Attributes\\Get'] ?? \Symfony\Component\VarExporter\Internal\Registry::p('PHPMaker2024\\FIMS\\Attributes\\Get')),
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Get'],
+        clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
         clone $p['PHPMaker2024\\FIMS\\Attributes\\Map'],
@@ -1087,9 +1091,29 @@
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                ],
+                [
+                    'GET',
+                    'POST',
+                    'OPTIONS',
                 ],
                 [
                     'GET',
@@ -1685,6 +1709,9 @@
                 '/DocumentHeaderSlotsDelete[/{header_slot_id}]',
                 '/DocumentTypeEditor[/{params:.*}]',
                 '/DocumentTypeManager[/{params:.*}]',
+                '/DofCashFlowPage[/{params:.*}]',
+                '/DofFinancingPage[/{params:.*}]',
+                '/DofOperationsPage[/{params:.*}]',
                 '/DvReviewPage[/{params:.*}]',
                 '/EventPlayground[/{params:.*}]',
                 '/ExpenseProceessingPage[/{params:.*}]',
@@ -1807,6 +1834,7 @@
                 '/RfaLaaReview[/{params:.*}]',
                 '/RfaLaaReviewPage[/{params:.*}]',
                 '/SaroRegistryPage[/{params:.*}]',
+                '/ScbaaPage[/{params:.*}]',
                 '/SignatoryManagement[/{params:.*}]',
                 '/SoaGeneratorPage[/{params:.*}]',
                 '/SpecialProgramFundLedgerPage[/{params:.*}]',
@@ -1952,6 +1980,9 @@
                 'PHPMaker2024\\FIMS\\DocumentHeaderSlotsController:delete',
                 'PHPMaker2024\\FIMS\\DocumentTypeEditorController:custom',
                 'PHPMaker2024\\FIMS\\DocumentTypeManagerController:custom',
+                'PHPMaker2024\\FIMS\\DofCashFlowPageController:custom',
+                'PHPMaker2024\\FIMS\\DofFinancingPageController:custom',
+                'PHPMaker2024\\FIMS\\DofOperationsPageController:custom',
                 'PHPMaker2024\\FIMS\\DvReviewPageController:custom',
                 'PHPMaker2024\\FIMS\\EventPlaygroundController:custom',
                 'PHPMaker2024\\FIMS\\ExpenseProceessingPageController:custom',
@@ -2074,6 +2105,7 @@
                 'PHPMaker2024\\FIMS\\RfaLaaReviewController:custom',
                 'PHPMaker2024\\FIMS\\RfaLaaReviewPageController:custom',
                 'PHPMaker2024\\FIMS\\SaroRegistryPageController:custom',
+                'PHPMaker2024\\FIMS\\ScbaaPageController:custom',
                 'PHPMaker2024\\FIMS\\SignatoryManagementController:custom',
                 'PHPMaker2024\\FIMS\\SoaGeneratorPageController:custom',
                 'PHPMaker2024\\FIMS\\SpecialProgramFundLedgerPageController:custom',
@@ -2616,7 +2648,19 @@
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [],
+                [
+                    'PHPMaker2024\\FIMS\\PermissionMiddleware',
+                ],
                 [
                     'PHPMaker2024\\FIMS\\PermissionMiddleware',
                 ],
@@ -3014,6 +3058,9 @@
                 'delete.document_header_slots',
                 'custom.DocumentTypeEditor',
                 'custom.DocumentTypeManager',
+                'custom.dof_cash_flow_page',
+                'custom.dof_financing_page',
+                'custom.dof_operations_page',
                 'custom.dv_review_page',
                 'custom.EventPlayground',
                 'custom.expense_proceessing_page',
@@ -3136,6 +3183,7 @@
                 'custom.rfa_laa_review',
                 'custom.rfa_laa_review_page',
                 'custom.saro_registry_page',
+                'custom.scbaa_page',
                 'custom.SignatoryManagement',
                 'custom.soa_generator_page',
                 'custom.special_program_fund_ledger_page',
@@ -3189,6 +3237,10 @@
                 'custom.work_in_process_page',
             ],
             'options' => [
+                [],
+                [],
+                [],
+                [],
                 [],
                 [],
                 [],
@@ -3723,6 +3775,10 @@
         $o[262],
         $o[263],
         $o[264],
+        $o[265],
+        $o[266],
+        $o[267],
+        $o[268],
     ],
     []
 );

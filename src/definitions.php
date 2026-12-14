@@ -207,6 +207,10 @@ return [
     "or_si_registry_page" => \DI\create(OrSiRegistryPage::class),
     "certificate_of_accomplishment_page" => \DI\create(CertificateOfAccomplishmentPage::class),
     "supplies_and_materials_page" => \DI\create(SuppliesAndMaterialsPage::class),
+    "scbaa_page" => \DI\create(ScbaaPage::class),
+    "dof_cash_flow_page" => \DI\create(DofCashFlowPage::class),
+    "dof_financing_page" => \DI\create(DofFinancingPage::class),
+    "dof_operations_page" => \DI\create(DofOperationsPage::class),
 
     // User table
     "usertable" => \DI\get("users"),
