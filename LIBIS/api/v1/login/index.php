@@ -2,7 +2,7 @@
 /**
  * LIBIS login (v1) — POST /LIBIS/api/v1/login
  *
- * Checks a FIMS account (the LIBIS service account, uac.users 'libis_service' — see
+ * Checks a LIBIS account (the LIBIS service account, uac.users 'libis_service' — see
  * _assets/sql/00 - uac/04 - seed_data/10 - libis_service_account.sql) and issues the HS512 JWT LIBIS sends as
  * `X-Authorization: Bearer <JWT>` on every other /LIBIS/api/v1 call. The token is registered in uac.jwt_sessions, which
  * is what makes it revocable (logout, a newer login, a discrepancy, the account being switched off).
@@ -14,8 +14,13 @@
  *
  * Response 200:  { "JWT": "eyJ0eXAi...", "issued_at": "...", "expires_at": "..." }   — the only answer without the envelope
  *
- * Errors:  400 username/password missing · 401 invalid credentials · 405 not POST · 429 too many failures (Retry-After)
- *          · 503 database unreachable
+ * Only a LIBIS account may log in: its uac.users.profile has "system":"LIBIS" (libis_is_libis_account()). Any other FIMS
+ * account is answered 401 "Invalid credentials." — even with the right password, and with the same words as a wrong
+ * password, so this endpoint cannot be used to find out whether someone else's password is right. It counts as a
+ * failed attempt for the rate limit, and the reason is written to the PHP error log.
+ *
+ * Errors:  400 username/password missing · 401 invalid credentials / not a LIBIS account · 405 not POST
+ *          · 429 too many failures (Retry-After) · 503 database unreachable
  *
  * Lifetime: LIBIS_JWT_EXPIRE_TIME seconds from .env; unset = about 10 years, i.e. a session ends only by being revoked
  * (logout / a new login for the same account), as in the earlier LIBIS module. Set it (e.g. 3600) to make tokens expire.
@@ -45,7 +50,7 @@ $pdo = libis_pdo_or_503();
 
 try {
     $stmt = $pdo->prepare(
-        'SELECT user_id, username, password_hash, user_level_id, is_active
+        'SELECT user_id, username, password_hash, user_level_id, is_active, profile
            FROM uac.users
           WHERE username = :u
           LIMIT 1'
@@ -63,6 +68,11 @@ try {
 $passwordOk = $row
     && filter_var($row['is_active'], FILTER_VALIDATE_BOOLEAN)
     && password_verify(strtolower($password), (string) $row['password_hash']);
+if ($passwordOk && !libis_is_libis_account($row['profile'] ?? null)) {
+    // Right password, but not a LIBIS account: same answer as a wrong password (see the header), logged for the admin.
+    error_log('[libis-v1-login] refused: user_id ' . (int) $row['user_id'] . ' is not a LIBIS account (profile has no system=LIBIS)');
+    $passwordOk = false;
+}
 if (!$passwordOk) {
     libis_login_failed();
     libis_error(401, 'Invalid credentials.');

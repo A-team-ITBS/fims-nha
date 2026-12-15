@@ -21,6 +21,7 @@
  *
  * Tokens (HS512, signed with JWT_SECRET):
  *   libis_issue_jwt(array $payload): string
+ *   libis_is_libis_account(?string $profile)  — is this account a LIBIS account? (login and every token check)
  *   libis_require_auth(): array               — verifies the bearer token and returns its payload
  *   libis_revoke_session(PDO, hash, reason)   — soft-revokes a session row of uac.jwt_sessions
  *
@@ -31,6 +32,12 @@
  * payload uses `user_id` / `user_level_id` (never `userid` / `userlevel`), which is what the app's $jwtMiddleware
  * (app/api.php) reads — so it answers 401 to a LIBIS token. And libis_require_auth() accepts ONLY a token that has a
  * live row in uac.jwt_sessions, which a token of the app never has. Do not "harmonise" the payload keys.
+ *
+ * WHO MAY USE THIS API. Only a LIBIS account — one whose uac.users.profile (JSON text) has "system":"LIBIS", the marker
+ * _assets/sql/00 - uac/04 - seed_data/10 - libis_service_account.sql puts on `libis_service` and the app's own
+ * the FIMS side reads too (_shared/libis-account.php). login refuses any other account (401, even with the right password) and
+ * libis_require_auth() refuses any token of one (logout and every other call), so taking the marker off an account ends
+ * its tokens at once. Fail closed: no profile / not JSON / no "system" = not a LIBIS account.
  * ===========================================================================
  */
 
@@ -45,6 +52,7 @@ date_default_timezone_set('Asia/Manila');
 
 // LIBIS/api/v1/_shared → repo root is 4 levels up.
 require_once dirname(__DIR__, 4) . '/_shared/load-env.php';
+require_once dirname(__DIR__, 4) . '/_shared/libis-account.php';   // the one definition of "a LIBIS account"
 
 const LIBIS_API_VERSION = '1.0.0';
 
@@ -238,12 +246,25 @@ function libis_revoke_session(PDO $pdo, string $tokenHash, string $reason): void
 }
 
 /**
+ * Is this account a LIBIS account? `$profile` is uac.users.profile: a JSON text with "system":"LIBIS" on a LIBIS account
+ * (matched case-insensitively, as the app's isLibisOnlyAccount() does). Anything else — NULL, empty, not JSON, no
+ * "system", another system — is NOT a LIBIS account: this answers true only on a positive match.
+ */
+function libis_is_libis_account(?string $profile): bool
+{
+    return libis_account_marked($profile);   // _shared/libis-account.php — shared with the FIMS login and API
+}
+
+/**
  * Verify the bearer token and return its payload (plus `_token_hash`), or answer 401 / 503 and stop.
  *
  * 1. signature (HS512) and the `exp` claim;
- * 2. the token has a live row in uac.jwt_sessions — it was issued by /LIBIS/api/v1/login, is not revoked, has not
- *    expired by the database clock, belongs to the user the payload names, and its `exp` is the stored expiry;
- * 3. the user is still active (deactivating the account ends its tokens at once).
+ * 2. the token has a live row in uac.jwt_sessions — it was issued by /LIBIS/api/v1/login (system 'LIBIS'), is not
+ *    revoked, has not expired by the database clock, belongs to the user the payload names, and its `exp` is the
+ *    stored expiry;
+ * 3. the user is still active (deactivating the account ends its tokens at once);
+ * 4. the user is a LIBIS account (libis_is_libis_account) — a token of any other account is refused, and its session
+ *    revoked ('not-libis-account').
  *
  * Any discrepancy soft-revokes the session row (audit trail) and answers 401. A database error answers 503 (fail
  * closed: every endpoint depends on the database anyway).
@@ -295,10 +316,10 @@ function libis_require_auth(): array
 
     try {
         $stmt = $pdo->prepare(
-            'SELECT s.user_id, s.expires_at, s.revoked_at, u.is_active
+            'SELECT s.user_id, s.expires_at, s.revoked_at, u.is_active, u.profile
                FROM uac.jwt_sessions s
                JOIN uac.users u ON u.user_id = s.user_id
-              WHERE s.token_hash = :h
+              WHERE s.token_hash = :h AND s.system = \'LIBIS\'
               LIMIT 1'
         );
         $stmt->execute([':h' => $tokenHash]);
@@ -335,6 +356,11 @@ function libis_require_auth(): array
     if (!filter_var($session['is_active'], FILTER_VALIDATE_BOOLEAN)) {
         libis_revoke_session($pdo, $tokenHash, 'user-inactive');
         error_log('[libis-v1-auth] token rejected: the account is no longer active');
+        $deny();
+    }
+    if (!libis_is_libis_account($session['profile'] ?? null)) {
+        libis_revoke_session($pdo, $tokenHash, 'not-libis-account');
+        error_log('[libis-v1-auth] token rejected: user_id ' . (int) $session['user_id'] . ' is not a LIBIS account (profile has no system=LIBIS)');
         $deny();
     }
 

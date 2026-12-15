@@ -55,17 +55,45 @@ UPDATE uac.users SET password_hash = '<the hash>', is_active = TRUE WHERE userna
 ## Authentication
 
 1. `POST /login` with `username` + `password` (JSON or form body — **not** the query string). The password is checked the same way
-   as the FIMS login (`CASE_SENSITIVE_PASSWORD = false`, so it is case-folded).
+   as the FIMS login (`CASE_SENSITIVE_PASSWORD = false`, so it is case-folded). **Only a LIBIS account can log in** (next section).
 2. Send the returned token on every other call as `X-Authorization: Bearer <JWT>` (`Authorization: Bearer …` also works).
+
+### Only a LIBIS account may use this API
+
+A LIBIS account is a `uac.users` row whose `profile` (a JSON text) contains `"system":"LIBIS"` — the marker the seed
+`10 - libis_service_account.sql` puts on `libis_service` (it is matched case-insensitively). Every other FIMS account is
+**unauthorized** here:
+
+* **`login`** answers `401 Invalid credentials.` for any account without the marker — **even when the password is right**, and
+  with exactly the same words as for a wrong password, so the endpoint cannot be used to learn whether somebody's FIMS password is
+  correct. The attempt counts towards the login throttle, no token or session is created, and the reason
+  (`user_id N is not a LIBIS account`) goes to the PHP error log.
+* **`logout` and every other call** check the marker again on each request, so a token that belongs to an account without it
+  (for example one issued before this check existed) is answered `401` and its session is revoked (`not-libis-account`). Taking
+  the marker off a LIBIS account therefore ends its tokens at once, like switching the account off.
+* No marker, an empty or malformed `profile`, or `"system"` set to anything else = not a LIBIS account (the check fails closed).
+
+The marker lives in PHPMaker's own `profile` field (it also keeps keys such as `LoginRetryCount` and `Sessions` there; they are
+left alone). To make another account a LIBIS account — keeping what is already in its `profile`:
+
+```sql
+UPDATE uac.users
+   SET profile = (COALESCE(NULLIF(btrim(profile), ''), '{}')::jsonb || '{"system":"LIBIS"}'::jsonb)::text
+ WHERE username = '<the account>';
+```
+
+(To take it away: `UPDATE uac.users SET profile = (profile::jsonb - 'system')::text WHERE username = '<the account>';`.) The account
+must also be active and have a password set the way the section above shows.
 
 How the token behaves:
 
 * HS512, signed with the shared `JWT_SECRET`. Its payload uses `user_id` / `user_level_id` / `system: "LIBIS"` — deliberately **not**
   the `userid` / `userlevel` of an application token — and it is only valid while it has a live row in `uac.jwt_sessions`.
-  So a LIBIS token is refused by the app's own routes (401 "Login required"), and an application token is refused here.
+  So an application token is refused here. A LIBIS token is refused by the app's own routes too (see "The other direction" below).
 * **One live token per account.** A new login revokes the previous one (`superseded-by-new-login`). `logout` revokes it too.
 * A token is refused (401) when its session is revoked or expired, when its stored expiry or user does not match the token,
-  or when the account has been switched off (`is_active = FALSE`) — switching the account off ends a live token at once.
+  when the session was not issued by LIBIS (`uac.jwt_sessions.system` is not `LIBIS`), when the account has been switched off
+  (`is_active = FALSE`) or when it is not a LIBIS account — switching the account off ends a live token at once.
 * Lifetime: about **10 years** by default (so an integration is not logged out mid-day). Set `LIBIS_JWT_EXPIRE_TIME` (seconds) to shorten it;
   that, or revoking the session, is the way to cut a token short.
 * Login is throttled: **10 wrong attempts in 15 minutes** from one address → **429** with `Retry-After`, for 15 minutes.
@@ -82,7 +110,7 @@ Every endpoint answers JSON in one envelope (`login` and `health` excepted — s
 |---|---|
 | 200 | OK |
 | 400 | A missing / malformed field (the message names it) |
-| 401 | No / bad / revoked / expired token, or wrong credentials |
+| 401 | No / bad / revoked / expired token, wrong credentials, or the account is not a LIBIS account |
 | 404 | Nothing matches (or the URL is not an endpoint) |
 | 405 | Wrong HTTP method (the `Allow` header says which) |
 | 409 | Conflict: overlapping range, duplicate series code, cancelled series, inactive officer |
@@ -144,10 +172,30 @@ A client written against the old LIBIS module needs these changes:
 | `booklets_used` | issuances | always `0` (FIMS has no booklet issuance ledger yet) — `booklets_balance` = `booklets_received` |
 | `delivery_no` | random 4 digits | `DEL-YYYYMMDD-<delivery id>` — unique |
 
+### The other direction: a LIBIS account cannot use FIMS
+
+A LIBIS account is for this API only. It never gets a FIMS token or session, and a FIMS token or session that belongs to one is
+refused. Same marker as above (`profile` → `"system":"LIBIS"`), all checks in `_shared/libis-account.php` and `app/api.php`:
+
+| Where | What happens |
+|---|---|
+| `POST /api/login` (the call that issues FIMS tokens) | `401` with an **empty body** — identical to a wrong password, so nothing says the account exists or what it is. No token. Guard: `app/api.php`, **attached to the login route itself**, so it reads exactly the data the login code reads — form, JSON, XML, multipart, the name in the query *and* the body, twice, as a list — and cannot be sidestepped by the way the request is written. |
+| Any token about to be **issued** (last line of defence) | Every API answer that would hand out `{"JWT": ...}` is inspected; a token for a LIBIS account is withheld (empty `401`) and the session the login just created is destroyed. Holds even if the login-route guard were missing. Guard: `app/api.php`. |
+| The FIMS web login form | Back to the login page with the normal "login failed" notice, like a wrong password; no session, no `last_login`. Guard: `models/Login.php` → `userLoggingIn()`. **That file is generated**, so the same code is also in `_source/FIMS.pmp` (the login page's `User_LoggingIn` server event) — keep them together when you regenerate. |
+| Any API call carrying a FIMS token (`X-Authorization` **or** `Authorization`, both are read) of a LIBIS account | `401` `{"error":"Unauthorized","message":"A LIBIS account cannot use the FIMS API."}` — on every route, including the ones PHPMaker generates (`/api/list/…`). Also covers a token that names the account but carries no id. Guard: `app/api.php`. Covers tokens issued before the marker was set. |
+| A live browser session of a LIBIS account on the custom routes | Same `401`. Guard: `$jwtMiddleware` in `app/api.php`. |
+
+Tried against it (65 attempts, all with the LIBIS account's correct password — see "Verified" below): every credential format (form, JSON, `+json`,
+XML ×3, multipart, no/odd Content-Type), the user name in query and body at once / twice / as a list / nested, 13 spellings of the name
+(case, spaces, tab, newline, NUL, `LIKE` wildcards, full-width and look-alike Unicode), 10 spellings of the URL (`%6c`, `//`, `/./`,
+trailing slash, …), other methods and override headers, the web form, and tokens in either header, both headers, with and without `Bearer`.
+
+These FIMS-side checks **fail open**: if the database cannot be read, nobody is locked out of FIMS (every FIMS route needs the
+database anyway). The LIBIS-side checks above fail closed. Taking the marker off the account makes it an ordinary FIMS account
+again on the FIMS side — and a non-LIBIS account on this API.
+
 ## Known gaps
 
-* **No role check.** Any *active* FIMS account can log in here and call these endpoints; the intended account is `libis_service`.
-  Give LIBIS its own account and keep the others out of it; a role / `profile.system` check is the next hardening step.
 * The default token lifetime (~10 years) is a convenience, not a recommendation; see `LIBIS_JWT_EXPIRE_TIME`.
 * Login throttling counts by `REMOTE_ADDR` only (the same choice as the app's `/api`, because `X-Forwarded-For` is client-controlled).
   In this Docker stack nginx does not pass the caller's address on, so **all callers share one counter**: ten wrong passwords from anyone

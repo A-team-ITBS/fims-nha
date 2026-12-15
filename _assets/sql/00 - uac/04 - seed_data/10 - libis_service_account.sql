@@ -3,7 +3,10 @@
 --
 -- The account LIBIS signs in with against POST /LIBIS/api/v1/login (LIBIS/api/v1/login/index.php) to get its
 -- JWT. Non-interactive: it has NO user level (user_level_id NULL — it holds no FIMS role) and profile.system =
--- 'LIBIS' marks it as a service account (_shared/auth.php isLibisOnlyAccount()).
+-- 'LIBIS' marks it as a LIBIS account. That marker is what the LIBIS API checks: login and every token check
+-- (LIBIS/api/v1/_shared/auth.php libis_is_libis_account()) refuse any account that does not carry it. The FIMS side
+-- reads the same marker (_shared/libis-account.php): a LIBIS account cannot sign in to FIMS, gets no FIMS token, and a
+-- FIMS token or session of one is refused (app/api.php, models/Login.php). Do not remove it from `profile`.
 --
 -- Created INACTIVE, with a hash that matches no password, on purpose: no password is committed to the
 -- repository. To switch it on, set its password (and nothing else is needed):

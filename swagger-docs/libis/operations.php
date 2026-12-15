@@ -147,7 +147,7 @@ return function (Swaggerize $swagz): void {
 
     $err = fn (string $description) => ['description' => $description, 'content' => $json($ref('LibisApiError'))];
     $e400 = $err('Validation failure — a required field is missing or malformed, or a value is not allowed. The message names the field.');
-    $e401 = $err('No token, or the token is malformed, signed wrongly, expired, revoked (logged out / replaced by a newer login) or its account is switched off.');
+    $e401 = $err('No token, or the token is malformed, signed wrongly, expired, revoked (logged out / replaced by a newer login), or its account is switched off or is not a LIBIS account.');
     $e404 = $err('Nothing matches the request (an empty list is a 404, not an empty 200).');
     $e503 = $err('FIMS or its database is unreachable. LIBIS must not carry on with an unclassified entry; try again later.');
     $ok   = fn (string $description, string $schema) => ['description' => $description, 'content' => $json($ref($schema))];
@@ -195,7 +195,7 @@ return function (Swaggerize $swagz): void {
         'responses'   => [
             '200' => $ok('Signed in', 'LibisLoginResponse'),
             '400' => $err('`username` or `password` missing (credentials in the query string do not count).'),
-            '401' => $err('Wrong user name or password, or the account is switched off.'),
+            '401' => $err('Wrong user name or password, the account is switched off, or the account is not a LIBIS account (a FIMS account that is not marked `"system":"LIBIS"` in its profile is refused even with the right password, with the same message as a wrong password).'),
             '429' => $err('Too many wrong attempts; wait `Retry-After` seconds.'),
             '503' => $e503,
         ],

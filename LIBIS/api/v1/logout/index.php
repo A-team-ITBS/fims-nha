@@ -5,10 +5,11 @@
  * Soft-revokes the caller's own session row in uac.jwt_sessions, so the token is refused from now on (the JWT itself
  * cannot be "deleted"; the registry is what decides).
  *
- * Auth: X-Authorization: Bearer <JWT> — must still be valid: a revoked or expired token cannot revoke itself again.
+ * Auth: X-Authorization: Bearer <JWT> — must still be valid: a revoked or expired token cannot revoke itself again,
+ * and it must belong to a LIBIS account (libis_require_auth(): any other account is refused).
  *
  * Response 200:  { "status": 200, "success": true, "data": null, "message": "Logged out. Token has been revoked." }
- * Errors:        401 no / bad / revoked / expired token · 405 not POST · 503 database unreachable
+ * Errors:        401 no / bad / revoked / expired token, or not a LIBIS account · 405 not POST · 503 database unreachable
  */
 
 declare(strict_types=1);
