@@ -516,11 +516,7 @@ class CashPositionService
     // getComputedBalance() can fall through to glBalanceAsOf() below.
     private function openingBalanceFromTable(int $bankAccountId, string $positionDate): ?float
     {
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return null;
         }
@@ -561,7 +557,9 @@ class CashPositionService
             return;
         }
         $accounts = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id FROM {$this->tableBankAccounts} WHERE account_code = " . $this->str($accountCode),
+            "SELECT ba.bank_account_id FROM {$this->tableBankAccounts} ba
+             LEFT JOIN {$this->tableChartOfAccounts} sl ON sl.account_id = ba.sl_code
+             WHERE COALESCE(sl.account_code, ba.account_code) = " . $this->str($accountCode),
             'DB'
         ) ?: [];
 
@@ -619,11 +617,7 @@ class CashPositionService
     // balance so far."
     private function glBalanceAsOf(int $bankAccountId, string $positionDate): ?float
     {
-        $account = App\ExecuteRow(
-            "SELECT account_code FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}",
-            'DB'
-        );
-        $accountCode = trim((string) ($account['account_code'] ?? ''));
+        $accountCode = $this->resolveBankAccountCode($bankAccountId);
         if ($accountCode === '') {
             return null;
         }

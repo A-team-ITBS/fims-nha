@@ -300,6 +300,11 @@ $_pcf_canViewVoucher = true;
                         <button class="nha-filter-clear-btn" id="pcv-search-clear" hidden type="button">&times;</button>
                     </div>
                 </div>
+                <div class="nha-filter-group" style="flex:0 0 auto;align-self:flex-end;">
+                    <button type="button" id="pcv-replenish" class="nha-btn nha-btn-primary" title="Liquidate and replenish the fund for a period" onclick="pcvr_open()">
+                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>Replenish
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -333,6 +338,8 @@ $_pcf_canViewVoucher = true;
 
     <!-- Add Petty Cash Voucher modal — pcvf_openAdd(). Liquidation lives on the Liquidation Voucher page. -->
     <?php include __DIR__ . '/form/pcv-form.php'; ?>
+    <?php include __DIR__ . '/form/pcv-replenish-form.php'; ?>
+    <?php include __DIR__ . '/readone/pcv-readone.php'; ?>
     <?php endif; ?>
 
 </div><!-- /#pcf-root -->
@@ -568,12 +575,31 @@ function pcv_renderTable(rows, errMsg) {
         <td>${pcf_esc(particulars || '—')}</td>
         <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;">${pcf_money(r.net_amount)}</td>
         <td>${pcv_statusBadge(r)}</td>
-        <td>
-            ${isIssued ? `<button type="button" class="nha-btn nha-btn-ghost nha-btn-xs" onclick="pcv_openLiquidation(${Number(r.petty_cash_voucher_id)})">Liquidate</button>`
-                : String(r.status_code || '').toUpperCase() === 'LIQUIDATED' ? `<button type="button" class="nha-btn nha-btn-ghost nha-btn-xs" onclick="pcv_openLiquidation(${Number(r.petty_cash_voucher_id)})">View Liquidation</button>` : '—'}
-        </td>
+        <td>${pcv_actionMenu(r)}</td>
     </tr>`;
     }).join('');
+}
+
+/* Row Actions for a PCV — same dropdown as the fund rows (pcf_toggleMenu / pcf_closeMenus). */
+function pcv_actionMenu(r) {
+    const id = Number(r.petty_cash_voucher_id);
+    const code = String(r.status_code || '').toUpperCase();
+    const eye = '<svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
+    const doc = '<svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-3-3v6m-7 7h14a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0015.586 3H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>';
+    const liq = code === 'ISSUED' ? `<div class="pcf-menu-divider"></div>
+            <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcv_openLiquidation(${id});">${doc}Liquidate</a>`
+        : code === 'LIQUIDATED' ? `<div class="pcf-menu-divider"></div>
+            <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcv_openLiquidation(${id});">${doc}View Liquidation</a>` : '';
+    return `<div class="nha-tools-menu">
+        <button type="button" class="nha-menu-trigger" onclick="pcf_toggleMenu(this)">
+            <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            Actions
+        </button>
+        <div class="pcf-dropdown">
+            <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcvro_open(${id});">${eye}View</a>
+            ${liq}
+        </div>
+    </div>`;
 }
 
 function pcv_renderPagination(p) {

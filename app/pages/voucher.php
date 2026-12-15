@@ -27,6 +27,11 @@ $_vl_rfa = (int) ($_GET['rfa'] ?? 0);
 // because the DV needs both halves of it — the RFA it was established by (the obligation this pays against) and its
 // accountable officer (the custodian, who is the claimant) — see vf_openForPcf(), which builds on vf_openForRfa().
 $_vl_pcf = (int) ($_GET['pcf'] ?? 0);
+// ?pcf=<id>&rep_from=YYYY-MM-DD&rep_to=YYYY-MM-DD: the Petty Cash Voucher tab's "Create Replenishment DV" — the same new DV as ?pcf, with its amount set to the
+// fund's liquidated expenses for that period (see vf_openForPcf()).
+$_vl_rep_from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['rep_from'] ?? '')) ? (string) $_GET['rep_from'] : '';
+$_vl_rep_to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['rep_to'] ?? '')) ? (string) $_GET['rep_to'] : '';
+$_vl_rep_pcvs = preg_match('/^\d+(,\d+)*$/', (string) ($_GET['rep_pcvs'] ?? '')) ? (string) $_GET['rep_pcvs'] : '';   // the PCVs picked in the Replenish modal ("" = all liquidated ones of the period)
 $_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['remit_period'] ?? '')) ? (string) $_GET['remit_period'] : ''; // Remittance List "Create DV": the month (YYYY-MM) whose withheld taxes (EWT + VAT + percentage tax, all vendors; no Penalty Tax) to pay to BIR in one DV
 ?>
 
@@ -169,6 +174,9 @@ const VL_PO = <?= json_encode($_vl_po) ?>; // PO number to open a new DV for on 
 const VL_REMITTANCE =<?= (int) $_vl_remittance ?>; // payroll remittance to open a new remittance DV for on load (0 = none) — see vf_openForRemittance()
 const VL_RFA = <?= (int) $_vl_rfa ?>; // RFA (allocation_id) to open a new DV already drawing on it (0 = none) — see vf_openForRfa()
 const VL_PCF = <?= (int) $_vl_pcf ?>; // petty cash fund to open a new cash advance DV for on load (0 = none) — see vf_openForPcf()
+const VL_REP_FROM = <?= json_encode($_vl_rep_from) ?>; // replenishment period start/end (YYYY-MM-DD, "" = a plain cash advance DV) — see vf_openForPcf()
+const VL_REP_TO = <?= json_encode($_vl_rep_to) ?>;
+const VL_REP_PCVS = <?= json_encode($_vl_rep_pcvs) ?>; // comma list of PCV ids picked for the replenishment ("" = all of the period)
 const VL_REMIT_PERIOD = <?= json_encode($_vl_remit_period) ?>; // month (YYYY-MM) whose withheld taxes to remit to BIR on load ("" = none) — see vf_openForDvRemit()
 
 const VL_PAGE_SIZE = 15;
@@ -210,7 +218,7 @@ async function vl_boot() {
         vf_openForRfa(VL_RFA);
     } else if (VL_PCF > 0) {
         history.replaceState(null, '', location.pathname); // a refresh after saving must not open another DV for the fund
-        vf_openForPcf(VL_PCF);
+        vf_openForPcf(VL_PCF, VL_REP_FROM, VL_REP_TO, VL_REP_PCVS);
     }
 }
 

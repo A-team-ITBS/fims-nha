@@ -7,6 +7,13 @@ namespace PHPMaker2024\FIMS;
 // fims.general_ledger, via GET /cash_flow (CashFlowService.php). Laid out like the printed NHA
 // form: Particulars / Note / Current Year / Previous Year, ending with the Cash and Cash
 // Equivalents roll-forward (Beginning + Net Increase/(Decrease) = Ending). Read-only.
+
+// Sub-route: /CashFlowPage/setup renders the editable Detailed-line layout manager instead of the report.
+if (preg_match('~/CashFlowPage/setup~i', (string) ($_SERVER['REQUEST_URI'] ?? ''))) {
+    include __DIR__ . '/cash-flow-line-setup-page.php';
+    return;
+}
+
 $_cf_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
 ?>
@@ -36,6 +43,10 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
                 disbursement lines) have no dedicated account in the chart of accounts yet and print at 0 rather than being dropped.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="/CashFlowPage/setup" class="nha-btn-hdr" title="Add, edit or delete the statement's lines">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+                Manage lines
+            </a>
             <button id="cf-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -469,10 +480,9 @@ function cf_render(d, fallbackFy) {
     if (cf_method === 'indirect' && d.operating_reconciliation) {
         const rec = d.operating_reconciliation;
         html.push(`<tr class="fims-report-table-major-row"><td colspan="4">RECONCILIATION: Net Income to Operating Cash Flow</td></tr>`);
-        html.push(line({label: 'Net Income (Surplus/(Deficit))', cur: rec.net_income_cur, prev: rec.net_income_prev, indent: false}));
+        html.push(line({label: rec.net_income.label, cur: rec.net_income.cur, prev: rec.net_income.prev, indent: false}));
         html.push(`<tr class="fims-report-table-row"><td colspan="4">Adjustments for non-cash items:</td></tr>`);
-        html.push(line({label: 'Add: Depreciation & Amortization', cur: rec.depreciation_cur, prev: rec.depreciation_prev, indent: true}));
-        html.push(line({label: 'Less: Changes in working capital', cur: rec.working_capital_cur, prev: rec.working_capital_prev, indent: true}));
+        (rec.adjustments || []).forEach(a => html.push(line({label: a.label, cur: a.cur, prev: a.prev, indent: true})));
         html.push(subtotal('Net Cash from Operating Activities', rec.operating_cf_cur, rec.operating_cf_prev));
         html.push(`<tr class="fims-report-table-major-row"><td colspan="4">CASH FLOWS FROM INVESTING ACTIVITIES</td></tr>`);
         html.push(line({label: 'Net Cash from Investing Activities', cur: d.investing_cf_cur, prev: d.investing_cf_prev, indent: false}));
@@ -537,10 +547,9 @@ function cf_renderConsolidated(d, fallbackFy) {
         // INDIRECT METHOD: reconciliation from Net Income, per office
         const rec = d.operating_reconciliation;
         html.push(major('RECONCILIATION: Net Income to Operating Cash Flow'));
-        html.push(line('fims-report-table-row', 'Net Income (Surplus/(Deficit))', rec.net_income.by_book, rec.net_income.total));
+        html.push(line('fims-report-table-row', rec.net_income.label, rec.net_income.by_book, rec.net_income.total));
         html.push(full('Adjustments for non-cash items:'));
-        html.push(line('fims-report-table-row fims-report-table-indent-row', 'Add: Depreciation & Amortization', rec.depreciation.by_book, rec.depreciation.total));
-        html.push(line('fims-report-table-row fims-report-table-indent-row', 'Less: Changes in working capital', rec.working_capital.by_book, rec.working_capital.total));
+        (rec.adjustments || []).forEach(a => html.push(line('fims-report-table-row fims-report-table-indent-row', a.label, a.by_book, a.total)));
         html.push(line('fims-report-table-subtotal-row', 'Net Cash from Operating Activities', rec.operating_cf.by_book, rec.operating_cf.total));
         html.push(major('CASH FLOWS FROM INVESTING ACTIVITIES'));
         html.push(line('fims-report-table-row', 'Net Cash from Investing Activities', d.investing_cf.by_book, d.investing_cf.total));

@@ -207,7 +207,7 @@ class LiquidationVoucherService
             $p['account_code'] = null;
             $p['account_title'] = null;
             if ($d) {
-                $acct = App\ExecuteRow('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE account_id = ' . (int) $d['account_id'], 'DB');
+                $acct = App\ExecuteRow('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE TRIM(account_id) = ' . $this->str(trim((string) $d['account_id'])), 'DB');
                 $p['account_code'] = $acct['account_code'] ?? null;
                 $p['account_title'] = $acct['account_title'] ?? null;
             }

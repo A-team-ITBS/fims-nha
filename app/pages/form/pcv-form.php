@@ -225,10 +225,51 @@ $_pcvf_api = Config('API.FIMS_URL');
 .pcvf-ae-tbl tfoot td { border-bottom:0;padding-top:12px; }
 .pcvf-ae-inp { padding:9px 10px !important;border-radius:8px !important; }
 .pcvf-ae-sl-line { display:flex;align-items:center;gap:6px;margin-top:6px; }
-.pcvf-ae-sl-line:has(.pcvf-ae-sl-search:disabled) { display:none; }  /* shown only once an account is picked */
+.pcvf-ae-sl-line { display:none; }  /* the SL is picked in the Account Code box itself (it searches GL and SL accounts) — these fields just carry the value */
 .pcvf-ae-sl-line > span { font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
 .pcvf-ae-sl-line .pcvf-ae-inp { padding:4px 8px !important;font-size:11.5px;border-style:dashed; }
 .pcvf-ae-del { width:30px;height:30px;border:1px solid var(--afims-danger-soft, #F3C4C8);background:var(--afims-danger-soft, #FAE1E3);color:var(--afims-danger-text, #8F222D);border-radius:8px;cursor:pointer;font-size:15px; }
+/* ── Add modal: form | live paper preview ── */
+/* As tall as the viewport allows; 85vw wide. */
+#pcvf-add-overlay .nha-modal { max-height:100%;width:100% !important;max-width:85vw !important; }   /* 85% of the screen wide (the u-modal-* size utilities are !important, so this is too) */
+#pcvf-add-overlay .pcvf-split { min-height:0;max-height:none;flex:1 1 auto; }
+#pcvf-add-overlay .pcvf-split-form { flex:1 1 60%;min-width:0;overflow-y:auto;padding:20px; }
+#pcvf-add-overlay .pcvf-preview-pane { flex:1 1 40%;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface-subtle, #F4F7FA); }
+.pcvf-preview-hdr { flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;font-size:11px;font-weight:700;letter-spacing:.05em;
+    text-transform:uppercase;color:var(--afims-text-secondary, #475569);background:var(--afims-surface, #fff);border-bottom:1px solid var(--afims-border, #E4ECF2); }
+.pcvf-preview-zoom { display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:normal; }
+.pcvf-preview-zoom button { width:22px;height:22px;border:1px solid var(--afims-border, #E4ECF2);border-radius:5px;background:var(--afims-surface, #fff);cursor:pointer;font-size:14px;line-height:1;padding:0; }
+.pcvf-preview-zoom span { min-width:34px;text-align:center;font-weight:600; }
+.pcvf-preview-scroll { flex:1 1 auto;overflow:auto;padding:16px; }
+@media (max-width:1100px) { #pcvf-add-overlay .pcvf-preview-pane { display:none; } }
+
+/* The paper form itself — General Petty Cash Voucher layout, filled in by pcvf_renderPaper(). */
+.pcvf-paper { background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif;font-size:12px;width:560px;margin:0 auto;border:1.5px solid #222;box-shadow:0 2px 10px rgba(0,0,0,.12); }
+/* Two fixed columns per row (grid, not flex): the vertical divider lands on the same x in every row, whatever the content/padding. */
+.pcvf-paper .pp-row { display:grid;grid-template-columns:minmax(0,55%) minmax(0,45%);border-bottom:1.5px solid #222; }
+/* As on the printed form: the header block (title / No. / Date / Payee / RC code) splits further right than the body below it. */
+.pcvf-paper .pp-row.pp-head { grid-template-columns:minmax(0,61%) minmax(0,39%); }
+.pcvf-paper .pp-row > * { min-width:0;box-sizing:border-box; }
+.pcvf-paper .pp-row:last-child { border-bottom:0; }
+.pcvf-paper .pp-cell { padding:6px 8px;box-sizing:border-box; }
+.pcvf-paper .pp-bl { border-left:1.5px solid #222; }
+.pcvf-paper .pp-c { text-align:center; }
+.pcvf-paper .pp-title { font-weight:700;font-size:14px;letter-spacing:.03em; }
+.pcvf-paper .pp-sub { font-size:10px;color:#444; }
+.pcvf-paper .pp-line { border-bottom:1px solid #222;min-height:16px;padding:0 4px;font-family:'Segoe Print','Comic Sans MS',cursive;color:#1b3f8b;display:inline-block;min-width:110px; }
+.pcvf-paper .pp-ink { font-family:'Segoe Print','Comic Sans MS',cursive;color:#1b3f8b; }
+.pcvf-paper .pp-hd { font-weight:700;font-style:italic;font-size:12px; }
+.pcvf-paper .pp-tbl { width:100%;border-collapse:collapse;table-layout:fixed; }
+.pcvf-paper .pp-tbl th:last-child, .pcvf-paper .pp-tbl td:last-child { width:36%; }
+.pcvf-paper .pp-tbl th { border-bottom:1.5px solid #222;padding:3px;font-weight:400;text-align:center; }
+.pcvf-paper .pp-tbl td { padding:4px 8px;vertical-align:top;font-family:'Segoe Print','Comic Sans MS',cursive;color:#1b3f8b; }
+.pcvf-paper .pp-tbl td + td, .pcvf-paper .pp-tbl th + th { border-left:1.5px solid #222; }
+.pcvf-paper .pp-box { display:inline-block;width:12px;height:12px;border:1.5px solid #222;margin-right:6px;vertical-align:middle; }
+.pcvf-paper .pp-tag { display:inline-block;border:1.5px solid #222;padding:0 7px;font-weight:700;font-size:11px; }
+.pcvf-paper .pp-sig { margin-top:14px;text-align:center; }
+.pcvf-paper .pp-sig .pp-ink { display:block;border-bottom:1px solid #222;min-height:18px;margin:0 14px 2px; }
+.pcvf-paper .pp-sig small { font-size:10px;color:#333; }
+.pcvf-paper .pp-pending { color:#9aa1b2;font-style:italic;font-family:Arial,sans-serif; }
 .pcvf-ae-card { padding:0;overflow:hidden; }
 .pcvf-ae-card .nha-tbl-scroll { margin:0; }
 .pcvf-ae-card .nha-tbl th { background:var(--afims-surface-subtle, #F4F7FA);font-size:12px;text-transform:uppercase;letter-spacing:.02em;color:var(--afims-text-muted, #475069); }
@@ -242,11 +283,14 @@ $_pcvf_api = Config('API.FIMS_URL');
             <div class="nha-modal-title">Add Petty Cash Voucher</div>
             <button type="button" class="nha-modal-close" onclick="pcvf_closeModal('pcvf-add-overlay')">&times;</button>
         </div>
-        <div class="nha-modal-body">
+        <!-- Form (left) + the actual Petty Cash Voucher paper form, filled in live as you type (right) — same split as the RFA's
+             readone/memo-process-readone.php, but drawn from the form's own values (pcvf_renderPaper()) since a PCV has no saved print yet. -->
+        <div class="nha-modal-body nha-modal-body-split pcvf-split">
+          <div class="pcvf-split-form">
             <form id="pcvf-add-form" onsubmit="pcvf_saveAdd(event)">
 
                 <!-- Expense Lines -->
-                <p class="pcvf-doc-hdr">A. Expense Lines</p>
+                <p class="pcvf-doc-hdr">Expense Lines</p>
                 <div class="pcvf-card">
                     <div id="pcvf-add-rows"></div>
                     <button type="button" class="pcvf-add-link" onclick="pcvf_addLine()">
@@ -257,7 +301,7 @@ $_pcvf_api = Config('API.FIMS_URL');
 
                 <!-- VAT — same treatment as the Disbursement Voucher form: Inclusive / Exclusive / Non-VAT (statutory 12%), an
                      informational VAT + Tax base, and an optional Withholding VAT rate applied to that base. -->
-                <p class="pcvf-doc-hdr">B. Amount and VAT Computation</p>
+                <p class="pcvf-doc-hdr">Amount and VAT Computation</p>
                 <p class="pcvf-doc-note">Amounts come from the expense lines above. Pick how VAT applies to the gross.</p>
                 <div class="pcvf-card">
                     <div class="pcvf-vat-line"><span style="font-size:13px;">Less:</span> <b>VAT withheld</b>
@@ -287,7 +331,7 @@ $_pcvf_api = Config('API.FIMS_URL');
                 <!-- Section C — same shape as the DV form: the deduction rows (ATC cards + other deductions), then a single
                      "Less: + Add deduction…" picker, then the Net amount bar. The old per-block headings / summary stay in the DOM,
                      hidden, because the calculation code still writes to them. -->
-                <p class="pcvf-doc-hdr">C. Taxes and Other Deductions</p>
+                <p class="pcvf-doc-hdr">Taxes and Other Deductions</p>
                 <div class="pcvf-card pcvf-ded-card">
                     <div class="pcvv-atc-wrap">
                         <div class="pcvv-atc-grid">
@@ -316,7 +360,7 @@ $_pcvf_api = Config('API.FIMS_URL');
                 </div>
 
                 <!-- Accounting Entries — laid out like the DV view's editable entries card -->
-                <p class="pcvf-doc-hdr">D. Accounting Entry (Auto-generated)</p>
+                <p class="pcvf-doc-hdr">Accounting Entry (Auto-generated)</p>
                 <div id="pcvf-ae-summary" style="display:none;">
                     <div class="pcvf-ae-sum-grid">
                         <div><div class="pcvf-ae-sum-lbl">Payee / Custodian</div><div class="pcvf-ae-sum-val" id="pcvf-ae-payee">—</div></div>
@@ -352,7 +396,7 @@ $_pcvf_api = Config('API.FIMS_URL');
                 </div>
 
                 <!-- Signatories (Box A/B) -->
-                <p class="pcvf-doc-hdr">E. Signatories</p>
+                <p class="pcvf-doc-hdr">Signatories</p>
                 <div class="pcvf-sig-box">
                     <div class="pcvm-grid-2">
                         <div class="pcvm-group" style="margin-bottom:0;">
@@ -378,6 +422,18 @@ $_pcvf_api = Config('API.FIMS_URL');
                     </div>
                 </div>
             </form>
+          </div>
+          <div class="pcvf-preview-pane" id="pcvf-preview-pane">
+            <div class="pcvf-preview-hdr">
+                <span>Petty Cash Voucher Preview</span>
+                <div class="pcvf-preview-zoom">
+                    <button type="button" id="pcvf-zoom-out" title="Zoom out" onclick="pcvf_paperZoom(-0.1)">&minus;</button>
+                    <span id="pcvf-zoom-pct">70%</span>
+                    <button type="button" id="pcvf-zoom-in" title="Zoom in" onclick="pcvf_paperZoom(0.1)">+</button>
+                </div>
+            </div>
+            <div class="pcvf-preview-scroll"><div class="pcvf-paper" id="pcvf-paper"></div></div>
+          </div>
         </div>
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-ghost" onclick="pcvf_closeModal('pcvf-add-overlay')">Cancel</button>
@@ -568,7 +624,7 @@ function pcvf_atcAddRow(prefill = null) {
     row.innerHTML = `
         <div class="pcvv-atc-code-wrap" style="position:relative;">
             <input type="text" class="pcvv-atc-code-inp" placeholder="Search ATC code or description…"
-                   oninput="pcvf_atcCodeInput(this)" onfocus="pcvf_atcCodeInput(this)">
+                   oninput="pcvf_atcCodeInput(this)" onfocus="pcvf_atcCodeInput(this, true)">
             <input type="hidden" class="pcvv-atc-code-val">
             <div class="pcvv-atc-code-dd"></div>
         </div>
@@ -580,10 +636,11 @@ function pcvf_atcAddRow(prefill = null) {
     tbody.appendChild(row);
     pcvf_atcUpdateEmptyState();
 }
-function pcvf_atcCodeInput(inp) {
+function pcvf_atcCodeInput(inp, focusOnly = false) {
     const row = inp.closest('.pcvv-atc-grid-row');
-    row.querySelector('.pcvv-atc-code-val').value = '';
-    const q = inp.value.trim().toLowerCase();
+    // Typing un-picks the code; merely focusing the box must NOT (it used to, which silently dropped the ATC from the saved voucher).
+    if (!focusOnly) row.querySelector('.pcvv-atc-code-val').value = '';
+    const q = focusOnly && row.querySelector('.pcvv-atc-code-val').value ? '' : inp.value.trim().toLowerCase();
     const filtered = q
         ? pcvf_atcCodes.filter(c => String(c.atc_code).toLowerCase().includes(q) || String(c.description || '').toLowerCase().includes(q))
         : pcvf_atcCodes;
@@ -764,6 +821,7 @@ function pcvf_dedCalculate() {
     document.getElementById('pcvf-ae-gross').textContent = pcvf_money(gross);
     pcvf_aeSync(gross, wvat, net);
     pcvf_aeCalcTotals();
+    window.pcvf_schedulePaper?.();
 }
 function pcvf_netAmount() {
     const gross = pcvf_grossAmount(), wvat = pcvf_withholdingVat();
@@ -787,7 +845,7 @@ function pcvf_aeAddRow() {
                 <input type="hidden" class="pcvf-ae-account-id">
                 <input type="hidden" class="pcvf-ae-account-code">
                 <input type="text" class="pcvf-ae-inp pcvf-ae-coa-search" placeholder="Search account code or title…"
-                       oninput="pcvf_aeCoaInput(this)" onfocus="pcvf_aeCoaInput(this)">
+                       oninput="pcvf_aeCoaInput(this)" onfocus="pcvf_aeCoaInput(this, true)">
                 <div class="pcvf-ae-coa-drop"></div>
             </div>
             <div class="pcvf-ae-sl-wrap pcvf-ae-sl-line">
@@ -816,17 +874,30 @@ function pcvf_aeRemoveRow(btn) {
 }
 
 let pcvf_aeCoaTimer;
-function pcvf_aeCoaInput(inp) {
+function pcvf_aeCoaInput(inp, focusOnly = false) {
     const wrap = inp.closest('.pcvf-ae-coa-wrap');
-    wrap.querySelector('.pcvf-ae-account-id').value = '';
-    wrap.querySelector('.pcvf-ae-account-code').value = '';
-    const term = inp.value.trim();
+    const trw = inp.closest('tr');
+    // Typing un-picks the account; merely focusing the box must not.
+    if (!focusOnly) {
+        wrap.querySelector('.pcvf-ae-account-id').value = '';
+        wrap.querySelector('.pcvf-ae-account-code').value = '';
+        trw.querySelector('.pcvf-ae-sl-code').value = '';
+        trw.querySelector('.pcvf-ae-sl-search').value = '';
+    }
+    const term = focusOnly && wrap.querySelector('.pcvf-ae-account-code').value ? '' : inp.value.trim();
     clearTimeout(pcvf_aeCoaTimer);
     pcvf_aeCoaTimer = setTimeout(() => pcvf_aeFetchCoa(inp, term), 250);
 }
 async function pcvf_aeFetchCoa(inp, term) {
-    if (!term) { pcvf_aeRenderDrop(inp, [], 'coa'); return; }
+    // Debit (expense) lines pick from MOOE (5-02) accounts only.
+    const isDr = (inp.closest('tr')?.dataset.auto || '').startsWith('dr:');
     try {
+        if (isDr) {
+            const json = await pcvf_api('/chart_of_accounts/all?postable_only=1&type=MOOE&search=' + encodeURIComponent(term || ''));
+            pcvf_aeRenderDrop(inp, (json.data ?? []).slice(0, 50), 'coa');
+            return;
+        }
+        if (!term) { pcvf_aeRenderDrop(inp, [], 'coa', 'Type an account code or title to search (e.g. 5-02-03 or Supplies).'); return; }
         const json = await pcvf_api('/accounting/coa/search?q=' + encodeURIComponent(term) + '&limit=20');
         pcvf_aeRenderDrop(inp, json.data ?? [], 'coa');
     } catch (e) {
@@ -849,14 +920,20 @@ async function pcvf_aeFetchSl(inp, accountId, term) {
         pcvf_aeRenderDrop(inp, [], 'sl');
     }
 }
-function pcvf_aeRenderDrop(inp, items, kind) {
+// A sub-ledger's GL is its parent — the joined parent code when the API sent it, else the SL code minus its last segment.
+function pcvf_aeParentCode(item) {
+    if (!item.parent_account_id) return '';
+    return item.parent_account_code || String(item.account_code || '').split('-').slice(0, -1).join('-');
+}
+function pcvf_aeRenderDrop(inp, items, kind, emptyMsg = 'No matches found.') {
     const dd = inp.nextElementSibling;
     if (!dd) return;
     if (!items.length) {
-        dd.innerHTML = '<div class="pcvf-ae-opt-empty">No matches found.</div>';
+        dd.innerHTML = `<div class="pcvf-ae-opt-empty">${emptyMsg}</div>`;
     } else {
-        dd.innerHTML = items.map(item => `<div class="pcvf-ae-opt" data-id="${item.account_id}" data-code="${item.account_code}" data-title="${(item.account_title || '').replace(/"/g, '&quot;')}">
-            <strong>${item.account_code}</strong> — ${item.account_title || ''}
+        dd.innerHTML = items.map(item => `<div class="pcvf-ae-opt" data-id="${item.account_id}" data-code="${item.account_code}" data-title="${(item.account_title || '').replace(/"/g, '&quot;')}"
+                data-parent-id="${item.parent_account_id ?? ''}" data-parent-code="${pcvf_aeParentCode(item)}" data-parent-title="${(item.parent_account_title || '').replace(/"/g, '&quot;')}">
+            <strong>${item.account_code}</strong> — ${item.account_title || ''}${item.parent_account_id ? ` <span style="color:#8a8da6;font-size:11px;">(SL of ${pcvf_aeParentCode(item)})</span>` : ''}
         </div>`).join('');
     }
     const rect = inp.getBoundingClientRect();
@@ -870,13 +947,20 @@ function pcvf_aeRenderDrop(inp, items, kind) {
             const row = inp.closest('tr');
             if (kind === 'coa') {
                 inp.value = `${opt.dataset.code} — ${opt.dataset.title}`;
-                row.querySelector('.pcvf-ae-account-id').value = opt.dataset.id;
-                row.querySelector('.pcvf-ae-account-code').value = opt.dataset.code;
                 const slInp = row.querySelector('.pcvf-ae-sl-search');
-                slInp.value = '';
+                if (opt.dataset.parentId) {
+                    // A sub-ledger: post to its parent GL account, with this code as the SL.
+                    row.querySelector('.pcvf-ae-account-id').value = opt.dataset.parentId;
+                    row.querySelector('.pcvf-ae-account-code').value = opt.dataset.parentCode;
+                    row.querySelector('.pcvf-ae-sl-code').value = opt.dataset.code;
+                    slInp.value = inp.value;
+                } else {
+                    row.querySelector('.pcvf-ae-account-id').value = opt.dataset.id;
+                    row.querySelector('.pcvf-ae-account-code').value = opt.dataset.code;
+                    row.querySelector('.pcvf-ae-sl-code').value = '';
+                    slInp.value = '';
+                }
                 slInp.disabled = false;
-                slInp.placeholder = 'Search SL code (optional)…';
-                row.querySelector('.pcvf-ae-sl-code').value = '';
             } else {
                 inp.value = `${opt.dataset.code} — ${opt.dataset.title}`;
                 row.querySelector('.pcvf-ae-sl-code').value = opt.dataset.code;
@@ -955,7 +1039,8 @@ function pcvf_aeUpsertAuto(key, d) {
             account_title: ti(tr.querySelector('.pcvf-ae-coa-search').value),
             sl_code: tr.querySelector('.pcvf-ae-sl-code').value, sl_title: ti(tr.querySelector('.pcvf-ae-sl-search').value) };
     }
-    const label = d.account_code ? (d.account_title ? `${d.account_code} — ${d.account_title}` : d.account_code) : '';
+    const label = d.sl_code ? (d.sl_title ? `${d.sl_code} — ${d.sl_title}` : d.sl_code)
+        : d.account_code ? (d.account_title ? `${d.account_code} — ${d.account_title}` : d.account_code) : '';
     tr.querySelector('.pcvf-ae-account-id').value   = d.account_id || '';
     tr.querySelector('.pcvf-ae-account-code').value = d.account_code || '';
     tr.querySelector('.pcvf-ae-coa-search').value   = label;
@@ -986,8 +1071,8 @@ function pcvf_aeSync(gross, wvat, net) {
         const code = r.querySelector('.pcvv-atc-code-val').value;
         const wht = Number(r.dataset.wht) || 0;
         const def = pcvf_atcCodes.find(c => String(c.atc_code) === String(code));
-        if (!code || wht <= 0 || !def?.account_code) return;
-        up('atc:' + r.dataset.rowId, { account_code: def.account_code, credit: wht, description: `${r.querySelector('.pcvv-atc-rate').value}% ${def.description || def.atc_code}` });
+        if (!code || wht <= 0 || !def) return;
+        up('atc:' + r.dataset.rowId, { account_code: def.account_code || '', credit: wht, description: `${r.querySelector('.pcvv-atc-rate').value}% ${def.description || def.atc_code}` });
     });
     if (wvat > 0 && pcvf_vatType !== 'exclusive') {
         up('vat', { account_code: pcvf_vatDedAccount(), credit: wvat, description: 'Withholding VAT' });
@@ -995,8 +1080,9 @@ function pcvf_aeSync(gross, wvat, net) {
     document.querySelectorAll('#pcvv-other-tbody .pcvv-other-row').forEach((r, i) => {
         const t = pcvf_dedTypes.find(x => String(x.deduction_type_id) === r.querySelector('.pcvv-other-type').value);
         const amt = pcvf_parseMoney(r.querySelector('.pcvv-other-amt').value);
-        if (!t?.account_code || amt <= 0) return;
-        up('oth:' + i, { account_code: t.account_code, credit: amt, description: t.name });
+        if (!t || amt <= 0) return;
+        // A deduction type with no mapped account still gets its credit line (blank account — pick one) so the entry stays balanced.
+        up('oth:' + i, { account_code: t.account_code || '', credit: amt, description: t.name });
     });
     if (net > 0) {
         up('fund', {
@@ -1042,7 +1128,97 @@ function pcvf_openAdd(ctx = {}) {
     pcvf_loadDedTypes().then(() => { pcvf_dedPickerFill(); pcvf_dedCalculate(); });   // the deduction types supply the Withholding VAT / deduction accounts
     pcvf_dedCalculate();
     pcvf_openModal('pcvf-add-overlay');
+    pcvf_renderPaper();
 }
+
+
+/* ══ Live paper preview (right pane of the Add modal) ═════════════════════
+   Redrawn from the form's current values: payee, particulars + amounts (section I), the Box A signatories, and the custodian (Box B/C).
+   Section II (liquidation) and boxes C/D are left blank on purpose — they are filled in later, at liquidation. */
+let pcvf_paperScale = 0.7;
+function pcvf_paperZoom(delta) {
+    pcvf_paperScale = Math.min(1.2, Math.max(0.4, Math.round((pcvf_paperScale + delta) * 10) / 10));
+    document.getElementById('pcvf-zoom-pct').textContent = Math.round(pcvf_paperScale * 100) + '%';
+    const paper = document.getElementById('pcvf-paper'); if (paper) paper.style.zoom = pcvf_paperScale;
+}
+function pcvf_renderPaper() {
+    const paper = document.getElementById('pcvf-paper'); if (!paper) return;
+    const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const val = id => (document.getElementById(id)?.value || '').trim();
+    const money = n => (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const custodian = (pcvf_fund && pcvf_fund.payee_name) || '';
+    const requested = val('pcvf-sig-requested-name') || custodian;
+    const lines = (pcvf_lines || []).filter(l => (l.expense_name || '').trim() || pcvf_parseMoney(l.expense_amount) > 0);
+    const gross = pcvf_grossAmount();
+    const net = pcvf_netAmount();
+    const today = new Date().toLocaleDateString('en-PH', { month: 'short', day: '2-digit', year: 'numeric' });
+    const rows = lines.map(l => `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${esc(l.expense_name) || '—'}</span><span>${money(pcvf_parseMoney(l.expense_amount))}</span></div>`).join('');
+    const taxNote = Math.abs(net - gross) > 0.004
+        ? `<div style="margin-top:8px;padding-top:4px;border-top:1px dashed #1b3f8b;display:flex;justify-content:space-between;"><span>Net of taxes / deductions</span><span>${money(net)}</span></div>` : '';
+
+    paper.innerHTML = `
+      <div class="pp-row pp-head">
+        <div class="pp-cell pp-c" style="flex:1.7;"><div class="pp-title">PETTY CASH VOUCHER</div><div class="pp-ink" style="margin-top:8px;border-bottom:1px solid #222;">National Housing Authority</div><div class="pp-sub">Agency</div></div>
+        <div class="pp-bl" style="flex:1;">
+          <div class="pp-cell" style="border-bottom:1.5px solid #222;">No. <span class="pp-pending">PCV number — assigned on save</span></div>
+          <div class="pp-cell">Date: <span class="pp-ink">${esc(today)}</span></div>
+        </div>
+      </div>
+      <div class="pp-row pp-head">
+        <div class="pp-cell" style="flex:1.7;">Payee/Office : <span class="pp-line" style="min-width:230px;">${esc(requested)}</span><br><span style="display:inline-block;margin-top:10px;">Address &nbsp;&nbsp;&nbsp;: <span class="pp-line" style="min-width:230px;"></span></span></div>
+        <div class="pp-cell pp-bl pp-c" style="flex:1;">Responsibility Center Code:<div style="border-bottom:1px solid #222;margin:16px 14px 0;"></div></div>
+      </div>
+      <div class="pp-row">
+        <div style="flex:1.7;">
+          <div class="pp-cell pp-hd" style="border-bottom:1.5px solid #222;">I. To be filled up upon request</div>
+          <table class="pp-tbl" style="min-height:150px;"><thead><tr><th>Particulars</th><th>Amount</th></tr></thead>
+            <tbody><tr><td style="height:150px;">${lines.map(l => `<div>${esc(l.expense_name) || '—'}</div>`).join('')}</td>
+            <td style="text-align:right;">${lines.map(l => `<div>${money(pcvf_parseMoney(l.expense_amount))}</div>`).join('')}${taxNote ? `<div style="margin-top:8px;font-size:11px;">${money(net)}</div>` : ''}</td></tr></tbody></table>
+        </div>
+        <div class="pp-bl" style="flex:1;">
+          <div class="pp-cell pp-hd">II. To be filled up upon liquidation</div>
+          <div class="pp-cell" style="margin-top:6px;">Total Amount Granted <span class="pp-line" style="min-width:60px;"></span></div>
+          <div class="pp-cell">Total Amount Paid per<br><span style="margin-left:26px;">OR No. <span class="pp-line" style="min-width:36px;"></span> <span class="pp-line" style="min-width:48px;"></span></span></div>
+          <div class="pp-cell" style="margin-top:24px;">Amount Refunded/<br><span style="margin-left:14px;">(Reimbursed)</span> <span class="pp-line" style="min-width:50px;"></span></div>
+        </div>
+      </div>
+      <div class="pp-row">
+        <div class="pp-cell" style="flex:1.7;min-height:150px;">
+          <span class="pp-tag">A</span> <i>Requested by:</i>
+          <div class="pp-sig"><span class="pp-ink">${esc(requested)}</span><small>Name of Requestor</small></div>
+          <div style="margin-top:12px;"><i>Approved by:</i></div>
+          <div class="pp-sig" style="margin-top:6px;"><span class="pp-ink">${esc(val('pcvf-sig-approved-name'))}</span><small>Immediate Supervisor</small></div>
+        </div>
+        <div class="pp-cell pp-bl" style="flex:1;">
+          <span class="pp-tag">C</span> <span class="pp-box" style="margin-left:14px;"></span><i>Received Refund</i><br>
+          <span class="pp-box" style="margin-left:60px;"></span><i>Reimbursement Paid</i>
+          <div class="pp-sig" style="margin-top:46px;"><span class="pp-ink"></span><small>Petty Cash Custodian</small></div>
+        </div>
+      </div>
+      <div class="pp-row">
+        <div class="pp-cell" style="flex:1.7;min-height:150px;">
+          <span class="pp-tag">B</span> <i>Paid by:</i>
+          <div class="pp-sig"><span class="pp-ink">${esc(custodian)}</span><small>Petty Cash Custodian</small></div>
+          <div style="margin-top:12px;"><i>Cash Received by:</i></div>
+          <div class="pp-sig" style="margin-top:6px;"><span class="pp-ink">${esc(requested)}</span><small>Signature over Printed Name of Payee</small></div>
+        </div>
+        <div class="pp-cell pp-bl" style="flex:1;">
+          <span class="pp-tag">D</span> <span class="pp-box" style="margin-left:14px;"></span><i>Liquidation Submitted:</i><br>
+          <span class="pp-box" style="margin-left:60px;"></span><i>Reimbursement Received by:</i>
+          <div class="pp-sig" style="margin-top:46px;"><span class="pp-ink"></span><small>Signature of Payee</small></div>
+          <div style="margin-top:10px;">Date: <span class="pp-line" style="min-width:90px;"></span></div>
+        </div>
+      </div>`;
+    paper.style.zoom = pcvf_paperScale;
+}
+// Redraw on any edit inside the form (typing, picking VAT, add/remove lines all fire input/change/click).
+(function () {
+    let raf = 0;
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(pcvf_renderPaper); };
+    const bind = () => { const form = document.getElementById('pcvf-add-form'); ['input', 'change', 'click'].forEach(ev => form?.addEventListener(ev, schedule)); };
+    if (document.getElementById('pcvf-add-form')) bind(); else document.addEventListener('DOMContentLoaded', bind);
+    window.pcvf_schedulePaper = schedule;
+})();
 
 let pcvf_saving = false;
 async function pcvf_saveAdd(ev) {
