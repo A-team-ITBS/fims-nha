@@ -1439,6 +1439,8 @@ function prp_dvPayload(dv) {
         cert_officer1_name: dv.cert_officer_name || '',     // Box A — the Originating office's certifying officer (typed in the DV form)
         cert_officer1_title: dv.cert_officer_title || '',
         fmd_officer_name: dv.fmd_officer_name || '',     // Box B — FMD's certifying officer, when typed in the DV form (blank: the current FMD Department Manager)
+        hide_fmd: !!dv.hide_fmd,     // the viewer's role has no FMD / Accounting card → the print leaves that unit's boxes out (DvPrintService)
+        hide_acct: !!dv.hide_acct,
         typed_signers: !!dv.typed_signers,   // the DV form's preview: only the names typed in its certification cards (no default managers)
         accountant_name: dv.accountant_name || '',     // Box B — Accounting's certifying officer, when typed in the DV form (blank: the current Accounting Department Manager)
         gross_amount: dv.gross_amount,
@@ -1474,7 +1476,7 @@ function prp_dvEntriesWithObligation(dv) {
         const codes = (Array.isArray(lines) ? lines : []).map(l => String(l?.account_code || '').trim()).filter(Boolean);
         return { no: String(r.allocation_number || r.request_referrence_no || '').trim(), codes };
     }).filter(r => r.no);
-    const entries = (dv.jev?.lines || []).map(l => ({ obligation: '', account_code: l.account_code, debit: l.debit, credit: l.credit }));
+    const entries = (dv.jev_live || dv.jev?.lines || []).map(l => ({ obligation: '', account_code: l.account_code, debit: l.debit, credit: l.credit }));
     if (!rfas.length) return entries;
 
     const isDebit = e => Number(e.debit) > 0;

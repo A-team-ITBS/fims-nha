@@ -1208,6 +1208,7 @@ function vf_previewDv() {
         } : null,
         accountant_name: $vf('vf-ac-name').value.trim(),
         typed_signers: true,
+        hide_fmd: !VF_SHOW_BOX_B, hide_acct: !VF_SHOW_ACCT,   // the preview shows only the boxes of the user's own cards
         gross_amount: gross,
         net_amount: Math.max(0, gross - vf_totalDeductions() - withheld),
         deductions, atc_lines,
@@ -3247,6 +3248,10 @@ async function vf_loadExisting() {
     $vf('vf-status').textContent    = $vf('vf-status-doc').textContent = dv.status;
     $vf('vf-dv-date').value         = String(dv.dv_date).slice(0, 10);
     $vf('vf-book').value            = dv.jev?.book_id || '';
+    $vf('vf-cert-name').value  = dv.cert_officer_name  || '';   // the certifying officers saved earlier (Box A / Funds / Accounting)
+    $vf('vf-cert-title').value = dv.cert_officer_title || '';
+    $vf('vf-fc-name').value    = dv.fmd_officer_name   || '';
+    $vf('vf-ac-name').value    = dv.accountant_name    || '';
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -3462,6 +3467,15 @@ function vf_submit() {
     return vf_save(vf_dvRemit ? 'FOR_ACCOUNTING' : 'FOR_FMD_REVIEW');
 }
 
+/* The certifying officers typed in the cards this user sees (a card that is not shown sends nothing, so it can't blank what another office saved). */
+function vf_signers() {
+    const o = {};
+    if (VF_SHOW_BOX_A) { o.cert_officer_name = $vf('vf-cert-name').value.trim(); o.cert_officer_title = $vf('vf-cert-title').value.trim(); }
+    if (VF_SHOW_BOX_B) o.fmd_officer_name = $vf('vf-fc-name').value.trim();
+    if (VF_SHOW_ACCT)  o.accountant_name  = $vf('vf-ac-name').value.trim();
+    return o;
+}
+
 async function vf_save(status) {
     if (vf_saving) return;
     vf_showErrors([]);
@@ -3503,6 +3517,7 @@ async function vf_save(status) {
         payroll_remittance_id : vf_remittanceId,
         admin_fee_id          : vf_adminFeeId,
         remit_period          : vf_dvRemit ? vf_dvRemit.period : null,
+        signers               : vf_signers(),   // the certifying officers typed in the role cards — saved with the voucher, printed at the next steps
         status,
     };
 
@@ -3597,6 +3612,7 @@ function vf_liveFormatMoney(el) {
    Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
    (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
    unrelated re-render. Available Amount is always Approved COB - Obligated. */
+const VF_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;   // Originating / superadmin only (see the top of this file)
 const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
 const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)
 let vf_boxBKey = '', vf_boxBSeq = 0;

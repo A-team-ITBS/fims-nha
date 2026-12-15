@@ -168,6 +168,11 @@ class DisbursementVoucherService
     // voucher's current status is stored moved off a free-text column onto this shared table.
     private const STATUS_FOR = 'disbursement_voucher';
 
+    /** The names / designations typed into the role cards (Box A, Funds Certification, Accounting Certification), kept per voucher as JSON
+     *  in the append-only fims.status_change_log under this status_for (newest row wins) — so they survive a status change and print on later steps. */
+    private const SIGNERS_FOR  = 'dv_signers';
+    private const SIGNER_KEYS  = ['cert_officer_name', 'cert_officer_title', 'fmd_officer_name', 'accountant_name'];
+
     /**
      * Looked up by name each time rather than hardcoding its id — the id a seed row lands on
      * depends on insert order, which isn't guaranteed to be stable across environments or
@@ -1802,6 +1807,7 @@ class DisbursementVoucherService
             if (!$row) {
                 return ['success' => false, 'message' => "Disbursement Voucher #{$dvId} not found.", 'httpCode' => 404];
             }
+            $row = array_merge($row, $this->loadSigners($dvId));   // Box A / Funds / Accounting certifying officers typed in earlier steps
             $row['rfa_final_payment'] = is_string($row['rfa_final_payment'] ?? null) ? (json_decode($row['rfa_final_payment'], true) ?: []) : ($row['rfa_final_payment'] ?? []);
             // Same rule as the list: an Originating user can't open another office's voucher by id (reported as "not found", not "forbidden").
             if (($visible = $this->visibilitySql()) !== null
@@ -3246,6 +3252,7 @@ class DisbursementVoucherService
             if ($submitted) {
                 GlobalService::logStatusChange(self::STATUS_FOR, (int) $row['dv_id'], $f['status'], $userId); // created straight as submitted — see changeStatus()
             }
+            $this->saveSigners((int) $row['dv_id'], $body['signers'] ?? null, $userId);
 
             return [
                 'success'  => true,
@@ -3404,6 +3411,8 @@ class DisbursementVoucherService
                 GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $f['status'], $userId);
             }
 
+            $this->saveSigners($dvId, $body['signers'] ?? null, $userId);
+
             return ['success' => true, 'message' => 'Disbursement Voucher updated successfully.', 'data' => ['dv_id' => $dvId, 'status' => $f['status']]];
         } catch (\Exception $e) {
             App\LogError('DisbursementVoucherService::update ' . $e->getMessage());
@@ -3501,6 +3510,71 @@ class DisbursementVoucherService
         }
 
         return null;
+    }
+
+    /** The signers saved for this voucher (SIGNER_KEYS only; keys never saved are absent). */
+    private function loadSigners(int $dvId): array
+    {
+        try {
+            $json = App\ExecuteScalar(
+                'SELECT remarks FROM fims.status_change_log WHERE status_for = ' . $this->str(self::SIGNERS_FOR)
+                . " AND record_id = '{$dvId}' ORDER BY changed_at DESC, status_change_log_id DESC LIMIT 1",
+                'DB'
+            );
+            $d = is_string($json) && $json !== '' ? json_decode($json, true) : null;
+
+            return is_array($d) ? array_intersect_key($d, array_flip([...self::SIGNER_KEYS, 'cards'])) : [];
+        } catch (\Throwable $e) {
+            App\LogError('DisbursementVoucherService::loadSigners ' . $e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * Keep the signers typed on the form / View modal (only SIGNER_KEYS present in $signers; the others stay as saved, a key sent blank is cleared).
+     * Never throws — a failure here must not fail the save or status change that carries it.
+     */
+    public function saveSigners(int|string $id, $signers, int $userId): void
+    {
+        try {
+            $dvId = (int) $id;
+            if ($dvId <= 0 || !is_array($signers)) {
+                return;
+            }
+            $in = [];
+            foreach (self::SIGNER_KEYS as $k) {
+                if (array_key_exists($k, $signers)) {
+                    $in[$k] = mb_substr(trim((string) $signers[$k]), 0, 200);
+                }
+            }
+            // every other card value (Journal, checklist ticks, Certified boxes, remarks, FMD's corrected Obligation figures): key => text | bool
+            if (isset($signers['cards']) && is_array($signers['cards'])) {
+                $cards = [];
+                foreach (array_slice($signers['cards'], 0, 60, true) as $k => $v) {
+                    if (preg_match('/^[a-z]{1,3}_[a-z0-9_]{1,24}$/', (string) $k) && (is_bool($v) || is_string($v) || is_numeric($v))) {
+                        $cards[$k] = is_bool($v) ? $v : mb_substr(trim((string) $v), 0, 300);
+                    }
+                }
+                if ($cards) {
+                    $in['cards'] = $cards;
+                }
+            }
+            if (!$in) {
+                return;
+            }
+            $old = $this->loadSigners($dvId);
+            $new = array_merge($old, $in);
+            if (isset($in['cards'])) {
+                $new['cards'] = array_merge(is_array($old['cards'] ?? null) ? $old['cards'] : [], $in['cards']);
+            }
+            if ($new === $old) {
+                return;
+            }
+            GlobalService::logStatusChange(self::SIGNERS_FOR, $dvId, 'SAVED', $userId, json_encode($new, JSON_UNESCAPED_UNICODE));
+        } catch (\Throwable $e) {
+            App\LogError('DisbursementVoucherService::saveSigners ' . $e->getMessage());
+        }
     }
 
     /**
