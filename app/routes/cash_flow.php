@@ -97,10 +97,13 @@ $app->get('/cash_flow/detailed', function ($request, $response, $args) use ($Cas
 
 // ── Detailed line layout CRUD (the "Cash Flow Line Setup" page) ────────────────────────────────────
 
-// GET /cash_flow/detailed/lines — the editable layout rows (seeds from the default layout on first call).
+// GET /cash_flow/detailed/lines?layout=detailed|standard — the editable layout rows (seeds on first call).
 $app->get('/cash_flow/detailed/lines', function ($request, $response, $args) use ($CashFlowLineService) {
     try {
-        return $response->withJson(['success' => true, 'data' => $CashFlowLineService->listLines()], 200);
+        $layout = $request->getQueryParams()['layout'] ?? 'detailed';
+        $layout = in_array($layout, ['detailed', 'standard', 'indirect'], true) ? $layout : 'detailed';
+
+        return $response->withJson(['success' => true, 'data' => $CashFlowLineService->listLines($layout)], 200);
     } catch (\Exception $e) {
         LogError('GET /cash_flow/detailed/lines ' . $e->getMessage());
 

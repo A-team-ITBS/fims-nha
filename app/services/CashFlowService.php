@@ -65,7 +65,11 @@ class CashFlowService
     // key => [label, section, mode, normal ('debit'|'credit'), codes (exact) | prefixes, excludeTitleLike?]
     // mode 'net': signed so a positive value is always a cash INFLOW and a negative value an OUTFLOW,
     // regardless of the account's own debit/credit-normal side.
-    private const LINE_ITEMS = [
+    //
+    // This is the DEFAULT "standard" layout (Consolidated + Condensed). At runtime the editable layout
+    // comes from CashFlowDetailedLineService::buildStandardLineItems() (fims.cash_flow_detailed_lines,
+    // layout='standard'), which seeds itself from this constant, so a fresh install matches it exactly.
+    public const LINE_ITEMS = [
         // ── Operating: inflows ──────────────────────────────────────────────
         'subsidy_ng'              => ['label' => 'Subsidy from National Government',                         'section' => 'operating', 'mode' => 'net', 'normal' => 'credit', 'codes' => ['4-03-01-010']],
         'trust_fund_borrowed'     => ['label' => 'Cash borrowed from (reverted to) trust funds',              'section' => 'operating', 'mode' => 'net', 'normal' => 'credit', 'codes' => ['2-04-01-010']],
@@ -312,6 +316,7 @@ class CashFlowService
     /** Pivot the per-book indirect-method results (reconciliation + section flows) into column groups + TOTAL. */
     private function pivotIndirect(array $perBook, array $columns): array
     {
+        // Sum a per-book path (e.g. the cur value at [investing_cf_cur]) into by-book columns + TOTAL.
         $pick = function (array $path) use ($perBook, $columns) {
             $byBook = [];
             foreach ($columns as $colId => $members) {
@@ -328,13 +333,34 @@ class CashFlowService
 
             return ['by_book' => $byBook, 'total' => round(array_sum($byBook), 2)];
         };
+        // Sum one reconciliation cell (net_income or adjustments[$i]) across the member books.
+        $pickCell = function (callable $get) use ($perBook, $columns) {
+            $byBook = [];
+            foreach ($columns as $colId => $members) {
+                $t = 0.0;
+                foreach ($members as $m) {
+                    $t += (float) $get($perBook[$m]);
+                }
+                $byBook[$colId] = round($t, 2);
+            }
+
+            return ['by_book' => $byBook, 'total' => round(array_sum($byBook), 2)];
+        };
+
+        // All books share the same reconciliation config, so adjustments align by index.
+        $template = (array) ($perBook[array_key_first($perBook)]['operating_reconciliation']['adjustments'] ?? []);
+        $adjustments = [];
+        foreach ($template as $i => $adj) {
+            $adjustments[] = ['key' => $adj['key'] ?? ('adj_' . $i), 'label' => $adj['label'] ?? '']
+                + $pickCell(static fn ($d) => $d['operating_reconciliation']['adjustments'][$i]['cur'] ?? 0);
+        }
 
         return [
             'operating_reconciliation' => [
-                'net_income'      => $pick(['operating_reconciliation', 'net_income_cur']),
-                'depreciation'    => $pick(['operating_reconciliation', 'depreciation_cur']),
-                'working_capital' => $pick(['operating_reconciliation', 'working_capital_cur']),
-                'operating_cf'    => $pick(['operating_reconciliation', 'operating_cf_cur']),
+                'net_income'  => ['label' => $perBook[array_key_first($perBook)]['operating_reconciliation']['net_income']['label'] ?? 'Net Income (Surplus/(Deficit))']
+                    + $pickCell(static fn ($d) => $d['operating_reconciliation']['net_income']['cur'] ?? 0),
+                'adjustments' => $adjustments,
+                'operating_cf' => $pick(['operating_reconciliation', 'operating_cf_cur']),
             ],
             'investing_cf' => $pick(['investing_cf_cur']),
             'financing_cf' => $pick(['financing_cf_cur']),
@@ -578,34 +604,28 @@ class CashFlowService
             $prev   = $fy - 1;
             $active = $this->periodActive($periodFrom, $periodTo);
 
-            // Net Income (surplus after subsidy). For a full year this comes from the Income Statement
-            // (so the two statements agree exactly); for a Period Covered it is the period-scoped surplus
-            // straight from the GL (the same definition: credits less debits over revenue + expense accounts).
-            if ($active) {
-                $netIncomeCur = $this->periodSurplus($bookId, $periodFrom, $periodTo);
-            } else {
-                $incomeService = new IncomeStatementService();
-                $incomeResult = $incomeService->fetchIncomeStatement($fy, $bookId);
-                if (!$incomeResult['success']) {
-                    return ['success' => false, 'message' => 'Failed to fetch income data for indirect method.'];
+            // Operating reconciliation — editable (Cash Flow Line Setup → Indirect layout). Each row is
+            // the base Net Income or an adjustment computed by its source (non-cash add-back, working
+            // capital change, or a mapped-account movement), combined by its add/subtract operation.
+            $netIncomeRow    = ['label' => 'Net Income (Surplus/(Deficit))', 'cur' => 0.0, 'prev' => 0.0];
+            $adjustments     = [];
+            $operatingCFCur  = 0.0;
+            $operatingCFPrev = 0.0;
+            foreach ((new CashFlowDetailedLineService())->indirectRows() as $row) {
+                [$cur, $prv] = $this->recoValue($row, $fy, $prev, $bookId, $periodFrom, $periodTo, $active);
+                $sign = ($row['reco_op'] ?? 'add') === 'subtract' ? -1 : 1;
+                $cur  = round($sign * $cur, 2);
+                $prv  = round($sign * $prv, 2);
+                $operatingCFCur  += $cur;
+                $operatingCFPrev += $prv;
+                if (($row['reco_source'] ?? '') === 'net_income') {
+                    $netIncomeRow = ['label' => $row['label'], 'cur' => $cur, 'prev' => $prv];
+                } else {
+                    $adjustments[] = ['key' => 'adj_' . $row['id'], 'label' => $row['label'], 'cur' => $cur, 'prev' => $prv];
                 }
-                $netIncomeCur = (float) ($incomeResult['data']['totals']['surplus_after_subsidy'] ?? 0);
-                $incomeResultPrev = $incomeService->fetchIncomeStatement($prev, $bookId);
-                $netIncomePrev = $incomeResultPrev['success'] ? (float) ($incomeResultPrev['data']['totals']['surplus_after_subsidy'] ?? 0) : 0;
             }
-            $netIncomePrev = $active ? 0.0 : ($netIncomePrev ?? 0);
-
-            // Get non-cash adjustments (depreciation, amortization, etc.)
-            $depCur  = $this->sumNonCashExpenses($fy, $bookId, $periodFrom, $periodTo);
-            $depPrev = $active ? 0.0 : $this->sumNonCashExpenses($prev, $bookId);
-
-            // Get working capital changes (AR, AP, Inventory)
-            $wcChangeCur  = $this->calculateWorkingCapitalChange($fy, $bookId, $periodFrom, $periodTo);
-            $wcChangePrev = $active ? 0.0 : $this->calculateWorkingCapitalChange($prev, $bookId);
-
-            // Operating Cash Flow = Net Income + Non-Cash Items + WC Changes
-            $operatingCFCur  = round($netIncomeCur + $depCur + $wcChangeCur, 2);
-            $operatingCFPrev = round($netIncomePrev + $depPrev + $wcChangePrev, 2);
+            $operatingCFCur  = round($operatingCFCur, 2);
+            $operatingCFPrev = round($operatingCFPrev, 2);
 
             // Investing & Financing activities (same as direct method)
             $investingCur  = $this->sumSectionFlow('investing', $fy, $bookId, $periodFrom, $periodTo);
@@ -627,14 +647,10 @@ class CashFlowService
                     'prev_year' => $prev,
                     'book_id'   => $bookId,
                     'operating_reconciliation' => [
-                        'net_income_cur'       => round($netIncomeCur, 2),
-                        'net_income_prev'      => round($netIncomePrev, 2),
-                        'depreciation_cur'     => round($depCur, 2),
-                        'depreciation_prev'    => round($depPrev, 2),
-                        'working_capital_cur'  => round($wcChangeCur, 2),
-                        'working_capital_prev' => round($wcChangePrev, 2),
-                        'operating_cf_cur'     => $operatingCFCur,
-                        'operating_cf_prev'    => $operatingCFPrev,
+                        'net_income'        => $netIncomeRow,     // {label, cur, prev}
+                        'adjustments'       => $adjustments,      // [{key, label, cur, prev}]
+                        'operating_cf_cur'  => $operatingCFCur,
+                        'operating_cf_prev' => $operatingCFPrev,
                     ],
                     'investing_cf_cur'  => round($investingCur, 2),
                     'investing_cf_prev' => round($investingPrev, 2),
@@ -655,6 +671,91 @@ class CashFlowService
 
             return ['success' => false, 'message' => 'Failed to fetch the Statement of Cash Flows (Indirect Method).'];
         }
+    }
+
+    /**
+     * The [current, previous] value of one Indirect reconciliation config row, by its source.
+     * Previous is 0 when a Period Covered is active (the previous-year column is not applicable).
+     */
+    private function recoValue(array $row, int $fy, int $prev, ?int $bookId, ?string $from, ?string $to, bool $active): array
+    {
+        switch ($row['reco_source'] ?? 'none') {
+            case 'net_income':
+                return [
+                    $active ? $this->periodSurplus($bookId, $from, $to) : $this->yearSurplus($fy, $bookId),
+                    $active ? 0.0 : $this->yearSurplus($prev, $bookId),
+                ];
+            case 'non_cash':
+                return [
+                    $this->sumNonCashExpenses($fy, $bookId, $from, $to),
+                    $active ? 0.0 : $this->sumNonCashExpenses($prev, $bookId),
+                ];
+            case 'working_capital':
+                return [
+                    $this->calculateWorkingCapitalChange($fy, $bookId, $from, $to),
+                    $active ? 0.0 : $this->calculateWorkingCapitalChange($prev, $bookId),
+                ];
+            case 'accounts':
+                return [
+                    $this->accountMovement($row, $fy, $bookId, $from, $to),
+                    $active ? 0.0 : $this->accountMovement($row, $prev, $bookId),
+                ];
+            default: // 'none'
+                return [0.0, 0.0];
+        }
+    }
+
+    /** Surplus after subsidy for a whole fiscal year, from the Income Statement (so the two statements agree). */
+    private function yearSurplus(int $fy, ?int $bookId): float
+    {
+        $r = (new IncomeStatementService())->fetchIncomeStatement($fy, $bookId);
+
+        return $r['success'] ? (float) ($r['data']['totals']['surplus_after_subsidy'] ?? 0) : 0.0;
+    }
+
+    /** Net movement over a reconciliation row's mapped accounts (credit-normal = credits−debits, debit-normal = debits−credits). */
+    private function accountMovement(array $row, int $fy, ?int $bookId, ?string $from = null, ?string $to = null): float
+    {
+        $byAccount = $this->getAccountData($fy, $bookId, $from, $to);
+        $codes = $this->resolveCodes([
+            'codes'            => $row['account_codes'] ?? [],
+            'prefixes'         => $row['prefixes'] ?? [],
+            'excludePrefixes'  => $row['exclude_prefixes'] ?? [],
+            'excludeTitleLike' => $row['exclude_title_like'] ?? null,
+        ], $byAccount);
+
+        $debit = $credit = 0.0;
+        foreach ($codes as $code) {
+            $debit  += $byAccount[$code]['cur_debit']  ?? 0.0;
+            $credit += $byAccount[$code]['cur_credit'] ?? 0.0;
+        }
+
+        return ($row['normal'] ?? 'credit') === 'debit' ? ($debit - $credit) : ($credit - $debit);
+    }
+
+    /** Resolve a line's exact codes plus any prefix matches (minus exclusions), as lineValue() does. */
+    private function resolveCodes(array $meta, array $byAccount): array
+    {
+        $codes = $meta['codes'] ?? [];
+        if (!empty($meta['prefixes'])) {
+            foreach (array_keys($byAccount) as $code) {
+                foreach ($meta['prefixes'] as $prefix) {
+                    if (strpos($code, $prefix) === 0) {
+                        if (!empty($meta['excludePrefixes']) && $this->matchesAny($code, $meta['excludePrefixes'])) {
+                            continue 2;
+                        }
+                        if (!empty($meta['excludeTitleLike']) && isset($byAccount[$code]['title'])
+                            && stripos($byAccount[$code]['title'], trim($meta['excludeTitleLike'], '%')) !== false) {
+                            continue 2;
+                        }
+                        $codes[] = $code;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return array_unique($codes);
     }
 
     /** Sum of non-cash expense accounts (depreciation, amortization) for the window (fiscal year or Period Covered) */
@@ -735,12 +836,34 @@ class CashFlowService
     }
 
     /** Sum investing or financing section flows for the window (fiscal year or Period Covered) */
+    /**
+     * The editable "standard" line set (Consolidated + Condensed), from the DB (seeded from
+     * self::LINE_ITEMS). Falls back to the constant if the config can't be read, so these two reports
+     * never break. Cached per request.
+     */
+    private ?array $lineItemsCache = null;
+    private function lineItems(): array
+    {
+        if ($this->lineItemsCache !== null) {
+            return $this->lineItemsCache;
+        }
+        try {
+            $db = (new CashFlowDetailedLineService())->buildStandardLineItems();
+            $this->lineItemsCache = $db ?: self::LINE_ITEMS;
+        } catch (\Throwable $e) {
+            App\LogError('CashFlowService::lineItems ' . $e->getMessage());
+            $this->lineItemsCache = self::LINE_ITEMS;
+        }
+
+        return $this->lineItemsCache;
+    }
+
     private function sumSectionFlow(string $section, ?int $fy, ?int $bookId, ?string $from = null, ?string $to = null): float
     {
         $byAccount = $this->getAccountData($fy, $bookId, $from, $to);
         $total = 0.0;
 
-        foreach (self::LINE_ITEMS as $meta) {
+        foreach ($this->lineItems() as $meta) {
             if ($meta['section'] === $section) {
                 $total += $this->lineValue($meta, $byAccount, 'cur');
             }
@@ -946,7 +1069,7 @@ class CashFlowService
             $sections[$key] = ['key' => $key, 'label' => $label, 'lines' => [], 'subtotal_cur' => 0.0, 'subtotal_prev' => 0.0];
         }
 
-        foreach (self::LINE_ITEMS as $key => $meta) {
+        foreach ($this->lineItems() as $key => $meta) {
             $cur  = round($this->lineValue($meta, $byAccount, 'cur'), 2);
             $prv  = round($this->lineValue($meta, $byAccount, 'prev'), 2);
             $sec  = $meta['section'];
