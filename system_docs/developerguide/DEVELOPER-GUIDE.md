@@ -323,6 +323,7 @@ the opt-in `.nha-legacy` form kit → token wiring.
   | Tabs | `nha-tabs` / `nha-tab` + panels `nha-panel` (`.active` shows it) |
   | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` (Delete: `nha-menu-danger`, or the older `danger`, red on hover only; a switched-off item: the `disabled` attribute) |
   | Green Add / Create button in the page banner | `nha-btn-hdr nha-btn-hdr-green` (a second action: `nha-btn-hdr-blue`) |
+| A client-side pager under a table (e.g. Income and Expense Monitoring, Expense Processing) | `nha-pag-wrap` › `nha-pag-info` + `nha-pag-btns` › `nha-pag-btn` (`.active`, `.disabled`); set `hidden` on `nha-pag-btns` when there is one page only (the shared `[hidden]` rule hides it) — not inline-styled buttons |
 | Wrapper of an included form / modal (`form/*.php`) | `<div class="nha-root nha-root-embed">` — scopes the `.nha-root` styles without padding or background (not `style="padding:0;background:none"`) |
 | Disabled button | the `disabled` attribute — `nha-btn` / `nha-btn-hdr` fade and show a not-allowed cursor |
 | Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |

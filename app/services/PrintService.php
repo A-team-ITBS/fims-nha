@@ -68,6 +68,7 @@ class PrintService
         'SC'  => ['service' => StatementOfChangesPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Statement of Changes in Net Assets/Equity — the Balance Sheet's layout (html / pdf only); payload { lines, columns, rows, fiscal_yr }
         'CF'  => ['service' => CashFlowPrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Statement of Cash Flows — the Balance Sheet's layout with a blank Note column (html / pdf only); payload { lines, columns, rows, fiscal_yr }
         'TB'  => ['service' => TrialBalancePrintService::class, 'paper' => 'A4', 'font' => 'Helvetica'],   // Trial Balance report — html / pdf only (no 'script' = no DOCX), payload { rows, as_of, book_name, fiscal_yr }
+        'RLIST' => ['service' => RemittanceListPrintService::class, 'paper' => 'legal', 'font' => 'Helvetica'],   // Remittance List — the Schedule of Internal Revenue Taxes Withheld (landscape) or the alphalist attached to the BIR return (portrait); html / pdf only; payload { kind: schedule|alphalist, form, tax_name, period, period_label, signers, columns+funds | agent+rows+total } (what GET /remittance-list/schedule | alphalist return)
         'FAR1' => ['service' => FarPrintService::class, 'paper' => 'legal', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 1 (DBM) — html / pdf only; payload { fiscal_year, rows } (the rows GET /far_report/far1 returns)
         'FAR1A' => ['service' => Far1aPrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 1-A (DBM) — html / pdf only; payload { fiscal_year, groups } (the object-class groups GET /far_report/far1a returns)
         'FAR3' => ['service' => Far3PrintService::class, 'paper' => 'A4', 'orientation' => 'landscape', 'font' => 'Helvetica'],   // FAR No. 3 (DBM) — html / pdf only; payload { as_of, rows } (the unpaid RFA / LAA rows GET /far_report/far3 returns)
@@ -244,6 +245,19 @@ class PrintService
      * FDF strings are plain "(…)" in Windows-1252 ("₱" → "P"), as the old generators — UTF-16 hex strings leave
      * pdftk-java's multiline fields blank.
      */
+    /**
+     * A form field's value as an FDF "(…)" string's bytes: Windows-1252, "₱" → "P". The typographic dashes, quotes, bullet and
+     * ellipsis become plain ASCII first — pdftk reads the bytes 0x80–0x9F as PDFDocEncoding, where Windows-1252's "–" (0x96) is
+     * "Œ" (a payroll DV's "January 2026 – 1st Cutoff" printed "January 2026 Œ 1st Cutoff").
+     */
+    public static function fdfText(string $value): string
+    {
+        $value = strtr($value, ['₱' => 'P', '–' => '-', '—' => '-', '‘' => "'", '’' => "'", '‚' => ',', '“' => '"', '”' => '"', '„' => '"',
+            '•' => '-', '…' => '...', '™' => 'TM', '€' => 'EUR']);
+
+        return @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
+    }
+
     public static function fillPdfForm(string $template, array $fields, ?string $pages = null): ?string
     {
         $src = self::repoRoot() . '/_shared/template/' . $template;
@@ -257,9 +271,7 @@ class PrintService
         $esc   = static fn ($v) => str_replace(['\\', '(', ')', "\r"], ['\\\\', '\\(', '\\)', ''], $v);
         $lines = [];
         foreach ($fields as $name => $value) {
-            $value   = str_replace('₱', 'P', (string) ($value ?? ''));
-            $value   = @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
-            $lines[] = '<< /T (' . $esc((string) $name) . ') /V (' . $esc($value) . ') >>';
+            $lines[] = '<< /T (' . $esc((string) $name) . ') /V (' . $esc(self::fdfText((string) ($value ?? ''))) . ') >>';
         }
         $pdftk = static function (array $args) use ($template): bool {
             $bin = getenv('PDFTK_PATH') ?: (strncasecmp(PHP_OS, 'WIN', 3) === 0 ? 'C:/Program Files (x86)/PDFtk Server/bin/pdftk.exe' : 'pdftk');

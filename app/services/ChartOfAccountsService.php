@@ -95,12 +95,16 @@ class ChartOfAccountsService
         }
     }
 
-    public function fetchPostable(string $search = '', bool $forBudgetProposalOnly = false): array
+    public function fetchPostable(string $search = '', bool $forBudgetProposalOnly = false, string $type = ''): array
     {
         try {
             $where = "status = 'Active' AND posting_allowed = TRUE";
             if ($forBudgetProposalOnly) {
                 $where .= ' AND for_budget_proposal = TRUE';
+            }
+            // ?type=MOOE — Maintenance & Other Operating Expenses are the 5-02 accounts.
+            if (strtoupper(trim($type)) === 'MOOE') {
+                $where .= " AND account_code LIKE '5-02%'";
             }
             if ($search !== '') {
                 $s = App\QuotedValue('%' . $search . '%', DT::STRING, 'DB');

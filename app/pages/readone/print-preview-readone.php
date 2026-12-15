@@ -1414,23 +1414,47 @@ function prp_ffForm1604e(box, data) {
 
 /** A DV (GET /voucher/read/{id} — DisbursementVoucherService) → the DV form. */
 function prp_dvPayload(dv) {
-    const pct = r => (r != null && r !== '' ? ` ${Number(r)}%` : '');
+    const gross  = Number(dv.gross_amount) || 0;
+    const peso   = n => '₱' + (Number(n) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hasRate = r => r != null && r !== '';
+    // what a rate was applied to, as the Computation on the printed DV words it: "of gross" when it is the DV's gross, else "of tax base ₱…"
+    const basis  = base => (base == null || base === '' || Math.abs(Number(base) - gross) < 0.005) ? 'of gross' : 'of tax base ' + peso(base);
+    // a VAT line whose base is the whole gross is VAT added on top of it (Exclusive), not withheld from it — same rule as
+    // DisbursementVoucherService::netAmountDeductions()
+    const isAdded = d => d.code === 'VAT' && Number(d.gross_amount) >= gross - 0.005;
+    const dedLabel = d => {
+        const name = d.code === 'VAT' ? (isAdded(d) ? 'VAT' : 'Withholding VAT') : (d.name || 'Deduction');
+        return hasRate(d.rate) ? `${name} (${Number(d.rate)}% ${basis(d.gross_amount)})` : name;
+    };
     return {
         voucher_number: dv.dv_no || '',
         payee_name: dv.claimant_name || '',
         payee_address: dv.claimant_address || '',
         payee_tin: dv.employee_no_tin || '',
         particulars: dv.particulars || '',
+        // Box B's budget block (OBLIGATION / OBJECT CODE columns) is worked out server-side from the DV's RFAs; box_b carries what FMD typed over
+        rfa_ids: dv.rfa_ids || (dv.rfas || []).map(r => r.allocation_id).filter(Boolean),
+        dv_id: dv.dv_id || 0,
+        box_b: dv.box_b || null,
+        cert_officer1_name: dv.cert_officer_name || '',     // Box A — the Originating office's certifying officer (typed in the DV form)
+        cert_officer1_title: dv.cert_officer_title || '',
+        fmd_officer_name: dv.fmd_officer_name || '',     // Box B — FMD's certifying officer, when typed in the DV form (blank: the current FMD Department Manager)
+        typed_signers: !!dv.typed_signers,   // the DV form's preview: only the names typed in its certification cards (no default managers)
+        accountant_name: dv.accountant_name || '',     // Box B — Accounting's certifying officer, when typed in the DV form (blank: the current Accounting Department Manager)
         gross_amount: dv.gross_amount,
         // The DV's amount (AMOUNT column, Box B, Box C + words): what THIS DV charges to its RFA — a payroll DV uses up gross + the
         // government share its JEV books (PayrollManagementService::forDv() total_payroll); any other DV its gross.
         // Not dv.obligation_amount: that is the RFA's whole budget.
         obligation_amount: dv.payroll?.total_payroll ?? dv.gross_amount,
-        // listed under the particulars: the deductions, then the withholding taxes (ATC lines)
+        // the Computation under the particulars: the deductions, then the withholding taxes (ATC lines), each with what its rate applied to
         deductions: [
-            ...(dv.deductions || []).map(d => ({ description: (d.name || 'Deduction') + pct(d.rate), amount: d.deduction_amount })),
-            ...(dv.atc_lines || []).map(a => ({ description: ('Withholding tax ' + (a.atc_code || '')).trim() + pct(a.rate), amount: a.withholding_tax })),
+            ...(dv.deductions || []).map(d => ({ description: dedLabel(d), amount: d.deduction_amount, add: isAdded(d) })),
+            ...(dv.atc_lines || []).map(a => ({
+                description: ((a.atc_code || 'Withholding tax') + (hasRate(a.rate) ? ` – ${Number(a.rate).toFixed(2)}% ${basis(a.tax_base)}` : '')).trim(),
+                amount: a.withholding_tax,
+            })),
         ],
+        net_amount: dv.net_amount,   // the Computation's Net Amount, as saved
         accounting_entries: prp_dvEntriesWithObligation(dv),
     };
 }

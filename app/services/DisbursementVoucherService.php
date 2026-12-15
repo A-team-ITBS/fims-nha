@@ -947,7 +947,7 @@ class DisbursementVoucherService
      * Budget / paid / remaining of several RFAs at once — the same figures withRfaBudget() gives the voucher
      * form's picker, without the line items. Keyed by allocation_id. Used by FtlaService::getAllocationOptions().
      */
-    public function rfaBalances(array $allocationIds): array
+    public function rfaBalances(array $allocationIds, ?int $excludeDvId = null): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $allocationIds))));
         if (!$ids) {
@@ -966,7 +966,7 @@ class DisbursementVoucherService
                     $budget += (float) ($line['requested_amount'] ?? $line['allocated_amount'] ?? 0);
                 }
             }
-            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], null);
+            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], $excludeDvId);
             $out[(int) $rfa['allocation_id']] = [
                 'budget_amount'     => round($budget, 2),
                 'paid_amount'       => round($paid, 2),
@@ -1115,6 +1115,148 @@ class DisbursementVoucherService
     }
 
     /**
+     * The figures of the voucher form's "Obligation (Box B)" card for the RFA(s) a DV draws on — read from the COB lines those
+     * RFAs are allotted against (the budget_line_item_id each RFA line carries), with the one balance formula the whole app
+     * uses (BudgetLineBalanceSql, the COB page's own):
+     *   program_source  fims.program_source of the line. A COE line (the COE request's own line: no project, or the COE component) has none — a COE RFA draws
+     *                   straight from the line, with no CBA and no program — and prints "COE". Any other line without one stays blank (typed in)
+     *   approved_cob    the line's REVISED amount — Budget Processing's approved figure plus every approved revision / realignment
+     *   obligated       what the line's approved RFAs / LAAs have obligated — the 'converted' earmarks (BudgetLineBalanceSql's committed_amount),
+     *                   which already include the RFA this DV pays (an RFA's approval converts its earmark). NOT the CBAs' / CFAs' reservations: a
+     *                   CBA only sets the money aside, it obligates nothing until an RFA draws on it
+     *   available       approved_cob - obligated  (the COB's Remaining Balance goes further and also takes off what CBAs still hold)
+     * One COB line counts once however many of the RFAs sit on it; several lines add up, their program sources are listed.
+     * `lines` carries each line on its own (with the plain approved_amount too), for anyone who needs the detail.
+     */
+    public function fetchBoxB(array $rfaIds, ?int $dvId = null): array
+    {
+        try {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $rfaIds))));
+            $out = ['program_source' => '', 'approved_cob' => 0.0, 'obligated' => 0.0, 'available' => 0.0, 'disbursement' => 0.0, 'source_of_fund' => '', 'lines' => [], 'rfa_numbers' => [], 'rfa_amount' => 0.0];
+            if (!$ids) {
+                return ['success' => true, 'data' => $out];
+            }
+            $in = implode(',', $ids);
+
+            $lineIds = array_map('intval', array_column(App\ExecuteRows(
+                "SELECT DISTINCT (elem->>'budget_line_item_id')::int AS li_id
+                   FROM {$this->tableRfaProjects} bap
+                  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(bap.line_transaction, '[]'::jsonb)) elem
+                  WHERE bap.allocation_id IN ({$in}) AND bap.deleted_at IS NULL
+                    AND COALESCE(elem->>'budget_line_item_id', '') ~ '^[0-9]+$'",
+                'DB'
+            ) ?: [], 'li_id'));
+            if (!$lineIds) {
+                return ['success' => true, 'data' => $out];
+            }
+
+            $x = BudgetLineBalanceSql::exprs('li', 'ear');
+            $rows = App\ExecuteRows(
+                "SELECT li.budget_line_item_id,
+                        CASE WHEN NULLIF(TRIM(ps.name), '') IS NOT NULL THEN TRIM(ps.name)
+                             WHEN li.budget_req_project_id IS NULL OR UPPER(COALESCE(ct.name, '')) = 'COE' THEN 'COE'
+                             ELSE '' END AS program_source,
+                        {$x['approved_amount']} AS approved_amount,
+                        {$x['revised_amount']}  AS revised_amount,
+                        {$x['committed_amount']} AS obligated_amount,
+                        ({$x['revised_amount']} - {$x['committed_amount']}) AS available_amount
+                   FROM fims.budget_line_items li
+                   LEFT JOIN fims.program_source ps ON ps.program_source_id = li.program_source_id
+                   LEFT JOIN fims.component_type ct ON ct.component_type_id = li.component_id
+                   LEFT JOIN (" . BudgetLineBalanceSql::earmarkAggregateSql() . ') ear ON ear.budget_line_item_id = li.budget_line_item_id
+                  WHERE li.budget_line_item_id IN (' . implode(',', $lineIds) . ')
+                  ORDER BY li.budget_line_item_id',
+                'DB'
+            ) ?: [];
+
+            // Disbursement for the year: the gross of every other ACTIVE voucher (not CANCELLED / REJECTED, not an Admin Fee DV) that draws on an RFA
+            // / LAA with an obligation on these lines, spread like the COB sheet does it — over the RFAs / LAAs the voucher cites in proportion to
+            // what each obligated (its converted earmarks), and over each one's lines the same way — so only the part that sits on THESE lines
+            // counts and a voucher is never counted twice. Read from the vouchers' own rfa_allocation_ids, not budget_allocation.dv_id, which
+            // only remembers the LATEST voucher of an RFA (the COB's Disbursement column misses the earlier ones). The DV being worked on is
+            // left out: Box B adds it as its own line.
+            $notThis = $dvId ? ' AND dv.dv_id <> ' . (int) $dvId : '';
+            $out['disbursement'] = round((float) App\ExecuteScalar(
+                "SELECT COALESCE(SUM(dv.gross_amount * e.amount / NULLIF(tot.total, 0)), 0)
+                   FROM {$this->table} dv
+                   LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
+                   CROSS JOIN LATERAL unnest(dv.rfa_allocation_ids) AS cited(allocation_id)
+                   JOIN fims.budget_line_item_earmark e ON e.allocation_id = cited.allocation_id AND e.status = 'converted'
+                   JOIN {$this->tableRfa} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
+                   CROSS JOIN LATERAL (SELECT SUM(e2.amount) AS total
+                                         FROM unnest(dv.rfa_allocation_ids) AS c2(allocation_id)
+                                         JOIN fims.budget_line_item_earmark e2 ON e2.allocation_id = c2.allocation_id AND e2.status = 'converted') tot
+                  WHERE e.budget_line_item_id IN (" . implode(',', $lineIds) . ")
+                    AND dv.admin_fee_id IS NULL
+                    AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED'){$notThis}",
+                'DB'
+            ), 2);
+            $out['source_of_fund'] = implode(', ', array_column(App\ExecuteRows(
+                'SELECT DISTINCT tf.name FROM fims.budget_line_items li JOIN fims.type_of_fund tf ON tf.type_of_fund_id = li.type_of_fund_id
+                  WHERE li.budget_line_item_id IN (' . implode(',', $lineIds) . ') ORDER BY tf.name',
+                'DB'
+            ) ?: [], 'name'));
+
+            $sources = [];
+            foreach ($rows as $r) {
+                $out['lines'][] = [
+                    'budget_line_item_id' => (int) $r['budget_line_item_id'],
+                    'program_source'      => (string) $r['program_source'],
+                    'approved_amount'     => round((float) $r['approved_amount'], 2),
+                    'revised_amount'      => round((float) $r['revised_amount'], 2),
+                    'obligated_amount'    => round((float) $r['obligated_amount'], 2),
+                    'available_amount'    => round((float) $r['available_amount'], 2),
+                ];
+                $out['approved_cob'] += (float) $r['revised_amount'];
+                $out['obligated']    += (float) $r['obligated_amount'];
+                if ($r['program_source'] !== '') {
+                    $sources[$r['program_source']] = true;
+                }
+            }
+            $out['program_source'] = implode(', ', array_keys($sources));
+            $out['approved_cob']   = round($out['approved_cob'], 2);
+            $out['obligated']      = round($out['obligated'], 2);
+            $out['available']      = round($out['approved_cob'] - $out['obligated'], 2);
+
+            // The Object Code block: the RFA numbers and what the RFA(s) have left before this DV ($dvId's own draw left out)
+            $nos = App\ExecuteRows('SELECT allocation_number FROM ' . $this->tableRfa . " a WHERE a.allocation_id IN ({$in}) ORDER BY a.allocation_id", 'DB') ?: [];
+            $out['rfa_numbers'] = array_values(array_filter(array_map('strval', array_column($nos, 'allocation_number'))));
+            $out['rfa_amount']  = round(array_sum(array_map(fn ($r) => (float) $r['remaining_balance'], $this->rfaBalances($ids, $dvId))), 2);
+
+            // The SARO the RFA(s) are charged to + the banks of its NCAs — what the Funds Certification card shows beside the certification
+            // (the same SARO fetchById() gives the View modal).
+            $out['fund_saro'] = App\ExecuteRow(
+                "SELECT ft.id, ft.reference_id, ft.unreleased FROM {$this->tableRfa} a
+                 JOIN {$this->tableFundTracking} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
+                 WHERE a.allocation_type = 'RFA' AND a.allocation_id IN ({$in}) ORDER BY a.allocation_id LIMIT 1",
+                'DB'
+            ) ?: null;
+            if ($out['fund_saro']) {
+                $out['fund_saro']['nca_banks'] = $this->ncaBanksForSaro((int) $out['fund_saro']['id']);
+            }
+
+            return ['success' => true, 'data' => $out];
+        } catch (\Exception $e) {
+            App\LogError('DisbursementVoucherService::fetchBoxB ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the Box B figures.'];
+        }
+    }
+
+    /**
+     * Everything Box B of the printed DV carries, worked out from the RFA(s) alone — DvPrintService uses it for what the payload does not
+     * give: fetchBoxB()'s figures plus the Object Code block's RFA numbers and RFA amount (what the RFA(s) have left, before this DV — $dvId's
+     * own draw is left out).
+     */
+    public function boxBForPrint(array $rfaIds, ?int $dvId = null): array
+    {
+        $ids  = array_values(array_unique(array_filter(array_map('intval', $rfaIds))));
+        $data = $this->fetchBoxB($ids, $dvId)['data'] ?? [];
+
+        return $data;
+    }
+
+    /**
      * RFA picker options. An Approved RFA is offered for as long as it has a remaining balance — several DVs may
      * draw from one RFA (disbursement_vouchers.rfa_allocation_ids); $excludeDvId is the DV currently being edited, so its own prior draw is
      * left out of paid_amount and its RFAs keep showing.
@@ -1141,7 +1283,7 @@ class DisbursementVoucherService
                         a.requesting_rc_id, rc.rc_name AS department_name,
                         a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                         a.po_number, a.po_amount, {$this->rfaLineTransactionSql()}, a.dv_id,
-                        a.category_id, bc.name AS category_name, a.description
+                        a.category_id, bc.name AS category_name, a.description, a.document_type
                  FROM {$this->tableRfa} a
                  LEFT JOIN {$this->tableRc}             rc ON rc.rc_id = a.requesting_rc_id
                  LEFT JOIN {$this->tableVendor}         v  ON v.vendor_id = a.vendor_id
@@ -1219,6 +1361,87 @@ class DisbursementVoucherService
         }
     }
 
+    /**
+     * Available (GL book) balance of one bank account as of today — the same figure Bank Reconciliation uses
+     * (BankReconciliationService::getBookBalance). Null when the account has no GL account tagged yet.
+     */
+    private function bankBookBalance(int $bankAccountId): ?float
+    {
+        $res = json_decode((string) (new BankReconciliationService())->getBookBalance($bankAccountId, date('Y-m-d')), true);
+
+        return isset($res['data']['book_balance']) ? (float) $res['data']['book_balance'] : null;
+    }
+
+    /**
+     * The bank accounts a SARO can be drawn from: the ones tagged on its NCAs (fund_tracking rows of type NCA whose
+     * parent_id is the SARO) — a SARO has no bank of its own and can have several NCAs. An NCA's bank is its
+     * bank_account_id, or — for rows saved before that column existed — the bank account whose number matches its
+     * bank_account_no text. Each row carries the NCA number(s) it comes from and its available (GL book) balance.
+     */
+    private function ncaBanksForSaro(int $saroId): array
+    {
+        $rows = App\ExecuteRows(
+            "SELECT ba.bank_account_id, ba.account_name, ba.account_number, ba.bank_name,
+                    string_agg(DISTINCT nca.reference_id, ', ') AS nca_numbers
+             FROM {$this->tableFundTracking} nca
+             JOIN fims.fund_tracking_type tt ON tt.fund_tracking_type_id = nca.tracking_type_id AND UPPER(tt.fund_tracking_code) = 'NCA'
+             JOIN {$this->tableBankAccounts} ba
+                  ON ba.bank_account_id = nca.bank_account_id
+                  OR (nca.bank_account_id IS NULL AND NULLIF(TRIM(nca.bank_account_no), '') IS NOT NULL AND ba.account_number = TRIM(nca.bank_account_no))
+             WHERE nca.parent_id = {$saroId} AND nca.deleted_at IS NULL AND ba.is_active = TRUE
+             GROUP BY ba.bank_account_id, ba.account_name, ba.account_number, ba.bank_name
+             ORDER BY ba.bank_name, ba.account_name",
+            'DB'
+        ) ?: [];
+        foreach ($rows as &$r) {
+            $r['available_balance'] = $this->bankBookBalance((int) $r['bank_account_id']);
+        }
+        unset($r);
+
+        return $rows;
+    }
+
+    /** The id of the SARO a DV's RFA(s) are charged to (budget_allocation.fund_tracking_id), or null. */
+    private function saroIdForDv(int $dvId): ?int
+    {
+        $id = App\ExecuteScalar(
+            "SELECT a.fund_tracking_id FROM {$this->tableRfa} a
+             WHERE a.allocation_type = 'RFA' AND a.fund_tracking_id IS NOT NULL
+               AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
+             ORDER BY a.allocation_id LIMIT 1",
+            'DB'
+        );
+
+        return $id ? (int) $id : null;
+    }
+
+    /**
+     * Bank-account picker for a COE DV (no SARO) — every active account for now, COE_MOOE ones first, each with
+     * its available (GL book) balance so the form can show it as soon as one is picked.
+     */
+    public function fetchBankOptions(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT bank_account_id, account_name, account_number, bank_name, account_classification
+                 FROM {$this->tableBankAccounts}
+                 WHERE is_active = TRUE
+                 ORDER BY (account_classification = 'COE_MOOE') DESC NULLS LAST, bank_name, account_name",
+                'DB'
+            ) ?: [];
+            foreach ($rows as &$r) {
+                $r['available_balance'] = $this->bankBookBalance((int) $r['bank_account_id']);
+            }
+            unset($r);
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Exception $e) {
+            App\LogError('DisbursementVoucherService::fetchBankOptions ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load bank accounts.'];
+        }
+    }
+
     /** One RFA plus its budget ceiling and paid_amount/remaining_balance so far (progress payments). */
     public function fetchRfaDetail(int|string $allocationId, ?int $excludeDvId = null): array
     {
@@ -1229,7 +1452,7 @@ class DisbursementVoucherService
                         a.requesting_rc_id, rc.rc_name AS department_name,
                         a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                         a.po_number, a.po_amount, {$this->rfaLineTransactionSql()},
-                        a.category_id, bc.name AS category_name, a.description
+                        a.category_id, bc.name AS category_name, a.description, a.document_type
                  FROM {$this->tableRfa} a
                  LEFT JOIN {$this->tableRc}             rc ON rc.rc_id = a.requesting_rc_id
                  LEFT JOIN {$this->tableVendor}         v  ON v.vendor_id = a.vendor_id
@@ -1272,7 +1495,7 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
@@ -1332,12 +1555,12 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff",
             'DB'
         );
         if (!$payroll) {
@@ -1609,7 +1832,7 @@ class DisbursementVoucherService
                             a.requesting_rc_id, rc.rc_name AS department_name,
                             a.vendor_id, v.vendor_name, v.address AS vendor_address, v.tin AS vendor_tin,
                             a.po_number, a.po_amount, {$this->rfaLineTransactionSql()}, a.dv_id,
-                            a.category_id, bc.name AS category_name, a.description
+                            a.category_id, bc.name AS category_name, a.description, a.document_type
                      FROM {$this->tableRfa} a
                      LEFT JOIN {$this->tableRc}             rc ON rc.rc_id = a.requesting_rc_id
                      LEFT JOIN {$this->tableVendor}         v  ON v.vendor_id = a.vendor_id
@@ -1633,6 +1856,34 @@ class DisbursementVoucherService
                  LIMIT 1",
                 'DB'
             ) ?: null;
+
+            // Fund source SARO: always the one on the DV's own RFA(s) (budget_allocation.fund_tracking_id) — never fund_tracking.dv_id,
+            // which the form does not set. `saro` above stays as it was (the form and Check Preparation read it); this is what section B shows.
+            $row['fund_saro'] = App\ExecuteRow(
+                "SELECT ft.id, ft.reference_id, ft.fiscal_year, ft.description, ft.amount, ft.unreleased,
+                        ft.bank_account_id, ba.account_name, ba.account_number, ba.bank_name
+                 FROM {$this->tableRfa} a
+                 JOIN {$this->tableFundTracking} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
+                 LEFT JOIN {$this->tableBankAccounts} ba ON ba.bank_account_id = ft.bank_account_id
+                 WHERE a.allocation_type = 'RFA' AND a.fund_tracking_id IS NOT NULL
+                   AND a.allocation_id IN (SELECT unnest(rfa_allocation_ids) FROM {$this->table} WHERE dv_id = {$dvId})
+                 ORDER BY a.allocation_id
+                 LIMIT 1",
+                'DB'
+            ) ?: null;
+            if ($row['fund_saro']) {
+                $row['fund_saro']['nca_banks'] = $this->ncaBanksForSaro((int) $row['fund_saro']['id']);
+            }
+
+            // COE DV fund source: the chosen bank account + its available (GL book) balance now — what FMD checks at review.
+            $row['fund_bank'] = null;
+            if (!empty($row['bank_account_id'])) {
+                $bk = App\ExecuteRow("SELECT bank_account_id, account_name, account_number, bank_name FROM {$this->tableBankAccounts} WHERE bank_account_id = " . (int) $row['bank_account_id'], 'DB');
+                if ($bk) {
+                    $bk['available_balance'] = $this->bankBookBalance((int) $bk['bank_account_id']);
+                    $row['fund_bank'] = $bk;
+                }
+            }
 
             // Supporting Documents attached to this voucher, if any (same attachment convention as
             // fims.budget_allocation — see FileUploadServices::attachmentsFor()).
@@ -3250,6 +3501,55 @@ class DisbursementVoucherService
         }
 
         return null;
+    }
+
+    /**
+     * FMD picks the bank account a COE voucher (no SARO) draws its funds from, while it sits in FOR_FMD_REVIEW.
+     * Same authorization as FMD's own approval (FOR_FMD_REVIEW -> FOR_ACCOUNTING).
+     */
+    public function setFundBank(int|string $id, $bankAccountId, int $userId): array
+    {
+        try {
+            $dvId = (int) $id;
+            $cur  = App\ExecuteRow(
+                "SELECT dv.dv_id, dv.status_id, st.name AS status, dv.created_by, dv.fmd_approved_by, dv.accounting_processed_by, dv.division_reviewed_by, dv.rfa_final_payment FROM {$this->table} dv
+                 LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
+                 WHERE dv.dv_id = {$dvId}",
+                'DB'
+            );
+            if (!$cur) {
+                return ['success' => false, 'message' => "Disbursement Voucher #{$dvId} not found.", 'httpCode' => 404];
+            }
+            if ($cur['status'] !== 'FOR_FMD_REVIEW') {
+                return ['success' => false, 'message' => 'The fund source bank can only be set while the voucher is for FMD review.'];
+            }
+            $authError = $this->authorizeTransition($cur, 'FOR_ACCOUNTING', false);
+            if ($authError !== null) {
+                return ['success' => false, 'message' => $authError, 'httpCode' => 403];
+            }
+            $raw = trim((string) $bankAccountId);
+            if ($raw === '') {
+                App\Execute("UPDATE {$this->table} SET bank_account_id = NULL, updated_by = {$userId}, updated_at = CURRENT_TIMESTAMP WHERE dv_id = {$dvId}", 'DB');
+
+                return ['success' => true, 'message' => 'Fund source bank cleared.', 'data' => null];
+            }
+            if (!ctype_digit($raw)
+                || (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableBankAccounts} WHERE bank_account_id = " . (int) $raw . ' AND is_active = TRUE', 'DB') === 0) {
+                return ['success' => false, 'message' => 'Bank account does not exist or is inactive.'];
+            }
+            // A CO voucher (its RFA has a SARO): only a bank tagged on one of that SARO's NCAs. A COE voucher: any active bank.
+            $saroId = $this->saroIdForDv($dvId);
+            if ($saroId !== null && !in_array((int) $raw, array_map('intval', array_column($this->ncaBanksForSaro($saroId), 'bank_account_id')), true)) {
+                return ['success' => false, 'message' => "That bank account isn't tagged on any NCA of this voucher's SARO."];
+            }
+            App\Execute("UPDATE {$this->table} SET bank_account_id = " . (int) $raw . ", updated_by = {$userId}, updated_at = CURRENT_TIMESTAMP WHERE dv_id = {$dvId}", 'DB');
+
+            return ['success' => true, 'message' => 'Fund source bank saved.', 'data' => ['available_balance' => $this->bankBookBalance((int) $raw)]];
+        } catch (\Exception $e) {
+            App\LogError('DisbursementVoucherService::setFundBank ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to save the fund source bank.'];
+        }
     }
 
     /** Moves a DV along TRANSITIONS. REJECTED needs a reason; $notes is stored as rejection_reason. */

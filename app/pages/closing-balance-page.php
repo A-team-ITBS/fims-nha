@@ -8,12 +8,14 @@ $_cb_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 ?>
 
-<link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
+<link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 
 <style>
     #cb-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell, .cb-amount, .cb-status-value) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
     /* All colours come from the shared theme tokens (_shared/css/custom.css), which switch by themselves in dark mode. */
-    #cb-root .cb-header { text-align: center; margin: 0 0 15px; }
+    /* page-only: the header, filters and page banner come from nha-fims.css; the status cards, preview table, banners, buttons
+       and the Announce modal below are this page's own look (no inline styles in the markup — everything is here) */
+    #cb-root .cb-header { text-align: center; margin: 0 0 20px; }
     #cb-root .cb-header .cb-title { font-weight: 700; font-size: var(--fs-lg); color: var(--afims-heading); }
     #cb-root .cb-header .cb-subtitle { font-size: var(--fs-base); color: var(--afims-text-muted); margin-top: 4px; }
 
@@ -35,14 +37,20 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-root .cb-tbl .cb-subtotal-row td { background: var(--afims-surface-subtle); font-weight: 600; border-top: 2px solid var(--afims-border-strong); }
     #cb-root .cb-tbl .cb-net-row td { background: var(--afims-heading-fill); color: var(--afims-text-on-dark); font-weight: 700; border-bottom: 0; }
     #cb-root .cb-tbl .cb-net-row { position: sticky; bottom: 0; z-index: 1; }
+    #cb-root .cb-tbl thead th:nth-child(1) { width: 20%; }
+    #cb-root .cb-tbl thead th:nth-child(2) { width: 40%; }
+    #cb-root .cb-tbl thead th:nth-child(n+3) { width: 20%; text-align: right; }
+    #cb-root .cb-tbl td.cb-empty { text-align: center; color: var(--afims-text-muted, #62657E); padding: 30px; }
 
     @media print { #cb-root .cb-tbl-scroll { max-height: none; overflow-y: visible; } }
 
     #cb-root .cb-amount { text-align: right; }
-    #cb-root #cb-reload { align-self: flex-start; }
+    #cb-root .cb-reload-group { align-self: flex-end; }
+    #cb-root #cb-reload { align-self: flex-start; padding: 8px 16px; }
 
     #cb-root .cb-error { background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); display: none; }
     #cb-root .cb-error.show { display: block; }
+    #cb-root .cb-locked-banner.show { display: block; }
     #cb-root .cb-locked-banner { display: none; background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; }
     #cb-root .cb-unposted-banner { display: none; background: var(--afims-danger-soft); border-left: 4px solid var(--afims-danger); color: var(--afims-danger-text); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); }
     #cb-root .cb-unposted-banner.show { display: block; }
@@ -56,8 +64,10 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-announce-modal .cb-modal { background: var(--afims-surface, #fff); color: var(--afims-text, #1A1B21); width: 460px; max-width: 92vw; border-radius: 12px; padding: 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
     #cb-announce-modal .cb-modal-title { margin: 0 0 6px; font-size: var(--fs-lg); font-weight: 700; }
     #cb-announce-modal .cb-modal-sub { margin: 0 0 16px; font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-    #cb-announce-modal .cb-error { display: none; }
+    #cb-announce-modal .cb-error { display: none; margin-top: 10px; }
     #cb-announce-modal .cb-error.show { display: block; }
+    #cb-announce-modal #cb-announce-date { width: 100%; }
+    #cb-announce-modal .cb-modal .cb-buttons { margin-top: 16px; }   /* beats #cb-root .cb-buttons (20px) further down */
     #cb-root .cb-reverse-btn { margin-left: 10px; padding: 4px 12px; border: 0; border-radius: 6px; background: var(--afims-danger); color: var(--afims-text-on-dark); cursor: pointer; font-size: var(--fs-sm); }
 
     #cb-root .cb-buttons { display: flex; gap: 10px; margin-top: 20px; }
@@ -74,10 +84,9 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-root .cb-info-box.cb-success { background: var(--afims-success-soft); border-left-color: var(--afims-success); color: var(--afims-success-hover); white-space: pre-line; }
 
     #cb-root .cb-loading { text-align: center; padding: 60px 20px; color: var(--afims-text-muted); }
-    #cb-root .cb-spinner { border: 4px solid var(--afims-primary-soft); border-top-color: var(--afims-primary); border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; margin: 0 auto 20px; }
-    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-
-    @media print { #cb-root .no-print { display: none !important; } }
+    #cb-root .cb-spinner { border: 4px solid var(--afims-primary-soft); border-top-color: var(--afims-primary); border-radius: 50%; width: 50px; height: 50px; animation: cb-spin 1s linear infinite; margin: 0 auto 20px; }
+    @keyframes cb-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    /* .no-print in print comes from nha-fims.css */
 </style>
 
 <div id="cb-root" class="nha-root">
@@ -96,7 +105,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     </div>
 
     <!-- INFO & STATUS -->
-    <div class="cb-header no-print" style="margin-bottom: 20px;">
+    <div class="cb-header no-print">
         <div class="cb-title">Closing Entry for Fiscal Year <span id="cb-fy">2026</span></div>
         <div class="cb-subtitle">Zero out Revenue &amp; Expense accounts and sweep the net to Government Equity</div>
     </div>
@@ -146,8 +155,8 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
                     <option value="">Select a book…</option>
                 </select>
             </div>
-            <div class="nha-filter-group" style="align-self: flex-end;">
-                <button type="button" id="cb-reload" class="nha-btn-primary" style="padding:8px 16px;">Reload</button>
+            <div class="nha-filter-group cb-reload-group">
+                <button type="button" id="cb-reload" class="nha-btn-primary">Reload</button>
             </div>
         </div>
     </div>
@@ -169,22 +178,22 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     </div>
 
     <!-- LOADING STATE -->
-    <div id="cb-loading" class="cb-loading" style="display:none;">
+    <div id="cb-loading" class="cb-loading" hidden>
         <div class="cb-spinner"></div>
-        <div style="color:var(--afims-text-muted); font-size:var(--fs-md);">Loading closing preview...</div>
+        <div class="u-text-md">Loading closing preview...</div>
     </div>
 
     <!-- FORM TABLE -->
-    <div id="cb-form" style="display:none;">
+    <div id="cb-form" hidden>
         <div class="cb-tbl-wrapper">
             <div class="cb-tbl-scroll">
                 <table class="cb-tbl">
                     <thead>
                         <tr>
-                            <th style="width:20%;">Account</th>
-                            <th style="width:40%;">Description</th>
-                            <th style="width:20%; text-align:right;">Current Balance</th>
-                            <th style="width:20%; text-align:right;">Closing Entry</th>
+                            <th>Account</th>
+                            <th>Description</th>
+                            <th>Current Balance</th>
+                            <th>Closing Entry</th>
                         </tr>
                     </thead>
                     <tbody id="cb-tbody">
@@ -207,9 +216,9 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             <h3 class="cb-modal-title">Announce Closing</h3>
             <p class="cb-modal-sub">Notify Accounting that this book will be closed, with a deadline to post or approve any pending Journal Entry Vouchers first. The close itself stays a manual step.</p>
             <label class="nha-filter-label" for="cb-announce-date">Target close date &amp; time</label>
-            <input type="datetime-local" id="cb-announce-date" class="nha-filter-select" style="width:100%;">
-            <div id="cb-announce-err" class="cb-error" style="margin-top:10px;"></div>
-            <div class="cb-buttons" style="margin-top:16px;">
+            <input type="datetime-local" id="cb-announce-date" class="nha-filter-select">
+            <div id="cb-announce-err" class="cb-error"></div>
+            <div class="cb-buttons">
                 <button type="button" id="cb-announce-confirm" class="cb-btn-primary">Notify Accounting →</button>
                 <button type="button" id="cb-announce-cancel" class="cb-btn-secondary">Cancel</button>
             </div>
@@ -298,11 +307,11 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             return;
         }
 
-        $loading.style.display = 'block';
-        $form.style.display = 'none';
+        $loading.hidden = false;
+        $form.hidden = true;
         $error.classList.remove('show');
         document.getElementById('cb-success').classList.remove('show');
-        document.getElementById('cb-locked-banner').style.display = 'none';
+        document.getElementById('cb-locked-banner').classList.remove('show');
         document.getElementById('cb-unposted').classList.remove('show');
         document.getElementById('cb-schedule-banner').classList.remove('show');
 
@@ -333,7 +342,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             $netIncome.className = 'cb-status-value ' + (net >= 0 ? 'income' : 'loss');
 
             if (isLocked) {
-                document.getElementById('cb-locked-banner').style.display = 'block';
+                document.getElementById('cb-locked-banner').classList.add('show');
                 document.getElementById('cb-locked-jev').textContent = `(${data.data.existing_closing_jev?.jev_no})`;
             }
 
@@ -344,8 +353,8 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             renderTable();
             $closeBtn.disabled = isLocked || accounts.length === 0 || unpostedCount > 0;
             document.getElementById('cb-announce-btn').disabled = isLocked;  // no point announcing an already-closed book
-            $loading.style.display = 'none';
-            $form.style.display = 'block';
+            $loading.hidden = true;
+            $form.hidden = false;
         } catch (e) {
             console.error('Load closing preview error:', e);
             showError('Failed to load closing preview.');
@@ -438,7 +447,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
         if (accounts.length === 0) {
             const emptyRow = document.createElement('tr');
-            emptyRow.innerHTML = `<td colspan="4" style="text-align:center; color:var(--afims-text-muted, #62657E); padding:30px;">No Revenue or Expense activity found for this fiscal year/book — nothing to close.</td>`;
+            emptyRow.innerHTML = `<td colspan="4" class="cb-empty">No Revenue or Expense activity found for this fiscal year/book — nothing to close.</td>`;
             $tbody.appendChild(emptyRow);
             return;
         }
@@ -520,8 +529,8 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         document.getElementById('cb-success').classList.remove('show');
         $errorMsg.textContent = msg;
         $error.classList.add('show');
-        $loading.style.display = 'none';
-        $form.style.display = 'block';
+        $loading.hidden = true;
+        $form.hidden = false;
         $tbody.innerHTML = '';
         $closeBtn.disabled = true;
         document.getElementById('cb-unposted').classList.remove('show');

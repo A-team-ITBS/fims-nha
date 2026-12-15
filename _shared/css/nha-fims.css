@@ -1343,6 +1343,8 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-root .nha-pag-btn.active   { background: var(--afims-heading-fill, #000E3E); border-color: var(--afims-heading-fill, #000E3E); color: var(--afims-pure-white, #FFFFFF); font-weight: 700; }
 /* Disabled Previous/Next when on first/last page */
 .nha-root .nha-pag-btn.disabled { opacity: .4; cursor: default; pointer-events: none; }
+/* a pager with one page only: JS sets [hidden] on the button group (display:flex above would otherwise win) */
+.nha-root .nha-pag-btns[hidden] { display: none; }
 
 /* ════════════════════════════════════════════════════════════
    STATUS BADGES
