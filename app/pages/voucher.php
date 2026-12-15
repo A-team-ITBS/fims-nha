@@ -161,6 +161,7 @@ $_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['rem
 <?php
 include __DIR__ . '/voucher/form.php';     // add / edit modal — defines vf_open(id), vf_close() and calls window.vf_onSaved
 include __DIR__ . '/voucher/readone.php';  // view / print modal — defines vr_open(id), vr_close()
+include __DIR__ . '/voucher/replenishment-review.php';  // Accounting's PCV review of a Petty Cash replenishment DV (vrp_)
 ?>
 
 <script>

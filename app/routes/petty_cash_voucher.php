@@ -66,9 +66,11 @@ $pcvRepRoute = static function ($app, string $method, string $path, callable $ru
 
 // A fund's replenishment records (?petty_cash_fund_id=), or all of them
 $pcvRepRoute($app, 'get', '/petty-cash-vouchers/replenishments', static function ($request) use ($PettyCashVoucherService) {
-    $fundId = (int) ($request->getQueryParams()['petty_cash_fund_id'] ?? 0);
+    $q = $request->getQueryParams();
+    $fundId = (int) ($q['petty_cash_fund_id'] ?? 0);
+    $allocationId = (int) ($q['allocation_id'] ?? 0);
 
-    return $PettyCashVoucherService->fetchReplenishments($fundId > 0 ? $fundId : null);
+    return $PettyCashVoucherService->fetchReplenishments($fundId > 0 ? $fundId : null, $allocationId > 0 ? $allocationId : null);
 });
 // One record with its PCVs — what the replenishment DV is prefilled from
 $pcvRepRoute($app, 'get', '/petty-cash-vouchers/replenishments/{id}', static function ($request, $args) use ($PettyCashVoucherService) {
@@ -87,8 +89,11 @@ $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/cancel', s
     return $PettyCashVoucherService->cancelReplenishment((int) $args['id'], $userId);
 });
 // Accounting review. Return one PCV for compliance — body: { petty_cash_voucher_id, remarks, checks: {docs, purpose, no_claim, no_dup} }
-$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/submit', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
-    return $PettyCashVoucherService->submitReplenishmentToAccounting((int) $args['id'], $userId);
+// One of the four checks ticked / unticked — body: { petty_cash_voucher_id, check: docs|purpose|no_claim|no_dup, value }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/check', static function ($request, $args) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->setReplenishmentCheck((int) $args['id'], (int) ($b['petty_cash_voucher_id'] ?? 0), (string) ($b['check'] ?? ''), filter_var($b['value'] ?? false, FILTER_VALIDATE_BOOLEAN));
 });
 
 $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/return-item', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
@@ -96,12 +101,6 @@ $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/return-ite
 
     return $PettyCashVoucherService->returnReplenishmentItem((int) $args['id'], (int) ($b['petty_cash_voucher_id'] ?? 0), (string) ($b['remarks'] ?? ''),
         is_array($b['checks'] ?? null) ? $b['checks'] : [], $userId);
-});
-// Approve the PCVs not returned — body: { checks: { "<pcv id>": {docs, purpose, no_claim, no_dup}, … } }
-$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/approve', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
-    $b = $request->getParsedBody() ?: [];
-
-    return $PettyCashVoucherService->approveReplenishment((int) $args['id'], is_array($b['checks'] ?? null) ? $b['checks'] : [], $userId);
 });
 // Body: { allocation_id } — written back by the RFA / LAA Memo Request page once the RFA raised for the replenishment saves
 $pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/rfa', static function ($request, $args) use ($PettyCashVoucherService) {

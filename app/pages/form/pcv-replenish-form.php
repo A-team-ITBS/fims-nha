@@ -9,9 +9,9 @@
  *                 total authorized amount, unliquidated PCVs, and the liquidated-but-unreplenished expenses.
  *
  * Fund liquidation & replenishment (steps 7-13): this modal ("New Replenishment", opened from the Replenishments tab) shows the summary and the PCV picker,
- * and "Create Replenishment" stores a DRAFT record that claims the ticked PCVs (PettyCashVoucherService, "01 - table/68"). The record then lives in the
+ * and "Create RFA" stores a DRAFT record that claims the ticked PCVs and opens the RFA / LAA Memo Request for it (PettyCashVoucherService, "01 - table/68"). The record then lives in the
  * Replenishments tab (pcvr_loadTab): Create RFA (RFA / LAA Memo Request, which writes the RFA back) -> once that RFA is Approved, Create DV
- * (Voucher?pcf=&pcr=) -> once the DV is Released, Submit to Accounting (the Replenishment Review tab, form/pcf-review-form.php).
+ * (Voucher?pcf=&pcr=). The DV then goes through its normal route; at its Accounting stage Accounting reviews the PCVs inside the DV (voucher/replenishment-review.php).
  * Backend: /petty-cash-vouchers/replenishment-summary and /replenishments.
  * Depends on pcf-page.php for: pcf_api, pcf_esc, pcf_money, pcf_toast.
  */
@@ -82,7 +82,7 @@
         </div>
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-ghost" id="pcvr-show-record" onclick="pcvr_showRecord()" disabled>Petty Cash Fund Record</button>
-            <button type="button" class="nha-btn nha-btn-primary" id="pcvr-submit" onclick="pcvr_saveRep()" disabled>Create Replenishment</button>
+            <button type="button" class="nha-btn nha-btn-primary" id="pcvr-submit" onclick="pcvr_saveRep()" disabled>Create RFA</button>
         </div>
     </div>
 </div>
@@ -126,23 +126,21 @@ function pcvr_open() {
     pcvr_load();
 }
 /* ── Replenishment records (the Replenishments tab) ───────────────────────────────────────────────────────────────────────
-   "Create Replenishment" stores what is ticked above as a DRAFT record (POST /petty-cash-vouchers/replenishments), which claims those PCVs.
-   Each record then goes: Create RFA -> (RFA approved) Create DV -> (DV Released) Submit to Accounting -> Accounting verifies. */
+   "Create RFA" stores what is ticked above as a DRAFT record (POST /petty-cash-vouchers/replenishments), which claims those PCVs.
+   Each record then goes: Create RFA -> (RFA approved) Create DV -> the DV's Accounting stage reviews its PCVs (voucher/replenishment-review.php). */
 let pcvr_reps = [];
 
 async function pcvr_saveRep() {
     const from = $pcvr('pcvr-from').value, to = $pcvr('pcvr-to').value, ids = pcvr_selectedIds();
     if (!pcvr_fundId || !from || !to || !ids.length) return;
-    if (!await pcf_confirm('Create this replenishment?', `${ids.length} liquidated PCV${ids.length === 1 ? '' : 's'} will be claimed and can no longer be added to another replenishment. You raise its RFA next.`, 'Create')) return;
     $pcvr('pcvr-submit').disabled = true;
     try {
         const json = await pcf_api('/petty-cash-vouchers/replenishments', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ petty_cash_fund_id: Number(pcvr_fundId), from, to, pcv_ids: ids }),
         });
-        pcf_toast(json.message || 'Replenishment created.', 'success');
-        pcvr_close();
-        pcvr_loadTab();
+        // The record now exists (Draft, PCVs claimed): go straight to the RFA / LAA Memo Request, which writes the RFA back onto it.
+        pcvr_goRfa(json.replenishment_id, pcvr_amount, pcvr_fundId, json.replenishment_no, from, to, ids.length);
     } catch (e) {
         pcf_toast(e.message, 'error');
         pcvr_load(true);
@@ -184,16 +182,16 @@ function pcvr_renderTab() {
         let label, color;
         if (r.status === 'DRAFT') {
             [label, color] = !r.allocation_id ? ['Draft — raise RFA', '#64748B'] : !rfaApproved ? [`RFA ${r.rfa_status_name || 'pending'}`, '#2563EB']
-                : !r.dv_id ? ['RFA approved — create DV', '#16A34A'] : !released ? ['DV in process', '#2563EB'] : ['DV released — submit to Accounting', '#D97706'];
+                : !r.dv_id ? ['RFA approved — create DV', '#16A34A'] : released ? ['DV released', '#16A34A']
+                : String(r.dv_status_name || '').toUpperCase() === 'FOR_ACCOUNTING' ? ['DV with Accounting — PCVs under review', '#D97706'] : [`DV ${String(r.dv_status_name || 'in process').replace(/_/g, ' ').toLowerCase()}`, '#2563EB'];
         } else {
-            [label, color] = ({ FOR_REVIEW: ['With Accounting', '#D97706'], APPROVED: ['Verified', '#16A34A'], RETURNED: ['Returned', '#DC2626'], CANCELLED: ['Cancelled', '#64748B'] })[r.status] || [r.status, '#64748B'];
+            [label, color] = ({ APPROVED: ['Approved by Accounting', '#16A34A'], RETURNED: ['Returned', '#DC2626'], CANCELLED: ['Cancelled', '#64748B'] })[r.status] || [r.status, '#64748B'];
         }
         const btn = (txt, fn, cls = 'nha-btn-ghost', arg = id) => `<button type="button" class="nha-btn ${cls}" style="padding:4px 10px;font-size:11px;margin-left:4px;" onclick="${fn}(${arg})">${txt}</button>`;
         let act = '';
-        if (r.status === 'DRAFT') {
+        if (r.status === 'DRAFT' && !r.dv_id) {
             if (!r.allocation_id) act = btn('Create RFA', 'pcvr_createRfa', 'nha-btn-primary') + btn('Cancel', 'pcvr_cancelRep');
-            else if (!r.dv_id) act = rfaApproved ? btn('Create DV', 'pcvr_createDv', 'nha-btn-primary') + btn('View RFA', 'pcvr_viewRfa') : btn('View RFA', 'pcvr_viewRfa');
-            else act = (released ? btn('Submit to Accounting', 'pcvr_submitRep', 'nha-btn-primary') : '') + btn('View DV', 'pcf_viewDv', 'nha-btn-ghost', Number(r.dv_id));
+            else act = (rfaApproved ? btn('Create DV', 'pcvr_createDv', 'nha-btn-primary') : '') + btn('View RFA', 'pcvr_viewRfa');
         } else if (r.dv_id) act = btn('View DV', 'pcf_viewDv', 'nha-btn-ghost', Number(r.dv_id));
         return `<tr><td>${n + 1}</td>
             <td><code class="nha-code">${pcf_esc(r.replenishment_no)}</code><div style="font-size:11px;color:var(--afims-text-muted, #62657E);">${pcf_esc(short(r.created_at))}</div></td>
@@ -214,9 +212,6 @@ async function pcvr_repAction(id, path, okMsg) {
         pcf_toast(json.message || okMsg, 'success');
         await pcvr_loadTab();
     } catch (e) { pcf_toast(e.message, 'error'); }
-}
-async function pcvr_submitRep(id) {
-    if (await pcf_confirm('Submit to Accounting?', 'Accounting will verify each PCV of this replenishment against its liquidation and supporting documents.', 'Submit')) pcvr_repAction(id, 'submit', 'Submitted to Accounting.');
 }
 async function pcvr_cancelRep(id) {
     if (await pcf_confirm('Cancel this replenishment?', 'Its PCVs become available to replenish again.', 'Cancel replenishment', 'warning')) pcvr_repAction(id, 'cancel', 'Cancelled.');

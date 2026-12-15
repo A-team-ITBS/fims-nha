@@ -146,7 +146,6 @@ $_pcf_canViewVoucher = true;
         <button type="button" class="nha-tab" data-pcf-tab="voucher" onclick="pcf_switchTab('voucher')">Petty Cash Voucher</button>
         <button type="button" class="nha-tab" data-pcf-tab="rep" onclick="pcf_switchTab('rep')">Replenishments</button>
         <?php endif; ?>
-        <button type="button" class="nha-tab" data-pcf-tab="review" onclick="pcf_switchTab('review')">Replenishment Review</button>
         <button type="button" class="nha-tab" data-pcf-tab="adjust" onclick="pcf_switchTab('adjust')">Fund Adjustments</button>
         <button type="button" class="nha-tab" data-pcf-tab="closure" onclick="pcf_switchTab('closure')">Fund Closures</button>
     </div>
@@ -249,39 +248,6 @@ $_pcf_canViewVoucher = true;
 
     </div><!-- /#pcf-tab-fund -->
 
-    <!-- ── Replenishment Review tab (Accounting, step 10). The list + review code is in form/pcf-review-form.php. ── -->
-    <div id="pcf-tab-review" style="display:none;">
-        <div class="nha-filters no-print">
-            <div class="nha-filter-row">
-                <div class="nha-filter-group">
-                    <label class="nha-filter-label">Status</label>
-                    <select id="pcfr-filter-status" class="nha-filter-select">
-                        <option value="">All Status</option>
-                        <option value="FOR_REVIEW">For Accounting review</option>
-                        <option value="APPROVED">Verified</option>
-                        <option value="RETURNED">Returned</option>
-                    </select>
-                </div>
-                <div class="nha-filter-group nha-filter-group-search">
-                    <label class="nha-filter-label">Search</label>
-                    <div class="nha-filter-search-wrap">
-                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <input type="text" id="pcfr-filter-search" class="nha-filter-input" placeholder="Search replenishment no., PCF no., custodian…">
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="nha-table-wrap">
-            <div class="nha-tbl-scroll">
-                <table class="nha-tbl">
-                    <thead><tr><th>#</th><th>Replenishment</th><th>PCF</th><th>Period</th><th style="text-align:right;">PCVs</th><th style="text-align:right;">Amount</th><th>Status</th><th>RFA</th><th>Actions</th></tr></thead>
-                    <tbody id="pcfr-tbody"><tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
-                </table>
-            </div>
-            <div class="nha-pag-wrap"><span class="nha-pag-info">Showing <strong><span id="pcfr-count">0</span></strong> replenishment(s)</span></div>
-        </div>
-    </div>
-
     <!-- ── Fund Adjustments tab (PCF Management). The list + review code is in form/pcf-adjust-form.php; the request modal is opened by the header's "New Adjustment Request". ── -->
     <div id="pcf-tab-adjust" style="display:none;">
         <div class="nha-filters no-print">
@@ -351,7 +317,6 @@ $_pcf_canViewVoucher = true;
     <!-- The Fund Adjustment / Fund Closure request modals. Outside #pcf-tab-fund on purpose: a fixed overlay inside a hidden tab is hidden with it,
          and their header buttons show only on their own tabs. -->
     <?php include __DIR__ . '/form/pcf-closure-form.php'; ?>
-    <?php include __DIR__ . '/form/pcf-review-form.php'; ?>
     <?php include __DIR__ . '/form/pcf-adjust-form.php'; ?>
 
     <?php if ($_pcf_canViewVoucher): ?>
@@ -479,9 +444,8 @@ $_pcf_canViewVoucher = true;
                     <label class="nha-filter-label">Status</label>
                     <select id="pcvr-t-status" class="nha-filter-select">
                         <option value="">All Status</option>
-                        <option value="DRAFT">Draft</option>
-                        <option value="FOR_REVIEW">With Accounting</option>
-                        <option value="APPROVED">Verified</option>
+                        <option value="DRAFT">Draft / in process</option>
+                        <option value="APPROVED">Approved</option>
                         <option value="RETURNED">Returned</option>
                         <option value="CANCELLED">Cancelled</option>
                     </select>
@@ -605,11 +569,9 @@ function pcf_switchTab(tab) {
     if (newRep) newRep.style.display = tab === 'rep' ? '' : 'none';
     $pcf('pcf-tab-adjust').style.display = tab === 'adjust' ? '' : 'none';
     $pcf('pcf-tab-closure').style.display = tab === 'closure' ? '' : 'none';
-    $pcf('pcf-tab-review').style.display = tab === 'review' ? '' : 'none';
     const repTab = $pcf('pcf-tab-rep');
     if (repTab) repTab.style.display = tab === 'rep' ? '' : 'none';
     if (tab === 'rep') pcvr_loadTab();
-    if (tab === 'review') pcfr_loadTab();
     if (tab === 'adjust') pcfa_loadTab();
     if (tab === 'closure') pcfc_loadTab();
     const addVoucher = $pcf('pcv-add');
@@ -928,7 +890,6 @@ function pcf_bindEvents() {
     $pcf('pcf-refresh').addEventListener('click', () => {
         if (pcf_activeTab === 'voucher') { pcv_page = 1; pcv_load(); return; }
         if (pcf_activeTab === 'rep') { pcvr_loadTab(); return; }
-        if (pcf_activeTab === 'review') { pcfr_loadTab(); return; }
         if (pcf_activeTab === 'adjust') { pcfa_loadTab(); return; }
         if (pcf_activeTab === 'closure') { pcfc_loadTab(); return; }
         pcf_page = 1; pcf_load();
@@ -937,7 +898,6 @@ function pcf_bindEvents() {
     pcf_bindModalEvents();
     pcfc_bindEvents();
     pcfa_bindEvents();
-    pcfr_bindEvents();
     if (typeof pcvr_bindEvents === 'function') pcvr_bindEvents();
 
     $pcf('pcf-filter-status').addEventListener('change', () => { pcf_page = 1; pcf_load(); });

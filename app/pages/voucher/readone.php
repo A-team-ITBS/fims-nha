@@ -708,6 +708,8 @@ function vr_render(dv) {
             ${attachmentsHtml || '<p class="vr-hint" style="margin:0;">None — no supporting documents attached.</p>'}
         </div>
 
+        <div id="vrp-panel"></div>
+
         ${VR_SHOW_BOX_A ? vr_rcBoxAHtml(dv) : ''}
         ${VR_SHOW_ACCT && !eHiddenStage ? vr_rcPreAuditHtml(dv) + vr_rcJournalHtml(dv) + vr_rcAcctCertHtml(dv) : ''}
 
@@ -729,6 +731,7 @@ function vr_render(dv) {
     vr_renderActions(dv);
     if (vje_visible(dv)) vje_init(dv);
     vr_rcInit(dv);
+    if (typeof vrp_load === 'function') vrp_load(dv);   // a Petty Cash replenishment DV: Accounting's PCV review (voucher/replenishment-review.php)
 }
 
 /* One or more RFAs this DV was drawn against (see app/pages/voucher/form.php's multi-select) —
