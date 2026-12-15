@@ -385,6 +385,14 @@ class PettyCashVoucherService
             $row['atc_lines'] = $this->decodeJson($row['atc_lines'] ?? null);
             $row['other_deductions'] = $this->decodeJson($row['other_deductions'] ?? null);
             $row['entries'] = $this->decodeJson($row['entries'] ?? null);
+            // Saved entries keep only account_id — add the code/title for display.
+            foreach ($row['entries'] as &$en) {
+                $aid = (string) ($en['account_id'] ?? '');
+                $acc = $aid !== '' ? App\ExecuteRow('SELECT account_code, account_title FROM fims.chart_of_accounts WHERE TRIM(account_id::text) = ' . $this->str($aid), 'DB') : null;
+                $en['account_code'] = $acc['account_code'] ?? null;
+                $en['account_title'] = $acc['account_title'] ?? null;
+            }
+            unset($en);
 
             return ['success' => true, 'data' => $row];
         } catch (\Throwable $e) {
@@ -524,6 +532,112 @@ class PettyCashVoucherService
     }
 
     /**
+     * The Petty Cash Fund Record (Annex A) for the period: one row per LIQUIDATED PCV of the fund — payments (what was actually paid,
+     * from its liquidation), the running balance, the taxes withheld (EWT by rate, withholding VAT, other deductions) and the expense
+     * accounts debited (one column per account that appears). Opens with the fund's own funding (the Receipts), less whatever was paid
+     * out before the period started. Built from the PCV's request-time lines and entries; only the payment figure is the actual one.
+     */
+    private function fundRecord(int $fundId, string $from, string $to, ?array $pcvIds = null): array
+    {
+        $info = (new PettyCashFundService())->fetchById($fundId)['data'] ?? [];
+        $f = $this->str($from) . '::date';
+        $t = $this->str($to) . '::date';
+        $prior = (float) App\ExecuteScalar(
+            "SELECT COALESCE(SUM(lv.total_amount_paid), 0) FROM {$this->table} pcv
+             JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
+             WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL AND pcv.created_at::date < {$f}",
+            'DB'
+        );
+        $pcvs = App\ExecuteRows(
+            "SELECT pcv.petty_cash_voucher_id, pcv.pcv_number, pcv.created_at, pcv.particulars, pcv.atc_lines, pcv.entries,
+                    pcv.total_vat_amount, pcv.total_other_amount, lv.total_amount_paid
+             FROM {$this->table} pcv
+             JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
+             WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL AND pcv.created_at::date BETWEEN {$f} AND {$t}"
+            . ($pcvIds === null ? '' : ($pcvIds ? ' AND pcv.petty_cash_voucher_id IN (' . implode(',', $pcvIds) . ')' : ' AND FALSE')) . "
+             ORDER BY pcv.created_at, pcv.petty_cash_voucher_id",
+            'DB'
+        ) ?: [];
+
+        // account_id -> code/title for every debited account across these PCVs
+        $accountIds = [];
+        foreach ($pcvs as $r) {
+            foreach ($this->decodeJson($r['entries'] ?? null) as $e) {
+                if ((float) ($e['debit'] ?? 0) > 0 && !empty($e['account_id'])) {
+                    $accountIds[trim((string) $e['account_id'])] = true;
+                }
+            }
+        }
+        $accounts = [];
+        if ($accountIds) {
+            foreach (App\ExecuteRows('SELECT account_id, account_code, account_title FROM fims.chart_of_accounts WHERE TRIM(account_id) IN (' . implode(',', array_map(fn ($i) => $this->str($i), array_map('strval', array_keys($accountIds)))) . ')', 'DB') ?: [] as $a) {
+                $accounts[trim((string) $a['account_id'])] = $a;
+            }
+        }
+
+        $fundingAmount = (float) ($info['funding_amount'] ?? 0);
+        $balance = round($fundingAmount - $prior, 2);
+        $cols = [];                       // expense account columns that appear: code => title
+        $rows = [];
+        $tot = ['payments' => 0.0, 'ewt1' => 0.0, 'ewt2' => 0.0, 'ewt5' => 0.0, 'ewt_other' => 0.0, 'vat' => 0.0, 'other' => 0.0, 'expenses' => []];
+        foreach ($pcvs as $r) {
+            $paid = round((float) $r['total_amount_paid'], 2);
+            $balance = round($balance - $paid, 2);
+            $ewt = ['1' => 0.0, '2' => 0.0, '5' => 0.0, 'other' => 0.0];
+            foreach ($this->decodeJson($r['atc_lines'] ?? null) as $a) {
+                $rate = (float) ($a['ewt_rate'] ?? 0);
+                $k = abs($rate - 1) < 0.001 ? '1' : (abs($rate - 2) < 0.001 ? '2' : (abs($rate - 5) < 0.001 ? '5' : 'other'));
+                $ewt[$k] += (float) ($a['withholding_tax'] ?? 0);
+            }
+            $exp = [];
+            foreach ($this->decodeJson($r['entries'] ?? null) as $e) {
+                $dr = (float) ($e['debit'] ?? 0);
+                if ($dr <= 0 || empty($e['account_id']) || strcasecmp(trim((string) ($e['description'] ?? '')), 'Withholding VAT') === 0) {
+                    continue;
+                }
+                $a = $accounts[trim((string) $e['account_id'])] ?? null;
+                if (!$a) {
+                    continue;
+                }
+                $cols[$a['account_code']] = $a['account_title'];
+                $exp[$a['account_code']] = round(($exp[$a['account_code']] ?? 0) + $dr, 2);
+                $tot['expenses'][$a['account_code']] = round(($tot['expenses'][$a['account_code']] ?? 0) + $dr, 2);
+            }
+            $names = array_filter(array_map(static fn ($p) => trim((string) ($p['expense_name'] ?? '')), $this->decodeJson($r['particulars'] ?? null)));
+            $vat = round((float) $r['total_vat_amount'], 2);
+            $other = round((float) $r['total_other_amount'], 2);
+            $rows[] = [
+                'date' => substr((string) $r['created_at'], 0, 10), 'pcv_number' => $r['pcv_number'], 'particulars' => implode('; ', $names),
+                'payments' => $paid, 'balance' => $balance,
+                'ewt1' => round($ewt['1'], 2), 'ewt2' => round($ewt['2'], 2), 'ewt5' => round($ewt['5'], 2), 'ewt_other' => round($ewt['other'], 2),
+                'vat' => $vat, 'other' => $other, 'expenses' => $exp,
+            ];
+            $tot['payments'] += $paid;
+            foreach (['ewt1', 'ewt2', 'ewt5', 'ewt_other'] as $k) {
+                $tot[$k] += end($rows)[$k];
+            }
+            $tot['vat'] += $vat;
+            $tot['other'] += $other;
+        }
+        ksort($cols);
+        foreach (['payments', 'ewt1', 'ewt2', 'ewt5', 'ewt_other', 'vat', 'other'] as $k) {
+            $tot[$k] = round($tot[$k], 2);
+        }
+
+        return [
+            'fund_source' => $info['fund_source_name'] ?? null,
+            'custodian' => $info['officer_name'] ?? null,
+            'gl_account' => trim(($info['coa_account_code'] ?? '') . ' ' . ($info['coa_account_title'] ?? '')),
+            'funding_dv_no' => $info['dv_no'] ?? null,
+            'receipts' => $fundingAmount,
+            'opening_balance' => round($fundingAmount - $prior, 2),
+            'expense_columns' => array_map(static fn ($c, $tt) => ['code' => (string) $c, 'title' => $tt], array_keys($cols), array_values($cols)),
+            'rows' => $rows,
+            'totals' => $tot,
+        ];
+    }
+
+    /**
      * Called by LiquidationVoucherService once a liquidation voucher is recorded for this PCV: Issued -> Liquidated.
      * The liquidation itself (lines, actual amounts, OR/SI, excess cash) lives in fims.liquidations_voucher.
      */
@@ -542,5 +656,84 @@ class PettyCashVoucherService
         GlobalService::logStatusChange(self::STATUS_FOR, $id, self::STATUS_LIQUIDATED, $userId);
 
         return ['success' => true];
+    }
+
+    /**
+     * Step 7 of the fund liquidation & replenishment flow: for one fund and a period (by the PCV's creation date), the totals the
+     * custodian sees before choosing what to replenish — the fund's authorized amount, the PCVs still Issued (not yet liquidated),
+     * and the liquidated ones, whose ACTUAL amounts paid are the expenses to be replenished. Nothing records a replenishment yet, so
+     * every liquidated PCV counts as unreplenished.
+     */
+    public function replenishmentSummary(int $fundId, string $from, string $to, ?array $pcvIds = null): array
+    {
+        try {
+            $re = '/^\d{4}-\d{2}-\d{2}$/';
+            if ($fundId <= 0 || !preg_match($re, $from) || !preg_match($re, $to)) {
+                return $this->fail('Pick a fund and a valid period.');
+            }
+            if ($from > $to) {
+                return $this->fail('The period start cannot be after its end.');
+            }
+            $fund = App\ExecuteRow("SELECT petty_cash_fund_id, pcf_number, authorized_amount FROM {$this->tableFund} WHERE petty_cash_fund_id = {$fundId} AND deleted_at IS NULL", 'DB');
+            if (!$fund) {
+                return $this->fail("Petty cash fund #{$fundId} not found.");
+            }
+            $f = $this->str($from) . '::date';
+            $t = $this->str($to) . '::date';
+            if ($pcvIds !== null) {
+                $pcvIds = array_values(array_unique(array_filter(array_map('intval', $pcvIds), static fn ($i) => $i > 0)));
+            }
+            $issued = App\ExecuteRow(
+                "SELECT COUNT(*) AS cnt, COALESCE(SUM(pcv.net_amount), 0) AS amount
+                 FROM {$this->table} pcv JOIN {$this->tableStatus} st ON st.id = pcv.status_id
+                 WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL AND st.status_code = 'ISSUED'
+                   AND pcv.created_at::date BETWEEN {$f} AND {$t}",
+                'DB'
+            );
+            // Step 8: every liquidated PCV of the period — the custodian picks which of them go into this replenishment.
+            $pcvs = App\ExecuteRows(
+                "SELECT pcv.petty_cash_voucher_id, pcv.pcv_number, pcv.created_at, pcv.particulars, pcv.net_amount,
+                        lv.lv_number, lv.total_amount_paid, lv.excess_cash, lv.additional_reimbursement
+                 FROM {$this->table} pcv
+                 JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
+                 WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL
+                   AND pcv.created_at::date BETWEEN {$f} AND {$t}
+                 ORDER BY pcv.created_at, pcv.petty_cash_voucher_id",
+                'DB'
+            ) ?: [];
+            $pcvList = [];
+            $selCnt = 0;
+            $selAmt = 0.0;
+            foreach ($pcvs as $r) {
+                $id = (int) $r['petty_cash_voucher_id'];
+                $sel = $pcvIds === null || in_array($id, $pcvIds, true);
+                $paid = round((float) $r['total_amount_paid'], 2);
+                if ($sel) {
+                    $selCnt++;
+                    $selAmt += $paid;
+                }
+                $names = array_filter(array_map(static fn ($p) => trim((string) ($p['expense_name'] ?? '')), $this->decodeJson($r['particulars'] ?? null)));
+                $pcvList[] = ['petty_cash_voucher_id' => $id, 'pcv_number' => $r['pcv_number'], 'date' => substr((string) $r['created_at'], 0, 10),
+                    'particulars' => implode('; ', $names), 'lv_number' => $r['lv_number'], 'amount_granted' => round((float) $r['net_amount'], 2),
+                    'amount_paid' => $paid, 'excess_cash' => round((float) $r['excess_cash'], 2),
+                    'additional_reimbursement' => round((float) $r['additional_reimbursement'], 2), 'selected' => $sel];
+            }
+            $liquidated = ['cnt' => $selCnt, 'amount' => round($selAmt, 2)];
+
+            return ['success' => true, 'data' => [
+                'record' => $this->fundRecord($fundId, $from, $to, $pcvIds),
+                'pcvs' => $pcvList,
+                'pcf_number' => $fund['pcf_number'],
+                'authorized_amount' => (float) $fund['authorized_amount'],
+                'unliquidated_count' => (int) ($issued['cnt'] ?? 0),
+                'unliquidated_amount' => (float) ($issued['amount'] ?? 0),
+                'unreplenished_count' => (int) ($liquidated['cnt'] ?? 0),
+                'unreplenished_amount' => (float) ($liquidated['amount'] ?? 0),
+            ]];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::replenishmentSummary ' . $e->getMessage());
+
+            return $this->fail('Failed to load the replenishment summary.');
+        }
     }
 }
