@@ -2387,7 +2387,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // Required before Submit to Accounting and again before Completed — enforced server-side
         // in FtlaService::update(); the checks here just give an earlier, friendlier message.
         _hasValidatedFtla(rec) {
-            return (rec?.attachments || []).some(a => a.document_type === 'VALIDATED_FTLA');
+            // attachments may arrive as an array or as a raw JSON string (jsonb column) — normalise first.
+            let atts = rec?.attachments;
+            if (typeof atts === 'string') { try { atts = JSON.parse(atts); } catch (_) { atts = []; } }
+            return Array.isArray(atts) && atts.some(a => a && a.document_type === 'VALIDATED_FTLA');
         }
 
         _pickValidatedFtla(id) {
