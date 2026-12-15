@@ -1,6 +1,6 @@
 # FIMS (NHA) — Claude Starting Prompt (for devs)
 
-> **How to use:** in a new Claude Code session, the dev only mentions this file (`@README-dev-claude-starting-prompt.md`) and then states the task. This file is the **reference index**: it tells Claude which docs and code to read for the task, so the dev does not have to list them each time.
+> **How to use:** in a new Claude Code session, the dev only mentions this file (`@system_docs/general/README-dev-claude-starting-prompt.md`) and then states the task. This file is the **reference index**: it tells Claude which docs and code to read for the task, so the dev does not have to list them each time.
 > Do **not** put credentials in this file. Secrets live in `.env` files only (see `.env.example` for the variable names).
 >
 > **Status:** v0.1. Only the API/route/service and page-creation conventions are covered so far. Sections marked _TODO_ are placeholders to fill in as more guidelines are written.
@@ -47,11 +47,11 @@ You are working with a developer on **NHA FIMS (Financial Information Management
 | `_assets/sql/` | SQL (see `_assets/sql/README.md`). |
 | `_assets/System Requirements/` | SRS `.docx` per department (Accounting, District, FMD, Regional, TD). |
 | `_source/` | PHPMaker project files (`FIMS.pmp`) and `PROJECT_SETUP.md`. |
-| `system_docs/` | `ERD/`, `modules/`. |
+| `system_docs/` | `ERD/`, `modules/`, `general/` (the project-level guides: deploy, Docker, install, payroll, presentations, this file), `libis/` (LIBIS API guide). |
 | `models/`, `views/`, `controllers/`, `src/`, `lang/` | **PHPMaker-generated.** See §3. |
 | `swagger/`, `app/lib/ApiService.php` | OpenAPI generation for PHPMaker's generic CRUD API (`GET /Service`). The custom `app/routes` API is documented by `swagger-docs/fims/` and `swagger-docs/libis/` (`_shared/Swaggerize.php`) — see `app/routes/README.md`. |
-| `LIBIS/` | The integration API LIBIS calls on FIMS (`/LIBIS/api/v1/*`: login, chart of accounts, bank accounts, OR/SI series inventory). Standalone entry points `LIBIS/api/v1/<name>/index.php` that bypass Slim + services in `LIBIS/app/services`; set-up and data mapping in `LIBIS/README.md`; nginx block in `nginx.conf`. |
-| `README-DEPLOY.md`, `README-Docker.md`, `README-installation.md`, `Dockerfile`, `docker-compose.yml`, `_docker/`, `web.config`, `.htaccess` | Deploy / environment setup. |
+| `LIBIS/` | The integration API LIBIS calls on FIMS (`/LIBIS/api/v1/*`: login, chart of accounts, bank accounts, OR/SI series inventory). Standalone entry points `LIBIS/api/v1/<name>/index.php` that bypass Slim + services in `LIBIS/app/services`; set-up and data mapping in `system_docs/libis/README.md`; nginx block in `nginx.conf`. |
+| `system_docs/general/README-DEPLOY.md`, `system_docs/general/README-Docker.md`, `system_docs/general/README-installation.md`, `Dockerfile`, `docker-compose.yml`, `_docker/`, `web.config`, `.htaccess` | Deploy / environment setup. |
 
 ## 3. Hard rules
 
@@ -134,11 +134,11 @@ Paths are relative to the repo root (`D:\PROJECTS\fims-nha`). Read the doc, then
 | Printed forms (CBA, CAF, RFA, LAA, LAA release request, PO, PR, IAR, LV, JEV, FTLA, FTLA request, CFA, DV, …) — one form per document across departments; department versions are options (`issuing_office`) | `system_docs/modules/PRINT-FORMS.md` | `app/services/PrintService.php`, `app/services/*PrintService.php`, `app/services/LetterheadLayoutService.php`, `app/routes/print.php`, `app/routes/letterhead.php`, `app/pages/readone/print-preview-readone.php`, `scripts/gen_*_docx.js`, `_shared/template/dv_*.pdf` |
 | Document branding (letterhead) | `_shared/branding/README.md` | `_shared/DocumentBranding.php`, `_shared/docx-branding.js`, `_shared/nha-logos/` |
 | API docs (OpenAPI) | `app/routes/README.md` (API documentation) | `swagger-docs/{fims,libis}/`, `_shared/Swaggerize.php`, `_shared/swagger-serve.php`, `_shared/swagger-access.php`, `app/lib/ApiService.php`, `app/routes/service.php`, `swagger/` |
-| LIBIS integration API (`/LIBIS/api/v1`) | `LIBIS/README.md` | `LIBIS/api/v1/*/index.php`, `LIBIS/api/v1/_shared/auth.php`, `LIBIS/app/services/Libis*Service.php`, `swagger-docs/libis/operations.php`, `nginx.conf` (LIBIS block); SQL: table 69 `or_si_deliveries`, alter 103 `libis_acct_type`, seed 52, uac seed 10 `libis_service` |
+| LIBIS integration API (`/LIBIS/api/v1`) | `system_docs/libis/README.md` | `LIBIS/api/v1/*/index.php`, `LIBIS/api/v1/_shared/auth.php`, `LIBIS/app/services/Libis*Service.php`, `swagger-docs/libis/operations.php`, `nginx.conf` (LIBIS block); SQL: table 69 `or_si_deliveries`, alter 103 `libis_acct_type`, seed 52, uac seed 10 `libis_service` |
 | Business requirements | `_assets/System Requirements/*.docx` (SRS per department) | — |
 | Database / ERD | `_assets/sql/README.md`; `system_docs/ERD/` | — |
 | Module overview | `README.md`; `system_docs/modules/` | — |
-| Docker, deploy, install | `README-DEPLOY.md`, `README-Docker.md`, `README-installation.md` | `Dockerfile`, `docker-compose.yml`, `_docker/`, `web.config`, `.htaccess` |
+| Docker, deploy, install | `system_docs/general/README-DEPLOY.md`, `system_docs/general/README-Docker.md`, `system_docs/general/README-installation.md` | `Dockerfile`, `docker-compose.yml`, `_docker/`, `web.config`, `.htaccess` |
 | PHPMaker project / regeneration | `_source/PROJECT_SETUP.md` | `_source/FIMS.pmp` |
 
 **For any task, also check:** §3 (hard rules), §4 (conventions), and whether other FIMS modules or the shared `_shared/` code are affected.

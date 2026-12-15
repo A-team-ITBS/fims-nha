@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far-reports-page.php — FAR Reports (PHPMaker page FarReportsPage, view views/FarReportsPage.php; Reports menu).
 // DBM Financial Accountability Reports (FAR 1, 1-A, 3, 4, 5) — read-only, one tab per report.
 // API: GET {API.FIMS_URL}/far_report/{far1|far1a|far3|far4|far5} (app/routes/far_report.php → FarReportService).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 // Each per-report page (Far1ReportsPage ... Far5ReportsPage) sets $far_initial_tab to show just that report, with no tabs.

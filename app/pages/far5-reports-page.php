@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far5-reports-page.php — FAR 5 Reports (PHPMaker page Far5Reportspage, view views/Far5Reportspage.php; Reports menu).
 // DBM FAR No. 5: Quarterly Report of Revenues and Other Receipts (Official Receipts per revenue account, by month of the quarter) — read-only.
 // API: GET {API.FIMS_URL}/far_report/far5?fiscal_year=YYYY&quarter=1-4 (app/routes/far_report.php → FarReportService::fetchFar5).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>

@@ -4,7 +4,7 @@
  * The LIBIS integration API: what FIMS offers to LIBIS (Land Information & Billing System), all under /LIBIS/api/v1/.
  *
  * These endpoints ARE served by this FIMS (LIBIS/api/v1/<name>/index.php, services in LIBIS/app/services, set-up and differences from the
- * earlier module in LIBIS/README.md), so "Try it out" works against a database that has the LIBIS set-up applied and a password on the
+ * earlier module in system_docs/libis/README.md), so "Try it out" works against a database that has the LIBIS set-up applied and a password on the
  * libis_service account. The operations are written out here by hand (they bypass Slim, so there is no route file to read) and the
  * Libis* schemas below REPLACE the ones Swaggerize still carries from the earlier system (integer ids, fund_source_id, ...).
  *

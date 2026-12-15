@@ -480,7 +480,7 @@ Every route file here is documented automatically — nothing to write or regist
     `/LIBIS/api/v1/` (`health`, `login`, `logout`, `chart-of-accounts`, `bank-accounts`, `invoice-inventory/register|deliver|list|tag-status`).
     These ARE served: `LIBIS/api/v1/<name>/index.php` (standalone entry points that bypass Slim, so they are not in `app/routes`, which is why the
     document is written out by hand in `swagger-docs/libis/operations.php`) + `LIBIS/app/services`. Set-up, the data mapping and what differs from
-    the earlier system's module: `LIBIS/README.md`. *Try it out* needs that set-up in the database (table 69, alter 103, seed 52, uac seed 10 + a
+    the earlier system's module: `system_docs/libis/README.md`. *Try it out* needs that set-up in the database (table 69, alter 103, seed 52, uac seed 10 + a
     password on `libis_service`). The routes this FIMS has around LIBIS data
     (`libis_sales.php`, `chart_of_accounts.php`, `bank-management.php`, all under `/api`) are in the FIMS document, with their hand-written
     details in `swagger-docs/fims/route-details.php`.

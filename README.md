@@ -89,7 +89,7 @@ fims-nha/
 │                             # file manager, document/editor, chat widget, job queue
 ├── _guidelines/              # House style guides — read before writing new pages/routes
 ├── _assets/sql/                # SQL source tree (schema + seed data), see its own README.md
-├── system_docs/                 # Developer Guide, ERD notes, module SRS docs
+├── system_docs/                 # Developer Guide, ERD notes, module SRS docs; general/ = deploy, Docker, payroll and other project guides; libis/ = LIBIS API guide
 ├── install_system.js              # SQL + composer installer
 ├── docker-compose.yml               # php / nginx / postgres / redis / minio / adminer
 └── composer.json                      # `composer routes` regenerates the attribute route cache
@@ -161,9 +161,9 @@ docker exec fims-nha-php sh -lc "composer routes"
 | `_assets/sql/README.md` | SQL folder conventions and `install_system.js` usage |
 | `system_docs/ERD/` | Entity-relationship diagrams for `uac` + `fims` |
 | `system_docs/modules/*.docx` | Full target-scope SRS (roadmap, not current state) |
-| `README-Docker.md` | Local dev Docker stack — ports, container names, the `DB_HOST` gotcha (app talks to a native host Postgres by default, not the dockerized one) |
-| `README-DEPLOY.md` | On-prem deployment — honestly flags what's real (the dev stack) vs. not yet built (TLS, backups, CI/CD) |
-| `README-installation.md` | Project-wizard tooling |
+| `system_docs/general/README-Docker.md` | Local dev Docker stack — ports, container names, the `DB_HOST` gotcha (app talks to a native host Postgres by default, not the dockerized one) |
+| `system_docs/general/README-DEPLOY.md` | On-prem deployment — honestly flags what's real (the dev stack) vs. not yet built (TLS, backups, CI/CD) |
+| `system_docs/general/README-installation.md` | Project-wizard tooling |
 
 ---
 

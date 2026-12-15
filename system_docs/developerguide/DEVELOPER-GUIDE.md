@@ -1173,7 +1173,7 @@ insert, `NotificationService` also publishes to EMQX (`POST {EMQX.API_URL}/api/v
 nothing breaks — notifications just arrive on the next poll. After a local action the page can refresh at
 once with `window.NotificationManager?.updateNotifications()` (done in `program-page.php`).
 
-**EMQX:** the `emqx` service in `docker-compose.yml` (`README-Docker.md` has setup and the API key steps).
+**EMQX:** the `emqx` service in `docker-compose.yml` (`system_docs/general/README-Docker.md` has setup and the API key steps).
 `EMQX_API_URL` must point at the REST port `18083`, not the MQTT port `1883`.
 
 **Known gaps:** `app/lib/NotificationManager.php` and its include in `app/global.php` are legacy and can be
@@ -1484,7 +1484,7 @@ Cross-cutting code used by every page — coordinate before changing:
 | Chat widget | `_shared/chat-widget/` |
 | Job queue | `_shared/bullmq-manager/` |
 | Swagger generation | `_shared/Swaggerize.php` (reads `app/routes`), served from `swagger-docs/fims/` and `swagger-docs/libis/` (`_shared/swagger-serve.php`); gate `_shared/swagger-access.php` |
-| LIBIS integration API | `LIBIS/api/v1/<name>/index.php` (standalone, bypasses Slim) + `LIBIS/app/services/Libis*Service.php`, shared helpers/JWT in `LIBIS/api/v1/_shared/auth.php`; set-up, mapping and differences from the earlier module in `LIBIS/README.md`; documented in `swagger-docs/libis/` |
+| LIBIS integration API | `LIBIS/api/v1/<name>/index.php` (standalone, bypasses Slim) + `LIBIS/app/services/Libis*Service.php`, shared helpers/JWT in `LIBIS/api/v1/_shared/auth.php`; set-up, mapping and differences from the earlier module in `system_docs/libis/README.md`; documented in `swagger-docs/libis/` |
 | Branding / templates | `_shared/branding/`, `_shared/template/`, `_shared/nha-logos/` |
 
 ---
@@ -1525,7 +1525,7 @@ it to the `fims-nha-postgres` container on 5433 instead will silently do nothing
 | `_assets/sql/README.md` | SQL folder conventions — **partially stale**, see §13 |
 | `system_docs/modules/*.docx` (also at `_assets/System Requirements/`) | Full target-scope SRS: Accounting Department, District, FMD, Regional, Treasury Department — the roadmap, not current state |
 | `system_docs/ERD/` | Entity-relationship diagrams for `uac` + `fims` (rewritten 2026-11-09, latest update 2026-11-13) — expand as schemas grow |
-| `README-Docker.md`, `README-DEPLOY.md`, `README-installation.md` | Docker setup, on-prem deploy, project-wizard tooling |
+| `system_docs/general/README-Docker.md`, `system_docs/general/README-DEPLOY.md`, `system_docs/general/README-installation.md` | Docker setup, on-prem deploy, project-wizard tooling |
 
 ---
 

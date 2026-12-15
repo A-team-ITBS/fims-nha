@@ -24,7 +24,7 @@ use Throwable;
  * delivered and tagged here. Deliveries are fims.or_si_deliveries (alongside it); the officer is a
  * fims.accountable_officers row.
  *
- * Rules (where this differs from the earlier module — see LIBIS/README.md):
+ * Rules (where this differs from the earlier module — see system_docs/libis/README.md):
  *   - overlap (409) is checked within the same invoice_type: an OR range and a Sales Invoice range are different books
  *   - series_code is unique (409) — the series table has a unique constraint on it
  *   - a CANCELLED series (a status the FIMS page can set) takes no delivery and cannot be re-tagged (409)

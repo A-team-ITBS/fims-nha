@@ -5,7 +5,7 @@
  * /LIBIS/api/v1/ (health, login, logout, chart-of-accounts, bank-accounts, invoice-inventory/register|deliver|list|tag-status).
  * Viewer: swagger-ui.php (same folder).
  *
- * The endpoints are served by this FIMS from the LIBIS/ module (LIBIS/README.md). They bypass Slim, so there is no route file to generate
+ * The endpoints are served by this FIMS from the LIBIS/ module (system_docs/libis/README.md). They bypass Slim, so there is no route file to generate
  * the document from: the operations are written out in operations.php. The routes FIMS does have that deal with LIBIS data (/api/libis-sales/*)
  * and the chart-of-accounts and bank-management routes are in the FIMS document, ../fims/.
  *
@@ -37,7 +37,7 @@ swaggerServeSpec([
         . 'Every answer except login and health is the envelope `{ "status", "success", "data", "message" }`; `status` mirrors the HTTP status '
         . '(400 validation, 401 bad / revoked token, 404 nothing found, 405 wrong method, 409 conflict, 429 login locked, 503 FIMS/database unreachable). '
         . "\n\n"
-        . '*Try it out* calls the real endpoints of the server this page is on, and needs the LIBIS set-up in that database (see `LIBIS/README.md`: the `or_si_deliveries` and `libis_account_types` tables (with their seed) and the `libis_service` account with a password). '
+        . '*Try it out* calls the real endpoints of the server this page is on, and needs the LIBIS set-up in that database (see `system_docs/libis/README.md`: the `or_si_deliveries` and `libis_account_types` tables (with their seed) and the `libis_service` account with a password). '
         . 'The shapes differ from the earlier system\'s LIBIS module in places (the chart-of-accounts columns, `fund_source` text, DORMANT bank status, ...) — the list is in the README.',
     'version'     => '1.0.0',
     'configure'   => require __DIR__ . '/operations.php',

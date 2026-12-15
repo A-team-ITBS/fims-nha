@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far1a-reports-page.php — FAR 1-A Reports (PHPMaker page Far1aReportsPage, view views/Far1aReportsPage.php; Reports menu).
 // FAR No. 1-A, the FAR 1 figures by Object of Expenditure (PS / MOOE / CO / Others) — read-only.
 // API: GET {API.FIMS_URL}/far_report/far1a?fiscal_year=YYYY (app/routes/far_report.php → FarReportService::fetchFar1a).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>
