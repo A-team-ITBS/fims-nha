@@ -3020,7 +3020,7 @@ class DisbursementVoucherService
             }
             $new = strtoupper(trim($newStatus));
             $jev = App\ExecuteRow(
-                "SELECT jev.jev_id, jev.jev_type, jev.dv_id, st.name AS status
+                "SELECT jev.jev_id, jev.jev_type, jev.dv_id, jev.jev_classification, st.name AS status
                  FROM {$this->tableJev} jev LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
                  WHERE jev.jev_id = {$jevId}",
                 'DB'
@@ -3058,6 +3058,12 @@ class DisbursementVoucherService
                 }
 
                 GlobalService::logStatusChange('journal_entry_voucher', $jevId, 'POSTED', $userId, $remarks);
+
+                // A year-end CLOSING entry just posted → finalize the close (carry balances forward + notify
+                // Accounting). Best-effort inside finalizeClosingJev(); it never throws.
+                if (($jev['jev_classification'] ?? '') === 'CLOSING') {
+                    (new ClosingBalanceService())->finalizeClosingJev($jevId, $userId);
+                }
 
                 return ['success' => true, 'message' => 'Journal Entry approved and posted to the General Ledger.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
             }
