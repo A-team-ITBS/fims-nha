@@ -32,6 +32,8 @@ class PettyCashVoucherService
     private string $tableFund = 'fims.petty_cash_funds';
     private string $tableOfficer = 'fims.accountable_officers';
     private string $tableStatus = 'fims.settings_status';
+    private string $tableRep = 'fims.petty_cash_replenishments';
+    private string $tableRepItem = 'fims.petty_cash_replenishment_items';
 
     /** This module's rows in fims.settings_status and fims.status_change_log. */
     public const STATUS_FOR = 'petty_cash_voucher';
@@ -177,7 +179,13 @@ class PettyCashVoucherService
         $drawn = (float) App\ExecuteScalar(
             "SELECT COALESCE(SUM(net_amount), 0) FROM {$this->table}
               WHERE petty_cash_fund_id = {$fundId} AND deleted_at IS NULL
-                AND status_id <> " . ($this->statusIdByCode(self::STATUS_CANCELLED) ?? 0) . $except,
+                AND status_id <> " . ($this->statusIdByCode(self::STATUS_CANCELLED) ?? 0) . $except
+                // A PCV whose replenishment DV has been RELEASED is paid back to the fund, so it no longer draws on it.
+                . " AND NOT EXISTS (SELECT 1 FROM {$this->tableRepItem} ri
+                                     JOIN {$this->tableRep} rp ON rp.replenishment_id = ri.replenishment_id AND rp.status <> 'CANCELLED' AND ri.status <> 'RETURNED' AND rp.allocation_id IS NOT NULL
+                                     JOIN fims.disbursement_vouchers dv ON rp.allocation_id = ANY(dv.rfa_allocation_ids)
+                                     JOIN {$this->tableStatus} dvst ON dvst.id = dv.status_id AND dvst.name = 'RELEASED'
+                                    WHERE ri.petty_cash_voucher_id = {$this->table}.petty_cash_voucher_id)",
             'DB'
         );
 
@@ -331,6 +339,12 @@ class PettyCashVoucherService
                  " . $this->fromJoinSql() . " WHERE {$whereSql}",
                 'DB'
             ) ?: [];
+            // With a fund picked: its authorized amount and what is left of it (authorized less every non-cancelled PCV drawn — fundBalance()).
+            if ($fundId !== null) {
+                $authorized = App\ExecuteScalar("SELECT authorized_amount FROM {$this->tableFund} WHERE petty_cash_fund_id = {$fundId} AND deleted_at IS NULL", 'DB');
+                $summary['authorized_amount'] = $authorized !== null && $authorized !== false ? (float) $authorized : null;
+                $summary['balance'] = $this->fundBalance($fundId);
+            }
 
             $sql = 'SELECT ' . $this->selectColumnsSql() . ' ' . $this->fromJoinSql()
                 . " WHERE {$whereSql} ORDER BY pcv.petty_cash_voucher_id DESC";
@@ -425,9 +439,12 @@ class PettyCashVoucherService
                 return $this->fail("Petty cash fund #{$fundId} was not found.");
             }
             if (strtoupper((string) $fund['status_code']) !== 'ACKNOWLEDGED') {
-                return $this->fail(strtoupper((string) $fund['status_code']) === 'ACTIVE'
+                $code = strtoupper((string) $fund['status_code']);
+                return $this->fail($code === 'ACTIVE'
                     ? 'The custodian has not acknowledged receiving this fund yet — use "Acknowledge Fund" first.'
-                    : 'That petty cash fund is not Acknowledged — vouchers can only be recorded against an acknowledged fund.');
+                    : ($code === 'FOR_CLOSURE'
+                        ? 'This fund is For Closure — no new petty cash vouchers can be recorded against it.'
+                        : 'That petty cash fund is not Acknowledged — vouchers can only be recorded against an acknowledged fund.'));
             }
 
             $particulars = is_array($body['particulars'] ?? null) ? $body['particulars'] : [];
@@ -661,8 +678,8 @@ class PettyCashVoucherService
     /**
      * Step 7 of the fund liquidation & replenishment flow: for one fund and a period (by the PCV's creation date), the totals the
      * custodian sees before choosing what to replenish — the fund's authorized amount, the PCVs still Issued (not yet liquidated),
-     * and the liquidated ones, whose ACTUAL amounts paid are the expenses to be replenished. Nothing records a replenishment yet, so
-     * every liquidated PCV counts as unreplenished.
+     * and the liquidated ones, whose ACTUAL amounts paid are the expenses to be replenished. A PCV already claimed by a saved
+     * replenishment (not cancelled) is left out — it cannot be replenished twice.
      */
     public function replenishmentSummary(int $fundId, string $from, string $to, ?array $pcvIds = null): array
     {
@@ -693,7 +710,11 @@ class PettyCashVoucherService
             // Step 8: every liquidated PCV of the period — the custodian picks which of them go into this replenishment.
             $pcvs = App\ExecuteRows(
                 "SELECT pcv.petty_cash_voucher_id, pcv.pcv_number, pcv.created_at, pcv.particulars, pcv.net_amount,
-                        lv.lv_number, lv.total_amount_paid, lv.excess_cash, lv.additional_reimbursement
+                        lv.lv_number, lv.total_amount_paid, lv.excess_cash, lv.additional_reimbursement,
+                        (SELECT rp.replenishment_no FROM {$this->tableRepItem} ri JOIN {$this->tableRep} rp ON rp.replenishment_id = ri.replenishment_id
+                          WHERE ri.petty_cash_voucher_id = pcv.petty_cash_voucher_id AND rp.status <> 'CANCELLED' AND ri.status <> 'RETURNED' LIMIT 1) AS replenishment_no,
+                        (SELECT ri.remarks FROM {$this->tableRepItem} ri JOIN {$this->tableRep} rp ON rp.replenishment_id = ri.replenishment_id
+                          WHERE ri.petty_cash_voucher_id = pcv.petty_cash_voucher_id AND ri.status = 'RETURNED' ORDER BY ri.item_id DESC LIMIT 1) AS returned_remarks
                  FROM {$this->table} pcv
                  JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
                  WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL
@@ -701,12 +722,22 @@ class PettyCashVoucherService
                  ORDER BY pcv.created_at, pcv.petty_cash_voucher_id",
                 'DB'
             ) ?: [];
+            // A PCV already in a replenishment stays in the list, marked with that replenishment, but cannot be ticked again.
+            if ($pcvIds === null) {
+                $pcvIds = [];
+                foreach ($pcvs as $r) {
+                    if (empty($r['replenishment_no'])) {
+                        $pcvIds[] = (int) $r['petty_cash_voucher_id'];
+                    }
+                }
+            }
             $pcvList = [];
             $selCnt = 0;
             $selAmt = 0.0;
             foreach ($pcvs as $r) {
                 $id = (int) $r['petty_cash_voucher_id'];
-                $sel = $pcvIds === null || in_array($id, $pcvIds, true);
+                $claimedBy = trim((string) ($r['replenishment_no'] ?? ''));
+                $sel = $claimedBy === '' && in_array($id, $pcvIds, true);
                 $paid = round((float) $r['total_amount_paid'], 2);
                 if ($sel) {
                     $selCnt++;
@@ -716,7 +747,9 @@ class PettyCashVoucherService
                 $pcvList[] = ['petty_cash_voucher_id' => $id, 'pcv_number' => $r['pcv_number'], 'date' => substr((string) $r['created_at'], 0, 10),
                     'particulars' => implode('; ', $names), 'lv_number' => $r['lv_number'], 'amount_granted' => round((float) $r['net_amount'], 2),
                     'amount_paid' => $paid, 'excess_cash' => round((float) $r['excess_cash'], 2),
-                    'additional_reimbursement' => round((float) $r['additional_reimbursement'], 2), 'selected' => $sel];
+                    'additional_reimbursement' => round((float) $r['additional_reimbursement'], 2), 'selected' => $sel,
+                    'replenishment_no' => $claimedBy !== '' ? $claimedBy : null,
+                    'returned_remarks' => $claimedBy === '' && !empty($r['returned_remarks']) ? $r['returned_remarks'] : null];
             }
             $liquidated = ['cnt' => $selCnt, 'amount' => round($selAmt, 2)];
 
@@ -734,6 +767,394 @@ class PettyCashVoucherService
             App\LogError('PettyCashVoucherService::replenishmentSummary ' . $e->getMessage());
 
             return $this->fail('Failed to load the replenishment summary.');
+        }
+    }
+
+    // ───────────────────────── Replenishment records (step 9) ─────────────────────────
+    // Save / submit what the Replenish modal selected; the record claims its PCVs, carries the RFA raised for it, and is what the
+    // replenishment DV is raised from. Tables: "01 - table/68". History: fims.status_change_log, status_for 'petty_cash_replenishment'.
+
+    public const REP_STATUS_FOR = 'petty_cash_replenishment';
+
+    private function nextReplenishmentNumber(): string
+    {
+        App\ExecuteScalar("SELECT pg_advisory_xact_lock(hashtext('fims.petty_cash_replenishments.replenishment_no'))", 'DB');
+
+        $prefix = 'REP-' . date('Y') . '-';
+        $len = strlen($prefix);
+        $last = (int) App\ExecuteScalar(
+            "SELECT COALESCE(MAX(CASE WHEN SUBSTRING(replenishment_no FROM " . ($len + 1) . ") ~ '^[0-9]{1,6}$'
+                                      THEN CAST(SUBSTRING(replenishment_no FROM " . ($len + 1) . ") AS INTEGER) END), 0)
+             FROM {$this->tableRep} WHERE LEFT(replenishment_no, {$len}) = " . $this->str($prefix),
+            'DB'
+        );
+
+        return $prefix . str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /** Replenishment records, newest first — one fund's (?petty_cash_fund_id) or all. Each with its PCV count and its RFA reference. */
+    public function fetchReplenishments(?int $fundId = null): array
+    {
+        try {
+            $where = $fundId ? 'r.petty_cash_fund_id = ' . (int) $fundId : 'TRUE';
+            $rows = App\ExecuteRows(
+                "SELECT r.replenishment_id, r.replenishment_no, r.petty_cash_fund_id, r.period_from, r.period_to, r.total_amount, r.status,
+                        r.allocation_id, r.created_at, pcf.pcf_number,
+                        (SELECT COUNT(*) FROM {$this->tableRepItem} i WHERE i.replenishment_id = r.replenishment_id AND i.status <> 'RETURNED') AS pcv_count,
+                        (SELECT COUNT(*) FROM {$this->tableRepItem} i WHERE i.replenishment_id = r.replenishment_id AND i.status = 'RETURNED') AS returned_count,
+                        " . self::FULL_NAME_SQL . " AS officer_name,
+                        rfa.request_referrence_no AS rfa_reference_no, rst.name AS rfa_status_name,
+                        (SELECT dv.dv_id FROM fims.disbursement_vouchers dv LEFT JOIN {$this->tableStatus} dvst ON dvst.id = dv.status_id
+                          WHERE r.allocation_id IS NOT NULL AND r.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                          ORDER BY dv.dv_id DESC LIMIT 1) AS dv_id,
+                        (SELECT dv.dv_no FROM fims.disbursement_vouchers dv LEFT JOIN {$this->tableStatus} dvst ON dvst.id = dv.status_id
+                          WHERE r.allocation_id IS NOT NULL AND r.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                          ORDER BY dv.dv_id DESC LIMIT 1) AS dv_no,
+                        (SELECT dvst.name FROM fims.disbursement_vouchers dv LEFT JOIN {$this->tableStatus} dvst ON dvst.id = dv.status_id
+                          WHERE r.allocation_id IS NOT NULL AND r.allocation_id = ANY(dv.rfa_allocation_ids) AND COALESCE(dvst.name, '') <> 'CANCELLED'
+                          ORDER BY dv.dv_id DESC LIMIT 1) AS dv_status_name
+                 FROM {$this->tableRep} r
+                 JOIN {$this->tableFund} pcf ON pcf.petty_cash_fund_id = r.petty_cash_fund_id
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = pcf.accountable_officer_id
+                 LEFT JOIN fims.budget_allocation rfa ON rfa.allocation_id = r.allocation_id
+                 LEFT JOIN {$this->tableStatus} rst ON rst.id = rfa.status_id
+                 WHERE {$where}
+                 ORDER BY r.replenishment_id DESC",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::fetchReplenishments ' . $e->getMessage());
+
+            return $this->fail('Failed to load the replenishments.');
+        }
+    }
+
+    /** One replenishment with its PCVs (pcv_ids, items[]) and the custodian / fund it belongs to — what the DV is prefilled from. */
+    public function fetchReplenishment(int $id): array
+    {
+        try {
+            $row = App\ExecuteRow(
+                "SELECT r.*, pcf.pcf_number, pcf.authorized_amount, " . self::FULL_NAME_SQL . " AS officer_name
+                 FROM {$this->tableRep} r
+                 JOIN {$this->tableFund} pcf ON pcf.petty_cash_fund_id = r.petty_cash_fund_id
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = pcf.accountable_officer_id
+                 WHERE r.replenishment_id = {$id}",
+                'DB'
+            );
+            if (!$row) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            // Every PCV of the record with what Accounting needs to review it: the PCV, its liquidation (granted vs actually paid, the documents) and the review so far.
+            $items = App\ExecuteRows(
+                "SELECT i.petty_cash_voucher_id, i.amount, i.status, i.chk_docs, i.chk_purpose, i.chk_no_claim, i.chk_no_dup, i.remarks,
+                        pcv.pcv_number, pcv.particulars, pcv.net_amount AS amount_granted, pcv.created_at AS pcv_date,
+                        lv.lv_number, lv.total_amount_paid, lv.multiple_node_id AS lv_node_id
+                 FROM {$this->tableRepItem} i
+                 JOIN {$this->table} pcv ON pcv.petty_cash_voucher_id = i.petty_cash_voucher_id
+                 LEFT JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
+                 WHERE i.replenishment_id = {$id} ORDER BY i.item_id",
+                'DB'
+            ) ?: [];
+            $files = new FileUploadServices();
+            foreach ($items as &$it) {
+                $names = array_filter(array_map(static fn ($p) => trim((string) ($p['expense_name'] ?? '')), $this->decodeJson($it['particulars'] ?? null)));
+                $it['particulars'] = implode('; ', $names);
+                $it['file_attachments'] = $files->attachmentsFor($it['lv_node_id'] ?? null);
+            }
+            unset($it);
+            $row['items'] = $items;
+            $row['pcv_ids'] = array_values(array_map(static fn ($i) => (int) $i['petty_cash_voucher_id'], array_filter($items, static fn ($i) => $i['status'] !== 'RETURNED')));
+
+            return ['success' => true, 'data' => $row];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::fetchReplenishment ' . $e->getMessage());
+
+            return $this->fail('Failed to load the replenishment.');
+        }
+    }
+
+    /**
+     * Save the replenishment the modal built (its "Create RFA" button): the fund, the period and the picked liquidated PCVs, as a FOR_RFA record
+     * that claims them. Every PCV must belong to the fund, be liquidated, and not already be claimed by another
+     * (non-cancelled) replenishment; the total is the sum of their actual amounts paid, worked out here — never taken from the client.
+     */
+    public function saveReplenishment(int $fundId, string $from, string $to, array $pcvIds, ?int $userId = null): array
+    {
+        $inTransaction = false;
+        try {
+            $re = '/^\d{4}-\d{2}-\d{2}$/';
+            if ($fundId <= 0 || !preg_match($re, $from) || !preg_match($re, $to) || $from > $to) {
+                return $this->fail('Pick a fund and a valid period.');
+            }
+            $pcvIds = array_values(array_unique(array_filter(array_map('intval', $pcvIds), static fn ($i) => $i > 0)));
+            if (!$pcvIds) {
+                return $this->fail('Pick at least one liquidated PCV to replenish.');
+            }
+            $fund = App\ExecuteRow("SELECT petty_cash_fund_id, pcf_number FROM {$this->tableFund} WHERE petty_cash_fund_id = {$fundId} AND deleted_at IS NULL", 'DB');
+            if (!$fund) {
+                return $this->fail("Petty cash fund #{$fundId} not found.");
+            }
+            $list = implode(',', $pcvIds);
+            $rows = App\ExecuteRows(
+                "SELECT pcv.petty_cash_voucher_id, pcv.pcv_number, lv.total_amount_paid
+                 FROM {$this->table} pcv
+                 JOIN fims.liquidations_voucher lv ON lv.source_type = 'PCV' AND lv.source_id = pcv.petty_cash_voucher_id
+                 WHERE pcv.petty_cash_voucher_id IN ({$list}) AND pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL",
+                'DB'
+            ) ?: [];
+            if (count($rows) !== count($pcvIds)) {
+                return $this->fail('Only liquidated PCVs of this fund can be replenished.');
+            }
+            $claimed = App\ExecuteRow(
+                "SELECT pcv.pcv_number, rp.replenishment_no FROM {$this->tableRepItem} ri
+                 JOIN {$this->tableRep} rp ON rp.replenishment_id = ri.replenishment_id AND rp.status <> 'CANCELLED' AND ri.status <> 'RETURNED'
+                 JOIN {$this->table} pcv ON pcv.petty_cash_voucher_id = ri.petty_cash_voucher_id
+                 WHERE ri.petty_cash_voucher_id IN ({$list}) LIMIT 1",
+                'DB'
+            );
+            if ($claimed) {
+                return $this->fail("{$claimed['pcv_number']} is already in replenishment {$claimed['replenishment_no']}.");
+            }
+            $total = 0.0;
+            foreach ($rows as $r) {
+                $total += round((float) $r['total_amount_paid'], 2);
+            }
+            $total = round($total, 2);
+            if ($total <= 0) {
+                return $this->fail('The selected PCVs have no amount to replenish.');
+            }
+            $status = 'DRAFT';
+
+            App\Execute('BEGIN', 'DB');
+            $inTransaction = true;
+            $no = $this->nextReplenishmentNumber();
+            $head = App\ExecuteRow(
+                "INSERT INTO {$this->tableRep} (replenishment_no, petty_cash_fund_id, period_from, period_to, total_amount, status)
+                 VALUES (" . $this->str($no) . ", {$fundId}, " . $this->str($from) . '::date, ' . $this->str($to) . "::date, {$total}, " . $this->str($status) . ')
+                 RETURNING replenishment_id',
+                'DB'
+            );
+            if (!$head) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return $this->fail('Failed to save the replenishment.');
+            }
+            $repId = (int) $head['replenishment_id'];
+            foreach ($rows as $r) {
+                App\Execute(
+                    "INSERT INTO {$this->tableRepItem} (replenishment_id, petty_cash_voucher_id, amount)
+                     VALUES ({$repId}, " . (int) $r['petty_cash_voucher_id'] . ', ' . round((float) $r['total_amount_paid'], 2) . ')',
+                    'DB'
+                );
+            }
+            App\Execute('COMMIT', 'DB');
+            $inTransaction = false;
+
+            GlobalService::logStatusChange(self::REP_STATUS_FOR, $repId, $status, $userId);
+
+            return ['success' => true, 'message' => "Replenishment {$no} created — raise its RFA next.",
+                'replenishment_id' => $repId, 'replenishment_no' => $no, 'status' => $status];
+        } catch (\Throwable $e) {
+            if ($inTransaction) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $ignored) {
+                }
+            }
+            App\LogError('PettyCashVoucherService::saveReplenishment ' . $e->getMessage());
+
+            return $this->fail('Failed to save the replenishment.');
+        }
+    }
+
+    /** DRAFT -> CANCELLED, while no RFA has been raised for it: its PCVs are free to be claimed again. */
+    public function cancelReplenishment(int $id, ?int $userId = null): array
+    {
+        try {
+            $row = App\ExecuteRow("SELECT replenishment_no, status, allocation_id FROM {$this->tableRep} WHERE replenishment_id = {$id}", 'DB');
+            if (!$row) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            if ($row['status'] !== 'DRAFT') {
+                return $this->fail('This replenishment can no longer be cancelled (it is ' . $row['status'] . ').');
+            }
+            if (!empty($row['allocation_id'])) {
+                return $this->fail('An RFA was already raised for this replenishment — it cannot be cancelled here.');
+            }
+            App\Execute("UPDATE {$this->tableRep} SET status = 'CANCELLED' WHERE replenishment_id = {$id}", 'DB');
+            GlobalService::logStatusChange(self::REP_STATUS_FOR, $id, 'CANCELLED', $userId);
+
+            return ['success' => true, 'message' => "Replenishment {$row['replenishment_no']} cancelled."];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::cancelReplenishment ' . $e->getMessage());
+
+            return $this->fail('Failed to cancel the replenishment.');
+        }
+    }
+
+    /** The RFA / LAA Memo Request page calls this once the RFA raised for a replenishment saves: records its allocation_id here. */
+    public function linkReplenishmentRfa(int $id, int $allocationId): array
+    {
+        try {
+            $row = App\ExecuteRow("SELECT replenishment_no, status, allocation_id FROM {$this->tableRep} WHERE replenishment_id = {$id}", 'DB');
+            if (!$row) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            if ($row['status'] !== 'DRAFT') {
+                return $this->fail('An RFA can only be raised for a Draft replenishment (this one is ' . $row['status'] . ').');
+            }
+            if ($allocationId <= 0 || !App\ExecuteScalar("SELECT 1 FROM fims.budget_allocation WHERE allocation_id = {$allocationId}", 'DB')) {
+                return $this->fail('That RFA was not found.');
+            }
+            App\Execute("UPDATE {$this->tableRep} SET allocation_id = {$allocationId} WHERE replenishment_id = {$id}", 'DB');
+
+            return ['success' => true, 'message' => "RFA linked to replenishment {$row['replenishment_no']}."];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::linkReplenishmentRfa ' . $e->getMessage());
+
+            return $this->fail('Failed to link the RFA.');
+        }
+    }
+
+    /**
+     * "Submit to Accounting": once the replenishment's RFA has been turned into a DV and that DV is RELEASED, the custodian sends the record to
+     * Accounting (DRAFT -> FOR_REVIEW), which then verifies each PCV on the Replenishment Review tab.
+     */
+    public function submitReplenishmentToAccounting(int $id, ?int $userId = null): array
+    {
+        try {
+            $row = App\ExecuteRow("SELECT replenishment_no, status, allocation_id FROM {$this->tableRep} WHERE replenishment_id = {$id}", 'DB');
+            if (!$row) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            if ($row['status'] !== 'DRAFT') {
+                return $this->fail('Only a Draft replenishment can be submitted to Accounting (this one is ' . $row['status'] . ').');
+            }
+            if (empty($row['allocation_id'])) {
+                return $this->fail('Raise the RFA and its DV first.');
+            }
+            $released = App\ExecuteScalar(
+                "SELECT 1 FROM fims.disbursement_vouchers dv JOIN {$this->tableStatus} dvst ON dvst.id = dv.status_id AND dvst.name = 'RELEASED'
+                  WHERE " . (int) $row['allocation_id'] . ' = ANY(dv.rfa_allocation_ids) LIMIT 1',
+                'DB'
+            );
+            if (!$released) {
+                return $this->fail('The replenishment DV must be Released before it can be submitted to Accounting.');
+            }
+            App\Execute("UPDATE {$this->tableRep} SET status = 'FOR_REVIEW' WHERE replenishment_id = {$id}", 'DB');
+            GlobalService::logStatusChange(self::REP_STATUS_FOR, $id, 'FOR_REVIEW', $userId);
+
+            return ['success' => true, 'message' => "Replenishment {$row['replenishment_no']} submitted to Accounting."];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::submitReplenishmentToAccounting ' . $e->getMessage());
+
+            return $this->fail('Failed to submit the replenishment.');
+        }
+    }
+
+    // ───────────────────────── Accounting review (step 10) ─────────────────────────
+    // The Replenishment Review tab: per PCV, Accounting ticks the four checks and may RETURN it for compliance (it leaves the replenishment and
+    // is free to be claimed again); Approve then moves the remaining PCVs on — the approved total is what the RFA is raised for.
+
+    private function boolSql(mixed $v): string
+    {
+        return filter_var($v, FILTER_VALIDATE_BOOLEAN) ? 'TRUE' : 'FALSE';
+    }
+
+    /** The replenishment's total, re-worked from the PCVs that are still in it (not returned). */
+    private function refreshReplenishmentTotal(int $id): float
+    {
+        $total = round((float) App\ExecuteScalar("SELECT COALESCE(SUM(amount), 0) FROM {$this->tableRepItem} WHERE replenishment_id = {$id} AND status <> 'RETURNED'", 'DB'), 2);
+        App\Execute("UPDATE {$this->tableRep} SET total_amount = {$total} WHERE replenishment_id = {$id}", 'DB');
+
+        return $total;
+    }
+
+    /** Return one PCV for compliance. Body: remarks (required) + the four checks as ticked so far. */
+    public function returnReplenishmentItem(int $id, int $pcvId, string $remarks, array $checks, ?int $userId = null): array
+    {
+        try {
+            $remarks = trim($remarks);
+            if ($remarks === '') {
+                return $this->fail('Say what the custodian must comply with.');
+            }
+            $rep = App\ExecuteRow("SELECT replenishment_no, status FROM {$this->tableRep} WHERE replenishment_id = {$id}", 'DB');
+            if (!$rep) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            if ($rep['status'] !== 'FOR_REVIEW') {
+                return $this->fail('Only a replenishment that is For Review can be reviewed (this one is ' . $rep['status'] . ').');
+            }
+            $item = App\ExecuteRow("SELECT i.item_id, i.status, pcv.pcv_number FROM {$this->tableRepItem} i JOIN {$this->table} pcv ON pcv.petty_cash_voucher_id = i.petty_cash_voucher_id
+                                    WHERE i.replenishment_id = {$id} AND i.petty_cash_voucher_id = {$pcvId}", 'DB');
+            if (!$item) {
+                return $this->fail('That PCV is not part of this replenishment.');
+            }
+            if ($item['status'] === 'RETURNED') {
+                return $this->fail("{$item['pcv_number']} was already returned.");
+            }
+            App\Execute(
+                "UPDATE {$this->tableRepItem} SET status = 'RETURNED', remarks = " . $this->str($remarks) . ',
+                        chk_docs = ' . $this->boolSql($checks['docs'] ?? false) . ', chk_purpose = ' . $this->boolSql($checks['purpose'] ?? false) . ',
+                        chk_no_claim = ' . $this->boolSql($checks['no_claim'] ?? false) . ', chk_no_dup = ' . $this->boolSql($checks['no_dup'] ?? false)
+                . " WHERE item_id = " . (int) $item['item_id'],
+                'DB'
+            );
+            $this->refreshReplenishmentTotal($id);
+            GlobalService::logStatusChange(self::REP_STATUS_FOR, $id, 'ITEM_RETURNED', $userId, "{$item['pcv_number']}: {$remarks}");
+
+            $left = (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableRepItem} WHERE replenishment_id = {$id} AND status <> 'RETURNED'", 'DB');
+            if ($left === 0) {
+                App\Execute("UPDATE {$this->tableRep} SET status = 'RETURNED' WHERE replenishment_id = {$id}", 'DB');
+                GlobalService::logStatusChange(self::REP_STATUS_FOR, $id, 'RETURNED', $userId, 'Every PCV was returned for compliance.');
+
+                return ['success' => true, 'message' => "{$item['pcv_number']} returned — that was the last PCV, so {$rep['replenishment_no']} is returned to the custodian.", 'status' => 'RETURNED'];
+            }
+
+            return ['success' => true, 'message' => "{$item['pcv_number']} returned for compliance.", 'status' => 'FOR_REVIEW'];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::returnReplenishmentItem ' . $e->getMessage());
+
+            return $this->fail('Failed to return the PCV.');
+        }
+    }
+
+    /** Approve the replenishment: the PCVs not returned are approved (their checks saved), the total is re-worked, and it can go on to the RFA. $checks = [pcvId => {docs, purpose, no_claim, no_dup}]. */
+    public function approveReplenishment(int $id, array $checks, ?int $userId = null): array
+    {
+        try {
+            $rep = App\ExecuteRow("SELECT replenishment_no, status FROM {$this->tableRep} WHERE replenishment_id = {$id}", 'DB');
+            if (!$rep) {
+                return $this->fail("Replenishment #{$id} not found.");
+            }
+            if ($rep['status'] !== 'FOR_REVIEW') {
+                return $this->fail('Only a replenishment that is For Review can be approved (this one is ' . $rep['status'] . ').');
+            }
+            $open = App\ExecuteRows("SELECT petty_cash_voucher_id FROM {$this->tableRepItem} WHERE replenishment_id = {$id} AND status <> 'RETURNED'", 'DB') ?: [];
+            if (!$open) {
+                return $this->fail('Every PCV was returned — there is nothing to approve.');
+            }
+            foreach ($open as $o) {
+                $pid = (int) $o['petty_cash_voucher_id'];
+                $c = is_array($checks[$pid] ?? null) ? $checks[$pid] : [];
+                App\Execute(
+                    "UPDATE {$this->tableRepItem} SET status = 'APPROVED', chk_docs = " . $this->boolSql($c['docs'] ?? false) . ', chk_purpose = ' . $this->boolSql($c['purpose'] ?? false)
+                    . ', chk_no_claim = ' . $this->boolSql($c['no_claim'] ?? false) . ', chk_no_dup = ' . $this->boolSql($c['no_dup'] ?? false)
+                    . " WHERE replenishment_id = {$id} AND petty_cash_voucher_id = {$pid}",
+                    'DB'
+                );
+            }
+            $total = $this->refreshReplenishmentTotal($id);
+            App\Execute("UPDATE {$this->tableRep} SET status = 'APPROVED' WHERE replenishment_id = {$id}", 'DB');
+            GlobalService::logStatusChange(self::REP_STATUS_FOR, $id, 'APPROVED', $userId);
+
+            return ['success' => true, 'message' => "Replenishment {$rep['replenishment_no']} verified for " . number_format($total, 2) . '.', 'total_amount' => $total];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashVoucherService::approveReplenishment ' . $e->getMessage());
+
+            return $this->fail('Failed to approve the replenishment.');
         }
     }
 }

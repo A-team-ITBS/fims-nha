@@ -48,6 +48,68 @@ $app->get('/petty-cash-vouchers/replenishment-summary', function ($request, $res
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// ── Replenishment records (step 9) — PettyCashVoucherService, "01 - table/68" ─────────────────────────────────────────────
+$pcvRepRoute = static function ($app, string $method, string $path, callable $run) use ($accessMiddleware, $jwtMiddleware) {
+    $app->{$method}($path, function ($request, $response, $args) use ($run, $method, $path) {
+        try {
+            $userId = (int) $request->getAttribute('user_id');
+            $result = $run($request, $args, $userId > 0 ? $userId : null);
+
+            return $response->withJson($result, $result['success'] ? ($method === 'post' ? 201 : 200) : 400);
+        } catch (\Exception $e) {
+            LogError(strtoupper($method) . ' ' . $path . ' ' . $e->getMessage());
+
+            return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+        }
+    })->add($accessMiddleware)->add($jwtMiddleware);
+};
+
+// A fund's replenishment records (?petty_cash_fund_id=), or all of them
+$pcvRepRoute($app, 'get', '/petty-cash-vouchers/replenishments', static function ($request) use ($PettyCashVoucherService) {
+    $fundId = (int) ($request->getQueryParams()['petty_cash_fund_id'] ?? 0);
+
+    return $PettyCashVoucherService->fetchReplenishments($fundId > 0 ? $fundId : null);
+});
+// One record with its PCVs — what the replenishment DV is prefilled from
+$pcvRepRoute($app, 'get', '/petty-cash-vouchers/replenishments/{id}', static function ($request, $args) use ($PettyCashVoucherService) {
+    return $PettyCashVoucherService->fetchReplenishment((int) $args['id']);
+});
+// Save what the Replenish modal selected (its "Create RFA" button) — body: { petty_cash_fund_id, from, to, pcv_ids: [] }
+$pcvRepRoute($app, 'post', '/petty-cash-vouchers/replenishments', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->saveReplenishment(
+        (int) ($b['petty_cash_fund_id'] ?? 0), (string) ($b['from'] ?? ''), (string) ($b['to'] ?? ''),
+        is_array($b['pcv_ids'] ?? null) ? $b['pcv_ids'] : [], $userId
+    );
+});
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/cancel', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    return $PettyCashVoucherService->cancelReplenishment((int) $args['id'], $userId);
+});
+// Accounting review. Return one PCV for compliance — body: { petty_cash_voucher_id, remarks, checks: {docs, purpose, no_claim, no_dup} }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/submit', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    return $PettyCashVoucherService->submitReplenishmentToAccounting((int) $args['id'], $userId);
+});
+
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/return-item', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->returnReplenishmentItem((int) $args['id'], (int) ($b['petty_cash_voucher_id'] ?? 0), (string) ($b['remarks'] ?? ''),
+        is_array($b['checks'] ?? null) ? $b['checks'] : [], $userId);
+});
+// Approve the PCVs not returned — body: { checks: { "<pcv id>": {docs, purpose, no_claim, no_dup}, … } }
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/approve', static function ($request, $args, $userId) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->approveReplenishment((int) $args['id'], is_array($b['checks'] ?? null) ? $b['checks'] : [], $userId);
+});
+// Body: { allocation_id } — written back by the RFA / LAA Memo Request page once the RFA raised for the replenishment saves
+$pcvRepRoute($app, 'patch', '/petty-cash-vouchers/replenishments/{id}/rfa', static function ($request, $args) use ($PettyCashVoucherService) {
+    $b = $request->getParsedBody() ?: [];
+
+    return $PettyCashVoucherService->linkReplenishmentRfa((int) $args['id'], (int) ($b['allocation_id'] ?? 0));
+});
+
 // The registry list: page, limit + the filters above. `summary` covers every matching row.
 $app->get('/petty-cash-vouchers/list', function ($request, $response, $args) use ($PettyCashVoucherService, $pettyCashVoucherFilters) {
     try {

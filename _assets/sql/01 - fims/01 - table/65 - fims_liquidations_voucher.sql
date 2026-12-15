@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS fims.liquidations_voucher (
     returned_date             DATE,
     return_received           BOOLEAN       NOT NULL DEFAULT FALSE,
 
+    -- Supporting documents (OR / SI scans etc.): one upload batch (fims.file_attachments -> fims.ip_filemeta)
+    multiple_node_id          UUID,
+
     liquidated_by_name        VARCHAR(255),
     liquidated_by_position    VARCHAR(255),
 
@@ -32,6 +35,9 @@ CREATE TABLE IF NOT EXISTS fims.liquidations_voucher (
     updated_at                TIMESTAMPTZ   DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (source_type, source_id)
 );
+
+-- (for a database where the table already exists without the documents column)
+ALTER TABLE fims.liquidations_voucher ADD COLUMN IF NOT EXISTS multiple_node_id UUID;
 
 COMMENT ON TABLE fims.liquidations_voucher IS 'Liquidation of a PCV or DV: actual amount + OR/SI per expense line, excess cash return / additional reimbursement';
 
