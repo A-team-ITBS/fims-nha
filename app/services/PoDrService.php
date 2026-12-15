@@ -42,6 +42,12 @@ class PoDrService
     ];
 
     /**
+     * Supplies accounts (Inventory Held for Consumption: Office, Electrical, Janitorial, Medical / Dental / Laboratory Supplies, Construction Materials): also offered in the Account Code picker, after the property
+     * accounts. NOT in PRIORITY_ACCOUNTS: a supplies row never needs items (needsItems() / the form's AMP_ITEM_ACCOUNTS stay property-only).
+     */
+    private const SUPPLIES_ACCOUNTS = ['1-04-04-010-01', '1-04-04-010-02', '1-04-04-010-03', '1-04-04-070', '1-04-04-130'];   // + Medical, Dental and Laboratory Supplies, Construction Materials
+
+    /**
      * Does this account row need items? Only a row of ITEM_MIN_AMOUNT or more whose account is a property / equipment category
      * (PRIORITY_ACCOUNTS, or a sub-ledger of one, e.g. 1-06-05-020-01). Any other account — whatever the amount — has no item validation.
      */
@@ -576,13 +582,15 @@ class PoDrService
             // With nothing typed, ONLY the property / equipment accounts (PRIORITY_ACCOUNTS and their sub-ledgers) are offered; once the
             // user types, the whole chart of accounts is searched (the property accounts still come first).
             $prio = implode(',', array_map(fn($c) => $this->q($c), self::PRIORITY_ACCOUNTS));
+            $sup  = implode(',', array_map(fn($c) => $this->q($c), self::SUPPLIES_ACCOUNTS));      // offered too (after the property accounts)
             if (trim($search) === '' && !$all) {   // $all: every account is offered even with nothing typed (the pro-forma of the Property Records page)
-                $where .= " AND (c.account_code IN ({$prio}) OR p.account_code IN ({$prio}))";
+                $where .= " AND (c.account_code IN ({$prio}, {$sup}) OR p.account_code IN ({$prio}, {$sup}))";
             }
             $rows = App\ExecuteRows(
                 "SELECT account_code, account_title FROM (
                     SELECT DISTINCT ON (c.account_code) c.account_code, c.account_title,
-                           CASE WHEN c.account_code IN ({$prio}) OR p.account_code IN ({$prio}) THEN 0 ELSE 1 END AS prio
+                           CASE WHEN c.account_code IN ({$prio}) OR p.account_code IN ({$prio}) THEN 0
+                                WHEN c.account_code IN ({$sup}) OR p.account_code IN ({$sup}) THEN 1 ELSE 2 END AS prio
                       FROM fims.chart_of_accounts c
                       LEFT JOIN fims.chart_of_accounts p ON p.account_id = c.parent_account_id
                      WHERE {$where}
