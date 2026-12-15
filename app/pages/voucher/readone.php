@@ -26,6 +26,11 @@ $_vr_userRow        = $_vr_currentUserId > 0
     : null;
 $_vr_isSysAdmin    = !$_vr_userRow || SameText((string) $_vr_userRow['user_level_id'], '-1');
 $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
+// Which role cards this user sees ($_vf_showBoxA / $_vf_showBoxB / $_vf_showAcct) — the SAME cards the add / edit form shows while the DV is a draft;
+// once it is submitted they live here (the View modal is the DV's form from FMD on).
+if (!isset($_vf_showBoxA)) {
+    include __DIR__ . '/card-roles.php';
+}
 ?>
 
 <style>
@@ -93,6 +98,20 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-a-f dd { font-size:var(--fs-md); font-weight: 600; color: var(--afims-text, #1e293b); margin: 2px 0 0; word-break: break-word; }
 #vr-root .vr-a-full { grid-column: 1 / -1; }
 #vr-root .vr-fund-select { width: 100%; max-width: 520px; height: 40px; padding: 0 36px 0 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background-color: var(--afims-surface, #fff); color: var(--afims-text, #1e293b); font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+/* Role cards (Certification Box A, Obligation / Object Code Box B, Funds Certification, Pre-Audit Checklist, Journal, Accounting Certification) */
+#vr-root .vr-rc-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
+#vr-root .vr-rc-tbl td { padding: 8px 6px; border-bottom: 1px solid var(--afims-border, #E4ECF2); vertical-align: middle; }
+#vr-root .vr-rc-tbl tr:last-child td { border-bottom: none; }
+#vr-root .vr-rc-tbl td:first-child { width: 40px; color: var(--afims-text-muted, #62657E); }
+#vr-root .vr-rc-tbl td:last-child { width: 46%; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+#vr-root .vr-rc-tbl td:last-child input { width: 100%; box-sizing: border-box; font: inherit; font-weight: 400; padding: 8px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #fff); color: var(--afims-text, #1e293b); }
+#vr-root .vr-rc-tbl td:last-child input.vr-rc-amt { text-align: right; font-variant-numeric: tabular-nums; }
+#vr-root .vr-rc-tbl tr.vr-rc-total td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
+#vr-root .vr-rc-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: var(--fs-base); cursor: pointer; }
+#vr-root .vr-rc-check:first-child { margin-top: 0; }
+#vr-root .vr-rc-check input { margin-top: 3px; flex: none; }
+#vr-root .vr-rc-hint { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+#vr-root .vr-rc-sub { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--afims-border, #E4ECF2); }
 #vr-root .vr-fund-select:focus { outline: none; border-color: var(--afims-primary, #0B2C7A); box-shadow: 0 0 0 3px var(--afims-primary-soft, rgba(11,44,122,.12)); }
 #vr-root .vr-fund-bal { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background: var(--afims-surface-alt, #F5F8FB); font-size: var(--fs-sm); font-weight: 500; color: var(--afims-text-muted, #62657E); }
 #vr-root .vr-fund-bal b { font-size: var(--fs-md); font-weight: 700; color: var(--afims-text, #1e293b); }
@@ -386,6 +405,10 @@ const VR_CURRENT_USER_ID = <?= json_encode($_vr_currentUserId) ?>;
 const VR_RC_ID           = <?= json_encode($_vr_rcId) ?>;
 // Mirrors DisbursementVoucherService::STAGE_HOLDER_RC — UX only, server is authoritative.
 const VR_STAGE_HOLDER_RC = { FOR_FMD_REVIEW: '013', FOR_ACCOUNTING: '012', FOR_DIVISION_MANAGER: '012', FOR_DEPARTMENT_MANAGER: '012', FOR_TREASURY: '014' };
+// Role cards (card-roles.php): Box A = Originating, Box B = FMD, Acct = Accounting — each + superadmin. Display only.
+const VR_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;
+const VR_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;
+const VR_SHOW_ACCT  = <?= $_vf_showAcct ? 'true' : 'false' ?>;
 const $vr = id => document.getElementById(id);
 let vr_id  = 0;
 let vr_dv  = null;
@@ -400,6 +423,7 @@ function vr_authFetch(url, opts = {}) {
 async function vr_open(id) {
     vr_id = Number(id) || 0;
     if (!vr_id) return;
+    if (vr_rcDvId !== vr_id) { vr_rc = {}; vr_rcBb = null; vr_rcBbKey = ''; vr_rcDvId = vr_id; }   // typed card values live for this voucher only
     $vr('vr-overlay').classList.add('open');
     $vr('vr-body').innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>';
     $vr('vr-actions').innerHTML = '';
@@ -581,14 +605,12 @@ function vr_render(dv) {
     const eEntriesHtml = eHiddenStage ? '' : (vje_visible(dv) ? vje_entriesCard(dv) : vje_groupedEntriesCard(dv));
     // One entry section, not two: once Accounting has entries (editable grid, or the saved/grouped table) THAT is section D;
     // before that — and for a regular DV with nothing saved — section D is the auto-generated preview built from the DV.
-    const dSection = eEntriesHtml ? `
+    // Accounting Entry (Box B) is Accounting's (and superadmin's): nobody else sees it.
+    const dSection = !VR_SHOW_ACCT ? '' : eEntriesHtml ? `
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry</p>
+            <p class="vr-doc-section-hdr">Accounting Entry (Box B)</p>
             ${eEntriesHtml}
         </div>` : vr_acctEntryHtml(dv);
-    // A monthly Remittance DV's lettering with its section C (taxes and deductions) hidden: Accounting Entry is C, Supporting Documents D — or C itself while there is no
-    // Accounting Entry section yet (Draft / FMD / Returned). Every other DV: B Fund Source, C Amount, D Taxes, E Accounting Entry, F Supporting Documents.
-    const suppLetter = dv.dv_remit ? (dSection ? 'D' : 'C') : 'F';
 
 
 
@@ -602,7 +624,7 @@ function vr_render(dv) {
         <!-- ══ A. VOUCHER INFORMATION — same grouping as app/pages/voucher/form.php's own
              section A: Claimant/RFA, DV No./Date, Particulars. ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">A. Voucher Information</p>
+            <p class="vr-doc-section-hdr">Voucher Information</p>
             <div class="vr-card">
                 ${dv.dv_remit
                     // The monthly Remittance DV from the Remittance List: only what its form shows — DV Date and Payee Name side by side, then Particulars — each in
@@ -626,18 +648,14 @@ function vr_render(dv) {
             </div>
         </div>
 
-        <!-- ══ B. FUND SOURCE — CO: the SARO and its bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Not on a monthly Remittance DV. ══ -->
-        ${dv.dv_remit ? '' : `<div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">B. Fund Source</p>
-            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div></div>
-        </div>`}
-
-        <!-- ══ B. AMOUNT AND VAT COMPUTATION — the RFA Breakdown plus the optional VAT-withheld
-             computation. Taxes (ATC) and other deductions are section C.
-             The monthly Remittance DV has neither: its B is "Amount to Remit" — a row per tax that opens its ATC rows, and the total to remit
-             (vr_remitScheduleHtml()), the same as the Create DV form on the Remittance List page. Every other DV keeps "Amount and VAT Computation". ══ -->
+        <!-- ══ COMPUTATION — the RFA Breakdown plus the optional VAT-withheld computation, with the Taxes (ATC) and other deductions
+             and the Net amount right under it (the same layout as the entry form's Computation — no separate "Taxes and Other Deductions" heading).
+             The monthly Remittance DV's is "Amount to Remit" — a row per tax that opens its ATC rows, and the total to remit
+             (vr_remitScheduleHtml()), the same as the Create DV form on the Remittance List page. It has no deductions to add (the taxes it pays ARE
+             its amount), so its taxes block is rendered HIDDEN, not left out: the Accounting grid's setup (vje_init) and its totals
+             (vje_recalcDeductions) read the elements in it, and without them the entries grid would stay empty. ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'B. Amount to Remit' : 'C. Amount and VAT Computation'}</p>
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'Amount to Remit' : 'Computation'}</p>
             ${dv.dv_remit
                 // The VAT / deductions editor is still RENDERED for it, hidden (as for a payroll DV): vje_init() loads the deduction rows into it before the Accounting
                 // Entries lines, and without it that throws and the entries grid stays empty — the DV would show no accounting entry at all.
@@ -646,35 +664,40 @@ function vr_render(dv) {
                 ${breakdownHtml}
                 ${vatHtml}
             </div>` : '')}
+            <div${dv.dv_remit ? ' style="display:none;"' : ''}>
+                <div class="vr-card vr-b-card"${dv.dv_remit ? '' : ' style="margin-top:14px;"'}>
+                    ${taxesHtml}
+                    <div class="vr-net-row"><span>Net amount</span><b id="vr-sum-net-vis">${vr_peso(dv.net_amount)}</b></div>
+                </div>
+                <table class="vr-doc-summary-table" style="display:none;">
+                    <tr><td>Gross Amount</td><td>${vr_peso(dv.gross_amount)}</td></tr>
+                    <tr><td>Less: Total Deductions</td><td id="vr-sum-ded">${vr_peso(totalDeductions)}</td></tr>
+                    <tr><td>Less: Withholding Tax (ATC)</td><td id="vr-sum-wh">${vr_peso((dv.atc_lines ?? []).reduce((s, a) => s + (Number(a.withholding_tax) || 0), 0))}</td></tr>
+                    <tr class="vr-doc-summary-final"><td>Net Amount Payable</td><td id="vr-sum-net">${vr_peso(dv.net_amount)}</td></tr>
+                </table>
+                ${dv.remarks ? `<p class="vr-particulars" style="margin:14px 0 0;"><strong>Remarks:</strong> ${vr_esc(dv.remarks)}</p>` : ''}
+            </div>
         </div>
 
-        <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions,
-             plus the Gross/Less/Net Amount Payable summary.
-             The monthly Remittance DV has no deductions to add (the taxes it pays ARE its amount), so its view hides this section — hidden, not left out: the Accounting
-             grid's setup (vje_init) and its totals (vje_recalcDeductions) read the elements in here, and without them the entries grid would stay empty. ══ -->
-        <div class="vr-doc-section"${dv.dv_remit ? ' style="display:none;"' : ''}>
-            <p class="vr-doc-section-hdr">D. Taxes and Other Deductions</p>
-            <div class="vr-card vr-b-card">
-                ${taxesHtml}
-                <div class="vr-net-row"><span>Net amount</span><b id="vr-sum-net-vis">${vr_peso(dv.net_amount)}</b></div>
-            </div>
-            <table class="vr-doc-summary-table" style="display:none;">
-                <tr><td>Gross Amount</td><td>${vr_peso(dv.gross_amount)}</td></tr>
-                <tr><td>Less: Total Deductions</td><td id="vr-sum-ded">${vr_peso(totalDeductions)}</td></tr>
-                <tr><td>Less: Withholding Tax (ATC)</td><td id="vr-sum-wh">${vr_peso((dv.atc_lines ?? []).reduce((s, a) => s + (Number(a.withholding_tax) || 0), 0))}</td></tr>
-                <tr class="vr-doc-summary-final"><td>Net Amount Payable</td><td id="vr-sum-net">${vr_peso(dv.net_amount)}</td></tr>
-            </table>
-            ${dv.remarks ? `<p class="vr-particulars" style="margin:14px 0 0;"><strong>Remarks:</strong> ${vr_esc(dv.remarks)}</p>` : ''}
-        </div>
+        <!-- ══ B. FUNDS CERTIFICATION — FMD's (and superadmin's): the fund source sits inside it (no "Fund Source" heading) — CO: the SARO and its
+             bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Other units still see it as "B. Fund Source".
+             Not on a monthly Remittance DV. ══ -->
+        ${dv.dv_remit ? '' : (VR_SHOW_BOX_B ? vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) : '') + `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">${VR_SHOW_BOX_B ? 'Funds Certification' : 'Fund Source'}</p>
+            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${VR_SHOW_BOX_B ? vr_rcFundsCertHtml(dv) : ''}</div>
+        </div>`}
 
         <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
         ${dSection}
 
         <!-- ══ E. SUPPORTING DOCUMENTS ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${suppLetter}. Supporting Documents</p>
+            <p class="vr-doc-section-hdr">Supporting Documents</p>
             ${attachmentsHtml || '<p class="vr-hint" style="margin:0;">None — no supporting documents attached.</p>'}
         </div>
+
+        ${VR_SHOW_BOX_A ? vr_rcBoxAHtml(dv) : ''}
+        ${VR_SHOW_ACCT && !eHiddenStage ? vr_rcPreAuditHtml(dv) + vr_rcJournalHtml(dv) + vr_rcAcctCertHtml(dv) : ''}
 
 
         ${vr_reviewHistoryHtml(dv.status_history)}
@@ -693,6 +716,7 @@ function vr_render(dv) {
 
     vr_renderActions(dv);
     if (vje_visible(dv)) vje_init(dv);
+    vr_rcInit(dv);
 }
 
 /* One or more RFAs this DV was drawn against (see app/pages/voucher/form.php's multi-select) —
@@ -888,6 +912,209 @@ async function vr_saveFundBank(id) {
     } catch (e) {
         alert(e.message);
     }
+}
+
+/* ══ ROLE CARDS — the add / edit form's cards (form.php), carried here once the DV is submitted: Certification (Box A) — Originating;
+   Obligation + Object Code (Box B) and Funds Certification — FMD; Pre-Audit Checklist, Journal, Accounting Certification — Accounting
+   (each + superadmin; card-roles.php). Typed in for now, NOT saved with the voucher: the values live in vr_rc while this voucher is open and
+   the names / Obligation figures typed here go to the preview and the print (prp_dvPayload() reads vr_dv.cert_officer_name, fmd_officer_name,
+   accountant_name, box_b). The Obligation figures are read from GET voucher/box-b (the COB line(s) of the DV's RFA(s)). ══ */
+let vr_rc = {}, vr_rcDvId = 0, vr_rcBb = null, vr_rcBbKey = '', vr_rcTimer = null;
+const VR_RC_PREVIEW_KEYS = /^(a_name|a_title|fc_name|ac_name|bb_)/;
+function vr_rcNum(v) { return Number(String(v ?? '').replace(/[^0-9.-]/g, '')) || 0; }
+function vr_rcRfaIds(dv) { return (dv.rfas || []).map(r => Number(r.allocation_id)).filter(Boolean); }
+function vr_rcDvAmount(dv) { return Number(dv.gross_amount) || 0; }
+function vr_rcIn(label, key, extra = {}) {   // a typed text input of a role card
+    const v = vr_rc[key] ?? '';
+    return `<div class="vje-fg"><label>${label}</label><input type="${extra.type || 'text'}" data-rc="${key}" value="${vr_esc(v)}" ${extra.ph ? `placeholder="${vr_esc(extra.ph)}"` : ''} ${extra.ro ? 'readonly tabindex="-1"' : ''} autocomplete="off" oninput="vr_rcInput(this)"></div>`;
+}
+function vr_rcCheck(key, html, checked) {
+    const on = vr_rc[key] !== undefined ? !!vr_rc[key] : !!checked;
+    return `<label class="vr-rc-check"><input type="checkbox" data-rc="${key}" ${on ? 'checked' : ''} onchange="vr_rcInput(this)"><span>${html}</span></label>`;
+}
+function vr_rcBoxAHtml(dv) {
+    return `<div class="vr-doc-section" id="vr-rc-box-a">
+        <p class="vr-doc-section-hdr">Certification (Box A)</p>
+        <div class="vr-card">
+            <div class="vje-grid2">${vr_rcIn('Certifying Officer <span style="color:#DC2626;">*</span>', 'a_name', { ph: 'Full name' })}${vr_rcIn('Designation <span style="color:#DC2626;">*</span>', 'a_title', { ph: 'e.g. Regional Manager, NCR-North' })}</div>
+            ${vr_rcCheck('a_ok', '<strong>Certified:</strong> expenses / cash advance necessary, lawful and incurred under my direct supervision.', false)}
+        </div></div>`;
+}
+/* Box B's figures: what FMD typed (vr_rc.bb_*), else what GET voucher/box-b gave (vr_rcBb). */
+function vr_rcBbVal(k) {
+    if (vr_rc['bb_' + k] !== undefined) return vr_rc['bb_' + k];
+    const d = vr_rcBb; if (!d) return '';
+    return { source: d.program_source || '', fund: d.source_of_fund || '', cob: vr_fmtNum(d.approved_cob), obl: vr_fmtNum(d.obligated), disb: vr_fmtNum(d.disbursement) }[k] ?? '';
+}
+function vr_rcBoxBHtml(dv) {
+    const num = (k, id) => `<input type="text" id="${id}" class="vr-rc-amt" data-rc="bb_${k}" data-money="1" inputmode="decimal" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" oninput="vr_rcInput(this)" onchange="vr_rcMoney(this)">`;
+    const txt = (k, id) => `<input type="text" id="${id}" data-rc="bb_${k}" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" oninput="vr_rcInput(this)">`;
+    return `<div class="vr-doc-section" id="vr-rc-box-b">
+        <p class="vr-doc-section-hdr">Obligation (Box B)</p>
+        <p class="vr-hint" style="margin:0 0 10px;">Filled in by FIMS from the COB and RFA records. FMD checks each figure and may correct it.</p>
+        <div class="vr-card"><table class="vr-rc-tbl"><tbody>
+            <tr><td>1</td><td>Program Source</td><td>${txt('source', 'vr-bb-source')}</td></tr>
+            <tr><td>2</td><td>Approved COB</td><td>${num('cob', 'vr-bb-cob')}</td></tr>
+            <tr><td>3</td><td>Less: Obligated for the Year</td><td>${num('obl', 'vr-bb-obl')}</td></tr>
+            <tr class="vr-rc-total"><td>4</td><td>Available Amount</td><td id="vr-bb-avail">₱ 0.00</td></tr>
+            <tr><td>5</td><td>Disbursement for the year</td><td>${num('disb', 'vr-bb-disb')}</td></tr>
+            <tr><td>6</td><td>Add: This Current DV</td><td id="vr-bb-dvamt">₱ 0.00</td></tr>
+            <tr class="vr-rc-total"><td>7</td><td>Total</td><td id="vr-bb-total">₱ 0.00</td></tr>
+            <tr><td>8</td><td>Source of Fund</td><td>${txt('fund', 'vr-bb-fund')}</td></tr>
+        </tbody></table><p class="vr-rc-hint" id="vr-bb-note"></p></div></div>`;
+}
+function vr_rcObjCodeHtml(dv) {
+    return `<div class="vr-doc-section" id="vr-rc-objcode">
+        <p class="vr-doc-section-hdr">Object Code (Box B)</p>
+        <div class="vr-card"><table class="vr-rc-tbl"><tbody>
+            <tr><td>1</td><td>DV number</td><td id="vr-oc-dv">—</td></tr>
+            <tr><td>2</td><td>RFA selected</td><td id="vr-oc-rfa">—</td></tr>
+            <tr><td>3</td><td>RFA amount</td><td id="vr-oc-amt">₱ 0.00</td></tr>
+            <tr><td>4</td><td>Less: This Current DV</td><td id="vr-oc-dvamt">₱ 0.00</td></tr>
+            <tr class="vr-rc-total"><td>5</td><td>Balance <small style="font-weight:400;color:var(--afims-text-muted,#62657E);">(RFA balance less this DV)</small></td><td id="vr-oc-bal">₱ 0.00</td></tr>
+        </tbody></table></div></div>`;
+}
+/* Funds Certification — sits inside the "B. Funds Certification" card under the fund source (SARO / bank account). */
+function vr_rcFundsCertHtml(dv) {
+    return `<div class="vr-rc-sub">
+        <div class="vje-grid2">${vr_rcIn('Certifying Officer <span style="color:#DC2626;">*</span>', 'fc_name', { ph: 'Department Manager, FMD' })}${vr_rcIn('Remarks (required when returning)', 'fc_remarks', { ph: 'e.g. Missing billing statement' })}</div>
+        ${vr_rcCheck('fc_ok', `<strong>Certified:</strong> adequate available funds / budgetary allotment in the amount of <strong>${vr_peso(vr_rcDvAmount(dv))}</strong>.`, false)}
+    </div>`;
+}
+function vr_rcPreAuditItems(dv) {
+    const codes = [...new Set((dv.atc_lines || []).map(a => String(a.atc_code || '').trim()).filter(Boolean))];
+    return [
+        { t: 'Approved RFA / CAF and contract', on: vr_rcRfaIds(dv).length > 0 },   // an approved RFA backs it: ticked (and can be unticked by hand)
+        { t: 'Billing statement / statement of work accomplished' },
+        { t: 'Inspection and acceptance report' },
+        { t: "Contractor's invoice / official receipt" },
+        { t: 'Tax computation' + (codes.length ? ' (' + codes.join(', ') + ')' : '') },
+        { t: 'Proof of advance payment security (for recoupment)' },
+    ];
+}
+function vr_rcPreAuditHtml(dv) {
+    const items = vr_rcPreAuditItems(dv);
+    return `<div class="vr-doc-section" id="vr-rc-preaudit">
+        <p class="vr-doc-section-hdr">Pre-Audit Checklist</p>
+        <div class="vr-card">${items.map((it, i) => vr_rcCheck('pa_' + i, vr_esc(it.t), it.on)).join('')}
+            <p class="vr-rc-hint" id="vr-pa-count"></p></div></div>`;
+}
+function vr_rcJournalHtml(dv) {
+    const jev = dv.jev?.jev_no || '';
+    return `<div class="vr-doc-section" id="vr-rc-journal">
+        <p class="vr-doc-section-hdr">Journal</p>
+        <div class="vr-card"><div class="vje-grid3">
+            <div class="vje-fg"><label>JEV No.</label><input type="text" readonly tabindex="-1" value="${vr_esc(jev)}" placeholder="Assigned when the JEV is saved"></div>
+            ${vr_rcIn('Journalized by <span style="color:#DC2626;">*</span>', 'jr_by', { ph: 'Name of accountant' })}
+            ${vr_rcIn('Date', 'jr_date', { type: 'date' })}
+            <div></div>
+            ${vr_rcIn('Indexed by', 'jr_iby', { ph: 'Name' })}
+            ${vr_rcIn('Date', 'jr_idate', { type: 'date' })}
+        </div></div></div>`;
+}
+function vr_rcAcctCertHtml(dv) {
+    return `<div class="vr-doc-section" id="vr-rc-acctcert">
+        <p class="vr-doc-section-hdr">Accounting Certification</p>
+        <div class="vr-card">
+            <div class="vje-grid2">${vr_rcIn('Certifying Officer <span style="color:#DC2626;">*</span>', 'ac_name', { ph: 'Department Manager, Accounting' })}${vr_rcIn('Remarks (required when returning)', 'ac_remarks', { ph: 'e.g. Missing inspection report' })}</div>
+            ${vr_rcCheck('ac_ok', '<strong>Certified:</strong> expenditure properly certified; supported by documents marked (x) per checklist; account codes proper; previous cash advance liquidated / accounted for.', false)}
+        </div></div>`;
+}
+function vr_rcMoney(el) {   // a money box loses its typing format on blur: 1234.5 → 1,234.50
+    el.value = el.value.trim() === '' ? '' : vr_fmtNum(vr_rcNum(el.value));
+    vr_rc[el.dataset.rc] = el.value;
+    vr_rcRefresh();
+}
+function vr_rcInput(el) {
+    const k = el.dataset.rc;
+    vr_rc[k] = el.type === 'checkbox' ? el.checked : el.value;
+    vr_rcRefresh(VR_RC_PREVIEW_KEYS.test(k));
+}
+/* Draw the derived figures, hand the typed values to vr_dv (what the preview and Print send), and — when one of them is on the paper —
+   re-draw the preview after a short pause. */
+function vr_rcRefresh(preview = false) {
+    const dv = vr_dv; if (!dv) return;
+    const set = (id, t) => { const e = $vr(id); if (e) e.textContent = t; };
+    const dvAmt = vr_rcDvAmount(dv);
+    if ($vr('vr-bb-avail')) {
+        const cob = vr_rcNum($vr('vr-bb-cob')?.value), obl = vr_rcNum($vr('vr-bb-obl')?.value), disb = vr_rcNum($vr('vr-bb-disb')?.value);
+        set('vr-bb-avail', vr_peso(Math.round((cob - obl) * 100) / 100));
+        set('vr-bb-dvamt', vr_peso(dvAmt));
+        set('vr-bb-total', vr_peso(Math.round((disb + dvAmt) * 100) / 100));
+    }
+    if ($vr('vr-oc-dv')) {
+        const d = vr_rcBb, nos = (d?.rfa_numbers?.length ? d.rfa_numbers : (dv.rfas || []).map(r => r.allocation_number)).filter(Boolean);
+        const amt = Number(d?.rfa_amount) || 0;
+        set('vr-oc-dv', dv.dv_no || '—');
+        set('vr-oc-rfa', nos.join(', ') || '—');
+        set('vr-oc-amt', vr_peso(amt));
+        set('vr-oc-dvamt', vr_peso(dvAmt));
+        set('vr-oc-bal', vr_peso(Math.round((amt - dvAmt) * 100) / 100));
+    }
+    if ($vr('vr-pa-count')) {
+        const boxes = [...document.querySelectorAll('#vr-rc-preaudit input[type=checkbox]')];
+        set('vr-pa-count', `${boxes.filter(b => b.checked).length} of ${boxes.length} documents checked`);
+    }
+    // typed values → what the preview / Print send (blank keeps the server's own: the current FMD / Accounting manager, the saved Box A)
+    if (vr_rc.a_name !== undefined)  dv.cert_officer_name  = vr_rc.a_name;
+    if (vr_rc.a_title !== undefined) dv.cert_officer_title = vr_rc.a_title;
+    if (vr_rc.fc_name !== undefined) dv.fmd_officer_name   = vr_rc.fc_name;
+    if (vr_rc.ac_name !== undefined) dv.accountant_name    = vr_rc.ac_name;
+    if (VR_SHOW_BOX_B && Object.keys(vr_rc).some(k => k.startsWith('bb_'))) {
+        dv.box_b = { program_source: vr_rcBbVal('source'), source_of_fund: vr_rcBbVal('fund'), approved_cob: vr_rcBbVal('cob'), obligated: vr_rcBbVal('obl'), disbursement: vr_rcBbVal('disb') };
+    }
+    if (preview) {
+        clearTimeout(vr_rcTimer);
+        vr_rcTimer = setTimeout(() => { if (vr_dv === dv && $vr('vr-overlay').classList.contains('open')) vr_loadPreview(dv); }, 800);
+    }
+}
+/* After vr_render(): fetch the Obligation figures once per voucher (when FMD's cards show), then fill the boxes FMD has not typed in. */
+async function vr_rcInit(dv) {
+    vr_rcRefresh();
+    if (!VR_SHOW_BOX_B || dv.dv_remit) return;
+    const ids = vr_rcRfaIds(dv), key = vr_id + ':' + ids.join(',');
+    const fill = () => {
+        ['source', 'cob', 'obl', 'disb', 'fund'].forEach(k => { const el = document.querySelector(`#vr-rc-box-b [data-rc="bb_${k}"]`); if (el && vr_rc['bb_' + k] === undefined) el.value = vr_rcBbVal(k); });
+        const n = (vr_rcBb?.lines || []).length;
+        const note = $vr('vr-bb-note');
+        if (note) note.textContent = !ids.length ? '' : n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The RFA has no COB line to read the figures from — type them in.';
+        vr_rcRefresh();
+    };
+    if (!ids.length) return;
+    if (key === vr_rcBbKey && vr_rcBb) { fill(); return; }
+    try {
+        const res = await vr_authFetch(`${VR_API}/voucher/box-b?rfa_ids=${ids.join(',')}&dv_id=${vr_id}`);
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to load the Box B figures.');
+        if (vr_dv !== dv) return;
+        vr_rcBb = json.data; vr_rcBbKey = key;
+        fill();
+    } catch (e) {
+        const note = $vr('vr-bb-note');
+        if (note) note.textContent = 'Could not load the figures — type them in.';
+    }
+}
+
+/* Moving the voucher forward needs the certification of the unit that holds it — the fields marked * in its card (the Return goes through
+   vrr_ and asks for remarks instead). Only a card that is on screen is checked: Box A by Originating on submitting (DRAFT / Returned), the
+   Funds Certification by FMD at FOR_FMD_REVIEW, the Pre-Audit / Journal / Accounting Certification by Accounting from FOR_ACCOUNTING on. */
+function vr_rcRequire() {
+    const st = vr_dv?.status;
+    const need = [];   // [data-rc key, label]
+    if (st === 'DRAFT' || st === 'REJECTED') need.push(['a_name', 'Certification (Box A) — Certifying Officer'], ['a_title', 'Certification (Box A) — Designation']);
+    else if (st === 'FOR_FMD_REVIEW') need.push(['fc_name', 'Funds Certification — Certifying Officer']);
+    else if (['FOR_ACCOUNTING', 'FOR_DIVISION_MANAGER', 'FOR_DEPARTMENT_MANAGER'].includes(st)) need.push(['ac_name', 'Accounting Certification — Certifying Officer'], ['jr_by', 'Journal — Journalized by']);
+    for (const [key, label] of need) {
+        const el = document.querySelector(`#vr-body [data-rc="${key}"]`);
+        if (!el || el.value.trim() !== '') continue;   // not shown to this viewer, or filled in
+        el.scrollIntoView({ block: 'center' });
+        el.focus();
+        el.style.borderColor = '#DC2626';
+        el.addEventListener('input', () => { el.style.borderColor = ''; }, { once: true });
+        alert(`${label} is required.`);
+        return false;
+    }
+    return true;
 }
 
 function vr_renderActions(dv) {
@@ -2112,6 +2339,7 @@ async function vje_save() {
 async function vr_changeStatus(status) {
     // A Return needs a reason, so it goes through the remarks modal (vrr_) — which calls vr_postStatus() itself on Return.
     if (status === 'REJECTED') { vrr_open(); return; }
+    if (!vr_rcRequire()) return;   // the viewer's own certification card must be filled in before it moves on
     if (!confirm(`Change this disbursement voucher to ${status}?`)) return;
 
     // Accounting's Journal Entry grids are saved as part of forwarding — no separate Save step.
@@ -2349,7 +2577,7 @@ function vr_acctEntryHtml(dv) {
             return `<tr><td>${vr_esc(l.account_code)}</td><td${cr > 0 ? ' class="vr-ap-cr"' : ''}>${vr_esc(desc)}</td><td>${dr > 0 ? vr_fmtNum(dr) : ''}</td><td>${cr > 0 ? vr_fmtNum(cr) : ''}</td></tr>`;
         }).join('');
         return `<div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry (Auto-generated)</p>
+            <p class="vr-doc-section-hdr">Accounting Entry (Box B)</p>
             <div class="vr-card vr-ap-card"><table class="vr-ap-table">
                 <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
                 <tbody>${rowsHtml}
@@ -2428,7 +2656,7 @@ function vr_acctEntryHtml(dv) {
             + `<td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(title(VJE_AP_ROOT) || 'Accounts Payable')}<div class="vje-sl-line"><em>${vr_esc(r.desc)}</em></div></td>`;
     };
     return `<div class="vr-doc-section">
-        <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry (Auto-generated)</p>
+        <p class="vr-doc-section-hdr">Accounting Entry (Box B)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>

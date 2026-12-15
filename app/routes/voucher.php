@@ -117,6 +117,22 @@ $app->get('/voucher/rfa/read/{id}', function ($request, $response, $args) use ($
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// Box B ("Obligation") figures of the RFA(s) a voucher draws on — program source, approved COB, obligated for the year, available.
+// ?rfa_ids=1,2 (allocation ids). Read from the COB lines the RFAs are allotted against (DisbursementVoucherService::fetchBoxB()).
+$app->get('/voucher/box-b', function ($request, $response, $args) use ($VoucherService) {
+    try {
+        $ids    = array_filter(array_map('intval', explode(',', (string) ($request->getQueryParams()['rfa_ids'] ?? ''))));
+        $dvId   = (int) ($request->getQueryParams()['dv_id'] ?? 0);   // the DV being edited: left out of Disbursement for the year
+        $result = $VoucherService->fetchBoxB($ids, $dvId > 0 ? $dvId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 500);
+    } catch (\Exception $e) {
+        LogError('GET /voucher/box-b ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // SARO picker options — fims.fund_tracking WHERE tracking type is 'SARO'. One SARO backs only one
 // DV at a time, so a SARO already used by another active voucher is left out entirely.
 // Optional: fiscal_yr, search, exclude_dv_id (so an in-progress edit keeps showing the SARO it

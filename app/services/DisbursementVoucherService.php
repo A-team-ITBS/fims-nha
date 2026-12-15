@@ -947,7 +947,7 @@ class DisbursementVoucherService
      * Budget / paid / remaining of several RFAs at once — the same figures withRfaBudget() gives the voucher
      * form's picker, without the line items. Keyed by allocation_id. Used by FtlaService::getAllocationOptions().
      */
-    public function rfaBalances(array $allocationIds): array
+    public function rfaBalances(array $allocationIds, ?int $excludeDvId = null): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $allocationIds))));
         if (!$ids) {
@@ -966,7 +966,7 @@ class DisbursementVoucherService
                     $budget += (float) ($line['requested_amount'] ?? $line['allocated_amount'] ?? 0);
                 }
             }
-            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], null);
+            $paid = $this->priorPaymentsForRfa((int) $rfa['allocation_id'], $excludeDvId);
             $out[(int) $rfa['allocation_id']] = [
                 'budget_amount'     => round($budget, 2),
                 'paid_amount'       => round($paid, 2),
@@ -1112,6 +1112,148 @@ class DisbursementVoucherService
                   FROM {$this->tableRfaProjects} bap
                   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(bap.line_transaction, '[]'::jsonb)) elem
                   WHERE bap.allocation_id = a.allocation_id AND bap.deleted_at IS NULL) AS line_transaction";
+    }
+
+    /**
+     * The figures of the voucher form's "Obligation (Box B)" card for the RFA(s) a DV draws on — read from the COB lines those
+     * RFAs are allotted against (the budget_line_item_id each RFA line carries), with the one balance formula the whole app
+     * uses (BudgetLineBalanceSql, the COB page's own):
+     *   program_source  fims.program_source of the line. A COE line (the COE request's own line: no project, or the COE component) has none — a COE RFA draws
+     *                   straight from the line, with no CBA and no program — and prints "COE". Any other line without one stays blank (typed in)
+     *   approved_cob    the line's REVISED amount — Budget Processing's approved figure plus every approved revision / realignment
+     *   obligated       what the line's approved RFAs / LAAs have obligated — the 'converted' earmarks (BudgetLineBalanceSql's committed_amount),
+     *                   which already include the RFA this DV pays (an RFA's approval converts its earmark). NOT the CBAs' / CFAs' reservations: a
+     *                   CBA only sets the money aside, it obligates nothing until an RFA draws on it
+     *   available       approved_cob - obligated  (the COB's Remaining Balance goes further and also takes off what CBAs still hold)
+     * One COB line counts once however many of the RFAs sit on it; several lines add up, their program sources are listed.
+     * `lines` carries each line on its own (with the plain approved_amount too), for anyone who needs the detail.
+     */
+    public function fetchBoxB(array $rfaIds, ?int $dvId = null): array
+    {
+        try {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $rfaIds))));
+            $out = ['program_source' => '', 'approved_cob' => 0.0, 'obligated' => 0.0, 'available' => 0.0, 'disbursement' => 0.0, 'source_of_fund' => '', 'lines' => [], 'rfa_numbers' => [], 'rfa_amount' => 0.0];
+            if (!$ids) {
+                return ['success' => true, 'data' => $out];
+            }
+            $in = implode(',', $ids);
+
+            $lineIds = array_map('intval', array_column(App\ExecuteRows(
+                "SELECT DISTINCT (elem->>'budget_line_item_id')::int AS li_id
+                   FROM {$this->tableRfaProjects} bap
+                  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(bap.line_transaction, '[]'::jsonb)) elem
+                  WHERE bap.allocation_id IN ({$in}) AND bap.deleted_at IS NULL
+                    AND COALESCE(elem->>'budget_line_item_id', '') ~ '^[0-9]+$'",
+                'DB'
+            ) ?: [], 'li_id'));
+            if (!$lineIds) {
+                return ['success' => true, 'data' => $out];
+            }
+
+            $x = BudgetLineBalanceSql::exprs('li', 'ear');
+            $rows = App\ExecuteRows(
+                "SELECT li.budget_line_item_id,
+                        CASE WHEN NULLIF(TRIM(ps.name), '') IS NOT NULL THEN TRIM(ps.name)
+                             WHEN li.budget_req_project_id IS NULL OR UPPER(COALESCE(ct.name, '')) = 'COE' THEN 'COE'
+                             ELSE '' END AS program_source,
+                        {$x['approved_amount']} AS approved_amount,
+                        {$x['revised_amount']}  AS revised_amount,
+                        {$x['committed_amount']} AS obligated_amount,
+                        ({$x['revised_amount']} - {$x['committed_amount']}) AS available_amount
+                   FROM fims.budget_line_items li
+                   LEFT JOIN fims.program_source ps ON ps.program_source_id = li.program_source_id
+                   LEFT JOIN fims.component_type ct ON ct.component_type_id = li.component_id
+                   LEFT JOIN (" . BudgetLineBalanceSql::earmarkAggregateSql() . ') ear ON ear.budget_line_item_id = li.budget_line_item_id
+                  WHERE li.budget_line_item_id IN (' . implode(',', $lineIds) . ')
+                  ORDER BY li.budget_line_item_id',
+                'DB'
+            ) ?: [];
+
+            // Disbursement for the year: the gross of every other ACTIVE voucher (not CANCELLED / REJECTED, not an Admin Fee DV) that draws on an RFA
+            // / LAA with an obligation on these lines, spread like the COB sheet does it — over the RFAs / LAAs the voucher cites in proportion to
+            // what each obligated (its converted earmarks), and over each one's lines the same way — so only the part that sits on THESE lines
+            // counts and a voucher is never counted twice. Read from the vouchers' own rfa_allocation_ids, not budget_allocation.dv_id, which
+            // only remembers the LATEST voucher of an RFA (the COB's Disbursement column misses the earlier ones). The DV being worked on is
+            // left out: Box B adds it as its own line.
+            $notThis = $dvId ? ' AND dv.dv_id <> ' . (int) $dvId : '';
+            $out['disbursement'] = round((float) App\ExecuteScalar(
+                "SELECT COALESCE(SUM(dv.gross_amount * e.amount / NULLIF(tot.total, 0)), 0)
+                   FROM {$this->table} dv
+                   LEFT JOIN {$this->tableSettingsStatus} st ON st.id = dv.status_id
+                   CROSS JOIN LATERAL unnest(dv.rfa_allocation_ids) AS cited(allocation_id)
+                   JOIN fims.budget_line_item_earmark e ON e.allocation_id = cited.allocation_id AND e.status = 'converted'
+                   JOIN {$this->tableRfa} a ON a.allocation_id = e.allocation_id AND a.deleted_at IS NULL AND UPPER(a.allocation_type) IN ('RFA', 'LAA')
+                   CROSS JOIN LATERAL (SELECT SUM(e2.amount) AS total
+                                         FROM unnest(dv.rfa_allocation_ids) AS c2(allocation_id)
+                                         JOIN fims.budget_line_item_earmark e2 ON e2.allocation_id = c2.allocation_id AND e2.status = 'converted') tot
+                  WHERE e.budget_line_item_id IN (" . implode(',', $lineIds) . ")
+                    AND dv.admin_fee_id IS NULL
+                    AND COALESCE(st.name, '') NOT IN ('CANCELLED', 'REJECTED'){$notThis}",
+                'DB'
+            ), 2);
+            $out['source_of_fund'] = implode(', ', array_column(App\ExecuteRows(
+                'SELECT DISTINCT tf.name FROM fims.budget_line_items li JOIN fims.type_of_fund tf ON tf.type_of_fund_id = li.type_of_fund_id
+                  WHERE li.budget_line_item_id IN (' . implode(',', $lineIds) . ') ORDER BY tf.name',
+                'DB'
+            ) ?: [], 'name'));
+
+            $sources = [];
+            foreach ($rows as $r) {
+                $out['lines'][] = [
+                    'budget_line_item_id' => (int) $r['budget_line_item_id'],
+                    'program_source'      => (string) $r['program_source'],
+                    'approved_amount'     => round((float) $r['approved_amount'], 2),
+                    'revised_amount'      => round((float) $r['revised_amount'], 2),
+                    'obligated_amount'    => round((float) $r['obligated_amount'], 2),
+                    'available_amount'    => round((float) $r['available_amount'], 2),
+                ];
+                $out['approved_cob'] += (float) $r['revised_amount'];
+                $out['obligated']    += (float) $r['obligated_amount'];
+                if ($r['program_source'] !== '') {
+                    $sources[$r['program_source']] = true;
+                }
+            }
+            $out['program_source'] = implode(', ', array_keys($sources));
+            $out['approved_cob']   = round($out['approved_cob'], 2);
+            $out['obligated']      = round($out['obligated'], 2);
+            $out['available']      = round($out['approved_cob'] - $out['obligated'], 2);
+
+            // The Object Code block: the RFA numbers and what the RFA(s) have left before this DV ($dvId's own draw left out)
+            $nos = App\ExecuteRows('SELECT allocation_number FROM ' . $this->tableRfa . " a WHERE a.allocation_id IN ({$in}) ORDER BY a.allocation_id", 'DB') ?: [];
+            $out['rfa_numbers'] = array_values(array_filter(array_map('strval', array_column($nos, 'allocation_number'))));
+            $out['rfa_amount']  = round(array_sum(array_map(fn ($r) => (float) $r['remaining_balance'], $this->rfaBalances($ids, $dvId))), 2);
+
+            // The SARO the RFA(s) are charged to + the banks of its NCAs — what the Funds Certification card shows beside the certification
+            // (the same SARO fetchById() gives the View modal).
+            $out['fund_saro'] = App\ExecuteRow(
+                "SELECT ft.id, ft.reference_id, ft.unreleased FROM {$this->tableRfa} a
+                 JOIN {$this->tableFundTracking} ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL
+                 WHERE a.allocation_type = 'RFA' AND a.allocation_id IN ({$in}) ORDER BY a.allocation_id LIMIT 1",
+                'DB'
+            ) ?: null;
+            if ($out['fund_saro']) {
+                $out['fund_saro']['nca_banks'] = $this->ncaBanksForSaro((int) $out['fund_saro']['id']);
+            }
+
+            return ['success' => true, 'data' => $out];
+        } catch (\Exception $e) {
+            App\LogError('DisbursementVoucherService::fetchBoxB ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the Box B figures.'];
+        }
+    }
+
+    /**
+     * Everything Box B of the printed DV carries, worked out from the RFA(s) alone — DvPrintService uses it for what the payload does not
+     * give: fetchBoxB()'s figures plus the Object Code block's RFA numbers and RFA amount (what the RFA(s) have left, before this DV — $dvId's
+     * own draw is left out).
+     */
+    public function boxBForPrint(array $rfaIds, ?int $dvId = null): array
+    {
+        $ids  = array_values(array_unique(array_filter(array_map('intval', $rfaIds))));
+        $data = $this->fetchBoxB($ids, $dvId)['data'] ?? [];
+
+        return $data;
     }
 
     /**
