@@ -48,4 +48,22 @@ CREATE TABLE IF NOT EXISTS fims.supplies_inventory (
 ALTER TABLE fims.supplies_inventory ADD COLUMN IF NOT EXISTS quantity BIGINT;                          -- a whole number
 ALTER TABLE fims.supplies_inventory ALTER COLUMN quantity TYPE BIGINT USING ROUND(quantity);   -- ... or when it was created with decimals
 
-CREATE INDEX IF NOT EXISTS idx_supplies_inventory_itemON fims.supplies_inventory (item_code);
+CREATE INDEX IF NOT EXISTS idx_supplies_inventory_item ON fims.supplies_inventory (item_code);
+
+-- ISSUANCES: an entry stays in the Issuances tab until the month's JEV (Accounting Entries) is created; the JEV stamps its jev_id on the month's entries and only then
+-- do they show in the category lists (Office / Medical / Construction). jev_id NULL = still an issuance (not yet taken to the books).
+ALTER TABLE fims.supplies_inventory ADD COLUMN IF NOT EXISTS jev_id INTEGER REFERENCES fims.journal_entry_vouchers(jev_id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_supplies_inventory_jev ON fims.supplies_inventory (jev_id);
+
+-- Entries saved before this existed: the ones that were already there when a month's supplies JEV (doc_ref_no 'SUP-JEV|YYYY-MM') was created belong to it.
+-- (Safe to re-run: only an entry with no JEV yet that is older than its month's JEV is linked; a later entry stays an issuance.)
+UPDATE fims.supplies_inventory i SET jev_id = j.jev_id
+  FROM fims.journal_entry_vouchers j
+ WHERE i.jev_id IS NULL AND j.doc_ref_no = 'SUP-JEV|' || to_char(i.created_at, 'YYYY-MM') AND i.created_at <= j.created_at;
+
+-- RESPONSIBILITY CENTER the supplies are issued to (chosen in Add Supplies, after the item). NULL on an entry saved before it existed.
+ALTER TABLE fims.supplies_inventory ADD COLUMN IF NOT EXISTS rc_id VARCHAR(10) REFERENCES fims.responsibility_code(rc_id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_supplies_inventory_rc ON fims.supplies_inventory (rc_id);
+
+-- RIS NO. (Requisition and Issue Slip number) of the entry, typed in Add Supplies; shown on the Issuances list. Optional.
+ALTER TABLE fims.supplies_inventory ADD COLUMN IF NOT EXISTS ris_no VARCHAR(50);
