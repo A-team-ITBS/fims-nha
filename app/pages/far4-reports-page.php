@@ -3,8 +3,9 @@ namespace PHPMaker2024\FIMS;
 @session_start();
 
 // far4-reports-page.php — FAR 4 Reports (PHPMaker page Far4Reportspage, view views/Far4Reportspage.php; Reports menu).
-// DBM FAR No. 4: Monthly Report of Disbursements (checks and ADA per bank account vs. the NCA received) — read-only.
-// API: GET {API.FIMS_URL}/far_report/far4?fiscal_year=YYYY&month=1-12 (app/routes/far_report.php → FarReportService::fetchFar4).
+// DBM FAR No. 4: Monthly Report of Disbursements — per Program / Project: the month's disbursements from the current year's budget (PS, MOOE, Fin. Exp, CO)
+// and from prior years' budgets (accounts payable), with the Previous Report / This Month / As of Date summary — read-only.
+// API: GET {API.FIMS_URL}/far_report/far4p?fiscal_year=YYYY&month=1-12 (app/routes/far_report.php → FarReportService::fetchFar4Programs).
 // Print / Export: PDF = POST {API.FIMS_URL}/print/far4 (Far4PrintService); Excel = built here (ExcelJS) — both shown in a preview first.
 // Look: the shared kit of _shared/css/nha-fims.css, as the Trial Balance page (fims-report-table*, nha-summary, nha-xp-*).
 // Tables behind each figure: FAR-ERD.md.
@@ -18,7 +19,12 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     /* The page uses the kit of _shared/css/nha-fims.css (nha-fs, nha-summary, nha-filters, fims-report-table*, nha-pop*, nha-xp-*), as the
        Trial Balance page does; the kit carries the dark theme too. This page only adds: a centred two-row column heading (the kit pins every
        header cell to the top, which would stack the second row on the first, so the heading scrolls with the table here), and the wider
-       Excel preview (11 columns, two-line cells that keep their line break). */
+       Excel preview (11 columns, two-line cells that keep their line break), and the Summary block under the table. */
+    #far-root .far-sum { width: auto; min-width: 560px; margin: 14px 0 0; border-collapse: collapse; font-size: 13px; }
+    #far-root .far-sum th, #far-root .far-sum td { border: 1px solid var(--afims-border, #E4ECF2); padding: 6px 12px; }
+    #far-root .far-sum th { text-align: center; background: var(--afims-surface-subtle, #F4F7FA); font-weight: 700; }
+    #far-root .far-sum td.n { text-align: right; font-variant-numeric: tabular-nums; }
+    #far-root .far-sum td.l { font-weight: 700; }
     #far-root table.fims-report-table thead th { position: static; }
     #far-root table.fims-report-table thead tr.far-grp th { text-align: center; border-bottom: 1px solid rgba(255,255,255,.25); }
     #far-root table.fims-report-table thead tr:nth-child(2) th { text-align: right; }
@@ -38,7 +44,7 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
         </div>
         <div>
             <h1 class="app-page-title">FAR 4 · Monthly Disbursements</h1>
-            <p class="app-page-subtitle">DBM Financial Accountability Report No. 4: the payments made in a month (checks and ADA) for each bank account, compared with the cash allocation (NCA) received.</p>
+            <p class="app-page-subtitle">DBM Financial Accountability Report No. 4: the money Treasury released in a month for each Program / Project, from the current year's budget (PS, MOOE, Fin. Exp, CO) and from prior years' budgets (accounts payable).</p>
         </div>
         <div class="app-page-header-actions">
             <button id="far-refresh" type="button" class="nha-btn-hdr" title="Refresh">
@@ -111,9 +117,10 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
         <div class="nha-tbl-scroll fims-report-table-scroll">
             <table class="nha-tbl fims-report-table">
                 <thead>
-                    <tr class="far-grp"><th rowspan="2" style="text-align:left;">Bank Account</th><th rowspan="2" class="text-end">NCA Received</th><th colspan="2">Paid this month by</th>
-                        <th colspan="4">Paid this month for</th><th rowspan="2" class="text-end">Total this Month</th><th rowspan="2" class="text-end">Paid Year to Date</th><th rowspan="2" class="text-end">NCA Balance</th></tr>
-                    <tr><th class="text-end">Check</th><th class="text-end">ADA</th><th class="text-end">PS</th><th class="text-end">MOOE</th><th class="text-end">CO</th><th class="text-end">Others</th></tr>
+                    <tr class="far-grp"><th rowspan="2" style="text-align:left;">Particulars</th><th colspan="5">Current Year Budget</th><th colspan="2">Prior Year's Budget</th>
+                        <th rowspan="2" class="text-end">Total</th><th rowspan="2" class="text-end">Grand Total</th><th rowspan="2" style="text-align:left;">Remarks</th></tr>
+                    <tr><th class="text-end">PS</th><th class="text-end">MOOE</th><th class="text-end">Fin. Exp</th><th class="text-end">CO</th><th class="text-end">Total</th>
+                        <th class="text-end">Prior Year's Accounts Payable</th><th class="text-end">Current Year's Accounts Payable</th></tr>
                 </thead>
                 <tbody id="far-tbody">
                     <tr><td colspan="11"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
@@ -122,19 +129,29 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             </table>
         </div>
     </div>
-    <p class="nha-fs-hint">NCA balance = NCAs received up to the month's end − everything paid from January to the month's end.</p>
+    <table class="far-sum" id="far-summary" hidden>
+        <thead><tr><th></th><th>Previous Report</th><th>This Month</th><th>As of Date</th></tr></thead>
+        <tbody><tr><td class="l">Actual Disbursements</td><td class="n" id="far-sum-prev"></td><td class="n" id="far-sum-month"></td><td class="n" id="far-sum-asof"></td></tr></tbody>
+    </table>
+    <p class="nha-fs-hint">A disbursement is the gross of a DV once Treasury has released it, shared over the RFAs / LAAs it pays (the same figure as FAR 1), by the month of release and the Program / Project of the budget line.
+        Prior Year's Accounts Payable = budgets of two or more years back; Current Year's Accounts Payable = last year's budget, paid this year. Accounts other than PS, Fin. Exp and CO are counted under MOOE.
+        Previous Report = everything released before the month.</p>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
 const FAR_BASE = <?= json_encode($_far_api) ?>;
-const FAR_API = FAR_BASE + '/far_report/far4';
+const FAR_API = FAR_BASE + '/far_report/far4p';
 const FAR_PRINT_API = FAR_BASE + '/print/far4';
 const $far = id => document.getElementById(id);
 const FAR_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-/* The table / sheet: 11 columns — Bank account · NCA received · Check · ADA · PS · MOOE · CO · Others · Total this month · Paid year to date · NCA balance */
+/* The table / sheet: 11 columns — Particulars · PS · MOOE · Fin. Exp · CO · Total · Prior Year's AP · Current Year's AP · Total · Grand Total · Remarks */
 const FAR_N = 11;
-const FAR_MONEY_COLS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const FAR_SIGNERS = [   // the three signature blocks of the sample (names are filled in by hand)
+    { role: 'CERTIFIED CORRECT:', title: 'Manager, Accounting Department', from: 0, to: 2 },
+    { role: 'RECOMMENDING APPROVAL:', title: 'Group Manager, Financial Services Group', from: 3, to: 6 },
+    { role: 'APPROVED BY:', title: 'General Manager', from: 7, to: 10 },
+];
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -194,8 +211,9 @@ async function far_load() {
         far_render4(json);
     } catch (e) {
         if (seq !== far_seq) return;
-        far_last = { fiscal_year: $far('far-fy').value, month: $far('far-month').value, data: [], details: [], totals: {} };   // nothing to export after a failed load
+        far_last = { fiscal_year: $far('far-fy').value, month: $far('far-month').value, data: [], totals: {}, summary: {} };   // nothing to export after a failed load
         $far('far-cards').innerHTML = '';
+        $far('far-summary').hidden = true;
         $far('far-tbody').innerHTML = far_empty(FAR_N, 'Nothing to show.');
         far_showError('Could not load data: ' + e.message);
     } finally {
@@ -204,43 +222,40 @@ async function far_load() {
 }
 
 /* ── FAR 4 ────────────────────────────────────────────── */
-let far_last = { fiscal_year: '', month: '', data: [], details: [], totals: {} };   // last loaded report, reused by the PDF / Excel export
+let far_last = { fiscal_year: '', month: '', data: [], totals: {}, summary: {} };   // last loaded report, reused by the PDF / Excel export
+/* a row is a Project (with its Program beneath) or, with no project, the Program itself */
+const far_rowName = r => r.project_name || r.program_name || '—';
+const far_rowSub  = r => r.project_name && r.program_name ? r.program_name : '';
 function far_render4(json) {
     far_last = json;
-    const t = json.totals || {};
+    const t = json.totals || {}, sm = json.summary || {};
     $far('far-cards').innerHTML =
-        far_card('blue', 'NCA Received', far_peso(t.nca_received), 'Up to the month\'s end') +
-        far_card('navy', 'Paid this Month', far_peso(t.total_month), `Checks ${far_peso(t.checks)} · ADA ${far_peso(t.ada)}`) +
-        far_card('amber', 'Paid Year to Date', far_peso(t.disbursed_to_date), 'January to the month\'s end') +
-        far_card('green', 'NCA Balance', far_peso(t.nca_balance), 'Cash allocation still available');
+        far_card('navy', 'Disbursed this Month', far_peso(sm.this_month), 'Current year budget + accounts payable') +
+        far_card('blue', 'Current Year Budget', far_peso(t.total), 'PS · MOOE · Fin. Exp · CO') +
+        far_card('amber', 'Accounts Payable Paid', far_peso(t.payables), 'From prior years\' budgets') +
+        far_card('green', 'As of Date', far_peso(sm.as_of), `Previous report ${far_peso(sm.previous)}`);
 
-    const cols = r => far_num(r.nca_received) + far_num(r.checks) + far_num(r.ada) + far_num(r.ps) + far_num(r.mooe) + far_num(r.co) + far_num(r.others)
-        + far_num(r.total_month) + far_num(r.disbursed_to_date) + far_num(r.nca_balance);
+    $far('far-sum-prev').textContent = far_peso(sm.previous);
+    $far('far-sum-month').textContent = far_peso(sm.this_month);
+    $far('far-sum-asof').textContent = far_peso(sm.as_of);
+    $far('far-summary').hidden = false;
+
+    const cols = r => far_num(r.ps) + far_num(r.mooe) + far_num(r.fin_exp) + far_num(r.co) + far_num(r.total)
+        + far_num(r.py_payable) + far_num(r.cy_payable) + far_num(r.payables) + far_num(r.grand_total) + '<td></td>';
     const rows = json.data || [];
-    if (!rows.length) { $far('far-tbody').innerHTML = far_empty(FAR_N); return; }
+    if (!rows.length) { $far('far-tbody').innerHTML = far_empty(FAR_N, 'No disbursements released in this month.'); return; }
 
-    let html = rows.map(r => `<tr class="fims-report-table-row"><td><div class="nha-td-bold">${far_esc(r.account_name || r.bank_name || '—')}</div>
-        <div class="nha-td-sub nha-mono">${far_esc(r.account_number || '')}</div></td>${cols(r)}</tr>`).join('');
-
-    const det = json.details || [];
-    if (det.length) {
-        html += `<tr class="fims-report-table-major-row"><td colspan="${FAR_N}">Payments this month (${det.length})</td></tr>` +
-            det.map(d => `<tr class="fims-report-table-row"><td colspan="2"><span class="nha-bdg nha-bdg-${d.mode === 'CHECK' ? 'blue' : 'teal'}">${d.mode === 'CHECK' ? 'Check' : 'ADA'}</span>
-                <span class="nha-mono">${far_esc(d.doc_no)}</span> · ${far_esc(d.doc_date)}</td>
-                <td colspan="4">${far_esc(d.payee || '—')}<div class="nha-td-sub">DV ${far_esc(d.dv_no || '—')}</div></td>
-                <td colspan="2"><span class="nha-bdg nha-bdg-gray">${far_esc(d.object_class)}</span></td>
-                ${far_num(d.amount)}<td colspan="2"></td></tr>`).join('');
-    }
-    $far('far-tbody').innerHTML = html;
-    $far('far-tfoot').innerHTML = `<tr class="fims-report-table-total-row"><td>Total</td>${cols(t)}</tr>`;
+    $far('far-tbody').innerHTML = rows.map(r => `<tr class="fims-report-table-row"><td style="white-space:normal;min-width:260px;"><div class="nha-td-bold">${far_esc(far_rowName(r))}</div>
+        ${far_rowSub(r) ? `<div class="nha-td-sub">${far_esc(far_rowSub(r))}</div>` : ''}</td>${cols(r)}</tr>`).join('');
+    $far('far-tfoot').innerHTML = `<tr class="fims-report-table-total-row"><td>TOTAL</td>${cols(t)}</tr>`;
 }
 
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
    PDF   — the server renders it (POST /print/far4 → PrintService 'FAR4' → Far4PrintService, Dompdf, A4 landscape); the preview IS
            that PDF, so Print and Download give exactly what is shown.
    Excel — built here with ExcelJS from far_sheet(); the preview draws the SAME sheet model, so the two cannot drift.
-   Look follows the GAD FAR export: title block, a two-row heading coloured by group (by lavender, for orange, total red, balance teal),
-   a purple PAYMENTS THIS MONTH banner and a purple TOTAL row. */
+   Layout follows the NHA FAR No. 4 sample: title block, a two-row heading (Current Year Budget / Prior Year's Budget), one row per Program / Project,
+   a TOTAL row, the Summary (Previous Report / This Month / As of Date) and the three signature blocks. Colours follow the GAD FAR export. */
 const far_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function far_bindExport() {
@@ -277,6 +292,11 @@ function far_toggleMenu(open) {
 /* The file name stem both formats share: FAR-4_<year>-<month> (the server builds the same one for the PDF). */
 const far_fileStem = () => 'FAR-4_' + (far_last.fiscal_year || $far('far-fy').value) + '-' + String(far_last.month || $far('far-month').value).padStart(2, '0');
 const far_period = () => FAR_MONTHS[(far_last.month || $far('far-month').value) - 1] + ' ' + (far_last.fiscal_year || $far('far-fy').value);
+/* as the sample's subtitle: "For the month of December 31, 2024" (the month's last day) */
+const far_periodEnd = () => {
+    const m = Number(far_last.month || $far('far-month').value), y = Number(far_last.fiscal_year || $far('far-fy').value);
+    return FAR_MONTHS[m - 1] + ' ' + new Date(y, m, 0).getDate() + ', ' + y;
+};
 
 function far_xState(msg, err) {
     $far('far-x-msg').hidden = !msg;
@@ -291,7 +311,7 @@ function far_releaseFile() {
 }
 
 async function far_openExport(format) {
-    if (!(far_last.data || []).length) { alert('Nothing to export — FAR 4 has no disbursements or NCA for this period.'); return; }
+    if (!(far_last.data || []).length) { alert('Nothing to export — FAR 4 has no disbursements for this period.'); return; }
     if (format === 'xlsx' && !window.ExcelJS) { alert('Excel library failed to load. Check your internet connection and reload.'); return; }
 
     const my = ++far_x.seq;
@@ -327,7 +347,7 @@ function far_closeExport() {
 async function far_loadPdf(my) {
     const res = await far_authFetch(FAR_PRINT_API, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fiscal_year: far_last.fiscal_year, month: far_last.month, rows: far_last.data, details: far_last.details || [], format: 'pdf' }),
+        body: JSON.stringify({ fiscal_year: far_last.fiscal_year, month: far_last.month, rows: far_last.data, summary: far_last.summary || {}, format: 'pdf' }),
     });
     let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
     if (!res.ok || !json || json.success === false) throw new Error((json && json.message) || ('HTTP ' + res.status));
@@ -378,65 +398,76 @@ function far_downloadFile() {
 }
 
 /* ── The sheet (shared by the Excel file and its preview) ───────────────────────────────────── */
-const FAR_KIND = {   // the GAD FAR export's looks: purple title, coloured group heading, purple banner and total
+const FAR_KIND = {   // the GAD FAR export's looks: purple title, coloured group heading, purple total
     org:   { b: 1, sz: 12, color: '4A148C', h: 'center' },
     title: { b: 1, sz: 14, color: '4A148C', h: 'center' },
     sub:   { i: 1, sz: 10, color: '6B7280', h: 'center' },
     meta:  { sz: 10, color: '333333', h: 'left' },
     blank: {},
     head:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1, wrap: 1 },
-    sect:  { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', h: 'left', box: 1 },
     item:  { sz: 10, box: 1, wrap: 1 },
-    det:   { sz: 9, box: 1, wrap: 1 },
     total: { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', box: 1 },
+    sumh:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1 },
+    sumv:  { b: 1, sz: 10, box: 1, h: 'right' },
+    sig:   { b: 1, sz: 10, h: 'left' },
+    sigl:  { sz: 10, h: 'left' },
 };
-const FAR_ROW_H = { org: 18, title: 22, head: 20, sect: 18, item: 28, det: 28, total: 20 };
-/* column → heading colours: by (Check, ADA) lavender · for (PS … Others) orange · Total / Year to date red · NCA balance teal */
-const FAR_HEAD_FILL = c => c === 2 || c === 3 ? { fill: 'E8EAF6', color: '283593' } : c >= 4 && c <= 7 ? { fill: 'FFF3E0', color: 'E65100' }
-    : c === 8 || c === 9 ? { fill: 'FFEBEE', color: 'C62828' } : c === 10 ? { fill: 'E0F2F1', color: '00695C' } : null;
+const FAR_ROW_H = { org: 18, title: 22, head: 30, item: 28, total: 20, sig: 22 };
+/* column → heading colours: Current Year Budget (PS … Total) orange · the payables lavender · Total / Grand Total red */
+const FAR_HEAD_FILL = c => c >= 1 && c <= 5 ? { fill: 'FFF3E0', color: 'E65100' } : c === 6 || c === 7 ? { fill: 'E8EAF6', color: '283593' }
+    : c === 8 || c === 9 ? { fill: 'FFEBEE', color: 'C62828' } : null;
 /* Look of one cell: { b, i, sz, color, fill, h, box, wrap } from its row kind + column. */
 function far_cellStyle(kind, c) {
     const st = { ...(FAR_KIND[kind] || {}) };
-    if (kind === 'item' || kind === 'total') st.h = c === 0 ? 'left' : 'right';
-    if (kind === 'det') st.h = c === 8 ? 'right' : (c === 6 ? 'center' : 'left');
+    if (kind === 'item' || kind === 'total') st.h = c === 0 ? 'left' : (c === 10 ? 'left' : 'right');
     if (kind === 'head' && c === 0) st.h = 'left';
+    if (kind === 'sumv' && c === 0) st.h = 'left';
     return st;
 }
 
 /* The report as a grid: { grid[r][c], kinds[r], merges [[r1, c1, r2, c2]] (0-based, inclusive), over {"r,c": style override}, headEnd }. */
 function far_sheet() {
-    const rows = far_last.data || [], det = far_last.details || [], t = far_last.totals || {}, N = FAR_N;
+    const rows = far_last.data || [], t = far_last.totals || {}, sm = far_last.summary || {}, N = FAR_N;
     const grid = [], kinds = [], merges = [], over = {};
     const add = (kind, cells) => { const r = cells.slice(); while (r.length < N) r.push(''); grid.push(r); kinds.push(kind); return grid.length - 1; };
     const band = (kind, text) => { const r = add(kind, [text]); merges.push([r, 0, r, N - 1]); };
     const money = (...v) => v.map(x => Number(x || 0));
+    const amounts = r => money(r.ps, r.mooe, r.fin_exp, r.co, r.total, r.py_payable, r.cy_payable, r.payables, r.grand_total);
 
     band('org', 'NATIONAL HOUSING AUTHORITY');
     band('title', 'MONTHLY REPORT OF DISBURSEMENTS');
-    band('sub', 'FAR No. 4   |   For the month of ' + far_period());
-    band('meta', 'Agency: NATIONAL HOUSING AUTHORITY');   // the GAD export's meta line (its Department / Operating Unit come from a config table this app doesn't have)
+    band('sub', 'FAR No. 4   |   For the month of ' + far_periodEnd());
+    band('meta', 'DEPARTMENT :');
+    band('meta', 'AGENCY : NATIONAL HOUSING AUTHORITY');
     add('blank', []);
 
-    // two-row heading: Bank Account / NCA Received / Total / Year to date / Balance span both rows; "by" spans Check + ADA, "for" spans PS … Others
-    const h1 = add('head', ['Bank Account', 'NCA Received', 'Paid this month by', '', 'Paid this month for', '', '', '', 'Total this Month', 'Paid Year to Date', 'NCA Balance']);
-    const h2 = add('head', ['', '', 'Check', 'ADA', 'PS', 'MOOE', 'CO', 'Others', '', '', '']);
-    [[h1, 0, h2, 0], [h1, 1, h2, 1], [h1, 2, h1, 3], [h1, 4, h1, 7], [h1, 8, h2, 8], [h1, 9, h2, 9], [h1, 10, h2, 10]].forEach(m => merges.push(m));
+    // two-row heading: Particulars / Total / Grand Total / Remarks span both rows; "Current Year Budget" spans PS … Total, "Prior Year's Budget" the two payables
+    const h1 = add('head', ['PARTICULARS', 'CURRENT YEAR BUDGET', '', '', '', '', "PRIOR YEAR'S BUDGET", '', 'TOTAL', 'GRAND TOTAL', 'REMARKS']);
+    const h2 = add('head', ['', 'PS', 'MOOE', 'Fin. Exp', 'CO', 'TOTAL', "PRIOR YEAR'S ACCOUNTS PAYABLE", "CURRENT YEAR'S ACCOUNTS PAYABLE", '', '', '']);
+    [[h1, 0, h2, 0], [h1, 1, h1, 5], [h1, 6, h1, 7], [h1, 8, h2, 8], [h1, 9, h2, 9], [h1, 10, h2, 10]].forEach(m => merges.push(m));
     [h1, h2].forEach(r => { for (let c = 0; c < N; c++) { const f = FAR_HEAD_FILL(c); if (f) over[r + ',' + c] = f; } });
 
-    rows.forEach(r => add('item', [
-        (r.account_name || r.bank_name || '—') + (r.account_number ? '\n' + r.account_number : ''),
-        ...money(r.nca_received, r.checks, r.ada, r.ps, r.mooe, r.co, r.others, r.total_month, r.disbursed_to_date, r.nca_balance),
-    ]));
+    rows.forEach(r => add('item', [far_rowName(r) + (far_rowSub(r) ? '\n' + far_rowSub(r) : ''), ...amounts(r), '']));
+    add('total', ['TOTAL', ...amounts(t), '']);
+    add('blank', []);
 
-    if (det.length) {
-        band('sect', 'PAYMENTS THIS MONTH (' + det.length + ')');
-        det.forEach(d => {
-            const i = add('det', [(d.mode === 'CHECK' ? 'Check' : 'ADA') + ' ' + (d.doc_no || '') + ' · ' + (d.doc_date || ''), '',
-                (d.payee || '—') + '\nDV ' + (d.dv_no || '—'), '', '', '', d.object_class || '', '', Number(d.amount || 0), '', '']);
-            merges.push([i, 0, i, 1], [i, 2, i, 5], [i, 6, i, 7], [i, 9, i, 10]);
-        });
-    }
-    add('total', ['TOTAL', ...money(t.nca_received, t.checks, t.ada, t.ps, t.mooe, t.co, t.others, t.total_month, t.disbursed_to_date, t.nca_balance)]);
+    // Summary: Previous Report / This Month / As of Date
+    const s0 = add('meta', ['Summary:']);
+    over[s0 + ',0'] = { b: 1 };
+    const s1 = add('sumh', ['', 'Previous Report', '', 'This Month', '', 'As of Date', '']);
+    const s2 = add('sumv', ['Actual Disbursements', Number(sm.previous || 0), '', Number(sm.this_month || 0), '', Number(sm.as_of || 0), '']);
+    [[s1, 1, s1, 2], [s1, 3, s1, 4], [s1, 5, s1, 6], [s2, 1, s2, 2], [s2, 3, s2, 4], [s2, 5, s2, 6]].forEach(m => merges.push(m));
+    add('blank', []);
+
+    // signature blocks (names are filled in by hand)
+    const sg1 = add('sig', []), sg2 = add('sigl', []), sg3 = add('sigl', []), sg4 = add('sigl', []);
+    FAR_SIGNERS.forEach(b => {
+        grid[sg1][b.from] = b.role;
+        grid[sg3][b.from] = '______________________________';
+        grid[sg4][b.from] = b.title;
+        [sg1, sg2, sg3, sg4].forEach(r => merges.push([r, b.from, r, b.to]));
+    });
+    over[sg3 + ',0'] = over[sg3 + ',3'] = over[sg3 + ',7'] = { h: 'center' };
 
     return { grid, kinds, merges, over, headEnd: h2 + 1 };
 }
@@ -448,7 +479,7 @@ function far_buildWorkbook() {
     const ws = wb.addWorksheet('FAR 4', {
         pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },   // 9 = A4
     });
-    ws.columns = [{ width: 34 }, { width: 16 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 16 }, { width: 18 }, { width: 18 }];
+    ws.columns = [{ width: 46 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 15 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 16 }, { width: 18 }, { width: 16 }];
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin', color: { argb: 'FFBFC7DB' } };
 
@@ -461,7 +492,7 @@ function far_buildWorkbook() {
             const cell = row.getCell(c + 1);
             cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, ...(st.color ? { color: { argb: 'FF' + st.color } } : {}) };
             if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + st.fill } };
-            cell.alignment = { horizontal: st.h, vertical: kind === 'item' || kind === 'det' ? 'top' : 'middle', wrapText: !!st.wrap };
+            cell.alignment = { horizontal: st.h, vertical: kind === 'item' ? 'top' : 'middle', wrapText: !!st.wrap };
             if (st.box) cell.border = { top: thin, bottom: thin, left: thin, right: thin };
             if (typeof v === 'number') cell.numFmt = NUM;
         });
@@ -487,7 +518,7 @@ function far_excelPreviewHtml() {
     const css = (st, kind) => [
         st.fill && 'background:#' + st.fill, st.color && 'color:#' + st.color, st.b && 'font-weight:700', st.i && 'font-style:italic',
         st.sz && 'font-size:' + st.sz + 'pt', st.h && 'text-align:' + st.h, st.box && 'border:1px solid #BFC7DB',
-        kind === 'item' || kind === 'det' ? 'vertical-align:top' : (st.h === 'center' && 'vertical-align:middle'),
+        kind === 'item' ? 'vertical-align:top' : (st.h === 'center' && 'vertical-align:middle'),
         kind === 'head' && 'height:26px', kind === 'title' && 'height:26px',
     ].filter(Boolean).join(';');
 
@@ -498,13 +529,13 @@ function far_excelPreviewHtml() {
             const [rs, cs] = span[r + ',' + c] || [1, 1];
             const isNum = typeof v === 'number';
             const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
-            const cls = (isNum ? 'n ' : '') + ((kind === 'item' || kind === 'det') && typeof v === 'string' && v.includes('\n') ? 'w' : '');
+            const cls = (isNum ? 'n ' : '') + (kind === 'item' && typeof v === 'string' && v.includes('\n') ? 'w' : '');
             return `<td${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}${cls.trim() ? ` class="${cls.trim()}"` : ''} style="${css(st, kind)}">${isNum ? money(v) : far_esc(v)}</td>`;
         }).join('');
         return `<tr><td class="rn">${r + 1}</td>${cells}</tr>`;
     }).join('');
 
-    const widths = [200, 110, 90, 90, 90, 90, 90, 90, 110, 120, 120];
+    const widths = [260, 100, 100, 100, 100, 110, 130, 130, 110, 120, 100];
     const letters = widths.map((_, c) => `<th>${String.fromCharCode(65 + c)}</th>`).join('');
     return `<table class="nha-xp-xl"><colgroup><col style="width:34px">${widths.map(w => `<col style="width:${w}px">`).join('')}</colgroup>`
         + `<thead><tr><th></th>${letters}</tr></thead><tbody>${body}</tbody></table>`;
