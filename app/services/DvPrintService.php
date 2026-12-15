@@ -61,7 +61,7 @@ class DvPrintService
     private const PREVIEW_INK       = '#0035A9';   // …the full DV's values (the RFA preview's .fill blue)
     private const PREVIEW_HIGHLIGHT = '#fff3b0';   // …a part print's highlight (the RFA "Part II only" .ink)
     private const PART_FIELDS = [
-        'FMD'        => '/^(voucher_id|AGENCY|PAYEE|TIN|PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL|OBLG_\d+|OBLG_FPA_\d+|OBJ_CODE_\d+|AMOUNT_OBLIG|SIGN_2|POS_2)$/',
+        'FMD'        => '/^(voucher_id|AGENCY|PAYEE|TIN|PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL|OBLG_\d+|OBLG_FPA_\d+|OBJ_CODE_\d+|AMOUNT_OBLIG|AMOUNT_NET|AMOUNT_WORDS|SIGN_2|POS_2)$/',
         'ACCOUNTING' => '/^(acct_code_\d+(_debit|_credit)?|SIGN_3|POS_3|SIGN_6|POS_6)$/',
     ];
     // What the Particulars box holds (dv_form.pdf's PARTICULARS field: 460 × 50 pt, Helvetica 10 pt) — 4 lines above
@@ -225,13 +225,8 @@ class DvPrintService
             'PAYEE'        => $payee,
             'TIN'          => $t('payee_tin'),
             'PARTICULARS'  => self::fitParticulars(trim((string) ($p['particulars'] ?? ''))),
-            // The DV's amount — what it charges to its RFA(s): the payload's obligation_amount (a payroll DV: gross + government
-            // share, e.g. 598,415.00), else the gross. Printed in the AMOUNT column, Box B ("in the amount of") and Box C
-            // ("Approved For" + Amount in Words).
-            'AMOUNT'       => $amount > 0 ? $fmt($amount) : '',
-            'AMOUNT_OBLIG' => $amount > 0 ? $fmt($amount) : '',
-            'AMOUNT_NET'   => $amount > 0 ? $fmt($amount) : '',
-            'AMOUNT_WORDS' => $amount > 0 ? $this->amountInWords($amount) : '',
+            // the AMOUNT column, Box B ("budgetary allotment in the amount of") and Box C ("Approved For" + Amount in Words): the
+            // NET — set below, after the deductions
             // Box A — one signer centred (SIGN_1), or two side by side (SIGN_7 / SIGN_8)
             'SIGN_1' => $two ? '' : $t('cert_officer1_name'), 'POS_1' => $two ? '' : $t('cert_officer1_title'),
             'SIGN_7' => $two ? $t('cert_officer1_name') : '', 'POS_7' => $two ? $t('cert_officer1_title') : '',
@@ -328,6 +323,16 @@ class DvPrintService
             // overwrites it, so a DV with no deductions prints no stray label
             $fields['DEDUC_13'] = ' ';
         }
+        // the amount paid — the AMOUNT column beside the Particulars, Box B ("budgetary allotment in the amount of") and Box C
+        // ("Approved For" + Amount in Words): the net — as sent, else the gross less the deductions (an "add" line adds); with no
+        // deductions the DV's amount ($amount: the payload's obligation_amount — a payroll DV's gross + government share — else the gross)
+        $netSent = PrintService::amount($p['net_amount'] ?? null);
+        $payNet  = $netSent > 0 ? $netSent
+            : ($deductions ? round($gross - array_sum(array_map(static fn ($d) => $d['add'] ? -$d['amount'] : $d['amount'], $deductions)), 2) : $amount);
+        $fields['AMOUNT']       = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_OBLIG'] = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_NET']   = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_WORDS'] = $payNet > 0 ? $this->amountInWords($payNet) : '';
 
         $number = $t('voucher_number');
 
@@ -341,7 +346,7 @@ class DvPrintService
         $deductionsCut   = count($deductions) > self::DEDUCTION_ROWS;         // more deduction rows than the box holds
         if ($paper === 'plain') {
             $netPayload = $p['net_amount'] ?? null;
-            $comp = $this->particularsLayout($particulars, $amount, $gross, $deductions,
+            $comp = $this->particularsLayout($particulars, $payNet, $gross, $deductions,
                 ($netPayload !== null && $netPayload !== '') ? PrintService::amount($netPayload) : null);
             $particularsCut = $comp['particulars_cut'];
             $deductionsCut  = $comp['deductions_cut'];
@@ -1048,6 +1053,12 @@ class DvPrintService
                 );
             }
         }
+        return $this->overlayPdf($html, 'gridOverlayPdf');
+    }
+
+    /** A legal page (Dompdf) of absolutely placed HTML, to stamp over the form; null (logged as $who) on failure. */
+    private function overlayPdf(string $html, string $who): ?string
+    {
         $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
             . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}</style></head><body>' . $html . '</body></html>';
         try {
@@ -1060,7 +1071,7 @@ class DvPrintService
 
             return $dompdf->output();
         } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::gridOverlayPdf ' . $ex->getMessage());
+            App\LogError('DvPrintService::' . $who . ' ' . $ex->getMessage());
 
             return null;
         }
@@ -1174,8 +1185,7 @@ class DvPrintService
             if ($value === null || $value === '') {
                 continue;
             }
-            $value = str_replace('₱', 'P', (string) $value);
-            $value = @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
+            $value = PrintService::fdfText((string) $value);   // Windows-1252, dashes / quotes as ASCII (PDFDocEncoding)
             $esc   = static fn ($v) => str_replace(['\\', '(', ')', "\r"], ['\\\\', '\\(', '\\)', ''], $v);
             $lines[] = '<< /T (' . $esc($name) . ') /V (' . $esc($value) . ') >>';
         }
