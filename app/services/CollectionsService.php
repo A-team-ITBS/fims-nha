@@ -71,6 +71,21 @@ class CollectionsService
         return json_encode(["success" => true, "data" => $data]);
     }
 
+    // Row-level scope by the logged-in user's own Region/Office (uac.users.rc_id): a region account
+    // (e.g. Region 3) only sees reports of its own RC and that RC's child offices. Administrators
+    // and users with no rc_id stay unrestricted (GlobalService::getUserRcScope()). Returns a SQL
+    // condition on $column, or '' when unrestricted; a user whose RC can't be expanded fails CLOSED.
+    private function rcScopeCondition(string $column): string
+    {
+        $scope = GlobalService::getUserRcScope();
+        if (!empty($scope['is_admin']) || empty($scope['rc_id'])) {
+            return '';
+        }
+        $ids = GlobalService::getRcIdsInScope((string) $scope['rc_id']) ?: [(string) $scope['rc_id']];
+
+        return $column . ' IN (' . implode(', ', array_map(fn ($i) => $this->str($i), $ids)) . ')';
+    }
+
     private function dataTable($draw, array $rows)
     {
         return json_encode([
@@ -85,6 +100,9 @@ class CollectionsService
     public function getList($params)
     {
         $where = ['1=1'];
+        if ($scopeSql = $this->rcScopeCondition('cr.rc_id')) {
+            $where[] = $scopeSql;
+        }
         $search = trim((string) ($params['search'] ?? ''));
         if ($search !== '') {
             $needle = $this->str('%' . $search . '%');
@@ -127,6 +145,9 @@ class CollectionsService
     public function getCollectionsList($params)
     {
         $where = ['1=1'];
+        if ($scopeSql = $this->rcScopeCondition('cr.rc_id')) {
+            $where[] = $scopeSql;
+        }
         // Lets the Register Deposit form (collections-page.php's
         // colLoadCollectedForRegion()) show just this region's own already-
         // collected lines as reference while entering a Deposit.
@@ -174,6 +195,12 @@ class CollectionsService
             return $this->ok(['total_collected' => 0.0, 'total_deposited' => 0.0, 'undeposited_balance' => 0.0]);
         }
 
+        // A region account can't ask for another region's balance.
+        $scope = GlobalService::getUserRcScope();
+        if (empty($scope['is_admin']) && !empty($scope['rc_id'])
+            && !in_array($rcId, GlobalService::getRcIdsInScope((string) $scope['rc_id']), true)) {
+            return $this->ok(['total_collected' => 0.0, 'total_deposited' => 0.0, 'undeposited_balance' => 0.0]);
+        }
         $collected = (float) (App\ExecuteScalar(
             "SELECT COALESCE(SUM(crl.amount), 0) FROM {$this->tableLines} crl
              JOIN {$this->tableReports} cr ON cr.collection_report_id = crl.collection_report_id
@@ -201,6 +228,9 @@ class CollectionsService
     public function getDepositsList($params)
     {
         $where = ['1=1'];
+        if ($scopeSql = $this->rcScopeCondition('cr.rc_id')) {
+            $where[] = $scopeSql;
+        }
         // Same purpose as getCollectionsList()'s own rc_id filter — lets
         // colLoadCollectedForRegion() in collections-page.php fetch just
         // this region's own Deposit totals (to net against its Collected
@@ -685,6 +715,9 @@ class CollectionsService
     public function getMonthlySummary($params)
     {
         $where = ['1=1'];
+        if ($scopeSql = $this->rcScopeCondition('cr.rc_id')) {
+            $where[] = $scopeSql;
+        }
         $rcId = trim((string) ($params['rc_id'] ?? ''));
         if ($rcId !== '') {
             $where[] = 'cr.rc_id = ' . $this->str($rcId);

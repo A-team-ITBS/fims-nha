@@ -1642,13 +1642,13 @@ document.addEventListener('DOMContentLoaded', () => {
                                 Edit
                             </a>` : ''}
                             ${ftla_rowActionItems(r)}
-                            ${['VALIDATED','SUBMITTED_TO_ACCOUNTING','COMPLETED'].includes(r.status) ? `
+                            ${['VALIDATED','SUBMITTED_TO_ACCOUNTING'].includes(r.status) ? `
                             <div class="nha-menu-divider"></div>
                             <a class="nha-menu-item" href="javascript:void(0);"
-                               onclick="window._ftlaApp._downloadValidatedFtla(${r.fund_transfer_id});ftl_closeMenus();"
+                               onclick="window._ftlaApp._pickValidatedFtla(${r.fund_transfer_id});ftl_closeMenus();"
                                style="color:var(--afims-primary-text, #0035A9)">
-                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                                Download Validated FTLA
+                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                ${this._hasValidatedFtla(r) ? 'Replace Validated FTLA' : 'Upload Validated FTLA'}
                             </a>` : ''}
                         </div>
                     </div>
@@ -2087,6 +2087,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const btn = document.getElementById('btn-advance-status'),
                 next = btn?.dataset.next;
             if (!this.currentId || !next) return;
+            if (['SUBMITTED_TO_ACCOUNTING', 'COMPLETED'].includes(next)) {
+                const rec = this.records.find(r => r.fund_transfer_id == this.currentId);
+                if (rec && !this._hasValidatedFtla(rec)) {
+                    this._toast('Upload the validated FTLA first (Actions → Upload Validated FTLA).', 'warning');
+                    return;
+                }
+            }
 
             try {
                 const res = await this.fetchApi(`ftla/update/${this.currentId}`, {
@@ -2376,17 +2383,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 cents = Math.round((n - pesos) * 100);
             return toW(pesos).trim() + ' Pesos' + (cents ? ' and ' + toW(cents).trim() + ' Centavos' : '') + ' Only';
         }
-        _downloadValidatedFtla(id) {
-            const rec = this.records.find(r => r.fund_transfer_id == id);
-            if (!rec) return;
-            const bankAtt = (rec.attachments || []).find(a =>
-                ['BANK_VALIDATED', 'TRANSMITTAL', 'VALIDATED_FTLA'].includes(a.document_type)
-            );
-            if (bankAtt) {
-                const url = this._fileUrl(bankAtt.url || bankAtt.file_url || '');
-                if (url) { window.open(url, '_blank'); return; }
+        // Validated FTLA = the bank-validated copy, uploaded (never generated/downloaded here).
+        // Required before Submit to Accounting and again before Completed — enforced server-side
+        // in FtlaService::update(); the checks here just give an earlier, friendlier message.
+        _hasValidatedFtla(rec) {
+            // attachments may arrive as an array or as a raw JSON string (jsonb column) — normalise first.
+            let atts = rec?.attachments;
+            if (typeof atts === 'string') { try { atts = JSON.parse(atts); } catch (_) { atts = []; } }
+            return Array.isArray(atts) && atts.some(a => a && a.document_type === 'VALIDATED_FTLA');
+        }
+
+        _pickValidatedFtla(id) {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = '.pdf,.jpg,.jpeg,.png';
+            inp.addEventListener('change', () => { if (inp.files.length) this._uploadValidatedFtla(id, inp.files[0]); });
+            inp.click();
+        }
+
+        async _uploadValidatedFtla(id, file) {
+            const fd = new FormData();
+            fd.set('document_type', 'VALIDATED_FTLA');
+            fd.set('fund_transfer_id', id);
+            fd.set('file', file);
+            try {
+                await this.fetchApi('ftla/attachment', { method: 'POST', body: fd }, 120000);
+                nha_toast('Validated FTLA uploaded.', 'success');
+                await this._loadTable();
+            } catch (err) {
+                nha_toast('Upload failed: ' + err.message, 'error');
             }
-            this._printRecord(id);
         }
         _esc(s) {
             const d = document.createElement('span');
@@ -2706,6 +2732,14 @@ function ftla_triggerAction(btn) {
     const status       = btn.dataset.status;
     const confirmMsg   = btn.dataset.confirm;
     const needsRemarks = btn.dataset.requiresRemarks === '1';
+    // Submit to Accounting / Complete need the uploaded validated FTLA (also enforced server-side).
+    if (['SUBMITTED_TO_ACCOUNTING', 'COMPLETED'].includes(status)) {
+        const rec = window._ftlaApp?.records?.find(r => r.fund_transfer_id == id);
+        if (rec && !window._ftlaApp._hasValidatedFtla(rec)) {
+            nha_toast('Upload the validated FTLA first (Actions → Upload Validated FTLA).', 'warning');
+            return;
+        }
+    }
     if (needsRemarks) {
         document.getElementById('ftla-remarks-title').textContent = confirmMsg || 'Remarks Required';
         document.getElementById('ftla-remarks-msg').textContent   = 'Please provide a reason for this action.';
