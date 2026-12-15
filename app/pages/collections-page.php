@@ -18,6 +18,14 @@
 
 namespace PHPMaker2024\FIMS;
 
+// The logged-in user's own Region/Office (uac.users.rc_id) — used to pre-select the Region dropdown
+// in the Add form. Empty for users with no office (e.g. administrator), so nothing is pre-selected.
+$_col_userRcId = '';
+try {
+    $_col_userRcId = trim((string) ExecuteScalar('SELECT rc_id FROM uac.users WHERE user_id = ' . (int) CurrentUserID(), 'DB'));
+} catch (\Throwable $e) {
+    $_col_userRcId = '';
+}
 ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 
@@ -544,6 +552,7 @@ namespace PHPMaker2024\FIMS;
     let glAccountsAll = null;  // full postable COA, lazy-loaded only once "Show other accounts" is first checked
     let colShowAllAccounts = false;
     let bankAccounts = [];
+    const COL_USER_RC_ID = <?php echo json_encode($_col_userRcId); ?>;
     let regions = [];
     let collectingOfficers = [];
 
@@ -1373,15 +1382,17 @@ namespace PHPMaker2024\FIMS;
     function colApplyMyRc() {
         const sel = document.getElementById('col_rc_id');
         if (!sel || sel.value) return; // don't clobber a value already set (e.g. a fast double-click)
+        const apply = function (rcId) {
+            rcId = rcId == null ? '' : String(rcId);
+            if (!rcId || sel.value) return;
+            sel.value = rcId;
+            if (sel.value === rcId) colOnRegionChange();
+        };
+        // Server-rendered own RC (uac.users.rc_id) — no round trip, no dependency on the API's user attribute.
+        if (COL_USER_RC_ID) { apply(COL_USER_RC_ID); if (sel.value) return; }
         fetch(API + '/my-rc', { headers: authHeaders() })
             .then(r => r.json())
-            .then(function (json) {
-                const rcId = json && json.data && json.data.rc_id;
-                if (rcId && !sel.value) {
-                    sel.value = rcId;
-                    if (sel.value === rcId) colOnRegionChange();
-                }
-            })
+            .then(function (json) { apply(json && json.data && json.data.rc_id); })
             .catch(() => {});
     }
 

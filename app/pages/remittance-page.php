@@ -184,6 +184,22 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
             </div>
         </div>
     </div>
+
+    <!-- BIR 1601-C preview: fetched and rendered here directly (not the shared print-preview modal — see dr_print1601c()'s
+         own comment) so it works regardless of which tab the shared modal's markup ends up nested in. -->
+    <div id="dr-1601c-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-lg" role="dialog" aria-modal="true" aria-labelledby="dr-1601c-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="dr-1601c-title">BIR Form 1601-C</h3>
+                <button type="button" class="nha-modal-close" onclick="dr_close('dr-1601c-overlay')" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body" style="padding:0;">
+                <div class="nha-loader" id="dr-1601c-loading" style="padding:40px 0;"><div class="nha-spinner-sm"></div> Preparing the BIR 1601-C…</div>
+                <div class="dr-msg" id="dr-1601c-msg" style="margin:16px;"></div>
+                <iframe id="dr-1601c-frame" title="BIR Form 1601-C" style="display:none;width:100%;height:75vh;border:0;"></iframe>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -411,8 +427,50 @@ function dr_monthAction(m) {
 function dr_bir1601c(a) {
     return ` <button type="button" class="nha-btn-act" title="BIR Form 1601-C — the monthly return of taxes withheld on compensation for ${dr_esc(DR_MONTHS[Number(a.payroll_month) - 1] || '')} ${Number(a.fiscal_yr)} (both cutoffs)" onclick="dr_print1601c(${Number(a.fiscal_yr)}, ${Number(a.payroll_month)})">BIR 1601-C</button>`;
 }
-function dr_print1601c(year, month) {
-    if (typeof prp_open === 'function') prp_open({ fiscal_yr: year, month }, { type: 'BIR1601C' });
+/* The shared print-preview modal (readone/print-preview-readone.php) is included once for the whole combined
+   check-disbursement-voucher-page.php (via ftla-page.php's own tab) — its #prp-overlay can end up nested inside
+   that tab's hidden pane, so opening it from here (the Remittances tab) can render invisibly. Rather than touch
+   that shared layout, this fetches the PDF straight through this page's own dr_authFetch()/dr_json() helpers
+   (same ones dr_startDv() / dr_saveStep() already use) and opens it in a new tab — no dependency on prp_open(). */
+let dr_1601cUrl = null;   // blob URL of the last PDF shown, revoked on the next open / page unload
+
+async function dr_print1601c(year, month) {
+    const overlay = $dr('dr-1601c-overlay');
+    const loading = $dr('dr-1601c-loading');
+    const msg = $dr('dr-1601c-msg');
+    const frame = $dr('dr-1601c-frame');
+
+    if (dr_1601cUrl) { URL.revokeObjectURL(dr_1601cUrl); dr_1601cUrl = null; }
+    frame.style.display = 'none';
+    frame.removeAttribute('src');
+    msg.className = 'dr-msg';
+    msg.textContent = '';
+    loading.style.display = '';
+    overlay.classList.add('open');
+
+    try {
+        const pre = await dr_json(await dr_authFetch('print/prefill/bir1601c?year=' + encodeURIComponent(year) + '&month=' + encodeURIComponent(month)));
+        if (!pre.success) throw new Error(pre.message || 'Could not prepare the BIR 1601-C.');
+        const body = Object.assign({ fiscal_yr: year, month: month, format: 'pdf' }, pre.data.editable || {});
+        const pdf = await dr_json(await dr_authFetch('print/bir1601c', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }));
+        if (!pdf.success) throw new Error(pdf.message || 'Could not generate the BIR 1601-C PDF.');
+        const bin = atob(pdf.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        dr_1601cUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        frame.src = dr_1601cUrl;
+        frame.style.display = '';
+    } catch (e) {
+        console.error('dr_print1601c', e);
+        msg.className = 'dr-msg err';
+        msg.textContent = e.message || 'The BIR 1601-C could not be opened. Please try again.';
+    } finally {
+        loading.style.display = 'none';
+    }
 }
 function dr_agencyMain(a, i) {
     if (a.status === 'PENDING') {

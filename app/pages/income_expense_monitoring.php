@@ -12,6 +12,12 @@ namespace PHPMaker2024\FIMS;
  * still narrows the figures to one book.
  * Pagination (2026-12-14, like the Chart of Accounts): 20 tree rows a page, counted over the rows that are open (a closed group's
  * offices don't count); the TOTAL — CONSOLIDATED row stays on top of every page. The Excel still has every office.
+ * Actions (2026-12-15, user request): each row has one action, so it is a plain View button (nha-btn-act view, as on the COB and
+ * RFA / LAA pages) instead of an Actions drop-down.
+ * Negatives (2026-12-15, user request): written with a minus sign (-50,000.00, red on screen) instead of the accounting ( ) — on the
+ * table, the cards, the detail and the Excel. The financial statements (Income Statement …) keep their ( ).
+ * Detail → Accounts (2026-12-15, user request): the column is "Net Amount" with the period under it (e.g. JAN – DEC 2026) — the
+ * account's net movement in those months, not a running balance.
  */
 $_iem_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
@@ -19,7 +25,7 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
 
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 <style>
-/* page-only: the table's minimum width (everything else comes from nha-fims.css — nha-tbl-bar, nha-tree, nha-sc-plain, nha-tools-menu …) */
+/* page-only: the table's minimum width (everything else comes from nha-fims.css — nha-tbl-bar, nha-tree, nha-sc-plain, nha-btn-act …) */
 #iem-root .iem-tbl { min-width: 1180px; }
 </style>
 
@@ -167,7 +173,7 @@ $_iem_api = preg_match('~/api$~', $_iem_api) ? $_iem_api : $_iem_api . '/api';
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
 const IEM_API = <?= json_encode($_iem_api) ?>;
-const IEM_JEV = <?= json_encode(GetUrl('JournalEntryVoucher')) ?>;   // ?view_jev=<jev_id>&status=<code> opens the JEV
+const IEM_JEV = <?= json_encode(GetUrl('JournalEntryVoucher')) ?>;   // ?view_jev=<jev_id>&status=<code>[&dv=<dv_id> for a JEV made from a DV] opens the JEV
 const $iem = id => document.getElementById(id);
 const iem = { data: null, open: new Set(), allOpen: true, seq: 0, timer: null, page: 1 };
 const IEM_PAGE_SIZE = 20;   // tree rows a page (the TOTAL row is extra, on every page)
@@ -176,9 +182,9 @@ const IEM_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 const iem_esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const IEM_DASH = '<span class="nha-text-muted">—</span>';
 const iem_money = n => Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// an amount; a negative one (a deficit, or a contra balance) in ( ) and red; zero as a dash
-const iem_amt = n => { const v = Number(n || 0); return Math.abs(v) < 0.005 ? IEM_DASH : (v < 0 ? `<span class="u-text-danger">(${iem_money(-v)})</span>` : iem_money(v)); };
-const iem_kpi = n => { const v = Number(n || 0); return '₱ ' + (v < 0 ? `(${iem_money(-v)})` : iem_money(v)); };
+// an amount; a negative one (a deficit, or a contra balance) with a minus sign and red; zero as a dash
+const iem_amt = n => { const v = Number(n || 0); return Math.abs(v) < 0.005 ? IEM_DASH : (v < 0 ? `<span class="u-text-danger">-${iem_money(-v)}</span>` : iem_money(v)); };
+const iem_kpi = n => { const v = Number(n || 0); return (v < 0 ? '-₱ ' + iem_money(-v) : '₱ ' + iem_money(v)); };
 const iem_date = d => d ? iem_esc(String(d).slice(0, 10)) : IEM_DASH;
 
 function iem_toast(msg, type = 'info') {
@@ -280,16 +286,13 @@ const iem_cells = n => `<td class="amt-cell u-nowrap">${iem_amt(n.revenue)}</td>
     <td class="amt-cell u-nowrap"><b>${iem_amt(n.surplus)}</b></td>`;
 // the detail scope of a row (none for a section)
 const iem_scope = n => ({ office: `rc:${n.key}`, own: `own:${n.key}`, none: '__none', total: 'all' }[n.type] || '');
-const IEM_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 const IEM_VIEW_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+// the row's one action, View (no drop-down for a single action); a section row has none
 const iem_actions = n => {
     const scope = iem_scope(n);
     if (!scope) return '<td class="no-print"></td>';
-    return `<td class="no-print u-text-center iem-act"><div class="nha-tools-menu">
-        <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" data-menu>${IEM_MENU_ICON}Actions</button>
-        <div class="nha-tools-dropdown" role="menu">
-            <button type="button" role="menuitem" class="nha-menu-item" data-view="${iem_esc(scope)}">${IEM_VIEW_ICON}View</button>
-        </div></div></td>`;
+    return `<td class="no-print u-text-center iem-act"><button type="button" class="nha-btn-act view" data-view="${iem_esc(scope)}"
+        title="View the revenue and expense accounts and the JEVs">${IEM_VIEW_ICON}View</button></td>`;
 };
 const iem_totalRow = () => { const t = { ...iem.data.totals, type: 'total', key: 'all' };
     return `<tr class="nha-tree-total nha-tree-row" data-scope="all" tabindex="0"><td></td><td>TOTAL — CONSOLIDATED</td>${iem_cells(t)}${iem_actions(t)}</tr>`; };
@@ -332,24 +335,6 @@ function iem_pager(total) {
 }
 function iem_goPage(step) { iem.page += step; iem_render(); }
 
-// ── Actions menu (fixed position so the scrolling table never clips it) ──
-function iem_closeMenus() {
-    document.querySelectorAll('#iem-root .nha-tools-dropdown.open').forEach(d => {
-        d.classList.remove('open');
-        d.closest('.nha-tools-menu').querySelector('.nha-menu-trigger').setAttribute('aria-expanded', 'false');
-    });
-}
-function iem_toggleMenu(btn) {
-    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown'), wasOpen = drop.classList.contains('open');
-    iem_closeMenus();
-    if (wasOpen) return;
-    drop.classList.add('open');
-    btn.setAttribute('aria-expanded', 'true');
-    const r = btn.getBoundingClientRect(), h = drop.offsetHeight;
-    drop.style.top = (r.bottom + 4 + h <= window.innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h)) + 'px';
-    drop.style.right = (document.documentElement.clientWidth - r.right) + 'px';
-}
-
 // ── detail: one office / book / everything ──
 async function iem_open(scope) {
     $iem('iem-m-title').textContent = 'Loading…';
@@ -368,7 +353,7 @@ async function iem_open(scope) {
             </div>
             <div class="nha-tabs"><button type="button" class="nha-tab active" data-tab="acc">Accounts (${d.accounts.length})</button>
                 <button type="button" class="nha-tab" data-tab="jev">JEVs (${d.jevs.length}${d.jevs_more ? '+' : ''})</button></div>
-            <div class="nha-panel active" data-pane="acc">${iem_tabAccounts(d.accounts)}</div>
+            <div class="nha-panel active" data-pane="acc">${iem_tabAccounts(d.accounts, d.period)}</div>
             <div class="nha-panel" data-pane="jev">${iem_tabJevs(d.jevs, d.jevs_more)}</div>`;
     } catch (e) {
         $iem('iem-m-title').textContent = 'Income and Expense';
@@ -378,8 +363,14 @@ async function iem_open(scope) {
 const iem_table = (head, rows, empty) => rows.length
     ? `<div class="nha-table-wrap"><div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`
     : `<div class="nha-empty nha-empty-sm"><div class="nha-empty-text">${empty}</div></div>`;
-// Revenue, Subsidy Income, Expenses — each with its chart groups (4-02 Service and Business Income …) and accounts
-function iem_tabAccounts(list) {
+// "Jan – Dec 2026" / "Mar 2026": the months the detail covers, under the Net Amount heading
+const iem_periodShort = p => {
+    const m = i => IEM_MONTHS[i - 1].slice(0, 3);
+    return (p.month_from === p.month_to ? m(p.month_from) : `${m(p.month_from)} – ${m(p.month_to)}`) + ` ${p.fiscal_year}`;
+};
+// Revenue, Subsidy Income, Expenses — each with its chart groups (4-02 Service and Business Income …) and accounts.
+// Net Amount = the account's net movement in the period (revenue / subsidy: credits − debits; expenses: debits − credits), not a balance.
+function iem_tabAccounts(list, period) {
     const rows = [];
     [['revenue', 'Revenue'], ['subsidy', 'Subsidy Income'], ['expenses', 'Expenses']].forEach(([kind, title]) => {
         const acc = list.filter(a => a.kind === kind);
@@ -392,11 +383,12 @@ function iem_tabAccounts(list) {
                 <td class="amt-cell u-nowrap">${iem_amt(a.amount)}</td><td class="u-text-right">${a.lines}</td></tr>`));
         });
     });
-    return iem_table('<th>Account</th><th>Title</th><th class="text-right">Amount</th><th class="text-right">Lines</th>', rows, 'No posted revenue or expense for this period.');
+    const amtHead = `<th class="text-right" title="The account's net movement in the period, from the posted General Ledger: revenue and subsidy = credits − debits, expenses = debits − credits. Not a running balance.">Net Amount<div class="app-table-th-sublabel">${iem_esc(iem_periodShort(period))}</div></th>`;
+    return iem_table(`<th>Account</th><th>Title</th>${amtHead}<th class="text-right">Lines</th>`, rows, 'No posted revenue or expense for this period.');
 }
 function iem_tabJevs(list, more) {
     const rows = list.map(j => `<tr>
-        <td class="u-nowrap"><a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="${IEM_JEV}?view_jev=${encodeURIComponent(j.jev_id)}&status=${encodeURIComponent(j.status || '')}"
+        <td class="u-nowrap"><a class="nha-btn nha-btn-outline nha-btn-xs u-nowrap" href="${IEM_JEV}?view_jev=${encodeURIComponent(j.jev_id)}&status=${encodeURIComponent(j.status || '')}${j.dv_id ? '&dv=' + encodeURIComponent(j.dv_id) : ''}"
             target="_blank" rel="noopener" title="Open the JEV in a new tab">${IEM_VIEW_ICON} ${iem_esc(j.jev_no || '#' + j.jev_id)}</a>
             ${j.jev_type ? `<div class="nha-td-xs">${iem_esc(j.jev_type)}</div>` : ''}</td>
         <td>${iem_date(j.posting_date)}</td><td>${iem_esc(j.book_name || '')}</td><td class="u-nowrap">${j.rc_ids ? iem_esc(j.rc_ids) : IEM_DASH}</td>
@@ -411,9 +403,9 @@ function iem_close() { $iem('iem-overlay').classList.remove('open'); }
 /* ── Excel: menu-less, the same flow as the Income Statement's export — Excel → preview → Download Excel ──────────────────
    iem_sheetModel() is the ONE source the preview and the workbook are both made from, so the two can't disagree. One sheet,
    By Office: every office of the tree as on screen (the search applied), fully expanded. Same styling as
-   the Income Statement's workbook: centred title lines, a #D9E1F2 header, amounts #,##0.00 with ( ) for negatives and "-" for
-   zero, the TOTAL row bold with a top rule and a double bottom rule, sections in a grey band, offices indented by level. */
-const IEM_NUM = '#,##0.00;(#,##0.00);"-"';
+   the Income Statement's workbook: centred title lines, a #D9E1F2 header, amounts #,##0.00 with a minus sign for negatives (2026-12-15;
+   the Income Statement keeps ( )) and "-" for zero, the TOTAL row bold with a top rule and a double bottom rule, sections in a grey band, offices indented by level. */
+const IEM_NUM = '#,##0.00;-#,##0.00;"-"';
 const iem_xp = { seq: 0, file: null, model: null, sheet: 0 };
 const iem_amounts = n => [n.revenue, n.expenses, n.surplus_before_subsidy, n.subsidy, n.surplus].map(Number);
 function iem_sheetModel() {
@@ -479,7 +471,7 @@ function iem_buildWorkbook(m) {
 // The preview: one sheet of the workbook drawn as a spreadsheet (row numbers, column letters) — keep in step with iem_buildWorkbook()
 function iem_xpSheetHtml(sh) {
     const n = sh.head.length;
-    const num = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? `(${iem_money(-v)})` : iem_money(v));
+    const num = v => Math.abs(v) < 0.005 ? '-' : (v < 0 ? '-' + iem_money(-v) : iem_money(v));
     const out = [];
     let rn = 0;
     const row = cells => { rn++; out.push(`<tr><td class="rn">${rn}</td>${cells}</tr>`); };
@@ -581,9 +573,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (tr.dataset.scope) iem_open(tr.dataset.scope);
     };
     $iem('iem-body').addEventListener('click', e => {
-        const trig = e.target.closest('[data-menu]'), view = e.target.closest('[data-view]');
-        if (trig) return iem_toggleMenu(trig);
-        if (view) { iem_closeMenus(); return iem_open(view.dataset.view); }
+        const view = e.target.closest('[data-view]');
+        if (view) return iem_open(view.dataset.view);
         if (e.target.closest('td.iem-act')) return;
         onRow(e.target.closest('tr.nha-tree-row'));
     });
@@ -591,9 +582,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (e.target.closest('td.iem-act')) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onRow(e.target.closest('tr.nha-tree-row')); }
     });
-    document.addEventListener('mousedown', e => { if (!e.target.closest('#iem-root .nha-tools-menu')) iem_closeMenus(); });
-    document.addEventListener('scroll', iem_closeMenus, true);
-    window.addEventListener('resize', iem_closeMenus);
     $iem('iem-m-body').addEventListener('click', e => {
         const tab = e.target.closest('.nha-tab');
         if (!tab) return;
@@ -603,6 +591,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     $iem('iem-m-close').addEventListener('click', iem_close);
     $iem('iem-m-close2').addEventListener('click', iem_close);
     $iem('iem-overlay').addEventListener('click', e => { if (e.target === $iem('iem-overlay')) iem_close(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { iem_closeMenus(); if ($iem('iem-overlay').classList.contains('open')) iem_close(); if ($iem('iem-xp-overlay').classList.contains('open')) iem_closeExcel(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($iem('iem-overlay').classList.contains('open')) iem_close(); if ($iem('iem-xp-overlay').classList.contains('open')) iem_closeExcel(); } });
 });
 </script>
