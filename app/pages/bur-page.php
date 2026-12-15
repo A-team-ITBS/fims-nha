@@ -23,19 +23,17 @@ $_bur_api = Config('API.FIMS_URL');
 
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
+/* page-only (everything else comes from nha-fims.css; the 4-card row is nha-summary's default, amounts use th/td.text-right, a group
+   row's name is u-font-bold u-text-heading): the BUR table's fixed columns and larger type, the name cell, the TOTAL row, a negative */
 #bur-root #bur-table { table-layout: fixed; }
-#bur-root #bur-table .bur-name span { overflow-wrap: break-word; }
+#bur-root #bur-table thead th:nth-child(1) { width: 280px; }
+#bur-root #bur-table thead th:nth-child(2) { width: 110px; }
 #bur-root #bur-table thead th { font-size: 15px; }
-#bur-root #bur-table td { font-size: 16px; }
+#bur-root #bur-table td { font-size: var(--fs-lg); }
 #bur-root #bur-table .nha-td-sub { font-size: 15px; }
-
-#bur-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 900px) { #bur-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
-
-#bur-root .nha-tbl .text-right { text-align: right; }
-#bur-root .bur-row-total > td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-top: 2px solid var(--afims-border, #E4ECF2); }
 #bur-root .bur-name { display: flex; align-items: center; gap: 8px; }
-#bur-root .bur-d1 .bur-name span { font-weight: 700; color: var(--afims-heading, #000E3E); }
+#bur-root .bur-name span { overflow-wrap: break-word; }
+#bur-root .bur-row-total > td { font-weight: var(--fw-bold); background: var(--afims-surface-subtle, #F4F7FA); border-top: 2px solid var(--afims-border, #E4ECF2); }
 #bur-root .bur-neg { color: #dc2626; }
 </style>
 
@@ -128,8 +126,8 @@ $_bur_api = Config('API.FIMS_URL');
             <table class="nha-tbl" id="bur-table">
                 <thead>
                     <tr>
-                        <th style="width:280px;">Expense Classification (NGAS)</th>
-                        <th style="width:110px;">Acct. Code</th>
+                        <th>Expense Classification (NGAS)</th>
+                        <th>Acct. Code</th>
                         <th class="text-right">Approved Budget</th>
                         <th class="text-right">Realigned Budget</th>
                         <th class="text-right">Increase (Decrease)</th>
@@ -318,10 +316,11 @@ function bur_render() {
         // is just the rollup of its own children's codes, so its own code is left blank.
         const isLeaf = !r.children?.length;
 
-        return `<tr class="bur-d${Math.min(r._depth, 4)}">
+        // depth 1 (a group such as "Traveling Expenses") in bold heading colour
+        return `<tr>
             <td>
                 <div class="bur-name" style="padding-left:${indent}px;">
-                    <span>${bur_esc(r.account_title || '—')}</span>
+                    <span${r._depth === 1 ? ' class="u-font-bold u-text-heading"' : ''}>${bur_esc(r.account_title || '—')}</span>
                 </div>
             </td>
             <td class="nha-mono nha-td-sub">${isLeaf ? bur_esc(r.account_code || '—') : ''}</td>

@@ -75,6 +75,14 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vr-root .vr-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #vr-root .vr-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
+/* Font sizes of the Amount-to-Remit tables. _shared/js/custom.js injects `td, th { font-size: calc(1em * var(--td-scale)) !important }`, so a cell inside the opened
+   tax's nested table compounds the scale of the cell around it and came out far too large; a normal declaration cannot beat that rule, so these are !important too
+   and use rem × --td-scale (the Theme Settings table-size control still scales them). */
+#vr-root .vr-rs-tbl th { font-size: calc(0.6875rem * var(--td-scale, 1)) !important; }   /* 11px headings */
+#vr-root .vr-rs-tbl td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }   /* 12px rows */
+#vr-root .vr-rs-amt tr.vr-rs-tax > td { font-size: calc(0.8125rem * var(--td-scale, 1)) !important; }   /* 13px tax rows */
+#vr-root .vr-rs-amt tfoot tr.grand td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }
+#vr-root .vr-rs-amt tfoot tr.grand td.r { font-size: calc(0.9375rem * var(--td-scale, 1)) !important; }   /* 15px total to remit */
 #vr-root dl.vr-dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 20px; margin: 0; }
 #vr-root dl.vr-dl.vr-dl3 { grid-template-columns: repeat(3, 1fr); }
 #vr-root dl.vr-dl dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
@@ -84,6 +92,11 @@ $_vr_rcId          = $_vr_isSysAdmin ? null : ($_vr_userRow['rc_id'] ?? null);
 #vr-root .vr-a-f dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0; }
 #vr-root .vr-a-f dd { font-size:var(--fs-md); font-weight: 600; color: var(--afims-text, #1e293b); margin: 2px 0 0; word-break: break-word; }
 #vr-root .vr-a-full { grid-column: 1 / -1; }
+#vr-root .vr-fund-select { width: 100%; max-width: 520px; height: 40px; padding: 0 36px 0 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background-color: var(--afims-surface, #fff); color: var(--afims-text, #1e293b); font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+#vr-root .vr-fund-select:focus { outline: none; border-color: var(--afims-primary, #0B2C7A); box-shadow: 0 0 0 3px var(--afims-primary-soft, rgba(11,44,122,.12)); }
+#vr-root .vr-fund-bal { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 10px; background: var(--afims-surface-alt, #F5F8FB); font-size: var(--fs-sm); font-weight: 500; color: var(--afims-text-muted, #62657E); }
+#vr-root .vr-fund-bal b { font-size: var(--fs-md); font-weight: 700; color: var(--afims-text, #1e293b); }
+#vr-root .vr-fund-bal-unk { font-style: italic; }
 /* A monthly Remittance DV's section A: DV Date and Payee Name side by side, Particulars full width — each value in a box like the Create DV form's fields */
 #vr-root .vr-a-grid.vr-a-remit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #vr-root .vr-a-remit .vr-a-f dt { margin-bottom: 6px; }
@@ -570,12 +583,12 @@ function vr_render(dv) {
     // before that — and for a regular DV with nothing saved — section D is the auto-generated preview built from the DV.
     const dSection = eEntriesHtml ? `
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'D'}. Accounting Entry</p>
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry</p>
             ${eEntriesHtml}
         </div>` : vr_acctEntryHtml(dv);
     // A monthly Remittance DV's lettering with its section C (taxes and deductions) hidden: Accounting Entry is C, Supporting Documents D — or C itself while there is no
-    // Accounting Entry section yet (Draft / FMD / Returned). Every other DV keeps D and E.
-    const suppLetter = dv.dv_remit ? (dSection ? 'D' : 'C') : 'E';
+    // Accounting Entry section yet (Draft / FMD / Returned). Every other DV: B Fund Source, C Amount, D Taxes, E Accounting Entry, F Supporting Documents.
+    const suppLetter = dv.dv_remit ? (dSection ? 'D' : 'C') : 'F';
 
 
 
@@ -613,12 +626,18 @@ function vr_render(dv) {
             </div>
         </div>
 
+        <!-- ══ B. FUND SOURCE — CO: the SARO and its bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Not on a monthly Remittance DV. ══ -->
+        ${dv.dv_remit ? '' : `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">B. Fund Source</p>
+            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div></div>
+        </div>`}
+
         <!-- ══ B. AMOUNT AND VAT COMPUTATION — the RFA Breakdown plus the optional VAT-withheld
              computation. Taxes (ATC) and other deductions are section C.
              The monthly Remittance DV has neither: its B is "Amount to Remit" — a row per tax that opens its ATC rows, and the total to remit
              (vr_remitScheduleHtml()), the same as the Create DV form on the Remittance List page. Every other DV keeps "Amount and VAT Computation". ══ -->
         <div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'B. Amount to Remit' : 'B. Amount and VAT Computation'}</p>
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'B. Amount to Remit' : 'C. Amount and VAT Computation'}</p>
             ${dv.dv_remit
                 // The VAT / deductions editor is still RENDERED for it, hidden (as for a payroll DV): vje_init() loads the deduction rows into it before the Accounting
                 // Entries lines, and without it that throws and the entries grid stays empty — the DV would show no accounting entry at all.
@@ -634,7 +653,7 @@ function vr_render(dv) {
              The monthly Remittance DV has no deductions to add (the taxes it pays ARE its amount), so its view hides this section — hidden, not left out: the Accounting
              grid's setup (vje_init) and its totals (vje_recalcDeductions) read the elements in here, and without them the entries grid would stay empty. ══ -->
         <div class="vr-doc-section"${dv.dv_remit ? ' style="display:none;"' : ''}>
-            <p class="vr-doc-section-hdr">C. Taxes and Other Deductions</p>
+            <p class="vr-doc-section-hdr">D. Taxes and Other Deductions</p>
             <div class="vr-card vr-b-card">
                 ${taxesHtml}
                 <div class="vr-net-row"><span>Net amount</span><b id="vr-sum-net-vis">${vr_peso(dv.net_amount)}</b></div>
@@ -776,6 +795,99 @@ function vr_mayTransition(dv, target) {
         if (target === 'FOR_TREASURY' && (Number(dv.accounting_processed_by) === me || Number(dv.division_reviewed_by) === me)) return false;
     }
     return true;
+}
+
+/* ── Fund source (section A) ───────────────────────────────────
+   CO voucher: its SARO + the bank account tied to that SARO (with the bank's available GL book balance).
+   COE voucher (no SARO): FMD picks the bank account here while the voucher is FOR_FMD_REVIEW; the pick is saved
+   immediately (POST /voucher/{id}/fund-bank) and its available balance shows with a Sufficient / Insufficient badge. */
+function vr_isCoe(dv) {
+    return (dv.rfas ?? []).some(r => String(r.document_type || '').toUpperCase().split(',').map(x => x.trim()).includes('COE'));
+}
+function vr_balanceBadge(dv, bal) {
+    if (bal === null || bal === undefined) return '<div class="vr-fund-bal vr-fund-bal-unk">Available balance unknown — no GL account tagged to this bank</div>';
+    const ok = Number(bal) + 0.005 >= (Number(dv.gross_amount) || 0);
+    return `<div class="vr-fund-bal">Available balance <b>${vr_peso(bal)}</b> <span class="nha-bdg ${ok ? 'nha-bdg-green' : 'nha-bdg-red'}">${ok ? 'Sufficient' : 'Insufficient'}</span></div>`;
+}
+function vr_bankLabel(b) {
+    return vr_esc([b.bank_name, b.account_name].filter(Boolean).join(' — ')) + (b.account_number ? ` (${vr_esc(b.account_number)})` : '');
+}
+let vr_fundBanks = {};
+function vr_fundSourceHtml(dv) {
+    const row = (label, inner) => `<div class="vr-a-f vr-a-full"><dt>${label}</dt><dd>${inner}</dd></div>`;
+    if (vr_isCoe(dv)) {
+        const canPick = dv.status === 'FOR_FMD_REVIEW' && (dv.allowed_transitions || []).some(t => t === 'FOR_ACCOUNTING' && vr_mayTransition(dv, t));
+        if (canPick) {
+            setTimeout(() => vr_loadFundBanks(dv), 0);
+            return row('Fund Source (Bank Account)', `<select id="vr-fund-bank" class="vr-fund-select" onchange="vr_saveFundBank(this.value)"><option value="">Loading bank accounts…</option></select>
+                <div id="vr-fund-bank-bal"></div>`);
+        }
+        return row('Fund Source (Bank Account)', dv.fund_bank
+            ? vr_bankLabel(dv.fund_bank) + '<br>' + vr_balanceBadge(dv, dv.fund_bank.available_balance)
+            : '<span style="color:#B45309;">No bank account selected.</span>');
+    }
+    if (dv.fund_saro) {
+        const saro = row('Fund Source (SARO)', `${vr_esc(dv.fund_saro.reference_id || '#' + dv.fund_saro.id)} <small>— SARO balance ${vr_peso(dv.fund_saro.unreleased)}</small>`);
+        const ncaBanks = dv.fund_saro.nca_banks || [];
+        if (!ncaBanks.length) {
+            return saro + row('Bank Account (from the SARO\'s NCAs)', '<span style="color:#B45309;">No NCA under this SARO has a bank account tagged.</span>');
+        }
+        const canPick = dv.status === 'FOR_FMD_REVIEW' && (dv.allowed_transitions || []).some(t => t === 'FOR_ACCOUNTING' && vr_mayTransition(dv, t));
+        if (canPick) {
+            vr_fundBanks = {};
+            ncaBanks.forEach(r => { vr_fundBanks[String(r.bank_account_id)] = r; });
+            setTimeout(() => {
+                const sel = document.getElementById('vr-fund-bank');
+                if (!sel) return;
+                sel.value = dv.bank_account_id && vr_fundBanks[String(dv.bank_account_id)] ? String(dv.bank_account_id) : '';
+                vr_showFundBankBalance(dv, sel.value);
+            }, 0);
+            return saro + row('Bank Account (from the SARO\'s NCAs)', `<select id="vr-fund-bank" class="vr-fund-select" onchange="vr_saveFundBank(this.value)">
+                    <option value="">— Select bank account —</option>
+                    ${ncaBanks.map(r => `<option value="${vr_esc(r.bank_account_id)}">${vr_bankLabel(r)}${r.nca_numbers ? ' · NCA ' + vr_esc(r.nca_numbers) : ''}</option>`).join('')}
+                </select><div id="vr-fund-bank-bal"></div>`);
+        }
+        return saro + row('Bank Account (from the SARO\'s NCAs)', dv.fund_bank
+            ? vr_bankLabel(dv.fund_bank) + '<br>' + vr_balanceBadge(dv, dv.fund_bank.available_balance)
+            : '<span style="color:#B45309;">No bank account selected.</span>');
+    }
+    return row('Fund Source', '<span style="color:#B45309;">No SARO tagged on this voucher.</span>');
+}
+async function vr_loadFundBanks(dv) {
+    const sel = document.getElementById('vr-fund-bank');
+    if (!sel) return;
+    try {
+        const res  = await vr_authFetch(`${VR_API}/voucher/bank/all`);
+        const json = await res.json();
+        const rows = json.data ?? [];
+        vr_fundBanks = {};
+        rows.forEach(r => { vr_fundBanks[String(r.bank_account_id)] = r; });
+        sel.innerHTML = '<option value="">— Select bank account —</option>' + rows.map(r => `<option value="${vr_esc(r.bank_account_id)}">${vr_bankLabel(r)}</option>`).join('');
+        sel.value = dv.bank_account_id ? String(dv.bank_account_id) : '';
+        vr_showFundBankBalance(dv, sel.value);
+    } catch (e) {
+        sel.innerHTML = '<option value="">Could not load bank accounts</option>';
+    }
+}
+function vr_showFundBankBalance(dv, id) {
+    const el = document.getElementById('vr-fund-bank-bal');
+    const b  = vr_fundBanks[id];
+    if (el) el.innerHTML = b ? vr_balanceBadge(dv, b.available_balance) : '';
+}
+async function vr_saveFundBank(id) {
+    try {
+        const res  = await vr_authFetch(`${VR_API}/voucher/${vr_id}/fund-bank`, {
+            method  : 'POST',
+            headers : { 'Content-Type': 'application/json' },
+            body    : JSON.stringify({ bank_account_id: id || null }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Failed to save the bank account.');
+        if (vr_dv) vr_dv.bank_account_id = id || null;
+        vr_showFundBankBalance(vr_dv, id);
+    } catch (e) {
+        alert(e.message);
+    }
 }
 
 function vr_renderActions(dv) {
@@ -2237,7 +2349,7 @@ function vr_acctEntryHtml(dv) {
             return `<tr><td>${vr_esc(l.account_code)}</td><td${cr > 0 ? ' class="vr-ap-cr"' : ''}>${vr_esc(desc)}</td><td>${dr > 0 ? vr_fmtNum(dr) : ''}</td><td>${cr > 0 ? vr_fmtNum(cr) : ''}</td></tr>`;
         }).join('');
         return `<div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
+            <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry (Auto-generated)</p>
             <div class="vr-card vr-ap-card"><table class="vr-ap-table">
                 <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
                 <tbody>${rowsHtml}
@@ -2316,7 +2428,7 @@ function vr_acctEntryHtml(dv) {
             + `<td${cr ? ' class="vr-ap-cr"' : ''}>${vr_esc(title(VJE_AP_ROOT) || 'Accounts Payable')}<div class="vje-sl-line"><em>${vr_esc(r.desc)}</em></div></td>`;
     };
     return `<div class="vr-doc-section">
-        <p class="vr-doc-section-hdr">D. Accounting Entry (Auto-generated)</p>
+        <p class="vr-doc-section-hdr">${dv.dv_remit ? 'C' : 'E'}. Accounting Entry (Auto-generated)</p>
         <div class="vr-card vr-ap-card"><table class="vr-ap-table">
             <thead><tr><th style="width:150px;">Account Code</th><th>Account Description</th><th style="text-align:right;width:190px;">Debit</th><th style="text-align:right;width:190px;">Credit</th></tr></thead>
             <tbody>

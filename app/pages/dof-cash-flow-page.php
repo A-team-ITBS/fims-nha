@@ -196,8 +196,7 @@ function dcf_bindEvents() {
     $dcf('dcf-filter-book').addEventListener('change', dcf_load);
     $dcf('dcf-refresh').addEventListener('click', dcf_load);
     $dcf('dcf-clear').addEventListener('click', () => {
-        const fy = $dcf('dcf-filter-fy');
-        if (fy.options.length) fy.selectedIndex = 0;
+        $dcf('dcf-filter-fy').value = new Date().getFullYear();
         $dcf('dcf-filter-month').value = new Date().getMonth() + 1;
         $dcf('dcf-filter-book').value = '';
         dcf_load();
@@ -223,17 +222,18 @@ function dcf_bindEvents() {
 
 async function dcf_loadFiscalYears() {
     const sel = $dcf('dcf-filter-fy');
+    const cur = new Date().getFullYear();
     try {
         const res = await dcf_authFetch(DCF_FY_API);
         const json = await res.json();
         const years = (json.data || json || []).map(r => r.fiscal_yr ?? r.year ?? r).filter(Boolean);
-        const uniq = [...new Set(years)].sort((a, b) => b - a);
-        if (!uniq.length) uniq.push(new Date().getFullYear());
+        // Always include the current year so it can be the default selection, even if it has no data yet.
+        const uniq = [...new Set([...years, cur])].sort((a, b) => b - a);
         sel.innerHTML = uniq.map(y => `<option value="${y}">${y}</option>`).join('');
     } catch (e) {
-        const y = new Date().getFullYear();
-        sel.innerHTML = `<option value="${y}">${y}</option>`;
+        sel.innerHTML = `<option value="${cur}">${cur}</option>`;
     }
+    sel.value = cur; // default to the current year
 }
 
 async function dcf_loadBooks() {

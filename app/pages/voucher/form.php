@@ -76,6 +76,14 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-rs-amt tfoot tr.grand td:first-child small { font-size: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; }
 #vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: var(--fs-xl); }
+/* Font sizes of the Amount-to-Remit tables. _shared/js/custom.js injects `td, th { font-size: calc(1em * var(--td-scale)) !important }`, so a cell inside the opened
+   tax's nested table compounds the scale of the cell around it and came out far too large; a normal declaration cannot beat that rule, so these are !important too
+   and use rem × --td-scale (the Theme Settings table-size control still scales them). */
+#vf-root .vf-rs-tbl th { font-size: calc(0.6875rem * var(--td-scale, 1)) !important; }   /* 11px headings */
+#vf-root .vf-rs-tbl td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }   /* 12px rows */
+#vf-root .vf-rs-amt tr.vf-rs-tax > td { font-size: calc(0.8125rem * var(--td-scale, 1)) !important; }   /* 13px tax rows */
+#vf-root .vf-rs-amt tfoot tr.grand td { font-size: calc(0.75rem * var(--td-scale, 1)) !important; }
+#vf-root .vf-rs-amt tfoot tr.grand td.r { font-size: calc(0.9375rem * var(--td-scale, 1)) !important; }   /* 15px total to remit */
 /* Remittance DV: section A spans the whole card (no RFA column) with the vendor and claimant side by side; section B is just the amount */
 #vf-root #vf-claimant-grid.vf-remit-on { grid-template-columns: 1fr; margin-bottom: 0; }
 #vf-root #vf-claimant-grid.vf-remit-on > div:first-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-items: start; }
@@ -1290,7 +1298,10 @@ function vf_renderRfaBreakdown() {
         <td rowspan="${r.span}" style="text-align:right;vertical-align:top;">${vf_peso(r.rfa.remaining_balance)}</td>` : ''}
         <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
         ${r.first && showFinal ? `<td rowspan="${r.span}" style="text-align:center;vertical-align:top;">
-            <label class="vf-final-payment"><input type="checkbox" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', this.checked)" ${vf_rfaFinalPayment[r.rfa.allocation_id] ? 'checked' : ''}> Final</label>
+            <div class="vf-final-payment" data-rfa="${vf_esc(r.rfa.allocation_id)}" style="display:flex;gap:10px;justify-content:center;">
+                <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', true)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === true ? 'checked' : ''}> Full</label>
+                <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', false)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === false ? 'checked' : ''}> Partial</label>
+            </div>
         </td>` : ''}
         <td></td>
     </tr>`).join('');
@@ -3024,6 +3035,14 @@ function vf_validate() {
             const r = vf_rfas[id];
             if (r && Number(r.budget_amount) > 0 && amt - (Number(r.remaining_balance) || 0) > 0.005) {
                 errors.push(`${r.allocation_number}: its Amount lines total ${vf_peso(amt)}, more than its remaining balance (${vf_peso(r.remaining_balance)}).`);
+            }
+        });
+    }
+    // Full/Partial payment is required for every RFA that shows the choice (Admin Fee DVs don't show it).
+    if (!vf_adminFeeId && !vf_remittanceId && !vf_dvRemit) {
+        vf_selectedRfaIds.forEach(id => {
+            if (typeof vf_rfaFinalPayment[String(id)] !== 'boolean') {
+                errors.push(`${vf_rfas[id]?.allocation_number || 'RFA'}: choose Full or Partial payment.`);
             }
         });
     }

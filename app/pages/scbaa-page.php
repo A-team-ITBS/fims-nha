@@ -13,6 +13,33 @@ $_sb_api = preg_match('~/api$~', $_sb_api) ? $_sb_api : $_sb_api . '/api';
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
+<style>
+/* ── Print layout: match NHA's official signed SCBAA form ─────────────────── */
+@media print {
+    #sb-root .no-print { display: none !important; }
+    #sb-root .nha-fs-print-only { display: block !important; }
+    #sb-root .nha-tbl-scroll, #sb-root .nha-table-wrap { overflow: visible !important; box-shadow: none !important; border: 0 !important; }
+
+    /* Full bordered grid, plain (no fill) header — like the printed statement */
+    #sb-root .fims-report-table { border-collapse: collapse !important; width: 100%; font-size: 11px; }
+    #sb-root .fims-report-table th,
+    #sb-root .fims-report-table td { border: 1px solid #000 !important; padding: 2px 8px !important; background: #fff !important; color: #000 !important; }
+    #sb-root .fims-report-table thead th { text-align: center; font-weight: 700; vertical-align: middle; }
+    #sb-root .sb-amt { text-align: right; white-space: nowrap; }
+    #sb-root .sb-section-cell { font-weight: 700; }
+    #sb-root tr.sb-total td, #sb-root tr.sb-net td { font-weight: 700; }
+
+    /* Signatory block */
+    #sb-root .sb-sign { margin-top: 26px; width: 100%; border-collapse: collapse; font-size: 11px; page-break-inside: avoid; }
+    #sb-root .sb-sign td { vertical-align: bottom; padding: 4px 16px; text-align: center; }
+    #sb-root .sb-sign .sb-sign-label { text-align: left; padding-top: 10px; }
+    #sb-root .sb-sign .sb-sign-name { font-weight: 700; text-transform: uppercase; }
+    #sb-root .sb-footnote { display: block !important; font-size: 10px; margin-top: 6px; }
+}
+/* On screen the signatory/letterhead blocks stay hidden (nha-fs-print-only). */
+#sb-root .sb-sign td { vertical-align: bottom; }
+</style>
+
 <div id="sb-root" class="nha-root nha-fs">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
@@ -95,8 +122,8 @@ $_sb_api = preg_match('~/api$~', $_sb_api) ? $_sb_api : $_sb_api . '/api';
             <table class="nha-tbl fims-report-table">
                 <thead id="sb-thead">
                     <tr>
-                        <th rowspan="2" style="vertical-align:bottom;">Particulars</th>
-                        <th colspan="2" class="text-center">Budgeted Amounts</th>
+                        <th rowspan="2" style="vertical-align:bottom;"></th>
+                        <th colspan="2" class="text-center">Budgeted Amounts <sup>a/</sup></th>
                         <th rowspan="2" class="text-end" style="vertical-align:bottom;">Actual Amounts on Comparable Basis</th>
                         <th rowspan="2" class="text-end" style="vertical-align:bottom;">Difference Final Budget and Actual</th>
                     </tr>
@@ -112,29 +139,29 @@ $_sb_api = preg_match('~/api$~', $_sb_api) ? $_sb_api : $_sb_api . '/api';
         </div>
     </div>
 
-    <!-- footnote -->
-    <div id="sb-footnote" class="nha-fs-note" style="display:none; margin-top:8px; font-size:12px; color:#666;">
-        <em>&mdash;</em> No budget source exists in the system for this line (own-income receipts are not budgeted as line items); it is treated as zero in the totals.
+    <!-- footnote (a/) — shown on screen when a no-budget line exists; always on print -->
+    <div id="sb-footnote" class="sb-footnote nha-fs-note" style="display:none; margin-top:8px; font-size:12px; color:#555;">
+        <span><strong>a/</strong> Budgeted amounts are per the DBM-approved Corporate Operating Budget (COB).</span>
+        <span id="sb-footnote-nobudget" style="display:none;"><br><em>&mdash;</em> No budget source exists in the system for this line (own-income receipts are not budgeted as line items); it is treated as zero in the totals.</span>
     </div>
 
     <!-- ── CERTIFICATION / SIGNATORIES (shown only on print) ─ -->
-    <div class="nha-fs-cert nha-fs-print-only" style="display:none;">
-        <table style="width:100%; margin-top:28px; border-collapse:collapse;">
+    <div class="nha-fs-print-only" style="display:none;">
+        <table class="sb-sign">
             <tr>
-                <td style="width:50%; padding:6px 20px; vertical-align:top;">Certified Correct:</td>
-                <td style="width:50%; padding:6px 20px; vertical-align:top;">Recommending Approval:</td>
+                <td class="sb-sign-label" colspan="2">Certified Correct:</td>
+                <td class="sb-sign-label">Recommending Approval:</td>
+            </tr>
+            <tr id="sb-sign-row-1" style="height:48px;">
+                <!-- filled by sb_renderSignatories(): Hugo | Ortiz | Diolola -->
             </tr>
             <tr>
-                <td style="padding:36px 20px 0; text-align:center; vertical-align:bottom;">
-                    <div style="font-weight:700; border-top:1px solid #000; padding-top:4px;">Signature Over Printed Name</div>
-                    <div>Officer-In-Charge</div>
-                    <div>Accounting Department</div>
-                </td>
-                <td style="padding:36px 20px 0; text-align:center; vertical-align:bottom;">
-                    <div style="font-weight:700; border-top:1px solid #000; padding-top:4px;">Signature Over Printed Name</div>
-                    <div>Officer-In-Charge</div>
-                    <div>Financial Services Group</div>
-                </td>
+                <td></td>
+                <td class="sb-sign-label" style="text-align:center;">Approved by:</td>
+                <td></td>
+            </tr>
+            <tr id="sb-sign-row-2" style="height:48px;">
+                <!-- filled by sb_renderSignatories(): (blank) | Tai | (blank) -->
             </tr>
         </table>
     </div>
@@ -155,7 +182,30 @@ const SB_BOOK_API = SB_BASE + '/books/all';
 let sb_books = [];
 let sb_lastData = null;
 
+/* Signatories printed on the official SCBAA form (edit here to change names/titles). */
+const SB_SIGNATORIES = {
+    certified: [
+        { name: 'CRISALYN T. HUGO', title1: 'Officer-In-Charge',  title2: 'Accounting Department' },
+        { name: 'MARTHA D. ORTIZ',  title1: 'Department Manager', title2: 'Financial Management Department' },
+    ],
+    recommending: { name: 'LORNA S. DIOLOLA', title1: 'Group Manager, Financial Services Group', title2: '' },
+    approved:     { name: 'JOEBEN A. TAI',    title1: 'General Manager',                           title2: '' },
+};
+
 const $sb = id => document.getElementById(id);
+
+/* Build a signature cell: blank line to sign over, bold name, then title line(s). */
+function sb_sigCell(s) {
+    if (!s) return '<td></td>';
+    const t2 = s.title2 ? `<div>${s.title2}</div>` : '';
+    return `<td><div class="sb-sign-name" style="border-top:1px solid #000; padding-top:3px;">${s.name}</div><div>${s.title1}</div>${t2}</td>`;
+}
+
+function sb_renderSignatories() {
+    const c = SB_SIGNATORIES;
+    $sb('sb-sign-row-1').innerHTML = sb_sigCell(c.certified[0]) + sb_sigCell(c.certified[1]) + sb_sigCell(c.recommending);
+    $sb('sb-sign-row-2').innerHTML = '<td></td>' + sb_sigCell(c.approved) + '<td></td>';
+}
 
 function sb_authFetch(url, opts = {}) {
     const headers = { ...(opts.headers || {}) };
@@ -175,6 +225,7 @@ function sb_fmt(v, blankIfNull = false) {
 }
 
 async function sb_boot() {
+    sb_renderSignatories();
     await Promise.all([sb_loadFiscalYears(), sb_loadBooks()]);
     sb_bindEvents();
     sb_load();
@@ -199,16 +250,20 @@ function sb_bindEvents() {
     const menu = $sb('sb-export-menu');
     $sb('sb-print').addEventListener('click', (e) => {
         e.stopPropagation();
+        if (menu.style.display === 'block') { menu.style.display = 'none'; return; }
+        // Show first so offsetWidth is measurable, THEN right-align the menu under the button.
+        menu.style.visibility = 'hidden';
+        menu.style.display = 'block';
         const r = e.currentTarget.getBoundingClientRect();
-        menu.style.top = (r.bottom + 4) + 'px';
-        menu.style.left = Math.max(8, r.right - menu.offsetWidth) + 'px';
-        menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+        menu.style.top  = (r.bottom + 4) + 'px';
+        menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+        menu.style.visibility = 'visible';
     });
     document.addEventListener('click', () => { menu.style.display = 'none'; });
     menu.querySelectorAll('.nha-pop-item').forEach(btn => {
         btn.addEventListener('click', () => {
             menu.style.display = 'none';
-            if (btn.dataset.format === 'print') window.print();
+            if (btn.dataset.format === 'print') sb_printDocument();
             else sb_exportExcel();
         });
     });
@@ -265,44 +320,36 @@ async function sb_load() {
 
 function sb_render(data) {
     const rows = data.rows || [];
+    const dash = '<span title="No budget source">&mdash;</span>';
+    const amtCells = (r) => {
+        const orig = r.no_budget ? dash : sb_fmt(r.original);
+        const fin  = r.no_budget ? dash : sb_fmt(r.final);
+        return `<td class="sb-amt text-end">${orig}</td>`
+             + `<td class="sb-amt text-end">${fin}</td>`
+             + `<td class="sb-amt text-end">${sb_fmt(r.actual)}</td>`
+             + `<td class="sb-amt text-end">${sb_fmt(r.difference)}</td>`;
+    };
     const html = rows.map(r => {
         if (r.kind === 'section') {
-            return `<tr class="fims-rt-major"><td colspan="5"><strong>${r.label}</strong></td></tr>`;
+            // 5 separate cells (not colspan) so the printed grid's vertical lines stay continuous
+            return `<tr class="sb-section"><td class="sb-section-cell"><strong>${r.label}</strong></td><td></td><td></td><td></td><td></td></tr>`;
         }
         if (r.kind === 'line') {
-            const orig = r.no_budget ? '<span title="No budget source">&mdash;</span>' : sb_fmt(r.original);
-            const fin  = r.no_budget ? '<span title="No budget source">&mdash;</span>' : sb_fmt(r.final);
-            return `<tr>
-                <td style="padding-left:24px;">${r.label}</td>
-                <td class="text-end">${orig}</td>
-                <td class="text-end">${fin}</td>
-                <td class="text-end">${sb_fmt(r.actual)}</td>
-                <td class="text-end">${sb_fmt(r.difference)}</td>
-            </tr>`;
+            return `<tr><td style="padding-left:24px;">${r.label}</td>${amtCells(r)}</tr>`;
         }
         if (r.kind === 'total') {
-            return `<tr class="fims-rt-subtotal" style="font-weight:700; border-top:1px solid #999;">
-                <td style="padding-left:40px;">${r.label}</td>
-                <td class="text-end">${sb_fmt(r.original)}</td>
-                <td class="text-end">${sb_fmt(r.final)}</td>
-                <td class="text-end">${sb_fmt(r.actual)}</td>
-                <td class="text-end">${sb_fmt(r.difference)}</td>
-            </tr>`;
+            return `<tr class="sb-total fims-rt-subtotal" style="font-weight:700; border-top:1px solid #999;"><td style="padding-left:40px;">${r.label}</td>${amtCells(r)}</tr>`;
         }
         if (r.kind === 'net') {
-            return `<tr class="fims-rt-grand" style="font-weight:700; border-top:2px solid #333; border-bottom:2px double #333;">
-                <td>${r.label}</td>
-                <td class="text-end">${sb_fmt(r.original)}</td>
-                <td class="text-end">${sb_fmt(r.final)}</td>
-                <td class="text-end">${sb_fmt(r.actual)}</td>
-                <td class="text-end">${sb_fmt(r.difference)}</td>
-            </tr>`;
+            return `<tr class="sb-net fims-rt-grand" style="font-weight:700; border-top:2px solid #333; border-bottom:2px double #333;"><td>${r.label}</td>${amtCells(r)}</tr>`;
         }
         return '';
     }).join('');
 
     $sb('sb-tbody').innerHTML = html || '<tr><td colspan="5" class="text-center" style="padding:20px; color:#999;">No data for this period.</td></tr>';
-    $sb('sb-footnote').style.display = data.has_no_budget ? 'block' : 'none';
+    // Footnote: the "a/" COB note always prints; the em-dash note only when a no-budget line exists.
+    $sb('sb-footnote').style.display = 'block';
+    $sb('sb-footnote-nobudget').style.display = data.has_no_budget ? 'inline' : 'none';
 
     // Print header context
     const bookSel = $sb('sb-filter-book');
@@ -314,51 +361,204 @@ function sb_render(data) {
 function sb_showError(msg) { $sb('sb-error-msg').textContent = msg; $sb('sb-error').style.display = 'flex'; }
 function sb_hideError() { $sb('sb-error').style.display = 'none'; }
 
-/* ── Excel export (client-side, ExcelJS) ───────────────────── */
+/* ── Print / PDF: render a self-contained document in a hidden iframe and print it, so the
+      app shell (sidebar, header) never appears and the layout always matches the official form. ── */
+function sb_rowsPrintHTML(d) {
+    const dash = '&mdash;';
+    const amt = (r) => {
+        const o = r.no_budget ? dash : sb_fmt(r.original);
+        const f = r.no_budget ? dash : sb_fmt(r.final);
+        return `<td class="n">${o}</td><td class="n">${f}</td><td class="n">${sb_fmt(r.actual)}</td><td class="n">${sb_fmt(r.difference)}</td>`;
+    };
+    return (d.rows || []).map(r => {
+        if (r.kind === 'section') return `<tr class="sec"><td>${r.label}</td><td></td><td></td><td></td><td></td></tr>`;
+        if (r.kind === 'line')    return `<tr><td class="ind">${r.label}</td>${amt(r)}</tr>`;
+        if (r.kind === 'total')   return `<tr class="tot"><td class="ind2">${r.label}</td>${amt(r)}</tr>`;
+        if (r.kind === 'net')     return `<tr class="net"><td>${r.label}</td>${amt(r)}</tr>`;
+        return '';
+    }).join('');
+}
+
+function sb_signPrintHTML() {
+    const S = SB_SIGNATORIES;
+    const cell = (s) => s ? `<td><div class="sn">${s.name}</div><div>${s.title1}</div>${s.title2 ? `<div>${s.title2}</div>` : ''}</td>` : '<td></td>';
+    return `<table class="sign">
+        <tr><td colspan="2" class="lbl">Certified Correct:</td><td class="lbl">Recommending Approval:</td></tr>
+        <tr class="sp">${cell(S.certified[0])}${cell(S.certified[1])}${cell(S.recommending)}</tr>
+        <tr><td></td><td class="lbl" style="text-align:center">Approved by:</td><td></td></tr>
+        <tr class="sp"><td></td>${cell(S.approved)}<td></td></tr>
+    </table>`;
+}
+
+function sb_buildPrintHTML(d) {
+    const bookSel  = $sb('sb-filter-book');
+    const bookName = bookSel.value ? (bookSel.options[bookSel.selectedIndex].text || '') : 'CONSOLIDATED';
+    const noBudget = d.has_no_budget
+        ? '<br><span>&mdash; No budget source exists in the system for this line (own-income receipts are not budgeted as line items); it is treated as zero in the totals.</span>'
+        : '';
+    return `<!doctype html><html><head><meta charset="utf-8"><title>SCBAA ${d.fiscal_yr || ''}</title>
+    <style>
+        @page { size: landscape; margin: 10mm; }
+        * { box-sizing: border-box; }
+        body { font-family: Arial, Helvetica, sans-serif; color:#000; font-size:11px; margin:0; }
+        .lh { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+        .lh .c { text-align:center; flex:1; line-height:1.35; padding:0 10px; }
+        .lh .c .t1 { font-weight:700; }
+        .lh > img { height:54px; }
+        .lh .seals img { height:46px; margin-left:4px; }
+        table.t { border-collapse:collapse; width:100%; }
+        table.t th, table.t td { border:1px solid #000; padding:2px 8px; vertical-align:middle; }
+        table.t thead th { text-align:center; font-weight:700; }
+        table.t td.n { text-align:right; white-space:nowrap; }
+        td.ind { padding-left:22px; }
+        td.ind2 { padding-left:36px; }
+        tr.sec td, tr.tot td, tr.net td { font-weight:700; }
+        .fn { margin-top:6px; font-size:9px; color:#333; }
+        table.sign { width:100%; margin-top:28px; border-collapse:collapse; page-break-inside:avoid; }
+        table.sign td { text-align:center; vertical-align:bottom; padding:4px 16px; }
+        table.sign td.lbl { text-align:left; padding-top:8px; }
+        table.sign tr.sp td { height:48px; }
+        table.sign .sn { font-weight:700; border-top:1px solid #000; padding-top:3px; }
+    </style></head><body>
+    <div class="lh">
+        <img src="/_shared/images/letterhead/nha-logo.png" alt="">
+        <div class="c">
+            <div class="t1">NATIONAL HOUSING AUTHORITY</div>
+            <div class="t1">STATEMENT OF COMPARISON OF BUDGET AND ACTUAL AMOUNT</div>
+            <div>${bookName.toUpperCase()}</div>
+            <div>For the Year Ended December 31, ${d.fiscal_yr || ''}</div>
+        </div>
+        <div class="seals"><img src="/_shared/images/letterhead/pambansang-pabahay.png" alt=""><img src="/_shared/images/letterhead/bagong-pilipinas.png" alt=""></div>
+    </div>
+    <table class="t">
+        <thead>
+            <tr><th rowspan="2"></th><th colspan="2">BUDGETED AMOUNTS <sup>a/</sup></th><th rowspan="2">ACTUAL AMOUNTS ON COMPARABLE BASIS</th><th rowspan="2">DIFFERENCE FINAL BUDGET AND ACTUAL</th></tr>
+            <tr><th>ORIGINAL</th><th>FINAL</th></tr>
+        </thead>
+        <tbody>${sb_rowsPrintHTML(d)}</tbody>
+    </table>
+    <div class="fn"><strong>a/</strong> Budgeted amounts are per the DBM-approved Corporate Operating Budget (COB).${noBudget}</div>
+    ${sb_signPrintHTML()}
+    </body></html>`;
+}
+
+function sb_printDocument() {
+    if (!sb_lastData) { window.print(); return; }
+    const old = document.getElementById('sb-print-frame');
+    if (old) old.remove();
+    const f = document.createElement('iframe');
+    f.id = 'sb-print-frame';
+    f.setAttribute('aria-hidden', 'true');
+    f.style.cssText = 'position:fixed; right:0; bottom:0; width:0; height:0; border:0; visibility:hidden;';
+    document.body.appendChild(f);
+    const doc = f.contentWindow.document;
+    doc.open();
+    doc.write(sb_buildPrintHTML(sb_lastData));
+    doc.close();
+
+    const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* ignore */ } };
+    const imgs = [...doc.images];
+    let pending = imgs.filter(i => !i.complete).length;
+    if (!pending) { setTimeout(go, 150); return; }
+    imgs.forEach(i => { if (!i.complete) i.onload = i.onerror = () => { if (--pending <= 0) setTimeout(go, 100); }; });
+    setTimeout(go, 1500); // safety fallback if an image never resolves
+}
+
+/* ── Excel export (client-side, ExcelJS) — matches the official signed SCBAA form ── */
 async function sb_exportExcel() {
     if (!sb_lastData || typeof ExcelJS === 'undefined') { window.print(); return; }
     const d = sb_lastData;
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('SCBAA');
-    ws.columns = [
-        { width: 48 }, { width: 20 }, { width: 20 }, { width: 22 }, { width: 22 },
-    ];
-    const bookSel = $sb('sb-filter-book');
-    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : 'Consolidated';
+    ws.columns = [{ width: 42 }, { width: 20 }, { width: 20 }, { width: 22 }, { width: 22 }];
 
-    const title = (t, merge) => {
+    const bookSel  = $sb('sb-filter-book');
+    const bookName = bookSel.value ? bookSel.options[bookSel.selectedIndex].text : 'Consolidated';
+    const numFmt   = '#,##0.00;(#,##0.00)';
+    const thin     = { style: 'thin', color: { argb: 'FF000000' } };
+    const boxAll   = { top: thin, left: thin, bottom: thin, right: thin };
+    const C = (a, n) => a + n; // column letter + row number helper
+
+    // ── Letterhead (merged, centered) ──
+    const centerTitle = (t, bold = true) => {
         const row = ws.addRow([t]);
         ws.mergeCells(`A${row.number}:E${row.number}`);
         row.getCell(1).alignment = { horizontal: 'center' };
-        row.getCell(1).font = { bold: true };
+        row.getCell(1).font = { bold, size: 11 };
         return row;
     };
-    title('NATIONAL HOUSING AUTHORITY');
-    title('STATEMENT OF COMPARISON OF BUDGET AND ACTUAL AMOUNT');
-    title(bookName.toUpperCase());
-    title('For the Year Ended December 31, ' + (d.fiscal_yr || ''));
+    centerTitle('NATIONAL HOUSING AUTHORITY');
+    centerTitle('STATEMENT OF COMPARISON OF BUDGET AND ACTUAL AMOUNT');
+    if (bookName !== 'Consolidated') centerTitle(bookName.toUpperCase(), false);
+    centerTitle('FOR THE YEAR ENDED DECEMBER 31, ' + (d.fiscal_yr || ''), false);
     ws.addRow([]);
 
-    const hdr1 = ws.addRow(['', 'Budgeted Amounts', '', 'Actual Amounts on', 'Difference Final']);
-    const hdr2 = ws.addRow(['Particulars', 'Original', 'Final', 'Comparable Basis', 'Budget and Actual']);
-    [hdr1, hdr2].forEach(h => h.font = { bold: true });
-    ws.mergeCells(`B${hdr1.number}:C${hdr1.number}`);
-    hdr1.getCell(2).alignment = { horizontal: 'center' };
+    // ── Header (two rows, merged like the form) ──
+    const h1 = ws.addRow(['', 'BUDGETED AMOUNTS  a/', '', 'ACTUAL AMOUNTS ON COMPARABLE BASIS', 'DIFFERENCE FINAL BUDGET AND ACTUAL']);
+    const h2 = ws.addRow(['', 'ORIGINAL', 'FINAL', '', '']);
+    const r1 = h1.number, r2 = h2.number;
+    ws.mergeCells(`A${r1}:A${r2}`);
+    ws.mergeCells(`B${r1}:C${r1}`);
+    ws.mergeCells(`D${r1}:D${r2}`);
+    ws.mergeCells(`E${r1}:E${r2}`);
+    [h1, h2].forEach(h => h.eachCell(c => {
+        c.font = { bold: true, size: 10 };
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    }));
 
-    const numFmt = '#,##0.00;(#,##0.00)';
+    // ── Data rows ──
+    const firstDataRow = r2 + 1;
     (d.rows || []).forEach(r => {
         if (r.kind === 'section') {
-            const row = ws.addRow([r.label]);
+            const row = ws.addRow([r.label, '', '', '', '']);
             row.getCell(1).font = { bold: true };
             return;
         }
-        const orig = r.no_budget ? '—' : (r.original ?? '');
-        const fin  = r.no_budget ? '—' : (r.final ?? '');
-        const row = ws.addRow(['    ' + r.label, orig, fin, r.actual ?? '', r.difference ?? '']);
-        [2, 3, 4, 5].forEach(c => { if (typeof row.getCell(c).value === 'number') row.getCell(c).numFmt = numFmt; });
+        const orig = r.no_budget ? '—' : (r.original ?? 0);
+        const fin  = r.no_budget ? '—' : (r.final ?? 0);
+        const indent = (r.kind === 'line') ? '    ' : (r.kind === 'total' ? '      ' : '');
+        const row = ws.addRow([indent + r.label, orig, fin, r.actual ?? 0, r.difference ?? 0]);
+        [2, 3, 4, 5].forEach(c => {
+            const cell = row.getCell(c);
+            if (typeof cell.value === 'number') cell.numFmt = numFmt;
+            cell.alignment = { horizontal: 'right' };
+        });
         if (r.kind === 'total' || r.kind === 'net') row.font = { bold: true };
-        if (r.kind === 'net') row.getCell(1).value = r.label;
     });
+    const lastDataRow = ws.lastRow.number;
+
+    // ── Borders over the whole table (header + data) ──
+    for (let r = r1; r <= lastDataRow; r++) {
+        for (let c = 1; c <= 5; c++) ws.getCell(r, c).border = boxAll;
+    }
+
+    // ── Footnote ──
+    ws.addRow([]);
+    const fn = ws.addRow(['a/ Budgeted amounts are per the DBM-approved Corporate Operating Budget (COB).']);
+    ws.mergeCells(`A${fn.number}:E${fn.number}`);
+    fn.getCell(1).font = { italic: true, size: 9 };
+
+    // ── Signatories ──
+    ws.addRow([]); ws.addRow([]);
+    const S = SB_SIGNATORIES;
+    const sigLabel = ws.addRow(['Certified Correct:', '', '', 'Recommending Approval:', '']);
+    sigLabel.getCell(1).font = sigLabel.getCell(4).font = { bold: false };
+    ws.addRow([]); ws.addRow([]); // space to sign
+    const names = ws.addRow([S.certified[0].name, '', S.certified[1].name, S.recommending.name, '']);
+    names.eachCell(c => { c.font = { bold: true }; c.alignment = { horizontal: 'center' }; });
+    const t1 = ws.addRow([S.certified[0].title1, '', S.certified[1].title1, S.recommending.title1, '']);
+    const t2 = ws.addRow([S.certified[0].title2, '', S.certified[1].title2, '', '']);
+    [t1, t2].forEach(row => row.eachCell(c => c.alignment = { horizontal: 'center' }));
+
+    ws.addRow([]); ws.addRow([]);
+    const apLabel = ws.addRow(['', '', 'Approved by:', '', '']);
+    apLabel.getCell(3).alignment = { horizontal: 'center' };
+    ws.addRow([]); ws.addRow([]);
+    const apName = ws.addRow(['', '', S.approved.name, '', '']);
+    apName.getCell(3).font = { bold: true };
+    apName.getCell(3).alignment = { horizontal: 'center' };
+    const apTitle = ws.addRow(['', '', S.approved.title1, '', '']);
+    apTitle.getCell(3).alignment = { horizontal: 'center' };
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
