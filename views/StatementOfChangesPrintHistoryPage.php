@@ -8,5 +8,5 @@ $StatementOfChangesPrintHistoryPage = &$Page;
 <?php
 $Page->showMessage();
 ?>
-<?php include(dirname(__DIR__, 1) . "/app/pages/statement_of_changes_print_history_page.php"); ?>
+<?php include(dirname(__DIR__, 1) . "/app/pages/statement-of-changes-print-history-page.php"); ?>
 <?= GetDebugMessage() ?>

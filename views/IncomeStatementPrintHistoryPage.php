@@ -8,5 +8,5 @@ $IncomeStatementPrintHistoryPage = &$Page;
 <?php
 $Page->showMessage();
 ?>
-<?php include(dirname(__DIR__, 1) . "/app/pages/income_statement_print_history_page.php"); ?>
+<?php include(dirname(__DIR__, 1) . "/app/pages/income-statement-print-history-page.php"); ?>
 <?= GetDebugMessage() ?>
