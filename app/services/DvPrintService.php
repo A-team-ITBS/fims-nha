@@ -46,15 +46,22 @@ class DvPrintService
     private const GRID_RIGHT     = 582.7;
     private const GRID_COLUMNS   = [141.0, 183.3, 280.2, 377.1, 486.2];
     private const DEDUCTION_ROWS = 12;
+    // Plain paper: Box B's OBLIGATION / F.P.A. / OBJECT CODE columns carry the budget block (boxBLayout() / boxBOverlayPdf()) — the COB
+    // figures on the left, the DV / RFA / balance on the right — drawn over the grid's rows, whose edges are measured above
+    // (GRID_TOP … GRID_BOTTOM from the page's bottom; text positions are from its top).
+    private const BB_OBL_LEFT  = 22.4;    // the OBLIGATION column's text, and the right edge its amounts end at (inside the F.P.A. column)
+    private const BB_OBL_RIGHT = 181.5;
+    private const BB_OBJ_LEFT  = 185.5;   // the OBJECT CODE column
+    private const BB_OBJ_RIGHT = 278.5;
     // Part prints (payload `part`, see model()): the fields each unit fills in on the Originating office's printed copy.
     private const PARTS = ['FMD', 'ACCOUNTING'];
     private const FADE_OPACITY = 0.7;       // a part print's form background: 70 % white over it → light grey (fadeOverlayPdf())
     private const FADED_INK    = '#B4B4B4'; // …and its redrawn grid's rules, the same light grey
-    private const PREVIEW_DPI       = 110;         // previewPages(): the page images' resolution
+    private const PREVIEW_DPI       = 170;         // previewPages(): the page images' resolution
     private const PREVIEW_INK       = '#0035A9';   // …the full DV's values (the RFA preview's .fill blue)
     private const PREVIEW_HIGHLIGHT = '#fff3b0';   // …a part print's highlight (the RFA "Part II only" .ink)
     private const PART_FIELDS = [
-        'FMD'        => '/^(voucher_id|AGENCY|PAYEE|TIN|PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL|OBLG_\d+|OBLG_FPA_\d+|OBJ_CODE_\d+|AMOUNT_OBLIG|SIGN_2|POS_2)$/',
+        'FMD'        => '/^(voucher_id|AGENCY|PAYEE|TIN|PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL|OBLG_\d+|OBLG_FPA_\d+|OBJ_CODE_\d+|AMOUNT_OBLIG|AMOUNT_NET|AMOUNT_WORDS|SIGN_2|POS_2)$/',
         'ACCOUNTING' => '/^(acct_code_\d+(_debit|_credit)?|SIGN_3|POS_3|SIGN_6|POS_6)$/',
     ];
     // What the Particulars box holds (dv_form.pdf's PARTICULARS field: 460 × 50 pt, Helvetica 10 pt) — 4 lines above
@@ -63,6 +70,26 @@ class DvPrintService
     private const PARTICULARS_LINES    = 4;
     private const PARTICULARS_FONT_PT  = 10;
     private const PARTICULARS_WIDTH_PT = 452;   // the field's 460 pt less its padding
+
+    // Plain paper: the whole PARTICULARS OF PAYMENT box is drawn by compOverlayPdf() instead of the PARTICULARS / AMOUNT / DEDUC_*
+    // fields — the particulars ("<purpose> amounting to ........" with the amount in the AMOUNT column), then, when the DV has
+    // deductions, the Computation (Gross Amount, Less: …, Net Amount). Measured on dv_background.pdf, in PDF points from the
+    // page's TOP-left: the box runs from the "PARTICULARS OF PAYMENT" header's bottom rule to Box A's top rule, and the AMOUNT
+    // column is right of the vertical rule at x ≈ 487.
+    private const PB_LEFT        = 24.0;    // the text column's left edge …
+    private const PB_TEXT_W      = 440.0;   // … and its width (the leader dots stop short of the AMOUNT column)
+    private const PB_TOP         = 225.0;
+    private const PB_BOTTOM      = 403.0;
+    private const PB_AMT_LEFT    = 489.0;   // the AMOUNT column
+    private const PB_AMT_W       = 88.0;
+    private const PB_NUM_RIGHT   = 452.0;   // right edge of the Computation's own amount column
+    private const PB_NUM_W       = 84.0;    // its width — the rule above Net Amount spans it
+    private const PB_PART_PT     = 9.5;     // the particulars: bold, like the paper form's own entries
+    private const PB_PART_LH     = 11.5;
+    private const PB_COMP_PT     = 8.5;     // the Computation block
+    private const PB_COMP_LH     = 10.0;
+    private const PB_BOLD_FACTOR = 1.06;    // Helvetica-Bold is a little wider than the regular widths textWidth() knows
+    private const COMP_MAX_ROWS  = 9;       // deduction rows the box holds (leaving at least 2 particulars lines); more → the last says "see attached"
 
     /**
      * DV model. Payload (all optional):
@@ -136,7 +163,10 @@ class DvPrintService
             }
             $code = trim((string) ($e['account_code'] ?? ''));
             $gl   = $glOf[$code] ?? $code;
-            $key  = $gl !== '' ? $gl : '#' . count($rows);   // a line without an account stays its own row
+            // one row per GL and side: a GL both debited and credited (a PO / Contract DV: Dr Accounts Payable 1, Cr the vendor's
+            // Accounts Payable — both SLs of 2-01-01-010) keeps a debit row and a credit row, not one row netting both columns
+            $side = PrintService::amount($e['debit'] ?? $e['debit_amount'] ?? null) != 0.0 ? 'D' : 'C';
+            $key  = $gl !== '' ? $gl . '|' . $side : '#' . count($rows);   // a line without an account stays its own row
             if (!isset($rows[$key])) {
                 $rows[$key] = ['obligation' => $e['obligation'] ?? '', 'fpa' => $e['fpa'] ?? '', 'object_code' => $e['object_code'] ?? '',
                                'account_code' => $gl, 'debit' => 0.0, 'credit' => 0.0];
@@ -169,19 +199,30 @@ class DvPrintService
         $oblig  = PrintService::amount($p['obligation_amount'] ?? null);
         $amount = $oblig > 0 ? $oblig : $gross;
         $two   = $t('cert_officer2_name') !== '';   // Box A with two co-signers
+        // `hide_fmd` / `hide_acct`: the viewer has no FMD / Accounting card (their role), so the print shows none of that unit's boxes either —
+        // hide_fmd: Box B's budget block + the per-line OBLIGATION / F.P.A. / OBJECT CODE + the FMD signer + its "in the amount of";
+        // hide_acct: the Account Code / Debit / Credit rows, the TOTAL + the accountant. Absent (every other caller): everything prints.
+        $truthy   = static fn ($v) => in_array($v, [true, 'true', 1, '1'], true);
+        $hideFmd  = $truthy($p['hide_fmd'] ?? false);
+        $hideAcct = $truthy($p['hide_acct'] ?? false);
 
         $payee = $t('payee_name') . ($t('payee_address') !== '' ? ', ' . $t('payee_address') : '');
 
+        // `typed_signers`: the DV form's preview — Box B's names are the ones typed into its certification cards, never the current managers
+        $typedOnly = in_array($p['typed_signers'] ?? false, [true, 'true', 1, '1'], true);
         $fmdName = $t('fmd_officer_name');
-        if ($isMain && $fmdName === '') {
+        if ($isMain && $fmdName === '' && !$typedOnly) {
             $fmdName = PrintService::resolveSignatoryName('FMD Department Manager') ?? '';
         }
         // Box B's accountant (MAIN): as sent, else the Accounting Department Manager (by role, like the FMD's above)
         $acctName  = $t('accountant_name');
         $acctTitle = $t('accountant_title');
-        if ($isMain && $acctName === '') {
+        if ($isMain && $acctName === '' && !$typedOnly) {
             $acctName  = PrintService::resolveSignatoryName('Accounting Department Manager') ?? '';
             $acctTitle = $acctTitle ?: ($acctName !== '' ? 'Department Manager, Accounting' : '');
+        }
+        if ($isMain && $acctTitle === '') {
+            $acctTitle = 'Department Manager, Accounting';   // the signer's label prints even while no name is typed / resolved
         }
 
         $fields = [
@@ -194,7 +235,7 @@ class DvPrintService
             // share, e.g. 598,415.00), else the gross. Printed in the AMOUNT column, Box B ("in the amount of") and Box C
             // ("Approved For" + Amount in Words).
             'AMOUNT'       => $amount > 0 ? $fmt($amount) : '',
-            'AMOUNT_OBLIG' => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_OBLIG' => $amount > 0 && !$hideFmd ? $fmt($amount) : '',
             'AMOUNT_NET'   => $amount > 0 ? $fmt($amount) : '',
             'AMOUNT_WORDS' => $amount > 0 ? $this->amountInWords($amount) : '',
             // Box A — one signer centred (SIGN_1), or two side by side (SIGN_7 / SIGN_8)
@@ -202,9 +243,9 @@ class DvPrintService
             'SIGN_7' => $two ? $t('cert_officer1_name') : '', 'POS_7' => $two ? $t('cert_officer1_title') : '',
             'SIGN_8' => $two ? $t('cert_officer2_name') : '', 'POS_8' => $two ? $t('cert_officer2_title') : '',
             // Box B certification — MAIN: FMD officer + accountant; REGIONAL: the accountant (wider SIGN_6)
-            'SIGN_2' => $isMain ? $fmdName : '', 'POS_2' => $isMain ? ($t('fmd_officer_title') ?: ($fmdName !== '' ? 'Department Manager, FMD' : '')) : '',
-            'SIGN_3' => $isMain ? $acctName : '', 'POS_3' => $isMain ? $acctTitle : '',
-            'SIGN_6' => $isMain ? '' : $t('accountant_name'), 'POS_6' => $isMain ? '' : $t('accountant_title'),
+            'SIGN_2' => $isMain && !$hideFmd ? $fmdName : '', 'POS_2' => $isMain && !$hideFmd ? ($t('fmd_officer_title') ?: 'Department Manager, FMD') : '',
+            'SIGN_3' => $isMain && !$hideAcct ? $acctName : '', 'POS_3' => $isMain && !$hideAcct ? $acctTitle : '',
+            'SIGN_6' => $isMain || $hideAcct ? '' : $t('accountant_name'), 'POS_6' => $isMain || $hideAcct ? '' : $t('accountant_title'),
             // Box C — approving officer (REGIONAL route)
             'SIGN_4' => $isMain ? '' : $t('approving_officer'), 'POS_4' => $isMain ? '' : $t('approver_title'),
         ];
@@ -213,6 +254,41 @@ class DvPrintService
         $part       = in_array(strtoupper($t('part')), self::PARTS, true) ? strtoupper($t('part')) : '';
         $entries    = self::entryRows(array_values(is_array($p['accounting_entries'] ?? null) ? $p['accounting_entries'] : []));
         $allEntries = $entries;
+        // A viewer without FMD's / Accounting's card gets none of that unit's columns; rows left empty drop out (and with them the TOTAL row)
+        if ($hideFmd || $hideAcct) {
+            $strip = static function (array $rows) use ($hideFmd, $hideAcct): array {
+                $rows = array_map(static function ($r) use ($hideFmd, $hideAcct) {
+                    if (!is_array($r)) {
+                        return $r;
+                    }
+                    if ($hideFmd) {
+                        $r = array_merge($r, ['obligation' => '', 'fpa' => '', 'object_code' => '']);
+                    }
+                    if ($hideAcct) {
+                        $r = array_merge($r, ['account_code' => '', 'debit' => 0, 'credit' => 0]);
+                    }
+
+                    return $r;
+                }, $rows);
+
+                return array_values(array_filter($rows, static fn ($r) => is_array($r) && (
+                    trim((string) ($r['obligation'] ?? '')) !== '' || trim((string) ($r['fpa'] ?? '')) !== '' || trim((string) ($r['object_code'] ?? '')) !== ''
+                    || trim((string) ($r['account_code'] ?? '')) !== '' || PrintService::amount($r['debit'] ?? null) > 0 || PrintService::amount($r['credit'] ?? null) > 0)));
+            };
+            $entries    = $strip($entries);
+            $allEntries = $strip($allEntries);
+        }
+        $annexEntries = $allEntries;   // the attachment page keeps the entries' own Obligation / Object Code
+        // Plain paper (not Accounting's part): Box B's budget block replaces the per-line OBLIGATION / F.P.A. / OBJECT CODE texts
+        $bb = null;
+        if ($paper === 'plain' && $part !== 'ACCOUNTING' && !$hideFmd) {
+            $bb = $this->boxBLayout($p, $amount, $t('voucher_number'));
+            if ($bb) {
+                $blank      = static fn ($r) => is_array($r) ? array_merge($r, ['obligation' => '', 'fpa' => '', 'object_code' => '']) : $r;
+                $entries    = array_map($blank, $entries);
+                $allEntries = array_map($blank, $allEntries);
+            }
+        }
         $sumOf = static fn (array $rows, string $k) => round(array_sum(array_map(static fn ($e) => PrintService::amount($e[$k] ?? null), $rows)), 2);
         $seeAttached = static fn (array $rows, int $keep) => array_merge(array_slice($rows, 0, $keep - 1), [[
             'account_code' => 'SEE ATTACHED', 'debit' => $sumOf(array_slice($rows, $keep - 1), 'debit'), 'credit' => $sumOf(array_slice($rows, $keep - 1), 'credit'),
@@ -223,7 +299,7 @@ class DvPrintService
         // up to GRID_MAX_LINES + the TOTAL, past which the last row carries the rest ("SEE ATTACHED"). The row fields
         // stay empty. Pre-printed stock can't be redrawn, so it keeps the form's rows.
         $grid = null;
-        if ($paper === 'plain' && count($allEntries) > self::ENTRY_LINES) {
+        if ($paper === 'plain' && !$hideAcct && count($allEntries) > self::ENTRY_LINES) {
             $grid    = count($allEntries) > self::GRID_MAX_LINES ? $seeAttached($allEntries, self::GRID_MAX_LINES) : $allEntries;
             $grid[]  = $total();
             $entries = [];
@@ -240,7 +316,7 @@ class DvPrintService
         if ($grid === null && count($entries) > self::ENTRY_LINES) {
             $entries = $seeAttached($entries, self::ENTRY_LINES);
         }
-        if ($grid === null && $allEntries) {
+        if ($grid === null && $allEntries && !$hideAcct) {
             $entries   = array_pad($entries, self::ENTRY_LINES, []);
             $entries[] = $total();
         }
@@ -259,6 +335,7 @@ class DvPrintService
             // the label column is narrow: the payroll deduction types print without their "(Payroll)" tag
             'label'  => self::shortDeductionLabel(PrintService::text($d['description'] ?? $d['label'] ?? '')) ?: 'Other Deduction',
             'amount' => PrintService::amount($d['amount'] ?? null),
+            'add'    => in_array($d['add'] ?? false, [true, 'true', 1, '1'], true),   // added to the gross (an Exclusive VAT line), not deducted
         ], is_array($p['deductions'] ?? null) ? $p['deductions'] : []), static fn ($d) => $d['amount'] > 0));
         $shown = $deductions;
         if (count($deductions) > self::DEDUCTION_ROWS) {   // the last row carries the rest — "Others (see attached)", their sum
@@ -281,11 +358,42 @@ class DvPrintService
             // overwrites it, so a DV with no deductions prints no stray label
             $fields['DEDUC_13'] = ' ';
         }
+        // the amount paid — the AMOUNT column beside the Particulars, Box B ("budgetary allotment in the amount of") and Box C
+        // ("Approved For" + Amount in Words): the net — as sent, else the gross less the deductions (an "add" line adds); with no
+        // deductions the DV's amount ($amount: the payload's obligation_amount — a payroll DV's gross + government share — else the gross)
+        $netSent = PrintService::amount($p['net_amount'] ?? null);
+        $payNet  = $netSent > 0 ? $netSent
+            : ($deductions ? round($gross - array_sum(array_map(static fn ($d) => $d['add'] ? -$d['amount'] : $d['amount'], $deductions)), 2) : $amount);
+        $fields['AMOUNT']       = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_OBLIG'] = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_NET']   = $payNet > 0 ? $fmt($payNet) : '';
+        $fields['AMOUNT_WORDS'] = $payNet > 0 ? $this->amountInWords($payNet) : '';
 
         $number = $t('voucher_number');
 
         // the attachment page — only when something did not fit on the form
         $particulars     = trim(str_replace(["\r\n", "\r"], "\n", (string) ($p['particulars'] ?? '')));   // as fitParticulars() reads it
+
+        // Plain paper: the Particulars box (particulars, amount, Computation) is drawn as one piece (compOverlayPdf()) instead of the
+        // PARTICULARS / AMOUNT / DEDUC_* fields, which are left blank; an Accounting part print has none of it. Pre-printed stock keeps its fields.
+        $comp            = null;
+        $particularsCut  = ($fields['PARTICULARS'] ?? '') !== $particulars;   // the text did not fit its box
+        $deductionsCut   = count($deductions) > self::DEDUCTION_ROWS;         // more deduction rows than the box holds
+        if ($paper === 'plain') {
+            $netPayload = $p['net_amount'] ?? null;
+            $comp = $this->particularsLayout($particulars, $payNet, $gross, $deductions,
+                ($netPayload !== null && $netPayload !== '') ? PrintService::amount($netPayload) : null);
+            $particularsCut = $comp['particulars_cut'];
+            $deductionsCut  = $comp['deductions_cut'];
+            if (!$comp['lines'] && !$comp['has_comp']) {
+                $comp = null;   // nothing to draw yet (a blank voucher)
+            }
+            $fields = array_filter($fields, static fn ($k) => !preg_match('/^(PARTICULARS|AMOUNT|DEDUC_(AMT_)?\d+|DEDUC_TOTAL)$/', (string) $k), ARRAY_FILTER_USE_KEY);
+            $fields['DEDUC_13'] = ' ';   // the template's default "Total Deductions" label — the Computation replaces it
+            if ($part === 'ACCOUNTING') {
+                $comp = null;
+            }
+        }
         $entriesOverflow = count($allEntries) > ($paper === 'plain' ? self::GRID_MAX_LINES : self::ENTRY_LINES);
         // a part print: only its own fields (PART_FIELDS) — every other one is dropped, and DEDUC_13 (the template's default
         // "Total Deductions") is blanked; the attachment page only for Accounting's lines that did not fit even the redrawn grid
@@ -297,13 +405,13 @@ class DvPrintService
         if ($part === 'FMD') {
             // FMD's print shows the header, Particulars and deductions too — what overflows those (a long Particulars, more
             // deductions than the rows) goes on the attachment page, without the entries
-            if (($fields['PARTICULARS'] ?? '') !== $particulars || count($deductions) > self::DEDUCTION_ROWS) {
+            if ($particularsCut || $deductionsCut) {
                 $annex = ['entries_overflow' => false, 'voucher_number' => $number, 'payee' => $payee,
-                          'particulars' => $particulars, 'entries' => [], 'deductions' => $deductions, 'gross' => $gross];
+                          'particulars' => $particulars, 'entries' => [], 'deductions' => $deductions, 'deductions_overflow' => $deductionsCut, 'gross' => $gross];
             }
         } elseif ($part === 'ACCOUNTING' && !$entriesOverflow) {
             // nothing of Accounting's print overflows onto an attachment page but its lines
-        } elseif ($entriesOverflow || count($deductions) > self::DEDUCTION_ROWS || $fields['PARTICULARS'] !== $particulars) {
+        } elseif ($entriesOverflow || $deductionsCut || $particularsCut) {
             $annex = [
                 'entries_overflow' => $entriesOverflow,
                 'voucher_number' => $number,
@@ -315,8 +423,9 @@ class DvPrintService
                     'account_code' => PrintService::text($e['account_code'] ?? ''),
                     'debit'        => PrintService::amount($e['debit'] ?? $e['debit_amount'] ?? null),
                     'credit'       => PrintService::amount($e['credit'] ?? $e['credit_amount'] ?? null),
-                ], $allEntries),
+                ], $annexEntries),
                 'deductions'     => $deductions,
+                'deductions_overflow' => $deductionsCut,
                 'gross'          => $gross,
             ];
         }
@@ -324,6 +433,8 @@ class DvPrintService
         return [
             'annex'     => $annex,
             'grid'      => $grid,
+            'boxb'      => $bb ? $bb + ['rows' => $grid ? count($grid) : self::ENTRY_ROWS] : null,   // plain paper: Box B's budget block (boxBOverlayPdf())
+            'computation' => $comp,   // plain paper: the Particulars box as drawn by compOverlayPdf() (null = the form's own fields)
             'fields'    => $fields,
             'paper'     => $paper,
             'part'      => $part,
@@ -351,6 +462,7 @@ class DvPrintService
         $files = ['fdf' => $tmp . '.fdf', 'filled' => $tmp . '_filled.pdf', 'front' => $tmp . '_front.pdf', 'out' => $tmp . '_out.pdf',
                   'form' => $tmp . '_form.pdf', 'background' => $tmp . '_bg.pdf', 'annex' => $tmp . '_annex.pdf',
                   'grid' => $tmp . '_grid.pdf', 'gridded' => $tmp . '_gridded.pdf',
+                  'comp' => $tmp . '_comp.pdf', 'stamped' => $tmp . '_stamped.pdf', 'bbov' => $tmp . '_bbov.pdf', 'bbst' => $tmp . '_bbst.pdf',
                   'fade' => $tmp . '_fade.pdf', 'bg1' => $tmp . '_bg1.pdf', 'faded' => $tmp . '_faded.pdf'];
         try {
             // pdftk reads its inputs in many small reads — painfully slow on a mounted
@@ -364,7 +476,27 @@ class DvPrintService
             if (!$this->pdftk([$files['form'], 'fill_form', $files['fdf'], 'output', $files['filled'], 'flatten'])) {
                 return null;
             }
-            $result = $files['filled'];
+            $filled = $files['filled'];
+
+            // plain paper: the Particulars box (particulars, amount, Computation) is drawn over the filled form — the fields it replaces are blank
+            if (!empty($m['computation'])) {
+                $comp = $this->compOverlayPdf($m['computation']);
+                if ($comp === null || file_put_contents($files['comp'], $comp) === false
+                    || !$this->pdftk([$files['filled'], 'stamp', $files['comp'], 'output', $files['stamped']])) {
+                    return null;
+                }
+                $filled = $files['stamped'];
+            }
+            // Box B's budget block (OBLIGATION / F.P.A. / OBJECT CODE columns), drawn over the grid's rows
+            if (!empty($m['boxb'])) {
+                $bbov = $this->boxBOverlayPdf($m['boxb']);
+                if ($bbov === null || file_put_contents($files['bbov'], $bbov) === false
+                    || !$this->pdftk([$filled, 'stamp', $files['bbov'], 'output', $files['bbst']])) {
+                    return null;
+                }
+                $filled = $files['bbst'];
+            }
+            $result = $filled;
 
             // a part print's download is its entries only — FMD / Accounting print them onto the originating office's printed DV,
             // like the RFA's "Part II only" (the form prints white); its on-screen preview shows the form faded to light grey.
@@ -375,7 +507,7 @@ class DvPrintService
                 if (!empty($m['grid'])) {
                     $grid = $this->gridOverlayPdf($m['grid'], '#fff');
                     if ($grid === null || file_put_contents($files['grid'], $grid) === false
-                        || !$this->pdftk([$files['filled'], 'stamp', $files['grid'], 'output', $files['gridded']])) {
+                        || !$this->pdftk([$filled, 'stamp', $files['grid'], 'output', $files['gridded']])) {
                         return null;
                     }
                     $result = $files['gridded'];
@@ -393,7 +525,7 @@ class DvPrintService
                     }
                     $background = $files['faded'];
                 }
-                if (!$this->pdftk([$files['filled'], 'multibackground', $background, 'output', $files['front']])) {
+                if (!$this->pdftk([$filled, 'multibackground', $background, 'output', $files['front']])) {
                     return null;
                 }
                 $result = $files['front'];
@@ -453,19 +585,41 @@ class DvPrintService
         if (!class_exists(\Imagick::class)) {
             return null;
         }
-        $formM = array_merge($m, ['layer' => 'form', 'fields' => ['DEDUC_13' => ' '], 'annex' => null,
+        $formM = array_merge($m, ['layer' => 'form', 'fields' => ['DEDUC_13' => ' '], 'annex' => null, 'computation' => null, 'boxb' => null,
             'grid' => $m['grid'] ? array_map(static fn () => [], $m['grid']) : $m['grid']]);
         $dataM = array_merge($m, ['layer' => 'data', 'back_page' => false]);
         if ($m['paper'] !== 'plain') {   // pre-printed stock: the values are the whole print — shown as they print
             $formM = null;
         }
         $data = $this->pdf($dataM);
-        $form = $formM ? $this->pdf($formM) : null;
-        if ($data === null || ($formM && $form === null)) {
+        if ($data === null) {
             return null;
         }
         $dataPages = $this->rasterize($data);
-        $formPages = $form !== null ? $this->rasterize($form) : [];
+        // The form layer (the blank form, no values) is the same for every voucher of a paper / part / grid size, and takes as long to
+        // render as the values do — kept as page images in the temp folder, keyed by what it depends on (and the templates' dates), so
+        // the live preview in the DV form (redrawn on every change) only renders the values.
+        $formPages = [];
+        if ($formM) {
+            $dir   = PrintService::repoRoot() . '/_shared/template/';
+            $key   = sha1(json_encode([$m['paper'], $m['part'] ?? '', !empty($m['back_page']), is_array($m['grid'] ?? null) ? count($m['grid']) : 0,
+                @filemtime($dir . self::FORM_PLAIN), @filemtime($dir . self::BACKGROUND), self::PREVIEW_DPI]));
+            $cache = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dvpv_form_' . $key . '.cache';
+            if (is_file($cache)) {
+                $cached    = @unserialize((string) file_get_contents($cache), ['allowed_classes' => false]);
+                $formPages = is_array($cached) ? $cached : [];
+            }
+            if (!$formPages) {
+                $form = $this->pdf($formM);
+                if ($form === null) {
+                    return null;
+                }
+                $formPages = $this->rasterize($form);
+                if ($formPages) {
+                    @file_put_contents($cache, serialize($formPages), LOCK_EX);
+                }
+            }
+        }
         if (!$dataPages || ($formM && !$formPages)) {
             return null;
         }
@@ -583,24 +737,35 @@ class DvPrintService
      */
     private static function wrapParticulars(string $text): ?array
     {
-        $maxWidth = self::PARTICULARS_WIDTH_PT;
-        $width    = static function (string $s): float {
-            static $w = [' ' => 278, '!' => 278, '"' => 355, '#' => 556, '$' => 556, '%' => 889, '&' => 667, "'" => 191, '(' => 333,
-                ')' => 333, '*' => 389, '+' => 584, ',' => 278, '-' => 333, '.' => 278, '/' => 278, ':' => 278, ';' => 278, '<' => 584,
-                '=' => 584, '>' => 584, '?' => 556, '@' => 1015, 'A' => 667, 'B' => 667, 'C' => 722, 'D' => 722, 'E' => 667, 'F' => 611,
-                'G' => 778, 'H' => 722, 'I' => 278, 'J' => 500, 'K' => 667, 'L' => 556, 'M' => 833, 'N' => 722, 'O' => 778, 'P' => 667,
-                'Q' => 778, 'R' => 722, 'S' => 667, 'T' => 611, 'U' => 722, 'V' => 667, 'W' => 944, 'X' => 667, 'Y' => 667, 'Z' => 611,
-                '[' => 278, '\\' => 278, ']' => 278, '_' => 556, 'a' => 556, 'b' => 556, 'c' => 500, 'd' => 556, 'e' => 556, 'f' => 278,
-                'g' => 556, 'h' => 556, 'i' => 222, 'j' => 222, 'k' => 500, 'l' => 222, 'm' => 833, 'n' => 556, 'o' => 556, 'p' => 556,
-                'q' => 556, 'r' => 333, 's' => 500, 't' => 278, 'u' => 556, 'v' => 500, 'w' => 722, 'x' => 500, 'y' => 500, 'z' => 500];
-            $sum = 0;
-            foreach (mb_str_split($s) as $ch) {
-                $sum += $w[$ch] ?? 556;   // digits and anything else: Helvetica's figure width
-            }
+        return self::wrapText($text, self::PARTICULARS_WIDTH_PT, self::PARTICULARS_FONT_PT, self::PARTICULARS_LINES);
+    }
 
-            return $sum * self::PARTICULARS_FONT_PT / 1000;
-        };
+    /** Helvetica's advance widths (1/1000 em) → the width in points of $s at $pt (digits and anything unknown: the figure width). */
+    private static function textWidth(string $s, float $pt): float
+    {
+        static $w = [' ' => 278, '!' => 278, '"' => 355, '#' => 556, '$' => 556, '%' => 889, '&' => 667, "'" => 191, '(' => 333,
+            ')' => 333, '*' => 389, '+' => 584, ',' => 278, '-' => 333, '.' => 278, '/' => 278, ':' => 278, ';' => 278, '<' => 584,
+            '=' => 584, '>' => 584, '?' => 556, '@' => 1015, 'A' => 667, 'B' => 667, 'C' => 722, 'D' => 722, 'E' => 667, 'F' => 611,
+            'G' => 778, 'H' => 722, 'I' => 278, 'J' => 500, 'K' => 667, 'L' => 556, 'M' => 833, 'N' => 722, 'O' => 778, 'P' => 667,
+            'Q' => 778, 'R' => 722, 'S' => 667, 'T' => 611, 'U' => 722, 'V' => 667, 'W' => 944, 'X' => 667, 'Y' => 667, 'Z' => 611,
+            '[' => 278, '\\' => 278, ']' => 278, '_' => 556, 'a' => 556, 'b' => 556, 'c' => 500, 'd' => 556, 'e' => 556, 'f' => 278,
+            'g' => 556, 'h' => 556, 'i' => 222, 'j' => 222, 'k' => 500, 'l' => 222, 'm' => 833, 'n' => 556, 'o' => 556, 'p' => 556,
+            'q' => 556, 'r' => 333, 's' => 500, 't' => 278, 'u' => 556, 'v' => 500, 'w' => 722, 'x' => 500, 'y' => 500, 'z' => 500];
+        $sum = 0;
+        foreach (mb_str_split($s) as $ch) {
+            $sum += $w[$ch] ?? 556;
+        }
 
+        return $sum * $pt / 1000;
+    }
+
+    /**
+     * Word-wraps $text to $maxWidth points at $pt (every typed line break starts a new line); its lines, or null when they
+     * are more than $maxLines. $bold widens the measure a little (Helvetica-Bold).
+     */
+    private static function wrapText(string $text, float $maxWidth, float $pt, int $maxLines, bool $bold = false): ?array
+    {
+        $width = static fn (string $s): float => self::textWidth($s, $pt) * ($bold ? self::PB_BOLD_FACTOR : 1.0);
         $lines = [];
         foreach (explode("\n", $text) as $para) {
             $line = '';
@@ -614,12 +779,271 @@ class DvPrintService
                 }
             }
             $lines[] = $line;
-            if (count($lines) > self::PARTICULARS_LINES) {
+            if (count($lines) > $maxLines) {
                 return null;
             }
         }
 
         return $lines;
+    }
+
+    /**
+     * The plain-paper Particulars box (PARTICULARS OF PAYMENT): the particulars ending in "amounting to ........" up to the AMOUNT
+     * column, and — when the DV has deductions — the Computation under it: Gross Amount, Less: each deduction, Net Amount.
+     * "amounting to" is added after what was typed unless the text already says it. What does not fit the box is cut and goes on the
+     * attachment page: a long particulars ("... (see attached)"), deduction rows past COMP_MAX_ROWS (the last row carries the rest).
+     *
+     * @param list<array{label:string,amount:float,add:bool}> $deductions
+     * @return array{lines:list<string>,dots:string,amount:float,has_comp:bool,rows:list<array>,gross:float,net:float,particulars_cut:bool,deductions_cut:bool}
+     */
+    private function particularsLayout(string $particulars, float $amount, float $gross, array $deductions, ?float $net): array
+    {
+        $signed = static fn (array $d): float => $d['add'] ? -$d['amount'] : $d['amount'];   // what the row takes off the gross
+        $rows   = $deductions;
+        $dedCut = count($rows) > self::COMP_MAX_ROWS;
+        if ($dedCut) {
+            $rest = array_sum(array_map($signed, array_slice($rows, self::COMP_MAX_ROWS - 1)));
+            $rows = array_merge(array_slice($rows, 0, self::COMP_MAX_ROWS - 1),
+                [['label' => 'Others (see attached)', 'amount' => abs($rest), 'add' => $rest < 0]]);
+        }
+        if ($net === null) {
+            $net = round($gross - array_sum(array_map($signed, $deductions)), 2);
+        }
+
+        // what the block of rows takes, so the particulars get the rest of the box (at least one line)
+        $compH = $rows ? 6 + (3 + count($rows)) * self::PB_COMP_LH + 4 + 13 : 0;
+        $kMax  = max(1, (int) floor((self::PB_BOTTOM - self::PB_TOP - $compH) / self::PB_PART_LH));
+
+        $text   = trim(str_replace(["\r\n", "\r"], "\n", $particulars));
+        if ($text === '' && $amount <= 0 && $gross <= 0) {   // a blank voucher (the form's live preview): no "amounting to ......" line yet
+            return ['lines' => [], 'dots' => '', 'amount' => 0.0, 'has_comp' => false, 'rows' => [], 'gross' => 0.0, 'net' => 0.0,
+                    'particulars_cut' => false, 'deductions_cut' => false];
+        }
+        $suffix = preg_match('/amounting\s+to\b/i', $text) ? '' : ($text === '' ? 'amounting to' : ' amounting to');
+        $more   = '... (see attached)';
+        $wrap   = static fn (string $t) => self::wrapText($t . $suffix, self::PB_TEXT_W - 10, self::PB_PART_PT, $kMax, true);
+        $lines  = $wrap($text);
+        $cut    = false;
+        if ($lines === null) {   // the longest start (at a word) that still fits with the "see attached" note
+            $cut   = true;
+            $words = preg_split('/(?<=\s)/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            while ($words && $lines === null) {
+                array_pop($words);
+                $lines = $wrap(rtrim(implode('', $words), " \n,;:-") . $more);
+            }
+            $lines ??= [$more . $suffix];
+        }
+
+        // the last line runs on in dots to the AMOUNT column
+        $last = (string) end($lines);   // (the amount shows only once there is one — see compOverlayPdf())
+        $room = self::PB_TEXT_W - self::textWidth($last . ' ', self::PB_PART_PT) * self::PB_BOLD_FACTOR;
+        $dots = str_repeat('.', max(3, (int) floor($room / self::textWidth('.', self::PB_PART_PT))));
+
+        return ['lines' => $lines, 'dots' => $dots, 'amount' => $amount > 0 ? $amount : $gross, 'has_comp' => (bool) $rows,
+                'rows' => $rows, 'gross' => $gross, 'net' => $net, 'particulars_cut' => $cut, 'deductions_cut' => $dedCut];
+    }
+
+    /**
+     * Box B's budget block. From the payload: `box_b` (what the DV form's Obligation card holds — program_source, approved_cob, obligated,
+     * disbursement, source_of_fund, and the Object Code card's rfa_numbers / rfa_amount; each optional) over what the RFA(s) themselves
+     * give (`rfa_ids` [+ `dv_id`] → DisbursementVoucherService::boxBForPrint(): the COB line's figures). null when there is nothing to show.
+     *   Obligation column: Program Source, Approved COB, Less: Obligated for the Year, Available Amount, Disbursement for the year,
+     *                      Add: This Current DV, Total, Source of Fund
+     *   Object Code column: the DV no., the RFA no.(s), RFA Amount, Less: This Current DV, Balance
+     */
+    private function boxBLayout(array $p, float $dvAmount, string $dvNo): ?array
+    {
+        $ov  = is_array($p['box_b'] ?? null) ? $p['box_b'] : [];
+        $ids = array_values(array_filter(array_map('intval', is_array($p['rfa_ids'] ?? null) ? $p['rfa_ids'] : [])));
+        $calc = [];
+        if ($ids) {
+            try {
+                $dvId = (int) ($p['dv_id'] ?? 0);
+                $calc = (new DisbursementVoucherService())->boxBForPrint($ids, $dvId > 0 ? $dvId : null);
+            } catch (\Throwable $ex) {
+                App\LogError('DvPrintService::boxBLayout ' . $ex->getMessage());
+            }
+        }
+        if (!$ov && !$calc) {
+            return null;
+        }
+        $pick = static fn (string $k) => (isset($ov[$k]) && $ov[$k] !== '') ? $ov[$k] : ($calc[$k] ?? null);
+        $cob  = PrintService::amount($pick('approved_cob'));
+        $obl  = PrintService::amount($pick('obligated'));
+        $disb = PrintService::amount($pick('disbursement'));
+        $rfaAmt = PrintService::amount($pick('rfa_amount'));
+        $nos  = $pick('rfa_numbers');
+        $nos  = array_values(array_filter(array_map(static fn ($n) => PrintService::text($n), is_array($nos) ? $nos : [])));
+
+        return [
+            'program_source' => PrintService::text($pick('program_source') ?? ''),
+            'approved_cob'   => $cob,
+            'obligated'      => $obl,
+            'available'      => round($cob - $obl, 2),
+            'disbursement'   => $disb,
+            'dv_amount'      => $dvAmount,
+            'total'          => round($disb + $dvAmount, 2),
+            'source_of_fund' => PrintService::text($pick('source_of_fund') ?? ''),
+            'dv_no'          => $dvNo,
+            'rfa_numbers'    => $nos,
+            'rfa_amount'     => $rfaAmt,
+            'balance'        => round($rfaAmt - $dvAmount, 2),
+        ];
+    }
+
+    /** boxBLayout() drawn on a legal page (Dompdf), stamped over the filled form: one text line per grid row, amounts right-aligned. */
+    private function boxBOverlayPdf(array $b): ?string
+    {
+        $e     = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $num   = static fn (float $n) => number_format($n, 2);
+        $top   = 1008.0 - self::GRID_TOP;
+        $pitch = (self::GRID_TOP - self::GRID_BOTTOM) / max(1, (int) $b['rows']);
+        $pt    = max(4.6, min(6.8, $pitch * 0.5));
+        $html  = '';
+        $cell  = static fn (float $l, float $r, int $row, string $style, string $text, bool $right = false) => sprintf(
+            '<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:%.2fpt;line-height:%.2fpt;font-size:%.2fpt;white-space:nowrap;overflow:hidden;text-align:%s;%s">%s</div>',
+            $l, $top + $row * $pitch + ($pitch - $pt * 1.25) / 2, $r - $l, $pt * 1.25 + 4, $pt * 1.25, $pt, $right ? 'right' : 'left', $style, $text);
+        $rule  = static fn (float $l, float $r, int $row, string $kind) => sprintf(
+            '<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:0;border-top:%s;"></div>',
+            $l, $top + $row * $pitch + ($pitch + $pt * 1.25) / 2 + 0.6, $r - $l, $kind === 'double' ? '1.8pt double #000' : '0.6pt solid #000');
+        $L = self::BB_OBL_LEFT; $R = self::BB_OBL_RIGHT; $OL = self::BB_OBJ_LEFT; $OR = self::BB_OBJ_RIGHT;
+        // a text that would run past its column is cut with "…" (Helvetica averages about half its size per character)
+        $fit = static function (string $t, float $width) use ($pt): string {
+            $max = max(4, (int) floor($width / ($pt * 0.58)));
+
+            return mb_strlen($t) > $max ? mb_substr($t, 0, $max - 1) . '…' : $t;
+        };
+        $amtL = $R - 52;   // an amount's box (the right-aligned text fills it from the right)
+
+        // OBLIGATION (+ the amounts in F.P.A.)
+        $html .= $cell($L, $R, 0, '', $e($fit('Program Source: ' . $b['program_source'], $R - $L - 3)));
+        $line = function (int $row, string $label, float $v, bool $bold = false, string $under = '') use (&$html, $cell, $rule, $e, $num, $L, $R, $amtL, $pt) {
+            $st = $bold ? 'font-weight:bold;' : '';
+            $html .= $cell($L, $R - 54, $row, $st, $e($label));
+            // the amount ends inside the narrow F.P.A. column: sized so that its digits stay clear of the OBLIGATION | F.P.A. rule
+            $text = $num($v);
+            $fs   = min($pt, 40.0 / (strlen($text) * 0.56));
+            $html .= $cell($amtL, $R, $row, $st . sprintf('font-size:%.2fpt;', $fs), $text, true);
+            if ($under !== '') {
+                $html .= $rule($amtL, $R, $row, $under);
+            }
+        };
+        $line(1, 'Approved COB', $b['approved_cob']);
+        $line(2, 'Less: Obligated for the Year', $b['obligated'], false, 'single');
+        $line(3, 'Available Amount', $b['available'], true, 'double');
+        $line(5, 'Disbursement for the year', $b['disbursement']);
+        $line(6, 'Add: This Current DV', $b['dv_amount'], false, 'single');
+        $line(7, 'Total', $b['total'], true, 'double');
+        $html .= $cell($L, $OR, 8, '', $e($fit('Source of Fund: ' . $b['source_of_fund'], $OR - $L - 3)));   // nothing else on this row: it may run on into the other columns
+
+        // OBJECT CODE
+        $html .= $cell($OL, $OR, 0, '', $e($fit('DV ' . $b['dv_no'], $OR - $OL - 3)));
+        $html .= $cell($OL, $OR, 1, '', $e($fit('RFA ' . implode(', ', $b['rfa_numbers']), $OR - $OL - 3)));
+        $oAmtL = $OR - 50;
+        $oline = function (int $row, string $label, float $v, bool $bold = false, string $under = '') use (&$html, $cell, $rule, $e, $num, $OL, $OR, $oAmtL) {
+            $st = $bold ? 'font-weight:bold;' : '';
+            $html .= $cell($OL, $oAmtL - 1, $row, $st, $e($label));
+            $html .= $cell($oAmtL, $OR, $row, $st, $num($v), true);
+            if ($under !== '') {
+                $html .= $rule($oAmtL, $OR, $row, $under);
+            }
+        };
+        $oline(3, 'RFA Amount', $b['rfa_amount']);
+        $oline(4, 'Less: This', $b['dv_amount'], false, 'single');
+        $html .= $cell($OL, $OR, 5, '', 'Current DV');
+        $oline(6, 'Balance', $b['balance'], true, 'double');
+
+        $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
+            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}</style></head><body>' . $html . '</body></html>';
+        try {
+            $options = new \Dompdf\Options();
+            $options->set('isRemoteEnabled', false);
+            $dompdf = new \Dompdf\Dompdf($options);
+            $dompdf->loadHtml($doc, 'UTF-8');
+            $dompdf->setPaper('legal', 'portrait');
+            $dompdf->render();
+
+            return $dompdf->output();
+        } catch (\Throwable $ex) {
+            App\LogError('DvPrintService::boxBOverlayPdf ' . $ex->getMessage());
+
+            return null;
+        }
+    }
+
+    /**
+     * The layout of particularsLayout() drawn on a legal page (Dompdf), stamped over the filled form: absolutely positioned lines
+     * inside the Particulars box. "₱" is set in DejaVu Sans (Helvetica has no peso sign).
+     */
+    private function compOverlayPdf(array $c): ?string
+    {
+        $e    = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $peso = static fn ($v) => str_replace('₱', '<span class="pe">₱</span>', $e($v));
+        $num  = static fn (float $n) => number_format($n, 2);
+        $line = static fn (float $left, float $top, float $w, float $lh, float $pt, string $style, string $html) => sprintf(
+            '<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:%.2fpt;line-height:%.2fpt;font-size:%.2fpt;white-space:nowrap;overflow:hidden;%s">%s</div>',
+            $left, $top, $w, $lh + 5, $lh, $pt, $style, $html);   // taller than the line: the clip must not cut descenders (commas)
+
+        $html = '';
+        $y    = self::PB_TOP + 2;
+        $nPart = count($c['lines']);
+        foreach ($c['lines'] as $i => $text) {
+            $isLast = $i === $nPart - 1;
+            $html .= $line(self::PB_LEFT, $y, self::PB_TEXT_W, self::PB_PART_LH, self::PB_PART_PT, 'font-weight:bold;',
+                $peso($text) . ($isLast ? ' ' . $e($c['dots']) : ''));
+            if ($isLast && (float) $c['amount'] > 0) {   // the amount, in the AMOUNT column on the line the dots lead to
+                $html .= $line(self::PB_AMT_LEFT, $y, self::PB_AMT_W - 4, self::PB_PART_LH, self::PB_PART_PT + 0.5,
+                    'text-align:right;font-weight:bold;', $peso('₱ ' . $num((float) $c['amount'])));
+                $html .= sprintf('<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:0;border-top:0.7pt solid #000;"></div>',
+                    self::PB_AMT_LEFT + 10, $y + self::PB_PART_LH + 0.5, self::PB_AMT_W - 14);
+            }
+            $y += self::PB_PART_LH;
+        }
+
+        if ($c['has_comp']) {
+            $lh = self::PB_COMP_LH;
+            $pt = self::PB_COMP_PT;
+            $labelX = self::PB_LEFT + 34;       // Computation: / Gross Amount / Less: / Net Amount
+            $itemX  = self::PB_LEFT + 48;       // the deductions
+            $numX   = self::PB_NUM_RIGHT - self::PB_NUM_W;
+            $y += 6;
+            $html .= $line($labelX, $y, 200, $lh, $pt, 'font-weight:bold;text-decoration:underline;', 'Computation:');
+            $y += $lh;
+            $html .= $line($labelX, $y, 200, $lh, $pt, 'font-weight:bold;', 'Gross Amount');
+            $html .= $line($numX, $y, self::PB_NUM_W, $lh, $pt, 'text-align:right;font-weight:bold;', $peso('₱ ' . $num((float) $c['gross'])));
+            $y += $lh;
+            $html .= $line($labelX, $y, 200, $lh, $pt, 'font-weight:bold;', 'Less:');
+            $y += $lh;
+            foreach ($c['rows'] as $r) {
+                $html .= $line($itemX, $y, $numX - $itemX - 4, $lh, $pt, '', ($r['add'] ? 'Add: ' : '') . $peso($r['label']));
+                $html .= $line($numX, $y, self::PB_NUM_W, $lh, $pt, 'text-align:right;', $num((float) $r['amount']));
+                $y += $lh;
+            }
+            $y += 1;   // the rule closing the deductions, then Net Amount under it with a double underline
+            $html .= sprintf('<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:0;border-top:0.7pt solid #000;"></div>', $numX, $y, self::PB_NUM_W);
+            $y += 2;
+            $html .= $line($labelX, $y, 200, $lh + 1, $pt, 'font-weight:bold;', 'Net Amount');
+            $html .= $line($numX, $y, self::PB_NUM_W, $lh, $pt, 'text-align:right;font-weight:bold;', $peso('₱ ' . $num((float) $c['net'])));
+            $html .= sprintf('<div style="position:absolute;left:%.2fpt;top:%.2fpt;width:%.2fpt;height:0;border-top:2.4pt double #000;"></div>', $numX, $y + $lh + 1.5, self::PB_NUM_W);
+        }
+
+        $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
+            . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}.pe{font-family:"DejaVu Sans",Helvetica,sans-serif;line-height:0;}</style></head><body>'
+            . $html . '</body></html>';
+        try {
+            $options = new \Dompdf\Options();
+            $options->set('isRemoteEnabled', false);
+            $dompdf = new \Dompdf\Dompdf($options);
+            $dompdf->loadHtml($doc, 'UTF-8');
+            $dompdf->setPaper('legal', 'portrait');
+            $dompdf->render();
+
+            return $dompdf->output();
+        } catch (\Throwable $ex) {
+            App\LogError('DvPrintService::compOverlayPdf ' . $ex->getMessage());
+
+            return null;
+        }
     }
 
     /**
@@ -664,6 +1088,12 @@ class DvPrintService
                 );
             }
         }
+        return $this->overlayPdf($html, 'gridOverlayPdf');
+    }
+
+    /** A legal page (Dompdf) of absolutely placed HTML, to stamp over the form; null (logged as $who) on failure. */
+    private function overlayPdf(string $html, string $who): ?string
+    {
         $doc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:legal portrait;margin:0;}'
             . 'body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;}</style></head><body>' . $html . '</body></html>';
         try {
@@ -676,7 +1106,7 @@ class DvPrintService
 
             return $dompdf->output();
         } catch (\Throwable $ex) {
-            App\LogError('DvPrintService::gridOverlayPdf ' . $ex->getMessage());
+            App\LogError('DvPrintService::' . $who . ' ' . $ex->getMessage());
 
             return null;
         }
@@ -733,7 +1163,7 @@ class DvPrintService
                 . '<th style="width:18%;">Account Code</th><th style="width:18%;">Debit</th><th style="width:18%;">Credit</th></tr>' . $rows
                 . '<tr class="tot"><td colspan="3" class="r">TOTAL</td><td class="r">' . number_format($dr, 2) . '</td><td class="r">' . number_format($cr, 2) . '</td></tr></table>';
         }
-        if (count($a['deductions']) > self::DEDUCTION_ROWS) {
+        if (!empty($a['deductions_overflow']) || count($a['deductions']) > self::DEDUCTION_ROWS) {
             $rows = '';
             foreach ($a['deductions'] as $d) {
                 $rows .= '<tr><td>' . $e($d['label']) . '</td><td class="r">' . number_format($d['amount'], 2) . '</td></tr>';
@@ -790,8 +1220,7 @@ class DvPrintService
             if ($value === null || $value === '') {
                 continue;
             }
-            $value = str_replace('₱', 'P', (string) $value);
-            $value = @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
+            $value = PrintService::fdfText((string) $value);   // Windows-1252, dashes / quotes as ASCII (PDFDocEncoding)
             $esc   = static fn ($v) => str_replace(['\\', '(', ')', "\r"], ['\\\\', '\\(', '\\)', ''], $v);
             $lines[] = '<< /T (' . $esc($name) . ') /V (' . $esc($value) . ') >>';
         }

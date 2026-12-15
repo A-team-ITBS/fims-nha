@@ -78,43 +78,10 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
           from a browser's stale cache. */ ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
-@media (min-width: 901px) {
-    .nha-root .brv-summary-2col { grid-template-columns: repeat(2, 1fr); }
-}
-
-/* ── Actions dropdown menu ──────────────────────────────────── */
-/* The same menu as the Budget Proposal / Budget Requirements lists, which keep their copy inline too. */
-.nha-tools-menu { position:relative;display:inline-block; }
-.nha-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;
-    font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;
-    font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.nha-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.nha-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.nha-tools-dropdown { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);
-    border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
-    z-index:9999;padding:4px 0; }
-.nha-tools-dropdown.open { display:block; }
-.nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;
-    color:var(--afims-text, #1A1B21);text-decoration:none;white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s;
-    font-family:'IBM Plex Sans',sans-serif; }
-.nha-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.nha-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-/* an action that is switched off (Edit on an approved request) */
-.nha-menu-item[disabled] { opacity:.5;cursor:not-allowed; }
-.nha-menu-item[disabled]:hover { background:none;color:var(--afims-text, #1A1B21); }
-
-/* ── Table cells ────────────────────────────────────────────── */
-.nha-root .brv-up   { color: var(--green-txt, #0C7539); }
-.nha-root .brv-down { color: var(--red-txt, #8F222D); }
-.nha-root .brv-reason {
-    max-width: 260px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
+/* Budget Amendment Requests — page-only rules. Everything reusable is in nha-fims.css (nha-summary-2, the app-page-header banner, the
+   nha-tools-menu Actions menu with its disabled items, u-truncate, u-text-success / u-text-danger). */
+/* the table's Reason cell: one line, cut at this width (the full reason is its tooltip) */
+#brv-root .brv-reason { max-width: 260px; }
 </style>
 
 <div id="brv-root" class="nha-root">
@@ -138,7 +105,7 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="brv-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="File a budget amendment or realignment request">
+            <button id="brv-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="File a budget amendment or realignment request">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add Request
             </button>
@@ -146,7 +113,7 @@ $_brv_canReview = $_brv_isFmd || $_brv_isAdmin;
     </div>
 
     <!-- ── KPI CARDS (cover every request matching the filters, not just this page) ── -->
-    <div class="nha-summary brv-summary-2col">
+    <div class="nha-summary nha-summary-2">
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-top">
                 <div>
@@ -411,7 +378,6 @@ function brv_renderTable(rows) {
     tbody.innerHTML = rows.map(r => {
         const supp   = brv_typeOf(r) === 'SUPPLEMENTAL';   // a new project: its fiscal year / program / SARO are the request's own (supp_*), it has no budget line
         const diff   = Number(r.to_amount || 0) - Number(r.from_amount || 0);
-        const trend  = diff > 0 ? 'brv-up' : (diff < 0 ? 'brv-down' : '');
         const reason = r.reason ? brv_esc(r.reason) : '<span class="nha-td-sub">—</span>';
         const date   = brv_fmtDate(r.created_at);
         return `<tr>
@@ -426,9 +392,9 @@ function brv_renderTable(rows) {
             ${r.to_budget_line_item_id ? `<div class="nha-td-sub" title="Funds move to this budget line">→ To: ${brv_esc(brv_lineTitle(r, 'to_'))}${r.to_budget_reference_number ? ' (' + brv_esc(r.to_budget_reference_number) + ')' : ''}</div>` : ''}
         </td>
         <td class="text-end">${brv_fmtMoney(r.from_amount)}</td>
-        <td class="text-end"><div style="font-weight:600;">${brv_fmtMoney(r.to_amount)}</div></td>
-        <td class="text-end ${trend}" style="font-weight:600;">${brv_fmtChange(diff)}</td>
-        <td><div class="brv-reason" title="${brv_esc(r.reason || '')}">${reason}</div></td>
+        <td class="text-end"><div class="u-font-semibold">${brv_fmtMoney(r.to_amount)}</div></td>
+        <td class="text-end u-font-semibold">${brv_fmtChange(diff)}</td>
+        <td><div class="brv-reason u-truncate" title="${brv_esc(r.reason || '')}">${reason}</div></td>
         <td>${brv_statusBadge(r)}</td>
         <td>
             ${date ? `<span class="nha-td-date">${brv_esc(date)}</span>` : '<span class="nha-td-sub">—</span>'}

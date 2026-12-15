@@ -627,7 +627,7 @@ function mrq_renderTable(rows) {
             ${r.requesting_district_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.requesting_district_name)}</div>` : ''}
         </td>
         <td>
-            <div>${mrq_esc(r.program_name || '—')}</div>
+            <div>${mrq_esc(r.program_name || (String(r.document_type || '').toUpperCase().split(',').includes('COE') ? 'COE' : '—'))}</div>
             ${r.sub_program_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.sub_program_name)}</div>` : ''}
             ${r.project_name ? `<div class="nha-td-sub" style="margin-top:2px;">${mrq_esc(r.project_name)}</div>` : ''}
         </td>

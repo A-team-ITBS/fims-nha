@@ -264,24 +264,32 @@ class StatementOfChangesService
             ) ?: [];
             $bookIds = array_map(fn ($b) => (int) $b['book_id'], $books);
 
-            // the "Other Equity" column only when some book has a balance or movement in it
-            $showOther = false;
+            // The three core columns (Accumulated Surplus, Government Equity, Contributed Capital) always show —
+            // they are the audited SCNAE's fixed columns. Revaluation Surplus and Other Equity appear only when
+            // some book has a balance or movement in them, so a statement with no such activity reads as the
+            // three-column NHA format; a component that is hidden folds into Accumulated Surplus (see equityPeriod()).
+            $core      = ['surplus', 'gov_equity', 'contributed_capital'];
+            $hasAmount = [];
             foreach ([$fy - 1, $fy] as $y) {
                 $f = $this->yearFigures($d, $bookIds, $y);
-                if (abs($f['opening']['other']) > 0.004 || abs($f['reg']['other']) > 0.004 || abs($f['close']['other']) > 0.004) {
-                    $showOther = true;
+                foreach (self::COMPONENTS as $comp) {
+                    if (abs($f['opening'][$comp]) > 0.004 || abs($f['reg'][$comp]) > 0.004 || abs($f['close'][$comp]) > 0.004) {
+                        $hasAmount[$comp] = true;
+                    }
                 }
             }
             $columns = [];
             foreach (self::EQUITY_COLUMNS as $key => $label) {
-                if ($key !== 'other' || $showOther) {
+                if (in_array($key, $core, true) || !empty($hasAmount[$key])) {
                     $columns[] = ['key' => $key, 'label' => $label];
                 }
             }
             $keys = array_column($columns, 'key');
 
+            // Current year above the prior year, as the audited NHA SCNAE is laid out (the
+            // 2025 roll-forward sits above the 2024 one on the printed statement).
             $entity = function (string $name, ?int $id, array $ids) use ($d, $fy, $keys): array {
-                $periods = [$this->equityPeriod($d, $ids, $fy - 1, $keys), $this->equityPeriod($d, $ids, $fy, $keys)];
+                $periods = [$this->equityPeriod($d, $ids, $fy, $keys), $this->equityPeriod($d, $ids, $fy - 1, $keys)];
                 $active = false;
                 foreach ($periods as $p) {
                     $active = $active || abs($p['opening']['total']) > 0.004 || abs($p['closing']['total']) > 0.004;

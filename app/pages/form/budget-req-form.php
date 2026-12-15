@@ -560,6 +560,9 @@ const BGR_PROGRAM_SOURCE_API    = '<?php echo $_bgr_api; ?>' + '/program_source'
 let BGR_PROGRAMS = [];
 let BGR_SUB_PROGRAMS = [];
 let BGR_COA_OPTIONS = [];
+// TEMPORARY: account codes the COE picker offers outside the usual 5-01/5-02 (and for_budget_proposal)
+// rule — 1-01-01-020 for now, so a petty cash fund's RFA can be drawn against it.
+const BGR_TEMP_COE_ACCOUNT_CODES = ['1-01-01-020'];
 // Regional offices only (office_type 'Regional' — excludes District offices, same office_type
 // convention readone/budget-req-readone.php's bgrv_rcDeptType() uses) — the WHOLE request's own Region
 // (#bgr-region, request-level), manually picked now that Program-based origination belongs to FMD,
@@ -1202,6 +1205,17 @@ async function bgr_loadChartOfAccounts() {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load chart of accounts.');
         BGR_COA_OPTIONS = json.data ?? [];
+
+        // TEMPORARY: also offer BGR_TEMP_COE_ACCOUNT_CODES in the COE picker even though they are not
+        // flagged for_budget_proposal (fetched here without that flag). Remove with the constant.
+        for (const code of BGR_TEMP_COE_ACCOUNT_CODES) {
+            if (BGR_COA_OPTIONS.some(a => a.account_code === code)) continue;
+            const r = await fetch(`${BGR_CHART_OF_ACCOUNTS_API}?postable_only=1&search=${encodeURIComponent(code)}`, { credentials: 'same-origin' });
+            const j = await r.json();
+            const hit = (j.data ?? []).find(a => a.account_code === code);
+            if (hit) BGR_COA_OPTIONS.push(hit);
+        }
+        BGR_COA_OPTIONS.sort((x, y) => String(x.account_code).localeCompare(String(y.account_code)));   // menu shows the first 50
     } catch (e) {
         bgr_toast(e.message, 'error');
         BGR_COA_OPTIONS = [];
@@ -2184,8 +2198,9 @@ function bgr_initAccountPicker($input, coeMode = false) {
         const q = query.trim().toLowerCase();
         const prefix = coeMode ? bgr_coeBlockAccountPrefix(input.closest('.bgr-block')) : null;
         const used = usedAccountIdsInBlock();
-        const base = BGR_COA_OPTIONS.filter(a => bgr_isCoeEligibleAccount(a.account_code) === coeMode
-            && (!prefix || a.account_code.startsWith(prefix))
+        const isTemp = a => coeMode && BGR_TEMP_COE_ACCOUNT_CODES.includes(a.account_code);
+        const base = BGR_COA_OPTIONS.filter(a => (isTemp(a) || (bgr_isCoeEligibleAccount(a.account_code) === coeMode
+                && (!prefix || a.account_code.startsWith(prefix))))
             && !used.has(String(a.account_id)));
         const matches = base
             .filter(a => !q || a.account_code.toLowerCase().includes(q) || a.account_title.toLowerCase().includes(q))

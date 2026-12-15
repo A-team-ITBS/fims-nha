@@ -43,6 +43,20 @@ $app->get('/admin-fee/available-dvs', function ($request, $response) use ($Admin
     return $afeeReply($response, $AdminFeeService->availableDvs($request->getQueryParams()));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// ── Schedule (BAPD's "Administration Fee of «fund» / For the period …", plan AFEE-SCHED-1210) ──
+//   GET    /admin-fee/schedule        read-only: one fund's schedule for a period — month groups, prior-period lines, totals, and the
+//                                     funds that have billings (?program_code=&sub_program_code=&from=YYYY-MM&to=YYYY-MM; default this quarter)
+$app->get('/admin-fee/schedule', function ($request, $response) use ($AdminFeeService, $afeeReply) {
+    return $afeeReply($response, $AdminFeeService->schedule($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+//   GET    /admin-fee/schedule/export the same schedule as BAPD's Excel sheet: { success, filename, mime, data (base64 .xlsx) }
+//                                     (same filters + &expenses=&prepared_name=&prepared_position=&reviewed_name=&reviewed_position=
+//                                     &certified_name=&certified_position=)
+$app->get('/admin-fee/schedule/export', function ($request, $response) use ($AdminFeeService, $afeeReply) {
+    return $afeeReply($response, $AdminFeeService->scheduleXlsx($request->getQueryParams()));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 $app->post('/admin-fee/billings', function ($request, $response) use ($AdminFeeService, $afeeReply, $afeeBody, $afeeUser) {
     return $afeeReply($response, $AdminFeeService->addBillings($afeeBody($request), $afeeUser($request)), 201);
 })->add($accessMiddleware)->add($jwtMiddleware);

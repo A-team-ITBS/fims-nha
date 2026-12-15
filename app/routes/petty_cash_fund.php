@@ -26,6 +26,7 @@ $pettyCashFundFilters = static function (array $p): array {
         'rc_id' => (string) ($p['rc_id'] ?? ''),
         'type_of_fund_id' => $p['type_of_fund_id'] ?? null,
         'accountable_officer_id' => $p['accountable_officer_id'] ?? null,
+        'acknowledged' => $p['acknowledged'] ?? null,
     ];
 };
 
@@ -117,6 +118,20 @@ $app->post('/petty-cash-funds/add', function ($request, $response, $args) use ($
         return $response->withJson($result, $result['success'] ? 201 : 400);
     } catch (\Exception $e) {
         LogError('POST /petty-cash-funds/add ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Custodian acknowledges receiving the fund's money (the funding DV must be Released) — body: { remarks?: string }
+$app->post('/petty-cash-funds/acknowledge/{id}', function ($request, $response, $args) use ($PettyCashFundService) {
+    try {
+        $userId = (int) $request->getAttribute('user_id');
+        $result = $PettyCashFundService->acknowledge($args['id'], $request->getParsedBody() ?: [], $userId > 0 ? $userId : null);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('POST /petty-cash-funds/acknowledge ' . $e->getMessage());
 
         return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
     }

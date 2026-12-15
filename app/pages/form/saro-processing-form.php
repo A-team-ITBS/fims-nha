@@ -35,6 +35,9 @@
  *   a message instead of falling back to the first allowed type. The title names the type ("NCA — New Entry").
  *   $sarOrForm — optional, defaults to false. True makes an OR the OR form (no Bank Account No.) on a host that allows several
  *   types, as it always is on a host that allows OR alone.
+ *   $sarOrParentTypes — optional, defaults to ['TRUST_FUND']. The tracking types the OR form's parent pick-list offers — the records an OR can be recorded under.
+ *   fund-registry-page.php sets ['TRUST_FUND', 'NDRRMC'] (12-14: an NDRRMC record has ORs under it too, like a Trust Fund); with more than one the field reads
+ *   "Trust Fund / NDRRMC Record" and each option says which kind it is. Every other host keeps the Trust Funds only.
  *   $sarSaroSteps — optional, defaults to false (fund-registry-page.php sets it). True makes a SARO a TWO-STEP form: Part 1 General Information (everything the
  *   SARO form has had), then Part 2 Fund Allocation and Assignment — one card per project the SARO is assigned to (Project, with Program and Sub-Program filled in;
  *   Approved Budget, read-only, the project's Approved Amount on the COB for the fiscal year; the Allocated Amount typed in; "+ Add another project") and the Supporting
@@ -129,6 +132,14 @@ $_sar_type_first = !empty($sarTypeFirst);
 // The type is always given by the host (see $sarLockType above), and an OR is always the OR form (see $sarOrForm)
 $_sar_lock_type = !empty($sarLockType);
 $_sar_or_form = !empty($sarOrForm);
+
+// The tracking types an OR's parent pick-list offers (see $sarOrParentTypes above): the Trust Funds, unless the host adds NDRRMC records too
+$_sar_or_parent_types = !empty($sarOrParentTypes) && is_array($sarOrParentTypes)
+    ? array_values(array_unique(array_filter(array_map(fn ($t) => strtoupper(trim((string) $t)), $sarOrParentTypes))))
+    : ['TRUST_FUND'];
+if (!$_sar_or_parent_types) {
+    $_sar_or_parent_types = ['TRUST_FUND'];
+}
 
 // A SARO is a two-step form (Part 1 General Information, Part 2 Fund Allocation and Assignment), then Save (see $sarSaroSteps above)
 $_sar_saro_steps = !empty($sarSaroSteps);
@@ -543,8 +554,12 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const TYPE_FIRST = <?= json_encode($_sar_type_first) ?>;             // true → the form opens with "What are you adding?" (SARO / NCA)
     const LOCK_TYPE = <?= json_encode($_sar_lock_type) ?>;               // true → the host names the type on every open; the form never offers a choice of it
     const OR_FORM = <?= json_encode($_sar_or_form) ?>;                   // true → an OR is the OR form even when other types are allowed too
+    const OR_PARENT_TYPES = <?= json_encode($_sar_or_parent_types) ?>;   // the tracking types an OR's parent pick-list offers (TRUST_FUND; + NDRRMC on the Funding Registry)
+    const OR_UNDER_NDRRMC = OR_PARENT_TYPES.includes('NDRRMC');          // true → an OR can be recorded under an NDRRMC record as well as a Trust Fund
+    const OR_PARENT_NAME = OR_UNDER_NDRRMC ? 'Trust Fund / NDRRMC Record' : 'Trust Fund';   // what the OR's parent field is called
+    const OR_PARENT_LOWER = OR_UNDER_NDRRMC ? 'trust fund or NDRRMC record' : 'Trust Fund';  // …and how a sentence names it
     const SARO_STEPS = <?= json_encode($_sar_saro_steps) ?>;             // true → a SARO is two steps (General Information, Fund Allocation and Assignment), then Save
-    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund', NDRRMC: 'National Disaster Risk Reduction and Management Council' };
+    const TYPE_HINTS = { SARO: 'Special Allotment Release Order', NCA: 'Notice of Cash Allocation — released under a SARO', OR: 'Official Receipt — linked to a Trust Fund' + (OR_UNDER_NDRRMC ? ' or an NDRRMC record' : ''), NDRRMC: 'National Disaster Risk Reduction and Management Council' };
     // the NDRRMC page allows that one type only: its form is named for it (setMode)
     const FORM_NAME = ALLOWED_TYPES.length === 1 && ALLOWED_TYPES[0] === 'NDRRMC' ? 'NDRRMC' : 'Fund Tracking';
     const U = {
@@ -846,14 +861,15 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     /* ── Parent Fund picker ─────────────────────────────────────── */
     const typeCodeOf = r => String(r.tracking_type?.fund_tracking_code || '').toUpperCase() || 'N/A';
 
-    // The Trust Fund list the Parent Fund shows for an OR (all pages, read once per open)
+    // The list the Parent Fund shows for an OR — the Trust Funds, and the NDRRMC records when the host allows ORs under those too (OR_PARENT_TYPES); all pages, read once per open
     function loadTrustFunds() {
         if (S.trustPromise) return S.trustPromise;
         S.trustPromise = (async () => {
             const rows = [];
+            const types = OR_PARENT_TYPES.map(t => 'type=' + encodeURIComponent(t)).join('&');
             let page = 1, last = 1;
             do {
-                const json = await api(`${U.list}?type=TRUST_FUND&limit=500&page=${page}`);
+                const json = await api(`${U.list}?${types}&limit=500&page=${page}`);
                 rows.push(...(json.data || []));
                 last = json.pagination?.last_page ?? 1;
                 page++;
@@ -883,11 +899,12 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         return S.saroPromise;
     }
 
-    // a Trust Fund as the OR's parent shows by its agency and SARO ID
+    // a Trust Fund (or NDRRMC record) as the OR's parent shows by its agency and SARO ID
+    const parentKindName = r => (String(r.tracking_type?.fund_tracking_code || r.type || '').trim().toUpperCase() === 'NDRRMC' ? 'NDRRMC record' : 'Trust Fund');
     const trustLabel = r => {
         const ref = r.reference_id || '';
         const head = (r.agency && r.agency.name) || r.agency_name || '';
-        return head ? head + (ref ? ' — ' + ref : '') : (ref || 'Trust Fund #' + r.id);
+        return head ? head + (ref ? ' — ' + ref : '') : (ref || parentKindName(r) + ' #' + r.id);
     };
 
     // Whether a record may be offered as a Parent Fund (search mode): its tracking type is one the host limits the search to
@@ -920,11 +937,11 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         label: r => (S.parentMode === 'trust' ? trustLabel(r) : (r.reference_id || '#' + r.id) + ' (' + typeCodeOf(r) + ')'),
         render: (r, q) => {
             if (S.parentMode === 'trust') {
-                return `<span class="nha-ss-opt-label" style="white-space:normal;"><strong>${r.agency && r.agency.name ? esc(r.agency.name) : '<em>No agency</em>'}</strong><br><span class="sar-opt-sub">${r.reference_id ? hl(r.reference_id, q) : '—'}</span></span>`;
+                return `<span class="nha-ss-opt-label" style="white-space:normal;"><strong>${r.agency && r.agency.name ? esc(r.agency.name) : '<em>No agency</em>'}</strong><br><span class="sar-opt-sub">${r.reference_id ? hl(r.reference_id, q) : '—'}${OR_UNDER_NDRRMC ? ' · ' + esc(parentKindName(r)) : ''}</span></span>`;
             }
             return `<span class="nha-ss-opt-code">${hl(r.reference_id || '#' + r.id, q)}</span><span class="nha-ss-opt-label">${esc(typeCodeOf(r))}${r.description ? ' · ' + esc(r.description) : ''}</span>`;
         },
-        empty: () => (S.parentMode === 'trust' ? 'No trust funds found' : ncaUnderSaro() ? 'No SAROs found' : 'Type to search SARO IDs'),
+        empty: () => (S.parentMode === 'trust' ? (OR_UNDER_NDRRMC ? 'No trust funds or NDRRMC records found' : 'No trust funds found') : ncaUnderSaro() ? 'No SAROs found' : 'Type to search SARO IDs'),
         noMatch: 'No matching fund tracking records',
         onChange: () => syncSaroBalance(),   // an NCA's SARO was picked / emptied
     });
@@ -1487,7 +1504,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         if (now) run(); else R.timer = setTimeout(run, 350);
     }
 
-    // An OR is linked to a Trust Fund (a pick-list); anything else searches any record by SARO ID.
+    // An OR is linked to a Trust Fund — or an NDRRMC record, on a host that allows it (a pick-list); anything else searches any record by SARO ID.
     // On a "What are you adding?" host a SARO has no parent field at all, and an NCA's is "SARO" (see parentHidden / ncaUnderSaro).
     function syncParentMode(keepSelection) {
         const mode = isOr() ? 'trust' : 'search';
@@ -1500,13 +1517,13 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         $('sar-parent-group').style.display = hidden ? 'none' : '';
         // a SARO has nothing in that row (the Tracking Type is the buttons above), so the row goes with the field — no empty gap
         $('sar-class-row').style.display = hidden ? 'none' : '';
-        // an NCA must name its SARO; an OR's parent is always a Trust Fund, so the field says so
-        $('sar-parent-label').innerHTML = nca ? 'SARO Reference ID <span class="nha-req">*</span>' : mode === 'trust' ? 'Trust Fund' : 'Parent Fund';
+        // an NCA must name its SARO; an OR's parent is always a Trust Fund (or an NDRRMC record), so the field says so
+        $('sar-parent-label').innerHTML = nca ? 'SARO Reference ID <span class="nha-req">*</span>' : mode === 'trust' ? OR_PARENT_NAME : 'Parent Fund';
         // with the Tracking Type not shown (a one-type host) the Trust Fund has the whole row to itself
         $('sar-parent-group').style.gridColumn = typeFixed() || LOCK_TYPE ? '1 / -1' : '';
-        $('sar-parent').placeholder = mode === 'trust' ? 'Select a trust fund or search…' : nca ? 'Select the SARO Reference ID…' : 'Search SARO ID…';
+        $('sar-parent').placeholder = mode === 'trust' ? (OR_UNDER_NDRRMC ? 'Select a trust fund or NDRRMC record…' : 'Select a trust fund or search…') : nca ? 'Select the SARO Reference ID…' : 'Search SARO ID…';
         $('sar-parent-hint').textContent = mode === 'trust'
-            ? 'Select the Trust Fund this OR is linked to'
+            ? 'Select the ' + OR_PARENT_LOWER + ' this OR is linked to'
             : nca ? 'Select the SARO this NCA was released under'
                   : 'Link this record to its parent fund (optional) — search by SARO ID';
         if (mode === 'trust') loadTrustFunds().catch(() => {});
@@ -1523,7 +1540,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         const locked = S.parentMode === 'trust' && $('sar-parent-id').value !== '';
         $('sar-parent').disabled = locked;
         if (S.parentMode === 'trust') {
-            $('sar-parent-hint').textContent = locked ? 'The Trust Fund this OR is recorded under' : 'Select the Trust Fund this OR is linked to';
+            $('sar-parent-hint').textContent = locked ? 'The ' + OR_PARENT_LOWER + ' this OR is recorded under' : 'Select the ' + OR_PARENT_LOWER + ' this OR is linked to';
         }
     }
 

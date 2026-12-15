@@ -157,6 +157,9 @@
        inheriting that row's text color (currentColor) rather than a fixed one like the unit/group chevrons,
        since Program and Sub-Program rows don't share one text color between the folded and byUnit views. */
     .bgrv-cob-row-label { display:flex;align-items:center;gap:6px;min-width:0; }
+    .bgrv-cob-flat { cursor:default; }
+    .bgrv-cob-program-body:not(.bgrv-collapsed),
+    .bgrv-cob-subprogram-body:not(.bgrv-collapsed) { max-height:none; }
     .bgrv-cob-disclosure-chevron { flex-shrink:0;width:11px;height:11px;color:currentColor;transition:transform .22s ease; }
     .bgrv-cob-row.open .bgrv-cob-disclosure-chevron { transform:rotate(90deg); }
     .bgrv-cob-program-body,
@@ -899,6 +902,8 @@ async function bgrv_openCobModal(fiscalYr = '', extraParams = {}, options = {}) 
         // View Proposal is the PROPOSAL: the projects added by approved Supplemental revisions (they were never proposed) are not in it — COB / RFA-LAA Monitoring show them.
         // /budget_req/all leaves them in by default because the Budget Amendment form's line picker reads the same list.
         query.set('exclude_supplemental', '1');
+        // include_programs: an originating office's list blanks 'programs'; the View Proposal COB shows the CO the Budget Officer encoded / submitted.
+        query.set('include_programs', '1');
         const params = query.toString() ? `?${query}` : '';
         const res  = await fetch(`${BGR_API}/all${params}`, { credentials: 'same-origin' });
         const json = await res.json();
@@ -974,7 +979,7 @@ async function bgrv_openCobModal(fiscalYr = '', extraParams = {}, options = {}) 
         // Folded across every header this fetch returned — more than one when "All Years" is picked, or when the caller's RC scope
         // spans several descendant rc_ids for the same year. A Program (or Sub-Program) added more than once collapses to a single
         // row; its Projects and the grand total still count every occurrence.
-        const c = bgrv_cobCollect(headers, showFund);
+        const c = bgrv_cobCollect(headers, showFund, true);   // flat: the CO outline is always fully shown, not collapsible
         $bgrv('bgrv-header-total-proposed-val').textContent = bgr_fmtMoney(c.grandTotal.proposed);
         $bgrv('bgrv-header-total-val').textContent = bgr_fmtMoney(c.grandTotal.approved);
         $bgrv('bgrv-header-total-adjustment-val').textContent = bgr_fmtMoney(c.grandTotal.adjustment);
@@ -1059,7 +1064,7 @@ function bgrv_proposedAmount(li) {
     return Number(li.proposed_amount) || 0;
 }
 
-function bgrv_cobCollect(headers, showFund = false) {
+function bgrv_cobCollect(headers, showFund = false, flat = false) {
     const programMap    = new Map(); // program_code -> { program_code, program_name }
     const subByProgram  = new Map(); // program_code -> Map(sub_program_code -> { sub_program_code, sub_program_name })
     const projByProgram = new Map(); // program_code -> [{ project_code, project_name, sub_program_code, proposed, approved, adjustment, revised, funds }, ...]
@@ -1155,9 +1160,9 @@ function bgrv_cobCollect(headers, showFund = false) {
         const progSubPrograms = Array.from(subByProgram.get(prog.program_code).values());
         const progProjects    = projByProgram.get(prog.program_code) || [];
         const totals = programTotals.get(prog.program_code) || { proposed: 0, approved: 0, adjustment: 0, revised: 0 };
-        return `<div class="bgrv-cob-row bgrv-cob-program" onclick="bgrv_toggleDisclosure(this, 'bgrv-cob-program-body')">
+        return `<div class="bgrv-cob-row bgrv-cob-program${flat ? ' bgrv-cob-flat' : ''}"${flat ? '' : ` onclick="bgrv_toggleDisclosure(this, 'bgrv-cob-program-body')"`}>
                     <span class="bgrv-cob-row-label">
-                        <svg class="bgrv-cob-disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        ${flat ? '' : '<svg class="bgrv-cob-disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>'}
                         ${bgr_esc(prog.program_code)} — ${bgr_esc(prog.program_name)}
                     </span>
                     <span class="bgrv-cob-amts">
@@ -1167,7 +1172,7 @@ function bgrv_cobCollect(headers, showFund = false) {
                         <span class="bgrv-cob-amt">${bgr_fmtMoney(totals.revised)}</span>
                     </span>
                 </div>
-                <div class="bgrv-cob-program-body bgrv-collapsed">${bgrv_cobRowsHtml(progSubPrograms, progProjects, showFund)}</div>`;
+                <div class="bgrv-cob-program-body${flat ? '' : ' bgrv-collapsed'}">${bgrv_cobRowsHtml(progSubPrograms, progProjects, showFund, flat)}</div>`;
     }).join('');
     const coeHtml = bgrv_cobCoeClassRowsHtml(coeByClass);
 
@@ -1467,7 +1472,7 @@ function bgrv_cobFundHtml(funds) {
 // Projects) for one Program — same sub_program_code grouping rule as
 // bgrv_subProgramAccordionHtml above, just rendered as plain rows instead
 // of accordion panels. showFund adds the Project's Type(s) of Fund after its name.
-function bgrv_cobRowsHtml(subPrograms, projects, showFund = false) {
+function bgrv_cobRowsHtml(subPrograms, projects, showFund = false, flat = false) {
     const bySubProgram = new Map();
     subPrograms.forEach(sp => bySubProgram.set(sp.sub_program_code, []));
 
@@ -1511,9 +1516,9 @@ function bgrv_cobRowsHtml(subPrograms, projects, showFund = false) {
                     </span>
                 </div>`).join('')
             : '<div class="bgrv-cob-row bgrv-cob-project bgrv-cob-empty">No projects yet.</div>';
-        return `<div class="bgrv-cob-row bgrv-cob-subprogram" onclick="bgrv_toggleDisclosure(this, 'bgrv-cob-subprogram-body')">
+        return `<div class="bgrv-cob-row bgrv-cob-subprogram${flat ? ' bgrv-cob-flat' : ''}"${flat ? '' : ` onclick="bgrv_toggleDisclosure(this, 'bgrv-cob-subprogram-body')"`}>
                     <span class="bgrv-cob-row-label">
-                        <svg class="bgrv-cob-disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        ${flat ? '' : '<svg class="bgrv-cob-disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>'}
                         ${g.label}
                     </span>
                     <span class="bgrv-cob-amts">
@@ -1523,7 +1528,7 @@ function bgrv_cobRowsHtml(subPrograms, projects, showFund = false) {
                         <span class="bgrv-cob-amt">${bgr_fmtMoney(subTotal.revised)}</span>
                     </span>
                 </div>
-                <div class="bgrv-cob-subprogram-body bgrv-collapsed">${projRows}</div>`;
+                <div class="bgrv-cob-subprogram-body${flat ? '' : ' bgrv-collapsed'}">${projRows}</div>`;
     }).join('');
 }
 </script>

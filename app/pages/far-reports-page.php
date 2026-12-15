@@ -106,10 +106,6 @@ $_far_start = $_far_single ? $far_initial_tab : 'far1';
             <p class="app-page-subtitle">DBM Financial Accountability Reports: budget status, expense types, unpaid obligations, monthly disbursements and quarterly receipts.</p>
         </div>
         <div class="app-page-header-actions">
-            <button id="far-print" type="button" class="nha-btn-hdr" title="Print this report">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                Print
-            </button>
             <button id="far-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -135,8 +131,8 @@ $_far_start = $_far_single ? $far_initial_tab : 'far1';
     </div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
-    <div class="nha-filters no-print">
-        <div class="nha-filter-row">
+    <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
+        <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group" id="far-fy-group">
                 <label class="nha-filter-label">Fiscal Year</label>
                 <select id="far-fy" class="nha-filter-select"></select>
@@ -159,6 +155,10 @@ $_far_start = $_far_single ? $far_initial_tab : 'far1';
                 </select>
             </div>
         </div>
+        <button id="far-print" type="button" class="nha-btn-hdr" title="Print this report" style="white-space:nowrap;">
+            <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+            Print
+        </button>
     </div>
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->

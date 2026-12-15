@@ -66,80 +66,29 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?php echo @filemtime($_SERVER['DOCUMENT_ROOT'].'/_shared/css/nha-fims.css'); ?>" />
 <style>
-@media (min-width: 901px) {
-    .nha-root .bgr-summary-2col { grid-template-columns: repeat(2, 1fr); }
-}
-.nha-root #bgr-submit-review:disabled { opacity:.45;cursor:not-allowed; }
-.nha-root #bgr-add-coe:disabled { opacity:.45;cursor:not-allowed; }
-
-/* ── CO/COE child-row indentation (FMD list only — bgr_fmdChildRow) — same indentation approach as
-      bur-page.php's chart-of-accounts tree. ─────────────────────────────────────────────────── */
-/* table-layout:fixed so the FMD table's column widths (set on its <th>s) hold steady regardless of
-   which CO/COE child rows are currently hidden/shown — table-layout:auto (the default) recomputes
-   column widths from only the currently-VISIBLE rows' content, so expanding/collapsing a request
-   visibly shifted every column each time without this. The header label and submission-ref/FY cell
-   are let wrap (overriding .nha-tbl's own white-space:nowrap) instead of forcing the column — and so
-   the whole table — wider than its declared width whenever a label doesn't quite fit it. */
-#bgr-tree-table { table-layout: fixed; }
-#bgr-tree-table thead th { white-space: normal; }
-#bgr-tree-table td { overflow-wrap: break-word; }
-#bgr-tree-table .bgr-tree-name { display:flex;align-items:center;gap:8px; }
-#bgr-tree-table .bgr-tree-d0 > td { font-weight:700; }
-#bgr-tree-table .bgr-tree-d1 > td, #bgr-tree-table .bgr-tree-d2 > td { background:var(--afims-surface-subtle, #F4F7FA); }
-#bgr-tree-table .bgr-tree-d2 .bgr-tree-name span { font-weight:400;color:var(--afims-text, #1A1B21); }
-
-/* ── FMD parent row expand/collapse toggle (bgr_toggleFmdParent) — the chevron (drawn pointing right)
-      rotates 90deg to point down while expanded (the default), back to right once collapsed; the spacer
-      keeps a childless parent row's ref number aligned with one that has a chevron. */
-.bgr-fmd-toggle { display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0;
-    border:none;background:none;padding:0;cursor:pointer;color:var(--afims-text-disabled, #A9AAB8); }
-.bgr-fmd-toggle:hover { color:var(--afims-heading-fill, #000E3E); }
-.bgr-fmd-toggle svg { transition:transform .15s;transform:rotate(90deg); }
-.bgr-fmd-toggle.bgr-fmd-toggle-collapsed svg { transform:rotate(0deg); }
-.bgr-fmd-toggle-spacer { display:inline-block;width:18px;flex-shrink:0; }
-
-/* ── Actions dropdown menu ──────────────────────────────────── */
-.nha-tools-menu { position:relative;display:inline-block; }
-.nha-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;
-    font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;
-    font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.nha-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.nha-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.nha-tools-dropdown { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);
-    border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
-    z-index:9999;padding:4px 0; }
-.nha-tools-dropdown.open { display:block; }
-.nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;
-    color:var(--afims-text, #1A1B21);text-decoration:none;white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s; }
-.nha-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.nha-menu-item.danger:hover { background:#fdecec;color:#c0392b; }
-.nha-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-.nha-menu-divider { border-top:1px solid var(--afims-border, #E4ECF2);margin:3px 0; }
-
-/* ── Page header: copied from User Access (.app-page-header in app/fims-css/fims.css — that file is not loaded here,
-      so the rules are repeated, scoped to this page). Stays navy in dark mode too, like User Access. ── */
-#bgr-root .app-page-header { position:relative;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;overflow:hidden;
-    background:linear-gradient(135deg, #000E3E 0%, #001A5E 100%);border-radius:.75rem;padding:1.5rem 1.75rem;margin-bottom:1.5rem; }
-#bgr-root .app-page-header::before,
-#bgr-root .app-page-header::after { content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.05);pointer-events:none; }
-#bgr-root .app-page-header::before { width:180px;height:180px;top:-90px;right:80px; }
-#bgr-root .app-page-header::after { width:120px;height:120px;bottom:-70px;right:-20px;background:rgba(255,255,255,.06); }
-#bgr-root .app-page-header-icon { position:relative;z-index:1;flex:0 0 auto;width:3rem;height:3rem;border-radius:.5rem;
-    display:flex;align-items:center;justify-content:center;font-size:1.25rem;
-    background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);color:#FFFFFF; }
-#bgr-root .app-page-title { position:relative;z-index:1;font-size:1.6rem;font-weight:800;letter-spacing:-.01em;color:#FFFFFF;margin:0 0 .25rem; }
-#bgr-root .app-page-subtitle { position:relative;z-index:1;font-size:.9rem;color:rgba(255,255,255,.75);margin:0;max-width:640px; }
-/* the Refresh / Add buttons stay on the right of the banner, above its decorative circles */
-#bgr-root .app-page-header-actions { position:relative;z-index:1;margin-left:auto;display:flex;flex-wrap:wrap;gap:8px; }
-
+/* Budget Requirements — page-only rules. Everything reusable is in nha-fims.css (nha-summary-2, nha-tbl-fixed, nha-row-toggle,
+   the app-page-header banner, the nha-tools-menu Actions menu, disabled nha-btn / nha-btn-hdr). */
+/* FMD list (bgr_renderFmdTable): its column widths — the table is .nha-tbl-fixed, so they hold while CO/COE rows open and close */
+#bgr-tree-table th:nth-child(1) { width: 17%; }
+#bgr-tree-table th:nth-child(2) { width: 34%; }
+#bgr-tree-table th:nth-child(3) { width: 10%; }
+#bgr-tree-table th:nth-child(4) { width: 16%; }
+#bgr-tree-table th:nth-child(5) { width: 13%; }
+#bgr-tree-table th:nth-child(6) { width: 10%; }
+/* the request row's first cell: chevron, then the Submission Ref No. over its FY */
+#bgr-root .bgr-ref { display: flex; align-items: center; gap: 6px; }
+/* a request's CO / COE child rows (bgr_fmdChildRow): shaded, the label indented past the parent's chevron */
+#bgr-root .bgr-tree-d1 > td { background: var(--surf); }
+#bgr-root .bgr-tree-name { display: flex; align-items: center; gap: 8px; padding-left: 26px; }
+#bgr-root .bgr-type { font-size: var(--fs-base); font-weight: var(--fw-bold); white-space: nowrap; }
+#bgr-root .bgr-type-co  { color: var(--blue-txt); }
+#bgr-root .bgr-type-coe { color: var(--green-txt); }
 </style>
 
 <div id="bgr-root" class="nha-root">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
-    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
+    <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css; it stays navy in dark mode) -->
     <div class="app-page-header no-print">
         <div class="app-page-header-icon">
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="#fff" stroke-width="1.8">
@@ -156,13 +105,13 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
                 Refresh
             </button>
             <?php if ($_bgr_canAddProgram) { ?>
-            <button id="bgr-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add a budget request">
+            <button id="bgr-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="Add a budget request">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add CO Budget Request
             </button>
             <?php } ?>
             <?php if ($_bgr_canAdd) { ?>
-            <button id="bgr-add-coe" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add a COE budget request — no Program/Project, just PS/MOOE chart-of-accounts line items">
+            <button id="bgr-add-coe" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="Add a COE budget request — no Program/Project, just PS/MOOE chart-of-accounts line items">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add COE Budget Request
             </button>
@@ -173,7 +122,7 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
     <div class="nha-panel active" id="bgr-panel-requests">
 
     <!-- ── KPI CARDS ─────────────────────────────────────── -->
-    <div class="nha-summary bgr-summary-2col">
+    <div class="nha-summary nha-summary-2">
         <div class="nha-sc nha-sc-navy">
             <div class="nha-sc-top">
                 <div>
@@ -240,13 +189,13 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
     <div class="nha-table-wrap">
         <div class="nha-tbl-scroll">
             <?php if ($_bgr_isFmd) { /* FMD: one row per request, over every Regional / District office */ ?>
-            <table class="nha-tbl" id="bgr-tree-table">
+            <table class="nha-tbl nha-tbl-fixed" id="bgr-tree-table">
                 <thead id="bgr-thead">
                     <tr>
                         <th style="width:17%;">Submission Ref No.</th>
                         <th style="width:34%;">Region / Originating Unit</th>
                         <th style="width:10%;">Date Submitted</th>
-                        <th class="text-end" style="width:16%;">Amount</th>
+                        <th class="text-end" style="width:16%;">Proposed Amount</th>
                         <th style="width:13%;">Status</th>
                         <th style="width:10%;">Actions</th>
                     </tr>
@@ -266,12 +215,13 @@ $_bgr_canModify = !$_bgr_isBudgetOfficer;
                         <th># Projects</th>
                         <th># Line Items</th>
                         <th>Proposed Amount</th>
+                        <th>Approved Amount</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="bgr-tbody">
-                    <tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
             </table>
             <?php } ?>
@@ -471,10 +421,10 @@ function bgr_fmtDate(value) {
 // (program_submitted_at/coe_submitted_at — tracked independently of the header's own overall
 // status_name, see "83 - budget_req_add_coe_program_submitted_at.sql"), so e.g. a COE already "For
 // Review" and a CO Program still Draft on the SAME header are told apart even without a visible badge.
-function bgr_typeLabel(label, color, submittedAt) {
+function bgr_typeLabel(label, submittedAt) {
     const title = submittedAt ? `${label}: submitted for review ${bgr_fmtDate(submittedAt)}` : `${label}: not yet submitted for review`;
 
-    return `<span title="${bgr_escHtmlAttr(title)}" style="font-size:13px;font-weight:700;color:${color};white-space:nowrap;">${bgr_esc(label)}</span>`;
+    return `<span class="bgr-type bgr-type-${label.toLowerCase()}" title="${bgr_escHtmlAttr(title)}">${bgr_esc(label)}</span>`;
 }
 
 // One request's CO (if it has any Programs) and COE (if it has any headless line items) sides, as CHILD
@@ -490,13 +440,13 @@ function bgr_typeLabel(label, color, submittedAt) {
 // bgr_fmdCoeActions) — CO and COE no longer share the parent row's Actions, since they no longer share a
 // workflow (see bgr_fmdActionButtons' own doc comment). data-fmd-parent is how bgr_toggleFmdParent() finds
 // this row to hide/show it — tagged with the PARENT's bgr_flatRows index, not anything of this child's own.
-function bgr_fmdChildRow(label, color, submittedAt, amount, actionsHtml, parentIdx, statusHtml, startExpanded) {
+function bgr_fmdChildRow(label, submittedAt, amount, actionsHtml, parentIdx, statusHtml, startExpanded) {
     const date = bgr_fmtDate(submittedAt);
     return `<tr class="bgr-tree-d1" data-fmd-parent="${parentIdx}"${startExpanded ? '' : ' hidden'}>
         <td></td>
         <td>
-            <div class="bgr-tree-name" style="padding-left:26px;">
-                <span>${bgr_typeLabel(label, color, submittedAt)}</span>
+            <div class="bgr-tree-name">
+                <span>${bgr_typeLabel(label, submittedAt)}</span>
             </div>
         </td>
         <td>${date ? `<span class="nha-td-date">${bgr_esc(date)}</span>` : '<span class="nha-td-sub">—</span>'}</td>
@@ -508,11 +458,11 @@ function bgr_fmdChildRow(label, color, submittedAt, amount, actionsHtml, parentI
 
 // Expand/collapse a parent request row's CO/COE children (bgr_fmdChildRow, tagged data-fmd-parent="idx")
 // — purely a display toggle, nothing re-fetched or re-rendered. Starts COLLAPSED (the button is rendered
-// with bgr-fmd-toggle-collapsed already set, and each child row with `hidden` already set, in
+// with nha-row-toggle's collapsed class already set, and each child row with `hidden` already set, in
 // bgr_renderFmdTable) — the list opens as just the request rows, one click away from each one's own
 // CO/COE breakdown.
 function bgr_toggleFmdParent(idx, btn) {
-    const collapsed = btn.classList.toggle('bgr-fmd-toggle-collapsed');
+    const collapsed = btn.classList.toggle('collapsed');
     document.querySelectorAll(`#bgr-tbody tr[data-fmd-parent="${idx}"]`).forEach(row => { row.hidden = collapsed; });
 }
 
@@ -541,20 +491,20 @@ function bgr_renderFmdTable(headers) {
         // Collapsed/expanded only — never changes which rows EXIST, just whether the CO/COE children
         // (bgr_fmdChildRow, tagged data-fmd-parent="idx" below) are hidden. Only shown when there is at
         // least one child to toggle; a header with neither side yet has nothing to expand. Starts
-        // COLLAPSED (bgr-fmd-toggle-collapsed on the button, hidden on each child row below) — EXCEPT the
+        // COLLAPSED (collapsed on the nha-row-toggle button, hidden on each child row below) — EXCEPT the
         // one request bgr_pendingExpandRef names, if any: a save (Add/Edit) just touched it, so it opens
         // already expanded instead of making the user hunt for its chevron to confirm what happened.
         const hasChildren = hasProgram || hasCoe;
         const startExpanded = hasChildren && bgr_pendingExpandRef && h.budget_reference_number === bgr_pendingExpandRef;
         const toggleBtn = hasChildren
-            ? `<button type="button" class="bgr-fmd-toggle${startExpanded ? '' : ' bgr-fmd-toggle-collapsed'}" onclick="bgr_toggleFmdParent(${idx}, this)" aria-label="Expand/collapse">
+            ? `<button type="button" class="nha-row-toggle${startExpanded ? '' : ' collapsed'}" onclick="bgr_toggleFmdParent(${idx}, this)" aria-label="Expand/collapse">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
             </button>`
-            : '<span class="bgr-fmd-toggle-spacer"></span>';
+            : '<span class="nha-row-toggle-spacer"></span>';
 
         let rows = `<tr>
             <td>
-                <div style="display:flex;align-items:center;gap:6px;">
+                <div class="bgr-ref">
                     ${toggleBtn}
                     <div>
                         <code class="nha-code">${bgr_esc(h.budget_reference_number)}</code>
@@ -567,13 +517,13 @@ function bgr_renderFmdTable(headers) {
                 ${h.rc_parent_name ? `<div class="nha-td-sub">${bgr_esc(h.rc_parent_name)}</div>` : ''}
             </td>
             <td></td>
-            <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(h.li_total)}</div></td>
+            <td class="text-end"><div class="u-font-semibold">${bgr_fmtMoney(h.li_total)}</div></td>
             <td></td>
             <td>${bgr_actionButtons(flatRow, idx)}</td>
         </tr>`;
 
-        if (hasProgram) rows += bgr_fmdChildRow('CO', '#2563EB', h.program_submitted_at, coAmount, bgr_fmdCoActions(flatRow, idx), idx, null, startExpanded);
-        if (hasCoe) rows += bgr_fmdChildRow('COE', '#7C3AED', h.coe_submitted_at, coeAmount, bgr_fmdCoeActions(flatRow, idx), idx, bgr_statusBadge(h.status_name, h.status_color), startExpanded);
+        if (hasProgram) rows += bgr_fmdChildRow('CO', h.program_submitted_at, coAmount, bgr_fmdCoActions(flatRow, idx), idx, null, startExpanded);
+        if (hasCoe) rows += bgr_fmdChildRow('COE', h.coe_submitted_at, coeAmount, bgr_fmdCoeActions(flatRow, idx), idx, bgr_statusBadge(h.status_name, h.status_color), startExpanded);
 
         return rows;
     }).join('');
@@ -613,19 +563,21 @@ function bgr_programTotals(program) {
     const projects = program.projects ?? [];
     let lineItemCount = 0;
     let amount = 0;
+    let approved = 0;   // Approved Amount = the line items' revised amount
     projects.forEach(project => {
         const lineItems = project.line_items ?? [];
         lineItemCount += lineItems.length;
-        lineItems.forEach(li => { amount += Number(li.proposed_amount || 0); });
+        lineItems.forEach(li => { amount += Number(li.proposed_amount || 0); approved += Number(li.revised_amount || 0); });
     });
-    return { projectCount: projects.length, lineItemCount, amount };
+    return { projectCount: projects.length, lineItemCount, amount, approved };
 }
 
 // COE row only — header.coe_line_items is flat already (no Project to count).
 function bgr_coeTotals(header) {
     const lineItems = header.coe_line_items ?? [];
     const amount = lineItems.reduce((sum, li) => sum + Number(li.proposed_amount || 0), 0);
-    return { projectCount: 0, lineItemCount: lineItems.length, amount };
+    const approved = lineItems.reduce((sum, li) => sum + Number(li.revised_amount || 0), 0);
+    return { projectCount: 0, lineItemCount: lineItems.length, amount, approved };
 }
 
 function bgr_actionButtons(flatRow, idx) {
@@ -995,31 +947,29 @@ function bgr_renderTable(headers) {
     bgr_flatRows = bgr_flattenRows(headers);
 
     if (!bgr_flatRows.length) {
-        tbody.innerHTML = '<tr><td colspan="9"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No budget requests found.</span></div></td></tr>';
         return;
     }
 
     tbody.innerHTML = bgr_flatRows.map((flatRow, idx) => {
         const { header, program, isCoe } = flatRow;
-        const totals = isCoe ? bgr_coeTotals(header) : (program ? bgr_programTotals(program) : { projectCount: 0, lineItemCount: 0, amount: 0 });
+        const totals = isCoe ? bgr_coeTotals(header) : (program ? bgr_programTotals(program) : { projectCount: 0, lineItemCount: 0, amount: 0, approved: 0 });
 
         return `<tr>
             <td class="nha-td-seq">${idx + 1}</td>
             <td>${bgr_esc(header.fiscal_yr)}</td>
             <td>
                 ${isCoe
-                    ? `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
-                        font-size:11px;font-weight:700;color:var(--afims-heading-fill, #000E3E);
-                        background:color-mix(in srgb, var(--afims-heading-fill, #000E3E) 10%, #fff);
-                        border:1px solid color-mix(in srgb, var(--afims-heading-fill, #000E3E) 25%, transparent);">COE</span>`
+                    ? `<span class="nha-bdg nha-bdg-navy">COE</span>`
                     : (program
-                        ? `<div style="font-weight:500;">${bgr_esc(program.program_code)} — ${bgr_esc(program.program_name)}</div>`
+                        ? `<div class="nha-td-bold">${bgr_esc(program.program_code)} — ${bgr_esc(program.program_name)}</div>`
                         : '<span class="nha-td-sub">No programs added yet</span>')}
             </td>
             <td>${(!isCoe && program && program.sub_program_name) ? bgr_esc(program.sub_program_name) : '<span class="nha-td-sub">—</span>'}</td>
             <td class="text-end">${totals.projectCount}</td>
             <td class="text-end">${totals.lineItemCount}</td>
             <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(totals.amount)}</div></td>
+            <td class="text-end"><div style="font-weight:600;">${bgr_fmtMoney(totals.approved)}</div></td>
             <td>${(() => { const s = bgr_rowStatus(header, isCoe, program); return bgr_statusBadge(s.name, s.color); })()}</td>
             <td>${bgr_actionButtons(flatRow, idx)}</td>
         </tr>`;
@@ -1033,7 +983,7 @@ function bgr_openRemarksDialog(header) {
     Swal.fire({
         icon: 'warning',
         title: header.status_name || 'Remarks',
-        html: `<div style="text-align:left;font-size:13px;line-height:1.5;">${bgr_esc(header.remarks)}</div>`,
+        html: `<div class="u-text-left u-text-base u-leading-normal">${bgr_esc(header.remarks)}</div>`,
         confirmButtonText: 'Close',
     });
 }
