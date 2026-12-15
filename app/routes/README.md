@@ -469,3 +469,35 @@ Implements `_shared/NOTIFICATION-IMPLEMENTATION-PLAN.md`. The caller is always t
   PHPMaker reserves `view` as a template name, see `Config("VIEW")`.) The review response also carries `notified`
   (how many people). A notification problem never fails the approval.
 
+
+## API documentation (Swagger)
+
+Every route file here is documented automatically — nothing to write or register by hand.
+
+- **Two documents, one folder each** under `swagger-docs/` (viewer `swagger-ui.php` + document `api-docs.php` in each):
+  - **FIMS — the whole API:** `/swagger-docs/fims/swagger-ui.php` (dev: `http://localhost:8090/swagger-docs/fims/swagger-ui.php`)
+  - **LIBIS — the integration API `/LIBIS/api/v1/*`** (what FIMS offers to LIBIS): `/swagger-docs/libis/swagger-ui.php`. Every path starts with
+    `/LIBIS/api/v1/` (`health`, `login`, `logout`, `chart-of-accounts`, `bank-accounts`, `invoice-inventory/register|deliver|list|tag-status`).
+    These ARE served: `LIBIS/api/v1/<name>/index.php` (standalone entry points that bypass Slim, so they are not in `app/routes`, which is why the
+    document is written out by hand in `swagger-docs/libis/operations.php`) + `LIBIS/app/services`. Set-up, the data mapping and what differs from
+    the earlier system's module: `LIBIS/README.md`. *Try it out* needs that set-up in the database (table 69, alter 103, seed 52, uac seed 10 + a
+    password on `libis_service`). The routes this FIMS has around LIBIS data
+    (`libis_sales.php`, `chart_of_accounts.php`, `bank-management.php`, all under `/api`) are in the FIMS document, with their hand-written
+    details in `swagger-docs/fims/route-details.php`.
+  - Add `?pretty=1` to an `api-docs.php` to read the JSON, `?refresh=1` to force a rebuild. The shared code is `_shared/swagger-serve.php`;
+    a new document is a new folder with a 15-line `api-docs.php` calling `swaggerServeSpec([... 'routes' => [...]])` (`'login' => false` when it describes its own login).
+- **How it is built:** `_shared/Swaggerize.php` (`new Swaggerize([''])` = this app) reads `app/routes/[!_]*.php` (the same files `app/api.php` loads) and the classes in
+  `app/services` / `app/lib`. One tag per route file; the tag text is the file's line in the tree above, else the header comment above its
+  `namespace` line. An operation's summary/description is the comment written directly above the route; query parameters and body fields
+  are the keys the route (and the service method it hands the request to) reads. Every path is under `/api`.
+- **Locked routes:** a route shows the padlock only when its statement ends with `->add($jwtMiddleware)`. A route without it has no
+  authentication check of its own at the route layer (`$accessMiddleware` lets everything through) — the padlock-free list in the document
+  is therefore also a quick audit of what is open.
+- **Signing in from the page:** run **POST /api/login** (form fields `username`, `password`); the token is put into *Authorize* for you.
+  A browser that is already signed in to FIMS also works without a token (the session cookie is accepted).
+- **Not covered:** a route file that only `return function ($app) {...}` (`payroll.php` today) is never called by `app/api.php`, so it is
+  skipped. PHPMaker's generic CRUD API (`/api/list/{table}`, `/api/view/...`) has its own stock document at `GET /api/Service` (`swagger/`).
+- **Environment:** served in development; answers 404 when `ENVIRONMENT` in `src/config.php` or `APP_ENV` in `.env` is `production`. To
+  publish it on a production server on purpose set `SWAGGER_ENABLED=true` in `.env` (`false` switches it off anywhere).
+- **Writing routes so they document well:** put a `//` line (or a docblock) directly above the route saying what it does; read the query string
+  and body into one variable and use `$var['key']` so the fields are found; keep the middleware chain on the same statement as the route.

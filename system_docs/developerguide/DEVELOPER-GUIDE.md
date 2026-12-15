@@ -1482,7 +1482,8 @@ Cross-cutting code used by every page — coordinate before changing:
 | Document/editor | `_shared/document/` |
 | Chat widget | `_shared/chat-widget/` |
 | Job queue | `_shared/bullmq-manager/` |
-| Swagger generation | `_shared/Swaggerize.php` |
+| Swagger generation | `_shared/Swaggerize.php` (reads `app/routes`), served from `swagger-docs/fims/` and `swagger-docs/libis/` (`_shared/swagger-serve.php`); gate `_shared/swagger-access.php` |
+| LIBIS integration API | `LIBIS/api/v1/<name>/index.php` (standalone, bypasses Slim) + `LIBIS/app/services/Libis*Service.php`, shared helpers/JWT in `LIBIS/api/v1/_shared/auth.php`; set-up, mapping and differences from the earlier module in `LIBIS/README.md`; documented in `swagger-docs/libis/` |
 | Branding / templates | `_shared/branding/`, `_shared/template/`, `_shared/nha-logos/` |
 
 ---
