@@ -137,7 +137,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
     <!-- INFO BANNER -->
     <div id="cb-info" class="cb-info-box no-print show">
-        ℹ️ This preview is computed live from posted General Ledger activity for the selected fiscal year/book — nothing here is typed in by hand. "Prepare Closing Entry" creates it as a draft Journal Entry Voucher; the year is closed once that JEV is approved &amp; posted.
+        ℹ️ This preview is computed live from posted General Ledger activity for the selected fiscal year/book — nothing here is typed in by hand. "Prepare Closing Entry" opens it in the Journal Entry Voucher form, where you review it, save it as a draft and submit it for approval; the year is closed once that JEV is approved &amp; posted.
     </div>
 
     <!-- SUCCESS BANNER — inline, not a JS alert() popup, which browsers can silently suppress -->
@@ -233,30 +233,6 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
             <button type="button" id="cb-close-btn" class="cb-btn-primary" title="Review the closing entry, then create it for approval" disabled>Prepare Closing Entry →</button>
             <button type="button" id="cb-announce-btn" class="cb-btn-secondary" title="Notify Accounting that this book will be closed, and give them a deadline to post/approve pending JEVs">📢 Announce Closing</button>
             <button type="button" id="cb-cancel-btn" class="cb-btn-secondary">Cancel</button>
-        </div>
-    </div>
-
-    <!-- CLOSING-JEV PREVIEW modal — shows the exact entry that will be created, before it's submitted for approval -->
-    <div id="cb-jev-modal" class="cb-modal-overlay no-print">
-        <div class="cb-modal cb-modal-wide">
-            <h3 class="cb-modal-title">Closing Journal Entry — review before you create it</h3>
-            <p class="cb-modal-sub">This is the entry that will be created as a <strong>draft</strong>. It goes through the normal JEV approval chain (Section Chief → Division Manager → Department Manager); the year is closed only once it is approved &amp; posted. Nothing is posted yet.</p>
-            <div class="cb-jev-tbl-wrap">
-                <table class="cb-jev-tbl">
-                    <thead>
-                        <tr><th>Account</th><th>Code</th><th class="cb-amt">Debit</th><th class="cb-amt">Credit</th></tr>
-                    </thead>
-                    <tbody id="cb-jev-lines"></tbody>
-                    <tfoot>
-                        <tr><td colspan="2">Total</td><td class="cb-amt" id="cb-jev-td">0.00</td><td class="cb-amt" id="cb-jev-tc">0.00</td></tr>
-                    </tfoot>
-                </table>
-            </div>
-            <div id="cb-jev-err" class="cb-error"></div>
-            <div class="cb-buttons">
-                <button type="button" id="cb-jev-confirm" class="cb-btn-primary">Create Closing JEV (draft) →</button>
-                <button type="button" id="cb-jev-cancel" class="cb-btn-secondary">Cancel</button>
-            </div>
         </div>
     </div>
 
@@ -555,56 +531,13 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         $tbody.appendChild(netRow);
     }
 
-    // Close the fiscal year
-    // ── Closing JEV: review (preview) → create draft → approval chain ──
-    const $jevModal = document.getElementById('cb-jev-modal');
-
-    // Open the preview modal showing the exact lines the closing entry will create.
-    function openJevPreview() {
+    // Prepare Closing Entry → hand off to the Journal Entry Voucher module: its Add JEV form opens prefilled with
+    // the year-end closing lines (classification CLOSING), where the entry is reviewed, saved as a draft and taken
+    // through the JEV approval chain. The year is closed once that JEV is approved & posted.
+    function goToClosingJevForm() {
+        if (!$bid.value) { showError('Select a book first.'); return; }
         if (!closingLines.length) { showError('Nothing to close for this fiscal year/book.'); return; }
-        const err = document.getElementById('cb-jev-err');
-        err.classList.remove('show'); err.textContent = '';
-        let td = 0, tc = 0;
-        document.getElementById('cb-jev-lines').innerHTML = closingLines.map(l => {
-            const d = Number(l.debit) || 0, c = Number(l.credit) || 0;
-            td += d; tc += c;
-            return `<tr><td>${esc(l.account_title || '—')}</td><td>${esc(l.account_code)}</td>`
-                + `<td class="cb-amt">${d ? fmt(d) : '-'}</td><td class="cb-amt">${c ? fmt(c) : '-'}</td></tr>`;
-        }).join('');
-        document.getElementById('cb-jev-td').textContent = fmt(td);
-        document.getElementById('cb-jev-tc').textContent = fmt(tc);
-        $jevModal.classList.add('show');
-    }
-    function closeJevPreview() { $jevModal.classList.remove('show'); }
-
-    // Confirm → create the closing entry as a DRAFT (it is NOT posted here; it enters the JEV approval chain).
-    async function createClosingJev() {
-        const err = document.getElementById('cb-jev-err');
-        const $btn = document.getElementById('cb-jev-confirm');
-        $btn.disabled = true;
-        try {
-            const resp = await fetch(`${API_URL}/closing_balance`, {
-                method: 'POST',
-                headers: { 'X-Authorization': `Bearer ${JWT_TOKEN}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fiscal_yr: parseInt($fy.value), book_id: parseInt($bid.value) })
-            });
-            const data = await resp.json();
-            if (!data.success) { err.textContent = data.message || 'Failed to create the closing entry.'; err.classList.add('show'); return; }
-            closeJevPreview();
-            await loadForm();
-            showSuccess(data.message || `Closing entry ${data.data.jev_no} created as a draft — submit it for approval.`);
-        } catch (e) {
-            err.textContent = 'Failed to create the closing entry.'; err.classList.add('show');
-        } finally {
-            $btn.disabled = false;
-        }
-    }
-
-    // Minimal HTML escaper for the preview rows.
-    function esc(s) {
-        const d = document.createElement('div');
-        d.textContent = s == null ? '' : s;
-        return d.innerHTML;
+        window.location.href = `JournalEntryVoucher?new_jev_closing=1&fiscal_yr=${encodeURIComponent($fy.value)}&book_id=${encodeURIComponent($bid.value)}`;
     }
 
     function showError(msg) {
@@ -674,10 +607,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     $reload.addEventListener('click', loadForm);
     $fy.addEventListener('change', loadForm);
     $bid.addEventListener('change', loadForm);
-    $closeBtn.addEventListener('click', openJevPreview);
-    document.getElementById('cb-jev-confirm').addEventListener('click', createClosingJev);
-    document.getElementById('cb-jev-cancel').addEventListener('click', closeJevPreview);
-    $jevModal.addEventListener('click', e => { if (e.target === $jevModal) closeJevPreview(); });
+    $closeBtn.addEventListener('click', goToClosingJevForm);
     $reverseBtn.addEventListener('click', reverseClosingBalance);
     $cancelBtn.addEventListener('click', () => window.history.back());
     document.getElementById('cb-announce-btn').addEventListener('click', openAnnounce);
