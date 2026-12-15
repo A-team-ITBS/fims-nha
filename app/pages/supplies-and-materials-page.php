@@ -920,8 +920,15 @@ function sm_reportDoc(d, win) {
     // the GL account (OFFICE SUPPLIES EXPENSE / INVENTORY) over its sub-accounts (Office, Electrical, Janitorial); a GL with one column spans the name row too
     const glName = (c, side) => String(c[side + '_gl_name'] || title(c[side + '_account'], c.name)).replace(/Expenses$/i, 'Expense');
     const groups = side => { const g = []; ref.forEach(c => { const l = g[g.length - 1]; if (l && l.gl === c[side + '_gl']) l.cols.push(c); else g.push({ gl: c[side + '_gl'], cols: [c] }); }); return g; };
-    const bands = side => groups(side).map(g => g.cols.length > 1 ? '<th colspan="' + g.cols.length + '">' + esc(glName(g.cols[0], side)) + '</th>' : '<th rowspan="2">' + esc(glName(g.cols[0], side)) + '</th>').join('');
-    const names = side => groups(side).filter(g => g.cols.length > 1).map(g => g.cols.map(c => '<th>' + esc(title(c[side + '_account'], c.name)) + '</th>').join('')).join('');
+    // the account names break over lines like the old report: OFFICE / SUPPLIES, MEDICAL, / DENTAL AND / LABORATORY / SUPPLIES EXP., OTHER / SUPPLIES AND / MATERIALS / EXPENSES
+    const brk = t => { const u = String(t || '').toUpperCase().trim();
+        if (/^MEDICAL, DENTAL AND LABORATORY SUPPLIES/.test(u)) return 'MEDICAL,<br>DENTAL AND<br>LABORATORY<br>SUPPLIES ' + (/INVENTORY/.test(u) ? 'INV.' : 'EXP.');
+        if (/^OTHER SUPPLIES AND MATERIALS/.test(u)) return 'OTHER<br>SUPPLIES AND<br>MATERIALS<br>EXPENSES';
+        if (/^CONSTRUCTION MATERIALS/.test(u)) return u.replace(/^CONSTRUCTION MATERIALS\s*/, 'CONSTRUCTION<br>MATERIALS<br>') .replace(/<br>$/, '');
+        if (/^(OFFICE|ELECTRICAL|JANITORIAL) SUPPLIES$/.test(u)) return esc(u).replace(' ', '<br>');
+        return esc(u); };
+    const bands = side => groups(side).map(g => g.cols.length > 1 ? '<th colspan="' + g.cols.length + '">' + brk(glName(g.cols[0], side)) + '</th>' : '<th rowspan="2">' + brk(glName(g.cols[0], side)) + '</th>').join('');
+    const names = side => groups(side).filter(g => g.cols.length > 1).map(g => g.cols.map(c => '<th>' + brk(title(c[side + '_account'], c.name)) + '</th>').join('')).join('');
     const head = '<div class="ttl"><div>NATIONAL HOUSING AUTHORITY</div><div>MATERIALS AND SUPPLIES ISSUE JOURNAL</div><div>FOR THE MONTH OF ' + esc(month) + '</div></div>'
         + '<table><colgroup><col style="width:70px"><col style="width:120px">' + ref.map(() => '<col>').join('') + ref.map(() => '<col>').join('') + '</colgroup><thead>'
         + '<tr><th rowspan="4">RIS No.</th><th rowspan="4">Office</th><th class="band" colspan="' + n + '">DEBIT</th><th class="band" colspan="' + n + '">CREDIT</th></tr>'
