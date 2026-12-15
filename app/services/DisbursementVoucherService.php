@@ -1495,7 +1495,7 @@ class DisbursementVoucherService
         // A payroll RFA (Payroll Management → Create RFA) belongs to its month's payroll DV alone — it must be used up by it exactly.
         $ids = implode(', ', array_map('intval', array_column($f['_rfaRows'], 'allocation_id')));
         $payrollRfas = App\ExecuteRows(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff, COALESCE(a.allocation_number, a.request_referrence_no) AS rfa_no
                FROM fims.payroll_periods p JOIN {$this->tableRfa} a ON a.allocation_id = p.rfa_allocation_id
               WHERE p.rfa_allocation_id IN ({$ids})",
             'DB'
@@ -1555,12 +1555,12 @@ class DisbursementVoucherService
     {
         $periodId = (int) $f['_payrollPeriodId'];
         $payroll  = App\ExecuteRow(
-            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name,
+            "SELECT p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff,
                     COALESCE(SUM(r.gross_amount), 0) AS gross, COALESCE(SUM(r.total_employer_share), 0) AS employer_share
              FROM fims.payroll_periods p
              LEFT JOIN fims.payroll_records r ON r.payroll_period_id = p.payroll_period_id
              WHERE p.payroll_period_id = {$periodId}
-             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name",
+             GROUP BY p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff",
             'DB'
         );
         if (!$payroll) {
