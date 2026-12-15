@@ -20,9 +20,28 @@ if (!isset($_vf_api)) {
     $_vf_api = rtrim((string) Config('API.FIMS_URL'), '/');
     $_vf_api = preg_match('~/api$~', $_vf_api) ? $_vf_api : $_vf_api . '/api';
 }
+
+if (!isset($_vf_showBoxA)) {
+    include __DIR__ . '/card-roles.php';   // $_vf_showBoxA / $_vf_showBoxB / $_vf_showAcct — who sees which role card
+}
 ?>
 
 <style>
+/* The form (left) + the live paper preview (right) — vf_loadPreview(); same split as the view modal (voucher/readone.php's vr-split). */
+#vf-root .vf-split { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#vf-root .vf-body-col { flex: 1 1 58%; min-width: 0; overflow-y: auto; }
+#vf-root .vf-preview-pane { flex: 1 1 42%; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--afims-border, #E4ECF2); background: var(--afims-surface, #FFFFFF); }
+#vf-root .nha-modal.u-modal-full { height: 90vh; }   /* full height so the paper preview always has room, however short the form is */
+#vf-root .vf-preview-hdr { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 6px 16px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--afims-text-secondary, #475569); border-bottom: 1px solid var(--afims-border, #E4ECF2); }
+#vf-root .vf-preview-state { margin-left: auto; font-weight: 400; letter-spacing: 0; text-transform: none; color: #8A94A6; }
+#vf-root .vf-preview-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: none; background: #fff; }
+#vf-root .vf-preview-frame[hidden], #vf-root .vf-preview-msg[hidden] { display: none; }
+#vf-root .vf-preview-msg { padding: 18px; text-align: center; font-size: 12.5px; color: #8A94A6; }
+@media (max-width: 991.98px) {
+    #vf-root .vf-split { flex-direction: column; overflow-y: auto; }
+    #vf-root .vf-body-col { overflow-y: visible; }
+    #vf-root .vf-preview-pane { border-left: none; border-top: 1px solid var(--afims-border, #E4ECF2); min-height: 520px; }
+}
     #vf-root :is(.nha-mono, .nha-amt, .u-font-mono, .fims-mono, .amt-cell) { font-family: var(--font-body); font-variant-numeric: tabular-nums; } /* plain zero, no dotted-zero glyph */
 #vf-root .vf-card { background: var(--afims-surface, #fff); border: 1px solid var(--afims-border, #E4ECF2); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
 #vf-root .vf-card-title { font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--afims-text-muted, #62657E); margin: 0 0 12px; }
@@ -31,6 +50,18 @@ if (!isset($_vf_api)) {
 #vf-root .vf-a-grid > .vf-a-full { grid-column: 1 / -1; }
 #vf-root .vf-a-grid .vf-vendor-card { margin-top: 0; }
 @media (max-width: 768px) { #vf-root .vf-a-grid { grid-template-columns: 1fr; } }
+#vf-root .vf-cert-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: var(--fs-base); font-weight: 400; text-transform: none; letter-spacing: 0; cursor: pointer; }
+#vf-root #vf-sec-acct-prev[hidden] { display: none !important; }   /* Accounting's / superadmin's: the JS below toggles style.display, [hidden] stays */
+#vf-root .vf-fc-fund { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+#vf-root .vf-fc-val { font-size: var(--fs-base); font-weight: 500; line-height: 1.4; }
+#vf-root .vf-fc-val small { font-weight: 400; color: var(--afims-text-muted,#62657E); }
+#vf-root .vf-cert-check input { margin-top: 3px; flex: none; }
+#vf-root .vf-oc td.vf-l-val { font-weight: 700; }
+#vf-root .vf-bb-card { padding: 4px 14px 12px; }
+#vf-root .vf-bb td { padding: 8px 6px; }
+#vf-root .vf-bb thead th { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-bb input.vf-bb-amt { text-align: right; font-variant-numeric: tabular-nums; }
+#vf-root .vf-bb tr.vf-bb-total td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-bottom: none; }
 #vf-root .vf-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 #vf-root .vf-span2 { grid-column: span 2; }
 #vf-root .vf-span3 { grid-column: span 3; }
@@ -177,9 +208,9 @@ if (!isset($_vf_api)) {
 /* ── Section B as one table-like box: RFA lines, Gross, Computation, "Less:" rows, add-deduction row ── */
 #vf-root #vf-rfa-breakdown { padding: 0; overflow: hidden; background: var(--afims-surface, #fff); border-color: var(--afims-border); }
 #vf-root .vf-bd-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size:var(--fs-md); }
-#vf-root .vf-bd-table th:nth-child(2), #vf-root .vf-bd-table td:nth-child(2) { width: 170px; }
-#vf-root .vf-bd-table th:nth-child(3), #vf-root .vf-bd-table td:nth-child(3) { width: 180px; }
-#vf-root .vf-bd-table th:nth-child(4), #vf-root .vf-bd-table td:nth-child(4) { width: 170px; }
+#vf-root .vf-bd-table th:nth-child(2), #vf-root .vf-bd-table td:nth-child(2) { width: 120px; }
+#vf-root .vf-bd-table th:nth-child(3), #vf-root .vf-bd-table td:nth-child(3) { width: 140px; }
+#vf-root .vf-bd-table th:nth-child(4), #vf-root .vf-bd-table td:nth-child(4) { width: 160px; }
 #vf-root .vf-bd-table th:nth-child(5), #vf-root .vf-bd-table td:nth-child(5) { width: 44px; }
 #vf-root .vf-bd-table th { padding: 12px 14px; background: var(--afims-surface-subtle); color: var(--afims-heading); font-size:var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
 #vf-root .vf-bd-table td { padding: 10px 14px; border-top: 1px solid var(--afims-border); vertical-align: middle; }
@@ -196,61 +227,74 @@ if (!isset($_vf_api)) {
 #vf-root .vf-comp-line { display: flex; align-items: center; gap: 8px; font-size:var(--fs-base); color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-comp-line span { white-space: nowrap; }
 #vf-root .vf-comp-line input { text-align: left; }
-/* deduction rows line up under the table's columns: label | rate (under RFA Balance / %) | amount | remove */
+/* ── Computation card rows (one box: RFA lines · Gross · VAT · "Less:" rows · Net). Each "Less:" row reads
+      Less: <name> + its account | Gross (₱) / Tax base (₱) <figure> | [rate] % ( amount ) | × ────────────────── */
 #vf-root .vf-less { font-weight: 400; margin-right: 4px; }
-#vf-root .vf-ded-acct-hint { font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); margin-left: 6px; }
-#vf-root .vf-ded-row, #vf-root .vf-atc-row { margin: 0; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
-#vf-root .vf-ded-section #vf-ded-container > :first-child { border-top: 0; }
-#vf-root .vf-ded-row:not([data-vat="1"]) { display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px 44px; align-items: center; }
-#vf-root .vf-ded-row:not([data-vat="1"]) .vf-ded-type-label { grid-column: 1; grid-row: 1; padding: 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 { display: contents; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 > .nha-fg { margin: 0; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 > .nha-fg:nth-child(1) { grid-column: 2; grid-row: 1; padding: 0 14px 0 0; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 > .nha-fg:nth-child(2) { grid-column: 3; grid-row: 1; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 > .nha-fg label { display: none; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 input { width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff); }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .nha-fg { grid-column: 1 / -1; grid-row: 2; margin-top: 8px !important; }
-#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-ded-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
-/* VAT row: same columns as the other deductions; the informational VAT computation sits on a muted line beneath */
-#vf-root .vf-ded-row[data-vat="1"] { display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px 44px; align-items: center; }
-#vf-root .vf-ded-row[data-vat="1"] .vf-ded-type-label { grid-column: 1; grid-row: 1; padding: 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-types { display: inline-flex; margin: 0 0 0 10px; gap: 6px; vertical-align: middle; }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt { padding: 4px 10px; font-size:var(--fs-sm); }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate { grid-column: 2; grid-row: 1; margin: 0; padding-right: 14px; }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt { grid-column: 3; grid-row: 1; margin: 0; }
-/* VAT row: Rate %, Amount and remove (x) hidden (inputs kept in the DOM: the deduction recalc reads them) */
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt, #vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { display: none; }
-/* Exclusive VAT: Rate % (defaults to 12) and Amount are shown */
-#vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-rate, #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wamt { display: block; }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-rate input, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wamt input {
-    width: 100%; padding: 8px 12px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
+#vf-root .vf-ded-acct-hint { display: block; margin: 2px 0 0; font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ded-row, #vf-root .vf-atc-row { margin: 0; padding: 12px 14px; border-top: 1px solid var(--afims-border); }
+#vf-root .vf-ded-remove { border: 1px solid var(--afims-border, #E4ECF2); border-radius: 6px; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size:var(--fs-base); }
+#vf-root .vf-ded-row:not([data-vat="1"]), #vf-root .vf-atc-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 250px 34px; column-gap: 12px; row-gap: 8px; align-items: center; }
+#vf-root .vf-ded-row:not([data-vat="1"]) .vf-ded-type-label, #vf-root .vf-atc-label { grid-column: 1; grid-row: 1; min-width: 0; padding: 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
+#vf-root .vf-ded-row .vf-ded-type-label b { font-weight: 700; }
+/* the figure the rate applies to: DV gross for a deduction, the VAT-exclusive base for an ATC row */
+#vf-root .vf-ded-base, #vf-root .vf-atc-base-cell { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; line-height: 1.25; }
+#vf-root .vf-ded-base small, #vf-root .vf-atc-base-label { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); white-space: nowrap; }
+#vf-root .vf-ded-base-val { font-family:var(--font-body); font-variant-numeric: tabular-nums; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
+/* [rate] % ( amount ) */
+#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2, #vf-root .vf-atc-calc { grid-column: 3; grid-row: 1; display: flex !important; align-items: center; gap: 6px; margin: 0 !important; }
+#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2 > .nha-fg, #vf-root .vf-atc-rate-cell, #vf-root .vf-atc-wh-cell, #vf-root .vf-vat-rate, #vf-root .vf-vat-wamt { margin: 0; display: flex; align-items: center; gap: 6px; padding: 0; }
+#vf-root .vf-ded-row > .vf-grid2 > .nha-fg label { display: none; }
+#vf-root .vf-ded-row > .vf-grid2 > .nha-fg:nth-child(1)::after, #vf-root .vf-atc-rate-cell::after, #vf-root .vf-vat-rate::after { content: '%'; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ded-row > .vf-grid2 > .nha-fg:nth-child(2)::before, #vf-root .vf-atc-wh-cell::before, #vf-root .vf-vat-wamt::before { content: '('; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ded-row > .vf-grid2 > .nha-fg:nth-child(2)::after, #vf-root .vf-atc-wh-cell::after, #vf-root .vf-vat-wamt::after { content: ')'; color: var(--afims-text-muted, #62657E); }
+#vf-root .vf-ded-row .vf-ded-rate, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-vat-rate input { width: 84px; padding: 8px 10px; text-align: right; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff); }
+/* the amount reads as plain text inside its brackets; it gets a box when it is empty (a flat deduction is typed there) or being edited */
+#vf-root .vf-ded-row .vf-ded-amount, #vf-root .vf-atc-row .vf-atc-wh, #vf-root .vf-vat-wamt input { width: 118px; padding: 6px 6px; text-align: center; border: 1px solid transparent; border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: transparent; font-family:var(--font-body); font-variant-numeric: tabular-nums; }
+#vf-root .vf-ded-row .vf-ded-amount:placeholder-shown, #vf-root .vf-ded-row .vf-ded-amount:focus { border-color: var(--afims-border, #D7DCE6); background: var(--afims-surface, #fff); }
+#vf-root .vf-ded-row:not([data-vat="1"]) > .vf-ded-remove, #vf-root .vf-atc-row > .vf-ded-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
+#vf-root .vf-ded-row:not([data-vat="1"]) > .nha-fg { grid-column: 1 / -1; grid-row: 2; margin: 0 !important; }
+/* ATC row */
+#vf-root .vf-atc-label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+#vf-root .vf-atc-codewrap { position: relative; flex: 1 1 0; min-width: 140px; max-width: 430px; }
+#vf-root .vf-atc-acct-hint { flex: 1 0 100%; margin: 0; }
+#vf-root .vf-atc-base-cell { padding-right: 0; }
+#vf-root .vf-atc-base-cell .vf-atc-base { width: 100%; padding: 0; border: 0; background: transparent; text-align: right; font-size:var(--fs-md); font-family:var(--font-body); font-variant-numeric: tabular-nums; color: var(--afims-text, #1C1E29); }
+#vf-root .vf-atc-row .vf-atc-code { width: 100%; padding: 8px 12px; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff); }
+#vf-root .vf-atc-row .vf-atc-rate { text-align: right; }
+/* VAT row: "VAT:" + the Inclusive / Exclusive / Non-VAT choice, then the tax base the deductions below are computed on */
+#vf-root .vf-ded-row[data-vat="1"] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: center; }
+#vf-root .vf-ded-row[data-vat="1"] .vf-ded-type-label { grid-column: 1; grid-row: 1; padding: 0; font-size:var(--fs-md); font-weight: 700; color: var(--afims-text, #1C1E29); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-types { display: inline-flex; flex-wrap: wrap; margin: 0; gap: 8px; }
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt { padding: 7px 14px; font-size:var(--fs-sm); background: var(--afims-surface-subtle, #F4F7FA); }
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-opt.active { background: var(--afims-surface, #fff); }
+#vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove, #vf-root .vf-ded-row[data-vat="1"] .vf-vat-wh { display: none; }
+/* Exclusive VAT: the Withholding VAT rate (defaults to 12) and its amount are shown beside the choice */
+#vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wh { display: flex; grid-column: 2; grid-row: 1; align-items: center; gap: 6px; }
+#vf-root .vf-vat-wh-label { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); white-space: nowrap; }
+#vf-root .vf-vat-info { grid-column: 1 / -1; grid-row: 2; margin: 0; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
+#vf-root .vf-vat-info .vf-vat-base { width: 130px; padding: 0 4px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent; font-size:var(--fs-md); font-weight: 700; text-align: right; color: inherit; font-family:var(--font-body); font-variant-numeric: tabular-nums; }
+#vf-root .vf-ded-row[data-vat="1"] .vf-vat-hint { grid-column: 1 / -1; grid-row: 3; margin: 0; font-size:var(--fs-xs); line-height: 1.5; }
+/* a narrow form column (the preview takes the other half): the label takes a row of its own, the figures sit under it */
+#vf-root #vf-rfa-breakdown { container-type: inline-size; }
+@container (max-width: 640px) {
+    #vf-root .vf-ded-row:not([data-vat="1"]), #vf-root .vf-atc-row { grid-template-columns: minmax(0, 1fr) auto 34px; }
+    #vf-root .vf-ded-row:not([data-vat="1"]) .vf-ded-type-label, #vf-root .vf-atc-label { grid-column: 1 / 3; grid-row: 1; }
+    #vf-root .vf-ded-row:not([data-vat="1"]) > .vf-ded-remove, #vf-root .vf-atc-row > .vf-ded-remove { grid-column: 3; grid-row: 1; }
+    #vf-root .vf-ded-base, #vf-root .vf-atc-base-cell { grid-column: 1; grid-row: 2; align-items: flex-start; text-align: left; }
+    #vf-root .vf-ded-row:not([data-vat="1"]) > .vf-grid2, #vf-root .vf-atc-calc { grid-column: 2 / 4; grid-row: 2; justify-self: end; }
+    #vf-root .vf-ded-row:not([data-vat="1"]) > .nha-fg { grid-row: 3; }
+    #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-wh { grid-column: 1; grid-row: 2; }
+    #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-info { grid-row: 3; }
+    #vf-root .vf-ded-row[data-vat="1"][data-vat-type="exclusive"] .vf-vat-hint { grid-row: 4; }
 }
-#vf-root .vf-ded-row[data-vat="1"] > .vf-ded-remove { position: static; grid-column: 4; grid-row: 1; justify-self: center; }
-#vf-root .vf-vat-info { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); }
-#vf-root .vf-vat-info input { width: 110px; padding: 2px 6px; border: 0; border-bottom: 1px dashed var(--afims-border, #B9C4D0); background: transparent; font-size:var(--fs-sm); text-align: right; color: inherit; }
-#vf-root .vf-ded-row[data-vat="1"] .vf-vat-hint { grid-column: 1 / -1; grid-row: 3; margin-top: 2px; }
-/* ATC row: Less: [ATC code] | Tax base (₱) | Rate % | Withholding tax | x — all in one row, Tax Base always
-   server-computed/read-only (vf_applyAtcLock()). */
-#vf-root .vf-atc-row { display: grid; grid-template-columns: minmax(0, 1fr) 250px 170px 170px 44px; align-items: center; }
-#vf-root .vf-atc-label { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 0; font-weight: 400; font-size:var(--fs-md); color: var(--afims-text, #1C1E29); }
-#vf-root .vf-atc-codewrap { position: relative; flex: 1; min-width: 0; }
-#vf-root .vf-atc-base-cell { grid-column: 2; grid-row: 1; padding-right: 14px; display: flex; align-items: center; gap: 8px; }
-#vf-root .vf-atc-base-label { font-size:var(--fs-sm); color: var(--afims-text-muted, #62657E); white-space: nowrap; flex-shrink: 0; }
-#vf-root .vf-atc-base-cell .vf-atc-base { flex: 1; min-width: 0; }
-#vf-root .vf-atc-rate-cell { grid-column: 3; grid-row: 1; padding-right: 14px; }
-#vf-root .vf-atc-wh-cell { grid-column: 4; grid-row: 1; }
-#vf-root .vf-atc-row > .vf-ded-remove { position: static; grid-column: 5; grid-row: 1; justify-self: center; }
-#vf-root .vf-atc-row .vf-atc-code, #vf-root .vf-atc-row .vf-atc-base, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh {
-    width: 100%; padding: 8px 12px; border: 1px solid var(--afims-border, #D7DCE6); border-radius: 8px; font-size:var(--fs-md); box-sizing: border-box; background: var(--afims-surface, #fff);
-}
-#vf-root .vf-atc-row .vf-atc-base, #vf-root .vf-atc-row .vf-atc-rate, #vf-root .vf-atc-row .vf-atc-wh { text-align: right; }
-#vf-root .vf-atc-row .vf-atc-base[readonly] { background: var(--afims-surface-subtle); color: var(--afims-text-muted, #62657E); }
+/* a payroll DV's deductions (imported): name + amount only — no base, no rate, no brackets */
+#vf-root .vf-ded-payroll .vf-ded-base { display: none; }
+#vf-root .vf-ded-payroll .vf-ded-row > .vf-grid2 > .nha-fg::before, #vf-root .vf-ded-payroll .vf-ded-row > .vf-grid2 > .nha-fg::after { content: none; }
 /* Amount column: the box text sits 12px inside its box, so the header, Gross and Net values are inset the same 12px to line up with it */
 #vf-root .vf-bd-table th:nth-child(4), #vf-root .vf-bd-gross td:nth-child(4) { padding-right: 26px; }
-#vf-root .vf-net-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 70px 12px 14px; background: var(--afims-surface-subtle); border-top: 1px solid var(--afims-border); font-size:var(--fs-md); color: var(--afims-heading); }
+#vf-root .vf-net-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: var(--afims-surface-subtle); border-top: 1px solid var(--afims-border); font-size:var(--fs-md); color: var(--afims-heading); }
 #vf-root .vf-net-row b { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-md); }
 #vf-root .vf-atc-acct-hint, #vf-root .vf-ded-acct-hint { font-family:var(--font-body);font-variant-numeric:tabular-nums; font-size:var(--fs-sm); font-weight: 400; color: var(--afims-text-muted, #62657E); white-space: nowrap; }
-#vf-root .vf-atc-label .vf-atc-codewrap { flex: 0 1 430px; }
 #vf-root .vf-ded-types { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--afims-border); }
 #vf-root .vf-ded-less { font-size:var(--fs-base); color: var(--afims-text, #1C1E29); }
 #vf-root .vf-ded-add-select {
@@ -304,7 +348,7 @@ if (!isset($_vf_api)) {
 #vf-root .vf-rfa-chip-hdr strong { font-size:var(--fs-base); color: var(--afims-primary-text, #0035A9); }
 #vf-root .vf-rfa-chip-remove { background: none; border: none; cursor: pointer; color: var(--afims-danger, #DC3545); font-size:var(--fs-lg); line-height: 1; padding: 2px 6px; border-radius: 5px; }
 #vf-root .vf-rfa-chip-remove:hover { background: var(--afims-danger-soft, #FAE1E3); }
-#vf-root .vf-rfa-chip-dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 16px; margin: 8px 0 0; }
+#vf-root .vf-rfa-chip-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; margin: 8px 0 0; }
 #vf-root .vf-rfa-chip-dl dt { font-size:var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); margin: 0; }
 #vf-root .vf-rfa-chip-dl dd { font-size:var(--fs-sm); font-weight: 600; color: var(--afims-text, #1e293b); margin: 1px 0 0; }
 
@@ -378,14 +422,15 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
 
 <div id="vf-root" class="nha-root">
     <div id="vf-overlay" class="nha-overlay no-print">
-        <div class="nha-modal u-modal-xl" role="dialog" aria-modal="true" aria-labelledby="vf-modal-title">
+        <div class="nha-modal u-modal-full" role="dialog" aria-modal="true" aria-labelledby="vf-modal-title">
 
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title" id="vf-modal-title">New Disbursement Voucher</h3>
                 <button type="button" class="nha-modal-close" onclick="vf_close()" aria-label="Close">&times;</button>
             </div>
 
-            <div class="nha-modal-body">
+            <div class="vf-split">
+            <div class="nha-modal-body vf-body-col">
 
                 <div class="vf-number">
                     <div><small>DV Number</small><strong id="vf-dv-number">—</strong></div>
@@ -401,7 +446,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      RFA (multi-select), SARO, Particulars. Picking a vendor auto-fills the claimant fields; picking one or more
                      RFAs auto-fills department and updates Budget Reference (section B). ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr">A. Voucher Information</p>
+                    <p class="vf-doc-section-hdr">Voucher Information</p>
 
                     <div class="vf-card">
                         <p class="vf-card-title" id="vf-claimant-title" style="display:none;">Claimant &amp; RFA</p>
@@ -491,16 +536,16 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ B. AMOUNT AND VAT COMPUTATION — Gross Amount (from the RFA(s) above) plus the
-                     optional VAT-withheld computation. Budget Reference (the paper form's Accounting
+                <!-- ══ COMPUTATION — one card: the RFA lines, Gross Amount (from the RFA(s) above), the VAT treatment, then the
+                     taxes (ATC) and other "Less:" deductions, ending in the Net Amount. Budget Reference (the paper form's Accounting
                      Entries box/Box B — Dept./Project/Fund Source/Budget/Obligation, filled in by the
-                     RFA(s) above) lives here too, hidden. Taxes (ATC) and other deductions are section C. ══ -->
+                     RFA(s) above) lives here too, hidden. ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr" id="vf-sec-b-hdr">B. Amount and VAT Computation</p>
+                    <p class="vf-doc-section-hdr" id="vf-sec-b-hdr">Computation</p>
                     <p class="vf-hint" id="vf-sec-b-note" style="margin:0 0 10px;font-size:var(--fs-base);">Account codes and amounts are filled in from the RFAs selected above, starting at each RFA balance. Change the amount to what this DV charges.</p>
 
                     <!-- A Remittance DV's amount: a row per tax that opens its ATC rows, and the total to remit (vf_renderRemitSchedule()); its accounting
-                         entry is section C below. Hidden for every other DV. -->
+                         entry is its own section below. Hidden for every other DV. -->
                     <div class="vf-remit-sched" id="vf-remit-sched" style="display:none;"></div>
 
                     <!-- No standalone Amount input any more: the read-only Amount column of the RFA Breakdown below
@@ -509,14 +554,21 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     <input type="hidden" id="vf-gross">
 
                     <!-- The RFA Breakdown (filled by vf_renderRfaBreakdown() from the selected RFA(s); empty until one is
-                         picked), plus the VAT-withheld computation (Inclusive/Exclusive + Withholding VAT — a singleton,
-                         vf_addVatLine()). ATC (withholding tax) and other "Less:" deductions moved to section C below;
-                         they used to share this same list, but VAT's Tax Base now feeds the ATC rows there regardless
-                         (BIR EWT convention: Gross ÷ 1.12 — see vf_fullBase()), so it no longer needs to sit next to them. -->
+                         picked), the VAT-withheld computation (Inclusive/Exclusive + Withholding VAT — a singleton,
+                         vf_addVatLine()), then the ATC (withholding tax) and other "Less:" deduction rows. VAT's Tax Base feeds
+                         the ATC rows (BIR EWT convention: Gross ÷ 1.12 — see vf_fullBase()). ATC and other deduction rows share
+                         one list: the "Less: + Add deduction…" select adds a new row below the previous ones; Accounting can
+                         add/change either later regardless of what Originating pre-fills here. Same fields/behavior as
+                         readone.php's vje_ cards. -->
                     <div class="vf-card" id="vf-rfa-breakdown">
                         <div id="vf-rfa-breakdown-body"></div>
                         <span class="vf-err" id="err-gross">Amount must be greater than zero.</span>
                         <div id="vf-vat-container"></div>
+                        <div class="vf-ded-section" id="vf-ded-section">
+                            <div id="vf-ded-container"></div>
+                            <div class="vf-ded-types" id="vf-ded-types"></div>
+                        </div>
+                        <div class="vf-net-row"><span>Net amount</span><b id="vf-net-vis">&#8369; 0.00</b></div>
                     </div>
 
                     <!-- The "Budget Reference" card is no longer shown. Its inputs stay in the DOM, hidden, because
@@ -540,39 +592,21 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
-                <!-- ══ C. TAXES AND OTHER DEDUCTIONS — ATC (withholding tax) and non-tax "Less:" deductions
-                     (e.g. contractor retention), plus the Gross/Less/Net Amount Payable summary. ══ -->
-                <div class="vf-doc-section" id="vf-sec-ded">
-                    <p class="vf-doc-section-hdr">C. Taxes and Other Deductions</p>
+                <!-- Gross Amount / Less: Total Deductions / NET AMOUNT PAYABLE — vf-doc-gross and vf-doc-less-ded are set alongside
+                     vf-net in vf_recalc(). Never shown (the Computation card above has all of it); kept because vf_recalc() writes to it. -->
+                <table class="vf-doc-summary-table" id="vf-doc-summary" style="display:none;">
+                    <tr><td>Gross Amount</td><td id="vf-doc-gross">₱ 0.00</td></tr>
+                    <tr><td>Less: Total Deductions</td><td id="vf-doc-less-ded">₱ 0.00</td></tr>
+                    <tr><td>Less: Withholding Tax (ATC)</td><td id="vf-doc-less-wh">₱ 0.00</td></tr>
+                    <tr class="vf-doc-summary-final"><td>Net Amount Payable</td><td id="vf-net">₱ 0.00</td></tr>
+                </table>
 
-                    <!-- ATC and other deduction rows share one list: clicking a "+ TYPE" / "+ ATC ROW" pill adds a new
-                         card below the previous ones. Each ATC row is its own card (not one combined table). Accounting
-                         can add/change either later regardless of what Originating pre-fills here. Same fields/behavior
-                         as readone.php's vje_ cards. -->
-                    <div class="vf-card">
-                        <div class="vf-ded-section" id="vf-ded-section">
-                            <div id="vf-ded-container"></div>
-                            <div class="vf-ded-types" id="vf-ded-types"></div>
-                        </div>
-                        <div class="vf-net-row"><span>Net amount</span><b id="vf-net-vis">&#8369; 0.00</b></div>
-                    </div>
-
-                    <!-- Gross Amount / Less: Total Deductions / NET AMOUNT PAYABLE — vf-doc-gross
-                         and vf-doc-less-ded are set alongside vf-net in vf_recalc(). -->
-                    <table class="vf-doc-summary-table" id="vf-doc-summary" style="display:none;">
-                        <tr><td>Gross Amount</td><td id="vf-doc-gross">₱ 0.00</td></tr>
-                        <tr><td>Less: Total Deductions</td><td id="vf-doc-less-ded">₱ 0.00</td></tr>
-                        <tr><td>Less: Withholding Tax (ATC)</td><td id="vf-doc-less-wh">₱ 0.00</td></tr>
-                        <tr class="vf-doc-summary-final"><td>Net Amount Payable</td><td id="vf-net">₱ 0.00</td></tr>
-                    </table>
-                </div>
-
-                <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from sections B/C (see vf_renderAcctPreview()):
+                <!-- ══ ACCOUNTING ENTRY (AUTO-GENERATED) — read-only preview built live from the Computation (see vf_renderAcctPreview()):
                      Dr each RFA account line, Cr each deduction's / ATC's payable account, Cr Accounts Payable for the net.
                      Display only — nothing here is sent on save; Accounting still prepares the real entry at FOR_ACCOUNTING.
-                     The monthly Remittance DV shows this same section as "C" (its own entry: Dr the liabilities, Cr Accounts Payable — vf_renderRemitEntry()). ══ -->
-                <div class="vf-doc-section" id="vf-sec-acct-prev">
-                    <p class="vf-doc-section-hdr" id="vf-sec-acct-hdr">D. Accounting Entry (Auto-generated)</p>
+                     The monthly Remittance DV shows this same section for its own entry (Dr the liabilities, Cr Accounts Payable — vf_renderRemitEntry()). ══ -->
+                <div class="vf-doc-section" id="vf-sec-acct-prev"<?= $_vf_showAcct ? '' : ' hidden' ?>>
+                    <p class="vf-doc-section-hdr" id="vf-sec-acct-hdr">Accounting Entry (Box B)</p>
                     <div class="vf-card vf-ap-card">
                         <table class="vf-ap-table">
                             <thead><tr>
@@ -591,7 +625,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      storage as soon as they're dropped; the batch itself (multiple_node_id) is
                      only registered when the voucher is saved (vf_save -> vf_persistAttachments). ══ -->
                 <div class="vf-doc-section">
-                    <p class="vf-doc-section-hdr" id="vf-sec-e-hdr">E. Supporting Documents</p>
+                    <p class="vf-doc-section-hdr" id="vf-sec-e-hdr">Supporting Documents</p>
                     <div class="vf-card">
                         <div class="vf-dz" id="vf-dz"
                              ondragover="event.preventDefault(); this.classList.add('drag-over');"
@@ -612,6 +646,163 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                     </div>
                 </div>
 
+                <!-- ══ CERTIFICATION (BOX A) — the Originating office's certifying officer, printed in Box A of the DV form
+                     (DvPrintService: cert_officer1_name / _title). Typed in for now: it feeds the live preview, and is not saved
+                     with the voucher yet. ══ -->
+                <div class="vf-doc-section" id="vf-sec-box-a"<?= $_vf_showBoxA ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Certification (Box A)</p>
+                    <div class="vf-card">
+                        <div class="vf-grid2">
+                            <div class="nha-fg">
+                                <label>Certifying Officer <span class="nha-req">*</span></label>
+                                <input type="text" id="vf-cert-name" placeholder="Head of the originating office" autocomplete="off">
+                            </div>
+                            <div class="nha-fg">
+                                <label>Designation <span class="nha-req">*</span></label>
+                                <input type="text" id="vf-cert-title" placeholder="e.g. Regional Manager, NCR-North" autocomplete="off">
+                            </div>
+                        </div>
+                        <label class="vf-cert-check">
+                            <input type="checkbox" id="vf-cert-ok">
+                            <span><strong>Certified:</strong> expenses / cash advance necessary, lawful and incurred under my direct supervision.</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- ══ OBLIGATION (BOX B) — what the RFA's COB line(s) have left: Program Source, Approved COB, Less: Obligated for the
+                     Year, Available Amount. vf_refreshBoxB() fills it from GET /voucher/box-b (DisbursementVoucherService::fetchBoxB(),
+                     the COB's own balance figures) whenever the selected RFAs change; FMD checks each figure and may type over it,
+                     Available Amount follows. Not saved with the voucher yet. ══ -->
+                <div class="vf-doc-section" id="vf-sec-box-b"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Obligation (Box B)</p>
+                    <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records. FMD checks each figure and may correct it.</p>
+                    <div class="vf-card vf-bb-card">
+                        <table class="vf-ledger vf-bb">
+                            <thead><tr><th style="width:56px;text-align:left;">Line</th><th style="text-align:left;">Item</th><th style="text-align:right;width:46%;">Amount / Value</th></tr></thead>
+                            <tbody>
+                                <tr><td>1</td><td>Program Source</td><td><input type="text" id="vf-bb-source" autocomplete="off"></td></tr>
+                                <tr><td>2</td><td>Approved COB</td><td><input type="text" id="vf-bb-cob" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>3</td><td>Less: Obligated for the Year</td><td><input type="text" id="vf-bb-obl" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr class="vf-bb-total"><td>4</td><td>Available Amount</td><td class="vf-l-val" id="vf-bb-avail">₱ 0.00</td></tr>
+                                <tr><td>5</td><td>Disbursement for the year</td><td><input type="text" id="vf-bb-disb" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>6</td><td>Add: This Current DV</td><td class="vf-l-val" id="vf-bb-dvamt">₱ 0.00</td></tr>
+                                <tr class="vf-bb-total"><td>7</td><td>Total</td><td class="vf-l-val" id="vf-bb-total">₱ 0.00</td></tr>
+                                <tr><td>8</td><td>Source of Fund</td><td><input type="text" id="vf-bb-fund" autocomplete="off"></td></tr>
+                            </tbody>
+                        </table>
+                        <p class="vf-hint" id="vf-bb-note" style="margin:8px 0 0;"></p>
+                    </div>
+                </div>
+
+                <!-- ══ OBJECT CODE (BOX B) + FUNDS CERTIFICATION — FMD's / superadmin's, with Obligation (Box B) above. The first card
+                     reads off the form (DV no., the selected RFA(s), what they have left, what this DV takes: vf_refreshObjCode());
+                     the certification is typed in for now — its officer prints as Box B's FMD signer (fmd_officer_name), not saved yet. ══ -->
+                <div class="vf-doc-section" id="vf-sec-objcode"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Object Code (Box B)</p>
+                    <div class="vf-card vf-bb-card">
+                        <table class="vf-ledger vf-bb vf-oc"><tbody>
+                            <tr><td style="width:56px;">1</td><td>DV number</td><td class="vf-l-val" id="vf-oc-dv">—</td></tr>
+                            <tr><td>2</td><td>RFA selected</td><td class="vf-l-val" id="vf-oc-rfa">—</td></tr>
+                            <tr><td>3</td><td>RFA amount</td><td class="vf-l-val" id="vf-oc-amt">₱ 0.00</td></tr>
+                            <tr><td>4</td><td>Less: This Current DV</td><td class="vf-l-val" id="vf-oc-dvamt">₱ 0.00</td></tr>
+                            <tr class="vf-bb-total"><td>5</td><td>Balance <small style="font-weight:400;color:var(--afims-text-muted,#62657E);">(RFA balance less this DV)</small></td><td class="vf-l-val" id="vf-oc-bal">₱ 0.00</td></tr>
+                        </tbody></table>
+                    </div>
+                </div>
+
+                <div class="vf-doc-section" id="vf-sec-fundscert"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Funds Certification</p>
+                    <div class="vf-card">
+                        <!-- the SARO the RFA(s) draw on + its NCAs' bank accounts (fetchBoxB's fund_saro), read-only; FMD picks the bank in the View modal -->
+                        <div class="vf-fc-fund" id="vf-fc-fund" hidden>
+                            <div class="nha-fg"><label>Fund Source (SARO)</label><div class="vf-fc-val" id="vf-fc-saro">—</div></div>
+                            <div class="nha-fg"><label>Bank Account (from the SARO's NCAs)</label><div class="vf-fc-val" id="vf-fc-bank">—</div></div>
+                        </div>
+                        <div class="vf-grid2">
+                            <div class="nha-fg">
+                                <label>Certifying Officer <span class="nha-req">*</span></label>
+                                <input type="text" id="vf-fc-name" placeholder="Department Manager, FMD" autocomplete="off">
+                            </div>
+                            <div class="nha-fg">
+                                <label>Remarks (required when returning)</label>
+                                <input type="text" id="vf-fc-remarks" placeholder="e.g. Missing billing statement" autocomplete="off">
+                            </div>
+                        </div>
+                        <label class="vf-cert-check">
+                            <input type="checkbox" id="vf-fc-ok">
+                            <span><strong>Certified:</strong> adequate available funds / budgetary allotment in the amount of <strong id="vf-fc-amt">₱ 0.00</strong>.</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- ══ ACCOUNTING'S CARDS — Pre-Audit Checklist, Journal, Accounting Certification: the Accounting Department's and superadmin's.
+                     Typed / ticked in for now, not saved with the voucher; the certifying officer prints as Box B's accountant (accountant_name).
+                     The checklist's tax line names the DV's own ATC codes
+                     (vf_refreshAcctChecklist(), re-run by vf_schedulePreview()); the RFA line is ticked once an RFA is selected. ══ -->
+                <div class="vf-doc-section" id="vf-sec-preaudit"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Pre-Audit Checklist</p>
+                    <div class="vf-card">
+                        <div class="vf-chk-list" id="vf-pa-list">
+                            <label class="vf-cert-check"><input type="checkbox" class="vf-pa-chk" id="vf-pa-rfa"><span>Approved RFA / CAF and contract</span></label>
+                            <label class="vf-cert-check"><input type="checkbox" class="vf-pa-chk"><span>Billing statement / statement of work accomplished</span></label>
+                            <label class="vf-cert-check"><input type="checkbox" class="vf-pa-chk"><span>Inspection and acceptance report</span></label>
+                            <label class="vf-cert-check"><input type="checkbox" class="vf-pa-chk"><span>Contractor's invoice / official receipt</span></label>
+                            <label class="vf-cert-check" id="vf-pa-tax-row"><input type="checkbox" class="vf-pa-chk"><span id="vf-pa-tax">Tax computation</span></label>
+                            <label class="vf-cert-check" id="vf-pa-adv-row"><input type="checkbox" class="vf-pa-chk"><span>Proof of advance payment security (for recoupment)</span></label>
+                        </div>
+                        <p class="vf-hint" id="vf-pa-count" style="margin:10px 0 0;"></p>
+                    </div>
+                </div>
+
+                <div class="vf-doc-section" id="vf-sec-journal"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Journal</p>
+                    <div class="vf-card">
+                        <div class="vf-grid3">
+                            <div class="nha-fg">
+                                <label>JEV No.</label>
+                                <input type="text" id="vf-jr-jevno" value="" placeholder="Assigned when the JEV is saved" readonly>
+                            </div>
+                            <div class="nha-fg">
+                                <label>Journalized by <span class="nha-req">*</span></label>
+                                <input type="text" id="vf-jr-by" placeholder="Name of accountant" autocomplete="off">
+                            </div>
+                            <div class="nha-fg">
+                                <label>Date</label>
+                                <input type="date" id="vf-jr-date">
+                            </div>
+                            <div></div>
+                            <div class="nha-fg">
+                                <label>Indexed by</label>
+                                <input type="text" id="vf-jr-iby" placeholder="Name" autocomplete="off">
+                            </div>
+                            <div class="nha-fg">
+                                <label>Date</label>
+                                <input type="date" id="vf-jr-idate">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="vf-doc-section" id="vf-sec-acctcert"<?= $_vf_showAcct ? '' : ' hidden style="display:none"' ?>>
+                    <p class="vf-doc-section-hdr">Accounting Certification</p>
+                    <div class="vf-card">
+                        <div class="vf-grid2">
+                            <div class="nha-fg">
+                                <label>Certifying Officer <span class="nha-req">*</span></label>
+                                <input type="text" id="vf-ac-name" placeholder="Department Manager, Accounting" autocomplete="off">
+                            </div>
+                            <div class="nha-fg">
+                                <label>Remarks (required when returning)</label>
+                                <input type="text" id="vf-ac-remarks" placeholder="e.g. Missing inspection report" autocomplete="off">
+                            </div>
+                        </div>
+                        <label class="vf-cert-check">
+                            <input type="checkbox" id="vf-ac-ok">
+                            <span><strong>Certified:</strong> expenditure properly certified; supported by documents marked (x) per checklist; account codes proper; previous cash advance liquidated / accounted for.</span>
+                        </label>
+                    </div>
+                </div>
+
                 <!-- ══ F. PRO FORMA JOURNAL ENTRY — HIDDEN from Originating (regional users). Accounting
                      fills it in at the FOR_ACCOUNTING stage (readone.php's editable grid, see
                      vje_visible()). Kept in the DOM, not removed, because the payroll/remittance
@@ -619,7 +810,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      and vf_save() sends whatever it holds; regular DVs no longer auto-fill it, see
                      vf_syncAutoJevLines(). ══ -->
                 <div class="vf-doc-section" id="vf-sec-d" style="display:none;margin-bottom:0;">
-                    <p class="vf-doc-section-hdr">F. Pro Forma Journal Entry</p>
+                    <p class="vf-doc-section-hdr">Pro Forma Journal Entry</p>
                     <div class="vf-card" style="margin-bottom:0;">
                         <div class="nha-fg" style="max-width:260px;margin-bottom:10px;">
                             <label>Book <span id="vf-book-req" class="nha-req" style="display:none;">*</span></label>
@@ -653,6 +844,14 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                 </div>
 
             </div><!-- /.nha-modal-body -->
+
+            <!-- The DV as it prints (the same pdftk-filled form the View modal previews), redrawn from what is typed — vf_loadPreview(). -->
+            <div class="vf-preview-pane no-print" id="vf-preview-pane">
+                <div class="vf-preview-hdr"><span>Print Preview</span><span class="vf-preview-state" id="vf-preview-state"></span></div>
+                <div class="vf-preview-msg" id="vf-preview-msg">Loading preview…</div>
+                <iframe class="vf-preview-frame" id="vf-preview-frame" title="Disbursement Voucher print preview" hidden></iframe>
+            </div>
+            </div><!-- /.vf-split -->
 
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()">Cancel</button>
@@ -744,6 +943,7 @@ async function vf_getJson(path) {
    opts.noPayroll: nor does it pay a payroll month, so GET payroll-management/available (the Vendor dropdown's Payroll group) is not requested either. */
 async function vf_open(id = 0, opts = {}) {
     vf_id = Number(id) || 0;
+    vf_resetPreview();
     vf_reset();
     vf_viewOnly = !!opts.view && vf_id > 0;   // opts.view: read-only (vf_openView()); locked once the DV is loaded, below
     $vf('vf-modal-title').textContent = vf_viewOnly ? 'View Disbursement Voucher' : (vf_id ? 'Edit Disbursement Voucher' : 'New Disbursement Voucher');
@@ -807,6 +1007,7 @@ async function vf_open(id = 0, opts = {}) {
 function vf_close() {
     if (vf_saving) return;
     $vf('vf-overlay').classList.remove('open');
+    vf_resetPreview();
 }
 
 /**
@@ -879,6 +1080,17 @@ function vf_reset() {
     $vf('vf-claimant').value = '';
     $vf('vf-claimant-address').value = '';
     $vf('vf-claimant-tin').value = '';
+    $vf('vf-cert-name').value = '';
+    $vf('vf-cert-title').value = '';
+    $vf('vf-cert-ok').checked = false;
+    vf_boxBClear();
+    $vf('vf-fc-name').value = '';
+    $vf('vf-fc-remarks').value = '';
+    $vf('vf-fc-ok').checked = false;
+    ['vf-jr-by', 'vf-jr-date', 'vf-jr-iby', 'vf-jr-idate', 'vf-ac-name', 'vf-ac-remarks'].forEach(id => { $vf(id).value = ''; });
+    $vf('vf-ac-ok').checked = false;
+    document.querySelectorAll('#vf-pa-list .vf-pa-chk').forEach(c => { c.checked = false; });
+    vf_paRfaKey = '';
     $vf('vf-particulars').value = '';
     $vf('vf-is-billing').checked = false;   // a new DV is not a project billing until ticked
     $vf('vf-gross').value = '';
@@ -913,7 +1125,12 @@ function vf_reset() {
 }
 
 function vf_bindEvents() {
+    // anything typed or picked anywhere in the form redraws the paper preview (most of them also run vf_recalc(), which does the same)
+    const bodyCol = document.querySelector('#vf-overlay .vf-body-col');
+    bodyCol.addEventListener('input', () => vf_schedulePreview());
+    bodyCol.addEventListener('change', () => vf_schedulePreview());
     $vf('vf-dv-date').addEventListener('change', () => { if (!vf_id) vf_refreshDvNumber(); });
+    ['vf-bb-cob', 'vf-bb-obl', 'vf-bb-disb'].forEach(id => { vf_bindMoneyInput($vf(id)); $vf(id).addEventListener('input', vf_boxBRecalc); });
     $vf('vf-rfa-search').addEventListener('input', vf_renderRfaDropdown);
     $vf('vf-rfa-search').addEventListener('focus', vf_renderRfaDropdown);
     document.addEventListener('click', e => {
@@ -952,6 +1169,109 @@ function vf_bindEvents() {
         if (!e.target.classList.contains('vf-rfa-line-amt')) return;
         e.target.value = e.target.value.trim() === '' ? '' : vf_fmtMoneyVal(vf_numVal(e.target.value));
     });
+}
+
+/* ── Live paper preview (right pane) ─────────────────────────────
+   The DV as it prints — the same POST print/dv (DvPrintService, plain paper) the View modal previews — redrawn from what is
+   in the form: every change schedules a refresh (vf_schedulePreview(), debounced). The form is described to prp_dvPayload()
+   (print-preview-readone.php) as a voucher-shaped object, so the paper reads exactly as it will once saved. Only the newest
+   request may fill the pane (vf_previewSeq), and the page keeps its scroll position across refreshes. */
+let vf_previewSeq   = 0;
+let vf_previewTimer = null;
+
+/** The form's current state as the object GET voucher/read/{id} would return (what prp_dvPayload() reads). */
+function vf_previewDv() {
+    const gross = vf_numVal($vf('vf-gross').value);
+    const dedTypeOf = id => vf_dedTypes.find(t => String(t.deduction_type_id) === String(id));
+    const deductions = vf_collectDeductions().map(d => ({
+        name: dedTypeOf(d.deduction_type_id)?.name, code: dedTypeOf(d.deduction_type_id)?.code,
+        rate: d.rate, gross_amount: d.gross_amount, deduction_amount: d.deduction_amount,
+    })).filter(d => d.deduction_amount > 0);
+    const atc_lines = vf_collectAtcLines()
+        .map(l => ({ atc_code: l.atc_code, rate: l.rate, tax_base: l.tax_base, withholding_tax: vf_pctOf(l.tax_base, l.rate) }))
+        .filter(a => a.withholding_tax > 0);
+    const withheld = atc_lines.reduce((s, a) => s + Math.round(a.withholding_tax * 100), 0) / 100;
+    const dvNo = $vf('vf-dv-number').textContent.trim();
+    return {
+        dv_no: dvNo === '—' ? '' : dvNo,
+        claimant_name: $vf('vf-claimant').value.trim(),
+        claimant_address: $vf('vf-claimant-address').value.trim(),
+        employee_no_tin: $vf('vf-claimant-tin').value.trim(),
+        particulars: $vf('vf-particulars').value.trim(),
+        cert_officer_name: $vf('vf-cert-name').value.trim(),
+        cert_officer_title: $vf('vf-cert-title').value.trim(),
+        fmd_officer_name: $vf('vf-fc-name').value.trim(),
+        rfa_ids: vf_selectedRfaIds.slice(), dv_id: vf_id || 0,   // Box B's budget block is worked out server-side from these …
+        box_b: VF_SHOW_BOX_B ? {                                  // … unless FMD typed over a figure in the Obligation card
+            program_source: $vf('vf-bb-source').value.trim(), source_of_fund: $vf('vf-bb-fund').value.trim(),
+            approved_cob: $vf('vf-bb-cob').value, obligated: $vf('vf-bb-obl').value, disbursement: $vf('vf-bb-disb').value,
+        } : null,
+        accountant_name: $vf('vf-ac-name').value.trim(),
+        typed_signers: true,
+        gross_amount: gross,
+        net_amount: Math.max(0, gross - vf_totalDeductions() - withheld),
+        deductions, atc_lines,
+        payroll: vf_payrollPeriodId ? { total_payroll: gross + vf_payrollGovShare } : null,   // a payroll DV's amount is its gross + the government share
+        rfas: vf_selectedRfaIds.map(id => vf_rfas[id]).filter(Boolean).map(r => ({ ...r, line_transaction: r.lines || r.line_transaction })),
+        jev: { lines: (() => { const l = vf_collectJevLines(); if (l.length) return l; vf_renderAcctPreview(); return vf_acctPreviewLines; })() },
+    };
+}
+
+function vf_schedulePreview(delay = 600) {
+    vf_refreshObjCode();
+    vf_refreshAcctChecklist();
+    clearTimeout(vf_previewTimer);
+    if (!$vf('vf-overlay')?.classList.contains('open')) return;
+    vf_previewTimer = setTimeout(vf_loadPreview, delay);
+}
+
+async function vf_loadPreview() {
+    if (!$vf('vf-overlay').classList.contains('open') || typeof prp_dvPayload !== 'function') return;
+    const seq   = ++vf_previewSeq;
+    const pane  = $vf('vf-preview-pane');
+    const msg   = $vf('vf-preview-msg');
+    const state = $vf('vf-preview-state');
+    let frame   = $vf('vf-preview-frame');
+    const shown = !frame.hidden;   // a preview is already up: leave it in place while the new one is drawn
+    if (!shown) { msg.hidden = false; msg.textContent = 'Loading preview…'; }
+    state.textContent = 'Updating…';
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        const t = window.ew && window.ew.API_JWT_TOKEN;
+        if (t) headers['X-Authorization'] = 'Bearer ' + t;
+        const res  = await fetch(`${PRP_API}/print/dv`, {
+            method: 'POST', credentials: 'same-origin', headers,
+            body: JSON.stringify(Object.assign({}, prp_dvPayload(vf_previewDv()), { format: 'pdf', part: '', preview: true })),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success || !Array.isArray(json.pages)) throw new Error(json.message || `Request failed (${res.status}).`);
+        if (seq !== vf_previewSeq) return;
+        const zoomBar = prp_zoomBar(pane.querySelector('.vf-preview-hdr'), () => $vf('vf-preview-frame'));
+        zoomBar.el.hidden = false;
+        const scrollY = shown ? (frame.contentWindow?.scrollY || 0) : 0;
+        frame = prp_showPages(frame, json.pages, zoomBar.zoom());
+        if (scrollY) frame.addEventListener('load', () => frame.contentWindow?.scrollTo(0, scrollY), { once: true });
+        msg.hidden = true;
+        state.textContent = '';
+    } catch (e) {
+        if (seq !== vf_previewSeq) return;
+        state.textContent = '';
+        if (frame.hidden) { msg.hidden = false; msg.textContent = 'The preview could not be loaded' + (e.message ? ': ' + e.message : '.'); }
+        else state.textContent = 'Could not refresh';
+    }
+}
+
+/** Back to a blank pane (the modal closed, or a new voucher is opening) — a late response must not fill it. */
+function vf_resetPreview() {
+    vf_previewSeq++;
+    clearTimeout(vf_previewTimer);
+    const frame = $vf('vf-preview-frame');
+    if (frame) { frame.hidden = true; frame.removeAttribute('srcdoc'); }
+    const msg = $vf('vf-preview-msg');
+    if (msg) { msg.hidden = false; msg.textContent = 'Loading preview…'; }
+    const state = $vf('vf-preview-state');
+    if (state) state.textContent = '';
+    $vf('vf-preview-pane')?.querySelector('.prp-zoom')?.setAttribute('hidden', '');
 }
 
 /* ── Reference data ────────────────────────────────────────── */
@@ -1208,6 +1528,7 @@ function vf_removeRfa(id) {
 function vf_renderRfaChips() {
     const box = $vf('vf-rfa-chips');
     vf_renderRfaBreakdown();
+    vf_refreshBoxB();
     if (!vf_selectedRfaIds.length) { box.innerHTML = ''; return; }
     box.innerHTML = vf_selectedRfaIds.map(id => {
         const r = vf_rfas[id];
@@ -1221,7 +1542,7 @@ function vf_renderRfaChips() {
                 <div><dt>Department</dt><dd>${vf_esc(r.department_name) || 'Unassigned'}</dd></div>
                 <div><dt>Fiscal Year</dt><dd>${vf_esc(r.fiscal_year)}</dd></div>
                 <div><dt>Vendor</dt><dd>${vf_esc(r.vendor_name) || '—'}</dd></div>
-                <div><dt>Remaining</dt><dd>${vf_peso(r.remaining_balance)} of ${vf_peso(r.budget_amount)}</dd></div>
+                <div><dt>Available Amount</dt><dd>${vf_peso(r.remaining_balance)}</dd></div>
             </dl>
         </div>`;
     }).join('');
@@ -1312,7 +1633,7 @@ function vf_renderRfaBreakdown() {
                 <th style="text-align:left;">RFA</th>
                 <th style="text-align:right;">RFA Balance / %</th>
                 <th style="text-align:right;">Amount</th>
-                ${showFinal ? '<th style="text-align:center;width:130px;">Full/Partial Payment</th>' : ''}
+                ${showFinal ? '<th style="text-align:center;width:100px;">Full/Partial Payment</th>' : ''}
                 <th style="width:44px;"></th>
             </tr></thead>
             <tbody>${body}</tbody>
@@ -1528,7 +1849,11 @@ function vf_syncAutoJevLines() {
  * Not sent on save. Hidden for payroll remittance DVs, which bring their own entries; the monthly Remittance DV shows its own entry in the same
  * table (section C — vf_renderRemitEntry()).
  */
+/* The entry the "Accounting Entry (Auto-generated)" section shows, as JEV lines — what the paper preview's ACCOUNT CODE / DEBIT / CREDIT
+   rows print while the hidden Pro Forma grid (Accounting's, filled later) is still empty. Set by vf_renderAcctPreview(). */
+let vf_acctPreviewLines = [];
 function vf_renderAcctPreview() {
+    vf_acctPreviewLines = [];
     const sec = $vf('vf-sec-acct-prev'), body = $vf('vf-acct-prev-body');
     if (!sec || !body) return;
     if (vf_dvRemit) { vf_renderRemitEntry(); return; }
@@ -1609,6 +1934,10 @@ function vf_renderAcctPreview() {
         return [...byCode.values()];
     };
     const drsGrouped = grouped(drs), crsGrouped = grouped(crs);
+    vf_acctPreviewLines = [
+        ...drsGrouped.map(d => ({ account_code: d.code, description: d.desc, debit: d.amt, credit: 0 })),
+        ...crsGrouped.map(c => ({ account_code: c.code, description: c.desc, debit: 0, credit: c.amt })),
+    ];
     const totalDr = drs.reduce((a, d) => a + d.amt, 0), totalCr = crs.reduce((a, d) => a + d.amt, 0);
     const bad = Math.abs(totalDr - totalCr) > 0.005;
     // An Accounts Payable sub-ledger (2-01-01-010-xx, e.g. Accounts Payable 1) shows as Accounting's grid shows it: the GL on the line,
@@ -1632,6 +1961,7 @@ async function vf_refreshDvNumber() {
     try {
         const json = await vf_getJson('voucher/dv-number?dv_date=' + encodeURIComponent(d));
         $vf('vf-dv-number').textContent = json.data.dv_no;
+        vf_schedulePreview();
     } catch (e) { /* the server assigns a number on save if this stays "—" */ }
 }
 
@@ -1790,7 +2120,8 @@ function vf_addDeductionLine(d = null) {
     div.innerHTML = `
         <button type="button" class="vf-ded-remove" title="Remove" onclick="vf_removeDeductionLine(${idx})">&times;</button>
         <div class="vf-ded-type-label"><span class="vf-less">Less:</span> <b>${vf_esc(t?.name) || '—'}</b>${vf_payrollOtherDed(t) ? ` <span class="vf-ded-acct-hint">various accounts — see the accounting entry</span>` : (t?.account_code ? ` <span class="vf-ded-acct-hint">${vf_esc([t.account_code, (vf_coaOptions.find(a => a.account_code === t.account_code) || {}).account_title].filter(Boolean).join(' '))}</span>` : '')}</div>
-        <div class="vf-grid2" style="margin-top:6px;">
+        <div class="vf-ded-base"><small>Gross (₱)</small><span class="vf-ded-base-val">0.00</span></div>
+        <div class="vf-grid2">
             <div class="nha-fg"><label>Rate (%)</label><input type="number" class="vf-ded-rate" min="0" step="0.01" placeholder="Rate %"></div>
             <div class="nha-fg"><label>Deduction Amount (₱)</label><input type="text" inputmode="decimal" class="vf-ded-amount" placeholder="Amount"></div>
         </div>
@@ -1870,19 +2201,21 @@ function vf_addVatLine(idx, d, saved) {
     div.dataset.vatType = vatType;
     div.innerHTML = `
         <button type="button" class="vf-ded-remove" title="Remove" onclick="vf_removeDeductionLine(${idx})">&times;</button>
-        <div class="vf-ded-type-label"><span class="vf-less">Less:</span> <b>VAT withheld</b>
+        <div class="vf-ded-type-label"><span class="vf-less">VAT:</span>
             <span class="vf-vat-types">
                 <label class="vf-vat-opt" title="Gross already includes VAT"><input type="radio" name="vf-vat-type-${idx}" value="inclusive"> Inclusive</label>
                 <label class="vf-vat-opt" title="VAT is added on top of gross"><input type="radio" name="vf-vat-type-${idx}" value="exclusive"> Exclusive</label>
                 <label class="vf-vat-opt" title="No VAT applies to this transaction"><input type="radio" name="vf-vat-type-${idx}" value="none"> Non-VAT / No VAT</label>
             </span>
         </div>
-        <div class="vf-vat-rate nha-fg"><input type="number" class="vf-ded-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Withholding VAT rate (%)"></div>
-        <div class="vf-vat-wamt nha-fg"><input type="text" class="vf-ded-amount" readonly placeholder="Amount" aria-label="Withholding VAT amount"></div>
+        <div class="vf-vat-wh">
+            <span class="vf-vat-wh-label">Withholding VAT</span>
+            <div class="vf-vat-rate nha-fg"><input type="number" class="vf-ded-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Withholding VAT rate (%)"></div>
+            <div class="vf-vat-wamt nha-fg"><input type="text" class="vf-ded-amount" readonly placeholder="Amount" aria-label="Withholding VAT amount"></div>
+        </div>
         <div class="vf-vat-info">
-            VAT computation (informational, not deducted): statutory ${VF_VAT_RATE}% &middot;
-            VAT <input type="text" class="vf-vat-amt" readonly aria-label="VAT amount"> &middot;
-            Tax base <input type="text" class="vf-vat-base" readonly aria-label="Tax base">
+            Tax base (for deductions): <input type="text" class="vf-vat-base" readonly aria-label="Tax base">
+            <input type="hidden" class="vf-vat-amt">
         </div>
         <span class="vf-hint vf-vat-hint"></span>`;
     $vf('vf-vat-container').appendChild(div); // section B's own card, not #vf-ded-container (section C) — see vf_dedRows()
@@ -1926,9 +2259,11 @@ function vf_syncVat(row) {
     const wvat = rate > 0 ? vf_pctOf(base, rate) : 0;
     row.querySelector('.vf-ded-amount').value = wvat > 0 ? vf_fmtMoneyVal(wvat) : '';
     row.querySelector('.vf-vat-hint').textContent = vatType === 'none'
-        ? 'No VAT applies — Tax Base = Gross, nothing withheld'
-        : (vatType === 'inclusive' ? `Tax Base = Gross ÷ ${(1 + VF_VAT_RATE / 100).toFixed(2)}` : 'Tax Base = Gross (VAT is added on top)')
-        + (rate > 0 ? ` · Withholding VAT = Tax Base × ${rate}%` : ' · enter a Withholding VAT rate to deduct it');
+        ? 'Non-VAT / No VAT: no VAT applies. Tax base = Amount; no VAT is withheld, and withholding taxes are computed on this tax base.'
+        : (vatType === 'inclusive'
+            ? `Inclusive: the amount entered includes VAT. Tax base = Amount ÷ ${(1 + VF_VAT_RATE / 100).toFixed(2)} (net of VAT); withholding taxes are computed on this tax base.`
+            : 'Exclusive: VAT is added on top of the amount entered. Tax base = Amount; withholding taxes are computed on this tax base.')
+        + (vatType === 'exclusive' ? (rate > 0 ? ` Withholding VAT = Tax base × ${rate}%.` : ' Enter a Withholding VAT rate to deduct it.') : '');
 }
 
 /* A deduction's gross_amount always mirrors the DV's own Amount (not separately editable — see
@@ -2033,8 +2368,10 @@ function vf_addAtcLine(a = null) {
             <span class="vf-atc-acct-hint"></span>
         </div>
         <div class="vf-atc-base-cell"><span class="vf-atc-base-label">Tax base (&#8369;)</span><input type="text" inputmode="decimal" class="vf-atc-base" readonly aria-label="Tax base"></div>
-        <div class="vf-atc-rate-cell"><input type="number" class="vf-atc-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Rate (%)"></div>
-        <div class="vf-atc-wh-cell"><input type="text" class="vf-atc-wh" readonly value="₱ 0.00" aria-label="Withholding tax"></div>
+        <div class="vf-atc-calc">
+            <div class="vf-atc-rate-cell"><input type="number" class="vf-atc-rate" min="0" max="100" step="0.01" placeholder="Rate %" aria-label="Rate (%)"></div>
+            <div class="vf-atc-wh-cell"><input type="text" class="vf-atc-wh" readonly value="0.00" aria-label="Withholding tax"></div>
+        </div>
         <div class="nha-fg" style="display:none;"><label>Chargeability</label>
             <select class="vf-atc-rc">
                 <option value="">— None —</option>
@@ -2103,7 +2440,7 @@ function vf_onAtcCodeSelect(idx) {
 function vf_refreshAtcWh(tr) {
     const rate = parseFloat(tr.querySelector('.vf-atc-rate').value) || 0;
     const base = vf_numVal(tr.querySelector('.vf-atc-base').value);
-    tr.querySelector('.vf-atc-wh').value = vf_peso(vf_pctOf(base, rate));
+    tr.querySelector('.vf-atc-wh').value = vf_fmtMoneyVal(vf_pctOf(base, rate));
 }
 
 function vf_recalcAtcLine(idx) {
@@ -2310,6 +2647,8 @@ function vf_recalc() {
     if (vatRow) vf_syncVat(vatRow); // VAT / Tax Base / Withholding VAT follow Gross — its Tax Base also feeds the ATC base (vf_fullBase(), used by vf_syncAtcBases() below)
     $vf('vf-ded-container').querySelectorAll('.vf-ded-row').forEach(row => {
         if (row.dataset.vat === '1') return; // handled by vf_syncVat() above — its rate applies to the Tax Base, not Gross
+        const baseVal = row.querySelector('.vf-ded-base-val');
+        if (baseVal) baseVal.textContent = vf_fmtMoneyVal(gross);
         // A rate-based deduction follows Gross (the server recomputes rate% x gross on save, so the form must too);
         // a flat peso deduction (no rate) is left as typed.
         const rate = parseFloat(row.querySelector('.vf-ded-rate').value);
@@ -2330,6 +2669,7 @@ function vf_recalc() {
     $vf('vf-net').textContent = vf_peso(netAmount);
     const netVis = $vf('vf-net-vis'); if (netVis) netVis.textContent = vf_peso(netAmount);
     vf_syncAutoJevLines(); // gross/deductions just changed — refresh the hidden Accounting Entries grid's totals
+    vf_schedulePreview();  // …and the paper preview beside the form
 
     const obligation    = vf_numVal($vf('vf-obligation').value);
     // A payroll DV uses up its RFA: gross + the government share its JEV takes up (the RFA is exactly that) — Balance 0.00.
@@ -2484,7 +2824,7 @@ async function vf_openForRfa(allocationId) {
  * and a custodian is not a vendor — so they are left for the preparer rather than filled with the office's details
  * standing in for the person's.
  */
-async function vf_openForPcf(fundId) {
+async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
     window.PagePreloader?.show();
     let fund;
     try {
@@ -2506,6 +2846,31 @@ async function vf_openForPcf(fundId) {
     if (!await vf_openForRfa(fund.allocation_id)) return;
     // After the RFA, not before: vf_open(0) clears the claimant on its way through.
     if (fund.officer_name && !$vf('vf-claimant').value.trim()) $vf('vf-claimant').value = fund.officer_name;
+    if (repFrom && repTo) await vf_applyReplenishment({ ...fund, petty_cash_fund_id: fund.petty_cash_fund_id || fundId }, repFrom, repTo, repPcvs);
+}
+
+/**
+ * The Petty Cash Voucher tab's "Create Replenishment DV": the same DV as above, but its amount is what the custodian spent — the
+ * actual amounts paid on the fund's liquidated PCVs in the period (GET petty-cash-vouchers/replenishment-summary) — and its
+ * particulars say what is being replenished. Gross Amount is set and the breakdown re-spreads it over the RFA's lines.
+ */
+async function vf_applyReplenishment(fund, from, to, pcvIds = '') {
+    try {
+        const d = (await vf_getJson('petty-cash-vouchers/replenishment-summary?petty_cash_fund_id=' + Number(fund.petty_cash_fund_id)
+            + '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)
+            + (pcvIds ? '&pcv_ids=' + encodeURIComponent(pcvIds) : ''))).data || {};
+        const amount = Number(d.unreplenished_amount) || 0;
+        if (amount <= 0) { vf_showErrors(['There are no liquidated expenses to replenish in that period.']); return; }
+        const fmt = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+        $vf('vf-particulars').value = `To replenishment of the Petty Cash Fund ${d.pcf_number || fund.pcf_number || ''} for the expenses incurred from ${fmt(from)} to ${fmt(to)}`
+            + ` (${d.unreplenished_count} liquidated PCV${d.unreplenished_count === 1 ? '' : 's'}).`;
+        $vf('vf-gross').value = vf_fmtMoneyVal(amount);
+        vf_lineAmounts = null;
+        vf_renderRfaBreakdown();
+        vf_recalc();
+    } catch (e) {
+        vf_showErrors([e.message]);
+    }
 }
 
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
@@ -2825,15 +3190,11 @@ function vf_markRemittanceFields(d) {
     $vf('vf-btn-submit').textContent = dr ? 'Save & Submit to Accounting' : 'Save & Submit to FMD';   // the monthly Remittance DV has no FMD step
     $vf('vf-claimant-title').textContent = d ? 'Claimant' : 'Claimant & RFA';
     $vf('vf-doc-status-td').style.display = dr ? 'none' : '';
-    $vf('vf-sec-b-hdr').textContent = compact ? 'B. Amount to Remit' : 'B. Amount and VAT Computation';
+    $vf('vf-sec-b-hdr').textContent = compact ? 'Amount to Remit' : 'Computation';
     $vf('vf-rfa-breakdown').style.display = compact ? 'none' : '';
     $vf('vf-sec-b-note').style.display = compact ? 'none' : '';
     if (dr) $vf('vf-vendor-card').classList.remove('visible');
-    // the monthly Remittance DV has no deductions to enter (the taxes it pays are the amount) — section C goes. Its accounting entry takes the letter C instead
-    // (the same Accounting Entry section the other DVs show as D — vf_renderRemitEntry()) and Supporting Documents becomes D. Every other DV keeps them as they were.
-    $vf('vf-sec-ded').style.display = compact ? 'none' : '';
-    $vf('vf-sec-acct-hdr').textContent = (compact ? 'C' : 'D') + '. Accounting Entry (Auto-generated)';
-    $vf('vf-sec-e-hdr').textContent    = (compact ? 'D' : 'E') + '. Supporting Documents';
+    // the monthly Remittance DV has no deductions to enter (the taxes it pays are the amount): the whole Computation card (deductions and net included) is hidden above.
     if (!d) $vf('vf-remit-sched').classList.remove('vf-remit-main');
     $vf('vf-rfa-req').style.display = d ? 'none' : '';
     $vf('vf-rfa-note').textContent  = d ? (d.rfa_note || '(not needed — payroll remittance, budgeted with the payroll)') : '(search and select one or more)';
@@ -3232,6 +3593,103 @@ function vf_liveFormatMoney(el) {
     }
     el.setSelectionRange(pos, pos);
 }
+/* ── Obligation (Box B) ─────────────────────────────────────
+   Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
+   (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
+   unrelated re-render. Available Amount is always Approved COB - Obligated. */
+const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
+const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)
+let vf_boxBKey = '', vf_boxBSeq = 0;
+function vf_boxBRecalc() {
+    $vf('vf-bb-avail').textContent = vf_peso(vf_numVal($vf('vf-bb-cob').value) - vf_numVal($vf('vf-bb-obl').value));
+    const dv = vf_dvAmount();
+    $vf('vf-bb-dvamt').textContent = vf_peso(dv);
+    $vf('vf-bb-total').textContent = vf_peso(vf_numVal($vf('vf-bb-disb').value) + dv);
+}
+/* The Funds Certification card's read-only Fund Source: the SARO + the banks its NCAs are tagged to (no heading of its own). */
+function vf_renderFundSource(f) {
+    const box = $vf('vf-fc-fund');
+    if (!box) return;
+    box.hidden = !f;
+    if (!f) return;
+    $vf('vf-fc-saro').innerHTML = vf_esc(f.reference_id || '#' + f.id) + ' <small>— SARO balance ' + vf_peso(f.unreleased) + '</small>';
+    const banks = f.nca_banks || [];
+    $vf('vf-fc-bank').innerHTML = banks.length
+        ? banks.map(b => vf_esc([b.bank_name, b.account_name].filter(Boolean).join(' — ')) + (b.account_number ? ' (' + vf_esc(b.account_number) + ')' : '')).join('<br>')
+        : '<span style="color:#B45309;">No NCA under this SARO has a bank account tagged.</span>';
+}
+function vf_boxBClear() {
+    vf_boxBSeq++;
+    vf_boxBKey = '';
+    $vf('vf-bb-source').value = '';
+    $vf('vf-bb-cob').value = '';
+    $vf('vf-bb-obl').value = '';
+    $vf('vf-bb-disb').value = '';
+    $vf('vf-bb-fund').value = '';
+    $vf('vf-bb-note').textContent = '';
+    vf_renderFundSource(null);
+    vf_boxBRecalc();
+}
+async function vf_refreshBoxB() {
+    if (!VF_SHOW_BOX_B) return;   // the card isn't shown to this user
+    const key = vf_selectedRfaIds.join(',');
+    if (key === vf_boxBKey) return;
+    vf_boxBClear();
+    vf_boxBKey = key;
+    if (!key) return;
+    const seq = vf_boxBSeq;
+    try {
+        const d = (await vf_getJson('voucher/box-b?rfa_ids=' + encodeURIComponent(key) + (vf_id ? '&dv_id=' + vf_id : ''))).data;
+        if (seq !== vf_boxBSeq) return;   // the RFA selection moved on while this was loading
+        $vf('vf-bb-source').value = d.program_source || '';
+        $vf('vf-bb-cob').value = vf_fmtMoneyVal(d.approved_cob);
+        $vf('vf-bb-obl').value = vf_fmtMoneyVal(d.obligated);
+        $vf('vf-bb-disb').value = vf_fmtMoneyVal(d.disbursement);
+        $vf('vf-bb-fund').value = d.source_of_fund || '';
+        vf_renderFundSource(d.fund_saro);
+        const n = (d.lines || []).length;
+        $vf('vf-bb-note').textContent = n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The selected RFA has no COB line to read the figures from — type them in.';
+        vf_boxBRecalc();
+    } catch (e) {
+        if (seq === vf_boxBSeq) $vf('vf-bb-note').textContent = 'Could not load the figures — type them in.';
+    }
+}
+
+/* Object Code (Box B) + Funds Certification: derived from what the form already holds — re-drawn by vf_schedulePreview(), which every
+   change (the amount, the RFAs, the DV number) already calls. RFA amount = what the selected RFA(s) have left (the RFA picker's
+   remaining_balance: the budget less every OTHER active DV's draw); this DV takes its amount (a payroll DV: gross + the government share). */
+function vf_dvAmount() {
+    return vf_numVal($vf('vf-gross').value) + (vf_payrollPeriodId ? vf_payrollGovShare : 0);
+}
+function vf_refreshObjCode() {
+    if (!VF_SHOW_BOX_B) return;
+    const rfas = vf_selectedRfaIds.map(id => vf_rfas[id]).filter(Boolean);
+    const avail = rfas.reduce((s, r) => s + (Number(r.remaining_balance) || 0), 0);
+    const dv = vf_dvAmount();
+    const no = $vf('vf-dv-number').textContent.trim();
+    $vf('vf-oc-dv').textContent = no || '—';
+    $vf('vf-oc-rfa').textContent = rfas.map(r => r.allocation_number || r.request_referrence_no).filter(Boolean).join(', ') || '—';
+    $vf('vf-oc-amt').textContent = vf_peso(avail);
+    $vf('vf-oc-dvamt').textContent = vf_peso(dv);
+    $vf('vf-oc-bal').textContent = vf_peso(Math.round((avail - dv) * 100) / 100);
+    $vf('vf-fc-amt').textContent = vf_peso(dv);
+    vf_boxBRecalc();
+}
+/* Pre-Audit Checklist: six documents; the tax line names this DV's own ATC codes. Ticks are plain checkboxes (they survive this re-run —
+   only the label and the count change). */
+let vf_paRfaKey = '';
+function vf_refreshAcctChecklist() {
+    if (!VF_SHOW_ACCT) return;
+    const codes = [...new Set(vf_collectAtcLines().map(l => String(l.atc_code || '').trim()).filter(Boolean))];
+    $vf('vf-pa-tax').textContent = 'Tax computation' + (codes.length ? ' (' + codes.join(', ') + ')' : '');
+    // The RFA picker only offers Approved RFAs, so a DV with one selected is backed by an approved RFA: that line is ticked when the selection
+    // changes (and can still be unticked by hand).
+    const rfaKey = vf_selectedRfaIds.join(',');
+    if (rfaKey !== vf_paRfaKey) { vf_paRfaKey = rfaKey; $vf('vf-pa-rfa').checked = rfaKey !== ''; }
+    const rows = [...document.querySelectorAll('#vf-pa-list .vf-cert-check')];
+    const done = rows.filter(l => l.querySelector('input').checked).length;
+    $vf('vf-pa-count').textContent = `${done} of ${rows.length} documents checked`;
+}
 function vf_bindMoneyInput(el) {
     if (!el || el.dataset.vfMoneyBound) return;
     el.dataset.vfMoneyBound = '1';
@@ -3257,3 +3715,8 @@ function vf_esc(text) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();
 </script>
+<?php
+// prp_dvPayload() / prp_showPages() / prp_zoomBar() / PRP_API for the live paper preview (vf_loadPreview()) — the View modal's own helpers; include_once, so a page that
+// also includes voucher/readone.php (or its own copy) loads them only once.
+include_once __DIR__ . '/../readone/print-preview-readone.php';
+?>

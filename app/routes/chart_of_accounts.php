@@ -8,7 +8,8 @@ $ChartOfAccountsService = new ChartOfAccountsService();
 
 // Fetch all — no pagination (for dropdowns); ?prefix=5-01 scopes to postable
 // accounts under that chart-of-accounts branch (legacy); ?postable_only=1
-// returns all active+postable accounts regardless of branch — used by the
+// returns all active+postable accounts regardless of branch (?type=MOOE narrows
+// that to the 5-02 MOOE accounts) — used by the
 // Budget Request form's Account Code picker. ?for_budget_proposal=1 (only
 // meaningful alongside postable_only=1) further narrows that to accounts
 // flagged for_budget_proposal = TRUE. ?sl_only=1 returns true Subsidiary
@@ -30,7 +31,7 @@ $app->get('/chart_of_accounts/all', function ($request, $response, $args) use ($
         } elseif ($slOnly) {
             $result = $ChartOfAccountsService->fetchSlAccounts($params['search'] ?? '');
         } elseif ($postableOnly) {
-            $result = $ChartOfAccountsService->fetchPostable($params['search'] ?? '', $forBudgetProposalOnly);
+            $result = $ChartOfAccountsService->fetchPostable($params['search'] ?? '', $forBudgetProposalOnly, (string) ($params['type'] ?? ''));
         } else {
             $result = $ChartOfAccountsService->fetchAlls(null, 10, $params['search'] ?? '', '', '', '', 'Active');
         }

@@ -178,8 +178,18 @@ function lvf_pick(id) {
     lvf_granted = Number(s.amount_granted) || 0;
     $lvf('lvf-ctx').textContent = `${s.source_no} · Fund ${s.fund_no || '—'} · Custodian ${s.payee_name || '—'}`;
     $lvf('lvf-by-name').value = s.payee_name || '';
-    body.innerHTML = (s.particulars || []).map(p => {
-        const g = Number(p.expense_amount) || 0;
+    // Each line's granted share of the voucher's NET amount (what was actually handed over, after taxes / deductions), so the lines add up to
+    // Amount Granted. Pro-rata by the line's gross; the last line takes the rounding remainder.
+    const parts = s.particulars || [];
+    const gross = parts.reduce((t, p) => t + (Number(p.expense_amount) || 0), 0);
+    let left = lvf_granted;
+    const shares = parts.map((p, i) => {
+        const v = i === parts.length - 1 ? left : (gross > 0 ? Math.round(lvf_granted * (Number(p.expense_amount) || 0) / gross * 100) / 100 : 0);
+        left = Math.round((left - v) * 100) / 100;
+        return v;
+    });
+    body.innerHTML = parts.map((p, i) => {
+        const g = shares[i];
         return `<tr data-name="${lv_esc(p.expense_name)}" data-granted="${g}" data-acct-code="${lv_esc(p.account_code)}" data-acct-title="${lv_esc(p.account_title)}">
             <td style="padding-left:12px;">${p.account_code ? `<div style="font-weight:600;">${lv_esc(p.account_code)} — ${lv_esc(p.account_title)}</div>` : ''}<div${p.account_code ? ' style="font-size:12px;color:var(--afims-text-muted, #62657E);"' : ''}>${lv_esc(p.expense_name) || '—'}</div></td>
             <td style="text-align:right;font-family:'IBM Plex Mono',monospace;">${g.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
