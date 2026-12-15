@@ -214,6 +214,9 @@ $app->post('/voucher/{id}/status', function ($request, $response, $args) use ($V
             return $response->withJson(['success' => false, 'message' => 'status is required.'], 400);
         }
         $result = $VoucherService->changeStatus($args['id'], $status, (int) $request->getAttribute('user_id'), isset($body['notes']) ? (string) $body['notes'] : null);
+        if (!empty($result['success'])) {
+            $VoucherService->saveSigners($args['id'], $body['signers'] ?? null, (int) $request->getAttribute('user_id'));   // the names typed in the viewer's role card
+        }
 
         return $response->withJson($result, $result['httpCode'] ?? ($result['success'] ? 200 : 400));
     } catch (\Exception $e) {

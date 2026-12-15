@@ -423,13 +423,13 @@ function adp_headers(extra = {}) {
     return t ? { ...extra, 'X-Authorization': 'Bearer ' + t } : extra;
 }
 async function adp_get(path) {
-    const res = await fetch(ADP_API + path, { credentials: 'same-origin', headers: adp_headers() });
+    const res = await fetch(ADP_API + '/' + path, { credentials: 'same-origin', headers: adp_headers() });
     const json = await res.json();
     if (!json.success) throw new Error(json.message || 'Request failed.');
     return json.data;
 }
 async function adp_post(path, body) {
-    const res = await fetch(ADP_API + path, { method: 'POST', credentials: 'same-origin', headers: adp_headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    const res = await fetch(ADP_API + '/' + path, { method: 'POST', credentials: 'same-origin', headers: adp_headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
     return res.json();
 }
 function adp_toast(msg, type = 'info') {
@@ -467,7 +467,7 @@ async function adp_load() {
     adp_$('adp-tbody').innerHTML = '<tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Loading the pending entries…</span></div></td></tr>';
     window.PagePreloader?.show();
     try {
-        const d = await adp_get('/pis-entries');
+        const d = await adp_get('pis-entries');
         adp_rows = d.rows || []; adp_by = d.by_status || []; adp_rcs = d.responsibility_centers || [];
         const cats = d.categories || [];
         nhaSearchableSelect(adp_$('adp-f-cat'), cats.map(c => ({ value: c.gl, label: c.name })));   // the options of the Category search (name; its code on the right)
@@ -481,8 +481,8 @@ async function adp_load() {
 }
 /* the badges of the other tabs */
 async function adp_counts() {
-    try { adp_man = (await adp_get('/manual-jev')).rows || []; } catch (e) { /* the tab shows the error */ }
-    try { adp_his = (await adp_get('/historical')).jevs || []; } catch (e) { /* idem */ }
+    try { adp_man = (await adp_get('manual-jev')).rows || []; } catch (e) { /* the tab shows the error */ }
+    try { adp_his = (await adp_get('historical')).jevs || []; } catch (e) { /* idem */ }
 }
 function adp_kpis() {
     adp_$('adp-kpis').innerHTML = (adp_by.length ? adp_by : [5, 6, 7, 8].map(s => ({ serv: String(s), label: '', count: 0, cost: 0 }))).map(b =>
@@ -604,7 +604,7 @@ async function adp_trSave() {
         const body = { ...(adp_rcPick ? { rc_id: adp_rcPick } : {}), jev_prompt_type: adp_$('adp-tr-prompt').value, description: adp_$('adp-tr-desc').value.trim(), end_user: adp_$('adp-tr-user').value.trim(), date_acquired: adp_$('adp-tr-adate').value,
             property_no: adp_$('adp-tr-prop').value.trim(), book_value: num('adp-tr-book'), acquisition_cost: num('adp-tr-cost'), monthly_depreciation: num('adp-tr-mon'), prior_year_depreciation: num('adp-tr-prior'),
             total_carrying_amount: num('adp-tr-carry'), total_selling_price: num('adp-tr-sell'), gain_on_sale: num('adp-tr-gain') };
-        const j = adp_edit === null ? await adp_post('/transfer', { ...body, inv_id: adp_pick1.inv_id }) : await adp_post('/entry-update', { ...body, entry_id: adp_edit });
+        const j = adp_edit === null ? await adp_post('transfer', { ...body, inv_id: adp_pick1.inv_id }) : await adp_post('entry-update', { ...body, entry_id: adp_edit });
         if (!j.success) { adp_$('adp-tr-msg').textContent = j.message || 'Failed to save.'; return; }
         adp_$('adp-tr-overlay').classList.remove('open');
         adp_toast(j.message, 'success');
@@ -615,7 +615,7 @@ async function adp_trSave() {
 /* ───────── MANUAL JEV ───────── */
 async function adp_loadMan() {
     adp_err('');
-    try { adp_man = (await adp_get('/manual-jev')).rows || []; } catch (e) { adp_man = []; adp_err(e.message); }
+    try { adp_man = (await adp_get('manual-jev')).rows || []; } catch (e) { adp_man = []; adp_err(e.message); }
     adp_drawMan();
 }
 function adp_manList() {
@@ -663,7 +663,7 @@ function adp_selSync() { adp_$('adp-m-create').disabled = adp_manList().length =
 async function adp_jvOpen() {
     window.PagePreloader?.show();
     try {
-        adp_pf = await adp_get('/proforma?ids=' + adp_manList().map(r => r.entry_id).join(','));
+        adp_pf = await adp_get('proforma?ids=' + adp_manList().map(r => r.entry_id).join(','));
         adp_jrows = adp_pf.lines.map(l => ({ code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }));
         adp_jvRender();
         adp_$('adp-jv-overlay').classList.add('open');
@@ -803,7 +803,7 @@ async function adp_jvSave() {
     const btn = adp_$('adp-jv-save'); btn.disabled = true;
     window.PagePreloader?.show();
     try {
-        const j = await adp_post('/jev-submit', { ids: adp_pf.items.map(r => r.entry_id), book_id: adp_$('adp-jv-book').value, particulars: adp_$('adp-jv-part').value.trim(),
+        const j = await adp_post('jev-submit', { ids: adp_pf.items.map(r => r.entry_id), book_id: adp_$('adp-jv-book').value, particulars: adp_$('adp-jv-part').value.trim(),
             entries: rows.map(r => ({ account_code: r.code, debit: r.debit, credit: r.credit })) });
         if (!j.success) { adp_$('adp-jv-msg').textContent = (j.errors && j.errors.length ? j.errors.join(' ') : j.message) || 'Failed to create the JEV.'; adp_$('adp-jv-msg').classList.add('adp-err-text'); return; }
         adp_$('adp-jv-overlay').classList.remove('open');
@@ -899,7 +899,7 @@ const adp_dFlt = { cat: '', type: '', year: '', q: '' };
 async function adp_loadDsp() {
     adp_err('');
     window.PagePreloader?.show();
-    try { const d = await adp_get('/disposed'); adp_dRows = d.rows || []; adp_dCats = d.categories || []; } catch (e) { adp_dRows = []; adp_dCats = []; adp_err(e.message); } finally { window.PagePreloader?.hide(); }
+    try { const d = await adp_get('disposed'); adp_dRows = d.rows || []; adp_dCats = d.categories || []; } catch (e) { adp_dRows = []; adp_dCats = []; adp_err(e.message); } finally { window.PagePreloader?.hide(); }
     const years = [...new Set(adp_dRows.map(r => String(r.jev_date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
     nhaSearchableSelect(adp_$('adp-d-year'), years.map(y => ({ value: y, label: y })));   // the options of the Year search
     if (!years.includes(adp_dFlt.year)) { adp_dFlt.year = ''; adp_$('adp-d-year').value = ''; }
@@ -1018,7 +1018,7 @@ const ADP_JEV_STATUS = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief',
 async function adp_loadHis() {
     adp_err('');
     window.PagePreloader?.show();
-    try { adp_his = (await adp_get('/historical')).jevs || []; } catch (e) { adp_his = []; adp_err(e.message); } finally { window.PagePreloader?.hide(); }
+    try { adp_his = (await adp_get('historical')).jevs || []; } catch (e) { adp_his = []; adp_err(e.message); } finally { window.PagePreloader?.hide(); }
     adp_drawHis();
 }
 function adp_drawHis() {

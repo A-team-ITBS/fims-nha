@@ -1,3 +1,8 @@
+/* Disabled — this sample data was colliding with real bank accounts created
+   on live/dev environments (e.g. "NHA Admin Fee Collection - Main" here vs a
+   real "DBNHA Admin Fee Collection - Main" added later), causing Check
+   Preparation's Bank Account dropdown to resolve to the wrong row and show no
+   unused checks even though checks were registered against the real account.
 -- ============================================================================
 -- Bank Accounts + Check Booklets — sample data so the Check Disbursement
 -- Voucher module's "Prepare Check" modal has real Bank Account and (once
@@ -172,3 +177,4 @@ FROM (VALUES
 ) AS v(account_number, sl_account_id)
 WHERE ba.account_number = v.account_number
   AND ba.sl_code IS DISTINCT FROM v.sl_account_id;
+*/

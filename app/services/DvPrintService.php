@@ -57,7 +57,7 @@ class DvPrintService
     private const PARTS = ['FMD', 'ACCOUNTING'];
     private const FADE_OPACITY = 0.7;       // a part print's form background: 70 % white over it → light grey (fadeOverlayPdf())
     private const FADED_INK    = '#B4B4B4'; // …and its redrawn grid's rules, the same light grey
-    private const PREVIEW_DPI       = 110;         // previewPages(): the page images' resolution
+    private const PREVIEW_DPI       = 170;         // previewPages(): the page images' resolution
     private const PREVIEW_INK       = '#0035A9';   // …the full DV's values (the RFA preview's .fill blue)
     private const PREVIEW_HIGHLIGHT = '#fff3b0';   // …a part print's highlight (the RFA "Part II only" .ink)
     private const PART_FIELDS = [
@@ -199,6 +199,12 @@ class DvPrintService
         $oblig  = PrintService::amount($p['obligation_amount'] ?? null);
         $amount = $oblig > 0 ? $oblig : $gross;
         $two   = $t('cert_officer2_name') !== '';   // Box A with two co-signers
+        // `hide_fmd` / `hide_acct`: the viewer has no FMD / Accounting card (their role), so the print shows none of that unit's boxes either —
+        // hide_fmd: Box B's budget block + the per-line OBLIGATION / F.P.A. / OBJECT CODE + the FMD signer + its "in the amount of";
+        // hide_acct: the Account Code / Debit / Credit rows, the TOTAL + the accountant. Absent (every other caller): everything prints.
+        $truthy   = static fn ($v) => in_array($v, [true, 'true', 1, '1'], true);
+        $hideFmd  = $truthy($p['hide_fmd'] ?? false);
+        $hideAcct = $truthy($p['hide_acct'] ?? false);
 
         $payee = $t('payee_name') . ($t('payee_address') !== '' ? ', ' . $t('payee_address') : '');
 
@@ -225,16 +231,21 @@ class DvPrintService
             'PAYEE'        => $payee,
             'TIN'          => $t('payee_tin'),
             'PARTICULARS'  => self::fitParticulars(trim((string) ($p['particulars'] ?? ''))),
-            // the AMOUNT column, Box B ("budgetary allotment in the amount of") and Box C ("Approved For" + Amount in Words): the
-            // NET — set below, after the deductions
+            // The DV's amount — what it charges to its RFA(s): the payload's obligation_amount (a payroll DV: gross + government
+            // share, e.g. 598,415.00), else the gross. Printed in the AMOUNT column, Box B ("in the amount of") and Box C
+            // ("Approved For" + Amount in Words).
+            'AMOUNT'       => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_OBLIG' => $amount > 0 && !$hideFmd ? $fmt($amount) : '',
+            'AMOUNT_NET'   => $amount > 0 ? $fmt($amount) : '',
+            'AMOUNT_WORDS' => $amount > 0 ? $this->amountInWords($amount) : '',
             // Box A — one signer centred (SIGN_1), or two side by side (SIGN_7 / SIGN_8)
             'SIGN_1' => $two ? '' : $t('cert_officer1_name'), 'POS_1' => $two ? '' : $t('cert_officer1_title'),
             'SIGN_7' => $two ? $t('cert_officer1_name') : '', 'POS_7' => $two ? $t('cert_officer1_title') : '',
             'SIGN_8' => $two ? $t('cert_officer2_name') : '', 'POS_8' => $two ? $t('cert_officer2_title') : '',
             // Box B certification — MAIN: FMD officer + accountant; REGIONAL: the accountant (wider SIGN_6)
-            'SIGN_2' => $isMain ? $fmdName : '', 'POS_2' => $isMain ? ($t('fmd_officer_title') ?: 'Department Manager, FMD') : '',
-            'SIGN_3' => $isMain ? $acctName : '', 'POS_3' => $isMain ? $acctTitle : '',
-            'SIGN_6' => $isMain ? '' : $t('accountant_name'), 'POS_6' => $isMain ? '' : $t('accountant_title'),
+            'SIGN_2' => $isMain && !$hideFmd ? $fmdName : '', 'POS_2' => $isMain && !$hideFmd ? ($t('fmd_officer_title') ?: 'Department Manager, FMD') : '',
+            'SIGN_3' => $isMain && !$hideAcct ? $acctName : '', 'POS_3' => $isMain && !$hideAcct ? $acctTitle : '',
+            'SIGN_6' => $isMain || $hideAcct ? '' : $t('accountant_name'), 'POS_6' => $isMain || $hideAcct ? '' : $t('accountant_title'),
             // Box C — approving officer (REGIONAL route)
             'SIGN_4' => $isMain ? '' : $t('approving_officer'), 'POS_4' => $isMain ? '' : $t('approver_title'),
         ];
@@ -243,10 +254,34 @@ class DvPrintService
         $part       = in_array(strtoupper($t('part')), self::PARTS, true) ? strtoupper($t('part')) : '';
         $entries    = self::entryRows(array_values(is_array($p['accounting_entries'] ?? null) ? $p['accounting_entries'] : []));
         $allEntries = $entries;
+        // A viewer without FMD's / Accounting's card gets none of that unit's columns; rows left empty drop out (and with them the TOTAL row)
+        if ($hideFmd || $hideAcct) {
+            $strip = static function (array $rows) use ($hideFmd, $hideAcct): array {
+                $rows = array_map(static function ($r) use ($hideFmd, $hideAcct) {
+                    if (!is_array($r)) {
+                        return $r;
+                    }
+                    if ($hideFmd) {
+                        $r = array_merge($r, ['obligation' => '', 'fpa' => '', 'object_code' => '']);
+                    }
+                    if ($hideAcct) {
+                        $r = array_merge($r, ['account_code' => '', 'debit' => 0, 'credit' => 0]);
+                    }
+
+                    return $r;
+                }, $rows);
+
+                return array_values(array_filter($rows, static fn ($r) => is_array($r) && (
+                    trim((string) ($r['obligation'] ?? '')) !== '' || trim((string) ($r['fpa'] ?? '')) !== '' || trim((string) ($r['object_code'] ?? '')) !== ''
+                    || trim((string) ($r['account_code'] ?? '')) !== '' || PrintService::amount($r['debit'] ?? null) > 0 || PrintService::amount($r['credit'] ?? null) > 0)));
+            };
+            $entries    = $strip($entries);
+            $allEntries = $strip($allEntries);
+        }
         $annexEntries = $allEntries;   // the attachment page keeps the entries' own Obligation / Object Code
         // Plain paper (not Accounting's part): Box B's budget block replaces the per-line OBLIGATION / F.P.A. / OBJECT CODE texts
         $bb = null;
-        if ($paper === 'plain' && $part !== 'ACCOUNTING') {
+        if ($paper === 'plain' && $part !== 'ACCOUNTING' && !$hideFmd) {
             $bb = $this->boxBLayout($p, $amount, $t('voucher_number'));
             if ($bb) {
                 $blank      = static fn ($r) => is_array($r) ? array_merge($r, ['obligation' => '', 'fpa' => '', 'object_code' => '']) : $r;
@@ -264,7 +299,7 @@ class DvPrintService
         // up to GRID_MAX_LINES + the TOTAL, past which the last row carries the rest ("SEE ATTACHED"). The row fields
         // stay empty. Pre-printed stock can't be redrawn, so it keeps the form's rows.
         $grid = null;
-        if ($paper === 'plain' && count($allEntries) > self::ENTRY_LINES) {
+        if ($paper === 'plain' && !$hideAcct && count($allEntries) > self::ENTRY_LINES) {
             $grid    = count($allEntries) > self::GRID_MAX_LINES ? $seeAttached($allEntries, self::GRID_MAX_LINES) : $allEntries;
             $grid[]  = $total();
             $entries = [];
@@ -281,7 +316,7 @@ class DvPrintService
         if ($grid === null && count($entries) > self::ENTRY_LINES) {
             $entries = $seeAttached($entries, self::ENTRY_LINES);
         }
-        if ($grid === null && $allEntries) {
+        if ($grid === null && $allEntries && !$hideAcct) {
             $entries   = array_pad($entries, self::ENTRY_LINES, []);
             $entries[] = $total();
         }

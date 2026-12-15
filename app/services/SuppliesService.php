@@ -25,12 +25,49 @@ class SuppliesService
     }
 
     /** The stock-in entries added up per item (an item can have many entries; the list shows ONE row per item): a sub-select for the joins. */
-    private function onHand(string $month = ''): string
+    private function onHand(string $month = '', string $status = '', bool $byRc = false, string $dateFrom = '', string $dateTo = ''): string
     {
+        // $dateFrom / $dateTo (YYYY-MM-DD, either may be empty): only the entries created from that day to the end of this day (the category tabs' Date From / As of Date)
+        // $byRc: one row per item AND responsibility center (the page's lists); false: one row per item, rc_id NULL (the item picker, the cards)
         // $month = YYYY-MM: only the entries CREATED in that month count (from its 1st to its last day); '' = every entry
-        $when = $month !== '' ? ' WHERE created_at >= ' . $this->q($month . '-01') . '::date AND created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month')" : '';
+        // $status: 'posted' = the entries a month's JEV has taken to the books (jev_id set) — the category lists; 'pending' = the ISSUANCES, not yet in a JEV; '' = both
+        $cond = [];
+        if ($month !== '') {
+            $cond[] = 'created_at >= ' . $this->q($month . '-01') . '::date AND created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month')";
+        }
+        if ($dateFrom !== '') {
+            $cond[] = 'created_at >= ' . $this->q($dateFrom) . '::date';
+        }
+        if ($dateTo !== '') {
+            $cond[] = 'created_at < (' . $this->q($dateTo) . "::date + INTERVAL '1 day')";
+        }
+        if ($status === 'posted') {
+            $cond[] = 'jev_id IS NOT NULL';
+        } elseif ($status === 'pending') {
+            $cond[] = 'jev_id IS NULL';
+        }
+        $when = $cond ? ' WHERE ' . implode(' AND ', $cond) : '';
 
-        return "(SELECT item_code, SUM(total_amount) AS total_amount FROM {$this->inv}{$when} GROUP BY item_code)";
+        return $byRc
+            ? "(SELECT item_code, rc_id, SUM(total_amount) AS total_amount FROM {$this->inv}{$when} GROUP BY item_code, rc_id)"
+            : "(SELECT item_code, NULL::VARCHAR AS rc_id, SUM(total_amount) AS total_amount FROM {$this->inv}{$when} GROUP BY item_code)";
+    }
+
+    /** GET /supplies/responsibility-centers — the DEPARTMENTS (responsibility centers with office_type = Department) the supplies can be issued to: [{ value (rc_id), code, label (name) }]. */
+    public function responsibilityCenters(): array
+    {
+        try {
+            $rows = App\ExecuteRows(
+                "SELECT rc_id AS value, rc_code AS code, rc_name AS label FROM fims.responsibility_code WHERE COALESCE(status, 'Active') ILIKE 'active' AND LOWER(BTRIM(office_type)) = 'department' ORDER BY rc_name",
+                'DB'
+            ) ?: [];
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            App\LogError('SuppliesService::responsibilityCenters ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the responsibility centers.'];
+        }
     }
 
     /** The categories an item can be saved under: [{ value (account code), title, label ("code - title") }]. */
@@ -61,7 +98,7 @@ class SuppliesService
         try {
             $rows = App\ExecuteRows(
                 "SELECT t.category, COUNT(*) FILTER (WHERE COALESCE(i.total_amount, 0) > 0) AS items, COALESCE(SUM(i.total_amount), 0) AS total_amount
-                   FROM {$this->t} t LEFT JOIN {$this->onHand()} i ON i.item_code = t.item_code GROUP BY t.category",
+                   FROM {$this->t} t LEFT JOIN {$this->onHand('', 'posted')} i ON i.item_code = t.item_code GROUP BY t.category",
                 'DB'
             ) ?: [];
             $out = [];
@@ -78,17 +115,70 @@ class SuppliesService
     }
 
     /**
+     * The Issuances list: the stock-in entries not yet taken to the books by a JEV (jev_id NULL), ONE ROW PER ENTRY (nothing is added up per item), newest first.
+     * Each: { inventory_id, item_code, item_description, category, category_title, unit_cost, rc_id, rc_code, rc_name, total_amount, created_at } — the item's details from the
+     * template, the responsibility center and the amount of the entry itself.
+     */
+    private function issuanceEntries(string $category, string $search, int $page, int $limit, string $month, string $dateFrom, string $dateTo): array
+    {
+        $where = 'i.jev_id IS NULL AND i.total_amount > 0';
+        if (trim($category) !== '') {
+            $where .= ' AND t.category = ' . $this->q(trim($category));
+        }
+        if (trim($search) !== '') {
+            $s      = $this->q('%' . trim($search) . '%');
+            $where .= " AND (t.item_code ILIKE {$s} OR t.item_description ILIKE {$s})";
+        }
+        if ($month !== '') {
+            $where .= ' AND i.created_at >= ' . $this->q($month . '-01') . '::date AND i.created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month')";
+        }
+        if ($dateFrom !== '') {
+            $where .= ' AND i.created_at >= ' . $this->q($dateFrom) . '::date';
+        }
+        if ($dateTo !== '') {
+            $where .= ' AND i.created_at < (' . $this->q($dateTo) . "::date + INTERVAL '1 day')";
+        }
+        $limit  = max(1, $limit);
+        $page   = max(1, $page);
+        $offset = ($page - 1) * $limit;
+        $from   = "FROM {$this->inv} i JOIN {$this->t} t ON t.item_code = i.item_code LEFT JOIN fims.chart_of_accounts c ON c.account_code = t.category
+                   LEFT JOIN fims.responsibility_code rc ON rc.rc_id = i.rc_id";
+        $total  = (int) App\ExecuteScalar("SELECT COUNT(*) {$from} WHERE {$where}", 'DB');
+        $rows   = App\ExecuteRows(
+            "SELECT i.inventory_id, i.ris_no, t.item_code, t.item_description, t.category, c.account_title AS category_title, t.unit_cost, i.rc_id, rc.rc_code, rc.rc_name, i.total_amount, i.created_at
+               {$from} WHERE {$where} ORDER BY i.created_at DESC, i.inventory_id DESC LIMIT {$limit} OFFSET {$offset}",
+            'DB'
+        ) ?: [];
+
+        return [
+            'success'    => true,
+            'data'       => $rows,
+            'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => $page, 'last_page' => max(1, (int) ceil($total / $limit))],
+        ];
+    }
+
+    /**
      * The items of one category ('' = every category), searchable on the code / description, newest first. $month (YYYY-MM) = the total amount of the entries created
      * in that month only (its 1st to its last day); '' = all of them. $onlyWithAmount = only the items that have an amount (in that month): the page's list does not show
      * an item with nothing in stock; the Add Supplies picker asks for every item of the template. Sorted by the item description.
      * Each: { item_code, item_description, category, category_title, total_amount } — the details from the template, the amount from the inventory.
      */
-    public function fetchAlls(string $category = '', string $search = '', int $page = 1, int $limit = 15, string $month = '', bool $onlyWithAmount = false): array
+    public function fetchAlls(string $category = '', string $search = '', int $page = 1, int $limit = 15, string $month = '', bool $onlyWithAmount = false, string $status = '', string $dateFrom = '', string $dateTo = ''): array
     {
         try {
             $month = trim($month);
+            $dateFrom = trim($dateFrom);
+            $dateTo   = trim($dateTo);
+            foreach ([$dateFrom, $dateTo] as $d) {
+                if ($d !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                    return ['success' => false, 'message' => 'The dates must be YYYY-MM-DD.'];
+                }
+            }
             if ($month !== '' && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
                 return ['success' => false, 'message' => 'The month must be YYYY-MM.'];
+            }
+            if ($status === 'pending') {          // Issuances: every entry on its own row — the amounts are NOT combined per item
+                return $this->issuanceEntries($category, $search, $page, $limit, $month, $dateFrom, $dateTo);
             }
             $where = '1=1';
             if (trim($category) !== '') {
@@ -104,11 +194,14 @@ class SuppliesService
             $limit  = max(1, $limit);
             $page   = max(1, $page);
             $offset = ($page - 1) * $limit;
-            $from   = "FROM {$this->t} t LEFT JOIN {$this->onHand($month)} i ON i.item_code = t.item_code LEFT JOIN fims.chart_of_accounts c ON c.account_code = t.category";
+            $listed = in_array($status, ['posted', 'pending'], true);
+            $byRc   = $status === 'pending';             // Issuances: one row per item AND responsibility center; the category tabs (posted): one row per item
+            $from   = "FROM {$this->t} t LEFT JOIN {$this->onHand($month, $listed ? $status : '', $byRc, $dateFrom, $dateTo)} i ON i.item_code = t.item_code LEFT JOIN fims.chart_of_accounts c ON c.account_code = t.category
+                       LEFT JOIN fims.responsibility_code rc ON rc.rc_id = i.rc_id";
             $total  = (int) App\ExecuteScalar("SELECT COUNT(*) {$from} WHERE {$where}", 'DB');
             $rows   = App\ExecuteRows(
-                "SELECT t.item_code, t.item_description, t.category, c.account_title AS category_title, t.unit_cost, COALESCE(i.total_amount, 0) AS total_amount
-                   {$from} WHERE {$where} ORDER BY LOWER(t.item_description), t.item_code LIMIT {$limit} OFFSET {$offset}",
+                "SELECT t.item_code, t.item_description, t.category, c.account_title AS category_title, t.unit_cost, i.rc_id, rc.rc_code, rc.rc_name, COALESCE(i.total_amount, 0) AS total_amount
+                   {$from} WHERE {$where} ORDER BY LOWER(t.item_description), t.item_code, rc.rc_name LIMIT {$limit} OFFSET {$offset}",
                 'DB'
             ) ?: [];
 
@@ -185,131 +278,162 @@ class SuppliesService
     }
 
     /**
-     * Add stock: { item_code, amount } for an item already in the template, or { new_item: { item_code, item_description, category }, amount } when the item is
-     * not in the template yet — it is created first (same rules as create(): the code and the name cannot repeat), then the amount is recorded as a NEW entry of
-     * the inventory (supplies_inventory, one row per input); the list adds an item's entries up, so it shows one row per item.
+     * Add supplies (Issuances) — ONE RIS No., ONE department and ONE account code for any number of items:
+     *   { ris_no (required), rc_id (a department, required), lines: [ line, … ] }   (a body with no `lines` is one line)
+     *   line = { item_code, quantity, unit_cost, item_description?, new_item_code? }   an item already in the template (the pencil may rename it / its code), or
+     *          { new_item: { item_code, item_description, category }, quantity, unit_cost }   an item not in the template yet — it is created first (the code and the name cannot repeat).
+     * Every line is recorded as a NEW entry of the inventory (supplies_inventory, one row per input): amount = quantity (saved, never shown) × the item's UNROUNDED cost per unit; a
+     * changed cost re-values the item's earlier entries. All the lines are saved together or none (a message names the line that failed).
      */
     public function stockIn(array $body, ?int $userId = null): array
     {
         try {
-            // the quantity is saved with the entry (the page never shows it): the amount is ALWAYS quantity × the item's unrounded cost per unit
-            $qty = $body['quantity'] ?? null;
-            if (!is_numeric($qty) || (float) $qty <= 0 || (float) $qty != floor((float) $qty)) {
-                return ['success' => false, 'message' => 'Quantity must be a whole number greater than zero.'];
+            $rcId = trim((string) ($body['rc_id'] ?? ''));          // the department the supplies are issued to
+            if ($rcId === '') {
+                return ['success' => false, 'message' => 'Department is required.'];
             }
-            $qtySql = number_format((float) $qty, 0, '.', '');       // a whole number
-            $code   = trim((string) ($body['item_code'] ?? ''));
+            if (!App\ExecuteScalar('SELECT 1 FROM fims.responsibility_code WHERE LOWER(BTRIM(office_type)) = \'department\' AND rc_id = ' . $this->q($rcId), 'DB')) {
+                return ['success' => false, 'message' => 'Department was not found.'];
+            }
+            $ris = trim(preg_replace('/\s+/', ' ', (string) ($body['ris_no'] ?? '')));      // the RIS No.: required, and the same one can be used by many entries
+            if ($ris === '') {
+                return ['success' => false, 'message' => 'RIS No. is required.'];
+            }
+            if (mb_strlen($ris) > 50) {
+                return ['success' => false, 'message' => 'RIS No. is too long (50 characters at most).'];
+            }
+            $lines = is_array($body['lines'] ?? null) ? array_values($body['lines']) : [$body];
+            if (!$lines) {
+                return ['success' => false, 'message' => 'Add at least one item.'];
+            }
+            $rcSql  = $this->q($rcId);
+            $risSql = $this->q($ris);
             $by     = $userId && $userId > 0 ? (int) $userId : 'NULL';
 
             App\Execute('BEGIN', 'DB');
             try {
-                $created = false;
-                if ($code !== '') {
-                    $row = App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB');
-                    if (!$row) {
-                        App\Execute('ROLLBACK', 'DB');
-
-                        return ['success' => false, 'message' => "Item '{$code}' is not in the template."];
-                    }
-                    // the item code is editable with the name: a changed one renames the template's key (the stock entries follow it — ON UPDATE CASCADE)
-                    $newCode = trim((string) ($body['new_item_code'] ?? ''));
-                    if ($newCode !== '' && $newCode !== $code) {
-                        $msg = mb_strlen($newCode) > 50 ? 'Item code is too long (50 characters at most).' : '';
-                        if ($msg === '' && App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE LOWER(BTRIM(item_code)) = LOWER(" . $this->q($newCode) . ') AND item_code <> ' . $this->q($code), 'DB')) {
-                            $msg = "Item code '{$newCode}' already exists.";
-                        }
-                        if ($msg !== '') {
-                            App\Execute('ROLLBACK', 'DB');
-
-                            return ['success' => false, 'message' => $msg];
-                        }
-                        App\Execute("UPDATE {$this->t} SET item_code = " . $this->q($newCode) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code), 'DB');
-                        $code = $newCode;
-                    }
-                    // the name is editable here too: a changed one renames the item in the template (it cannot be the name of another item)
-                    if (isset($body['item_description'])) {
-                        $name = trim(preg_replace('/\s+/', ' ', (string) $body['item_description']));
-                        $msg  = $name === '' ? 'Item name is required.' : (mb_strlen($name) > 255 ? 'Item name is too long (255 characters at most).' : '');
-                        if ($msg === '' && ($x = App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE LOWER(BTRIM(item_description)) = LOWER(" . $this->q($name) . ') AND item_code <> ' . $this->q($code), 'DB'))) {
-                            $msg = "'{$name}' already exists (item code {$x['item_code']}). The same name cannot be used twice.";
-                        }
-                        if ($msg !== '') {
-                            App\Execute('ROLLBACK', 'DB');
-
-                            return ['success' => false, 'message' => $msg];
-                        }
-                        App\Execute("UPDATE {$this->t} SET item_description = " . $this->q($name) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code)
-                            . ' AND item_description <> ' . $this->q($name), 'DB');
-                    }
-                    // the cost per unit is editable here: the template keeps the latest one
-                    $cost = $body['unit_cost'] ?? null;
-                    if (($cost === null || $cost === '') && (float) App\ExecuteScalar("SELECT COALESCE(unit_cost, 0) FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB') <= 0) {
-                        App\Execute('ROLLBACK', 'DB');
-
-                        return ['success' => false, 'message' => 'Cost per unit is required.'];
-                    }
-                    if ($cost !== null && $cost !== '') {
-                        if (!is_numeric($cost) || (float) $cost <= 0) {
-                            App\Execute('ROLLBACK', 'DB');
-
-                            return ['success' => false, 'message' => 'Cost per unit must be greater than zero.'];
-                        }
-                        // unrounded: kept to 10 decimals (the page shows 4); plain decimal strings so the SQL never sees 1.0E-5
-                        $newCost = number_format((float) $cost, 10, '.', '');
-                        $oldCost = number_format((float) App\ExecuteScalar("SELECT COALESCE(unit_cost, 0) FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB'), 10, '.', '');
-                        if ((float) $oldCost > 0 && $oldCost !== $newCost) {
-                            // the cost changed: every entry is re-valued — quantity × the new unrounded cost. An entry saved before the quantity existed gets its quantity
-                            // from the amount it had (amount / old cost) first.
-                            App\Execute(
-                                "UPDATE {$this->inv} SET quantity = COALESCE(quantity, ROUND(total_amount / {$oldCost})::BIGINT),
-                                        total_amount = ROUND(COALESCE(quantity, ROUND(total_amount / {$oldCost})::BIGINT) * {$newCost}, 2), updated_by = {$by}, updated_at = CURRENT_TIMESTAMP
-                                  WHERE item_code = " . $this->q($code),
-                                'DB'
-                            );
-                        }
-                        App\Execute("UPDATE {$this->t} SET unit_cost = {$newCost}, updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code)
-                            . " AND unit_cost IS DISTINCT FROM {$newCost}", 'DB');
-                    }
-                } elseif (is_array($body['new_item'] ?? null)) {
-                    if (!is_numeric($body['unit_cost'] ?? null) || (float) $body['unit_cost'] <= 0) {
-                        App\Execute('ROLLBACK', 'DB');
-
-                        return ['success' => false, 'message' => 'Cost per unit is required.'];
-                    }
-                    $r = $this->create($body['new_item'] + ['unit_cost' => $body['unit_cost']], $userId);
+                $saved = [];
+                foreach ($lines as $i => $line) {
+                    $r = is_array($line) ? $this->stockLine($line, $rcSql, $risSql, $by, $userId) : ['success' => false, 'message' => 'Invalid item.'];
                     if (empty($r['success'])) {
                         App\Execute('ROLLBACK', 'DB');
 
-                        return $r;
+                        return ['success' => false, 'message' => (count($lines) > 1 ? 'Item ' . ($i + 1) . ': ' : '') . ($r['message'] ?? 'The item could not be saved.')];
                     }
-                    $code    = (string) $r['data']['item_code'];
-                    $created = true;
-                } else {
-                    App\Execute('ROLLBACK', 'DB');
-
-                    return ['success' => false, 'message' => 'Select an item from the list, or enter the details of a new item.'];
+                    $saved[] = $r['data'];
                 }
-                // every input is its own entry (inventory_id is the increment); the item's total is the sum of its entries
-                App\Execute(
-                    "INSERT INTO {$this->inv} (item_code, quantity, total_amount, created_by, updated_by)
-                     SELECT item_code, {$qtySql}, ROUND({$qtySql} * unit_cost, 2), {$by}, {$by} FROM {$this->t} WHERE item_code = " . $this->q($code),
-                    'DB'
-                );
-                $amount = (float) App\ExecuteScalar("SELECT total_amount FROM {$this->inv} WHERE inventory_id = currval(pg_get_serial_sequence('{$this->inv}', 'inventory_id'))", 'DB');
-                $row =['total_amount' => App\ExecuteScalar("SELECT COALESCE(SUM(total_amount), 0) FROM {$this->inv} WHERE item_code = " . $this->q($code), 'DB')];
                 App\Execute('COMMIT', 'DB');
             } catch (\Throwable $e) {
                 App\Execute('ROLLBACK', 'DB');
                 throw $e;
             }
+            $total = round(array_sum(array_column($saved, 'amount')), 2);
+            $n     = count($saved);
 
-            return ['success' => true, 'message' => ($created ? "Supply item {$code} created and " : '') . number_format($amount, 2) . " added to {$code}.",
-                    'data' => ['item_code' => $code, 'created' => $created, 'total_amount' => round((float) ($row['total_amount'] ?? $amount), 2)]];
+            return ['success' => true,
+                    'message' => $n === 1
+                        ? ($saved[0]['created'] ? "Supply item {$saved[0]['item_code']} created and " : '') . number_format($total, 2) . " added to {$saved[0]['item_code']} (RIS No. {$ris})."
+                        : "{$n} items saved under RIS No. {$ris} — total " . number_format($total, 2) . '.',
+                    'data'    => ['ris_no' => $ris, 'items' => $saved, 'total_amount' => $total]];
         } catch (\Throwable $e) {
             App\LogError('SuppliesService::stockIn ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'The supplies could not be saved.'];
         }
+    }
+
+    /**
+     * One line of stockIn(), inside its transaction (a failure returns the message; the caller rolls everything back).
+     * Returns { success, data: { item_code, created, amount } }.
+     */
+    private function stockLine(array $ln, string $rcSql, string $risSql, $by, ?int $userId): array
+    {
+        // the quantity is saved with the entry (the page never shows it): the amount is ALWAYS quantity × the item's unrounded cost per unit
+        $qty = $ln['quantity'] ?? null;
+        if (!is_numeric($qty) || (float) $qty <= 0 || (float) $qty != floor((float) $qty)) {
+            return ['success' => false, 'message' => 'Quantity must be a whole number greater than zero.'];
+        }
+        $qtySql  = number_format((float) $qty, 0, '.', '');       // a whole number
+        $code    = trim((string) ($ln['item_code'] ?? ''));
+        $created = false;
+        if ($code !== '') {
+            if (!App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB')) {
+                return ['success' => false, 'message' => "Item '{$code}' is not in the template."];
+            }
+            // the item code is editable with the name: a changed one renames the template's key (the stock entries follow it — ON UPDATE CASCADE)
+            $newCode = trim((string) ($ln['new_item_code'] ?? ''));
+            if ($newCode !== '' && $newCode !== $code) {
+                if (mb_strlen($newCode) > 50) {
+                    return ['success' => false, 'message' => 'Item code is too long (50 characters at most).'];
+                }
+                if (App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE LOWER(BTRIM(item_code)) = LOWER(" . $this->q($newCode) . ') AND item_code <> ' . $this->q($code), 'DB')) {
+                    return ['success' => false, 'message' => "Item code '{$newCode}' already exists."];
+                }
+                App\Execute("UPDATE {$this->t} SET item_code = " . $this->q($newCode) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code), 'DB');
+                $code = $newCode;
+            }
+            // the name is editable here too: a changed one renames the item in the template (it cannot be the name of another item)
+            if (isset($ln['item_description'])) {
+                $name = trim(preg_replace('/\s+/', ' ', (string) $ln['item_description']));
+                if ($name === '') {
+                    return ['success' => false, 'message' => 'Item name is required.'];
+                }
+                if (mb_strlen($name) > 255) {
+                    return ['success' => false, 'message' => 'Item name is too long (255 characters at most).'];
+                }
+                if ($x = App\ExecuteRow("SELECT item_code FROM {$this->t} WHERE LOWER(BTRIM(item_description)) = LOWER(" . $this->q($name) . ') AND item_code <> ' . $this->q($code), 'DB')) {
+                    return ['success' => false, 'message' => "'{$name}' already exists (item code {$x['item_code']}). The same name cannot be used twice."];
+                }
+                App\Execute("UPDATE {$this->t} SET item_description = " . $this->q($name) . ", updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code)
+                    . ' AND item_description <> ' . $this->q($name), 'DB');
+            }
+            // the cost per unit is editable here: the template keeps the latest one
+            $cost = $ln['unit_cost'] ?? null;
+            if (($cost === null || $cost === '') && (float) App\ExecuteScalar("SELECT COALESCE(unit_cost, 0) FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB') <= 0) {
+                return ['success' => false, 'message' => 'Cost per unit is required.'];
+            }
+            if ($cost !== null && $cost !== '') {
+                if (!is_numeric($cost) || (float) $cost <= 0) {
+                    return ['success' => false, 'message' => 'Cost per unit must be greater than zero.'];
+                }
+                // unrounded: kept to 10 decimals (the page shows 4); plain decimal strings so the SQL never sees 1.0E-5
+                $newCost = number_format((float) $cost, 10, '.', '');
+                $oldCost = number_format((float) App\ExecuteScalar("SELECT COALESCE(unit_cost, 0) FROM {$this->t} WHERE item_code = " . $this->q($code), 'DB'), 10, '.', '');
+                if ((float) $oldCost > 0 && $oldCost !== $newCost) {
+                    // the cost changed: every entry is re-valued — quantity × the new unrounded cost. An entry saved before the quantity existed gets its quantity
+                    // from the amount it had (amount / old cost) first.
+                    App\Execute(
+                        "UPDATE {$this->inv} SET quantity = COALESCE(quantity, ROUND(total_amount / {$oldCost})::BIGINT),
+                                total_amount = ROUND(COALESCE(quantity, ROUND(total_amount / {$oldCost})::BIGINT) * {$newCost}, 2), updated_by = {$by}, updated_at = CURRENT_TIMESTAMP
+                          WHERE item_code = " . $this->q($code),
+                        'DB'
+                    );
+                }
+                App\Execute("UPDATE {$this->t} SET unit_cost = {$newCost}, updated_by = {$by}, updated_at = CURRENT_TIMESTAMP WHERE item_code = " . $this->q($code)
+                    . " AND unit_cost IS DISTINCT FROM {$newCost}", 'DB');
+            }
+        } elseif (is_array($ln['new_item'] ?? null)) {
+            if (!is_numeric($ln['unit_cost'] ?? null) || (float) $ln['unit_cost'] <= 0) {
+                return ['success' => false, 'message' => 'Cost per unit is required.'];
+            }
+            $r = $this->create($ln['new_item'] + ['unit_cost' => $ln['unit_cost']], $userId);
+            if (empty($r['success'])) {
+                return $r;
+            }
+            $code    = (string) $r['data']['item_code'];
+            $created = true;
+        } else {
+            return ['success' => false, 'message' => 'Select an item from the list, or enter the details of a new item.'];
+        }
+        // every input is its own entry (inventory_id is the increment); the item's total is the sum of its entries
+        App\Execute(
+            "INSERT INTO {$this->inv} (item_code, quantity, total_amount, rc_id, ris_no, created_by, updated_by)
+             SELECT item_code, {$qtySql}, ROUND({$qtySql} * unit_cost, 2), {$rcSql}, {$risSql}, {$by}, {$by} FROM {$this->t} WHERE item_code = " . $this->q($code),
+            'DB'
+        );
+        $amount = (float) App\ExecuteScalar("SELECT total_amount FROM {$this->inv} WHERE inventory_id = currval(pg_get_serial_sequence('{$this->inv}', 'inventory_id'))", 'DB');
+
+        return ['success' => true, 'data' => ['item_code' => $code, 'created' => $created, 'amount' => $amount]];
     }
 
     /* ─────────────────────────── Accounting Entries: ONE JEV per month for ALL the categories ─────────────────────────── */
@@ -370,19 +494,46 @@ class SuppliesService
         ];
     }
 
-    /** The amount recorded in a month per category (the entries CREATED from the 1st to the last day of the month): account code => amount. */
+    /**
+     * The entries a month's JEV is made of: created from the 1st to the last day of the month AND not yet taken to the books (jev_id NULL — an issuance) — or, once the month's
+     * JEV exists, the entries that JEV took (jev_id = it), so its report still shows. An entry added after the JEV was created stays an issuance.
+     */
+    private function monthScope(string $month): string
+    {
+        $jev  = $this->jevs()[$this->marker($month)] ?? null;
+        $link = $jev ? 'i.jev_id = ' . (int) $jev['jev_id'] : 'i.jev_id IS NULL';
+
+        return 'i.created_at >= ' . $this->q($month . '-01') . '::date AND i.created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month') AND {$link}";
+    }
+
+    /** The amount recorded in a month per category (see monthScope()): account code => amount. */
     private function monthByCategory(string $month): array
     {
         $out = [];
         foreach (App\ExecuteRows(
             "SELECT t.category, COALESCE(SUM(i.total_amount), 0) AS amount FROM {$this->inv} i JOIN {$this->t} t ON t.item_code = i.item_code
-              WHERE i.created_at >= " . $this->q($month . '-01') . '::date AND i.created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month') GROUP BY t.category",
+              WHERE " . $this->monthScope($month) . ' GROUP BY t.category',
             'DB'
         ) ?: [] as $r) {
             $out[(string) $r['category']] = round((float) $r['amount'], 2);
         }
 
         return $out;
+    }
+
+    /** The GL (parent) account of a posting account: 5-02-03-010-01 -> 5-02-03-010; an account without a sub-account is its own GL. */
+    private function glOf(string $code): string
+    {
+        $p = explode('-', $code);
+
+        return count($p) > 4 ? implode('-', array_slice($p, 0, 4)) : $code;
+    }
+
+    private function glName(string $code): string
+    {
+        $gl = $this->glOf($code);
+
+        return (string) (App\ExecuteScalar('SELECT account_title FROM fims.chart_of_accounts WHERE account_code = ' . $this->q($gl), 'DB') ?: '');
     }
 
     /** GET /supplies/accounting-entries — the SUBMITTED monthly JEVs (one per month, all the categories together), the latest month first. */
@@ -424,7 +575,8 @@ class SuppliesService
             $debits = $credits = $reference = [];
             foreach (self::JEV as $cat => [$name, $dr, $cr]) {
                 $amt = round($by[$cat] ?? 0, 2);
-                $reference[] = ['account' => $cat, 'name' => $name, 'amount' => $amt, 'debit_account' => $dr, 'credit_account' => $cr];
+                $reference[] = ['account' => $cat, 'name' => $name, 'amount' => $amt, 'debit_account' => $dr, 'credit_account' => $cr,
+                                'debit_gl' => $this->glOf($dr), 'debit_gl_name' => $this->glName($dr), 'credit_gl' => $this->glOf($cr), 'credit_gl_name' => $this->glName($cr)];
                 if ($amt <= 0) {
                     continue;
                 }
@@ -433,9 +585,10 @@ class SuppliesService
             }
             // the report of the month (left side of the window): every item with an amount in the month — item code, description, total amount — by category
             $report = App\ExecuteRows(
-                "SELECT t.category, t.item_code, t.item_description, SUM(i.total_amount) AS total_amount FROM {$this->inv} i JOIN {$this->t} t ON t.item_code = i.item_code
-                  WHERE i.created_at >= " . $this->q($month . '-01') . '::date AND i.created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month')
-                  GROUP BY t.category, t.item_code, t.item_description HAVING SUM(i.total_amount) > 0 ORDER BY t.category, LOWER(t.item_description), t.item_code",
+                "SELECT COALESCE(NULLIF(BTRIM(i.ris_no), ''), '') AS ris_no, COALESCE(i.rc_id, '') AS rc_id, COALESCE(rc.rc_name, '') AS rc_name, t.category, SUM(i.total_amount) AS total_amount
+                   FROM {$this->inv} i JOIN {$this->t} t ON t.item_code = i.item_code LEFT JOIN fims.responsibility_code rc ON rc.rc_id = i.rc_id
+                  WHERE " . $this->monthScope($month) . "
+                  GROUP BY 1, 2, 3, t.category HAVING SUM(i.total_amount) > 0 ORDER BY 1, 3, t.category",
                 'DB'
             ) ?: [];
             $accounts = App\ExecuteRows(
@@ -532,6 +685,8 @@ class SuppliesService
             if (!empty($result['success'])) {
                 $jevId = (int) $result['data']['jev_id'];
                 App\Execute('UPDATE fims.journal_entry_vouchers SET doc_ref_no = ' . $this->q($this->marker($month)) . " WHERE jev_id = {$jevId}", 'DB');   // the marker: which month it is for
+                // the JEV takes the month's issuances to the books: they now show in the category lists
+                App\Execute("UPDATE {$this->inv} SET jev_id = {$jevId} WHERE jev_id IS NULL AND created_at >= " . $this->q($month . '-01') . '::date AND created_at < (' . $this->q($month . '-01') . "::date + INTERVAL '1 month')", 'DB');
                 $sub = $voucher->changeJevStatus($jevId, 'FOR_SECTION_CHIEF', $userId);
                 $result['data']['jev_status'] = !empty($sub['success']) ? 'FOR_SECTION_CHIEF' : 'DRAFT';
                 $result['data']['jev_date']   = $jevDate;
