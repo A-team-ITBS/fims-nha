@@ -32,6 +32,22 @@ $app->get('/petty-cash-vouchers/statuses', function ($request, $response, $args)
     }
 })->add($accessMiddleware)->add($jwtMiddleware);
 
+// Replenishment step 1: the totals for one fund over a period (?petty_cash_fund_id=&from=YYYY-MM-DD&to=YYYY-MM-DD).
+$app->get('/petty-cash-vouchers/replenishment-summary', function ($request, $response, $args) use ($PettyCashVoucherService) {
+    try {
+        $p = $request->getQueryParams();
+        // ?pcv_ids=1,2,3 — the PCVs picked for this replenishment (absent = all liquidated ones in the period; present but empty = none).
+        $ids = array_key_exists('pcv_ids', $p) ? array_filter(array_map('intval', explode(',', (string) $p['pcv_ids']))) : null;
+        $result = $PettyCashVoucherService->replenishmentSummary((int) ($p['petty_cash_fund_id'] ?? 0), (string) ($p['from'] ?? ''), (string) ($p['to'] ?? ''), $ids);
+
+        return $response->withJson($result, $result['success'] ? 200 : 400);
+    } catch (\Exception $e) {
+        LogError('GET /petty-cash-vouchers/replenishment-summary ' . $e->getMessage());
+
+        return $response->withJson(['success' => false, 'message' => 'Internal server error'], 500);
+    }
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 // The registry list: page, limit + the filters above. `summary` covers every matching row.
 $app->get('/petty-cash-vouchers/list', function ($request, $response, $args) use ($PettyCashVoucherService, $pettyCashVoucherFilters) {
     try {

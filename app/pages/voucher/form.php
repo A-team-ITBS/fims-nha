@@ -2484,7 +2484,7 @@ async function vf_openForRfa(allocationId) {
  * and a custodian is not a vendor — so they are left for the preparer rather than filled with the office's details
  * standing in for the person's.
  */
-async function vf_openForPcf(fundId) {
+async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
     window.PagePreloader?.show();
     let fund;
     try {
@@ -2506,6 +2506,31 @@ async function vf_openForPcf(fundId) {
     if (!await vf_openForRfa(fund.allocation_id)) return;
     // After the RFA, not before: vf_open(0) clears the claimant on its way through.
     if (fund.officer_name && !$vf('vf-claimant').value.trim()) $vf('vf-claimant').value = fund.officer_name;
+    if (repFrom && repTo) await vf_applyReplenishment({ ...fund, petty_cash_fund_id: fund.petty_cash_fund_id || fundId }, repFrom, repTo, repPcvs);
+}
+
+/**
+ * The Petty Cash Voucher tab's "Create Replenishment DV": the same DV as above, but its amount is what the custodian spent — the
+ * actual amounts paid on the fund's liquidated PCVs in the period (GET petty-cash-vouchers/replenishment-summary) — and its
+ * particulars say what is being replenished. Gross Amount is set and the breakdown re-spreads it over the RFA's lines.
+ */
+async function vf_applyReplenishment(fund, from, to, pcvIds = '') {
+    try {
+        const d = (await vf_getJson('petty-cash-vouchers/replenishment-summary?petty_cash_fund_id=' + Number(fund.petty_cash_fund_id)
+            + '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)
+            + (pcvIds ? '&pcv_ids=' + encodeURIComponent(pcvIds) : ''))).data || {};
+        const amount = Number(d.unreplenished_amount) || 0;
+        if (amount <= 0) { vf_showErrors(['There are no liquidated expenses to replenish in that period.']); return; }
+        const fmt = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+        $vf('vf-particulars').value = `To replenishment of the Petty Cash Fund ${d.pcf_number || fund.pcf_number || ''} for the expenses incurred from ${fmt(from)} to ${fmt(to)}`
+            + ` (${d.unreplenished_count} liquidated PCV${d.unreplenished_count === 1 ? '' : 's'}).`;
+        $vf('vf-gross').value = vf_fmtMoneyVal(amount);
+        vf_lineAmounts = null;
+        vf_renderRfaBreakdown();
+        vf_recalc();
+    } catch (e) {
+        vf_showErrors([e.message]);
+    }
 }
 
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
