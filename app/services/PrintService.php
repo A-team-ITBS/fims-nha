@@ -245,6 +245,19 @@ class PrintService
      * FDF strings are plain "(…)" in Windows-1252 ("₱" → "P"), as the old generators — UTF-16 hex strings leave
      * pdftk-java's multiline fields blank.
      */
+    /**
+     * A form field's value as an FDF "(…)" string's bytes: Windows-1252, "₱" → "P". The typographic dashes, quotes, bullet and
+     * ellipsis become plain ASCII first — pdftk reads the bytes 0x80–0x9F as PDFDocEncoding, where Windows-1252's "–" (0x96) is
+     * "Œ" (a payroll DV's "January 2026 – 1st Cutoff" printed "January 2026 Œ 1st Cutoff").
+     */
+    public static function fdfText(string $value): string
+    {
+        $value = strtr($value, ['₱' => 'P', '–' => '-', '—' => '-', '‘' => "'", '’' => "'", '‚' => ',', '“' => '"', '”' => '"', '„' => '"',
+            '•' => '-', '…' => '...', '™' => 'TM', '€' => 'EUR']);
+
+        return @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
+    }
+
     public static function fillPdfForm(string $template, array $fields, ?string $pages = null): ?string
     {
         $src = self::repoRoot() . '/_shared/template/' . $template;
@@ -258,9 +271,7 @@ class PrintService
         $esc   = static fn ($v) => str_replace(['\\', '(', ')', "\r"], ['\\\\', '\\(', '\\)', ''], $v);
         $lines = [];
         foreach ($fields as $name => $value) {
-            $value   = str_replace('₱', 'P', (string) ($value ?? ''));
-            $value   = @iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
-            $lines[] = '<< /T (' . $esc((string) $name) . ') /V (' . $esc($value) . ') >>';
+            $lines[] = '<< /T (' . $esc((string) $name) . ') /V (' . $esc(self::fdfText((string) ($value ?? ''))) . ') >>';
         }
         $pdftk = static function (array $args) use ($template): bool {
             $bin = getenv('PDFTK_PATH') ?: (strncasecmp(PHP_OS, 'WIN', 3) === 0 ? 'C:/Program Files (x86)/PDFtk Server/bin/pdftk.exe' : 'pdftk');

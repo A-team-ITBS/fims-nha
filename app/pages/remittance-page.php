@@ -39,6 +39,14 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
 #dr-root .dr-toggle { background: none; border: 0; padding: 0 6px 0 0; cursor: pointer; color: inherit; font-size: 12px; }
 #dr-root .dr-sub td { background: var(--afims-surface-subtle, #F4F7FA); font-size: 12.5px; }
 #dr-root .dr-sub td:first-child { padding-left: 34px; }
+/* an agency with both cutoffs: a line per cutoff in its DV / payment / action cells; Create DV's cutoff choice */
+#dr-root .dr-cut-line + .dr-cut-line { margin-top: 4px; }
+#dr-root .dr-cut-line .dr-hint { display: inline; }
+#dr-root .dr-cut-list { display: flex; flex-direction: column; gap: 8px; }
+#dr-root .dr-cut-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--nha-border, #d0d5dd); border-radius: 6px; cursor: pointer; }
+#dr-root .dr-cut-opt:has(input:checked) { border-color: var(--nha-primary, #1d4ed8); box-shadow: 0 0 0 1px var(--nha-primary, #1d4ed8); }
+#dr-root .dr-cut-opt.is-off { opacity: .55; cursor: not-allowed; }
+#dr-root .dr-cut-opt .dr-cut-amt { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 #dr-root .dr-progress { font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
 @media (max-width: 900px) { #dr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
 
@@ -140,6 +148,24 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
         </div>
     </div>
 
+    <!-- Create DV of a Regular month's agency: choose the cutoff -->
+    <div id="dr-cut-overlay" class="nha-overlay">
+        <div class="nha-modal dr-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="dr-cut-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="dr-cut-title">Create DV</h3>
+                <button type="button" class="nha-modal-close" onclick="dr_close('dr-cut-overlay')" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body">
+                <div class="dr-hint" style="margin-bottom:8px;">Which cutoff will this DV pay?</div>
+                <div id="dr-cut-list" class="dr-cut-list"></div>
+            </div>
+            <div class="nha-modal-foot">
+                <button type="button" class="nha-btn nha-btn-outline" onclick="dr_close('dr-cut-overlay')">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="dr-cut-go" disabled>Create DV</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Step form: confirm receipt -->
     <div id="dr-act-overlay" class="nha-overlay">
         <div class="nha-modal dr-modal u-modal-sm" role="dialog" aria-modal="true" aria-labelledby="dr-act-title">
@@ -155,6 +181,22 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-outline" onclick="dr_close('dr-act-overlay')">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="dr-act-save">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- BIR 1601-C preview: fetched and rendered here directly (not the shared print-preview modal — see dr_print1601c()'s
+         own comment) so it works regardless of which tab the shared modal's markup ends up nested in. -->
+    <div id="dr-1601c-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-lg" role="dialog" aria-modal="true" aria-labelledby="dr-1601c-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="dr-1601c-title">BIR Form 1601-C</h3>
+                <button type="button" class="nha-modal-close" onclick="dr_close('dr-1601c-overlay')" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body" style="padding:0;">
+                <div class="nha-loader" id="dr-1601c-loading" style="padding:40px 0;"><div class="nha-spinner-sm"></div> Preparing the BIR 1601-C…</div>
+                <div class="dr-msg" id="dr-1601c-msg" style="margin:16px;"></div>
+                <iframe id="dr-1601c-frame" title="BIR Form 1601-C" style="display:none;width:100%;height:75vh;border:0;"></iframe>
             </div>
         </div>
     </div>
@@ -242,7 +284,7 @@ function dr_render() {
         return;
     }
     body.innerHTML = dr_months.map((m, mi) => {
-        const open = dr_open.has(m.payroll_period_id);
+        const open = dr_open.has(m.key);
         const [cls, txt] = DR_MONTH_STATUS[m.status] || ['nha-bdg-gray', m.status];
         const emp = m.agencies.filter(a => a.agency !== 'INTERNAL').reduce((t, a) => t + Number(a.employee_share || 0), 0);
         const gov = m.agencies.filter(a => a.agency !== 'INTERNAL').reduce((t, a) => t + Number(a.employer_share || 0), 0);
@@ -251,9 +293,7 @@ function dr_render() {
             : `<span class="dr-progress">${m.agency_count} ${Number(m.agency_count) === 1 ? 'agency' : 'agencies'}</span>`;
         const month = `<tr class="dr-month${open ? ' open' : ''}">
                 <td><button type="button" class="dr-toggle" onclick="dr_toggle(${mi})" aria-expanded="${open}" title="Show the agencies">${open ? '▾' : '▸'}</button>
-                    <strong>${dr_esc(m.label)}</strong><div class="dr-hint" style="padding-left:18px;">${dr_headcount(m)} · ${m.payroll_dv_id
-                        ? `Payroll DV <a href="${DR_VOUCHER_URL}?dv=${Number(m.payroll_dv_id)}" class="dr-link nha-mono">${dr_esc(m.payroll_dv_no)}</a>${(m.payroll_rfa_nos || []).length ? ' · RFA ' + m.payroll_rfa_nos.map(dr_esc).join(', ') : ''}`
-                        : 'No payroll DV yet'}</div></td>
+                    <strong>${dr_esc(m.label)}</strong><div class="dr-hint" style="padding-left:18px;">${dr_headcount(m)} · ${dr_payrollDvs(m)}</div></td>
                 <td class="dr-num">${dr_amt(emp)}</td>
                 <td class="dr-num">${dr_amt(gov)}</td>
                 <td class="dr-num"><strong>${dr_peso(m.total)}</strong></td>
@@ -263,34 +303,110 @@ function dr_render() {
                 <td style="white-space:nowrap;">${dr_monthAction(m)}</td>
             </tr>`;
         if (!open) return month;
-        return month + m.agencies.map(a => {
-            // the same agency in the flat list (json.data — dr_openDetail / dr_openStep read it by index): json.months[].agencies are
-            // separate copies after JSON decoding, so match by payroll month + agency (indexOf(a) was always -1)
-            const i = dr_rows.findIndex(x => Number(x.payroll_period_id) === Number(a.payroll_period_id) && x.agency === a.agency);
-            const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
-            const dv = a.remittance_dv_id
-                ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a><div class="dr-hint">${dr_esc(a.remittance_dv_status || '')}</div>`
-                : '—';
-            const paid = (a.status === 'REMITTED' || a.status === 'CONFIRMED')
-                ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}${a.receipt_document_view_url ? ` · <a href="${dr_esc(a.receipt_document_view_url)}" target="_blank" rel="noopener" class="dr-link">Proof ↗</a>` : ''}</div>` : '—';
-            const act = dr_agencyAction(a, i);
-            return `<tr class="dr-sub">
-                <td><a href="#" class="dr-link" title="View the items and employees" onclick="dr_openDetail(${i}); return false;">${dr_esc(a.agency_name)}</a></td>
-                <td class="dr-num">${dr_amt(a.employee_share)}</td>
-                <td class="dr-num">${dr_amt(a.employer_share)}</td>
-                <td class="dr-num">${dr_amt(a.total)}</td>
-                <td>${dv}</td>
-                <td>${['CONFIRMED', 'NOT_REMITTED'].includes(a.status) ? `<span class="nha-bdg ${acls}">${dr_esc(atxt)}</span>` : ''}</td>
-                <td>${paid}</td>
-                <td style="white-space:nowrap;">${act}</td>
-            </tr>`;
-        }).join('');
+        return month + dr_agencyGroups(m).map(g => dr_agencyRow(g)).join('');
     }).join('');
+}
+
+/* The month's payroll DV(s): one per cutoff for a Regular month ("1st Cutoff DV-…"), with their RFA(s). */
+function dr_payrollDvs(m) {
+    const dvs = (m.payroll_dvs || []).filter(d => d.dv_id);
+    if (!dvs.length) return m.has_cutoffs ? `${(m.payroll_dvs || []).map(d => dr_esc(d.cutoff_label || '')).join(' & ')} · no payroll DV yet` : 'No payroll DV yet';
+    const list = dvs.map(d => `${d.cutoff_label ? dr_esc(d.cutoff_label) + ' ' : ''}<a href="${DR_VOUCHER_URL}?dv=${Number(d.dv_id)}" class="dr-link nha-mono">${dr_esc(d.dv_no)}</a>`).join(', ');
+    return `Payroll DV ${list}${(m.payroll_rfa_nos || []).length ? ' · RFA ' + m.payroll_rfa_nos.map(dr_esc).join(', ') : ''}`;
+}
+
+/* The month's agencies, each once: [{agency, agency_name, rows: [its row per cutoff, with i = its index in dr_rows]}] (a month
+   without cutoffs: one row each). json.months[].agencies are copies of json.data's rows, so each is matched back by period + agency. */
+function dr_agencyGroups(m) {
+    const groups = [];
+    m.agencies.forEach(a => {
+        const i = dr_rows.findIndex(x => Number(x.payroll_period_id) === Number(a.payroll_period_id) && x.agency === a.agency);
+        let g = groups.find(x => x.agency === a.agency);
+        if (!g) groups.push(g = { agency: a.agency, agency_name: a.agency_name, rows: [] });
+        g.rows.push({ ...a, i });
+    });
+    return groups;
+}
+
+/* One agency of a month. With one row (no cutoffs, or only one cutoff has it) it reads as before; with both cutoffs the amounts are
+   the month's and each cutoff has its own line (its DV, payment, action) — Create DV asks which cutoff (dr_chooseCutoff). */
+function dr_agencyRow(g) {
+    const sum = k => g.rows.reduce((t, a) => t + Number(a[k] || 0), 0);
+    const tag = a => a.cutoff_label ? `<span class="dr-hint">${dr_esc(a.cutoff_label)}:</span> ` : '';
+    const multi = g.rows.length > 1;
+    const lines = fn => g.rows.map(a => `<div${multi ? ' class="dr-cut-line"' : ''}>${multi ? tag(a) : ''}${fn(a)}</div>`).join('');
+    const dv = lines(a => a.remittance_dv_id
+        ? `<a href="${DR_VOUCHER_URL}?dv=${Number(a.remittance_dv_id)}" class="dr-link nha-mono">${dr_esc(a.remittance_dv_no)}</a>${multi ? ' ' : '<div class="dr-hint">'}${dr_esc(a.remittance_dv_status || '')}${multi ? '' : '</div>'}`
+        : '—');
+    const badge = lines(a => {
+        const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
+        return ['CONFIRMED', 'NOT_REMITTED'].includes(a.status) ? `<span class="nha-bdg ${acls}">${dr_esc(atxt)}</span>` : '';
+    });
+    const paid = lines(a => (a.status === 'REMITTED' || a.status === 'CONFIRMED')
+        ? `${dr_esc(dr_date(a.remittance_date))}<div class="dr-hint">${[a.remittance_method, a.remittance_no, a.receipt_no ? 'OR ' + a.receipt_no : ''].filter(Boolean).map(dr_esc).join(' · ')}${a.receipt_document_view_url ? ` · <a href="${dr_esc(a.receipt_document_view_url)}" target="_blank" rel="noopener" class="dr-link">Proof ↗</a>` : ''}</div>` : '—');
+    // actions: one Create DV for the agency (asks the cutoff when there are two), the rest per cutoff
+    const pending = g.rows.filter(a => a.status === 'PENDING');
+    let act = '';
+    const byCutoff = pending.some(a => a.cutoff);
+    if (pending.length && byCutoff) {
+        act = dr_can.create_dv
+            ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_chooseCutoff(${g.rows[0].i})" title="A DV paying ${dr_esc(g.agency_name)} for one cutoff — you choose which">Create DV</button>`
+            : '<span class="dr-hint">Waiting for Accounting</span>';
+    }
+    act += g.rows.filter(a => !(byCutoff && a.status === 'PENDING')).map(a => {
+        const main = dr_agencyMain(a, a.i);
+        return main ? `<div${multi ? ' class="dr-cut-line"' : ''}>${multi ? tag(a) : ''}${main}</div>` : '';
+    }).join('');
+    act += g.agency === 'BIR' ? dr_bir1601c(g.rows[0]) : '';
+    // the agency name: a link to its items and employees when it has one row; plain with two cutoffs
+    const name = multi
+        ? dr_esc(g.agency_name)
+        : `<a href="#" class="dr-link" title="View the items and employees" onclick="dr_openDetail(${g.rows[0].i}); return false;">${dr_esc(g.agency_name)}</a>${g.rows[0].cutoff_label ? `<div class="dr-hint">${dr_esc(g.rows[0].cutoff_label)} only</div>` : ''}`;
+    return `<tr class="dr-sub">
+        <td>${name}</td>
+        <td class="dr-num">${dr_amt(sum('employee_share'))}</td>
+        <td class="dr-num">${dr_amt(sum('employer_share'))}</td>
+        <td class="dr-num">${dr_amt(sum('total'))}</td>
+        <td>${dv}</td>
+        <td>${badge}</td>
+        <td>${paid}</td>
+        <td style="white-space:nowrap;">${act}</td>
+    </tr>`;
+}
+
+/* Create DV of a Regular month's agency: a dialog lists the month's cutoffs (1st, 2nd) with their amounts — one without the agency
+   yet, or that already has its DV, is shown but can't be picked. Create DV starts the chosen cutoff's remittance DV (dr_startDv). */
+function dr_chooseCutoff(i) {
+    const a0 = dr_rows[i];
+    const rows = dr_rows.filter(x => x.agency === a0.agency && Number(x.fiscal_yr) === Number(a0.fiscal_yr) && Number(x.payroll_month) === Number(a0.payroll_month) && x.cutoff);
+    const opts = [1, 2].map(c => {
+        const x = rows.find(r => Number(r.cutoff) === c);
+        const label = (x && x.cutoff_label) || (c === 1 ? '1st Cutoff' : '2nd Cutoff');
+        if (x && x.status === 'PENDING') {
+            return `<label class="dr-cut-opt"><input type="radio" name="dr-cut" value="${Number(x.payroll_period_id)}">
+                <span><strong>${dr_esc(label)}</strong></span><span class="dr-cut-amt">${dr_peso(x.total)}</span></label>`;
+        }
+        const why = x ? `has DV ${dr_esc(x.remittance_dv_no || '')}` : 'not imported yet';
+        return `<label class="dr-cut-opt is-off"><input type="radio" name="dr-cut" disabled>
+            <span><strong>${dr_esc(label)}</strong><div class="dr-hint">${why}</div></span>${x ? `<span class="dr-cut-amt">${dr_peso(x.total)}</span>` : ''}</label>`;
+    }).join('');
+    $dr('dr-cut-title').textContent = `Create DV — ${a0.agency_name} · ${DR_MONTHS[Number(a0.payroll_month) - 1] || ''} ${Number(a0.fiscal_yr)}`;
+    $dr('dr-cut-list').innerHTML = opts;
+    const go = $dr('dr-cut-go');
+    const picks = [...document.querySelectorAll('#dr-cut-list input[name="dr-cut"]:not(:disabled)')];
+    if (picks.length === 1) picks[0].checked = true;
+    go.disabled = !picks.some(p => p.checked);
+    picks.forEach(p => p.onchange = () => { go.disabled = false; });
+    go.onclick = () => {
+        const p = picks.find(r => r.checked);
+        if (p) dr_startDv(Number(p.value), a0.agency, go);
+    };
+    $dr('dr-cut-overlay').classList.add('open');
 }
 
 function dr_toggle(mi) {
     // one month open at a time: opening another closes the previous; clicking the open one closes it
-    const id = dr_months[mi].payroll_period_id;
+    const id = dr_months[mi].key;
     const wasOpen = dr_open.has(id);
     dr_open.clear();
     if (!wasOpen) dr_open.add(id);
@@ -308,13 +424,53 @@ function dr_monthAction(m) {
 
 /* An agency's action: Create DV (Accounting, no DV yet) → opens the DV form for that agency; Confirm Receipt once remitted.
    The BIR line also has the month's BIR 1601-C (every employee payroll of that calendar month — Bir1601cPrintService). */
-function dr_agencyAction(a, i) {
-    const f1601c = a.agency === 'BIR'
-        ? ` <button type="button" class="nha-btn-act" title="BIR Form 1601-C — the monthly return of taxes withheld on compensation for ${dr_esc(DR_MONTHS[Number(a.payroll_month) - 1] || '')} ${Number(a.fiscal_yr)}" onclick="dr_print1601c(${Number(a.fiscal_yr)}, ${Number(a.payroll_month)})">BIR 1601-C</button>` : '';
-    return dr_agencyMain(a, i) + f1601c;
+function dr_bir1601c(a) {
+    return ` <button type="button" class="nha-btn-act" title="BIR Form 1601-C — the monthly return of taxes withheld on compensation for ${dr_esc(DR_MONTHS[Number(a.payroll_month) - 1] || '')} ${Number(a.fiscal_yr)} (both cutoffs)" onclick="dr_print1601c(${Number(a.fiscal_yr)}, ${Number(a.payroll_month)})">BIR 1601-C</button>`;
 }
-function dr_print1601c(year, month) {
-    if (typeof prp_open === 'function') prp_open({ fiscal_yr: year, month }, { type: 'BIR1601C' });
+/* The shared print-preview modal (readone/print-preview-readone.php) is included once for the whole combined
+   check-disbursement-voucher-page.php (via ftla-page.php's own tab) — its #prp-overlay can end up nested inside
+   that tab's hidden pane, so opening it from here (the Remittances tab) can render invisibly. Rather than touch
+   that shared layout, this fetches the PDF straight through this page's own dr_authFetch()/dr_json() helpers
+   (same ones dr_startDv() / dr_saveStep() already use) and opens it in a new tab — no dependency on prp_open(). */
+let dr_1601cUrl = null;   // blob URL of the last PDF shown, revoked on the next open / page unload
+
+async function dr_print1601c(year, month) {
+    const overlay = $dr('dr-1601c-overlay');
+    const loading = $dr('dr-1601c-loading');
+    const msg = $dr('dr-1601c-msg');
+    const frame = $dr('dr-1601c-frame');
+
+    if (dr_1601cUrl) { URL.revokeObjectURL(dr_1601cUrl); dr_1601cUrl = null; }
+    frame.style.display = 'none';
+    frame.removeAttribute('src');
+    msg.className = 'dr-msg';
+    msg.textContent = '';
+    loading.style.display = '';
+    overlay.classList.add('open');
+
+    try {
+        const pre = await dr_json(await dr_authFetch('print/prefill/bir1601c?year=' + encodeURIComponent(year) + '&month=' + encodeURIComponent(month)));
+        if (!pre.success) throw new Error(pre.message || 'Could not prepare the BIR 1601-C.');
+        const body = Object.assign({ fiscal_yr: year, month: month, format: 'pdf' }, pre.data.editable || {});
+        const pdf = await dr_json(await dr_authFetch('print/bir1601c', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }));
+        if (!pdf.success) throw new Error(pdf.message || 'Could not generate the BIR 1601-C PDF.');
+        const bin = atob(pdf.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        dr_1601cUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        frame.src = dr_1601cUrl;
+        frame.style.display = '';
+    } catch (e) {
+        console.error('dr_print1601c', e);
+        msg.className = 'dr-msg err';
+        msg.textContent = e.message || 'The BIR 1601-C could not be opened. Please try again.';
+    } finally {
+        loading.style.display = 'none';
+    }
 }
 function dr_agencyMain(a, i) {
     if (a.status === 'PENDING') {

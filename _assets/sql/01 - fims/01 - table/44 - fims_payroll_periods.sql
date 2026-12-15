@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS fims.payroll_periods (
     updated_by INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    -- one Regular per month + one per Special name: uq_payroll_periods_month_kind below
+    -- one Regular per month and cutoff + one per Special name: uq_payroll_periods_month_kind_cutoff below
 );
 
 COMMENT ON TABLE fims.payroll_periods IS 'Fiscal year + month combinations for payroll processing cycles';
@@ -64,5 +64,16 @@ COMMENT ON COLUMN fims.payroll_periods.payroll_type IS 'REGULAR | SPECIAL (off-c
 COMMENT ON COLUMN fims.payroll_periods.special_name IS 'A Special payroll''s name, e.g. "PBB 2025" — NULL for the Regular payroll';
 ALTER TABLE fims.payroll_periods DROP CONSTRAINT IF EXISTS payroll_periods_fiscal_yr_payroll_month_key;
 DROP INDEX IF EXISTS fims.uq_payroll_periods_month_type;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_payroll_periods_month_kind
-    ON fims.payroll_periods (fiscal_yr, payroll_month, payroll_type, (UPPER(COALESCE(special_name, ''))));
+
+-- Cutoff (Payroll Management → Import): the Regular payroll is imported twice a month — 1 = 1st cutoff, 2 = 2nd cutoff — each its own
+-- period with its own RFA → DV → JEV and its own remittance DVs per agency (Deductions & Remittances asks which cutoff). There is no
+-- whole-month Regular import anymore; NULL only on Special / CoSW periods and on Regular periods imported before cutoffs.
+ALTER TABLE fims.payroll_periods ADD COLUMN IF NOT EXISTS cutoff SMALLINT;
+ALTER TABLE fims.payroll_periods DROP CONSTRAINT IF EXISTS chk_payroll_periods_cutoff;
+ALTER TABLE fims.payroll_periods ADD CONSTRAINT chk_payroll_periods_cutoff CHECK (cutoff IS NULL OR cutoff IN (1, 2));
+COMMENT ON COLUMN fims.payroll_periods.cutoff IS 'Regular payroll cutoff: 1 = 1st cutoff, 2 = 2nd cutoff (NULL: Special / CoSW, or a Regular period imported before cutoffs)';
+
+-- one period per month + type + Special/CoSW name + cutoff
+DROP INDEX IF EXISTS fims.uq_payroll_periods_month_kind;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payroll_periods_month_kind_cutoff
+    ON fims.payroll_periods (fiscal_yr, payroll_month, payroll_type, (UPPER(COALESCE(special_name, ''))), (COALESCE(cutoff, 0)));

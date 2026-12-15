@@ -13,6 +13,11 @@ $app->get('/supplies/categories', function ($request, $response, $args) use ($Su
     return $response->withJson($SuppliesService->categories());
 })->add($jwtMiddleware);
 
+// The responsibility centers the supplies can be issued to: [{ value (rc_id), code, label (name) }]
+$app->get('/supplies/responsibility-centers', function ($request, $response, $args) use ($SuppliesService) {
+    return $response->withJson($SuppliesService->responsibilityCenters());
+})->add($jwtMiddleware);
+
 // The items and the amount on hand per category: { <account code>: { items, total_amount } }
 $app->get('/supplies/summary', function ($request, $response, $args) use ($SuppliesService) {
     return $response->withJson($SuppliesService->summary());
@@ -28,7 +33,10 @@ $app->get('/supplies/list', function ($request, $response, $args) use ($Supplies
         isset($p['page']) ? (int) $p['page'] : 1,
         isset($p['limit']) ? (int) $p['limit'] : 15,
         (string) ($p['month'] ?? ''),             // YYYY-MM: the total amount of that month's entries
-        filter_var($p['with_amount'] ?? false, FILTER_VALIDATE_BOOLEAN)   // only the items that have an amount (the page's list)
+        filter_var($p['with_amount'] ?? false, FILTER_VALIDATE_BOOLEAN),   // only the items that have an amount (the page's list)
+        (string) ($p['status'] ?? ''),            // 'posted' = taken to the books by a JEV (the category tabs), 'pending' = issuances not yet in a JEV
+        (string) ($p['date_from'] ?? ''),         // YYYY-MM-DD … As of Date: the entries created in that range (the category tabs)
+        (string) ($p['date_to'] ?? '')
     ));
 })->add($jwtMiddleware);
 

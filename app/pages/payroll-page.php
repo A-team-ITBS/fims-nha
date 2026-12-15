@@ -448,11 +448,19 @@ $_pr_api = preg_match('~/api$~', $_pr_api) ? $_pr_api : $_pr_api . '/api';
                     <div class="pr-full">
                         <label for="pr-type">Payroll Type <span class="nha-req">*</span></label>
                         <select id="pr-type">
-                            <option value="REGULAR">Regular Payroll (monthly)</option>
+                            <option value="REGULAR">Regular Payroll (per cutoff)</option>
                             <option value="SPECIAL">Special Payroll (off-cycle)</option>
                             <option value="COSW">CoSW Payroll (Contract of Service Workers)</option>
                         </select>
                         <div class="pr-hint" id="pr-type-hint">Regular and Special use the FIMS MONTHLY PAYROLL template. A Special payroll (PBB, Mid-Year Bonus, Terminal Leave, …) is its own import with its own RFA and DV; its accounts come from the Payroll Setup items of its columns.</div>
+                    </div>
+                    <div class="pr-full" id="pr-cutoff-wrap">
+                        <label for="pr-cutoff">Cutoff <span class="nha-req">*</span></label>
+                        <select id="pr-cutoff">
+                            <option value="1">1st Cutoff</option>
+                            <option value="2">2nd Cutoff</option>
+                        </select>
+                        <div class="pr-hint">The Regular payroll is imported per cutoff — each its own RFA, DV and remittances. The same month and cutoff replaces that import.</div>
                     </div>
                     <div class="pr-full" id="pr-special-wrap" hidden>
                         <label for="pr-special"><span id="pr-special-label">Special Payroll Name</span> <span class="nha-req">*</span></label>
@@ -585,7 +593,8 @@ async function pr_load() {
                 ? `<button type="button" class="nha-btn-act" ${green} title="Continue this month's RFA ${pr_esc(r.rfa_no || '')} and submit it for approval" onclick="pr_openRfa(${Number(r.rfa_id)})">Create RFA</button>`
                 : `<span class="nha-text-muted" title="The RFA is being reviewed (Memo Request → RFA/LAA). Create DV appears once it is Approved.">Awaiting approval</span>`;
             return `<tr>
-                <td><strong>${pr_esc(r.month_name)}</strong>${r.payroll_type !== 'REGULAR' ? `<div class="pr-hint">${r.payroll_type === 'COSW' ? 'CoSW' : 'Special'}: ${pr_esc(r.special_name || '')}</div>` : ''}</td>
+                <td><strong>${pr_esc(r.month_name)}</strong>${r.payroll_type !== 'REGULAR' ? `<div class="pr-hint">${r.payroll_type === 'COSW' ? 'CoSW' : 'Special'}: ${pr_esc(r.special_name || '')}</div>`
+                    : Number(r.cutoff) ? `<div class="pr-hint">${Number(r.cutoff) === 1 ? '1st' : '2nd'} Cutoff</div>` : ''}</td>
                 <td>${pr_esc(r.fiscal_yr)}</td>
                 <td>${pr_esc(pr_date(r.imported_at))}${r.imported_by_name ? `<div class="pr-hint">by ${pr_esc(r.imported_by_name)}</div>` : ''}</td>
                 <td>${status}</td>
@@ -666,13 +675,14 @@ function pr_openRfa(allocationId) {
 // Payroll Type: Regular, or Special with its name (the names used before are suggested — pr-special-list, from the list)
 // A CoSW payroll: the CoSW payroll template (ID NO., TIN, SALARY, EWT …), one import per cut-off — named like a Special one.
 const PR_TYPE_HINT = {
-    REGULAR: 'The FIMS MONTHLY PAYROLL template: the Regular payroll of the month — one per month.',
+    REGULAR: 'The FIMS MONTHLY PAYROLL template: the Regular payroll — two per month, the 1st and the 2nd cutoff.',
     SPECIAL: 'Same template as the Regular payroll. A Special payroll (PBB, Mid-Year Bonus, Terminal Leave, …) is its own import with its own RFA and DV; its accounts come from the Payroll Setup items of its columns.',
     COSW:    'The CoSW payroll template (ID NO., TIN, SALARY, EWT 10/5/2%, PT 3% …). Paid as Other Professional Services (5-02-11-990, MOOE) — budget it there. No government share; not in the Annualization / BIR 2316. Its withholding tax is remitted through the Remittance List (DV Processing), per worker and ATC.',
 };
 function pr_typeNote() {
     const type = $pr('pr-type').value, named = type !== 'REGULAR';
     $pr('pr-special-wrap').hidden = !named;
+    $pr('pr-cutoff-wrap').hidden = named;   // the cutoff: Regular only
     $pr('pr-type-hint').textContent = PR_TYPE_HINT[type] || '';
     $pr('pr-special-label').textContent = type === 'COSW' ? 'CoSW Cut-off' : 'Special Payroll Name';
     $pr('pr-file-hint').textContent = (type === 'COSW' ? 'The CoSW payroll template' : 'The Regular FIMS MONTHLY PAYROLL template')
@@ -688,6 +698,7 @@ function pr_open() {
     pr_yearOptions($pr('pr-year'), false);   // current / next fiscal year
     $pr('pr-year').value = String(now.getFullYear());
     $pr('pr-type').value = 'REGULAR';
+    $pr('pr-cutoff').value = now.getDate() <= 15 ? '1' : '2';   // the cutoff of today's date — change it if needed
     $pr('pr-special').value = '';
     pr_typeNote();
     $pr('pr-file').value = '';
@@ -730,6 +741,7 @@ function pr_formData(replace) {
     fd.append('payroll_year', $pr('pr-year').value);
     fd.append('payroll_type', $pr('pr-type').value);
     if ($pr('pr-type').value !== 'REGULAR') fd.append('special_name', $pr('pr-special').value.trim());
+    else fd.append('cutoff', $pr('pr-cutoff').value);
     if (replace) fd.append('replace', '1');
     return fd;
 }
@@ -1273,7 +1285,7 @@ function pr_boot() {
     $pr('pr-save').addEventListener('click', pr_import);
     $pr('pr-file-clear').addEventListener('click', pr_clearFile);
     // choosing the file / month / year previews right away (when a file is chosen) — no Preview button needed
-    ['pr-type', 'pr-special', 'pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
+    ['pr-type', 'pr-cutoff', 'pr-special', 'pr-month', 'pr-year', 'pr-file'].forEach(id => $pr(id).addEventListener('change', () => {
         if (id === 'pr-type') pr_typeNote();
         pr_resetPreview();
         if ($pr('pr-file').files.length) pr_preview();

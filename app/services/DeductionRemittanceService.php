@@ -152,7 +152,7 @@ class DeductionRemittanceService
             $months = $this->groupMonths($out);
             if (!empty($f['status'])) {
                 $months = array_values(array_filter($months, fn ($m) => $m['status'] === $f['status']));
-                $keep   = array_flip(array_column($months, 'payroll_period_id'));
+                $keep   = array_flip(array_merge([], ...array_column($months, 'payroll_period_ids')));
                 $out    = array_values(array_filter($out, fn ($r) => isset($keep[$r['payroll_period_id']])));
             }
 
@@ -188,7 +188,7 @@ class DeductionRemittanceService
             if (!isset(self::AGENCIES[$agency])) {
                 return ['success' => false, 'message' => 'Unknown agency.'];
             }
-            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type, special_name FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type, special_name, cutoff FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             if (!$p) {
                 return ['success' => false, 'httpCode' => 404, 'message' => 'Payroll month not found.'];
             }
@@ -522,7 +522,7 @@ class DeductionRemittanceService
                 return ['success' => false, 'message' => $err];
             }
             $periodId = (int) $rem['payroll_period_id'];
-            $p        = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type, special_name FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
+            $p        = App\ExecuteRow("SELECT fiscal_yr, payroll_month, payroll_type, special_name, cutoff FROM {$this->tPeriod} WHERE payroll_period_id = {$periodId}", 'DB');
             $label    = PayrollManagementService::periodLabel($p);
             $group    = [$rem];   // one agency per remittance DV
             $byAcct = [];
@@ -661,7 +661,7 @@ class DeductionRemittanceService
     {
         try {
             $row = App\ExecuteRow(
-                "SELECT rm.payroll_remittance_id, rm.remittance_agency, rm.total_amount, rm.due_date, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name
+                "SELECT rm.payroll_remittance_id, rm.remittance_agency, rm.total_amount, rm.due_date, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff
                    FROM {$this->table} rm JOIN {$this->tPeriod} p ON p.payroll_period_id = rm.payroll_period_id
                   WHERE rm.disbursement_voucher_id = {$dvId} AND rm.remittance_status <> 'CANCELLED' LIMIT 1",
                 'DB'
@@ -789,14 +789,14 @@ class DeductionRemittanceService
     private function agencyTotals(string $periodWhere): array
     {
         $rows = App\ExecuteRows(
-            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, i.category, ri.account_code,
+            "SELECT p.payroll_period_id, p.fiscal_yr, p.payroll_month, p.payroll_type, p.special_name, p.cutoff, i.category, ri.account_code,
                     SUM(ri.amount) AS amount, COUNT(DISTINCT r.employee_id) AS employees, COUNT(DISTINCT i.payroll_item_id) AS items
                FROM {$this->tPeriod} p
                JOIN {$this->tRecord} r ON r.payroll_period_id = p.payroll_period_id
                JOIN {$this->tLine} ri ON ri.payroll_record_id = r.payroll_record_id
                JOIN {$this->tItem} i ON i.payroll_item_id = ri.payroll_item_id
               WHERE {$periodWhere} AND i.category IN ('DEDUCTION', 'REFUND', 'EMPLOYER_SHARE')
-              GROUP BY p.payroll_period_id, p.payroll_type, p.special_name, i.category, ri.account_code",
+              GROUP BY p.payroll_period_id, p.payroll_type, p.special_name, p.cutoff, i.category, ri.account_code",
             'DB'
         ) ?: [];
         $g = [];
@@ -806,7 +806,9 @@ class DeductionRemittanceService
                 continue;
             }
             $key = $r['payroll_period_id'] . '|' . $agency;
+            $cut = (int) ($r['payroll_type'] === PayrollManagementService::REGULAR ? ($r['cutoff'] ?? 0) : 0);
             $g[$key] ??= ['payroll_period_id' => (int) $r['payroll_period_id'], 'fiscal_yr' => (int) $r['fiscal_yr'], 'payroll_month' => (int) $r['payroll_month'],
+                'payroll_type' => $r['payroll_type'], 'cutoff' => $cut ?: null, 'cutoff_label' => PayrollManagementService::CUTOFFS[$cut] ?? null,
                 'label' => PayrollManagementService::periodLabel($r), 'month_name' => self::MONTHS[(int) $r['payroll_month']] ?? '',
                 'agency' => $agency, 'agency_name' => self::AGENCIES[$agency], 'employee_share' => 0.0, 'employer_share' => 0.0, 'employees' => 0, 'items' => 0];
             $g[$key][$kind === 'EMPLOYER' ? 'employer_share' : 'employee_share'] += $signed;
@@ -821,7 +823,8 @@ class DeductionRemittanceService
         }
         unset($x);
         $g = array_values(array_filter($g, fn ($x) => abs($x['total']) >= 0.005));
-        usort($g, fn ($a, $b) => [$b['fiscal_yr'], $b['payroll_month'], $order[$a['agency']]] <=> [$a['fiscal_yr'], $a['payroll_month'], $order[$b['agency']]]);
+        // newest month first; within it by agency, then 1st cutoff before 2nd
+        usort($g, fn ($a, $b) => [$b['fiscal_yr'], $b['payroll_month'], $order[$a['agency']], (int) $a['cutoff']] <=> [$a['fiscal_yr'], $a['payroll_month'], $order[$b['agency']], (int) $b['cutoff']]);
 
         return $g;
     }
@@ -931,19 +934,33 @@ class DeductionRemittanceService
      */
     private function groupMonths(array $rows): array
     {
+        // a Regular payroll's 1st and 2nd cutoff are two periods but ONE month here: its agencies list both cutoffs' rows (the page
+        // shows each agency once and its Create DV asks which cutoff); a Special / CoSW payroll (or a Regular one from before
+        // cutoffs) is its own entry. `key` identifies the entry; payroll_period_ids are its periods; payroll_dvs their payroll DVs.
         $months = [];
         foreach ($rows as $r) {
-            $id = $r['payroll_period_id'];
-            $months[$id] ??= ['payroll_period_id' => $id, 'fiscal_yr' => $r['fiscal_yr'], 'payroll_month' => $r['payroll_month'],
-                'label' => $r['label'], 'employees' => 0, 'total' => 0.0, 'agencies' => [],
+            $id  = (int) $r['payroll_period_id'];
+            $key = !empty($r['cutoff']) ? 'R-' . $r['fiscal_yr'] . '-' . $r['payroll_month'] : 'P-' . $id;
+            $months[$key] ??= ['key' => $key, 'payroll_period_id' => $id, 'payroll_period_ids' => [], 'fiscal_yr' => $r['fiscal_yr'],
+                'payroll_month' => $r['payroll_month'], 'has_cutoffs' => !empty($r['cutoff']),
+                'label' => !empty($r['cutoff']) ? (self::MONTHS[(int) $r['payroll_month']] ?? '') . ' ' . $r['fiscal_yr'] : $r['label'],
+                'employees' => 0, 'total' => 0.0, 'agencies' => [], 'payroll_dvs' => [],
                 'payroll_dv_id' => $r['payroll_dv_id'], 'payroll_dv_no' => $r['payroll_dv_no'], 'payroll_dv_status' => $r['payroll_dv_status']];
-            $months[$id]['agencies'][] = $r;
-            $months[$id]['employees'] = max($months[$id]['employees'], (int) $r['employees']);
-            if ($r['agency'] !== 'INTERNAL') {
-                $months[$id]['total'] += (float) $r['total'];
+            $m = &$months[$key];
+            if (!in_array($id, $m['payroll_period_ids'], true)) {
+                $m['payroll_period_ids'][] = $id;
+                $m['payroll_dvs'][] = ['payroll_period_id' => $id, 'cutoff' => $r['cutoff'] ?? null, 'cutoff_label' => $r['cutoff_label'] ?? null,
+                    'dv_id' => $r['payroll_dv_id'], 'dv_no' => $r['payroll_dv_no'], 'dv_status' => $r['payroll_dv_status']];
             }
+            $m['agencies'][] = $r;
+            $m['employees'] = max($m['employees'], (int) $r['employees']);
+            if ($r['agency'] !== 'INTERNAL') {
+                $m['total'] += (float) $r['total'];
+            }
+            unset($m);
         }
         foreach ($months as &$m) {
+            usort($m['payroll_dvs'], fn ($a, $b) => (int) $a['cutoff'] <=> (int) $b['cutoff']);
             $remit = array_values(array_filter($m['agencies'], fn ($a) => $a['agency'] !== 'INTERNAL'));
             $n     = count($remit);
             $cnt   = fn (array $st) => count(array_filter($remit, fn ($a) => in_array($a['status'], $st, true)));
@@ -953,11 +970,12 @@ class DeductionRemittanceService
             $m['remitted_count']  = $cnt(['REMITTED', 'CONFIRMED']);
             $m['confirmed_count'] = $cnt(['CONFIRMED']);
             $m['missing_dv']      = $n - $m['with_dv'];
-            $ref = $this->payrollRef((int) $m['payroll_period_id']);   // for reference: the month's payroll DV and its RFA
-            $m['payroll_rfa_nos'] = $ref['payroll_rfa_nos'];
+            // for reference: the payroll DV(s) and their RFA(s)
+            $m['payroll_rfa_nos'] = array_values(array_unique(array_merge([], ...array_map(
+                fn ($pid) => $this->payrollRef((int) $pid)['payroll_rfa_nos'] ?? [], $m['payroll_period_ids']))));
             // the payroll's whole headcount and kind — `employees` above counts only those with a deduction to remit (the page shows "1 of 5 workers with deductions")
-            $pp = App\ExecuteRow("SELECT p.payroll_type, (SELECT COUNT(*) FROM {$this->tRecord} r WHERE r.payroll_period_id = p.payroll_period_id) AS n
-                                    FROM fims.payroll_periods p WHERE p.payroll_period_id = " . (int) $m['payroll_period_id'], 'DB') ?: [];
+            $pp = App\ExecuteRow("SELECT MAX(p.payroll_type) AS payroll_type, (SELECT COUNT(DISTINCT r.employee_id) FROM {$this->tRecord} r WHERE r.payroll_period_id IN (" . implode(', ', $m['payroll_period_ids']) . ")) AS n
+                                    FROM fims.payroll_periods p WHERE p.payroll_period_id IN (" . implode(', ', $m['payroll_period_ids']) . ')', 'DB') ?: [];
             $m['payroll_employees'] = (int) ($pp['n'] ?? $m['employees']);
             $m['is_cosw'] = ($pp['payroll_type'] ?? '') === 'COSW';
             $m['status'] = match (true) {

@@ -61,6 +61,8 @@ if (!isset($_vf_showBoxA)) {
 #vf-root .vf-bb td { padding: 8px 6px; }
 #vf-root .vf-bb thead th { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-bb input.vf-bb-amt { text-align: right; font-variant-numeric: tabular-nums; }
+/* read-only figures look like plain values, not boxes to type in */
+#vf-root .vf-bb input[readonly] { border-color: transparent; background: transparent; box-shadow: none; outline: none; cursor: default; caret-color: transparent; text-align: right; font-weight: 600; padding-left: 0; padding-right: 0; }
 #vf-root .vf-bb tr.vf-bb-total td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-bottom: none; }
 #vf-root .vf-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 #vf-root .vf-span2 { grid-column: span 2; }
@@ -675,19 +677,19 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      Available Amount follows. Not saved with the voucher yet. ══ -->
                 <div class="vf-doc-section" id="vf-sec-box-b"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
                     <p class="vf-doc-section-hdr">Obligation (Box B)</p>
-                    <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records. FMD checks each figure and may correct it.</p>
+                    <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records — read only.</p>
                     <div class="vf-card vf-bb-card">
                         <table class="vf-ledger vf-bb">
                             <thead><tr><th style="width:56px;text-align:left;">Line</th><th style="text-align:left;">Item</th><th style="text-align:right;width:46%;">Amount / Value</th></tr></thead>
                             <tbody>
-                                <tr><td>1</td><td>Program Source</td><td><input type="text" id="vf-bb-source" autocomplete="off"></td></tr>
-                                <tr><td>2</td><td>Approved COB</td><td><input type="text" id="vf-bb-cob" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
-                                <tr><td>3</td><td>Less: Obligated for the Year</td><td><input type="text" id="vf-bb-obl" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>1</td><td>Program Source</td><td><input type="text" id="vf-bb-source" autocomplete="off" readonly tabindex="-1"></td></tr>
+                                <tr><td>2</td><td>Approved COB</td><td><input type="text" id="vf-bb-cob" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
+                                <tr><td>3</td><td>Less: Obligated for the Year</td><td><input type="text" id="vf-bb-obl" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
                                 <tr class="vf-bb-total"><td>4</td><td>Available Amount</td><td class="vf-l-val" id="vf-bb-avail">₱ 0.00</td></tr>
-                                <tr><td>5</td><td>Disbursement for the year</td><td><input type="text" id="vf-bb-disb" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>5</td><td>Disbursement for the year</td><td><input type="text" id="vf-bb-disb" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
                                 <tr><td>6</td><td>Add: This Current DV</td><td class="vf-l-val" id="vf-bb-dvamt">₱ 0.00</td></tr>
                                 <tr class="vf-bb-total"><td>7</td><td>Total</td><td class="vf-l-val" id="vf-bb-total">₱ 0.00</td></tr>
-                                <tr><td>8</td><td>Source of Fund</td><td><input type="text" id="vf-bb-fund" autocomplete="off"></td></tr>
+                                <tr><td>8</td><td>Source of Fund</td><td><input type="text" id="vf-bb-fund" autocomplete="off" readonly tabindex="-1"></td></tr>
                             </tbody>
                         </table>
                         <p class="vf-hint" id="vf-bb-note" style="margin:8px 0 0;"></p>
@@ -1208,6 +1210,7 @@ function vf_previewDv() {
         } : null,
         accountant_name: $vf('vf-ac-name').value.trim(),
         typed_signers: true,
+        hide_fmd: !VF_SHOW_BOX_B, hide_acct: !VF_SHOW_ACCT,   // the preview shows only the boxes of the user's own cards
         gross_amount: gross,
         net_amount: Math.max(0, gross - vf_totalDeductions() - withheld),
         deductions, atc_lines,
@@ -3281,6 +3284,10 @@ async function vf_loadExisting() {
     $vf('vf-status').textContent    = $vf('vf-status-doc').textContent = dv.status;
     $vf('vf-dv-date').value         = String(dv.dv_date).slice(0, 10);
     $vf('vf-book').value            = dv.jev?.book_id || '';
+    $vf('vf-cert-name').value  = dv.cert_officer_name  || '';   // the certifying officers saved earlier (Box A / Funds / Accounting)
+    $vf('vf-cert-title').value = dv.cert_officer_title || '';
+    $vf('vf-fc-name').value    = dv.fmd_officer_name   || '';
+    $vf('vf-ac-name').value    = dv.accountant_name    || '';
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -3496,6 +3503,15 @@ function vf_submit() {
     return vf_save(vf_dvRemit ? 'FOR_ACCOUNTING' : 'FOR_FMD_REVIEW');
 }
 
+/* The certifying officers typed in the cards this user sees (a card that is not shown sends nothing, so it can't blank what another office saved). */
+function vf_signers() {
+    const o = {};
+    if (VF_SHOW_BOX_A) { o.cert_officer_name = $vf('vf-cert-name').value.trim(); o.cert_officer_title = $vf('vf-cert-title').value.trim(); }
+    if (VF_SHOW_BOX_B) o.fmd_officer_name = $vf('vf-fc-name').value.trim();
+    if (VF_SHOW_ACCT)  o.accountant_name  = $vf('vf-ac-name').value.trim();
+    return o;
+}
+
 async function vf_save(status) {
     if (vf_saving) return;
     vf_showErrors([]);
@@ -3537,6 +3553,7 @@ async function vf_save(status) {
         payroll_remittance_id : vf_remittanceId,
         admin_fee_id          : vf_adminFeeId,
         remit_period          : vf_dvRemit ? vf_dvRemit.period : null,
+        signers               : vf_signers(),   // the certifying officers typed in the role cards — saved with the voucher, printed at the next steps
         status,
     };
 
@@ -3631,6 +3648,7 @@ function vf_liveFormatMoney(el) {
    Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
    (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
    unrelated re-render. Available Amount is always Approved COB - Obligated. */
+const VF_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;   // Originating / superadmin only (see the top of this file)
 const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
 const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)
 let vf_boxBKey = '', vf_boxBSeq = 0;
@@ -3682,10 +3700,10 @@ async function vf_refreshBoxB() {
         $vf('vf-bb-fund').value = d.source_of_fund || '';
         vf_renderFundSource(d.fund_saro);
         const n = (d.lines || []).length;
-        $vf('vf-bb-note').textContent = n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The selected RFA has no COB line to read the figures from — type them in.';
+        $vf('vf-bb-note').textContent = n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The selected RFA has no COB line to read the figures from.';
         vf_boxBRecalc();
     } catch (e) {
-        if (seq === vf_boxBSeq) $vf('vf-bb-note').textContent = 'Could not load the figures — type them in.';
+        if (seq === vf_boxBSeq) $vf('vf-bb-note').textContent = 'Could not load the figures.';
     }
 }
 
