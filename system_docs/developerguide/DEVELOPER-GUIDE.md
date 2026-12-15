@@ -321,7 +321,9 @@ the opt-in `.nha-legacy` form kit → token wiring.
 | Parent row with child rows that open and close | chevron `<button class="nha-row-toggle [collapsed]">` (spacer `nha-row-toggle-spacer` on a row without children); the page toggles `.collapsed` and the child rows' `hidden` |
 | Column widths that must hold while rows are hidden / shown | `nha-tbl nha-tbl-fixed` (fixed layout, headers and cells wrap); set the widths in the page's `<style>` |
   | Tabs | `nha-tabs` / `nha-tab` + panels `nha-panel` (`.active` shows it) |
+  | A row with one action only (e.g. View on Income and Expense Monitoring, COB, RFA / LAA) | a plain `<button class="nha-btn-act view">` with the eye icon and "View" in the cell — no Actions drop-down for a single item |
   | Dropdown menu (e.g. Print ▾) | `nha-tools-menu` + `nha-tools-dropdown` (`.open`; `position: fixed`, place it under the button from JS as `ftla-page.php` does) + `nha-menu-item` (Delete: `nha-menu-danger`, or the older `danger`, red on hover only; a switched-off item: the `disabled` attribute) |
+  | A negative amount | the financial statements (Income Statement, Balance Sheet, Trial Balance, GL, Cash Flow, FAR reports …) write it in **( )**, Excel `#,##0.00;(#,##0.00)`; the monitoring pages (Income and Expense Monitoring since 2026-12-15, Fund Utilization, Status of Fund …) with a **minus sign**, red on screen (`u-text-danger`), Excel `#,##0.00;-#,##0.00;"-"` |
   | Green Add / Create button in the page banner | `nha-btn-hdr nha-btn-hdr-green` (a second action: `nha-btn-hdr-blue`) |
 | A client-side pager under a table (e.g. Income and Expense Monitoring, Expense Processing) | `nha-pag-wrap` › `nha-pag-info` + `nha-pag-btns` › `nha-pag-btn` (`.active`, `.disabled`); set `hidden` on `nha-pag-btns` when there is one page only (the shared `[hidden]` rule hides it) — not inline-styled buttons |
 | Wrapper of an included form / modal (`form/*.php`) | `<div class="nha-root nha-root-embed">` — scopes the `.nha-root` styles without padding or background (not `style="padding:0;background:none"`) |
@@ -1354,7 +1356,9 @@ Read-only cost accumulation per **Program › Sub-Program › Region › Project
 | API | `app/routes/project_costing.php`: `GET /project-costing/filters`, `GET /project-costing/summary` (tree + totals), `GET /project-costing/project/{code}` |
 | Service | `app/services/ProjectCostingService.php` |
 
-- `projectRows()` runs a few grouped queries keyed by `project_code` and merges them: budget (Approved `budget_req` lines, `BudgetLineBalanceSql::revisedExpr()`),
+- `projectRows()` runs a few grouped queries keyed by `project_code` and merges them: budget (approved lines, `BudgetLineBalanceSql::revisedExpr()`; "approved" = `APPROVED_LINE_SQL`, the same rule as COB Monitoring's
+  `CobService::conditions()`: a CO / project line once `budget_req.program_submitted_at` is set, a COE line when `budget_req.status_id` = Approved.
+  Before 2026-12-15 it needed status Approved, so a CO-only request (status stays Draft) showed no Approved Budget; the fiscal-year filter uses the same rule),
   RFA / LAA (`blockRowsSql()`: Approved, not-deleted allocation blocks, amount = Σ `requested_amount` of `line_transaction`), DVs (`dvShareSql()`:
   each live DV × each block it cites, `ratio` = the block's share of the DV's blocks, `share` = gross × ratio; Admin Fee / CANCELLED / REJECTED left out,
   DRAFT not counted), posted GL cost (`costAccountSql()`: 5-… and 1-… except 1-01 / 1-03; DV JEVs × ratio + standalone JEVs with `general_ledger.project_code`),
