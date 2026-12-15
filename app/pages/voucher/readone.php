@@ -106,6 +106,8 @@ if (!isset($_vf_showBoxA)) {
 #vr-root .vr-rc-tbl td:last-child { width: 46%; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 #vr-root .vr-rc-tbl td:last-child input { width: 100%; box-sizing: border-box; font: inherit; font-weight: 400; padding: 8px 12px; border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; background: var(--afims-surface, #fff); color: var(--afims-text, #1e293b); }
 #vr-root .vr-rc-tbl td:last-child input.vr-rc-amt { text-align: right; font-variant-numeric: tabular-nums; }
+/* read-only figures (Obligation, Box B) look like plain values, not boxes to type in */
+#vr-root .vr-rc-tbl td:last-child input[readonly] { border-color: transparent; background: transparent; box-shadow: none; outline: none; cursor: default; caret-color: transparent; text-align: right; font-weight: 600; padding-left: 0; padding-right: 0; }
 #vr-root .vr-rc-tbl tr.vr-rc-total td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); }
 #vr-root .vr-rc-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: var(--fs-base); cursor: pointer; }
 #vr-root .vr-rc-check:first-child { margin-top: 0; }
@@ -412,6 +414,7 @@ const VR_SHOW_ACCT  = <?= $_vf_showAcct ? 'true' : 'false' ?>;
 // FMD's Obligation / Object Code / Funds Certification cards: FMD (and superadmin) fill them in; Accounting, the next step, sees them as FMD left them (read-only)
 const VR_SEE_BOX_B  = VR_SHOW_BOX_B || VR_SHOW_ACCT;
 const VR_RO_BOX_B   = !VR_SHOW_BOX_B;
+const VR_RO_OBL     = true;   // the Obligation (Box B) figures come from the COB / RFA records — nobody types them
 const $vr = id => document.getElementById(id);
 let vr_id  = 0;
 let vr_dv  = null;
@@ -969,11 +972,11 @@ function vr_rcBbVal(k) {
     return { source: d.program_source || '', fund: d.source_of_fund || '', cob: vr_fmtNum(d.approved_cob), obl: vr_fmtNum(d.obligated), disb: vr_fmtNum(d.disbursement) }[k] ?? '';
 }
 function vr_rcBoxBHtml(dv) {
-    const num = (k, id) => `<input type="text" id="${id}" class="vr-rc-amt" data-rc="bb_${k}" data-money="1" inputmode="decimal" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" ${VR_RO_BOX_B ? 'readonly tabindex="-1"' : ''} oninput="vr_rcInput(this)" onchange="vr_rcMoney(this)">`;
-    const txt = (k, id) => `<input type="text" id="${id}" data-rc="bb_${k}" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" ${VR_RO_BOX_B ? 'readonly tabindex="-1"' : ''} oninput="vr_rcInput(this)">`;
+    const num = (k, id) => `<input type="text" id="${id}" class="vr-rc-amt" data-rc="bb_${k}" data-money="1" inputmode="decimal" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" ${VR_RO_OBL ? 'readonly tabindex="-1"' : ''} oninput="vr_rcInput(this)" onchange="vr_rcMoney(this)">`;
+    const txt = (k, id) => `<input type="text" id="${id}" data-rc="bb_${k}" autocomplete="off" value="${vr_esc(vr_rcBbVal(k))}" ${VR_RO_OBL ? 'readonly tabindex="-1"' : ''} oninput="vr_rcInput(this)">`;
     return `<div class="vr-doc-section" id="vr-rc-box-b">
         <p class="vr-doc-section-hdr">Obligation (Box B)</p>
-        <p class="vr-hint" style="margin:0 0 10px;">${VR_RO_BOX_B ? 'As FMD certified it — from the COB and RFA records.' : 'Filled in by FIMS from the COB and RFA records. FMD checks each figure and may correct it.'}</p>
+        <p class="vr-hint" style="margin:0 0 10px;">Filled in by FIMS from the COB and RFA records — read only.</p>
         <div class="vr-card"><table class="vr-rc-tbl"><tbody>
             <tr><td>1</td><td>Program Source</td><td>${txt('source', 'vr-bb-source')}</td></tr>
             <tr><td>2</td><td>Approved COB</td><td>${num('cob', 'vr-bb-cob')}</td></tr>
@@ -1105,7 +1108,7 @@ async function vr_rcInit(dv) {
         ['source', 'cob', 'obl', 'disb', 'fund'].forEach(k => { const el = document.querySelector(`#vr-rc-box-b [data-rc="bb_${k}"]`); if (el && vr_rcGet('bb_' + k) === undefined) el.value = vr_rcBbVal(k); });
         const n = (vr_rcBb?.lines || []).length;
         const note = $vr('vr-bb-note');
-        if (note) note.textContent = !ids.length ? '' : n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The RFA has no COB line to read the figures from — type them in.';
+        if (note) note.textContent = !ids.length ? '' : n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The RFA has no COB line to read the figures from.';
         vr_rcRefresh();
     };
     if (!ids.length) return;
@@ -1119,7 +1122,7 @@ async function vr_rcInit(dv) {
         fill();
     } catch (e) {
         const note = $vr('vr-bb-note');
-        if (note) note.textContent = 'Could not load the figures — type them in.';
+        if (note) note.textContent = 'Could not load the figures.';
     }
 }
 
