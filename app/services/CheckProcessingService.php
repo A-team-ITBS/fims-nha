@@ -609,6 +609,18 @@ class CheckProcessingService
     // — backs the Prepare Check modal's cash-check alert; it is not what
     // blocks saveCheck() (see that method's own, separately-queried soft
     // check).
+    // Live available balance of one bank account — the Cash Position page's own figure (opening/prior
+    // closing + today's posted GL receipts − disbursements − restricted), not the last stored
+    // cash_position row's, which is only the beginning balance until something rewrites it. Null if
+    // Cash Position can't resolve the account.
+    private function liveAvailableBalance(int $bankAccountId): ?float
+    {
+        $res = json_decode((string) (new CashPositionService())->getUpdatesList(['bank_account_id' => $bankAccountId]), true);
+        $row = $res['data'][0] ?? null;
+
+        return $row ? (float) $row['available_balance'] : null;
+    }
+
     public function getCashAvailability($bankAccountId)
     {
         $bankAccountId = (int) $bankAccountId;
@@ -630,6 +642,15 @@ class CheckProcessingService
              ORDER BY ba.bank_name",
             'DB'
         );
+
+        foreach ($rows as &$r) {
+            $live = $this->liveAvailableBalance((int) $r['bank_account_id']);
+            if ($live !== null) {
+                $r['available_balance'] = $live;
+                $r['position_date'] = date('Y-m-d');
+            }
+        }
+        unset($r);
 
         return $this->ok($rows);
     }
@@ -946,7 +967,9 @@ BAT;
              ORDER BY position_date DESC LIMIT 1",
             'DB'
         );
-        $available = $cashRow ? (float) $cashRow['available_balance'] : 0.0;
+        $live = $this->liveAvailableBalance($bankAccountId);
+        $available = $live ?? ($cashRow ? (float) $cashRow['available_balance'] : 0.0);
+        $cashRow = $cashRow ?: ($live !== null ? ['available_balance' => $live] : null);
         if ($available < $required) {
             $message = $cashRow
                 ? sprintf('Insufficient cash: Available ₱%s, Required ₱%s', number_format($available, 2), number_format($required, 2))
