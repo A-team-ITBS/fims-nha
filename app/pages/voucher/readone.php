@@ -694,12 +694,12 @@ function vr_render(dv) {
             </div>
         </div>
 
-        <!-- ══ B. FUNDS CERTIFICATION — FMD's (and superadmin's): the fund source sits inside it (no "Fund Source" heading) — CO: the SARO and its
+        <!-- ══ B. FUNDS CERTIFICATION — FMD's (and superadmin's) only (rc_code 35-074-0000000-032; no other unit sees the fund source): the fund source sits inside it — CO: the SARO and its
              bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Other units still see it as "B. Fund Source".
              Not on a monthly Remittance DV. ══ -->
-        ${dv.dv_remit ? '' : (VR_SHOW_BOX_B ? vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) : '') + `<div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${VR_SHOW_BOX_B ? 'Funds Certification' : 'Fund Source'}</p>
-            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${VR_SHOW_BOX_B ? vr_rcFundsCertHtml(dv) : ''}</div>
+        ${dv.dv_remit || !VR_SHOW_BOX_B ? '' : vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) + `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">Funds Certification</p>
+            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${vr_rcFundsCertHtml(dv)}</div>
         </div>`}
 
         <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
@@ -1186,7 +1186,7 @@ function vr_renderActions(dv) {
         const alsoResubmit = allowed.includes('FOR_ACCOUNTING');
         html += `<button type="button" class="nha-btn ${alsoResubmit ? 'nha-btn-outline' : 'nha-btn-primary'}" style="margin-left:8px;" onclick="vr_editReturned()">${alsoResubmit ? 'Edit' : 'Edit &amp; Resubmit'}</button>`;
     }
-    if (allowed.includes('CANCELLED'))      html += btn('Cancel', 'CANCELLED', 'nha-btn-ghost');
+    // no Cancel button: a voucher is returned (Return), not cancelled, from this modal
     // Separation of duties hides the next Accounting step from whoever already took an earlier one — say so, otherwise the approve button just isn't there.
     const me = VR_CURRENT_USER_ID;
     let why = '';
