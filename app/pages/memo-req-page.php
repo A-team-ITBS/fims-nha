@@ -421,15 +421,21 @@ function mrq_openFromUrl() {
     const coe = url.searchParams.get('coe') === '1';
     const amount = Number(url.searchParams.get('amount')) || 0;
     const payee = (url.searchParams.get('payee') || '').trim();
+    const desc = (url.searchParams.get('desc') || '').trim();   // ?desc=: the Description to prefill (petty cash replenishment RFA)
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
+    // ?pcr=: the petty cash REPLENISHMENT this RFA is raised for (Petty Cash Voucher tab -> Replenish -> Create RFA); written onto it once the RFA saves.
+    mrq_pendingPcrId = Number(url.searchParams.get('pcr')) || null;
+    url.searchParams.delete('pcr');
     url.searchParams.delete('open');
     url.searchParams.delete('coe');
     url.searchParams.delete('amount');
     url.searchParams.delete('pcf');
     url.searchParams.delete('payee');
+    url.searchParams.delete('desc');
     history.replaceState(null, '', url);
     if (want === 'new') {
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee } : undefined);
+        // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) has no Requirements Checklist to fill in.
+        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
     } else {
         mrq_edit(id);
     }
@@ -795,6 +801,7 @@ function mrq_goTo(page) { if (page >= 1) { mrq_page = page; mrq_load(); } }
    that save: cleared whether the link succeeds or fails, so a later request raised from this same page
    can never be attached to a fund it has nothing to do with. */
 let mrq_pendingPcfId = null;
+let mrq_pendingPcrId = null;   // the petty cash replenishment this RFA is raised for (?pcr=)
 
 /* Called by the form modal after a successful save (budget-allocation-form.php's cbaAfterSave()). The
    form itself knows nothing about petty cash — this is where that knowledge lives.
@@ -807,7 +814,21 @@ let mrq_pendingPcfId = null;
    rather than implying the request did not go through. */
 async function mrq_onMemoSaved({ allocationId, edit }) {
     const pcfId = mrq_pendingPcfId;
+    const pcrId = mrq_pendingPcrId;
     mrq_pendingPcfId = null;
+    mrq_pendingPcrId = null;
+    if (pcrId && allocationId && !edit) {
+        try {
+            await mrq_request(`${MRQ_BASE}/petty-cash-vouchers/replenishments/${encodeURIComponent(pcrId)}/rfa`, {
+                method : 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body   : JSON.stringify({ allocation_id: allocationId }),
+            });
+            mrq_toast('Linked to the petty cash replenishment.', 'success');
+        } catch (e) {
+            mrq_toast(`The RFA was saved, but it could not be linked to the replenishment: ${e.message}`, 'warning');
+        }
+    }
     if (!pcfId || !allocationId || edit) return;
     try {
         await mrq_request(`${MRQ_BASE}/petty-cash-funds/update/${encodeURIComponent(pcfId)}`, {

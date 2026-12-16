@@ -36,6 +36,10 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
                 Journal Entry Voucher that was approved and posted to the General Ledger, so a voucher still in review does not appear here.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="BalanceSheetPrintHistoryPage" class="nha-btn-hdr" title="See every time this report was printed or downloaded, and check whether figures changed since">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Print History
+            </a>
             <button id="bs-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
@@ -83,6 +87,10 @@ $_bs_api = preg_match('~/api$~', $_bs_api) ? $_bs_api : $_bs_api . '/api';
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="bs-error-msg">Failed to load data.</span>
     </div>
+
+    <!-- Verify banner (shown only when opened from the Print History page with ?verifyLog=ID): compares the live
+         figures against the snapshot saved when this copy was printed, and reports whether anything changed since. -->
+    <div id="bs-verify" class="no-print" style="display:none;"></div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
@@ -225,10 +233,14 @@ function bs_authFetch(url, opts = {}) {
     return fetch(url, { credentials: 'same-origin', ...opts, headers });
 }
 
+const BS_LOG_API = BS_BASE + '/balance-sheet/print-log';
+
 async function bs_boot() {
     await Promise.all([bs_loadFiscalYears(), bs_loadBooks()]);
     bs_bindEvents();
-    bs_load();
+    bs_applyUrlFilters();     // verify mode (opened from Print History) seeds the filters from the URL
+    await bs_load();
+    bs_maybeVerify();         // …then, if ?verifyLog=ID, compare the live figures against the printed snapshot
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bs_boot);
 else bs_boot();
@@ -880,6 +892,113 @@ function bs_rowKind(r) {
     return 'account';
 }
 
+/* ══════════════════════════════════════════════════════════════
+   PRINT AUDIT TRAIL  — record each explicit Print / Download, and (verify mode) check a printed
+   copy against the live figures. Snapshot = the exact figures on screen; the server hashes them so
+   a later edit to a voucher shows up as a difference. Backed by app/routes/balance_sheet_print_log.php.
+═══════════════════════════════════════════════════════════════ */
+
+/* The figures on screen as the snapshot the audit trail stores — the SAME model the PDF/Excel use,
+   so what is logged is exactly what is printed. { title_lines, columns, rows:[{kind,title,values}] }. */
+function bs_snapshot() {
+    const m = bs_sheetModel();
+    return {
+        title_lines: m.titleLines,
+        columns: m.head,
+        rows: m.rows.map(r => ({ kind: bs_rowKind(r), title: r.title, values: r.values })),
+    };
+}
+
+/* Record one print / download. Never blocks or breaks the actual print — any failure is swallowed. */
+async function bs_recordPrint(action) {
+    try {
+        if (!bs_hasData()) return;
+        const payload = {
+            report_type:  'BS',
+            report_title: [$bs('bs-title-line2').textContent, $bs('bs-report-date').textContent].filter(Boolean).join(' — '),
+            fiscal_year:  $bs('bs-filter-fy').value || null,
+            book_id:      $bs('bs-filter-book').value || null,
+            view_mode:    $bs('bs-filter-view').value || null,
+            period_from:  $bs('bs-filter-period-from').value || null,
+            period_to:    $bs('bs-filter-period-to').value || null,
+            format:       bs_x.format === 'xlsx' ? 'xlsx' : 'pdf',
+            action:       action,
+            snapshot:     bs_snapshot(),
+        };
+        await bs_authFetch(BS_LOG_API, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { /* audit logging must never interrupt printing */ }
+}
+
+/* Verify mode: the Print History page links here with ?verifyLog=ID plus the filters that copy was
+   printed with, so the same figures re-render before we compare. */
+function bs_verifyParams() { return new URLSearchParams(window.location.search); }
+
+function bs_applyUrlFilters() {
+    const p = bs_verifyParams();
+    if (!p.get('verifyLog')) return;
+    const set = (id, v) => { const el = $bs(id); if (el && v != null) el.value = v; };
+    if (p.get('vmode'))     set('bs-filter-view', p.get('vmode'));   // "vmode" not "view" (PHPMaker reserves ?view=)
+    if (p.get('fiscal_yr')) set('bs-filter-fy', p.get('fiscal_yr'));
+    if (p.get('book_id'))   set('bs-filter-book', p.get('book_id'));
+    set('bs-filter-period-from', p.get('period_from') || '');
+    set('bs-filter-period-to',   p.get('period_to') || '');
+    bs_syncBookFilter();
+}
+
+async function bs_maybeVerify() {
+    const id = bs_verifyParams().get('verifyLog');
+    if (!id) return;
+    if (!bs_hasData()) { bs_showVerify('warn', 'There are no figures for these filters, so this printed copy can’t be compared.'); return; }
+    try {
+        const res = await bs_authFetch(`${BS_LOG_API}/${encodeURIComponent(id)}/verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot: bs_snapshot() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Verification failed.');
+        bs_showVerifyResult(json.data);
+    } catch (e) {
+        bs_showVerify('warn', 'Could not check this printed copy: ' + e.message);
+    }
+}
+
+function bs_showVerify(kind, html) {
+    const el = $bs('bs-verify');
+    const style = kind === 'ok'
+        ? 'background:#e8f5e9;border:1px solid #66bb6a;color:#1b5e20;'
+        : (kind === 'danger' ? 'background:#fdecea;border:1px solid #ef5350;color:#b71c1c;'
+                             : 'background:#fff8e1;border:1px solid #ffca28;color:#8a6d00;');
+    el.setAttribute('style', style + 'display:block;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;');
+    el.innerHTML = html;
+}
+
+function bs_showVerifyResult(d) {
+    const who  = d.printed_by_name ? bs_esc(d.printed_by_name) : 'someone';
+    const when = d.printed_at ? new Date(String(d.printed_at).replace(' ', 'T')).toLocaleString('en-PH') : 'an earlier date';
+    if (d.status === 'unchanged') {
+        bs_showVerify('ok', `<strong>✓ Unchanged.</strong> These figures still match the copy printed by ${who} on ${when}.`);
+        return;
+    }
+    const diffs = Array.isArray(d.differences) ? d.differences : [];
+    const rows = diffs.map(x =>
+        `<tr>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${bs_esc(x.title)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${bs_esc(x.column)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${bs_esc(x.printed)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${bs_esc(x.current)}</td>
+        </tr>`).join('');
+    bs_showVerify('danger',
+        `<strong>⚠ Figures changed.</strong> The numbers below differ from the copy printed by ${who} on ${when}.`
+        + (rows ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+            <thead><tr style="text-align:left;">
+                <th style="padding:3px 8px;">Account</th><th style="padding:3px 8px;">Column</th>
+                <th style="padding:3px 8px;text-align:right;">Printed</th><th style="padding:3px 8px;text-align:right;">Now</th>
+            </tr></thead><tbody>${rows}</tbody></table>` : ''));
+}
+
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
    PDF   — the server renders it (POST /print/bs → PrintService 'BS', Dompdf, like the other printed forms) from the table on
            screen; the preview IS that PDF, so Print and Download give exactly what is shown. Landscape when the View has more
@@ -1025,6 +1144,7 @@ function bs_printPdf() {
     } catch (e) {
         if (bs_x.url) window.open(bs_x.url, '_blank');
     }
+    bs_recordPrint('print');   // audit trail: this is an explicit print
 }
 
 function bs_downloadFile() {
@@ -1037,6 +1157,7 @@ function bs_downloadFile() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    bs_recordPrint('download');   // audit trail: this is an explicit download (PDF or Excel)
 }
 
 /* The Excel preview: the sheet bs_buildWorkbook() writes (same model, same row order and styling rules), drawn as a spreadsheet —

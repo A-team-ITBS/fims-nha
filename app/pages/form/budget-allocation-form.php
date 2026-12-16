@@ -2937,6 +2937,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				var payeeEl = vendEl('vendor_search');
 				if (payeeEl) payeeEl.value = CBA_OPEN_PAYEE;
 			}
+			// Description, when the opener wrote one (the petty cash replenishment RFA) — the user can still edit it.
+			if (CBA_OPEN_DESCRIPTION) {
+				var descOpenEl = document.getElementById('project_description');
+				if (descOpenEl) descOpenEl.value = CBA_OPEN_DESCRIPTION;
+			}
 		}
 	}
 
@@ -3754,7 +3759,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// A payroll RFA (made by Payroll Management → Create RFA) has no checklist — hidden; whatever it saved is kept as is.
 		var isRFA = document.getElementById('allocation_type').value === 'RFA';
 		var rfaRequirementsSection = document.getElementById('rfa_requirements_section');
-		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA && !CBA_IS_PAYROLL_RFA ? '' : 'none';
+		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA && !CBA_IS_PAYROLL_RFA && !CBA_OPEN_NO_CHECKLIST ? '' : 'none';
 		if (isRFA) renderRfaRequirementsChecklist();
 
 		// Requirements Checklist ("Issuance of Letter of Advice of Allotment (LAA)") — LAA only, same deal.
@@ -8111,6 +8116,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var CBA_OPEN_DIRECT_COE = false;
 	var CBA_OPEN_REQUESTED_AMOUNT = 0;
 	var CBA_OPEN_PAYEE = '';
+	var CBA_OPEN_NO_CHECKLIST = false;   // cbaModal.open(null, { hideChecklist: true }) — petty cash RFAs (establishing a fund / a replenishment) have no Requirements Checklist
+	var CBA_OPEN_DESCRIPTION = '';   // cbaModal.open(null, { description }) — prefilled Description (e.g. the petty cash replenishment RFA)
 
 	function cbaResetState() {
 		CBA_CREATED_AT = null;
@@ -8119,6 +8126,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		CBA_OPEN_DIRECT_COE = false;
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		CBA_OPEN_PAYEE = '';
+		CBA_OPEN_DESCRIPTION = '';
+		CBA_OPEN_NO_CHECKLIST = false;
 		var descHintReset = document.getElementById('project_description_autofill_hint');
 		if (descHintReset) { descHintReset.style.display = 'none'; descHintReset.textContent = ''; }
 		CBA_REQ_RC = Object.assign({ rc_id: '', rc_code: '', rc_name: '', office_type: '' }, CBA_CONFIG.requestingRc || {});   // back to the user's own RC
@@ -8200,6 +8209,8 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				CBA_OPEN_DIRECT_COE = !!(opts && opts.directCoe);
 				CBA_OPEN_REQUESTED_AMOUNT = (opts && Number(opts.requestedAmount)) || 0;
 				CBA_OPEN_PAYEE = (opts && typeof opts.payeeName === 'string') ? opts.payeeName.trim() : '';
+				CBA_OPEN_DESCRIPTION = (opts && typeof opts.description === 'string') ? opts.description.trim() : '';
+				CBA_OPEN_NO_CHECKLIST = !!(opts && opts.hideChecklist);
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's
 				// "create" rendering, so the edit-only parts are switched on (or left off) now.

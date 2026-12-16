@@ -43,6 +43,10 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
                 disbursement lines) have no dedicated account in the chart of accounts yet and print at 0 rather than being dropped.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="CashFlowPrintHistoryPage" class="nha-btn-hdr" title="See every time this report was printed or downloaded, and check whether figures changed since">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Print History
+            </a>
             <a href="/CashFlowPage/setup" class="nha-btn-hdr" title="Add, edit or delete the statement's lines">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
                 Manage lines
@@ -94,6 +98,10 @@ $_cf_api = preg_match('~/api$~', $_cf_api) ? $_cf_api : $_cf_api . '/api';
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="cf-error-msg">Failed to load data.</span>
     </div>
+
+    <!-- Verify banner (shown only when opened from the Print History page with ?verifyLog=ID): compares the live
+         figures against the snapshot saved when this copy was printed, and reports whether anything changed since. -->
+    <div id="cf-verify" class="no-print" style="display:none;"></div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
@@ -227,11 +235,15 @@ function cf_authFetch(url, opts = {}) {
     return fetch(url, { credentials: 'same-origin', ...opts, headers });
 }
 
+const CF_LOG_API = CF_BASE + '/cash-flow/print-log';
+
 async function cf_boot() {
     await Promise.all([cf_loadFiscalYears(), cf_loadBooks()]);
     cf_bindEvents();
+    cf_applyUrlFilters();     // verify mode (opened from Print History) seeds the filters from the URL
     cf_syncBookFilter();
-    cf_load();
+    await cf_load();
+    cf_maybeVerify();         // …then, if ?verifyLog=ID, compare the live figures against the printed snapshot
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', cf_boot);
 else cf_boot();
@@ -840,6 +852,121 @@ function cf_printPayload() {
     };
 }
 
+/* ══════════════════════════════════════════════════════════════
+   PRINT AUDIT TRAIL  — record each explicit Print / Download, and (verify mode) check a printed
+   copy against the live figures. Snapshot = the exact figures on screen; the server hashes them so
+   a later edit to a voucher shows up as a difference. Backed by app/routes/cash_flow_print_log.php.
+   The Cash Flow report varies by View (consolidated/detailed/condensed) AND Method (indirect/direct),
+   so both are stored and restored in verify mode — the figures (and therefore the checksum) change with them.
+═══════════════════════════════════════════════════════════════ */
+
+/* The figures on screen as the snapshot the audit trail stores — the SAME models the PDF/Excel use
+   (cf_sheetModel for condensed, cf_sheetModelCons for consolidated/detailed), so what is logged is
+   exactly what is printed. `method`/`view` ride along so Print History can re-open the same report. */
+function cf_snapshot() {
+    if (cf_view === 'condensed') {
+        const m = cf_sheetModel();
+        return {
+            view: cf_view, method: cf_method, title_lines: m.titleLines, columns: m.head,
+            rows: m.rows.map(r => ({ kind: cf_rowKind(r), title: r.title, values: r.major ? [] : [null, ...r.values] })),
+        };
+    }
+    const m = cf_sheetModelCons();
+    return {
+        view: cf_view, method: cf_method, title_lines: m.titleLines, columns: m.head,
+        rows: m.rows.map(r => ({ kind: cf_rowKind(r), title: r.title, values: r.major ? [] : r.values })),
+    };
+}
+
+/* Record one print / download. Never blocks or breaks the actual print — any failure is swallowed. */
+async function cf_recordPrint(action) {
+    try {
+        if (!cf_hasData()) return;
+        const payload = {
+            report_type:  'CF',
+            report_title: ['STATEMENTS OF CASH FLOW', $cf('cf-title-book').textContent, $cf('cf-report-date').textContent].filter(Boolean).join(' — '),
+            fiscal_year:  $cf('cf-filter-fy').value || null,
+            book_id:      (cf_view === 'consolidated' ? '' : $cf('cf-filter-book').value) || null,
+            view_mode:    cf_view || null,
+            period_from:  $cf('cf-filter-period-from').value || null,
+            period_to:    $cf('cf-filter-period-to').value || null,
+            format:       cf_x.format === 'xlsx' ? 'xlsx' : 'pdf',
+            action:       action,
+            snapshot:     cf_snapshot(),
+        };
+        await cf_authFetch(CF_LOG_API, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { /* audit logging must never interrupt printing */ }
+}
+
+/* Verify mode: the Print History page links here with ?verifyLog=ID plus the View / Method / Book /
+   Year / Period that copy was printed with, so the same figures re-render before we compare. */
+function cf_verifyParams() { return new URLSearchParams(window.location.search); }
+
+function cf_applyUrlFilters() {
+    const p = cf_verifyParams();
+    if (!p.get('verifyLog')) return;
+    if (p.get('fiscal_yr')) $cf('cf-filter-fy').value = p.get('fiscal_yr');
+    if (p.get('book_id'))   $cf('cf-filter-book').value = p.get('book_id');
+    if (p.get('vmode'))   { cf_view = p.get('vmode'); $cf('cf-filter-view').value = cf_view; }      // "vmode" not "view" (PHPMaker reserves ?view=)
+    if (p.get('method'))  { cf_method = p.get('method'); $cf('cf-filter-method').value = cf_method; }
+    $cf('cf-filter-period-from').value = p.get('period_from') || '';
+    $cf('cf-filter-period-to').value   = p.get('period_to') || '';
+}
+
+async function cf_maybeVerify() {
+    const id = cf_verifyParams().get('verifyLog');
+    if (!id) return;
+    if (!cf_hasData()) { cf_showVerify('warn', 'There are no figures for these filters, so this printed copy can’t be compared.'); return; }
+    try {
+        const res = await cf_authFetch(`${CF_LOG_API}/${encodeURIComponent(id)}/verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot: cf_snapshot() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Verification failed.');
+        cf_showVerifyResult(json.data);
+    } catch (e) {
+        cf_showVerify('warn', 'Could not check this printed copy: ' + e.message);
+    }
+}
+
+function cf_showVerify(kind, html) {
+    const el = $cf('cf-verify');
+    const style = kind === 'ok'
+        ? 'background:#e8f5e9;border:1px solid #66bb6a;color:#1b5e20;'
+        : (kind === 'danger' ? 'background:#fdecea;border:1px solid #ef5350;color:#b71c1c;'
+                             : 'background:#fff8e1;border:1px solid #ffca28;color:#8a6d00;');
+    el.setAttribute('style', style + 'display:block;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;');
+    el.innerHTML = html;
+}
+
+function cf_showVerifyResult(d) {
+    const who  = d.printed_by_name ? cf_esc(d.printed_by_name) : 'someone';
+    const when = d.printed_at ? new Date(String(d.printed_at).replace(' ', 'T')).toLocaleString('en-PH') : 'an earlier date';
+    if (d.status === 'unchanged') {
+        cf_showVerify('ok', `<strong>✓ Unchanged.</strong> These figures still match the copy printed by ${who} on ${when}.`);
+        return;
+    }
+    const diffs = Array.isArray(d.differences) ? d.differences : [];
+    const rows = diffs.map(x =>
+        `<tr>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${cf_esc(x.title)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${cf_esc(x.column)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${cf_esc(x.printed)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${cf_esc(x.current)}</td>
+        </tr>`).join('');
+    cf_showVerify('danger',
+        `<strong>⚠ Figures changed.</strong> The numbers below differ from the copy printed by ${who} on ${when}.`
+        + (rows ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+            <thead><tr style="text-align:left;">
+                <th style="padding:3px 8px;">Particulars</th><th style="padding:3px 8px;">Column</th>
+                <th style="padding:3px 8px;text-align:right;">Printed</th><th style="padding:3px 8px;text-align:right;">Now</th>
+            </tr></thead><tbody>${rows}</tbody></table>` : ''));
+}
+
 function cf_xState(msg, err) {
     $cf('cf-x-msg').hidden = !msg;
     if (msg) $cf('cf-x-msg').textContent = msg;
@@ -934,6 +1061,7 @@ function cf_printPdf() {
     } catch (e) {
         if (cf_x.url) window.open(cf_x.url, '_blank');
     }
+    cf_recordPrint('print');   // audit trail: this is an explicit print
 }
 
 function cf_downloadFile() {
@@ -946,6 +1074,7 @@ function cf_downloadFile() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    cf_recordPrint('download');   // audit trail: this is an explicit download (PDF or Excel)
 }
 
 /* How far the workbook indents a row's label (alignment.indent): disbursement lines 3, other lines 1, subtotals / totals 0. */

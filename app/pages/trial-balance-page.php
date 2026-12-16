@@ -80,13 +80,13 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
                 (Assets, Liabilities, Equity, Revenue, Expenses) — a snapshot of all General Ledger balances as of today.</p>
         </div>
         <div class="app-page-header-actions">
+            <a href="TrialBalancePrintHistoryPage" class="nha-btn-hdr" title="See every time this report was printed or downloaded, and check whether figures changed since">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                Print History
+            </a>
             <button id="tb-refresh" type="button" class="nha-btn-hdr" title="Refresh">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
-            </button>
-            <button id="tb-export" type="button" class="nha-btn-hdr" title="Print or export the Trial Balance — PDF or Excel" aria-haspopup="true" aria-expanded="false">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
-                Print / Export &#9662;
             </button>
         </div>
     </div>
@@ -127,6 +127,10 @@ $_tb_api = preg_match('~/api$~', $_tb_api) ? $_tb_api : $_tb_api . '/api';
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="tb-error-msg">Failed to load data.</span>
     </div>
+
+    <!-- Verify banner (shown only when opened from the Print History page with ?verifyLog=ID): compares the live
+         figures against the snapshot saved when this copy was printed, and reports whether anything changed since. -->
+    <div id="tb-verify" class="no-print" style="display:none;"></div>
 
     <!-- ── FILTERS ────────────────────────────────────────── -->
     <div class="nha-filters no-print">
@@ -304,11 +308,14 @@ function tb_authFetch(url, opts = {}) {
     return fetch(url, { credentials: 'same-origin', ...opts, headers });
 }
 
+const TB_LOG_API = TB_BASE + '/trial-balance/print-log';
+
 async function tb_boot() {
     await Promise.all([tb_loadFiscalYears(), tb_loadBooks()]);
-    tb_applyUrlParams();   // deep links (e.g. the "Books closed" notification) scope the page: stage, fiscal_yr, book_id
+    tb_applyUrlParams();   // deep links (e.g. the "Books closed" notification, or Print History verify) scope the page: stage, fiscal_yr, book_id, period
     tb_bindEvents();
-    tb_load();
+    await tb_load();
+    tb_maybeVerify();      // if ?verifyLog=ID, compare the live figures against the printed snapshot
 }
 
 /* Honour stage / fiscal_yr / book_id from the URL so a link can open the page on an exact scope + stage —
@@ -324,6 +331,9 @@ function tb_applyUrlParams() {
     if (fy && [...$tb('tb-filter-fy').options].some(o => o.value === fy)) $tb('tb-filter-fy').value = fy;
     const book = q.get('book_id');
     if (book && [...$tb('tb-filter-book').options].some(o => o.value === book)) $tb('tb-filter-book').value = book;
+    // Period Covered (used by the Print History "Check for changes" link so the same figures re-render)
+    const from = q.get('period_from'); if (from) $tb('tb-filter-from').value = from;
+    const to   = q.get('period_to');   if (to)   $tb('tb-filter-to').value = to;
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tb_boot);
 else tb_boot();
@@ -652,6 +662,137 @@ function tb_printPayload() {
     };
 }
 
+/* ══════════════════════════════════════════════════════════════
+   PRINT AUDIT TRAIL  — record each explicit Print / Download, and (verify mode) check a printed copy
+   against the live figures. Snapshot = the exact figures on screen; the server hashes them so a later
+   edit to a voucher shows up as a difference. Backed by app/routes/trial_balance_print_log.php.
+   The Trial Balance has four stages (Pre-Closing / Adjusted / Post-Closing / Worksheet) — the figures
+   change with the stage, so it is stored (view_mode) and restored (?stage=) in verify mode.
+═══════════════════════════════════════════════════════════════ */
+
+/* The report title block, mirroring the printed one (NHA · <stage> TRIAL BALANCE · book · date). */
+function tb_titleLines() {
+    const book = tb_books.find(b => String(b.book_id) === String($tb('tb-filter-book').value));
+    const lines = [
+        { text: 'NATIONAL HOUSING AUTHORITY', bold: true },
+        { text: tb_stageLabel().toUpperCase() + ' TRIAL BALANCE', bold: true },
+    ];
+    if (book) lines.push({ text: String(book.name).toUpperCase(), bold: true });
+    lines.push({ text: $tb('tb-report-date').textContent, bold: false });
+    return lines.filter(l => l.text);
+}
+
+/* There are loaded figures to log (single stage or the worksheet). */
+function tb_hasData() {
+    return tb_stage === 'worksheet' ? (tb_lastWorksheet.rows ?? []).length > 0 : (tb_last.data ?? []).length > 0;
+}
+
+/* The figures on screen as the snapshot the audit trail stores — built from the same data the table and
+   the Excel export use (tb_last / tb_lastWorksheet). The account code rides along as a text column so a
+   changed code shows up in the diff too. { stage, title_lines, columns, rows:[{kind,title,values}] }. */
+function tb_snapshot() {
+    if (tb_stage === 'worksheet') {
+        const { rows, totals } = tb_lastWorksheet;
+        const columns = ['Accounts', 'Acct. Code', 'Pre-Closing Debit', 'Pre-Closing Credit', 'Adjusted Debit', 'Adjusted Credit', 'Post-Closing Debit', 'Post-Closing Credit'];
+        const out = [];
+        let lastMajor = null;
+        rows.forEach(r => {
+            if (r.major_group !== lastMajor) { out.push({ kind: 'major', title: r.major_group, values: [] }); lastMajor = r.major_group; }
+            out.push({ kind: 'account', title: r.account_title || '', values: [String(r.account_code || ''),
+                r.preclosing.d, r.preclosing.c, r.adjusted.d, r.adjusted.c, r.postclosing.d, r.postclosing.c] });
+        });
+        out.push({ kind: 'total', title: 'Total', values: [null, totals.preclosing.d, totals.preclosing.c, totals.adjusted.d, totals.adjusted.c, totals.postclosing.d, totals.postclosing.c] });
+        return { stage: tb_stage, title_lines: tb_titleLines(), columns, rows: out };
+    }
+    const rows = tb_last.data ?? [];
+    const columns = ['Accounts', 'Acct. Code', 'Debit', 'Credit'];
+    const out = [];
+    let lastMajor = null;
+    rows.forEach(r => {
+        if (r.major_group !== lastMajor) { out.push({ kind: 'major', title: r.major_group, values: [] }); lastMajor = r.major_group; }
+        out.push({ kind: 'account', title: r.account_title || '', values: [String(r.account_code || ''), Number(r.total_debit) || 0, Number(r.total_credit) || 0] });
+    });
+    out.push({ kind: 'total', title: 'Total', values: [null, Number(tb_last.total_debit) || 0, Number(tb_last.total_credit) || 0] });
+    return { stage: tb_stage, title_lines: tb_titleLines(), columns, rows: out };
+}
+
+/* Record one print / download. Never blocks or breaks the actual print — any failure is swallowed.
+   `format` is passed explicitly for the Worksheet (which downloads .xlsx without opening the preview). */
+async function tb_recordPrint(action, format) {
+    try {
+        if (!tb_hasData()) return;
+        const payload = {
+            report_type:  'TB',
+            report_title: [tb_stageLabel().toUpperCase() + ' TRIAL BALANCE', $tb('tb-report-date').textContent].filter(Boolean).join(' — '),
+            fiscal_year:  $tb('tb-filter-fy').value || null,
+            book_id:      $tb('tb-filter-book').value || null,
+            view_mode:    tb_stage || null,                  // the accounting-cycle stage
+            period_from:  $tb('tb-filter-from').value || null,
+            period_to:    $tb('tb-filter-to').value || null,
+            format:       (format || tb_x.format) === 'xlsx' ? 'xlsx' : 'pdf',
+            action:       action,
+            snapshot:     tb_snapshot(),
+        };
+        await tb_authFetch(TB_LOG_API, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch (e) { /* audit logging must never interrupt printing */ }
+}
+
+/* Verify mode: the Print History page links here with ?verifyLog=ID plus the stage / year / book /
+   period that copy was printed with (tb_applyUrlParams reads them), so the same figures re-render. */
+async function tb_maybeVerify() {
+    const id = new URLSearchParams(location.search).get('verifyLog');
+    if (!id) return;
+    if (!tb_hasData()) { tb_showVerify('warn', 'There are no figures for these filters, so this printed copy can’t be compared.'); return; }
+    try {
+        const res = await tb_authFetch(`${TB_LOG_API}/${encodeURIComponent(id)}/verify`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ snapshot: tb_snapshot() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.message || 'Verification failed.');
+        tb_showVerifyResult(json.data);
+    } catch (e) {
+        tb_showVerify('warn', 'Could not check this printed copy: ' + e.message);
+    }
+}
+
+function tb_showVerify(kind, html) {
+    const el = $tb('tb-verify');
+    const style = kind === 'ok'
+        ? 'background:#e8f5e9;border:1px solid #66bb6a;color:#1b5e20;'
+        : (kind === 'danger' ? 'background:#fdecea;border:1px solid #ef5350;color:#b71c1c;'
+                             : 'background:#fff8e1;border:1px solid #ffca28;color:#8a6d00;');
+    el.setAttribute('style', style + 'display:block;border-radius:8px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;');
+    el.innerHTML = html;
+}
+
+function tb_showVerifyResult(d) {
+    const who  = d.printed_by_name ? tb_esc(d.printed_by_name) : 'someone';
+    const when = d.printed_at ? new Date(String(d.printed_at).replace(' ', 'T')).toLocaleString('en-PH') : 'an earlier date';
+    if (d.status === 'unchanged') {
+        tb_showVerify('ok', `<strong>✓ Unchanged.</strong> These figures still match the copy printed by ${who} on ${when}.`);
+        return;
+    }
+    const diffs = Array.isArray(d.differences) ? d.differences : [];
+    const rows = diffs.map(x =>
+        `<tr>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${tb_esc(x.title)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;">${tb_esc(x.column)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${tb_esc(x.printed)}</td>
+            <td style="padding:3px 8px;border-top:1px solid #f0c0bc;text-align:right;white-space:nowrap;">${tb_esc(x.current)}</td>
+        </tr>`).join('');
+    tb_showVerify('danger',
+        `<strong>⚠ Figures changed.</strong> The numbers below differ from the copy printed by ${who} on ${when}.`
+        + (rows ? `<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px;">
+            <thead><tr style="text-align:left;">
+                <th style="padding:3px 8px;">Account</th><th style="padding:3px 8px;">Column</th>
+                <th style="padding:3px 8px;text-align:right;">Printed</th><th style="padding:3px 8px;text-align:right;">Now</th>
+            </tr></thead><tbody>${rows}</tbody></table>` : ''));
+}
+
 function tb_xState(msg, err) {
     $tb('tb-x-msg').hidden = !msg;
     if (msg) $tb('tb-x-msg').textContent = msg;
@@ -749,6 +890,7 @@ function tb_printPdf() {
     } catch (e) {
         if (tb_x.url) window.open(tb_x.url, '_blank');
     }
+    tb_recordPrint('print', 'pdf');   // audit trail: this is an explicit print
 }
 
 function tb_downloadFile() {
@@ -761,6 +903,7 @@ function tb_downloadFile() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    tb_recordPrint('download', tb_x.format);   // audit trail: explicit download (PDF or Excel), single stage
 }
 
 /* The Excel preview: the sheet tb_buildWorkbook() writes (same rows, same order), drawn as a spreadsheet — keep the two in step. */
@@ -822,6 +965,7 @@ async function tb_downloadWorksheetXlsx() {
     a.download = 'Trial-Balance-Worksheet_' + ($tb('tb-filter-fy').value || 'all-years') + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    tb_recordPrint('download', 'xlsx');   // audit trail: the Worksheet downloads .xlsx directly (no preview)
 }
 
 /* The worksheet sheet: title block, a two-row header (Account · Code · Pre-Closing[Dr,Cr] · Adjusted[Dr,Cr] ·
