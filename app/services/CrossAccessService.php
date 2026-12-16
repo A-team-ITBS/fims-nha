@@ -756,6 +756,8 @@ class CrossAccessService
                  LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
                  LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
                  LEFT JOIN uac.users ru ON ru.user_id = r.requested_by
+                 LEFT JOIN uac.users rv ON rv.user_id = r.reviewed_by
+                 LEFT JOIN {$this->tableFt} ft ON ft.fund_transfer_id = r.fund_transfer_id
                  LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = r.dv_id
                  WHERE {$whereSql}";
             $total = (int) App\ExecuteScalar("SELECT COUNT(*) {$joinSql}", 'DB');
@@ -763,7 +765,9 @@ class CrossAccessService
                 "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name,
                         tb.account_name AS to_account_name, tb.bank_name AS to_bank_name,
                         NULLIF(TRIM(CONCAT(ru.first_name, ' ', ru.last_name)), '') AS requested_by_name,
-                        dv.dv_no AS dv_no
+                        dv.dv_no AS dv_no,
+                        NULLIF(TRIM(CONCAT(rv.first_name, ' ', rv.last_name)), '') AS reviewed_by_name,
+                        ft.ftla_number AS ftla_number, ft.status AS ftla_status
                  {$joinSql}
                  ORDER BY r.status = 'PENDING' DESC, r.requested_at DESC
                  LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
@@ -775,6 +779,153 @@ class CrossAccessService
             App\LogError('CrossAccessService::getMovementRequests ' . $e->getMessage());
 
             return ['success' => false, 'message' => 'Failed to load Movement Requests.'];
+        }
+    }
+
+    /**
+     * One combined, paginated list of everything on the "Movements" tab: every Movement Request
+     * (with its FTLA's number/status joined in once one exists) PLUS any cross-access-type FTLA
+     * that has no request behind it (created straight from FTLA Preparation). Replaces the old
+     * separate Cash Movements / Movement Requests tabs so one transaction is one row.
+     *
+     * Rows carry `kind` = 'REQUEST' | 'FTLA'. Request rows have the same columns as
+     * getMovementRequests() (+ ftla_number/ftla_status/account numbers); standalone-FTLA rows have
+     * request_id = null and ftla_status = the transfer's own status.
+     * Filters: transfer_type (comma list), status ('req:PENDING' = request stage, 'ftla:DRAFT' =
+     * FTLA status), from_bank_id, bank_id (To), search (FTLA no. / purpose).
+     * Visibility mirrors the old tabs: Treasury/Super Admin see everything; anyone else only
+     * their own requests (never standalone FTLAs — those were Treasury's tab).
+     */
+    public function getCombinedMovements(array $params, int $userId = 0): array
+    {
+        try {
+            $seesAll = $this->seesAllRequests($userId);
+
+            $types = array_values(array_intersect(
+                array_filter(array_map(fn ($t) => strtoupper(trim($t)), explode(',', (string) ($params['transfer_type'] ?? '')))),
+                self::MOVEMENT_TYPES
+            )) ?: self::MOVEMENT_TYPES;
+            $typesSql = implode(',', array_map(fn ($t) => $this->str($t), $types));
+
+            $status = trim((string) ($params['status'] ?? ''));
+            $reqStatus = $ftlaStatus = null;
+            if (stripos($status, 'req:') === 0) {
+                $reqStatus = strtoupper(substr($status, 4));
+            } elseif (stripos($status, 'ftla:') === 0) {
+                $ftlaStatus = strtoupper(substr($status, 5));
+            }
+            $fromId = (int) ($params['from_bank_id'] ?? 0);
+            $toId   = (int) ($params['bank_id'] ?? 0);
+            $search = trim((string) ($params['search'] ?? ''));
+            $kw     = $search !== '' ? $this->str('%' . $search . '%') : null;
+
+            // ── request side ──
+            $rw = ["r.transfer_type IN ({$typesSql})"];
+            if (!$seesAll) {
+                $rcId = $this->currentUserRcId($userId);
+                $cond = "r.requested_by = {$userId}";
+                if ($rcId !== null) {
+                    $cond = "({$cond} OR " . $this->requesterDeptFilter('r', $rcId) . " OR fb.rc_id = {$this->str($rcId)} OR tb.rc_id = {$this->str($rcId)})";
+                }
+                $rw[] = $cond;
+            }
+            if ($reqStatus !== null)  { $rw[] = 'r.status = ' . $this->str($reqStatus); }
+            if ($ftlaStatus !== null) { $rw[] = 'ft.status = ' . $this->str($ftlaStatus); }
+            if ($fromId > 0) { $rw[] = "r.from_bank_account_id = {$fromId}"; }
+            if ($toId > 0)   { $rw[] = "r.to_bank_account_id = {$toId}"; }
+            if ($kw !== null) { $rw[] = "(ft.ftla_number ILIKE {$kw} OR r.purpose ILIKE {$kw})"; }
+            $reqSql = "SELECT 'R' AS kind, r.request_id AS id, r.requested_at::timestamp AS sort_at
+                       FROM {$this->tableMovementRequests} r
+                       LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
+                       LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
+                       LEFT JOIN {$this->tableFt} ft ON ft.fund_transfer_id = r.fund_transfer_id
+                       WHERE " . implode(' AND ', $rw);
+
+            // ── standalone-FTLA side (no request references it, as main or extra leg) ──
+            $union = $reqSql;
+            if ($seesAll && $reqStatus === null) {
+                $dw = [
+                    "d.transfer_type IN ({$typesSql})",
+                    "NOT EXISTS (SELECT 1 FROM {$this->tableMovementRequests} x
+                                  WHERE x.fund_transfer_id = d.fund_transfer_id
+                                     OR d.fund_transfer_id = ANY(x.additional_fund_transfer_ids))",
+                ];
+                if ($ftlaStatus !== null) { $dw[] = 'd.status = ' . $this->str($ftlaStatus); }
+                if ($fromId > 0) { $dw[] = "d.from_bank_account_id = {$fromId}"; }
+                if ($toId > 0)   { $dw[] = "d.to_bank_account_id = {$toId}"; }
+                if ($kw !== null) { $dw[] = "(d.ftla_number ILIKE {$kw} OR d.purpose ILIKE {$kw})"; }
+                $union .= " UNION ALL SELECT 'F', d.fund_transfer_id, d.created_at::timestamp
+                            FROM {$this->tableFt} d WHERE " . implode(' AND ', $dw);
+            }
+
+            $page  = max(1, (int) ($params['page'] ?? 1));
+            $limit = max(1, min(100, (int) ($params['page_size'] ?? 15)));
+            $total = (int) App\ExecuteScalar("SELECT COUNT(*) FROM ({$union}) u", 'DB');
+            $keys  = App\ExecuteRowsAssociative(
+                "SELECT kind, id FROM ({$union}) u ORDER BY sort_at DESC NULLS LAST, id DESC
+                 LIMIT {$limit} OFFSET " . (($page - 1) * $limit),
+                'DB'
+            ) ?: [];
+
+            $reqIds = $ftIds = [];
+            foreach ($keys as $k) {
+                if ($k['kind'] === 'R') { $reqIds[] = (int) $k['id']; } else { $ftIds[] = (int) $k['id']; }
+            }
+
+            $byKey = [];
+            if ($reqIds) {
+                $rows = App\ExecuteRowsAssociative(
+                    "SELECT r.*, fb.account_name AS from_account_name, fb.bank_name AS from_bank_name, fb.account_number AS from_account_number,
+                            tb.account_name AS to_account_name, tb.bank_name AS to_bank_name, tb.account_number AS to_account_number,
+                            NULLIF(TRIM(CONCAT(ru.first_name, ' ', ru.last_name)), '') AS requested_by_name,
+                            NULLIF(TRIM(CONCAT(rv.first_name, ' ', rv.last_name)), '') AS reviewed_by_name,
+                            dv.dv_no AS dv_no, ft.ftla_number AS ftla_number, ft.status AS ftla_status,
+                            ft.transfer_amount AS ftla_amount
+                     FROM {$this->tableMovementRequests} r
+                     LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = r.from_bank_account_id
+                     LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = r.to_bank_account_id
+                     LEFT JOIN uac.users ru ON ru.user_id = r.requested_by
+                     LEFT JOIN uac.users rv ON rv.user_id = r.reviewed_by
+                     LEFT JOIN {$this->tableFt} ft ON ft.fund_transfer_id = r.fund_transfer_id
+                     LEFT JOIN fims.disbursement_vouchers dv ON dv.dv_id = r.dv_id
+                     WHERE r.request_id IN (" . implode(',', $reqIds) . ')',
+                    'DB'
+                ) ?: [];
+                foreach ($this->withSupportingDocumentViewUrls($rows) as $row) {
+                    $row['kind'] = 'REQUEST';
+                    $byKey['R' . $row['request_id']] = $row;
+                }
+            }
+            if ($ftIds) {
+                $rows = App\ExecuteRowsAssociative(
+                    "SELECT d.*, d.status AS ftla_status,
+                            fb.account_name AS from_account_name, fb.bank_name AS from_bank_name, fb.account_number AS from_account_number,
+                            tb.account_name AS to_account_name, tb.bank_name AS to_bank_name, tb.account_number AS to_account_number
+                     FROM {$this->tableFt} d
+                     LEFT JOIN {$this->tableBank} fb ON fb.bank_account_id = d.from_bank_account_id
+                     LEFT JOIN {$this->tableBank} tb ON tb.bank_account_id = d.to_bank_account_id
+                     WHERE d.fund_transfer_id IN (" . implode(',', $ftIds) . ')',
+                    'DB'
+                ) ?: [];
+                foreach ($rows as $row) {
+                    $row['kind'] = 'FTLA';
+                    $row['request_id'] = null;
+                    $row['status'] = null; // no request stage — ftla_status carries it
+                    $byKey['F' . $row['fund_transfer_id']] = $row;
+                }
+            }
+
+            $data = [];
+            foreach ($keys as $k) {
+                $row = $byKey[($k['kind'] === 'R' ? 'R' : 'F') . $k['id']] ?? null;
+                if ($row) { $data[] = $row; }
+            }
+
+            return ['success' => true, 'data' => $data, 'total' => $total];
+        } catch (\Exception $e) {
+            App\LogError('CrossAccessService::getCombinedMovements ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load Movements.'];
         }
     }
 
@@ -1053,8 +1204,20 @@ class CrossAccessService
             return ['success' => false, 'message' => "Movement Request #{$id} needs its approved supporting document uploaded before the FTLA can be generated (currently {$req['status']})."];
         }
 
-        $ftla = new FtlaService();
-        $result = $ftla->create([
+        // ONE FTLA per request, however many From Accounts it has: the primary leg
+        // (from_bank_account_id/transfer_amount) plus every additional_from_legs entry become the
+        // FTLA's own multi-debit from_accounts rows, and transfer_amount is their total — rather
+        // than the old one-fund_transfers-row-per-leg. A single-account request is unchanged.
+        $legs = [['bank_account_id' => (int) $req['from_bank_account_id'], 'amount' => round((float) $req['transfer_amount'], 2)]];
+        foreach (json_decode((string) ($req['additional_from_legs'] ?? '[]'), true) ?: [] as $leg) {
+            $legBank   = (int) ($leg['bank_account_id'] ?? 0);
+            $legAmount = is_numeric($leg['amount'] ?? null) ? round((float) $leg['amount'], 2) : 0.0;
+            if ($legBank > 0 && $legAmount > 0) {
+                $legs[] = ['bank_account_id' => $legBank, 'amount' => $legAmount];
+            }
+        }
+
+        $payload = [
             'transfer_type'        => $req['transfer_type'],
             'transfer_date'        => $req['transfer_date'] ?: date('Y-m-d'),
             'from_bank_account_id' => $req['from_bank_account_id'],
@@ -1067,52 +1230,30 @@ class CrossAccessService
             // Same convention as Cash Movements/Pool Movement's own direct-create path — always
             // DRAFT so it lands in FTLA Preparation for review before anyone submits it onward.
             'status'               => 'DRAFT',
-        ], $userId);
-        if (!$result['success']) {
-            return $result;
+        ];
+        if (count($legs) > 1) {
+            $payload['from_accounts']   = $legs;
+            $payload['transfer_amount'] = round(array_sum(array_column($legs, 'amount')), 2);
         }
 
-        // Additional From Accounts (CROSS_ACCESS only — the merged-in Cash Pooling capability):
-        // one more fund_transfers row per extra leg, same To account/purpose/date, exactly how
-        // createPoolMovement() always generated one row per checked member account. A leg failing
-        // here doesn't undo the primary FTLA already created above — same "tolerate partial
-        // failure, report it" precedent that loop used.
-        $extraIds = [];
-        $extraErrors = [];
-        foreach (json_decode((string) ($req['additional_from_legs'] ?? '[]'), true) ?: [] as $leg) {
-            $legResult = $ftla->create([
-                'transfer_type'        => $req['transfer_type'],
-                'transfer_date'        => $req['transfer_date'] ?: date('Y-m-d'),
-                'from_bank_account_id' => $leg['bank_account_id'] ?? null,
-                'to_bank_account_id'   => $req['to_bank_account_id'],
-                'transfer_amount'      => $leg['amount'] ?? 0,
-                'purpose'              => $req['purpose'],
-                'is_temporary'         => $req['is_temporary'],
-                'repayment_due_date'   => $req['repayment_due_date'],
-                'status'               => 'DRAFT',
-            ], $userId);
-            if ($legResult['success'] ?? false) {
-                $extraIds[] = (int) ($legResult['data']['fund_transfer_id'] ?? 0);
-            } else {
-                $extraErrors[] = $legResult['message'] ?? 'unknown error';
-            }
+        $ftla = new FtlaService();
+        $result = $ftla->create($payload, $userId);
+        if (!$result['success']) {
+            return $result;
         }
 
         App\Execute(
             "UPDATE {$this->tableMovementRequests} SET
                 status = 'GENERATED', fund_transfer_id = " . (int) ($result['data']['fund_transfer_id'] ?? 0) . ",
-                additional_fund_transfer_ids = " . ($extraIds ? "ARRAY[" . implode(',', $extraIds) . ']' : "'{}'") . ",
+                additional_fund_transfer_ids = '{}',
                 generated_by = {$userId}, generated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
              WHERE request_id = {$id}",
             'DB'
         );
 
         $message = 'FTLA ' . ($result['data']['ftla_number'] ?? '') . ' generated for Movement Request #' . $id . '.';
-        if ($extraIds) {
-            $message .= ' ' . count($extraIds) . ' additional From Account FTLA(s) generated too.';
-        }
-        if ($extraErrors) {
-            $message .= ' ' . count($extraErrors) . ' additional From Account(s) failed: ' . implode('; ', $extraErrors);
+        if (count($legs) > 1) {
+            $message .= ' It debits ' . count($legs) . ' accounts in one FTLA.';
         }
 
         return ['success' => true, 'message' => $message, 'data' => $result['data']];
