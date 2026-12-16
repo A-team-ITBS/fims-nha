@@ -286,12 +286,12 @@ $_jel_voucherView = 'Voucher';
                     <div class="nha-fg" style="width:300px;max-width:100%;">
                         <label for="jaf-nca">Reference No.</label>
                         <div class="jaf-combo">
-                            <input type="text" id="jaf-nca" placeholder="Search or type an NCA number" autocomplete="off"
+                            <input type="text" id="jaf-nca" placeholder="Search a Reference number" autocomplete="off"
                                    role="combobox" aria-expanded="false" aria-controls="jaf-nca-list" aria-autocomplete="list">
                             <button type="button" class="jaf-combo-clear" id="jaf-nca-clear" aria-label="Clear NCA" hidden>&times;</button>
                             <ul class="jaf-combo-list" id="jaf-nca-list" role="listbox" hidden></ul>
                         </div>
-                        <small id="jaf-nca-hint" style="display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);">Optional — pick an NCA, or type an NCA number that is not in the list yet.</small>
+                        <small id="jaf-nca-hint" style="display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--afims-text-muted,#62657E);" hidden>Optional — pick an NCA, or type an NCA number that is not in the list yet.</small>
                     </div>
                 </div>
                 <div class="nha-fg" style="margin-bottom:10px;">
