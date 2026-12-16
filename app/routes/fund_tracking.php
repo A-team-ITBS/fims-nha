@@ -117,6 +117,7 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
 //   allocations      Part 2 — [{ id, project_code, project_name, program_code, program_name, sub_program_code, sub_program_name, approved_budget,
 //                    allocated_amount, sort_order }] (approved_budget = the project's COB Approved Amount as it was when the row was saved)
 //   allocated_total  what they add up to (and allocation_count — the list rows have these two as well)
+// An NCA, a Trust Fund and an NDRRMC record carry the Actual Fund Receipts recorded against them, a SARO those of its NCAs — actual_receipts[], actual_received_total (+ actual_receipt_status unless a SARO) — see FundTrackingServices::attachActualReceipts()
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services) {
     try {

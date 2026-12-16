@@ -1354,6 +1354,42 @@ async function fr_view(id) {
                 : `<div class="nha-vd-info"><span class="nha-vd-muted">No Journal Entry Voucher is connected to this NCA yet. Use <b>Create JEV</b> in this NCA's Actions menu, or enter this NCA's number (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
         }
 
+        // what Treasury actually received (Actual Fund Receipt Recording): an NCA, a Trust Fund and an NDRRMC record show the receipts recorded against them, the SARO those of the
+        // NCAs released under it (an extra NCA column says which one). The API leaves actual_receipts out when it cannot read them (table not applied yet) — then there is no section
+        // rather than a false "none".
+        if ((type === 'NCA' || type === 'SARO' || type === FR_TRUST || type === 'NDRRMC') && Array.isArray(d.actual_receipts)) {
+            const rc = d.actual_receipts;
+            const onSaro = type === 'SARO';
+            const RC_BDG = { PARTIAL: 'nha-bdg-amber', FULL: 'nha-bdg-green' };
+            const gotTotal = parseFloat(d.actual_received_total) || 0;
+            const ofTotal = onSaro ? fr_sum(kids) : (parseFloat(d.amount) || 0);   // what was to be received: the record's own amount (the NCA's, the funding agreement's), or all of the SARO's NCA releases
+            const ofWhat = onSaro ? 'the NCA releases' : type === 'NCA' ? 'the NCA amount' : 'the funding amount';
+            const left = Math.round((ofTotal - gotTotal) * 100) / 100;
+            const cols = onSaro ? 6 : 5;
+            const docLinks = r => (r.documents || []).map(f => {
+                const url = f.view_url || (/^https?:\/\//i.test(f.link || '') ? f.link : '');
+                const name = fr_esc(f.document_name || 'Document');
+                return `<div class="nha-vd-doc">${FR_DOC_ICON}${url ? `<a class="nha-tbl-link" href="${fr_esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span>${name}</span>`}</div>`;
+            }).join('') || fr_dash;
+            html += fr_vsec(`Actual Fund Receipts (${rc.length})`, rc.length
+                ? `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
+                    <thead><tr><th>Receipt Date</th>${onSaro ? '<th>NCA</th>' : ''}<th>Bank Credit Reference No.</th><th class="r">Amount Received</th><th>Status</th><th>Supporting Documents</th></tr></thead>
+                    <tbody>${rc.map(r => `<tr>
+                        <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(r.receipt_date))}</td>
+                        ${onSaro ? `<td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();fr_view(${Number(r.nca_id)})">${fr_esc(r.nca_reference_id || '#' + r.nca_id)}</a></td>` : ''}
+                        <td class="nha-mono">${r.bank_credit_reference_no ? fr_esc(r.bank_credit_reference_no) : fr_dash}</td>
+                        <td class="r">${fr_esc(fr_pesoFull(r.amount_received))}</td>
+                        <td><span class="nha-bdg ${RC_BDG[r.status] || 'nha-bdg-gray'} nha-bdg-xs" title="The status after this receipt">${fr_esc(r.status_label || r.status || '')}</span></td>
+                        <td>${docLinks(r)}</td>
+                    </tr>`).join('')}
+                    <tr class="nha-vd-total"><td colspan="${cols - 3}">Total received</td><td class="r">${fr_esc(fr_pesoFull(gotTotal))}</td><td colspan="2"></td></tr>
+                    <tr class="nha-vd-total muted"><td colspan="${cols - 3}">${left < 0 ? 'Received over' : 'Still to be received from'} ${ofWhat}</td><td class="r">${fr_esc(fr_pesoFull(Math.abs(left)))}</td><td colspan="2"></td></tr>
+                    </tbody></table></div>`
+                : `<div class="nha-vd-info"><span class="nha-vd-muted">${onSaro
+                    ? 'Treasury has not recorded an Actual Fund Receipt against any NCA of this SARO yet.'
+                    : `Treasury has not recorded an Actual Fund Receipt against this ${fr_esc(fr_label(type))} yet.`} They are recorded on the <b>Actual Fund Receipt</b> page.</span></div>`);
+        }
+
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The
         // SARO's own Amount is never changed — its Balance is that amount plus these rows.
         if (type === 'SARO' && Array.isArray(d.rfa_transactions)) {

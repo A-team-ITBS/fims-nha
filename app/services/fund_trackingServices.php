@@ -1586,10 +1586,86 @@ class FundTrackingServices
                 $nested = $this->attachFundAdjustments($nested, $id);
             }
 
+            // An NCA, the SARO it was released under, a Trust Fund and an NDRRMC record also show what Treasury actually received — the Actual Fund Receipt records
+            $nested = $this->attachActualReceipts($nested);
+
             return ['success' => true, 'data' => $nested];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * What Treasury actually received (Actual Fund Receipt Recording, fims.actual_fund_receipts), for the View Details of /fund_tracking/read/{id}:
+     *   NCA, Trust Fund, NDRRMC   (the three kinds a receipt is recorded against)
+     *         actual_receipts[]       its own receipts, oldest first (ActualFundReceiptService::forFunds()), each with its Partially / Full status
+     *         actual_received_total   what they add up to
+     *         actual_receipt_status   NONE | PARTIAL | FULL — its standing after all of them (NONE with no receipt)
+     *   SARO  actual_receipts[]       the receipts of the NCAs released under it (Supplemental ones are not part of the SARO's NCA Releases, so they are left out as well),
+     *                                 each also carrying nca_id + nca_reference_id (which NCA it is for)
+     *         actual_received_total   what they add up to over all of its NCAs
+     *   and each NCA in the SARO's children[] gets its own actual_received_total.
+     * Any other kind (an OR, say) gets nothing. A failed lookup (say table 65 is not applied yet) leaves the keys out and never blocks the record.
+     *
+     * @param array<string,mixed> $nested the record, nested (nestRow()) with its children
+     * @return array<string,mixed>
+     */
+    private function attachActualReceipts(array $nested): array
+    {
+        $code = static fn (array $r): string => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? '')));
+        $kind = $code($nested);
+        // a receipt is recorded against an NCA or a funding agreement (Trust Fund / NDRRMC): those show their own; a SARO shows its NCAs'
+        $own = in_array($kind, ['NCA', 'TRUST FUND', 'NDRRMC'], true);
+        if (!$own && $kind !== 'SARO') {
+            return $nested;
+        }
+        $ncas = [];   // the records whose receipts belong on this one: itself, or the NCAs released under the SARO
+        if ($own) {
+            $ncas[] = $nested;
+        } else {
+            foreach (is_array($nested['children'] ?? null) ? $nested['children'] : [] as $child) {
+                if (is_array($child) && $code($child) === 'NCA' && empty($child['is_supplemental'])) {
+                    $ncas[] = $child;
+                }
+            }
+        }
+        try {
+            $byFund = (new ActualFundReceiptService())->forFunds(array_column($ncas, 'id'));
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::attachActualReceipts '.$e->getMessage());
+
+            return $nested;
+        }
+
+        $receipts = [];
+        $totalOf = [];
+        foreach ($ncas as $nca) {
+            $mine = $byFund[(int) $nca['id']] ?? [];
+            $totalOf[(int) $nca['id']] = round(array_sum(array_column($mine, 'amount_received')), 2);
+            foreach ($mine as $r) {
+                $receipts[] = $kind === 'SARO' ? $r + ['nca_id' => (int) $nca['id'], 'nca_reference_id' => (string) ($nca['reference_id'] ?? '')] : $r;
+            }
+        }
+        if ($kind === 'SARO') {
+            // across several NCAs "oldest first" means by receipt date, then by when it was entered
+            usort($receipts, static fn (array $a, array $b): int => [$a['receipt_date'], $a['receipt_id']] <=> [$b['receipt_date'], $b['receipt_id']]);
+            if (is_array($nested['children'] ?? null)) {
+                foreach ($nested['children'] as &$child) {
+                    if (is_array($child) && isset($totalOf[(int) ($child['id'] ?? 0)])) {
+                        $child['actual_received_total'] = $totalOf[(int) $child['id']];
+                    }
+                }
+                unset($child);
+            }
+        }
+        $nested['actual_receipts'] = $receipts;
+        $nested['actual_received_total'] = round(array_sum($totalOf), 2);
+        if ($own) {
+            $nested['actual_receipt_status'] = $receipts ? end($receipts)['status'] : 'NONE';
+            $nested['actual_receipt_status_label'] = $receipts ? end($receipts)['status_label'] : 'No receipt yet';
+        }
+
+        return $nested;
     }
 
     /**
