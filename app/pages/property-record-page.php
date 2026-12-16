@@ -276,15 +276,8 @@ try {
                         <label class="nha-filter-label">Status</label>
                         <select id="prp-f-status" class="nha-filter-select">
                             <option value="">All Status</option>
-                            <option value="1">Issued</option>
-                            <option value="2">Returned: Unserviceable</option>
-                            <option value="3">Returned: Serviceable</option>
-                            <option value="4">Donation</option>
-                            <option value="5">Dropped: Disposed</option>
-                            <option value="6">Dropped: Destroyed</option>
-                            <option value="7">Dropped: Donation</option>
-                            <option value="8">Dropped: Transfer</option>
                             <option value="SERVICEABLE">Serviceable</option>
+                            <option value="2">Unserviceable</option>
                         </select>
                     </div>
                     <div class="nha-filter-group">
@@ -474,6 +467,11 @@ try {
                 <div id="prp-ed-dep-g" class="nha-filter-group" style="margin-bottom:12px;display:none;"><label class="nha-filter-label">Department</label><input type="text" id="prp-ed-dep" class="nha-filter-input" style="width:100%;" maxlength="50" placeholder="e.g. ACC"></div>
                 <div id="prp-ed-loc-g" class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
                 <div class="nha-filter-group"><label class="nha-filter-label">Property Number</label><div id="prp-ed-pns"></div></div>
+                <div id="prp-ed-st-g" class="nha-filter-group" style="margin-top:12px;display:none;">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="prp-ed-st" class="nha-filter-input" style="width:100%;"></select>
+                    <div style="font-size:11px;color:var(--afims-text-muted, #62657E);margin-top:4px;">Only an Unserviceable item can be added to Asset Disposal. It stays here, as Unserviceable, until its disposal JEV is posted (an item already added cannot be changed).</div>
+                </div>
             </div>
             <div class="nha-modal-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
                 <button type="button" class="nha-btn nha-btn-secondary" id="prp-ed-cancel">Cancel</button>
@@ -704,7 +702,7 @@ try {
 const PRP_API = '<?php echo $_prp_api; ?>' + '/property-record';
 const PRP_PAGE_SIZE = 15;
 const PRP_STATUS_COLOR = { '1': '#16A34A', '2': '#DC2626', '3': '#2563EB', '4': '#7C3AED', '5': '#DC2626', '6': '#7C2D12', '7': '#7C3AED', '8': '#2563EB', SERVICEABLE: '#16A34A' };
-const PRP_STATUS_LABEL = { SERVICEABLE: 'Serviceable' };   // an item added from the IAR module or as a donation is Serviceable (donated or not)
+const PRP_STATUS_LABEL = { SERVICEABLE: 'Serviceable', '2': 'Unserviceable' };   // an item added from the IAR module or as a donation is Serviceable (donated or not)
 
 // saved records
 let prp_pis   = [];                       // the items saved from the PIS
@@ -1496,6 +1494,17 @@ let prp_edUnits = [];
 let prp_edDefault = '';
 let prp_edDon = false;   // a donated asset: Description, Property Number and Department
 function prp_editOpen(ctx, desc, location, units, dept) {
+    // Status: an item of the PIS / a donation (not of the IAR module), not yet added to Asset Disposal
+    const stOk = units.length > 0 && units.every(u => /^(PIS|DON)\|/.test(u.key || ''));
+    $prp('prp-ed-st-g').style.display = stOk ? '' : 'none';
+    if (stOk) {
+        const added = units.some(u => u.transferred);   // already added to Asset Disposal: the status stays Unserviceable
+        const uns = added || units.every(u => String(u.status) === '2');
+        const sel = $prp('prp-ed-st');
+        sel.innerHTML = '<option value="SERVICEABLE"' + (uns ? '' : ' selected') + '>Serviceable</option><option value="UNSERVICEABLE"' + (uns ? ' selected' : '') + '>Unserviceable</option>';
+        sel.dataset.orig = uns ? 'UNSERVICEABLE' : 'SERVICEABLE';
+        sel.disabled = added;
+    }
     prp_edDon = dept !== undefined;
     $prp('prp-ed-dep-g').style.display = prp_edDon ? '' : 'none';
     $prp('prp-ed-loc-g').style.display = prp_edDon ? 'none' : '';
@@ -1519,7 +1528,7 @@ function prp_editDon(i) {
     const it = prp_iar[i];
     if (!it || !it.edit_key) { prp_toast('This item cannot be edited.', 'warning'); return; }
     const full = it.desc_override || ('1 ' + (it.description || '') + (it.serial_no ? '; ' + it.serial_no : '') + (it.property_no ? ' (PAR No. ' + it.property_no + ')' : ''));
-    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, '', [{ key: it.edit_key, property_no: it.property_no || '', label: it.description }], it.procured_by_dept || '');
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || it.account_title || ''), full, '', [{ key: it.edit_key, property_no: it.property_no || '', status: it.status, transferred: !!it.transferred, label: it.description }], it.procured_by_dept || '');
 }
 function prp_editReg(i) {
     const it = prp_items[i];
@@ -1527,12 +1536,12 @@ function prp_editReg(i) {
     if (it.iar_index !== undefined && it.iar_index !== null) { prp_editIar(it.iar_index, it.description_full); return; }   // an item of the IAR module
     const units = (it.units || []).filter(u => u.edit_key);
     if (!units.length) { prp_toast('This item cannot be edited.', 'warning'); return; }
-    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || ''), it.description_full, it.location || it.department || '', units.map(u => ({ key: u.edit_key, property_no: u.property_no || '', label: [u.serial_no, u.model_no].filter(Boolean).join(' · ') || ('Unit ' + (u.inv_id || '')) })));
+    prp_editOpen('<strong>' + prp_esc(it.rc_name || '—') + '</strong> · ' + prp_esc(it.category || ''), it.description_full, it.location || it.department || '', units.map(u => ({ key: u.edit_key, property_no: u.property_no || '', status: u.status, transferred: !!u.transferred, label: [u.serial_no, u.model_no].filter(Boolean).join(' · ') || ('Unit ' + (u.inv_id || '')) })));
 }
 async function prp_editSave() {
     const err = $prp('prp-ed-err'), btn = $prp('prp-ed-save');
     const desc = $prp('prp-ed-desc').value.trim(), loc = $prp('prp-ed-loc').value.trim();
-    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, ...(prp_edDon ? { department: $prp('prp-ed-dep').value.trim() } : { location: loc }) }));
+    const edits = prp_edUnits.map((u, i) => ({ item_key: u.key, property_no: (document.querySelector('.prp-ed-pn[data-i="' + i + '"]').value || '').trim(), item_description: desc === prp_edDefault ? '' : desc, ...(prp_edDon ? { department: $prp('prp-ed-dep').value.trim() } : { location: loc }), ...($prp('prp-ed-st-g').style.display !== 'none' && !$prp('prp-ed-st').disabled && $prp('prp-ed-st').value !== $prp('prp-ed-st').dataset.orig ? { status: $prp('prp-ed-st').value } : {}) }));
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
