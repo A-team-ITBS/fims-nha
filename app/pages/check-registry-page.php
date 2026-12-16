@@ -108,11 +108,11 @@ $crCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
             <table class="fims-table" id="registryTable">
                 <thead>
                     <tr>
-                        <th>#</th><th>Booklet No.</th><th>Series</th><th>Dept. Type</th>
+                        <th>#</th><th>Booklet No.</th><th>Series</th><th>Dept. Type</th><th>Check No. Range</th>
                         <th class="text-center">Checks</th><th class="text-center">Remaining</th><th>Status Summary</th>
                     </tr>
                 </thead>
-                <tbody><tr class="fims-empty"><td colspan="7">No records.</td></tr></tbody>
+                <tbody><tr class="fims-empty"><td colspan="8">No records.</td></tr></tbody>
             </table>
         </div>
         <div class="fims-pagination" id="registryPagination"></div>
@@ -344,7 +344,10 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
         if (e.num < s.num) return { error: 'End check number must be ≥ Start check number.' };
         const count = e.num - s.num + 1;
         if (count > 2000) return { error: 'Range of ' + count + ' exceeds the 2000-check limit per batch.' };
-        const padLen = Math.max(s.padLen, e.padLen);
+        // Zero-pad only when what was typed actually has leading zeros ("0010440"); plain numbers
+        // ("1" → "100") stay as typed instead of becoming "001"…"100".
+        const hasLeadingZeros = s.padLen > String(s.num).length || e.padLen > String(e.num).length;
+        const padLen = hasLeadingZeros ? Math.max(s.padLen, e.padLen) : 0;
         const checks = [];
         for (let n = s.num; n <= e.num; n++) {
             checks.push({ check_number: s.prefix + String(n).padStart(padLen, '0'), entry_date: date });
@@ -385,7 +388,9 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
             .then(function (json) {
                 let next = 1;
                 ((json && json.data) || []).forEach(function (b) {
-                    if (b.check_series !== series) return;
+                    // Every booklet on this bank account counts, whatever its series: the server's
+                    // reuse rule (CheckProcessingService, "Phase 1.5") is per bank account, so a
+                    // new series restarting at "Booklet 1" collides with an existing one.
                     const m = /^Booklet\s+(\d+)$/i.exec(b.booklet_no || '');
                     if (m) next = Math.max(next, parseInt(m[1], 10) + 1);
                 });
@@ -570,6 +575,21 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
         return banks;
     }
 
+    // Actual check number range of a booklet: lowest–highest check_number among its rows,
+    // compared by trailing numeric part (so "0010440" < "0010490" and 99 < 100 regardless of
+    // padding), shown as-is with its original zero-padding.
+    function bookletCheckRange(rows) {
+        const nums = rows.map(r => String(r.check_number || '').trim()).filter(Boolean);
+        if (!nums.length) return '—';
+        const numPart = s => { const m = s.match(/(\d+)$/); return m ? parseInt(m[1], 10) : NaN; };
+        const sorted = nums.slice().sort(function (a, b) {
+            const na = numPart(a), nb = numPart(b);
+            return (isNaN(na) || isNaN(nb)) ? a.localeCompare(b) : na - nb;
+        });
+        const lo = sorted[0], hi = sorted[sorted.length - 1];
+        return lo === hi ? lo : lo + ' – ' + hi;
+    }
+
     function registryGroupSummary(rows) {
         const counts = {};
         rows.forEach(function (r) { counts[r.current_status] = (counts[r.current_status] || 0) + 1; });
@@ -597,7 +617,7 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
             }).catch(() => {});
 
         const tbody = document.querySelector('#registryTable tbody');
-        tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Loading…</td></tr>';
+        tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Loading…</td></tr>';
         fetch(API + '/registry/list?' + buildRegistryParams().toString(), { headers: authHeaders() })
             .then(r => r.json())
             .then(function (json) {
@@ -606,7 +626,7 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
                 regPage = 1;
                 renderRegistryPage();
             })
-            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">Could not reach the server.</td></tr>'; });
+            .catch(() => { tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">Could not reach the server.</td></tr>'; });
     }
 
     // Expand/collapse state per bank account, keyed by bank_account_id —
@@ -623,7 +643,7 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
     function renderRegistryPage() {
         const tbody = document.querySelector('#registryTable tbody');
         if (!regBankGroups.length) {
-            tbody.innerHTML = '<tr class="fims-empty"><td colspan="7">No records.</td></tr>';
+            tbody.innerHTML = '<tr class="fims-empty"><td colspan="8">No records.</td></tr>';
             renderRegistryPagination();
             return;
         }
@@ -645,7 +665,7 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
                 : '';
             const chevron = '<i class="fas fa-chevron-' + (expanded ? 'down' : 'right') + ' reg-chevron" style="width:14px;margin-right:8px;"></i>';
             const headerRow = '<tr class="reg-bank-group" data-bank-toggle="' + b.bank_account_id + '" style="cursor:pointer;">' +
-                '<td colspan="7">' + chevron + bankLogoHtml(b.bank_name) + bankLabel +
+                '<td colspan="8">' + chevron + bankLogoHtml(b.bank_name) + bankLabel +
                 '<span class="reg-booklet-count">(' + b.booklets.length + ' booklet(s))</span>' + lowStockBadge + '</td></tr>';
             const bookletRows = b.booklets.map(function (g) {
                 const remaining = bookletRemaining(g);
@@ -658,6 +678,7 @@ html.afims-dark[data-bs-theme="dark"] #crModule input.fims-input[type="date"] { 
                     '<td>' + escapeHtml(g.booklet_no || 'No Booklet') + '</td>' +
                     '<td><span class="fims-badge">' + escapeHtml(g.check_series || '—') + '</span></td>' +
                     '<td>' + escapeHtml(g.department_type || '—') + '</td>' +
+                    '<td>' + escapeHtml(bookletCheckRange(g.rows)) + '</td>' +
                     '<td class="text-center">' + g.rows.length + '</td>' +
                     '<td class="text-center">' + remaining + (isLow ? ' <i class="fas fa-exclamation-triangle" title="Low stock"></i>' : '') + '</td>' +
                     '<td>' + (registryGroupSummary(g.rows) || '—') + '</td>' +

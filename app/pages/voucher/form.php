@@ -856,7 +856,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
             </div><!-- /.vf-split -->
 
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()" style="display:none;">Close</button><!-- only in the read-only look (vf_setViewMode); the × / Esc close the form otherwise -->
                 <button type="button" class="nha-btn nha-btn-outline" id="vf-btn-draft" onclick="vf_save('DRAFT')">Save as Draft</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="vf-btn-submit" onclick="vf_submit()">Save &amp; Submit to FMD</button>
             </div>
@@ -1028,7 +1028,7 @@ function vf_setViewMode(on) {
         });
     }
     $vf('vf-btn-draft').style.display = $vf('vf-btn-submit').style.display = on ? 'none' : '';
-    $vf('vf-btn-cancel').textContent = on ? 'Close' : 'Cancel';
+    $vf('vf-btn-cancel').style.display = on ? '' : 'none';
 }
 
 /** The same form, read-only, for DV #id — a Remittance DV from the Remittance List (no RFA is needed, so none is loaded). */
@@ -1092,6 +1092,7 @@ function vf_reset() {
     ['vf-jr-by', 'vf-jr-date', 'vf-jr-iby', 'vf-jr-idate', 'vf-ac-name', 'vf-ac-remarks'].forEach(id => { $vf(id).value = ''; });
     $vf('vf-ac-ok').checked = false;
     document.querySelectorAll('#vf-pa-list .vf-pa-chk').forEach(c => { c.checked = false; });
+    vf_seedMe();
     vf_paRfaKey = '';
     $vf('vf-particulars').value = '';
     $vf('vf-is-billing').checked = false;   // a new DV is not a project billing until ticked
@@ -3288,6 +3289,7 @@ async function vf_loadExisting() {
     $vf('vf-cert-title').value = dv.cert_officer_title || '';
     $vf('vf-fc-name').value    = dv.fmd_officer_name   || '';
     $vf('vf-ac-name').value    = dv.accountant_name    || '';
+    vf_seedMe();
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -3648,6 +3650,16 @@ function vf_liveFormatMoney(el) {
    Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
    (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
    unrelated re-render. Available Amount is always Approved COB - Obligated. */
+const VF_ME = { name: <?= json_encode($_vf_meName, JSON_UNESCAPED_UNICODE) ?>, title: <?= json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE) ?> };   // the signed-in user
+/* The role cards the user sees fill in by themselves: the certifying officer is the signed-in user (Box A's designation their position) — only where
+   nothing is typed / saved yet — and the Certified boxes are ticked. Not in the read-only look. */
+function vf_seedMe() {
+    if (vf_viewOnly) return;
+    const fill = (id, v) => { const el = $vf(id); if (el && v && !el.value.trim()) el.value = v; };
+    if (VF_SHOW_BOX_A) { fill('vf-cert-name', VF_ME.name); fill('vf-cert-title', VF_ME.title); $vf('vf-cert-ok').checked = true; }
+    if (VF_SHOW_BOX_B) { fill('vf-fc-name', VF_ME.name); $vf('vf-fc-ok').checked = true; }
+    if (VF_SHOW_ACCT)  { fill('vf-ac-name', VF_ME.name); $vf('vf-ac-ok').checked = true; }
+}
 const VF_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;   // Originating / superadmin only (see the top of this file)
 const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
 const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)

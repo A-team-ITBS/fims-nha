@@ -65,7 +65,13 @@ class ClosingBalanceService
                 'DB'
             );
             $isLocked = $existingJev !== false && $existingJev['status'] === 'POSTED';
+            // A CLOSING JEV that's neither POSTED nor REVERSED is working through the approval chain right now.
+            $pendingJev = ($existingJev && !in_array($existingJev['status'], ['POSTED', 'REVERSED'], true)) ? $existingJev : null;
             [$unpostedJevs, $unpostedCount] = $this->findUnpostedJevs($fy, $bid);
+
+            // The exact lines the closing entry would create (for the "review before submit" preview) — identical to
+            // what closeFiscalYear() builds. [] when there's nothing to close.
+            [$closingLines, , , , $linesError] = $bid ? $this->buildClosingLines($fy, $bid) : [[], 0, 0, 0, 'Select a book.'];
 
             return [
                 'success' => true,
@@ -78,9 +84,11 @@ class ClosingBalanceService
                     'net_income' => round($totalRevenue - $totalExpense, 2),
                     'existing_closing_jev' => $existingJev ?: null,
                     'is_locked' => $isLocked,
+                    'pending_closing_jev' => $pendingJev,
                     'unposted_jevs' => $unpostedJevs,
                     'unposted_count' => $unpostedCount,
                     'schedule' => $this->activeSchedule($fy, $bid),
+                    'closing_lines' => $linesError === null ? $closingLines : [],
                 ],
             ];
         } catch (\Exception $e) {
@@ -92,8 +100,12 @@ class ClosingBalanceService
 
     /**
      * POST /closing_balance
-     * Recompute the same preview server-side (never trusts client-supplied amounts) and posts
-     * it as a CLOSING JEV. Refuses if a CLOSING JEV is already POSTED for this fiscal_yr/book.
+     * Recompute the closing entry server-side (never trusts client-supplied amounts) and create it as a DRAFT
+     * CLOSING Journal Entry Voucher — it is NOT posted here. The draft then goes through the standard JEV approval
+     * chain (DRAFT → Section Chief → Division Manager → Department Manager → POSTED) on the Journal Entry Voucher
+     * page; the fiscal year is only actually closed when that chain reaches POSTED, at which point
+     * DisbursementVoucherService::changeJevStatus() calls finalizeClosingJev() (carry-forward + notify Accounting).
+     * Refuses if a CLOSING JEV is already POSTED, or already pending approval, for this fiscal_yr/book.
      */
     public function closeFiscalYear(int $fiscalYr, int $bookId, int $userId): array
     {
@@ -105,17 +117,20 @@ class ClosingBalanceService
                 return ['success' => false, 'message' => 'Valid book_id is required.'];
             }
 
-            $posted = App\ExecuteRow(
-                "SELECT jev.jev_id FROM {$this->tableJev} jev
+            // Latest CLOSING JEV for this FY/book: POSTED means already closed; any live (not POSTED, not REVERSED)
+            // one means a closing entry is already working through the approval chain.
+            $existing = App\ExecuteRow(
+                "SELECT jev.jev_no, st.name AS status FROM {$this->tableJev} jev
                  JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
-                 WHERE jev.fiscal_yr = {$fiscalYr}
-                   AND jev.book_id = {$bookId}
-                   AND jev.jev_classification = 'CLOSING'
-                   AND st.name = 'POSTED'",
+                 WHERE jev.fiscal_yr = {$fiscalYr} AND jev.book_id = {$bookId} AND jev.jev_classification = 'CLOSING'
+                 ORDER BY jev.jev_id DESC LIMIT 1",
                 'DB'
             );
-            if ($posted) {
+            if ($existing && $existing['status'] === 'POSTED') {
                 return ['success' => false, 'message' => 'Fiscal year ' . $fiscalYr . ' has already been closed for this book.'];
+            }
+            if ($existing && !in_array($existing['status'], ['POSTED', 'REVERSED'], true)) {
+                return ['success' => false, 'message' => "A closing entry ({$existing['jev_no']}) is already pending approval for this book — approve or cancel it first."];
             }
 
             // Anything not yet POSTED is missing from the GL totals the closing is built on —
@@ -128,46 +143,9 @@ class ClosingBalanceService
                 return ['success' => false, 'message' => "Cannot close fiscal year {$fiscalYr}: {$unpostedCount} Journal Entry Voucher(s) are not yet posted ({$list}{$more}). Post or reverse them first."];
             }
 
-            [$accounts, $totalRevenue, $totalExpense] = $this->computeClosingLines($fiscalYr, $bookId);
-            $netIncome = round($totalRevenue - $totalExpense, 2);
-
-            if (count($accounts) === 0) {
-                return ['success' => false, 'message' => 'No Revenue or Expense activity found for this fiscal year/book — nothing to close.'];
-            }
-
-            $equityAccount = App\ExecuteRow(
-                "SELECT account_code FROM {$this->tableCoa} WHERE account_code = " . App\QuotedValue(self::EQUITY_ACCOUNT_CODE, App\DataType::STRING, 'DB')
-                    . " AND posting_allowed = TRUE AND status = 'Active'",
-                'DB'
-            );
-            if (!$equityAccount) {
-                return ['success' => false, 'message' => 'Equity account ' . self::EQUITY_ACCOUNT_CODE . ' is not postable — cannot close.'];
-            }
-
-            $lines = [];
-            $totalDebit = 0.0;
-            $totalCredit = 0.0;
-            foreach ($accounts as $acc) {
-                if ($acc['closing_debit'] > 0) {
-                    $lines[] = ['account_code' => $acc['account_code'], 'debit' => $acc['closing_debit'], 'credit' => 0];
-                    $totalDebit += $acc['closing_debit'];
-                } elseif ($acc['closing_credit'] > 0) {
-                    $lines[] = ['account_code' => $acc['account_code'], 'debit' => 0, 'credit' => $acc['closing_credit']];
-                    $totalCredit += $acc['closing_credit'];
-                }
-            }
-            if ($netIncome > 0) {
-                $lines[] = ['account_code' => self::EQUITY_ACCOUNT_CODE, 'debit' => 0, 'credit' => $netIncome];
-                $totalCredit += $netIncome;
-            } elseif ($netIncome < 0) {
-                $lines[] = ['account_code' => self::EQUITY_ACCOUNT_CODE, 'debit' => -$netIncome, 'credit' => 0];
-                $totalDebit += -$netIncome;
-            }
-
-            $totalDebit = round($totalDebit, 2);
-            $totalCredit = round($totalCredit, 2);
-            if (abs($totalDebit - $totalCredit) > 0.01) {
-                return ['success' => false, 'message' => 'Closing entry failed to balance (debit ' . $totalDebit . ' vs credit ' . $totalCredit . ') — this should not happen.'];
+            [$lines, $totalDebit, $totalCredit, $netIncome, $lineError] = $this->buildClosingLines($fiscalYr, $bookId);
+            if ($lineError !== null) {
+                return ['success' => false, 'message' => $lineError];
             }
 
             App\Execute('BEGIN', 'DB');
@@ -202,64 +180,112 @@ class ClosingBalanceService
                     );
                     $lineNo++;
                 }
-
-                $glService = new \PHPMaker2024\FIMS\Service\GeneralLedgerService();
-                $postResult = $glService->postJev($jevId, $userId);
-
-                if (!$postResult['success']) {
-                    App\Execute('ROLLBACK', 'DB');
-
-                    return $postResult;
-                }
-
                 App\Execute('COMMIT', 'DB');
-
-                $jev = App\ExecuteRow(
-                    "SELECT jev.jev_id, jev.jev_no, st.name AS status
-                     FROM {$this->tableJev} jev
-                     JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
-                     WHERE jev.jev_id = {$jevId}",
-                    'DB'
-                );
-
-                // Auto-chain into next year's Opening Balance — this is the whole point of
-                // Closing: the year isn't really "closed" until the next one has a starting
-                // point. Runs as its own separate operation (closing's own transaction is
-                // already committed above), using the now-accurate carry-forward (Equity
-                // now includes the net income we just swept).
-                $carryForward = $this->carryForwardToNextYear($fiscalYr, $bookId, $userId);
-
-                // Tell Accounting the book is closed and the closing JEV is posted, with a deep link to the
-                // Post-Closing Trial Balance for this same fiscal year / book. Best-effort and after the commit:
-                // the close already succeeded, so a notification hiccup must never turn it into a failure.
-                $this->notifyAccountingClosed($fiscalYr, $bookId, (string) $jev['jev_no'], $netIncome, $userId);
-
-                // Retire any open "closing scheduled" announcement for this FY/book — the deadline has been met.
-                App\Execute(
-                    "UPDATE {$this->tableClosingSchedule} SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP
-                     WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId} AND status = 'SCHEDULED'",
-                    'DB'
-                );
-
-                return [
-                    'success' => true,
-                    'message' => 'Fiscal year ' . $fiscalYr . ' closed successfully.',
-                    'data' => [
-                        'jev_id' => $jev['jev_id'],
-                        'jev_no' => $jev['jev_no'],
-                        'status' => $jev['status'],
-                        'net_income' => $netIncome,
-                        'carry_forward' => $carryForward,
-                    ],
-                ];
             } catch (\Exception $e) {
                 App\Execute('ROLLBACK', 'DB');
                 throw $e;
             }
+
+            return [
+                'success' => true,
+                'message' => "Closing entry {$jevNo} created as a draft. Submit it for approval on the Journal Entry Voucher page — the year is closed once it's approved and posted.",
+                'data' => [
+                    'jev_id' => $jevId,
+                    'jev_no' => $jevNo,
+                    'status' => 'DRAFT',
+                    'net_income' => $netIncome,
+                ],
+            ];
         } catch (\Exception $e) {
             App\LogError('ClosingBalanceService::closeFiscalYear ' . $e->getMessage());
 
-            return ['success' => false, 'message' => 'Failed to close the fiscal year.'];
+            return ['success' => false, 'message' => 'Failed to prepare the closing entry.'];
+        }
+    }
+
+    /**
+     * Build the closing-entry lines for a fiscal_yr/book: each Revenue/Expense account zeroed by its opposite side,
+     * plus the net income/(loss) to Government Equity. Returns [lines, totalDebit, totalCredit, netIncome, error|null]
+     * — error non-null (and lines empty) means it can't be built (nothing to close, equity not postable, imbalance).
+     * Shared by the preview endpoint and closeFiscalYear() so both show the identical entry.
+     */
+    private function buildClosingLines(int $fiscalYr, ?int $bookId): array
+    {
+        [$accounts, $totalRevenue, $totalExpense] = $this->computeClosingLines($fiscalYr, $bookId);
+        $netIncome = round($totalRevenue - $totalExpense, 2);
+        if (count($accounts) === 0) {
+            return [[], 0.0, 0.0, 0.0, 'No Revenue or Expense activity found for this fiscal year/book — nothing to close.'];
+        }
+        $equityAccount = App\ExecuteRow(
+            "SELECT account_code FROM {$this->tableCoa} WHERE account_code = " . App\QuotedValue(self::EQUITY_ACCOUNT_CODE, App\DataType::STRING, 'DB')
+                . " AND posting_allowed = TRUE AND status = 'Active'",
+            'DB'
+        );
+        if (!$equityAccount) {
+            return [[], 0.0, 0.0, 0.0, 'Equity account ' . self::EQUITY_ACCOUNT_CODE . ' is not postable — cannot close.'];
+        }
+
+        $lines = [];
+        $totalDebit = 0.0;
+        $totalCredit = 0.0;
+        foreach ($accounts as $acc) {
+            if ($acc['closing_debit'] > 0) {
+                $lines[] = ['account_code' => $acc['account_code'], 'account_title' => $acc['account_title'] ?? '', 'debit' => $acc['closing_debit'], 'credit' => 0];
+                $totalDebit += $acc['closing_debit'];
+            } elseif ($acc['closing_credit'] > 0) {
+                $lines[] = ['account_code' => $acc['account_code'], 'account_title' => $acc['account_title'] ?? '', 'debit' => 0, 'credit' => $acc['closing_credit']];
+                $totalCredit += $acc['closing_credit'];
+            }
+        }
+        if ($netIncome > 0) {
+            $lines[] = ['account_code' => self::EQUITY_ACCOUNT_CODE, 'account_title' => 'Government Equity', 'debit' => 0, 'credit' => $netIncome];
+            $totalCredit += $netIncome;
+        } elseif ($netIncome < 0) {
+            $lines[] = ['account_code' => self::EQUITY_ACCOUNT_CODE, 'account_title' => 'Government Equity', 'debit' => -$netIncome, 'credit' => 0];
+            $totalDebit += -$netIncome;
+        }
+        $totalDebit = round($totalDebit, 2);
+        $totalCredit = round($totalCredit, 2);
+        if (abs($totalDebit - $totalCredit) > 0.01) {
+            return [[], $totalDebit, $totalCredit, $netIncome, 'Closing entry failed to balance (debit ' . $totalDebit . ' vs credit ' . $totalCredit . ') — this should not happen.'];
+        }
+
+        return [$lines, $totalDebit, $totalCredit, $netIncome, null];
+    }
+
+    /**
+     * Finalize the close once its CLOSING JEV has been approved & posted through the JEV chain — called by
+     * DisbursementVoucherService::changeJevStatus() on the POSTED step. Carries balances forward into next year's
+     * Opening Balance and notifies Accounting that the books are closed; retires any "closing scheduled" announcement.
+     * Best-effort and idempotent-safe: never throws (a hiccup here must not undo the already-posted JEV).
+     */
+    public function finalizeClosingJev(int $jevId, int $userId): void
+    {
+        try {
+            $jev = App\ExecuteRow(
+                "SELECT jev.jev_no, jev.fiscal_yr, jev.book_id,
+                        COALESCE((SELECT SUM(l.credit - l.debit) FROM {$this->tableJevLines} l
+                                  WHERE l.jev_id = jev.jev_id AND l.account_code = " . App\QuotedValue(self::EQUITY_ACCOUNT_CODE, App\DataType::STRING, 'DB') . "), 0) AS net_income
+                 FROM {$this->tableJev} jev
+                 WHERE jev.jev_id = {$jevId} AND jev.jev_classification = 'CLOSING' AND jev.book_id IS NOT NULL",
+                'DB'
+            );
+            if (!$jev) {
+                return; // not a book-level closing JEV — nothing to finalize
+            }
+            $fiscalYr = (int) $jev['fiscal_yr'];
+            $bookId   = (int) $jev['book_id'];
+            $netIncome = round((float) $jev['net_income'], 2);
+
+            $this->carryForwardToNextYear($fiscalYr, $bookId, $userId);
+            $this->notifyAccountingClosed($fiscalYr, $bookId, (string) $jev['jev_no'], $netIncome, $userId);
+            App\Execute(
+                "UPDATE {$this->tableClosingSchedule} SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP
+                 WHERE fiscal_yr = {$fiscalYr} AND book_id = {$bookId} AND status = 'SCHEDULED'",
+                'DB'
+            );
+        } catch (\Throwable $e) {
+            App\LogError('ClosingBalanceService::finalizeClosingJev ' . $e->getMessage());
         }
     }
 

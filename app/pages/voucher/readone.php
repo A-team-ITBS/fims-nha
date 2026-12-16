@@ -411,9 +411,10 @@ const VR_STAGE_HOLDER_RC = { FOR_FMD_REVIEW: '013', FOR_ACCOUNTING: '012', FOR_D
 const VR_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;
 const VR_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;
 const VR_SHOW_ACCT  = <?= $_vf_showAcct ? 'true' : 'false' ?>;
-// FMD's Obligation / Object Code / Funds Certification cards: FMD (and superadmin) fill them in; Accounting, the next step, sees them as FMD left them (read-only)
-const VR_SEE_BOX_B  = VR_SHOW_BOX_B || VR_SHOW_ACCT;
-const VR_RO_BOX_B   = !VR_SHOW_BOX_B;
+// The FORM shows only the viewer's own cards (FMD: Obligation, Object Code, Funds Certification; Accounting: Accounting Entry, Pre-Audit, Journal, Accounting Certification).
+// The PRINT PREVIEW is cumulative — Originating → FMD → Accounting — so Accounting still sees FMD's Obligation / Object Code boxes there (not as cards).
+const VR_SEE_BOX_B  = VR_SHOW_BOX_B || VR_SHOW_ACCT;   // preview only
+const VR_ME = { name: <?= json_encode($_vf_meName, JSON_UNESCAPED_UNICODE) ?>, title: <?= json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE) ?> };   // the signed-in user — the certifying-officer boxes fill in with them
 const VR_RO_OBL     = true;   // the Obligation (Box B) figures come from the COB / RFA records — nobody types them
 const $vr = id => document.getElementById(id);
 let vr_id  = 0;
@@ -441,6 +442,7 @@ async function vr_open(id) {
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to load disbursement voucher.');
         vr_dv = json.data;
+        vr_rcSeedMe(vr_dv);
         // vje_groupedEntriesCard() needs GL account titles even outside the Accounting stage (a
         // RELEASED voucher's printout should still show its entries) — vje_init() only loads this
         // while vje_visible(dv), so fetch it here too whenever there's a JEV to show at all.
@@ -559,9 +561,10 @@ function vr_dvParts() {
     const part = VR_PART_RC[String(VR_RC_ID ?? '')];
     return part ? [part] : [];
 }
-/** The print the viewer opens on (and the live preview shows): their unit's part, else the whole DV (''). */
+/** The print the viewer opens on (and the live preview shows): always the whole DV ('') — what the earlier units entered (Originating's Box A,
+ *  FMD's Obligation / Object Code) shows beside the viewer's own; the unit-only part (vr_dvParts) is one click away, for printing onto the Originating copy. */
 function vr_dvPart() {
-    return VR_IS_SYSADMIN || VR_SEE_BOX_B && !VR_SHOW_BOX_B ? '' : (VR_PART_RC[String(VR_RC_ID ?? '')] || '');   // Accounting sees the whole DV — FMD's boxes included — not only its own part
+    return '';
 }
 
 // BIR 2307 → the payee's Certificate of Creditable Tax Withheld at Source for this DV (Bir2307PrintService builds it from
@@ -694,9 +697,9 @@ function vr_render(dv) {
         <!-- ══ B. FUNDS CERTIFICATION — FMD's (and superadmin's): the fund source sits inside it (no "Fund Source" heading) — CO: the SARO and its
              bank; COE: the bank account FMD picks while the voucher is FOR_FMD_REVIEW. Other units still see it as "B. Fund Source".
              Not on a monthly Remittance DV. ══ -->
-        ${dv.dv_remit ? '' : (VR_SEE_BOX_B ? vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) : '') + `<div class="vr-doc-section">
-            <p class="vr-doc-section-hdr">${VR_SEE_BOX_B ? 'Funds Certification' : 'Fund Source'}</p>
-            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${VR_SEE_BOX_B ? vr_rcFundsCertHtml(dv) : ''}</div>
+        ${dv.dv_remit ? '' : (VR_SHOW_BOX_B ? vr_rcBoxBHtml(dv) + vr_rcObjCodeHtml(dv) : '') + `<div class="vr-doc-section">
+            <p class="vr-doc-section-hdr">${VR_SHOW_BOX_B ? 'Funds Certification' : 'Fund Source'}</p>
+            <div class="vr-card"><div class="vr-a-grid">${vr_fundSourceHtml(dv)}</div>${VR_SHOW_BOX_B ? vr_rcFundsCertHtml(dv) : ''}</div>
         </div>`}
 
         <!-- ══ D. ACCOUNTING ENTRY (AUTO-GENERATED) — same read-only entry the entry form previews, rebuilt here from the saved DV. ══ -->
@@ -952,6 +955,17 @@ function vr_rcSigners() {   // what this viewer typed in the cards they see — 
     if (Object.keys(cards).length) o.cards = cards;
     return o;
 }
+/* The card the viewer acts on at this step fills in by itself: the certifying officer is the signed-in user (and Box A's designation their position)
+   and the Certified box is ticked — unless something was typed / saved already. Same stage → card map as vr_rcRequire(). */
+function vr_rcSeedMe(dv) {
+    const st = dv.status;
+    const name = (key, v) => { if (v && vr_rc[key] === undefined && !String(vr_rcSavedOf(dv, key) ?? '').trim()) vr_rc[key] = v; };
+    const tick = key => { if (vr_rc[key] === undefined && dv.cards?.[key] === undefined) vr_rc[key] = true; };
+    if (VR_SHOW_BOX_A && (st === 'DRAFT' || st === 'REJECTED')) { name('a_name', VR_ME.name); name('a_title', VR_ME.title); tick('a_ok'); }
+    else if (VR_SHOW_BOX_B && st === 'FOR_FMD_REVIEW') { name('fc_name', VR_ME.name); tick('fc_ok'); }
+    else if (VR_SHOW_ACCT && ['FOR_ACCOUNTING', 'FOR_DIVISION_MANAGER', 'FOR_DEPARTMENT_MANAGER'].includes(st)) { name('ac_name', VR_ME.name); tick('ac_ok'); }
+}
+function vr_rcSavedOf(dv, key) { return VR_RC_SIGNERS[key] ? dv[VR_RC_SIGNERS[key]] : dv.cards?.[key]; }
 function vr_rcIn(label, key, extra = {}) {   // a typed text input of a role card
     const v = vr_rc[key] ?? vr_rcSaved(key);
     return `<div class="vje-fg"><label>${label}</label><input type="${extra.type || 'text'}" data-rc="${key}" value="${vr_esc(v)}" ${extra.ph ? `placeholder="${vr_esc(extra.ph)}"` : ''} ${extra.ro ? 'readonly tabindex="-1"' : ''} autocomplete="off" oninput="vr_rcInput(this)"></div>`;
@@ -1004,12 +1018,6 @@ function vr_rcObjCodeHtml(dv) {
 }
 /* Funds Certification — sits inside the "B. Funds Certification" card under the fund source (SARO / bank account). */
 function vr_rcFundsCertHtml(dv) {
-    if (VR_RO_BOX_B) {   // Accounting: what FMD certified, as saved
-        return `<div class="vr-rc-sub">
-            <div class="vje-grid2">${vr_rcIn('Certifying Officer', 'fc_name', { ro: true, ph: '—' })}</div>
-            <p class="vr-rc-hint" style="margin:8px 0 0;"><strong>Certified:</strong> adequate available funds / budgetary allotment in the amount of <strong>${vr_peso(vr_rcDvAmount(dv))}</strong>.</p>
-        </div>`;
-    }
     return `<div class="vr-rc-sub">
         <div class="vje-grid2">${vr_rcIn('Certifying Officer <span style="color:#DC2626;">*</span>', 'fc_name', { ph: 'Department Manager, FMD' })}${vr_rcIn('Remarks (required when returning)', 'fc_remarks', { ph: 'e.g. Missing billing statement' })}</div>
         ${vr_rcCheck('fc_ok', `<strong>Certified:</strong> adequate available funds / budgetary allotment in the amount of <strong>${vr_peso(vr_rcDvAmount(dv))}</strong>.`, false)}
@@ -1105,7 +1113,7 @@ function vr_rcRefresh(preview = false) {
 /* After vr_render(): fetch the Obligation figures once per voucher (when FMD's cards show), then fill the boxes FMD has not typed in. */
 async function vr_rcInit(dv) {
     vr_rcRefresh();
-    if (!VR_SEE_BOX_B || dv.dv_remit) return;
+    if (!VR_SHOW_BOX_B || dv.dv_remit) return;
     const ids = vr_rcRfaIds(dv), key = vr_id + ':' + ids.join(',');
     const fill = () => {
         ['source', 'cob', 'obl', 'disb', 'fund'].forEach(k => { const el = document.querySelector(`#vr-rc-box-b [data-rc="bb_${k}"]`); if (el && vr_rcGet('bb_' + k) === undefined) el.value = vr_rcBbVal(k); });
