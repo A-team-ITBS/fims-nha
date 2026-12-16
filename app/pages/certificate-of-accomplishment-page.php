@@ -524,7 +524,7 @@ function amp_pfCombo(wrap, onPick) {
         const mine = ++seq;
         try {
             const q    = typed ? input.value.trim() : '';
-            const res  = await fetch(AMP_API + '/accounts?search=' + encodeURIComponent(q), { credentials: 'same-origin', headers: amp_authHeaders() });
+            const res  = await fetch(AMP_API + '/accounts?search=' + encodeURIComponent(q) + (amp_pf.kind === 'infra' ? '&infra=1' : ''), { credentials: 'same-origin', headers: amp_authHeaders() });
             const json = await res.json();
             if (mine !== seq) return;
             hits = json.success ? (json.data || []) : [];

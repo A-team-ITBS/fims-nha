@@ -82,6 +82,12 @@ $app->post('/cross-access/pool-movements', function ($request, $response) use ($
 
 // ── Movement Requests (Cash Movements: CROSS_ACCESS/INTER_ACCOUNT/REVERSION) — "Request
 // Movement" no longer creates the fund_transfers row directly; Approve does. ──
+// One combined list for the page's "Movements" tab: Movement Requests (with their FTLA joined in)
+// plus standalone FTLAs — see CrossAccessService::getCombinedMovements().
+$app->get('/cross-access/all-movements', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->getCombinedMovements($request->getQueryParams(), $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 $app->get('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
     return $caReply($response, $CrossAccessService->getMovementRequests($request->getQueryParams(), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
