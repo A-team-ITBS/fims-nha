@@ -257,7 +257,7 @@ docker exec fims-nha-php sh -lc "composer routes"
 | `system_docs/modules/*.docx` | Full target-scope SRS (roadmap, not current state) |
 | `README-Docker.md` | Local dev Docker stack — ports, container names, the `DB_HOST` gotcha (app talks to a native host Postgres by default, not the dockerized one) |
 | `README-DEPLOY.md` | On-prem deployment — honestly flags what's real (the dev stack) vs. not yet built (TLS, backups, CI/CD) |
-| `README-installation.md` | Project-wizard tooling |
+| `README-installation.md` | Install and run on your own machine — `npm install`, `composer update`, `npm run install-consolidated`, `docker compose up -d` |
 
 ---
 

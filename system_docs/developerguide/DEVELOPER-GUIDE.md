@@ -1533,7 +1533,7 @@ it to the `fims-nha-postgres` container on 5433 instead will silently do nothing
 | `_assets/sql/README.md` | SQL folder conventions — **partially stale**, see §13 |
 | `system_docs/modules/*.docx` (also at `_assets/System Requirements/`) | Full target-scope SRS: Accounting Department, District, FMD, Regional, Treasury Department — the roadmap, not current state |
 | `system_docs/ERD/` | Entity-relationship diagrams for `uac` + `fims` (rewritten 2026-11-09, latest update 2026-11-13) — expand as schemas grow |
-| `README-Docker.md`, `README-DEPLOY.md`, `README-installation.md` | Docker setup, on-prem deploy, project-wizard tooling |
+| `README-Docker.md`, `README-DEPLOY.md`, `README-installation.md` | Docker setup, on-prem deploy, local install and run |
 
 ---
 
