@@ -2906,25 +2906,6 @@
             }
         }
     }]]></CustomScript>
-  <CustomScript ScriptType="Server" ScriptCodeType="Other" ScriptName="User_LoggingIn" ScriptCtrlID="login"><![CDATA[// User Logging In event
-public function userLoggingIn($usr, &$pwd)
-{
-    // A LIBIS account (uac.users.profile "system":"LIBIS", e.g. libis_service) is for the LIBIS API only
-    // (/LIBIS/api/v1/login). It must not sign in to the FIMS web screens. This runs for the web login form, before
-    // the password is checked. (POST /api/login does NOT go through this model — it is guarded in app/api.php.)
-    // The password is replaced by a random string instead of cancelling the login: the account then fails the
-    // normal credential check, so the answer is exactly the one for a wrong password (no hint that the account
-    // exists or what it is). See _shared/libis-account.php. Fails open: a database error never blocks anybody.
-    require_once dirname(__DIR__) . '/_shared/libis-account.php';
-    if (libis_account_is_libis_username((string) $usr)) {
-        $pwd = bin2hex(random_bytes(16));
-        error_log('[fims-login] a LIBIS account tried to sign in to FIMS; refused');
-    }
-
-    // Enter your code here
-    // To cancel, set return value to false
-    return true;
-}]]></CustomScript>
   <CustomScript ScriptType="Server" ScriptCodeType="Global" ScriptName="Page_Foot"><![CDATA[<?php 
 include(dirname(__DIR__, 1) . "/_shared/foot.php");
 ?>]]></CustomScript>
@@ -3147,13 +3128,13 @@ function Page_Load()
   <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="dof-cash-flow-page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/dof-cash-flow-page.php"); ?>]]></CustomScript>
   <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="dof-financing-page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/dof-financing-page.php"); ?>]]></CustomScript>
   <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="dof-operations-page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/dof-operations-page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="income_expense_monitoring.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/income_expense_monitoring.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="income_expense_monitoring.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/income-expense-monitoring.php"); ?>]]></CustomScript>
   <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="actual-fund-receipt-page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/actual-fund-receipt-page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="trial_balance_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/trial_balance_print_history_page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="balance_sheet_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/balance_sheet_print_history_page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="income_statement_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/income_statement_print_history_page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="statement_of_changes_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/statement_of_changes_print_history_page.php"); ?>]]></CustomScript>
-  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="cash_flow_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/cash_flow_print_history_page.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="trial_balance_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/trial-balance-print-history-page.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="balance_sheet_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/balance-sheet-print-history-page.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="income_statement_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/income-statement-print-history-page.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="statement_of_changes_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/statement-of-changes-print-history-page.php"); ?>]]></CustomScript>
+  <CustomScript ScriptType="Template" ScriptCodeType="Table" ScriptName="Content" ScriptCtrlID="custom" ScriptL1Key="cash_flow_print_history_page.php"><![CDATA[<?php include(dirname(__DIR__, 1) . "/app/pages/cash-flow-print-history-page.php"); ?>]]></CustomScript>
   <Menu MenuID="1143" MenuText="Trial Balance Print History" MenuParentID="-1" MenuGroup="0" MenuSource="" MenuExtUrl="" MenuAnonymous="0" MenuSecurity="" MenuUrl="trial_balance_print_history_page.php" MenuType="" MenuCustomUrl="0" MenuLevel="0" MenuShow="0" MenuDisplayOrder="100" MenuIconClass="" MenuNavbar="0" />
   <Menu MenuID="1144" MenuText="Balance Sheet Print History" MenuParentID="-1" MenuGroup="0" MenuSource="" MenuExtUrl="" MenuAnonymous="0" MenuSecurity="" MenuUrl="balance_sheet_print_history_page.php" MenuType="" MenuCustomUrl="0" MenuLevel="0" MenuShow="0" MenuDisplayOrder="200" MenuIconClass="" MenuNavbar="0" />
   <Menu MenuID="1145" MenuText="Income Statement Print History" MenuParentID="-1" MenuGroup="0" MenuSource="" MenuExtUrl="" MenuAnonymous="0" MenuSecurity="" MenuUrl="income_statement_print_history_page.php" MenuType="" MenuCustomUrl="0" MenuLevel="0" MenuShow="0" MenuDisplayOrder="300" MenuIconClass="" MenuNavbar="0" />
