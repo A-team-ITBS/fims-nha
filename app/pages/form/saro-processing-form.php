@@ -51,12 +51,22 @@
  *   choosing NCA turns it into "SARO" — the SARO the NCA was released under, offering SAROs only. saro-registry-page.php sets it.
  *
  *   There is NO Nature of Fund on this form any more (12-08: fims.fund_tracking.nature_of_fund_id was dropped, "03 - alter_table/94").
- *   The Reference No. is GENERATED ("<TYPE>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001) but the field stays EDITABLE. On a new record the form SHOWS the
+ *   An NCA, an OR, a Trust Fund and an NDRRMC record (typedNumber()) have NO generated number any more (2026-12-16): the one number field (#sar-ref — NCA Number / OR No. /
+ *   Reference ID, starred) is TYPED by the user, required, never looked up, and goes as `reference_id` (a saved record: only when changed). An older record shows the number it was given.
+ *   A SARO's number (#sar-ref — its "Reference ID", see idName()) is GENERATED
+ *   ("<TYPE>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001) but the field stays EDITABLE. On a new record the form SHOWS the
  *   number as soon as the Tracking Type and Fiscal Year are known (GET /fund_tracking/next-reference — nothing is reserved) and, while it is left as shown, sends it
  *   back with the save (reference_id + reference_suggested); the API re-checks it and issues the next free one when someone else took it meanwhile. A number the user
  *   typed over it is sent as typed (reference_id alone): the API keeps it unless another record already has it. Until the Fiscal Year is typed (or if the lookup fails)
  *   the field stays empty ("Generated when saved") and the API simply generates the number on save. A saved record shows its number and sends it only when it was changed
  *   (it cannot be blanked).
+ *   A SARO on the Funding Registry (the Part 2 host, stepsOn()) also has a "Reference No." input (#sar-refno, optional free text, up to 225 characters, not unique):
+ *   it is fims.fund_tracking.reference_no ("02 - alter_table/107") — a second number TYPED by the user (the labels follow the column names: the generated number,
+ *   fims.fund_tracking.reference_id, is the SARO's "Reference ID"). It sits ABOVE the Reference ID, because on a NEW such SARO
+ *   the Reference ID is built from it instead of "SARO-<FY>-<NNNN>": Reference No. + "-" + the Sub-Program NAME (not its code) of the first project picked in Part 2 (refComposed /
+ *   refFollow; e.g. DOC-123 + "FOR ISFs Along Danger Zones" → DOC-123-FOR ISFs Along Danger Zones; no project yet → just the Reference No.; no Reference No. → the generated number as before). It follows both while
+ *   the user has not typed a number of their own into the Reference ID, and is sent as a typed number (reference_id, no reference_suggested), so the API refuses it when
+ *   another record has it. A SAVED record's number is never rebuilt. Every other type and every other host hides the Reference No. input, clears it and never sends it.
  *   $sarExcludeSupplemental — optional, defaults to false. True: the Parent Fund search leaves out Supplemental records (is_supplemental) — a host
  *   that does not list them (the Funding / SARO / NDRRMC registries) must not offer one as a parent.
  *   $sarSupplemental — optional, defaults to false. True (supplemental-funds-page.php only): every record saved from this host is a Supplemental fund —
@@ -373,9 +383,22 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             <!-- ── Fund Information ──────────────────────────────────── -->
             <div class="sar-sec sar-p1" id="sar-sec-fund">
                 <h4 class="sar-sec-hd">Fund Information</h4>
+
+                <!-- Reference No.: typed in, optional — a SARO on the Funding Registry only (syncFields). Saved to fims.fund_tracking.reference_no ("02 - alter_table/107").
+                     It comes BEFORE the Reference ID because a NEW SARO's Reference ID (fims.fund_tracking.reference_id, the generated number) is built from it: Reference No. + the
+                     Sub-Program of the project picked in Part 2 (refComposed). -->
+                <div class="nha-fg-row" id="sar-refno-row" style="display:none;">
+                    <div class="nha-fg" id="sar-refno-group">
+                        <label for="sar-refno">Reference No.</label>
+                        <input type="text" id="sar-refno" maxlength="225" autocomplete="off" placeholder="e.g. the number on the document">
+                        <span class="sar-hint">Optional — the Reference ID below is built from it and the project's Sub-Program</span>
+                    </div>
+                    <div></div>
+                </div>
+
                 <div class="nha-fg-row">
                     <div class="nha-fg" id="sar-ref-group">
-                        <label for="sar-ref" id="sar-ref-label">Reference No.</label>
+                        <label for="sar-ref" id="sar-ref-label">Reference ID</label>
                         <input type="text" id="sar-ref" maxlength="225" autocomplete="off" placeholder="Generated when saved">
                         <div class="sar-ref-hintrow">
                             <span class="sar-hint" id="sar-ref-hint"></span>
@@ -523,7 +546,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
                 <div>
                     <p>Important Reminders</p>
                     <ul>
-                        <li>Tracking Type, Fiscal Year, Date and Amount are required — the Reference No. is generated for you, and you can change it before saving (it must not be one another record already has)</li>
+                        <li id="sar-rem-ref">Tracking Type, Fiscal Year, Date and Amount are required — the Reference ID is generated for you, and you can change it before saving (it must not be one another record already has)</li>
                         <li>An NCA is its own entry: choose NCA above, then select the SARO Reference ID it was released under (required) — the NCA's amount is deducted from that SARO. Its Designated Bank is the bank account it goes to (optional). A SARO has no parent</li>
                         <li>The Date is the date on the document (the SARO Date, for a SARO) — pick it yourself; it is not filled in for you</li>
                     </ul>
@@ -615,7 +638,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         allocs: [],            // its cards, one per project (addAlloc)
         allocSeq: 0,
         allocDirty: false,     // the cards were changed since the form opened — a saved SARO only sends them then (allocSend)
-        ref: { seq: 0, timer: null, suggested: '', saved: '' },   // the Reference No. shown on a new record (refPreview): the number, and the guards for a lookup in flight
+        ref: { seq: 0, timer: null, suggested: '', saved: '', composed: '' },   // the number shown on a new record (refPreview): the generated one (suggested) or Reference No. + Sub-Program (composed), and the guards for a lookup in flight
         budgets: null,         // { project_code: COB Approved Budget } for the Fiscal Year on the form; null = not known (loadBudgets)
         budgetFy: '', budgetsPromise: null, budgetErr: '',
     };
@@ -1062,6 +1085,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         const sub = p && p.sub_program_code ? String(p.sub_program_code) : '';
         a.sub.value = sub ? codeName(sub, p.sub_program_name) : '';
         a.subCode = sub;
+        a.subName = sub && p.sub_program_name ? String(p.sub_program_name).trim() : '';   // the NAME is what a new SARO's Reference No. carries (refComposed)
         a.program.value = p && p.program_code ? codeName(String(p.program_code), p.program_name) : '';
     }
 
@@ -1082,7 +1106,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             + '<div></div></div>'
             + '<div class="sar-alloc-note"></div>';
         const q = sel => card.querySelector(sel);
-        const a = { n, card, code: q('.sa-code'), project: null, program: q('.sa-program'), sub: q('.sa-sub'), subCode: '', budget: q('.sa-budget'),
+        const a = { n, card, code: q('.sa-code'), project: null, program: q('.sa-program'), sub: q('.sa-sub'), subCode: '', subName: '', budget: q('.sa-budget'),
             amount: q('.sa-amount'), note: q('.sar-alloc-note'), rm: q('.sar-alloc-rm'), combo: null, amt: 0,
             // the FIRST project with no saved amount takes the SARO's remaining balance (its Amount) and follows it until the user types their own (syncAutoAlloc)
             auto: S.allocs.length === 0 && (data.allocated_amount === undefined || data.allocated_amount === null || data.allocated_amount === '') };
@@ -1097,7 +1121,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             render: (p, qq) => `<span class="nha-ss-opt-label" style="white-space:normal;">${hl(projectLabel(p), qq)}`
                 + `<br><span class="sar-opt-sub">${esc([p.program_name || p.program_code, p.sub_program_name || p.sub_program_code].filter(Boolean).join(' › ')) || '—'}</span></span>`,
             empty: () => 'No projects found', noMatch: 'No matching projects',
-            onChange: p => { a.project = p || null; showAllocParents(a, p || null); S.allocDirty = true; refreshAllocs(); },
+            onChange: p => { a.project = p || null; showAllocParents(a, p || null); S.allocDirty = true; refFollow(); refreshAllocs(); },   // refFollow: a new SARO's Reference No. carries the first project's Sub-Program
         });
         wireMoneyInput(a.amount);
         a.amount.addEventListener('input', () => { a.auto = false; S.allocDirty = true; syncAmountFromAllocs(); refreshAllocs(); });   // typed over: no longer follows the SARO Amount — and the SARO Amount follows it
@@ -1107,6 +1131,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             S.allocs = S.allocs.filter(x => x !== a);
             S.allocDirty = true;
             renumberAllocs();
+            refFollow();   // the first project may have changed
             if (parseMoney(a.amount.value) > 0) syncAmountFromAllocs();   // a project that held an amount is gone: the SARO Amount follows the total (a blank card changes nothing)
             refreshAllocs();
         });
@@ -1180,7 +1205,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             a.card.classList.toggle('sar-over', bad && a.amt > 0);
         });
         const stat = (label, value, bad) => '<div class="sar-alloc-stat' + (bad ? ' bad' : '') + '"><span>' + esc(label) + '</span><strong>' + value + '</strong></div>';
-        $('sar-alloc-sum').innerHTML = stat('Reference No.', esc($('sar-ref').value.trim() || 'Generated on save'))
+        $('sar-alloc-sum').innerHTML = stat(idName(), esc($('sar-ref').value.trim() || 'Generated on save'))
             + stat('SARO Amount', peso(c.saro))
             + stat('Allocated', peso(c.total), round2(c.total - c.saro) > 0);   // red only when the projects add up to more than the SARO Amount
     }
@@ -1325,8 +1350,13 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     const isNca = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NCA';
     const isSaro = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'SARO';
     const isNdrrmc = () => ((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase() === 'NDRRMC';
-    // what the record's number field is called: the Reference No. of a SARO and of an NDRRMC record (as on the Trust Fund form), the NCA Number of an NCA, the OR No. of an OR
-    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA Number' : 'Reference No.');
+    const isTrustFund = () => ['TRUST FUND', 'TRUST'].includes(((selOpt('sar-type') || {}).dataset?.code || '').trim().toUpperCase());
+    // An NCA, an OR, a Trust Fund and an NDRRMC record have NO generated number any more (2026-12-16): the user TYPES it in the one number field (fims.fund_tracking.reference_id)
+    // and it is required. A SARO's is still generated (and editable).
+    const typedNumber = () => isNca() || isOr() || isNdrrmc() || isTrustFund();
+    // what the record's number field is called: the Reference ID of a SARO / Trust Fund / NDRRMC record (the column's own name, fims.fund_tracking.reference_id — the number TYPED on a
+    // Funding Registry SARO is its "Reference No.", #sar-refno), the NCA Number of an NCA, the OR No. of an OR
+    const idName = () => (isOr() ? 'OR No.' : isNca() ? 'NCA Number' : 'Reference ID');
     // a SARO's / an NCA's own wording for the same fields (the client's SARO and NCA Registries): its Date, Amount (and the SARO's Description); every other type keeps the plain names
     const dateName = () => (isSaro() ? 'SARO Date' : isNca() ? 'NCA Date' : 'Date');
     const amountName = () => (isSaro() ? 'SARO Amount' : isNca() ? 'NCA Amount' : 'Amount');
@@ -1404,6 +1434,9 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         const noBank = noBankField();
         $('sar-fundsrc-row').style.display = noFundSrc ? 'none' : '';
         $('sar-bank-group').style.display = noBank ? 'none' : '';
+        // the typed Reference No.: a SARO on the Funding Registry only; any other type holds nothing in it (it is not sent either)
+        $('sar-refno-row').style.display = stepsOn() ? '' : 'none';
+        if (!stepsOn()) $('sar-refno').value = '';
         // bankCombo.reset() clears the account NUMBER only: the hidden sar-bank-id must go with it, or a record would be saved
         // with the bank_account_id of an account picked while the form was another type (and no number to go with it)
         if (noBank) { bankCombo.reset(); $('sar-bank-id').value = ''; }
@@ -1450,25 +1483,57 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         $('sar-amount-hint').textContent = on ? 'Amount of this NCA — deducted from the SARO' : 'Total allotment amount';
     }
 
-    // The Reference No. is generated but can be changed: the saved number on a saved record; on a new one the number it WOULD get (refPreview), else empty
-    // ("Generated when saved"). What it is called follows the type (OR No. / NCA Number / Reference No.).
+    // A SARO's Reference ID is generated but can be changed: the saved number on a saved record; on a new one the number it WOULD get (refPreview), else empty
+    // ("Generated when saved"). An NCA, OR, Trust Fund or NDRRMC record's number is TYPED and required instead (typedNumber): starred, no "generated" wording, nothing looked up.
+    // What it is called follows the type (OR No. / NCA Number / Reference ID).
     function syncReference() {
         const input = $('sar-ref'), label = $('sar-ref-label');
+        const typed = typedNumber();
         input.readOnly = false;
         input.disabled = false;
-        label.textContent = idName();
+        label.innerHTML = idName() + (typed ? ' <span class="nha-req">*</span>' : '');
+        input.placeholder = typed ? 'Type the ' + idName() : 'Generated when saved';
+        $('sar-rem-ref').textContent = typed
+            ? 'Tracking Type, Fiscal Year, Date, Amount and the ' + idName() + ' are required — you type the ' + idName() + ' yourself (it must not be one another record already has)'
+            : 'Tracking Type, Fiscal Year, Date and Amount are required — the ' + idName() + ' is generated for you, and you can change it before saving (it must not be one another record already has)';
         refPreview(true);
         refHint();
     }
 
-    // Did the user type their own number over the generated one? (a new record: anything but empty or the number the form showed)
-    const refTyped = () => { const t = $('sar-ref').value.trim(); return t !== '' && t !== S.ref.suggested; };
+    // Did the user type their own number over the generated one? (a new record: anything but empty or a number the form itself showed — the generated
+    // one (suggested) or the one built from the Reference No. (composed))
+    const refTyped = () => { const t = $('sar-ref').value.trim(); return t !== '' && t !== S.ref.suggested && t !== S.ref.composed; };
+
+    // A NEW Funding Registry SARO's Reference ID = its Reference No. + "-" + the Sub-Program NAME (not its code) of its first project (Part 2), e.g. "DOC-123" +
+    // "FOR ISFs Along Danger Zones" → "DOC-123-FOR ISFs Along Danger Zones"; no project (yet) or a project with no Sub-Program → just the Reference No. No Reference
+    // No. → '' (the generated number is used instead). A saved record's number is never rebuilt — it is what the record's links and vouchers already show.
+    function refComposed() {
+        if (!stepsOn() || S.editId) return '';
+        const id = $('sar-refno').value.trim();
+        if (!id) return '';
+        const first = S.allocs.find(a => a.code.value);
+        const sub = first ? (first.subName || '') : '';   // a Sub-Program always has a name (fims.sub_program.sub_program_name is NOT NULL)
+        return sub ? id + '-' + sub : id;
+    }
+
+    // The Reference No. or the project changed: a new SARO's Reference ID follows — unless the user typed a number of their own, or nothing about it changes
+    // (no Reference No. before, none now: the generated number stays, no lookup).
+    function refFollow() {
+        if (S.editId || !stepsOn() || refTyped()) return;
+        if (refComposed() === S.ref.composed) return;
+        refPreview(true);
+        if (stepsOn()) refreshAllocs();
+    }
 
     // The line under the field: what the number is right now
     function refHint() {
         const t = $('sar-ref').value.trim();
         $('sar-ref-hint').textContent = S.editId ? (t !== S.ref.saved ? 'Changed — it must not be used by another record' : '')
+            : typedNumber() ? 'Type it in — it must not be used by another record'
             : refTyped() ? 'Your own number — it must not be used by another record'
+            : S.ref.composed ? (S.ref.composed === $('sar-refno').value.trim()
+                ? 'Same as the Reference No. — the project\'s Sub-Program is added once it is picked (Part 2). You can change it'
+                : 'Reference No. + the project\'s Sub-Program — you can change it')
             : S.ref.suggested ? 'Next number — you can change it' : 'Assigned automatically when the record is saved';
     }
 
@@ -1481,10 +1546,23 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         const R = S.ref, input = $('sar-ref');
         clearTimeout(R.timer);
         const seq = ++R.seq;
-        if (S.editId) { R.suggested = ''; return; }
+        if (S.editId) { R.suggested = ''; R.composed = ''; return; }
+        if (typedNumber()) {
+            // an NCA / OR / Trust Fund / NDRRMC record's number is typed: nothing is looked up. A number the form itself showed while the type was a SARO (the generated / the
+            // built one) goes; one the user typed stays.
+            const t = input.value.trim();
+            if (t !== '' && (t === R.suggested || t === R.composed)) input.value = '';
+            R.suggested = ''; R.composed = '';
+            refHint();
+            return;
+        }
         if (refTyped()) { refHint(); return; }   // the user typed their own number: it stays — no lookup, nothing overwritten
         R.suggested = '';
+        R.composed = '';
         input.value = '';
+        // a Reference No. is typed (new Funding Registry SARO): the number is built from it + the project's Sub-Program — nothing to look up
+        const composed = refComposed();
+        if (composed) { R.composed = composed; input.value = composed; refHint(); return; }
         refHint();
         const typeId = parseInt($('sar-type').value, 10) || null, fy = $('sar-year').value.trim();
         if (!typeId || !/^\d{4}$/.test(fy) || Number(fy) < 1900 || Number(fy) > 2200) return;
@@ -1492,13 +1570,13 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             try {
                 const json = await api(U.nextRef + '?tracking_type_id=' + encodeURIComponent(typeId) + '&fiscal_year=' + encodeURIComponent(fy));
                 if (seq !== R.seq || S.editId) return;   // the type / year changed, or the form was opened again, while this was on its way
-                if (refTyped()) return;                  // …or the user typed a number of their own meanwhile
+                if (refTyped() || refComposed()) return; // …or the user typed a number of their own meanwhile, or a Reference No. (its number is built from that)
                 const ref = json.data && json.data.reference_id ? String(json.data.reference_id) : '';
                 if (!ref) return;
                 R.suggested = ref;
                 input.value = ref;
                 refHint();
-                if (stepsOn()) refreshAllocs();          // Part 2's summary shows the Reference No.
+                if (stepsOn()) refreshAllocs();          // Part 2's summary shows the number
             } catch (_) { /* nothing shown: the API generates the number when the record is saved */ }
         };
         if (now) run(); else R.timer = setTimeout(run, 350);
@@ -1876,6 +1954,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
             amount: parseMoney(v('sar-amount')) || null,
             bank_account_no: v('sar-bank-no'),
             bank_account_id: intOrNull('sar-bank-id'),
+            reference_no: v('sar-refno'),                                   // typed (blank clears it); only a Funding Registry SARO sends it — see below
         };
         // Purpose: the typed text for a Supplemental record, null (clears it) for any other. With SUPP_FIELDS off the field is
         // not on the form at all, so the key is left out and a record's stored purpose is left exactly as it is.
@@ -1883,9 +1962,11 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         // The Reference No.: a new record that still has the number the form showed (refPreview) sends it as a SUGGESTION — the API keeps it when it is still free, else issues
         // the next one. A number the user typed over it goes as typed (the API keeps it unless another record has it). An empty one is not sent: the API generates it. A saved
         // record sends its number only when the user changed it.
+        // (An NCA / OR / Trust Fund / NDRRMC record's number is typed and required — need() — and always goes as typed, never as a suggestion.)
         const refVal = v('sar-ref');
         if (!S.editId) {
-            if (refVal && refVal === S.ref.suggested) { payload.reference_id = refVal; payload.reference_suggested = true; }
+            if (typedNumber()) payload.reference_id = refVal;
+            else if (refVal && refVal === S.ref.suggested) { payload.reference_id = refVal; payload.reference_suggested = true; }
             else if (refVal) payload.reference_id = refVal;
         } else if (refVal !== S.ref.saved) payload.reference_id = refVal;
         // Project and its Sub-Program: a SARO's / NDRRMC record's pick (null clears them on update). Any other type has no such fields on the form, so
@@ -1906,6 +1987,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         // The OR form and a Funding Registry SARO have no Bank Account No., so neither key is sent: a new one has none, and a record
         // saved earlier with one keeps it exactly as it is (null would clear it).
         if (noBankField()) { delete payload.bank_account_no; delete payload.bank_account_id; }
+        if (!stepsOn()) delete payload.reference_no;   // the typed Reference No. belongs to a Funding Registry SARO only: any other form leaves a saved one alone
         // The Supplemental Fund Tracking page saves every record as a Supplemental fund; no other host sends the key, so an edit never changes the flag
         if (SUPPLEMENTAL_HOST) payload.is_supplemental = true;
         return payload;
@@ -1941,7 +2023,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         delete $('sar-ref').dataset.auto;
         S.docsDirty = false;
         S.hadSupp = false;
-        clearTimeout(S.ref.timer); S.ref.seq++; S.ref.suggested = ''; S.ref.saved = '';   // the number shown for the last record (and a lookup still on its way) is gone
+        clearTimeout(S.ref.timer); S.ref.seq++; S.ref.suggested = ''; S.ref.saved = ''; S.ref.composed = '';   // the number shown for the last record (and a lookup still on its way) is gone
         S.trustPromise = null;
         S.saroPromise = null;
         S.parentMode = 'search';
@@ -1993,6 +2075,7 @@ $_sar_saro_steps = !empty($sarSaroSteps);
 
         $('sar-ref').value = r.reference_id || '';
         S.ref.saved = r.reference_id || '';                // what the record had when it was opened: it is sent only if the user changes it
+        $('sar-refno').value = r.reference_no || '';
         refHint();
         $('sar-name').value = r.description || '';
         $('sar-purpose').value = r.purpose || '';
@@ -2100,8 +2183,8 @@ $_sar_saro_steps = !empty($sarSaroSteps);
         need(typeChooserOn() ? 'sar-seg' : 'sar-type', typeChooserOn() ? 'What you are adding (SARO or NCA)' : 'Tracking Type', !$('sar-type').value);
         // an NCA must name the SARO it was released under, and release something from it (an amount above zero)
         need('sar-parent', 'SARO Reference ID', ncaUnderSaro() && !$('sar-parent-id').value);
-        // the number can be changed, but a saved record cannot lose it (a new record left empty is simply generated)
-        need('sar-ref', idName(), !!S.editId && S.ref.saved !== '' && $('sar-ref').value.trim() === '');
+        // a SARO's number can be changed, but a saved record cannot lose it (a new SARO left empty is simply generated) — an NCA / OR / Trust Fund / NDRRMC record's is typed and always required
+        need('sar-ref', idName(), typedNumber() ? $('sar-ref').value.trim() === '' : !!S.editId && S.ref.saved !== '' && $('sar-ref').value.trim() === '');
         // Fiscal Year is typed: a 4-digit year in the range the API accepts. Date is picked: it must be filled in.
         const yr = Number($('sar-year').value);
         need('sar-year', 'Fiscal Year (a 4-digit year)', !/^\d{4}$/.test($('sar-year').value) || yr < 1900 || yr > 2200);
@@ -2203,9 +2286,11 @@ $_sar_saro_steps = !empty($sarSaroSteps);
     $('sar-year').addEventListener('input', () => {
         const y = $('sar-year');
         y.value = y.value.replace(/\D/g, '').slice(0, 4);   // digits only, at most 4
-        refPreview(false);                                  // the Reference No. carries the Fiscal Year
+        refPreview(false);                                  // the number carries the Fiscal Year
     });
-    // the Reference No. can be typed over: the hint and Part 2's summary follow it; left empty it goes back to the generated number (a saved record gets its own back)
+    // a new SARO's Reference ID is built from the Reference No. (+ the project's Sub-Program, see refComposed) as it is typed
+    $('sar-refno').addEventListener('input', refFollow);
+    // the number (#sar-ref) can be typed over: the hint and Part 2's summary follow it; left empty it goes back to the generated number (a saved record gets its own back)
     $('sar-ref').addEventListener('input', () => { refHint(); if (stepsOn()) refreshAllocs(); });
     $('sar-ref').addEventListener('change', () => {
         if ($('sar-ref').value.trim() !== '') return;

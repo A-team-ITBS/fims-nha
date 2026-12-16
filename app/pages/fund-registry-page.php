@@ -437,7 +437,8 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR', NDRRMC: 'OR' };
    Each tab is one of the old pages: the tracking types it asks for (`types` — a tree tab asks for its children's type too, as `type` also decides
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
-const FR_ALL_COLS = ['ref', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
+// `refno` = the Reference No. typed on the SARO form (fund_tracking.reference_no — the generated number, reference_id, is the SARO's "Reference ID"), right after the ID — a SARO only; every other row (NCA, Trust Fund, OR, NDRRMC) shows a dash
+const FR_ALL_COLS = ['ref', 'refno', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
 // the kinds that have Part 2 — Fund Allocation and Assignment (FundTrackingAllocationService)
 const FR_PART2_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
 const FR_TABS = {
@@ -445,12 +446,12 @@ const FR_TABS = {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
         recvTitle: 'What a SARO has received as NCAs and what a Trust Fund or an NDRRMC record has received as ORs — an NCA or an OR row shows its own amount',
-        min: 1330, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
+        min: 1480, searchLabel: 'Reference ID', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
         cols: FR_ALL_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1330, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        min: 1480, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
@@ -703,6 +704,7 @@ function fr_toolsCell(r) {
 function fr_cell(col, r, kids) {
     const saro = fr_typeCode(r) === 'SARO';
     switch (col) {
+        case 'refno':   { const no = String(r.reference_no ?? '').trim(); return `<td>${saro && no ? `<span class="nha-mono">${fr_esc(no)}</span>` : fr_dash}</td>`; }
         case 'desc':    return `<td>${fr_descCell(r)}</td>`;
         case 'agency':  return `<td>${fr_agencyCell(r)}</td>`;
         case 'remarks': return `<td>${fr_remarksCell(r)}</td>`;
@@ -777,6 +779,7 @@ function fr_childRow(c, isLast, cols) {
 const FR_HEAD = {
     ref:     t => `<th style="min-width:210px;"><span class="nha-ft-th-add">${fr_esc(t.idHead)}
                 ${FR_CAN_MANAGE ? `<button type="button" id="fr-add" class="nha-ft-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button>` : ''}</span></th>`,
+    refno:   () => '<th style="min-width:130px;" title="The Reference No. typed on the SARO form">Reference No.</th>',
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
     year:    () => '<th>Fiscal Year</th>',
@@ -1254,6 +1257,7 @@ async function fr_view(id) {
 
         const agency = fr_agencyName(d);
         const info = [fr_vrow(type === 'SARO' ? 'SARO Date' : type === 'NCA' ? 'NCA Date' : received ? 'Date Recorded' : 'Date', has(d.date) ? fr_esc(fr_fmtDate(d.date)) : fr_dash)];
+        if (type === 'SARO' && has(d.reference_no)) info.unshift(fr_vrow('Reference No.', `<span class="nha-mono">${fr_esc(d.reference_no)}</span>`));   // the number typed on the SARO form (the generated one is the title's SARO ID)
         if (received) info.unshift(fr_vrow('Funding Agency', agency ? fr_esc(agency) : fr_dash));
         else if (type === 'OR') info.unshift(fr_vrow('Agency / LGU', agency ? fr_esc(agency) : fr_dash));
         else if (agency) info.push(fr_vrow('Agency', fr_esc(agency)));
