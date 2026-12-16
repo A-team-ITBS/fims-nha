@@ -11,7 +11,7 @@ tables: every query is in `app/services/FarReportService.php` (using `LEFT JOIN`
 | **FAR 3** | Aging of unpaid obligations from any fiscal year: 0–30, 31–90, 91–365, over 365 days | `GET /api/far_report/far3?as_of=2026-11-30` |
 | **FAR 4** | Monthly Report of Disbursements: checks + ADA per bank account, against NCAs received | `GET /api/far_report/far4?fiscal_year=2026&month=11` |
 | **FAR 4** (NHA layout) | Same report per Program / Project: the month's released DVs by PS / MOOE / Fin. Exp / CO, plus prior years' payables, Previous Report / This Month / As of Date | `GET /api/far_report/far4p?fiscal_year=2026&month=11` |
-| **FAR 5** | Quarterly Report of Revenues and Other Receipts: Official Receipts per revenue account | `GET /api/far_report/far5?fiscal_year=2026&quarter=4` |
+| **FAR 5** | Quarterly Report of Revenues and Other Receipts: Collection Reports and Official Receipts per classification of revenue, with deposits | `GET /api/far_report/far5?fiscal_year=2026&quarter=4` |
 
 ## Diagram
 
@@ -54,7 +54,7 @@ erDiagram
 | FAR 3 unpaid | Approved RFAs **and LAAs** of any fiscal year (their `converted` earmarks, same as FAR 1's Obligation), obligated on or before `as_of`: Obligated − Paid, where Paid = the DV's share (as in FAR 1's Disbursement) once the DV is RELEASED on or before `as_of`. A part-paid RFA / LAA lists only what is still unpaid; a cancelled or unreleased DV leaves it fully unpaid |
 | FAR 3 due date | The day the PO's delivery was accepted (`inspection_acceptance_report.delivery_accepted_at`), else the day its IAR was opened (`created_at`), else the obligation date (an RFA / LAA with no PO or no delivery); only dates on or before `as_of` count. Days run from there to `as_of` |
 | FAR 4 | `checks` (`check_date`) + `ada_releases` (`ada_date`); NCAs = `fund_tracking` type 2 |
-| FAR 5 | `official_receipts` + `official_receipt_lines` (credited accounts) |
+| FAR 5 | `collection_reports` + `collection_report_lines` (collections) and `collection_report_deposits` (deposits) + `official_receipts` + `official_receipt_lines` (credited accounts), classified by `chart_of_accounts` code |
 | PS / MOOE / CO (FAR 1-A) | From the budget line's account code, the COB's rule: `5-01` PS, `5-02` MOOE, any other `1-…` account CO, anything else Others. FAR 1-A uses FAR 1's figures per `budget_line_items.account_id` → `chart_of_accounts`, so its totals equal FAR 1's |
 | PS / MOOE / CO (FAR 4) | From the paid DV line's account code: `5-01` PS, `5-02`/`5-03` MOOE, `1-06`/`1-07` CO, anything else Others |
 

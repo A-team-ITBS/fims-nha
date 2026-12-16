@@ -14,9 +14,9 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 
 <style>
     /* The page uses the kit of _shared/css/nha-fims.css (nha-fs, nha-summary, nha-filters, fims-report-table*, nha-pop*, nha-xp-*), as the
-       Trial Balance page does; the kit carries the dark theme too. Only this page's Excel preview differs: a wider sheet (10 columns),
+       Trial Balance page does; the kit carries the dark theme too. Only this page's Excel preview differs: a wider sheet (12 columns),
        a fixed row-number column, and two-line cells that keep their line break. */
-    #far-root table.nha-xp-xl { min-width: 1300px; }
+    #far-root table.nha-xp-xl { min-width: 1900px; }
     #far-root table.nha-xp-xl td.rn { width: 34px; }
     #far-root table.nha-xp-xl td { white-space: nowrap; }
     #far-root table.nha-xp-xl td.w { white-space: pre-line; }
@@ -31,7 +31,7 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
             <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
         </div>
         <div>
-            <h1 class="app-page-title">FAR 3 · Unpaid Obligations</h1>
+            <h1 class="app-page-title">FAR 3 · AGING OF DUE AND DEMANDABLE OBLIGATIONS</h1>
             <p class="app-page-subtitle">DBM Financial Accountability Report No. 3: the obligations (RFAs and LAAs) that are still unpaid on a date, grouped by how long they have been due.</p>
         </div>
         <div class="app-page-header-actions">
@@ -83,8 +83,17 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     <div class="nha-filters no-print" style="display:flex; align-items:flex-end; gap:12px;">
         <div class="nha-filter-row" style="flex:1;">
             <div class="nha-filter-group">
-                <label class="nha-filter-label" for="far-asof">Unpaid as of</label>
-                <input type="date" id="far-asof" class="nha-filter-input">
+                <label class="nha-filter-label" for="far-fy">Fiscal Year</label>
+                <select id="far-fy" class="nha-filter-select"></select>
+            </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="far-quarter">Quarter</label>
+                <select id="far-quarter" class="nha-filter-select">
+                    <option value="1">Q1 (Jan – Mar)</option>
+                    <option value="2">Q2 (Apr – Jun)</option>
+                    <option value="3">Q3 (Jul – Sep)</option>
+                    <option value="4">Q4 (Oct – Dec)</option>
+                </select>
             </div>
         </div>
         <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 3 — PDF or Excel" aria-haspopup="true" aria-expanded="false" style="white-space:nowrap;">
@@ -100,20 +109,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
     <div class="nha-table-wrap fims-report-table-wrap">
         <div class="nha-tbl-scroll fims-report-table-scroll">
             <table class="nha-tbl fims-report-table">
-                <thead>
-                    <tr>
-                        <th>Payee / Contractor</th><th>RFA / LAA No.</th><th>PO / DV</th><th>Obligated on</th><th>Due since</th>
-                        <th class="text-end">Days</th><th>Age</th><th class="text-end">RFA / LAA amount</th><th class="text-end">Paid</th><th class="text-end">Unpaid</th>
-                    </tr>
-                </thead>
+                <thead id="far-thead"></thead>
                 <tbody id="far-tbody">
-                    <tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
+                    <tr><td colspan="12"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>
                 </tbody>
                 <tfoot id="far-tfoot"></tfoot>
             </table>
         </div>
     </div>
-    <p class="nha-fs-hint">Grouped by program, then office · RFA / LAA amount = what it obligated · Paid = its DV's share once Treasury has released it · Unpaid = amount less paid · Due since = the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved · Days = from that date to the chosen date.</p>
+    <p class="nha-fs-hint">Grouped by program, then office · RFA Amount = what the RFA / LAA obligated, on the Date it was approved · Disbursement = its DV's share once Treasury has released it: Carry-over (obligated before this year) as of last 31 Dec and from 1 Jan to the chosen date, Current (obligated this year) before the chosen month and in it · Total = all disbursed · Accounts Payable = RFA Amount less Total · the cards above age the Accounts Payable from the day the PO delivery was accepted, else the day its IAR was opened, else the day the RFA / LAA was approved.</p>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
@@ -122,10 +126,29 @@ const FAR_BASE = <?= json_encode($_far_api) ?>;
 const FAR_API = FAR_BASE + '/far_report/far3';
 const FAR_PRINT_API = FAR_BASE + '/print/far3';
 const $far = id => document.getElementById(id);
-/* The table / sheet: 10 columns — Payee · RFA / LAA No. · PO / DV · Obligated on · Due since · Days · Age · RFA / LAA amount · Paid · Unpaid.
-   A banner / total row spans the first FAR_LABEL_SPAN columns with its label, then the 3 money columns follow. */
-const FAR_N = 10, FAR_LABEL_SPAN = 7;
-const FAR_MONEY_COLS = [7, 8, 9], FAR_DAYS_COL = 5, FAR_AGE_COL = 6;
+/* The table / sheet follows the GAD FAR 3 template: 12 columns — Project Site / Payee / Contractor · Particulars · RFA # · Date · SARO · RFA Amount ·
+   DISBURSEMENT (Carry-over: as of 12/31 of last year | JAN–<month>; Current: JAN–<month before> | <month>) · Total · Accounts Payable.
+   A banner / total row spans the first FAR_LABEL_SPAN columns with its label, then the 7 money columns follow. */
+const FAR_N = 12, FAR_LABEL_SPAN = 5;
+const FAR_MONEY_COLS = [5, 6, 7, 8, 9, 10, 11], FAR_DATE_COL = 3;
+/* the 7 money columns' row fields, left to right */
+const FAR_MONEY_KEYS = ['obligated_amount', 'disb_carry_prior', 'disb_carry_ytd', 'disb_current_prior', 'disb_current_month', 'paid_amount', 'amount'];
+const FAR_MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/* Period labels of the Disbursement block for an as-of date: "As of 12/31/2025" · JAN-MAR | JAN-FEB · MAR (the server's Far3PrintService builds the same). */
+function far_periods(iso) {
+    const m = /^(\d{4})-(\d{2})/.exec(iso || '') || [0, String(new Date().getFullYear()), String(new Date().getMonth() + 1)];
+    const y = +m[1], mon = +m[2];
+    return { prior: 'As of 12/31/' + (y - 1), co_ytd: mon === 1 ? 'JAN' : 'JAN-' + FAR_MON[mon - 1],
+        cu_prior: mon === 1 ? '—' : mon === 2 ? 'JAN' : 'JAN-' + FAR_MON[mon - 2], cu_month: FAR_MON[mon - 1], fy: String(y) };
+}
+/* the table's three heading rows (the first six columns, Total and Accounts Payable span all three) */
+function far_head(iso) {
+    const p = far_periods(iso);
+    return `<tr><th rowspan="3">Project Site / Payee / Contractor</th><th rowspan="3">Particulars</th><th rowspan="3">RFA #</th><th rowspan="3">Date</th><th rowspan="3">SARO</th>
+        <th rowspan="3" class="text-end">RFA Amount</th><th colspan="4" class="text-center">D I S B U R S E M E N T</th><th rowspan="3" class="text-end">Total</th><th rowspan="3" class="text-end">Accounts Payable</th></tr>
+        <tr><th colspan="2" class="text-center">CARRY - OVER</th><th colspan="2" class="text-center">C U R R E N T</th></tr>
+        <tr><th class="text-end">${far_esc(p.prior)}</th><th class="text-end">${far_esc(p.co_ytd)}</th><th class="text-end">${far_esc(p.cu_prior)}</th><th class="text-end">${far_esc(p.cu_month)}</th></tr>`;
+}
 
 /* ── Helpers ─────────────────────────────────────────── */
 function far_esc(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -151,12 +174,15 @@ function far_authFetch(url, opts = {}) {
 }
 const far_fetch = url => far_authFetch(url).then(r => r.json());
 
+/* The report date: the last day of the chosen quarter of the chosen fiscal year (the unpaid obligations as of then). */
+const far_asof = () => $far('far-fy').value + ['-03-31', '-06-30', '-09-30', '-12-31'][(+$far('far-quarter').value || 1) - 1];
+
 /* ── Boot ─────────────────────────────────────────────── */
 function far_boot() {
-    // today, in local time (toISOString would give yesterday's date early in the morning, UTC+8)
-    const n = new Date();
-    $far('far-asof').value = [n.getFullYear(), String(n.getMonth() + 1).padStart(2, '0'), String(n.getDate()).padStart(2, '0')].join('-');
-    $far('far-asof').addEventListener('change', far_load);
+    const n = new Date(), y = n.getFullYear();
+    $far('far-fy').innerHTML = [y + 1, y, y - 1, y - 2].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
+    $far('far-quarter').value = String(Math.floor(n.getMonth() / 3) + 1);
+    ['far-fy', 'far-quarter'].forEach(id => $far(id).addEventListener('change', far_load));
     $far('far-refresh').addEventListener('click', far_load);
     far_bindExport();
     far_load();
@@ -170,16 +196,17 @@ async function far_load() {
     const seq = ++far_seq;
     window.PagePreloader?.show();
     far_hideError();
+    $far('far-thead').innerHTML = far_head(far_asof());
     $far('far-tbody').innerHTML = `<tr><td colspan="${FAR_N}"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>`;
     $far('far-tfoot').innerHTML = '';
     try {
-        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ as_of: $far('far-asof').value }));
+        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ as_of: far_asof() }));
         if (seq !== far_seq) return;   // a newer request (another date / refresh) is already running
         if (!json || !json.success) throw new Error(json?.message || 'Could not load the report.');
         far_render3(json);
     } catch (e) {
         if (seq !== far_seq) return;
-        far_last = { as_of: $far('far-asof').value, data: [], totals: {} };   // nothing to export after a failed load
+        far_last = { as_of: far_asof(), data: [], totals: {} };   // nothing to export after a failed load
         $far('far-cards').innerHTML = '';
         $far('far-tbody').innerHTML = far_empty(FAR_N, 'Nothing to show.');
         far_showError('Could not load data: ' + e.message);
@@ -199,24 +226,19 @@ function far_render3(json) {
         far_card('orange', '91 – 365 days', far_peso(t['91_365']), 'Overdue') +
         far_card('red', 'Over 1 year', far_peso(t.over_365), `Total unpaid: ${far_peso(t.total)} (${t.count || 0})`);
 
-    const BADGE = { '0_30': ['green', '0 – 30 days'], '31_90': ['amber', '31 – 90 days'], '91_365': ['orange', '91 – 365 days'], over_365: ['red', 'Over 1 year'] };
     const rows = json.data || [];
+    $far('far-thead').innerHTML = far_head(json.as_of || far_asof());
     if (!rows.length) { $far('far-tbody').innerHTML = far_empty(FAR_N, 'No unpaid obligations on this date.'); return; }
 
-    const itemRow = r => {
-        const [color, label] = BADGE[r.age_bucket];
-        return `<tr class="fims-report-table-row">
-            <td>${far_esc(r.payee || '—')}</td>
+    const itemRow = r => `<tr class="fims-report-table-row">
+            <td>${far_esc(r.payee || '—')}${r.project_code ? `<div class="nha-td-sub">${far_esc(r.project_code)}</div>` : ''}</td>
+            <td>${far_esc(r.particulars || '—')}</td>
             <td><code class="nha-code">${far_esc(r.allocation_number || r.request_referrence_no)}</code>
-                <div class="nha-td-sub">${far_esc(r.allocation_type || '')}${r.project_code ? ' · ' + far_esc(r.project_code) : ''}</div></td>
-            <td>${far_esc(r.po_number || '—')}<div class="nha-td-sub">${far_esc(far_dvText(r))}</div></td>
+                <div class="nha-td-sub">${far_esc(r.allocation_type || '')}</div></td>
             <td class="nha-td-date">${far_esc(r.obligated_date)}</td>
-            <td class="nha-td-date">${far_esc(r.due_date)}</td>
-            <td class="text-end nha-mono fims-report-table-num">${far_esc(r.days_outstanding)}</td>
-            <td><span class="nha-bdg nha-bdg-${color}">${label}</span></td>
-            ${far_num(r.obligated_amount)}${far_num(r.paid_amount)}${far_num(r.amount)}</tr>`;
-    };
-    const sumRow = (cls, label, s) => `<tr class="${cls}"><td colspan="${FAR_LABEL_SPAN}">${far_esc(label)}</td>${far_num(s.ob)}${far_num(s.pd)}${far_num(s.up)}</tr>`;
+            <td>${far_esc(r.saro_no || '—')}</td>
+            ${FAR_MONEY_KEYS.map(k => far_num(r[k])).join('')}</tr>`;
+    const sumRow = (cls, label, s) => `<tr class="${cls}"><td colspan="${FAR_LABEL_SPAN}">${far_esc(label)}</td>${s.map(far_num).join('')}</tr>`;
 
     // Program banner (with its total) → Office banner → its rows → Office total, as in the GAD FAR 3; the kit's report-table rows, as in the Trial Balance
     $far('far-tbody').innerHTML = far_group(rows).map(p =>
@@ -230,11 +252,8 @@ function far_render3(json) {
 }
 
 /* Rows → [{ program, tot, regions: [{ region, tot, rows }] }], programs and regions A–Z (the GAD FAR 3 groups by Program → Region). */
-const far_sum = rs => ({
-    ob: rs.reduce((s, r) => s + Number(r.obligated_amount || 0), 0),
-    pd: rs.reduce((s, r) => s + Number(r.paid_amount || 0), 0),
-    up: rs.reduce((s, r) => s + Number(r.amount || 0), 0),
-});
+/* the 7 money columns added up: [RFA Amount, carry-over prior, carry-over this year, current before the month, current month, Total, Accounts Payable] */
+const far_sum = rs => FAR_MONEY_KEYS.map(k => rs.reduce((s, r) => s + Number(r[k] || 0), 0));
 function far_group(rows) {
     const progs = new Map();
     rows.forEach(r => {
@@ -249,15 +268,13 @@ function far_group(rows) {
         return { program, regions, tot: far_sum(regions.flatMap(g => g.rows)) };
     });
 }
-const FAR_DV = { RELEASED: 'released', 'IN PROCESS': 'in process', CANCELLED: 'cancelled' };
-const far_dvText = r => r.dv_no ? 'DV ' + r.dv_no + ' (' + (FAR_DV[r.dv_status] || String(r.dv_status || '').toLowerCase()) + ')' : 'No DV yet';
 
 /* ── Print / Export: menu → preview → Print / Download ─────────────────────────────────────────
    PDF   — the server renders it (POST /print/far3 → PrintService 'FAR3' → Far3PrintService, Dompdf, A4 landscape); the preview IS
            that PDF, so Print and Download give exactly what is shown.
    Excel — built here with ExcelJS from far_sheet(); the preview draws the SAME sheet model, so the two cannot drift.
-   Look and structure follow the GAD FAR export: title block, Program → Office banner rows with totals, a coloured Age column,
-   a purple GRAND TOTAL row. */
+   Look and structure follow the GAD FAR 3 template: its title block, the three-row Disbursement heading, Program → Office banner rows with
+   totals, a GRAND TOTAL row. */
 const far_x = { format: 'pdf', seq: 0, file: null, url: null };   // file = { blob, filename } shown in the preview
 
 function far_bindExport() {
@@ -292,7 +309,7 @@ function far_toggleMenu(open) {
 }
 
 /* The file name stem both formats share: FAR-3_<date> (the server builds the same one for the PDF). */
-const far_fileStem = () => 'FAR-3_' + (far_last.as_of || $far('far-asof').value);
+const far_fileStem = () => 'FAR-3_' + (far_last.as_of || far_asof());
 
 function far_xState(msg, err) {
     $far('far-x-msg').hidden = !msg;
@@ -394,33 +411,27 @@ function far_downloadFile() {
 }
 
 /* ── The sheet (shared by the Excel file and its preview) ───────────────────────────────────── */
-const FAR_AGE = {   // age bucket → label, soft fill, text colour (the page's green / amber / orange / red badges)
-    '0_30':   { label: '0 – 30 days',   fill: 'E8F5E9', color: '2E7D32' },
-    '31_90':  { label: '31 – 90 days',  fill: 'FFF8E1', color: 'F57F17' },
-    '91_365': { label: '91 – 365 days', fill: 'FFF3E0', color: 'E65100' },
-    over_365: { label: 'Over 1 year',   fill: 'FFEBEE', color: 'C62828' },
-};
-const FAR_KIND = {   // the GAD FAR export's looks: purple title, lavender program row, softer region row, purple total
-    org:   { b: 1, sz: 12, color: '4A148C', h: 'center' },
-    title: { b: 1, sz: 14, color: '4A148C', h: 'center' },
-    sub:   { i: 1, sz: 10, color: '6B7280', h: 'center' },
-    meta:  { sz: 10, color: '333333', h: 'left' },
+const FAR_KIND = {   // the GAD FAR export's looks: lavender program row, softer region row, heavier total
+    org:   { b: 1, sz: 12, h: 'center' },
+    title: { b: 1, sz: 14, h: 'center' },
+    sub:   { i: 1, sz: 10, h: 'center' },
+    meta:  { sz: 10, h: 'left' },
     blank: {},
-    head:  { b: 1, sz: 10, color: '1A237E', fill: 'E8EAF6', h: 'center', box: 1, wrap: 1 },
-    prog:  { b: 1, sz: 10, color: '4A148C', fill: 'EDE7F6', box: 1, wrap: 1 },
-    reg:   { b: 1, sz: 10, color: '4527A0', fill: 'F3E5F5', box: 1, wrap: 1 },
+    head:  { b: 1, sz: 10, h: 'center', box: 1, wrap: 1 },
+    prog:  { b: 1, sz: 10, box: 1, wrap: 1 },
+    reg:   { b: 1, sz: 10, box: 1, wrap: 1 },
     item:  { sz: 10, box: 1, wrap: 1 },
-    sumr:  { b: 1, sz: 10, fill: 'F8FAFC', box: 1 },
-    total: { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', box: 1 },
+    sumr:  { b: 1, sz: 10, box: 1 },
+    total: { b: 1, sz: 11, box: 1 },
 };
-const FAR_ROW_H = { org: 18, title: 22, head: 24, prog: 18, reg: 16, item: 28, sumr: 16, total: 20 };
-/* Look of one cell: { b, i, sz, color, fill, h, box, wrap } from its row kind + column. */
+const FAR_ROW_H = { org: 18, title: 22, head: 24, prog: 18, reg: 16, item: 30, sumr: 16, total: 20 };
+/* Look of one cell: { b, i, sz, h, box, wrap } from its row kind + column. */
 function far_cellStyle(kind, c) {
     const st = { ...(FAR_KIND[kind] || {}) };
     if (['item', 'prog', 'sumr', 'total'].includes(kind)) {
-        st.h = FAR_MONEY_COLS.includes(c) || c === FAR_DAYS_COL ? 'right' : (c === 3 || c === 4 || c === FAR_AGE_COL) ? 'center' : 'left';
+        st.h = FAR_MONEY_COLS.includes(c) ? 'right' : c === FAR_DATE_COL ? 'center' : 'left';
     }
-    if (kind === 'head' && c <= 2) st.h = 'left';
+    if (kind === 'head' && c <= 1) st.h = 'left';
     return st;
 }
 /* "2026-03-31" → "March 31, 2026" */
@@ -436,32 +447,38 @@ function far_sheet() {
     const add = (kind, cells) => { const r = cells.slice(); while (r.length < N) r.push(''); grid.push(r); kinds.push(kind); return grid.length - 1; };
     const band = (kind, text) => { const r = add(kind, [text]); merges.push([r, 0, r, N - 1]); };
 
+    const P = far_periods(far_last.as_of), asOf = far_longDate(far_last.as_of).toUpperCase();
     band('org', 'NATIONAL HOUSING AUTHORITY');
     band('title', 'AGING OF DUE AND DEMANDABLE OBLIGATIONS');
-    band('sub', 'FAR No. 3   |   Unpaid as of ' + far_longDate(far_last.as_of));
-    band('meta', 'Agency: NATIONAL HOUSING AUTHORITY');   // the GAD export's meta line (its Department / Operating Unit come from a config table this app doesn't have)
+    band('sub', 'As of the ' + asOf);
+    band('sub', 'Form: FAR 3   |   FY ' + P.fy);
+    // the template's meta lines; the app holds no Department / Organization Code / Funding Source Code, so those print "—"
+    ['Department: —', 'Agency: NATIONAL HOUSING AUTHORITY', 'Operating Unit: NO OBLIGATIONS/DEOBLIGATIONS as of ' + asOf,
+        'Organization Code (UACS): —', 'Funding Source Code (as clustered): —'].forEach(t => band('meta', t));
     add('blank', []);
-    const h = add('head', ['Payee / Contractor', 'RFA / LAA No.', 'PO / DV', 'Obligated on', 'Due since', 'Days', 'Age', 'RFA / LAA amount', 'Paid', 'Unpaid']);
 
-    // a banner / total row: the label merged over the first FAR_LABEL_SPAN columns, then the three money columns
+    // three heading rows, as the template: columns A–F, Total and Accounts Payable span all three; DISBURSEMENT → CARRY-OVER / CURRENT → the four periods
+    const h1 = add('head', ['Project Site / Payee / Contractor', 'Particulars', 'RFA #', 'Date', 'SARO', 'RFA Amount', 'D I S B U R S E M E N T', '', '', '', 'Total', 'Accounts Payable']);
+    const h2 = add('head', ['', '', '', '', '', '', 'CARRY - OVER', '', 'C U R R E N T', '', '', '']);
+    const h3 = add('head', ['', '', '', '', '', '', P.prior, P.co_ytd, P.cu_prior, P.cu_month, '', '']);
+    [0, 1, 2, 3, 4, 5, 10, 11].forEach(c => merges.push([h1, c, h3, c]));
+    merges.push([h1, 6, h1, 9], [h2, 6, h2, 7], [h2, 8, h2, 9]);
+    const h = h3;
+
+    // a banner / total row: the label merged over the first FAR_LABEL_SPAN columns, then the 7 money columns
     const sumRow = (kind, label, s) => {
-        const r = add(kind, [label, '', '', '', '', '', '', Number(s.ob.toFixed(2)), Number(s.pd.toFixed(2)), Number(s.up.toFixed(2))]);
+        const r = add(kind, [label, '', '', '', '', ...s.map(v => Number(v.toFixed(2)))]);
         merges.push([r, 0, r, FAR_LABEL_SPAN - 1]);
     };
     far_group(rows).forEach(p => {
         sumRow('prog', p.program, p.tot);
         p.regions.forEach(g => {
             band('reg', g.region);
-            g.rows.forEach(r => {
-                const sub = [r.allocation_type || '', r.project_code || ''].filter(Boolean).join(' · ');
-                const age = FAR_AGE[r.age_bucket];
-                const i = add('item', [
-                    r.payee || '—', (r.allocation_number || r.request_referrence_no || '—') + (sub ? '\n' + sub : ''), (r.po_number || '—') + '\n' + far_dvText(r),
-                    r.obligated_date || '', r.due_date || '', Number(r.days_outstanding || 0), age ? age.label : '',
-                    Number(r.obligated_amount || 0), Number(r.paid_amount || 0), Number(r.amount || 0),
-                ]);
-                if (age) over[i + ',' + FAR_AGE_COL] = { fill: age.fill, color: age.color, b: 1 };
-            });
+            g.rows.forEach(r => add('item', [
+                (r.payee || '—') + (r.project_code ? '\n' + r.project_code : ''), r.particulars || '—',
+                (r.allocation_number || r.request_referrence_no || '—') + (r.allocation_type ? '\n' + r.allocation_type : ''),
+                r.obligated_date || '', r.saro_no || '—', ...FAR_MONEY_KEYS.map(k => Number(r[k] || 0)),
+            ]));
             sumRow('sumr', 'Total ' + g.region, g.tot);
         });
     });
@@ -477,7 +494,7 @@ function far_buildWorkbook() {
     const ws = wb.addWorksheet('FAR 3', {
         pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },   // 9 = A4
     });
-    ws.columns = [{ width: 36 }, { width: 26 }, { width: 30 }, { width: 13 }, { width: 13 }, { width: 8 }, { width: 16 }, { width: 18 }, { width: 18 }, { width: 18 }];
+    ws.columns = [{ width: 38 }, { width: 34 }, { width: 18 }, { width: 12 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 18 }, { width: 18 }];
     const NUM = '#,##0.00;(#,##0.00);"-"';
     const thin = { style: 'thin', color: { argb: 'FFBFC7DB' } };
     const HEIGHT = FAR_ROW_H;
@@ -489,11 +506,10 @@ function far_buildWorkbook() {
         vals.forEach((v, c) => {
             const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
             const cell = row.getCell(c + 1);
-            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, ...(st.color ? { color: { argb: 'FF' + st.color } } : {}) };
-            if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + st.fill } };
+            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, color: { argb: 'FF000000' } };
             cell.alignment = { horizontal: st.h, vertical: kind === 'item' ? 'top' : 'middle', wrapText: !!st.wrap };
             if (st.box) cell.border = { top: thin, bottom: thin, left: thin, right: thin };
-            if (typeof v === 'number') cell.numFmt = FAR_MONEY_COLS.includes(c) ? NUM : '0';   // Days is a whole number, the rest is money
+            if (typeof v === 'number') cell.numFmt = NUM;
         });
     });
     S.merges.forEach(([r1, c1, r2, c2]) => ws.mergeCells(r1 + 1, c1 + 1, r2 + 1, c2 + 1));
@@ -515,10 +531,10 @@ function far_excelPreviewHtml() {
         for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(r + ',' + c);
     });
     const css = (st, kind) => [
-        st.fill && 'background:#' + st.fill, st.color && 'color:#' + st.color, st.b && 'font-weight:700', st.i && 'font-style:italic',
+        'color:#000', st.b && 'font-weight:700', st.i && 'font-style:italic',
         st.sz && 'font-size:' + st.sz + 'pt', st.h && 'text-align:' + st.h, st.box && 'border:1px solid #BFC7DB',
         kind === 'item' ? 'vertical-align:top' : (st.h === 'center' && 'vertical-align:middle'),
-        kind === 'head' && 'height:30px', kind === 'title' && 'height:26px',
+        kind === 'head' && 'height:24px', kind === 'title' && 'height:26px',
     ].filter(Boolean).join(';');
 
     const body = S.grid.map((vals, r) => {
@@ -529,13 +545,13 @@ function far_excelPreviewHtml() {
             const isNum = typeof v === 'number';
             const st = { ...far_cellStyle(kind, c), ...(S.over[r + ',' + c] || {}) };
             const cls = (isNum ? 'n ' : '') + (kind === 'item' && typeof v === 'string' && v.includes('\n') ? 'w' : '');
-            const text = isNum ? (FAR_MONEY_COLS.includes(c) ? money(v) : String(v)) : far_esc(v);
+            const text = isNum ? money(v) : far_esc(v);
             return `<td${rs > 1 ? ` rowspan="${rs}"` : ''}${cs > 1 ? ` colspan="${cs}"` : ''}${cls.trim() ? ` class="${cls.trim()}"` : ''} style="${css(st, kind)}">${text}</td>`;
         }).join('');
         return `<tr><td class="rn">${r + 1}</td>${cells}</tr>`;
     }).join('');
 
-    const widths = [200, 190, 220, 90, 90, 60, 110, 130, 120, 130];
+    const widths = [230, 210, 120, 90, 120, 130, 130, 120, 120, 120, 130, 130];
     const letters = widths.map((_, c) => `<th>${String.fromCharCode(65 + c)}</th>`).join('');
     return `<table class="nha-xp-xl"><colgroup><col style="width:34px">${widths.map(w => `<col style="width:${w}px">`).join('')}</colgroup>`
         + `<thead><tr><th></th>${letters}</tr></thead><tbody>${body}</tbody></table>`;

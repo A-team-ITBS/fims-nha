@@ -35,6 +35,10 @@
  * that check is released, so embedding it here (not duplicating a second,
  * competing UI against the same table) was the fit.
  *
+ * The Remittances tab has two sections: "Payroll" (remittance-page.php above) and "BIR (Tax)" (remittance-bir-tax-panel.php) — Treasury's Remit of the
+ * monthly BIR Remittance DV (EWT, withholding VAT, percentage tax of the vendors) that Accounting creates on the Remittance List page; it is paid by bank
+ * transfer (RemittanceListService::remit()), not by a check here and not by an FTLA.
+ *
  * NOT here: Check Registry (blank check stock/booklets inventory) — split
  * out into its own standalone page, app/pages/check-registry-page.php (see
  * that file's docblock), reusing the same backend. Inventory (RAF, Report
@@ -181,7 +185,18 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
          hidden/shown via display, same as cpPrep/cpFtla.
     ══════════════════════════════════════════════ -->
     <div id="cpRemit" style="display:none">
-        <?php include __DIR__ . '/remittance-page.php'; ?>
+        <!-- Payroll deductions (GSIS, PhilHealth, Pag-IBIG, BIR 1601-C …) vs the BIR taxes withheld from the vendors (EWT, withholding VAT,
+             percentage tax — one Remittance DV a month, created on the Remittance List page): two different DVs, so two sections. -->
+        <div class="fims-tabs-underline mb-3" id="cpRemitNav">
+            <button class="fims-tab-underline active" data-cp-remit="payroll">Payroll</button>
+            <button class="fims-tab-underline" data-cp-remit="bir">BIR (Tax)</button>
+        </div>
+        <div id="cpRemitPayroll">
+            <?php include __DIR__ . '/remittance-page.php'; ?>
+        </div>
+        <div id="cpRemitBir" style="display:none">
+            <?php include __DIR__ . '/remittance-bir-tax-panel.php'; ?>
+        </div>
     </div>
 
     <!-- ══════════════════════════════════════════════
@@ -691,6 +706,19 @@ $cpJsVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/app/fims-js/fims-treasury.js
             Object.entries(cpTabPaneIds).forEach(function ([key, id]) {
                 document.getElementById(id).style.display = key === tab ? '' : 'none';
             });
+        });
+    });
+
+    // Remittances tab: Payroll / BIR (Tax) — a visibility toggle, both sections load on page load (like the top-level panes).
+    const cpRemitPaneIds = { payroll: 'cpRemitPayroll', bir: 'cpRemitBir' };
+    document.querySelectorAll('#cpRemitNav [data-cp-remit]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.querySelectorAll('#cpRemitNav .fims-tab-underline').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+            Object.entries(cpRemitPaneIds).forEach(function ([key, id]) {
+                document.getElementById(id).style.display = key === btn.dataset.cpRemit ? '' : 'none';
+            });
+            if (btn.dataset.cpRemit === 'bir' && typeof bt_load === 'function') bt_load();
         });
     });
 

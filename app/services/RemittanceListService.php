@@ -83,6 +83,33 @@ class RemittanceListService
         return $s['is_admin'] || in_array($s['rc_id'] ?? null, self::DV_RCS, true);
     }
 
+    // Who pays BIR: Treasury (uac.users.rc_id 014) — same as the payroll remittance's "Remit" (DeductionRemittanceService::RC_TREASURY). Treasury or Accounting may file the
+    // receipt of a Remittance DV that was released some other way (recordReceipt()). A superadmin may do both.
+    public const RC_TREASURY = '014';
+    public const RECEIPT_RCS = ['014', '012'];
+
+    /**
+     * Set to true by remit() while it posts the payment entry. GeneralLedgerService::createPaymentJev() refuses to settle a Remittance DV any other way
+     * (a check prepared in Check Preparation): a Remittance DV is paid by bank transfer through remit(), which files BIR's receipt and proof with it.
+     */
+    public static bool $remitting = false;
+
+    /** True when the signed-in user may remit the Remittance DV to BIR (Treasury, or a superadmin). */
+    public function canRemit(): bool
+    {
+        $s = GlobalService::getUserRcScope();
+
+        return $s['is_admin'] || ($s['rc_id'] ?? null) === self::RC_TREASURY;
+    }
+
+    /** True when the signed-in user may file the receipt of an already-released Remittance DV (Treasury, Accounting or a superadmin). */
+    public function canRecordReceipt(): bool
+    {
+        $s = GlobalService::getUserRcScope();
+
+        return $s['is_admin'] || in_array($s['rc_id'] ?? null, self::RECEIPT_RCS, true);
+    }
+
     private function str(mixed $v): string
     {
         return App\QuotedValue(trim((string) $v), App\DataType::STRING, 'DB');
@@ -431,7 +458,8 @@ class RemittanceListService
                    FROM ({$items}) i WHERE {$where} AND i.remit_dv_id IS NOT NULL GROUP BY i.remit_dv_id ORDER BY MAX(i.remit_dv_no)",
                 'DB'
             ) ?: [] as $d) {
-                $dvs[] = ['dv_id' => (int) $d['remit_dv_id'], 'dv_no' => $d['dv_no'], 'status' => $d['status'], 'amount' => round((float) $d['amount'], 2)];
+                $dvs[] = ['dv_id' => (int) $d['remit_dv_id'], 'dv_no' => $d['dv_no'], 'status' => $d['status'], 'amount' => round((float) $d['amount'], 2),
+                    'receipt' => $this->receiptFor((int) $d['remit_dv_id'])];   // Treasury's proof of the payment to BIR (null until remitted)
             }
 
             $ready    = round((float) ($all['ready'] ?? 0), 2);
@@ -454,6 +482,8 @@ class RemittanceListService
                 'dvs'               => $dvs,
                 'can_remit'         => $period !== '' && $ready > 0,   // something is ready to be paid
                 'can_create'        => $this->canCreateDv(),            // and the signed-in user may create the DV (Accounting only)
+                'can_treasury_remit'  => $this->canRemit(),             // Treasury (or a superadmin): the DV's "Remit" — pays BIR and releases the DV
+                'can_record_receipt'  => $this->canRecordReceipt(),     // Treasury / Accounting: file the receipt of a DV that was released some other way
             ]];
         } catch (\Exception $e) {
             App\LogError('RemittanceListService::fetchSummary ' . $e->getMessage());
@@ -1476,6 +1506,293 @@ class RemittanceListService
             return;
         }
         App\Execute("DELETE FROM {$this->tLink} WHERE remit_dv_id = {$dvId}", 'DB');
+    }
+
+    // ═══ Treasury: remit the Remittance DV (pay BIR) ═════════════════════════════════════════════════
+    //
+    // Once the DV reaches FOR_TREASURY, Treasury clicks "Remit" on this page — the same single step as the payroll remittance (DeductionRemittanceService::remit()):
+    // BIR is paid by bank transfer, not by an NHA check, so there is no check to prepare and the DV does NOT go to Check Preparation or an FTLA. remit() posts the payment
+    // entry (Dr Accounts Payable / Cr Cash in Bank of the chosen bank account), releases the DV (FOR_TREASURY -> RELEASED, which makes its tax lines REMITTED) and files BIR's
+    // receipt / confirmation no., date and proof in fims.dv_remittance_receipts, in one transaction. recordReceipt() is the fallback for a DV released some other way
+    // (e.g. a check prepared before this step existed): it only files the receipt.
+    // The receipt can carry one optional reference per BIR return (0619-E / 1601-EQ, 1600-VT, 1600-PT) — BIR confirms each return on its own.
+
+    private const REF_KEYS = ['EWT', 'VAT', 'PT'];
+
+    /** False until the table fims.dv_remittance_receipts exists (_assets/sql/01 - fims/01 - table/69 - fims_dv_remittance_receipts.sql). */
+    private function receiptTableReady(): bool
+    {
+        static $ready = null;
+
+        return $ready ??= (int) App\ExecuteScalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'fims' AND table_name = 'dv_remittance_receipts'", 'DB') > 0;
+    }
+
+    /** The receipt filed for Remittance DV $dvId (receipt no. / date, proof, the bank account it was remitted from, the per-return references), or null. */
+    public function receiptFor(int $dvId): ?array
+    {
+        if ($dvId <= 0 || !$this->receiptTableReady()) {
+            return null;
+        }
+        try {
+            $r = App\ExecuteRow(
+                "SELECT r.receipt_no, r.receipt_date, r.receipt_document_url, r.bank_account_id, r.form_refs, r.method, r.recorded_via, r.created_at,
+                        ba.bank_name, ba.account_name
+                   FROM fims.dv_remittance_receipts r LEFT JOIN fims.bank_accounts ba ON ba.bank_account_id = r.bank_account_id
+                  WHERE r.remit_dv_id = {$dvId}",
+                'DB'
+            );
+            if (!$r) {
+                return null;
+            }
+            $refs = is_array($r['form_refs']) ? $r['form_refs'] : (json_decode((string) $r['form_refs'], true) ?: []);
+
+            return [
+                'receipt_no'                => $r['receipt_no'],
+                'receipt_date'              => $r['receipt_date'],
+                'receipt_document_view_url' => (new FileUploadServices())->viewUrlFor($r['receipt_document_url'] ?? null),
+                'bank_account_id'           => $r['bank_account_id'] !== null ? (int) $r['bank_account_id'] : null,
+                'bank_name'                 => $r['bank_name'],
+                'account_name'              => $r['account_name'],
+                'form_refs'                 => $refs,
+                'method'                    => $r['method'],
+                'recorded_via'              => $r['recorded_via'],   // REMIT (paid through Remit) | RECORD (receipt filed for a DV released another way)
+                'created_at'                => $r['created_at'],
+            ];
+        } catch (\Throwable $e) {
+            App\LogError('RemittanceListService::receiptFor ' . $e->getMessage());
+
+            return null;
+        }
+    }
+
+    /** The receipt fields of the request, cleaned — or an error message. The per-return references are optional. */
+    private function receiptInput(array $b): array|string
+    {
+        $no   = trim((string) ($b['receipt_no'] ?? ''));
+        $date = trim((string) ($b['receipt_date'] ?? ''));
+        $doc  = trim((string) ($b['receipt_document_url'] ?? ''));
+        if ($no === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
+            return 'BIR\'s receipt / confirmation no. and its date are required.';
+        }
+        if ($doc === '') {
+            return 'A proof of remittance document is required.';
+        }
+        $refs = [];
+        $in   = is_array($b['form_refs'] ?? null) ? $b['form_refs'] : [];
+        foreach (self::REF_KEYS as $k) {
+            $v = trim((string) preg_replace('/[^\w\s\-\/.#:]/u', '', (string) ($in[$k] ?? '')));
+            if ($v !== '') {
+                $refs[$k] = mb_substr($v, 0, 60);
+            }
+        }
+
+        return ['no' => mb_substr($no, 0, 100), 'date' => $date, 'doc' => $doc, 'refs' => $refs];
+    }
+
+    /** The row to file a receipt against: DV $dvId's number, status and the amount it pays BIR — or an error result. */
+    private function remittanceDvFor(int $dvId): array
+    {
+        if (!$this->receiptTableReady()) {
+            App\LogError('RemittanceListService: fims.dv_remittance_receipts is missing — the Remit step needs it.');
+
+            return ['error' => ['success' => false, 'message' => 'Unable to remit right now. Please contact your system administrator.']];
+        }
+        if (!$this->isRemittanceDv($dvId)) {
+            return ['error' => ['success' => false, 'httpCode' => 404, 'message' => 'This is not a BIR remittance DV.']];
+        }
+        $dv = App\ExecuteRow(
+            "SELECT dv.dv_id, dv.dv_no, st.name AS status FROM {$this->tDv} dv LEFT JOIN {$this->tStatus} st ON st.id = dv.status_id WHERE dv.dv_id = {$dvId}",
+            'DB'
+        );
+        if (!$dv) {
+            return ['error' => ['success' => false, 'httpCode' => 404, 'message' => 'Remittance DV not found.']];
+        }
+        if ($this->receiptFor($dvId)) {
+            return ['error' => ['success' => false, 'httpCode' => 409, 'message' => "DV {$dv['dv_no']} already has its BIR receipt on file."]];
+        }
+        $dv['amount'] = round((float) App\ExecuteScalar("SELECT COALESCE(SUM(amount), 0) FROM {$this->tLink} WHERE remit_dv_id = {$dvId}", 'DB'), 2);
+
+        return ['dv' => $dv];
+    }
+
+    private function insertReceipt(int $dvId, array $in, int $bankAccountId, string $via, int $userId): void
+    {
+        App\Execute(
+            "INSERT INTO fims.dv_remittance_receipts (remit_dv_id, receipt_no, receipt_date, receipt_document_url, bank_account_id, form_refs, method, recorded_via, created_by)
+             VALUES ({$dvId}, " . $this->str($in['no']) . ', ' . $this->str($in['date']) . ', ' . $this->str($in['doc']) . ', '
+                . ($bankAccountId > 0 ? $bankAccountId : 'NULL') . ', ' . $this->str(json_encode($in['refs'] ?: new \stdClass(), JSON_UNESCAPED_UNICODE)) . '::jsonb, '
+                . $this->str($via === 'REMIT' ? 'BANK_TRANSFER' : 'OTHER') . ', ' . $this->str($via) . ', ' . ($userId > 0 ? $userId : 'NULL') . ')',
+            'DB'
+        );
+    }
+
+    /**
+     * Treasury's "Remit": pays BIR for Remittance DV $dvId (FOR_TREASURY) from bank account `bank_account_id` and files BIR's receipt (`receipt_no`, `receipt_date`,
+     * `receipt_document_url` = the uploaded proof, optional `form_refs` {EWT, VAT, PT}). Posts the payment entry, releases the DV and stores the receipt together.
+     */
+    public function remit(int $dvId, array $b, int $userId): array
+    {
+        $in = $this->receiptInput($b);
+        if (is_string($in)) {
+            return ['success' => false, 'message' => $in];
+        }
+        $bankAccountId = (int) ($b['bank_account_id'] ?? 0);
+        if ($bankAccountId <= 0) {
+            return ['success' => false, 'message' => 'Select which bank account this was remitted from.'];
+        }
+        if (!$this->canRemit()) {
+            return ['success' => false, 'httpCode' => 403, 'message' => 'Only Treasury staff can remit to BIR.'];
+        }
+        try {
+            $f = $this->remittanceDvFor($dvId);
+            if (isset($f['error'])) {
+                return $f['error'];
+            }
+            $dv = $f['dv'];
+            if ($dv['status'] !== 'FOR_TREASURY') {
+                return ['success' => false, 'httpCode' => 409, 'message' => "DV {$dv['dv_no']} is {$dv['status']} — it must be FOR_TREASURY (approved by Accounting) before it can be remitted."];
+            }
+
+            // Same order as DeductionRemittanceService::remit(): the payment JEV and the receipt first, the release last — DisbursementVoucherService::changeStatus()
+            // opens and commits its own transaction, so anything that must be atomic with it has to be written before it, and a failure rolls everything back.
+            App\Execute('BEGIN', 'DB');
+            self::$remitting = true;
+            try {
+                $gl  = new GeneralLedgerService();
+                $jev = $gl->createPaymentJev($dvId, $bankAccountId, (float) $dv['amount'], 'Remittance to BIR (DV ' . $dv['dv_no'] . ')', $userId);
+            } finally {
+                self::$remitting = false;
+            }
+            if (!($jev['success'] ?? false)) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return ['success' => false, 'message' => $jev['message'] ?? 'Failed to post the payment entry.'];
+            }
+            if (!empty($jev['data']['jev_id'])) {
+                $posted = $gl->postJev((int) $jev['data']['jev_id'], $userId);
+                if (!($posted['success'] ?? false)) {
+                    App\Execute('ROLLBACK', 'DB');
+
+                    return ['success' => false, 'message' => $posted['message'] ?? 'Failed to post the payment entry.'];
+                }
+            }
+            $this->insertReceipt($dvId, $in, $bankAccountId, 'REMIT', $userId);
+
+            $released = (new DisbursementVoucherService())->changeStatus($dvId, 'RELEASED', $userId);
+            if (!($released['success'] ?? false)) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return $released;
+            }
+
+            return ['success' => true, 'message' => "DV {$dv['dv_no']} remitted to BIR and released."];
+        } catch (\Throwable $e) {
+            App\Execute('ROLLBACK', 'DB');
+            App\LogError('RemittanceListService::remit ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to remit.'];
+        }
+    }
+
+    /**
+     * Fallback: Remittance DV $dvId was RELEASED some other way (a check, an FTLA — before Remit existed, or by mistake): file BIR's receipt and proof so the month has
+     * them, like DeductionRemittanceService::confirm(). Posts nothing and changes no status.
+     */
+    public function recordReceipt(int $dvId, array $b, int $userId): array
+    {
+        $in = $this->receiptInput($b);
+        if (is_string($in)) {
+            return ['success' => false, 'message' => $in];
+        }
+        if (!$this->canRecordReceipt()) {
+            return ['success' => false, 'httpCode' => 403, 'message' => 'Only Treasury or Accounting staff can file BIR\'s receipt.'];
+        }
+        try {
+            $f = $this->remittanceDvFor($dvId);
+            if (isset($f['error'])) {
+                return $f['error'];
+            }
+            $dv = $f['dv'];
+            if ($dv['status'] !== 'RELEASED') {
+                return ['success' => false, 'httpCode' => 409, 'message' => $dv['status'] === 'FOR_TREASURY'
+                    ? "DV {$dv['dv_no']} is still with Treasury — use Remit, which pays BIR and files the receipt."
+                    : "DV {$dv['dv_no']} is {$dv['status']} — its receipt can be filed once Treasury has released it."];
+            }
+            $bankAccountId = (int) ($b['bank_account_id'] ?? 0);
+            $this->insertReceipt($dvId, $in, $bankAccountId, 'RECORD', $userId);
+
+            return ['success' => true, 'message' => "BIR's receipt for DV {$dv['dv_no']} is on file."];
+        } catch (\Throwable $e) {
+            App\LogError('RemittanceListService::recordReceipt ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to file the receipt.'];
+        }
+    }
+
+    /**
+     * The "BIR (Tax)" section of Check Preparation's Remittances tab (Treasury): the Remittance DVs waiting for Treasury (FOR_TREASURY) and the ones it already
+     * released, newest month first, each with what it pays by BIR return — `forms`: the return each tax is reported on for that month (EWT: 0619-E, or the quarterly
+     * 1601-EQ in the quarter's 3rd month; withholding VAT: 1600-VT; percentage tax: 1600-PT) with its amount — and BIR's `receipt` once Treasury has remitted it.
+     * The annual 1604-E (the year's EWT, every month) is the section's own button, not a row's. Filter: `fiscal_yr`.
+     */
+    public function treasuryList(array $filters = []): array
+    {
+        try {
+            if (!$this->linkTableReady()) {
+                return ['success' => true, 'data' => [], 'can_remit' => false, 'can_record_receipt' => false, 'years' => []];
+            }
+            $year  = ctype_digit((string) ($filters['fiscal_yr'] ?? '')) ? (int) $filters['fiscal_yr'] : 0;
+            $lines = App\ExecuteRows(
+                "SELECT i.remit_dv_id, i.remit_dv_no, i.remit_dv_status, i.type_key, i.atc_code, i.amount, i.pay_date
+                   FROM ({$this->itemsSql()}) i
+                  WHERE i.type_key IN ({$this->remitKeysSql()}) AND i.remit_dv_id IS NOT NULL AND i.remit_dv_status IN ('FOR_TREASURY', 'RELEASED')",
+                'DB'
+            ) ?: [];
+            $dvs = [];
+            foreach ($lines as $l) {
+                $id = (int) $l['remit_dv_id'];
+                $d  = &$dvs[$id];
+                $d ??= ['dv_id' => $id, 'dv_no' => $l['remit_dv_no'], 'status' => $l['remit_dv_status'], 'period' => '', 'amount' => 0.0, 'by' => []];
+                $ym = substr((string) $l['pay_date'], 0, 7);
+                if ($d['period'] === '' || $ym < $d['period']) {
+                    $d['period'] = $ym;
+                }
+                $amt = round((float) $l['amount'], 2);
+                $key = $this->formKey($l['type_key'] ?? null, $l['atc_code'] ?? null);
+                $d['amount']      += $amt;
+                $d['by'][$key]     = ($d['by'][$key] ?? 0.0) + $amt;
+                unset($d);
+            }
+            $years = [];
+            $rows  = [];
+            foreach ($dvs as $d) {
+                [$y, $m] = array_map('intval', explode('-', $d['period'] . '-0'));
+                $years[$y] = true;
+                if ($year && $y !== $year) {
+                    continue;
+                }
+                $forms = [];
+                foreach (['EWT' => $m % 3 === 0 ? '1601-EQ' : '0619-E', 'VAT' => '1600-VT', 'PT' => '1600-PT'] as $tax => $form) {
+                    if (($d['by'][$tax] ?? 0) > 0) {
+                        $forms[] = ['tax' => $tax, 'form' => $form, 'amount' => round($d['by'][$tax], 2)];
+                    }
+                }
+                $rows[] = [
+                    'dv_id' => $d['dv_id'], 'dv_no' => $d['dv_no'], 'status' => $d['status'], 'period' => $d['period'], 'fiscal_yr' => $y, 'month' => $m,
+                    'period_label' => $this->periodLabel($d['period']), 'amount' => round($d['amount'], 2), 'forms' => $forms,
+                    'receipt' => $this->receiptFor($d['dv_id']),
+                ];
+            }
+            // waiting for Treasury first, then the released ones — each newest month first
+            usort($rows, fn ($a, $b) => [$a['status'] === 'FOR_TREASURY' ? 0 : 1, $b['period'], $b['dv_no']] <=> [$b['status'] === 'FOR_TREASURY' ? 0 : 1, $a['period'], $a['dv_no']]);
+            krsort($years);
+
+            return ['success' => true, 'data' => $rows, 'years' => array_keys($years), 'can_remit' => $this->canRemit(), 'can_record_receipt' => $this->canRecordReceipt()];
+        } catch (\Throwable $e) {
+            App\LogError('RemittanceListService::treasuryList ' . $e->getMessage());
+
+            return ['success' => false, 'message' => 'Failed to load the BIR remittances.'];
+        }
     }
 
     /** True when DV $dvId is a Remittance DV from this page — DisbursementVoucherService skips the FMD step for it (it has nothing to obligate). */
