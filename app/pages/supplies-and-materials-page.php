@@ -34,14 +34,17 @@ $_sm_api = Config('API.FIMS_URL');
 /* Print JEV opens the shared print preview (#prp-overlay, z-index 9050) over the Create JEV window (9100): lift it above, or it opens behind the pro-forma */
 #prp-overlay { z-index:9200 !important; }
 /* Create JEV window (Accounting Entries) */
-#sm-jev-overlay { display:none; position:fixed; inset:0; z-index:9100; padding:16px; box-sizing:border-box; background:rgba(15,32,69,.55); align-items:flex-start; justify-content:center; overflow-y:auto; }
+#sm-jev-overlay { display:none; position:fixed; inset:0; z-index:9100; padding:16px; box-sizing:border-box; background:rgba(15,32,69,.55); align-items:stretch; justify-content:center; overflow:hidden; }
 #sm-jev-overlay.open { display:flex; }
-#sm-jev { width:100%; max-width:1840px; margin:auto; background:var(--afims-surface, #fff); border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,.3); overflow:hidden; }
+#sm-jev { width:100%; max-width:1840px; margin:auto; height:calc(100vh - 32px); display:flex; flex-direction:column; background:var(--afims-surface, #fff); border-radius:12px; box-shadow:0 20px 50px rgba(0,0,0,.3); overflow:hidden; }
 #sm-jev .sm-hdr { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; border-bottom:1px solid var(--afims-border, #E4ECF2); }
 #sm-jev .sm-hdr h3 { margin:0; font-size:16px; font-weight:700; color:var(--afims-heading-fill, #000E3E); }
 html.afims-dark[data-bs-theme="dark"] #sm-jev .sm-hdr h3 { color:#fff; }
 #sm-jev .sm-x { border:0; background:none; font-size:22px; line-height:1; cursor:pointer; color:var(--afims-text-secondary, #5B5E73); }
-#sm-jev .sm-jbody { padding:18px 20px; }
+#sm-jev .sm-jbody { padding:18px 20px; flex:1; min-height:0; display:flex; flex-direction:column; }
+#sm-jev .sm-jbody .sm-split { flex:1; min-height:0; align-items:stretch; }
+#sm-jev .sm-jbody .sm-panel { min-height:0; overflow-y:auto; }   /* each side scrolls on its own: the report (left) never moves the window */
+@media (max-width:1000px) { #sm-jev .sm-jbody { overflow:auto; } #sm-jev .sm-jbody .sm-split { flex:none; } #sm-jev .sm-jbody .sm-panel { overflow:visible; } }
 /* LEFT = the report of the month, RIGHT = the pro-forma JEV (like the Depreciation Entries window) */
 .sm-split { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(0, 1fr); gap:20px; align-items:start; }
 @media (max-width:1000px) { .sm-split { grid-template-columns:minmax(0, 1fr); } }
@@ -146,10 +149,6 @@ html.afims-dark[data-bs-theme="dark"] #sm-card .sm-hdr h3 { color:#fff; }
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="sm-create-jev" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Create the Journal Entry Voucher of a month (all the categories together)">
-                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-                Create JEV
-            </button>
             <button id="sm-preview" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Preview the Materials and Supplies Issue Journal of the month">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Preview Report
@@ -157,6 +156,10 @@ html.afims-dark[data-bs-theme="dark"] #sm-card .sm-hdr h3 { color:#fff; }
             <button id="sm-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add a supply item to the master list">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add Supplies
+            </button>
+            <button id="sm-create-jev" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);display:none;" title="Create the Journal Entry Voucher of a month (all the categories together)">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                Create JEV
             </button>
         </div>
     </div>
@@ -359,7 +362,7 @@ function sm_syncTab() {
     ttl.style.display = iss ? 'none' : 'flex';
     const sub = { office: 'OFFICE SUPPLIES', electrical: 'ELECTRICAL SUPPLIES', janitorial: 'JANITORIAL SUPPLIES' };
     sm_$('sm-list-title-text').textContent = 'LIST OF ' + (sm_activeTab === 'office' ? sub[sm_activeSub] : (sm_activeTab === 'medical' ? 'MEDICAL, DENTAL AND LABORATORY SUPPLIES' : 'CONSTRUCTION MATERIALS'));
-    sm_$('sm-create-jev').style.display = acc ? '' : 'none';
+    sm_$('sm-create-jev').style.display = (acc || iss) ? '' : 'none';
     sm_$('sm-subcards').style.display = sm_activeTab === 'office' ? '' : 'none';
     document.querySelectorAll('#sm-subcards .sm-card').forEach(c => c.classList.toggle('selected', c.dataset.sub === sm_activeSub));
     try {                                                    // remembered in the URL (replaceState: no history entries)
@@ -904,7 +907,7 @@ const SM_WIN_CSS = ' body{font-size:9pt;color:#1A1B21;} .tb{position:sticky;top:
     + ' .tb button{padding:6px 16px;border:1px solid #fff;background:#fff;color:#0035A9;font-weight:600;border-radius:4px;cursor:pointer;font-size:.85rem;} .tb button:hover{background:#FCD20F;border-color:#FCD20F;} .tb button.sec{background:transparent;color:#fff;} .tb button.sec:hover{color:#0035A9;}'
     + ' .pg{padding:10mm 12mm;} .pg + .pg{border-top:0;margin-top:0;page-break-before:always;} .ttl{text-align:center;} .ttl div{font-weight:700;font-size:10pt;} table{font-size:7.5pt;} th,td{border-color:#1A1B21;}'
     + ' table.sig{width:100%;margin:26px 0 0;table-layout:fixed;font-size:11px;} table.sig td{border:0;text-align:center;font-weight:700;padding:3px 6px;vertical-align:bottom;} table.sig tr.sg td{height:30px;} table.sig input{width:100%;border:0;background:transparent;text-align:center;font:inherit;color:#1A1B21;padding:2px 4px;} table.sig input.nm{text-transform:uppercase;font-weight:700;} table.sig input.tt{font-weight:400;font-size:10px;}'
-    + ' @page{margin:0;size:landscape;} @media print{.no-print{display:none !important;} table.sig input{padding:0;}}';
+    + ' @page journal{margin:0;size:landscape;} @page issued{margin:0;size:portrait;} .pg{page:journal;} .smr{page:issued;} @media print{.no-print{display:none !important;} table.sig input{padding:0;}}';
 const SM_REPORT_ROWS = 18;
 function sm_reportDoc(d, win) {
     const rows = d.report || [], esc = sm_esc, ref = d.reference || [];   // every account code gets its column, even without an amount (like the old report)
@@ -944,12 +947,12 @@ function sm_reportDoc(d, win) {
     const html = pages.map((pr, i) => {
         const last = i === pages.length - 1;
         return '<div class="pg">' + head + pr.map(r => '<tr><td>' + esc(r.ris_no) + '</td><td class="l">' + esc(r.rc_name || '—') + '</td>' + amts(r) + '</tr>').join('')
-            + (last ? '<tr class="blank"><td>&nbsp;</td><td></td>' + ref.map(() => '<td></td>').join('') + ref.map(() => '<td></td>').join('') + '</tr>' + tot('GRAND TOTAL', list, 'grand') : '') + '</tbody></table><div class="pgno">Page ' + (i + 1) + ' of ' + pages.length + '</div>' + (last ? recap : '') + '</div>';
+            + (last ? '<tr class="blank"><td>&nbsp;</td><td></td>' + ref.map(() => '<td></td>').join('') + ref.map(() => '<td></td>').join('') + '</tr>' + tot('GRAND TOTAL', list, 'grand') : '') + '</tbody></table>' + (last ? recap : '') + '</div>';
     }).join('');
     if (win) {   // the preview page (opened like the Lapsing Schedule of Fixed Assets): a toolbar with Print / Close, then the report — no signatories
-        return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Materials and Supplies Issue Journal — Preview</title><style>' + SM_REPORT_CSS + SM_WIN_CSS + '</style></head><body>'
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Materials and Supplies Issue Journal — Preview</title><style>' + SM_REPORT_CSS + SM_WIN_CSS + SM_ISSUED_CSS + '</style></head><body>'
             + '<div class="tb no-print"><span class="hint"><i>Preview of the report. Click Print to print it.</i></span><button type="button" onclick="window.print()">Print</button><button type="button" class="sec" onclick="window.close()">Close</button></div>'
-            + html + '</body></html>';
+            + html + sm_issuedPages(d) + '</body></html>';
     }
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + SM_REPORT_CSS + '</style></head><body>' + html + '</body></html>';
 }
@@ -995,6 +998,60 @@ async function sm_openPreview() {
         win.document.open(); win.document.write(doc); win.document.close();
     } catch (e) { win.close(); alert(e.message); }
 }
+/* "REPORT ON SUPPLIES AND MATERIALS ISSUED" — the printed form of the old Supplies Monthly JEV (inventory-issuance.js _renderReportPage): RIS No., Item, Stock No., Dept./Proj., Unit, Qty Issued
+   (the Property Unit fills these in by hand: the quantity is not kept), then the Unit Cost and Amount for the Accounting Unit; a TOTAL per RIS, the Recapitulation and the Prepared / Certified / Costed by box. */
+const SM_ISSUED_CSS = '.smr{font-family:"Times New Roman",Times,serif;color:#000;font-size:12px;max-width:900px;margin:0 auto 18px;background:#fff;padding:10px 12px;box-sizing:border-box;} .smr *{box-sizing:border-box;}'
+    + ' .smr .tt{text-align:center;margin-bottom:4px;} .smr .tt .a{font-size:14px;} .smr .tt .b{font-size:13px;margin-top:2px;} .smr .dt{font-weight:700;margin:10px 0 6px;}'
+    + ' .smr table.t{width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid #000;} .smr table.t th,.smr table.t td{border-left:1px solid #000;border-right:1px solid #000;padding:3px 6px;font-size:11.5px;vertical-align:top;word-wrap:break-word;}'
+    + ' .smr table.t thead th{text-align:center;font-weight:400;border-top:1px solid #000;border-bottom:1px solid #000;} .smr table.t thead tr.ch th{font-weight:700;} .smr table.t td.c{text-align:center;} .smr table.t td.n{text-align:right;white-space:nowrap;}'
+    + ' .smr table.t td.dp{font-size:8px;line-height:1.2;text-align:center;} .smr table.t td.ris{font-weight:700;} .smr table.t tr.tot td{font-weight:700;} .smr table.t tbody tr:last-child td{border-bottom:1px solid #000;}'
+    + ' .smr table.t td.rt{text-align:center;font-style:italic;font-weight:700;border-top:1px solid #000;border-bottom:1px solid #000;} .smr table.t td.rs{font-weight:700;text-align:center;border-bottom:1px solid #000;} .smr table.t td.rs0{font-weight:700;text-align:center;}'
+    + ' .smr .sp{border:1px solid #000;border-top:0;height:10px;} .smr table.sg{width:100%;border-collapse:collapse;border:1px solid #000;border-top:0;} .smr table.sg td{border-right:1px solid #000;padding:3px 6px;font-size:11.5px;vertical-align:top;font-weight:700;}'
+    + ' .smr table.sg td.last{border-right:0;} .smr table.sg tr.sn td{height:70px;} .smr table.sg .it{font-weight:400;font-style:italic;font-size:10.5px;} .smr table.sg td.cc{vertical-align:bottom;} .smr .nl{border-bottom:1px solid #000;height:16px;margin:0 -6px;} .smr .rl{text-align:center;padding-top:3px;}'
+    + ' @media print{.smr{page-break-before:always;max-width:none;margin:0 auto;}}';
+const SM_ISSUED_ROWS = 25;
+function sm_issuedPages(d) {
+    const items = d.items || [];
+    if (!items.length) return '';
+    const esc = sm_esc, up = v => esc(String(v || '').toUpperCase());
+    const accName = a => { const c = (d.reference || []).find(x => x.account === a); return c ? c.name : a; };
+    // one block per RIS No.: its items, then TOTAL
+    const groups = [], idx = {};
+    items.forEach(r => { const k = r.ris_no || ''; if (!(k in idx)) { idx[k] = groups.length; groups.push({ ris: k, rows: [], total: 0 }); } const g = groups[idx[k]]; g.rows.push(r); g.total += Number(r.total_amount || 0); });
+    // the rows of the form, in pages of SM_ISSUED_ROWS (an RIS can continue on the next page; its TOTAL is on its last page)
+    const flat = [];
+    groups.forEach(g => { g.rows.forEach((r, i) => flat.push({ k: 'i', g, r, first: i === 0 })); flat.push({ k: 't', g }); flat.push({ k: 'b' }); });
+    flat.pop();
+    const pgs = []; for (let i = 0; i < flat.length; i += SM_ISSUED_ROWS) pgs.push(flat.slice(i, i + SM_ISSUED_ROWS));
+    const [y, m] = String(d.month).split('-').map(Number), last = new Date(y, m, 0).getDate();
+    const range = String(d.period || '').split(' ')[0].toUpperCase() + ' 1-' + last + ', ' + y;
+    const blank = '<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+    const byAcc = {}; items.forEach(r => { byAcc[r.category] = (byAcc[r.category] || 0) + Number(r.total_amount || 0); });
+    const recap = '<tr><td></td><td></td><td></td><td></td><td></td><td colspan="3" class="rt">Recapitulation</td></tr>'
+        + '<tr><td></td><td colspan="2" class="rt">Recapitulation</td><td></td><td></td><td class="rs0">Unit</td><td class="rs0">Total</td><td class="rs0">Account</td></tr>'
+        + '<tr><td></td><td class="rs">Stock No.</td><td class="rs">Quantity</td><td></td><td></td><td class="rs">Cost</td><td class="rs">Cost</td><td class="rs">Code</td></tr>'
+        + Object.keys(byAcc).sort().map(a => '<tr><td></td><td></td><td></td><td></td><td></td><td></td><td class="n">' + sm_money(byAcc[a]) + '</td><td class="c" style="font-size:9px;">' + esc(a) + '</td></tr>').join('')
+        + blank;
+    const sig = '<div class="sp">&nbsp;</div><table class="sg"><tr><td style="width:44%;">Prepared by:</td><td style="width:33%;">Certified:<br><br><br><span class="it">Correctness of the above information.</span></td><td style="width:23%;" class="last">Costed by/date:</td></tr>'
+        + '<tr class="sn"><td></td><td></td><td class="last cc"><div class="nl">&nbsp;</div><div class="rl">&nbsp;</div></td></tr></table>';
+    return pgs.map((pg, pi) => {
+        const lastPg = pi === pgs.length - 1;
+        const body = pg.map(x => x.k === 'b' ? blank.replace('<td>&nbsp;</td>', '<td></td>')
+            : x.k === 't' ? '<tr class="tot"><td></td><td></td><td></td><td></td><td class="c">TOTAL</td><td></td><td></td><td class="n">' + sm_money(x.g.total) + '</td></tr>'
+            : '<tr><td class="ris">' + esc(x.g.ris) + '</td><td>' + up(x.r.item_description) + '</td><td></td><td class="dp">' + up(x.r.rc_name) + '</td><td></td><td></td><td class="n">' + sm_cost4(x.r.unit_cost) + '</td><td class="n">' + sm_money(x.r.total_amount) + '</td></tr>').join('');
+        const pad = lastPg ? blank.repeat(Math.max(0, SM_ISSUED_ROWS - pg.length) + 2) : '';
+        return '<div class="smr"><div class="tt"><div class="a">REPORT ON SUPPLIES AND MATERIALS ISSUED</div><div class="b">NATIONAL HOUSING AUTHORITY</div></div><div class="dt">DATE: ' + esc(range) + '</div>'
+            + '<table class="t"><colgroup><col style="width:9%"><col style="width:26%"><col style="width:8%"><col style="width:12%"><col style="width:7%"><col style="width:7%"><col style="width:12%"><col style="width:19%"></colgroup>'
+            + '<thead><tr><th colspan="6">To be filled up in the Property Unit</th><th colspan="2">For Accounting Unit</th></tr><tr class="ch"><th>RIS No.</th><th>ITEM</th><th>Stock No.</th><th>DEPT./PROJ.</th><th>Unit</th><th>Qty<br>Issued</th><th>Unit<br>Cost</th><th>Amount</th></tr></thead>'
+            + '<tbody>' + body + pad + (lastPg ? recap : '') + '</tbody></table>' + (lastPg ? sig : '') + '</div>';
+    }).join('');
+}
+/* shown in the Accounting Entry window, under the issue journal (the left side) */
+function sm_itemsHtml(d) {
+    const pages = sm_issuedPages(d);
+    return pages ? '<div class="sm-sec" style="margin-top:20px;">Report on Supplies and Materials Issued — ' + sm_esc(d.period) + '</div><style>' + SM_ISSUED_CSS + '</style><div style="border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;padding:10px;background:#fff;overflow:auto;">' + pages + '</div>' : '';
+}
+
 async function sm_pfLoad(month) {
     sm_$('sm-jev-body').innerHTML = '<div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div>';
     try {
@@ -1020,6 +1077,7 @@ async function sm_pfLoad(month) {
             + '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;"><button type="button" class="nha-btn nha-btn-secondary" id="sm-pf-print" style="font-size:12px;">Print JEV</button>'
             + '<button type="button" class="nha-btn nha-btn-primary" id="sm-pf-save" style="font-size:12px;"' + (d.can_create ? '' : ' disabled') + (c ? ' hidden' : '') + '>Submit</button></div></div></div>';
         sm_pfMsg(c ? 'ok' : (note ? 'note' : ''), note);
+        sm_$('sm-jev-body').querySelectorAll('.sm-panel')[0].insertAdjacentHTML('beforeend', sm_itemsHtml(d));
         sm_bindReport(d);
         sm_pfRowsDraw();
         sm_$('sm-pf-print').addEventListener('click', sm_pfPrint);
@@ -1073,7 +1131,7 @@ async function sm_pfSubmit() {
         const json = await res.json();
         if (!json.success) throw new Error((json.errors && json.errors.length ? json.errors.join(' ') : '') || json.message || 'Failed to create the JEV.');
         sm_toast(json.message || 'Journal Entry Voucher created.', 'success');
-        if (sm_activeTab === 'accounting') sm_acLoad();
+        if (sm_activeTab === 'accounting') sm_acLoad(); else if (sm_activeTab === 'issuances') { sm_page = 1; sm_load(); }   // the month's entries left the Issuances
         await sm_pfLoad(d.month);                // redrawn read-only from the saved JEV
     } catch (e) {
         sm_pfMsg('err', sm_esc(e.message));

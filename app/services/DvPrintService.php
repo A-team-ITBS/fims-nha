@@ -243,8 +243,8 @@ class DvPrintService
             'SIGN_7' => $two ? $t('cert_officer1_name') : '', 'POS_7' => $two ? $t('cert_officer1_title') : '',
             'SIGN_8' => $two ? $t('cert_officer2_name') : '', 'POS_8' => $two ? $t('cert_officer2_title') : '',
             // Box B certification — MAIN: FMD officer + accountant; REGIONAL: the accountant (wider SIGN_6)
-            'SIGN_2' => $isMain && !$hideFmd ? $fmdName : '', 'POS_2' => $isMain && !$hideFmd ? ($t('fmd_officer_title') ?: 'Department Manager, FMD') : '',
-            'SIGN_3' => $isMain && !$hideAcct ? $acctName : '', 'POS_3' => $isMain && !$hideAcct ? $acctTitle : '',
+            'SIGN_2' => $isMain && !$hideFmd ? $fmdName : '', 'POS_2' => $isMain ? ($t('fmd_officer_title') ?: 'Department Manager, FMD') : '',   // the signers' labels always print — only the names follow hide_fmd / hide_acct
+            'SIGN_3' => $isMain && !$hideAcct ? $acctName : '', 'POS_3' => $isMain ? $acctTitle : '',
             'SIGN_6' => $isMain || $hideAcct ? '' : $t('accountant_name'), 'POS_6' => $isMain || $hideAcct ? '' : $t('accountant_title'),
             // Box C — approving officer (REGIONAL route)
             'SIGN_4' => $isMain ? '' : $t('approving_officer'), 'POS_4' => $isMain ? '' : $t('approver_title'),

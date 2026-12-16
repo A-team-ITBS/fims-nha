@@ -591,6 +591,13 @@ class SuppliesService
                   GROUP BY 1, 2, 3, t.category HAVING SUM(i.total_amount) > 0 ORDER BY 1, 3, t.category",
                 'DB'
             ) ?: [];
+            // the items of the month (one row per entry), shown under the pro-forma
+            $items = App\ExecuteRows(
+                "SELECT COALESCE(NULLIF(BTRIM(i.ris_no), ''), '') AS ris_no, i.item_code, t.item_description, t.category, t.unit_cost, COALESCE(rc.rc_name, '') AS rc_name, i.total_amount
+                   FROM {$this->inv} i JOIN {$this->t} t ON t.item_code = i.item_code LEFT JOIN fims.responsibility_code rc ON rc.rc_id = i.rc_id
+                  WHERE " . $this->monthScope($month) . ' AND i.total_amount > 0 ORDER BY 1, t.category, LOWER(t.item_description), i.inventory_id',
+                'DB'
+            ) ?: [];
             $accounts = App\ExecuteRows(
                 "SELECT account_code AS code, account_title AS title FROM fims.chart_of_accounts
                   WHERE posting_allowed = TRUE AND status = 'Active' AND (account_code LIKE '5-02-03-%' OR account_code LIKE '" . self::GROUP . "-%')
@@ -612,7 +619,7 @@ class SuppliesService
             return ['success' => true, 'data' => [
                 'month' => $month, 'period' => $label,
                 'particulars' => 'To recognize issuances of supplies and materials for the month of ' . $label . ' as per attached working paper',   // the wording of the old Monthly Supplies JEV
-                'amount' => $amount, 'lines' => $lines, 'reference' => $reference, 'report' => $report, 'accounts' => $accounts,
+                'amount' => $amount, 'lines' => $lines, 'reference' => $reference, 'report' => $report, 'items' => $items, 'accounts' => $accounts,
                 'books'  => App\ExecuteRows('SELECT book_id::text AS value, name AS label FROM fims.books ORDER BY book_id', 'DB') ?: [],
                 'created' => $jev ? $this->jevDetail($jev) : null,
                 'can_create' => !$jev && $amount > 0 && $month <= date('Y-m'),   // a month can be submitted while it is still running (not a future one); once submitted it cannot be submitted again
