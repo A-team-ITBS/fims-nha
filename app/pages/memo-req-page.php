@@ -422,6 +422,9 @@ function mrq_openFromUrl() {
     const amount = Number(url.searchParams.get('amount')) || 0;
     const payee = (url.searchParams.get('payee') || '').trim();
     const desc = (url.searchParams.get('desc') || '').trim();   // ?desc=: the Description to prefill (petty cash replenishment RFA)
+    // ?coelines=: JSON [{ code, amount }] — the Direct COE accounts to seed (the replenishment's PCV expense accounts)
+    let coeLines = [];
+    try { coeLines = JSON.parse(url.searchParams.get('coelines') || '[]'); } catch (_) { coeLines = []; }
     mrq_pendingPcfId = Number(url.searchParams.get('pcf')) || null;
     // ?pcr=: the petty cash REPLENISHMENT this RFA is raised for (Petty Cash Voucher tab -> Replenish -> Create RFA); written onto it once the RFA saves.
     mrq_pendingPcrId = Number(url.searchParams.get('pcr')) || null;
@@ -432,10 +435,11 @@ function mrq_openFromUrl() {
     url.searchParams.delete('pcf');
     url.searchParams.delete('payee');
     url.searchParams.delete('desc');
+    url.searchParams.delete('coelines');
     history.replaceState(null, '', url);
     if (want === 'new') {
         // A petty cash RFA (?pcf= establishing a fund, ?pcr= replenishing one) has no Requirements Checklist to fill in.
-        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
+        mrq_new(coe ? { directCoe: true, requestedAmount: amount, payeeName: payee, description: desc, coeLines: Array.isArray(coeLines) ? coeLines : [], hideChecklist: !!(mrq_pendingPcfId || mrq_pendingPcrId) } : undefined);
     } else {
         mrq_edit(id);
     }

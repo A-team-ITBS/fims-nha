@@ -143,6 +143,7 @@ $app->get('/budget_req/read/{id}', function ($request, $response, $args) use ($B
         $result = $BudgetReqService->fetchById($args['id']);
         if ($result['success']) {
             $result['data']['review'] = $BudgetReqService->reviewInfo($result['data'], (int) $request->getAttribute('user_id'));
+            $result['data']['co_review'] = $BudgetReqService->reviewInfo($result['data'], (int) $request->getAttribute('user_id'), 'co');
         }
 
         return $response->withJson($result);
@@ -308,7 +309,7 @@ $app->map(['PUT', 'POST'], '/budget_req/coe/update/{budget_reference_number}', f
     }
 })->add($jwtMiddleware);
 
-// Submits ONE side of the request — ?side=co or ?side=coe, required — into "For Review". Never both
+// Submits ONE side of the request — ?side=co (-> "For Endorsement", the Budget Head) or ?side=coe (-> "For Review"), required. Never both
 // at once even if the other side also has new content: see BudgetReqService::submitForReview()'s own
 // doc comment for why (one office's submit must never sweep in the other office's unsubmitted side).
 $app->put('/budget_req/submit-for-review/{id}', function ($request, $response, $args) use ($BudgetReqService) {
@@ -316,7 +317,7 @@ $app->put('/budget_req/submit-for-review/{id}', function ($request, $response, $
         $side = (string) ($request->getQueryParams()['side'] ?? '');
         $result = $BudgetReqService->submitForReview($args['id'], (int) $request->getAttribute('user_id'), $side);
 
-        return $response->withJson($result, $result['success'] ? 200 : 400);
+        return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));
     } catch (\Exception $e) {
         return $response->withJson(['success' => false, 'message' => $e->getMessage()], 400);
     }
@@ -342,10 +343,10 @@ $app->put('/budget_req/endorse/{id}', function ($request, $response, $args) use 
     }
 })->add($jwtMiddleware);
 
-// Budget Preview "Approve" (Budget Head) — moves a "For Endorsement" request to "Approved".
+// Budget Preview "Approve" (Budget Head) — moves a "For Endorsement" request to "Approved". ?side=co approves the CO side (default: COE).
 $app->put('/budget_req/approve/{id}', function ($request, $response, $args) use ($BudgetReqService) {
     try {
-        $result = $BudgetReqService->approve($args['id'], (int) $request->getAttribute('user_id'));
+        $result = $BudgetReqService->approve($args['id'], (int) $request->getAttribute('user_id'), (string) ($request->getQueryParams()['side'] ?? 'coe'));
 
         return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));
     } catch (\Exception $e) {
@@ -362,7 +363,8 @@ $app->put('/budget_req/return/{id}', function ($request, $response, $args) use (
         $result = $BudgetReqService->returnRequest(
             $args['id'],
             is_array($body) && is_string($body['remarks'] ?? null) ? $body['remarks'] : null,
-            (int) $request->getAttribute('user_id')
+            (int) $request->getAttribute('user_id'),
+            (string) ($request->getQueryParams()['side'] ?? 'coe')
         );
 
         return $response->withJson($result, $result['success'] ? 200 : (!empty($result['forbidden']) ? 403 : 400));

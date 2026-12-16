@@ -1615,13 +1615,20 @@ function vf_renderRfaBreakdown() {
     Object.keys(vf_rfaFinalPayment).forEach(id => { if (!rfaList.some(r => String(r.allocation_id) === id)) delete vf_rfaFinalPayment[id]; });
     // An Admin Fee / Remittance DV never finalizes an RFA (the fee/remittance doesn't draw its balance) — no column for them.
     const showFinal = !vf_adminFeeId && rfaList.length > 0;
+    // Full / Partial follows the amount: an RFA's lines adding up to its whole balance = Full, less = Partial. Picked for the user only while it is still unset
+    // (a saved DV keeps its choice); every later edit of an Amount re-decides it (vf_autoFinalPayment()).
+    if (showFinal) rfaList.forEach(rf => {
+        if (typeof vf_rfaFinalPayment[String(rf.allocation_id)] === 'boolean') return;
+        const sum = rows.filter(r => r.rfa.allocation_id === rf.allocation_id).reduce((t, r) => t + (amounts[r.key] || 0), 0);
+        if (sum > 0) vf_rfaFinalPayment[String(rf.allocation_id)] = sum >= (Number(rf.remaining_balance) || 0) - 0.005;
+    });
 
     const label = (code, text) => [code, text].filter(Boolean).map(vf_esc).join(' - ') || '—';
     const body = rows.map(r => `<tr>
         <td>${label(r.code, r.text)}</td>
         ${r.first ? `<td rowspan="${r.span}" style="vertical-align:top;">${vf_esc(r.rfa.allocation_number)}</td>
         <td rowspan="${r.span}" style="text-align:right;vertical-align:top;">${vf_peso(r.rfa.remaining_balance)}</td>` : ''}
-        <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
+        <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" data-rfa="${vf_esc(r.rfa.allocation_id)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
         ${r.first && showFinal ? `<td rowspan="${r.span}" style="text-align:center;vertical-align:top;">
             <div class="vf-final-payment" data-rfa="${vf_esc(r.rfa.allocation_id)}" style="display:flex;gap:10px;justify-content:center;">
                 <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', true)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === true ? 'checked' : ''}> Full</label>
@@ -1668,6 +1675,22 @@ function vf_onFinalPaymentToggle(allocationId, checked) {
     vf_rfaFinalPayment[String(allocationId)] = checked;
 }
 
+/** An Amount was edited: each RFA whose lines now add up to its whole remaining balance is Full payment, below it Partial — radios follow. */
+function vf_autoFinalPayment() {
+    const sums = {};
+    $vf('vf-rfa-breakdown-body').querySelectorAll('.vf-rfa-line-amt').forEach(inp => {
+        sums[inp.dataset.rfa] = (sums[inp.dataset.rfa] || 0) + vf_numVal(inp.value);
+    });
+    Object.keys(sums).forEach(id => {
+        const rf = vf_rfas[id];
+        if (!rf || !(sums[id] > 0)) return;
+        const full = sums[id] >= (Number(rf.remaining_balance) || 0) - 0.005;
+        vf_rfaFinalPayment[id] = full;
+        const radios = document.querySelectorAll(`input[name="vf-pay-type-${id}"]`);
+        if (radios.length === 2) { radios[0].checked = full; radios[1].checked = !full; }
+    });
+}
+
 /** Computation row: Base amount x % fills the Amount cell when the breakdown has exactly one account line. */
 function vf_onComputationInput() {
     const box = $vf('vf-rfa-breakdown-body');
@@ -1697,6 +1720,7 @@ function vf_onLineAmountInput() {
     const bdGross = $vf('vf-bd-gross-amt');
     if (bdGross) bdGross.innerHTML = `<b>${vf_peso(sum)}</b>`;
     vf_clearFieldError('gross');
+    vf_autoFinalPayment();
     vf_recalc();
 }
 

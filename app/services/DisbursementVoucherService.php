@@ -3450,47 +3450,10 @@ class DisbursementVoucherService
     }
 
     /** The Responsibility Center (uac.users.rc_id) the current user's account belongs to, if any. */
-    /** Accounting Department staff (RC 012) or a super admin — who may review a Petty Cash replenishment inside a DV at its Accounting stage. */
+    /** Accounting Department staff (RC 012) or a super admin — who may review a Petty Cash replenishment (PettyCashVoucherService). */
     public function isAccountingUser(): bool
     {
         return (bool) GlobalService::getUserRcScope()['is_admin'] || $this->currentUserRcId() === self::STAGE_HOLDER_RC['FOR_ACCOUNTING'];
-    }
-
-    /**
-     * A Petty Cash replenishment DV at the Accounting stage whose PCV was returned for compliance: its Amount becomes what the remaining PCVs add up to
-     * (net / balance move by the same difference, the "(N liquidated PCVs)" in the particulars follows). A Journal Entry already saved for the old amount
-     * is dropped — Accounting prepares it again — unless it was already posted to the General Ledger, which is refused.
-     */
-    public function syncReplenishmentAmount(int $dvId, float $newGross, int $pcvCount): array
-    {
-        $dv = App\ExecuteRow("SELECT gross_amount, net_amount, balance_amount, particulars FROM {$this->table} WHERE dv_id = {$dvId}", 'DB');
-        if (!$dv) {
-            return ['success' => false, 'message' => "Disbursement Voucher #{$dvId} not found."];
-        }
-        $newGross = round($newGross, 2);
-        $delta = round((float) $dv['gross_amount'] - $newGross, 2);
-        if ($newGross <= 0) {
-            return ['success' => false, 'message' => 'The voucher would be left with no amount.'];
-        }
-        if (abs($delta) < 0.005) {
-            return ['success' => true];
-        }
-        $jev = App\ExecuteRow("SELECT jev_id FROM {$this->tableJev} WHERE dv_id = {$dvId}", 'DB');
-        if ($jev) {
-            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.general_ledger WHERE jev_id = " . (int) $jev['jev_id'], 'DB') > 0) {
-                return ['success' => false, 'message' => 'This voucher\'s Journal Entry is already posted to the General Ledger, so its amount can\'t change.'];
-            }
-            App\Execute("DELETE FROM {$this->tableJev} WHERE dv_id = {$dvId}", 'DB');
-        }
-        $part = preg_replace('/\(\d+ liquidated PCVs?\)/', '(' . $pcvCount . ' liquidated PCV' . ($pcvCount === 1 ? '' : 's') . ')', (string) $dv['particulars']);
-        App\Execute(
-            "UPDATE {$this->table} SET gross_amount = {$newGross}, net_amount = net_amount - {$delta}, balance_amount = balance_amount + {$delta},
-                    particulars = " . $this->str($part) . ', updated_at = CURRENT_TIMESTAMP
-              WHERE dv_id = ' . $dvId,
-            'DB'
-        );
-
-        return ['success' => true, 'jev_dropped' => (bool) $jev];
     }
 
     private function currentUserRcId(): ?string
@@ -3827,9 +3790,6 @@ class DisbursementVoucherService
             // Remarks" in the view modal (see fetchById()). Same shared log changeJevStatus() writes to; rejection_reason above is
             // only the LATEST reason and is cleared when the originator re-submits, the log keeps every one.
             GlobalService::logStatusChange(self::STATUS_FOR, $dvId, $new, $userId, $notes);
-            if ($new === 'FOR_DIVISION_MANAGER') {
-                (new PettyCashVoucherService())->approveOnForward($dvId, $userId);   // a Petty Cash replenishment DV: forwarding it is Accounting's verification + approval
-            }
 
             return [
                 'success' => true,
