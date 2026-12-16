@@ -101,6 +101,19 @@ $_pcf_canViewVoucher = true;
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
+            <!-- PCF Management: each shows only on its own tab — see pcf_switchTab(). -->
+            <button id="pcf-adjust-btn" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Increase or decrease a petty cash fund's authorized amount">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                New Adjustment Request
+            </button>
+            <button id="pcf-closure-btn" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Request / review the closure of a petty cash fund">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+                New Closure Request
+            </button>
+            <button id="pcvr-new-btn" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Pick the liquidated PCVs to replenish" onclick="pcvr_open()">
+                <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                New Replenishment
+            </button>
             <button id="pcf-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Establish a petty cash fund">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Establish Petty Cash Fund
@@ -131,7 +144,10 @@ $_pcf_canViewVoucher = true;
         <button type="button" class="nha-tab active" data-pcf-tab="fund" onclick="pcf_switchTab('fund')">Petty Cash Fund</button>
         <?php if ($_pcf_canViewVoucher): ?>
         <button type="button" class="nha-tab" data-pcf-tab="voucher" onclick="pcf_switchTab('voucher')">Petty Cash Voucher</button>
+        <button type="button" class="nha-tab" data-pcf-tab="rep" onclick="pcf_switchTab('rep')">Replenishments</button>
         <?php endif; ?>
+        <button type="button" class="nha-tab" data-pcf-tab="adjust" onclick="pcf_switchTab('adjust')">Fund Adjustments</button>
+        <button type="button" class="nha-tab" data-pcf-tab="closure" onclick="pcf_switchTab('closure')">Fund Closures</button>
     </div>
 
     <div id="pcf-tab-fund">
@@ -232,6 +248,77 @@ $_pcf_canViewVoucher = true;
 
     </div><!-- /#pcf-tab-fund -->
 
+    <!-- ── Fund Adjustments tab (PCF Management). The list + review code is in form/pcf-adjust-form.php; the request modal is opened by the header's "New Adjustment Request". ── -->
+    <div id="pcf-tab-adjust" style="display:none;">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="pcfa-filter-status" class="nha-filter-select">
+                        <option value="">All Status</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="REJECTED">Rejected</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-search">
+                    <label class="nha-filter-label">Search</label>
+                    <div class="nha-filter-search-wrap">
+                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="pcfa-filter-search" class="nha-filter-input" placeholder="Search request no., PCF no., custodian, reason…">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead><tr><th>#</th><th>Request</th><th>PCF</th><th>Adjustment</th><th>Reason</th><th>Documents</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody id="pcfa-tbody"><tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap"><span class="nha-pag-info">Showing <strong><span id="pcfa-count">0</span></strong> request(s)</span></div>
+        </div>
+    </div>
+
+    <!-- ── Fund Closures tab (PCF Management). The list + review code is in form/pcf-closure-form.php; the request modal is opened by the header's "New Closure Request". ── -->
+    <div id="pcf-tab-closure" style="display:none;">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="pcfc-filter-status" class="nha-filter-select">
+                        <option value="">All Status</option>
+                        <option value="PENDING">Pending</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="REJECTED">Rejected</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-search">
+                    <label class="nha-filter-label">Search</label>
+                    <div class="nha-filter-search-wrap">
+                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="pcfc-filter-search" class="nha-filter-input" placeholder="Search request no., PCF no., custodian, reason…">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead><tr><th>#</th><th>Request</th><th>PCF</th><th>Reason</th><th>Authority</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody id="pcfc-tbody"><tr><td colspan="9"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap"><span class="nha-pag-info">Showing <strong><span id="pcfc-count">0</span></strong> request(s)</span></div>
+        </div>
+    </div>
+
+    <!-- The Fund Adjustment / Fund Closure request modals. Outside #pcf-tab-fund on purpose: a fixed overlay inside a hidden tab is hidden with it,
+         and their header buttons show only on their own tabs. -->
+    <?php include __DIR__ . '/form/pcf-closure-form.php'; ?>
+    <?php include __DIR__ . '/form/pcf-adjust-form.php'; ?>
+
     <?php if ($_pcf_canViewVoucher): ?>
     <!-- ── Petty Cash Voucher tab — Petty Cash Custodian role only. Step 4 of the Petty Cash flow:
          recording disbursements against an acknowledged fund ("sundin na lang natin yung layout
@@ -243,8 +330,22 @@ $_pcf_canViewVoucher = true;
              requires a fund to be picked first (the Fund filter below doubles as that picker), then
              hands its context to form/pcv-form.php's pcvf_openAdd(). -->
 
-        <!-- ── KPI CARDS ── -->
-        <div class="nha-summary">
+        <!-- ── KPI CARDS ── (the first two follow the Fund filter: authorized amount and what is left of it) -->
+        <div class="nha-summary nha-summary-flex">
+            <div class="nha-sc nha-sc-navy">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">Authorized Amount</div>
+                    <div class="nha-sc-val" id="pcv-kpi-authorized">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Of the selected fund</p>
+            </div>
+            <div class="nha-sc nha-sc-green">
+                <div class="nha-sc-top"><div>
+                    <div class="nha-sc-label">Balance</div>
+                    <div class="nha-sc-val" id="pcv-kpi-balance">—</div>
+                </div></div>
+                <p class="nha-kpi-sub">Authorized less vouchers drawn</p>
+            </div>
             <div class="nha-sc nha-sc-navy">
                 <div class="nha-sc-top"><div>
                     <div class="nha-sc-label">Total Vouchers</div>
@@ -300,11 +401,6 @@ $_pcf_canViewVoucher = true;
                         <button class="nha-filter-clear-btn" id="pcv-search-clear" hidden type="button">&times;</button>
                     </div>
                 </div>
-                <div class="nha-filter-group" style="flex:0 0 auto;align-self:flex-end;">
-                    <button type="button" id="pcv-replenish" class="nha-btn nha-btn-primary" title="Liquidate and replenish the fund for a period" onclick="pcvr_open()">
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:-2px;"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>Replenish
-                    </button>
-                </div>
             </div>
         </div>
 
@@ -334,6 +430,45 @@ $_pcf_canViewVoucher = true;
             </div>
         </div>
 
+    </div>
+
+    <!-- ── Replenishments tab (custodian): the replenishment records — Draft -> Submit to Accounting -> Approved -> RFA -> DV -> Released -> Received. Code: form/pcv-replenish-form.php (pcvr_). ── -->
+    <div id="pcf-tab-rep" style="display:none;">
+        <div class="nha-filters no-print">
+            <div class="nha-filter-row">
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Petty Cash Fund</label>
+                    <select id="pcvr-t-fund" class="nha-filter-select"><option value="">All Funds</option></select>
+                </div>
+                <div class="nha-filter-group">
+                    <label class="nha-filter-label">Status</label>
+                    <select id="pcvr-t-status" class="nha-filter-select">
+                        <option value="">All Status</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="FOR_ACCOUNTING">With Accounting</option>
+                        <option value="APPROVED">Approved</option>
+                        <option value="RETURNED">Returned</option>
+                        <option value="CANCELLED">Cancelled</option>
+                    </select>
+                </div>
+                <div class="nha-filter-group nha-filter-group-search">
+                    <label class="nha-filter-label">Search</label>
+                    <div class="nha-filter-search-wrap">
+                        <svg class="nha-filter-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="pcvr-t-search" class="nha-filter-input" placeholder="Search replenishment no., PCF no., RFA, DV…">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="nha-table-wrap">
+            <div class="nha-tbl-scroll">
+                <table class="nha-tbl">
+                    <thead><tr><th>#</th><th>Replenishment</th><th>PCF</th><th>Period</th><th style="text-align:right;">PCVs</th><th style="text-align:right;">Amount</th><th>Status</th><th>RFA</th><th>DV</th><th>Actions</th></tr></thead>
+                    <tbody id="pcvr-t-body"><tr><td colspan="10"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
+                </table>
+            </div>
+            <div class="nha-pag-wrap"><span class="nha-pag-info"><strong id="pcvr-t-count">0</strong> replenishment(s)</span></div>
+        </div>
     </div>
 
     <!-- Add Petty Cash Voucher modal — pcvf_openAdd(). Liquidation lives on the Liquidation Voucher page. -->
@@ -388,6 +523,18 @@ async function pcf_api(path, opts = {}) {
     return json;
 }
 
+/* SweetAlert2 dialogs, in place of the browser's confirm() / prompt(). pcf_confirm() resolves true when confirmed; pcf_askRemarks()
+   resolves the typed text, or null if cancelled (the text is required). */
+async function pcf_confirm(title, text, confirmText = 'Yes', icon = 'question') {
+    return (await Swal.fire({ title, text, icon, showCancelButton: true, confirmButtonText: confirmText })).isConfirmed;
+}
+
+async function pcf_askRemarks(title, placeholder, confirmText, requiredMsg) {
+    const res = await Swal.fire({ title, input: 'textarea', inputPlaceholder: placeholder, showCancelButton: true, confirmButtonText: confirmText,
+        inputValidator: v => (!v || !v.trim() ? requiredMsg : undefined) });
+    return res.isConfirmed ? res.value.trim() : null;
+}
+
 function pcf_esc(text) {
     if (text === null || text === undefined || text === '') return '';
     const d = document.createElement('div');
@@ -416,7 +563,18 @@ function pcf_switchTab(tab) {
     const voucherTab = $pcf('pcf-tab-voucher');
     if (voucherTab) voucherTab.style.display = tab === 'voucher' ? '' : 'none';
     // Header action follows the tab: Establish Petty Cash Fund <-> Add Petty Cash Voucher.
-    $pcf('pcf-add').style.display = tab === 'voucher' ? 'none' : '';
+    $pcf('pcf-add').style.display = tab === 'fund' ? '' : 'none';
+    $pcf('pcf-adjust-btn').style.display = tab === 'adjust' ? '' : 'none';
+    $pcf('pcf-closure-btn').style.display = tab === 'closure' ? '' : 'none';
+    const newRep = $pcf('pcvr-new-btn');
+    if (newRep) newRep.style.display = tab === 'rep' ? '' : 'none';
+    $pcf('pcf-tab-adjust').style.display = tab === 'adjust' ? '' : 'none';
+    $pcf('pcf-tab-closure').style.display = tab === 'closure' ? '' : 'none';
+    const repTab = $pcf('pcf-tab-rep');
+    if (repTab) repTab.style.display = tab === 'rep' ? '' : 'none';
+    if (tab === 'rep') pcvr_loadTab();
+    if (tab === 'adjust') pcfa_loadTab();
+    if (tab === 'closure') pcfc_loadTab();
     const addVoucher = $pcf('pcv-add');
     if (addVoucher) addVoucher.style.display = tab === 'voucher' ? '' : 'none';
     pcf_activeTab = tab;
@@ -538,6 +696,8 @@ async function pcv_load() {
         pcv_renderPagination(json.pagination ?? {});
 
         const s = json.summary ?? {};
+        $pcf('pcv-kpi-authorized').textContent  = s.authorized_amount != null ? pcf_money(s.authorized_amount) : '—';
+        $pcf('pcv-kpi-balance').textContent     = s.balance != null ? pcf_money(s.balance) : '—';
         $pcf('pcv-kpi-total').textContent       = json.pagination?.total ?? (json.data ?? []).length;
         $pcf('pcv-kpi-released').textContent    = s.released ?? '—';
         $pcf('pcv-kpi-liquidation').textContent = s.for_liquidation ?? '—';
@@ -730,10 +890,16 @@ async function pcf_loadLookups() {
 function pcf_bindEvents() {
     $pcf('pcf-refresh').addEventListener('click', () => {
         if (pcf_activeTab === 'voucher') { pcv_page = 1; pcv_load(); return; }
+        if (pcf_activeTab === 'rep') { pcvr_loadTab(); return; }
+        if (pcf_activeTab === 'adjust') { pcfa_loadTab(); return; }
+        if (pcf_activeTab === 'closure') { pcfc_loadTab(); return; }
         pcf_page = 1; pcf_load();
     });
     $pcf('pcf-add').addEventListener('click', () => pcf_openModal('add'));
     pcf_bindModalEvents();
+    pcfc_bindEvents();
+    pcfa_bindEvents();
+    if (typeof pcvr_bindEvents === 'function') pcvr_bindEvents();
 
     $pcf('pcf-filter-status').addEventListener('change', () => { pcf_page = 1; pcf_load(); });
     $pcf('pcf-filter-fund').addEventListener('change', () => { pcf_page = 1; pcf_load(); });
@@ -795,13 +961,7 @@ function pcf_statusBadge(row) {
     const name = row.status_name || 'Unknown';
     const color = row.status_color || '#64748B';
     const badge = (n, c) => `<span class="nha-bdg" style="background:${pcf_esc(c)}1A;color:${pcf_esc(c)};border:1px solid ${pcf_esc(c)}40;">${pcf_esc(n)}</span>`;
-    // An Active fund also shows where it is in the funding flow (derived — see PettyCashFundService's ack_state): its Disbursement Voucher
-    // not Released yet -> Released, waiting for the custodian -> Acknowledged (PCVs can be recorded).
-    const ack = { AWAITING_FUNDING: ['Awaiting funding', '#6B7280'], FOR_ACKNOWLEDGEMENT: ['For acknowledgement', '#D97706'], ACKNOWLEDGED: ['Acknowledged', '#16A34A'] }[row.ack_state];
-    const isActive = String(row.status_code || '').toUpperCase() === 'ACTIVE';
-    return isActive && ack
-        ? `<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">${badge(name, color)}${badge(ack[0], ack[1])}</div>`
-        : badge(name, color);
+    return badge(name, color);
 }
 
 function pcf_renderTable(rows, errMsg) {
@@ -838,8 +998,8 @@ function pcf_rfaSubLine(r) {
     return `<div class="pcf-rfa-sub">RFA ${ref ? pcf_esc(ref) : '#' + Number(r.allocation_id)}</div>`;
 }
 
-/* Close / Re-activate is the only status move available while there is no review
-   chain — the menu asks for whichever of the two this fund is not already in. */
+/* A fund is closed through the header's Fund Closure (request -> review), so the menu only offers
+   Re-activate for a fund that is already Closed. */
 function pcf_actionMenu(r) {
     const id = Number(r.petty_cash_fund_id);
     const isClosed = String(r.status_code || '').toUpperCase() === 'CLOSED';
@@ -873,11 +1033,11 @@ function pcf_actionMenu(r) {
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
                 ${dvId ? 'View DV' : 'Create Cash Advance DV'}
             </a>` : ''}
-            <div class="pcf-menu-divider"></div>
-            <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_setStatus(${id}, '${isClosed ? 'ACTIVE' : 'CLOSED'}');">
-                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="${isClosed ? 'M5 13l4 4L19 7' : 'M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636'}"/></svg>
-                ${isClosed ? 'Re-activate Fund' : 'Close Fund'}
-            </a>
+            ${isClosed ? `<div class="pcf-menu-divider"></div>
+            <a class="pcf-menu-item" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_setStatus(${id}, 'ACTIVE');">
+                <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                Re-activate Fund
+            </a>` : ''}
             <div class="pcf-menu-divider"></div>
             <a class="pcf-menu-item danger" href="javascript:void(0);" onclick="pcf_closeMenus();pcf_delete(${id});">
                 <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -1006,8 +1166,7 @@ function pcf_createCashAdvanceDv(fundId) {
 
 /* ── Status / delete ───────────────────────────────────────── */
 async function pcf_setStatus(id, statusCode) {
-    const closing = statusCode === 'CLOSED';
-    if (closing && !confirm('Close this petty cash fund? It will no longer count towards the active total.')) return;
+    const closing = false;   // closing is a Fund Closure request now — this only re-activates
     try {
         await pcf_api(`/petty-cash-funds/status/${encodeURIComponent(id)}`, {
             method : 'PATCH',
@@ -1025,7 +1184,7 @@ async function pcf_setStatus(id, statusCode) {
    give false, which is what readone/pcf-readone.php checks before closing its own window (it must
    stay open when nothing happened). */
 async function pcf_delete(id) {
-    if (!confirm('Delete this petty cash fund? Its PCF number will not be reissued.')) return false;
+    if (!await pcf_confirm('Delete this petty cash fund?', 'Its PCF number will not be reissued.', 'Delete', 'warning')) return false;
     try {
         await pcf_api(`/petty-cash-funds/delete/${encodeURIComponent(id)}`, { method: 'DELETE' });
         pcf_toast('Petty cash fund deleted.', 'success');

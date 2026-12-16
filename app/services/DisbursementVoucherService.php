@@ -508,9 +508,9 @@ class DisbursementVoucherService
 
         $fields['po_number'] = trim((string) ($body['po_number'] ?? ''));
         $fields['po_amount'] = is_numeric($body['po_amount'] ?? null) ? (float) $body['po_amount'] : null;
-        // No IAR, no DV: a PO must have been inspected and accepted before a voucher can be prepared against it.
-        if ($fields['po_number'] !== '' && $this->iarOfPo($fields['po_number']) === null) {
-            $errors[] = "PO '{$fields['po_number']}' has no IAR (Inspection and Acceptance Report) yet. Record the IAR for this PO before preparing a disbursement voucher.";
+        // No IAR, no DV: a PO (not a contract number, not blank) must have been inspected and accepted before a voucher can be prepared against it.
+        if ($this->isKnownPo($fields['po_number']) && $this->iarOfPo($fields['po_number']) === null) {
+            $errors[] = "PO '{$fields['po_number']}' has no deliveries yet. Record the deliveries for this PO before preparing a disbursement voucher.";
         }
 
         // ATC Code and Accounting Entries (both optional) — normally Accounting's job during
@@ -1762,13 +1762,36 @@ class DisbursementVoucherService
         return $row ?: null;
     }
 
+    /**
+     * Is this a PO (so it needs an IAR)? A PO-looking number (PO-####) or one already recorded on an RFA / IAR.
+     * A contract number or a blank box is not, and proceeds without an IAR.
+     */
+    private function isKnownPo(string $poNumber): bool
+    {
+        $poNumber = trim($poNumber);
+        if ($poNumber === '') {
+            return false;
+        }
+        if (preg_match('/^PO[-\s]?\d+/i', $poNumber)) {
+            return true;
+        }
+        $q = $this->str($poNumber);
+        $row = App\ExecuteRow(
+            "SELECT 1 AS x FROM fims.inspection_acceptance_report WHERE po_number = {$q}
+             UNION ALL SELECT 1 FROM {$this->tableRfa} WHERE po_number = {$q} LIMIT 1",
+            'DB'
+        );
+
+        return (bool) $row;
+    }
+
     /** GET /voucher/po-iar?po_number= — does this PO have an IAR? Drives the DV form's warning. */
     public function checkPoIar(string $poNumber): array
     {
         try {
             $poNumber = trim($poNumber);
-            if ($poNumber === '') {
-                return ['success' => true, 'data' => ['po_number' => '', 'has_iar' => true, 'iar_number' => null]];
+            if (!$this->isKnownPo($poNumber)) {
+                return ['success' => true, 'data' => ['po_number' => $poNumber, 'has_iar' => true, 'iar_number' => null]];
             }
             $iar = $this->iarOfPo($poNumber);
 
@@ -3026,7 +3049,7 @@ class DisbursementVoucherService
             }
             $new = strtoupper(trim($newStatus));
             $jev = App\ExecuteRow(
-                "SELECT jev.jev_id, jev.jev_type, jev.dv_id, st.name AS status
+                "SELECT jev.jev_id, jev.jev_type, jev.dv_id, jev.jev_classification, st.name AS status
                  FROM {$this->tableJev} jev LEFT JOIN {$this->tableSettingsStatus} st ON st.id = jev.status_id
                  WHERE jev.jev_id = {$jevId}",
                 'DB'
@@ -3064,6 +3087,12 @@ class DisbursementVoucherService
                 }
 
                 GlobalService::logStatusChange('journal_entry_voucher', $jevId, 'POSTED', $userId, $remarks);
+
+                // A year-end CLOSING entry just posted → finalize the close (carry balances forward + notify
+                // Accounting). Best-effort inside finalizeClosingJev(); it never throws.
+                if (($jev['jev_classification'] ?? '') === 'CLOSING') {
+                    (new ClosingBalanceService())->finalizeClosingJev($jevId, $userId);
+                }
 
                 return ['success' => true, 'message' => 'Journal Entry approved and posted to the General Ledger.', 'data' => ['jev_id' => $jevId, 'status' => 'POSTED']];
             }
@@ -3444,6 +3473,12 @@ class DisbursementVoucherService
     }
 
     /** The Responsibility Center (uac.users.rc_id) the current user's account belongs to, if any. */
+    /** Accounting Department staff (RC 012) or a super admin — who may review a Petty Cash replenishment (PettyCashVoucherService). */
+    public function isAccountingUser(): bool
+    {
+        return (bool) GlobalService::getUserRcScope()['is_admin'] || $this->currentUserRcId() === self::STAGE_HOLDER_RC['FOR_ACCOUNTING'];
+    }
+
     private function currentUserRcId(): ?string
     {
         $userId = (int) App\CurrentUserID();

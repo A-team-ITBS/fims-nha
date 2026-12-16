@@ -1690,7 +1690,7 @@ function mpr_cafContextHtml(r) {
         mpr_card('Purpose / Description',
             r.description ? `<div class="mpr-desc">${mrq_esc(r.description)}</div>` : '<div class="mpr-empty">No description.</div>') +
         // The CAF has no checklist of its own — it is the RFA's (see MPR_RFA_REQUIREMENTS above).
-        mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year));
+        (r.is_petty_cash ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year)));
 }
 
 // The CAF tab: the RFA's context once, then for each CAF a card with its own details and a card with its lines.
@@ -1831,17 +1831,17 @@ function mpr_render(r) {
     // not canDecide — the Division Chief / Division Manager / Department Manager can decide their OWN step too, but
     // must not get to tick this). Collected and saved by mpr_decide().
     const isCba = String(r.allocation_type || '').toUpperCase() === 'CBA';
-    const requirementsCard = !isCba ? '' : mpr_card('Requirements Checklist', mpr_requirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
+    const requirementsCard = (!isCba || r.is_petty_cash) ? '' : mpr_card('Requirements Checklist', mpr_requirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
     // Requirements Checklist — RFA only ("Processing of RFA and Issuance of CAF", one shared checklist: the CAF this
     // RFA leads to has no checklist of its own — see mpr_cafContextHtml(), which shows this same data on the CAF tab).
     // Same FMD Check latitude as the CBA checklist above (canFmdCheck).
-    const rfaRequirementsCard = !isRfa ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
+    const rfaRequirementsCard = (!isRfa || r.is_petty_cash) ? '' : mpr_card('Requirements Checklist', mpr_rfaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
     // Requirements Checklist — LAA only ("Issuance of Letter of Advice of Allotment (LAA)"). Same FMD Check latitude
     // as the CBA checklist above (canFmdCheck).
     const isLaa = String(r.allocation_type || '').toUpperCase() === 'LAA';
-    const laaRequirementsCard = !isLaa ? '' : mpr_card('Requirements Checklist', mpr_laaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
+    const laaRequirementsCard = (!isLaa || r.is_petty_cash) ? '' : mpr_card('Requirements Checklist', mpr_laaRequirementsChecklistHtml(r.requirements_checklist, r.fiscal_year, canFmdCheck));
 
     const detailsHtml = [
         returnedCard,

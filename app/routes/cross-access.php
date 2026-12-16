@@ -82,12 +82,28 @@ $app->post('/cross-access/pool-movements', function ($request, $response) use ($
 
 // ── Movement Requests (Cash Movements: CROSS_ACCESS/INTER_ACCOUNT/REVERSION) — "Request
 // Movement" no longer creates the fund_transfers row directly; Approve does. ──
+// One combined list for the page's "Movements" tab: Movement Requests (with their FTLA joined in)
+// plus standalone FTLAs — see CrossAccessService::getCombinedMovements().
+$app->get('/cross-access/all-movements', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
+    return $caReply($response, $CrossAccessService->getCombinedMovements($request->getQueryParams(), $caUser($request)));
+})->add($accessMiddleware)->add($jwtMiddleware);
+
 $app->get('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caUser) {
     return $caReply($response, $CrossAccessService->getMovementRequests($request->getQueryParams(), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 $app->post('/cross-access/movement-requests', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
     return $caReply($response, $CrossAccessService->requestMovement($caBody($request), $caUser($request)), 201);
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// The Movement Request form's "Linked DV" picker (see CrossAccessService::getDvsForLinking()).
+$app->get('/cross-access/dvs-for-linking', function ($request, $response) use ($CrossAccessService, $caReply) {
+    return $caReply($response, $CrossAccessService->getDvsForLinking());
+})->add($accessMiddleware)->add($jwtMiddleware);
+
+// Treasury asking FMD to submit a Cross Access Movement Request (see CrossAccessService::notifyFmd()).
+$app->post('/cross-access/notify-fmd', function ($request, $response) use ($CrossAccessService, $caReply, $caBody, $caUser) {
+    return $caReply($response, $CrossAccessService->notifyFmd($caBody($request), $caUser($request)));
 })->add($accessMiddleware)->add($jwtMiddleware);
 
 $app->post('/cross-access/movement-requests/{id:[0-9]+}/approve', function ($request, $response, $args) use ($CrossAccessService, $caReply, $caUser) {

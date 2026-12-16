@@ -226,8 +226,8 @@ class BudgetLineItemService
      * "Approved" is NOT one rule any more — CO and COE are no longer symmetric
      * (BudgetReqService::submitForReview()'s own doc comment): a CO line (li.budget_req_project_id IS NOT NULL —
      * the same "tied to a Project" test used elsewhere to tell CO from COE, e.g. fetchApproved()'s own
-     * account_code/account_title CASE) is approved the instant br.program_submitted_at is stamped — it has no
-     * review chain of its own, so br.status_id (which belongs to COE alone now) says nothing about it. A COE line
+     * account_code/account_title CASE) is approved once the Budget Head approved the CO side (br.program_approved_at — CO has its own
+     * status, program_status_id), so br.status_id (which belongs to COE alone) says nothing about it. A COE line
      * (budget_req_project_id IS NULL) keeps the original rule: br.status_id must read 'Approved' — it still goes
      * through the full Budget Officer -> Budget Head chain.
      *
@@ -246,7 +246,7 @@ class BudgetLineItemService
     {
         $where = [
             "(
-                (li.budget_req_project_id IS NOT NULL AND br.program_submitted_at IS NOT NULL)
+                (li.budget_req_project_id IS NOT NULL AND br.program_approved_at IS NOT NULL)
                 OR (li.budget_req_project_id IS NULL AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved')
             )",
             "COALESCE(UPPER(li.source_of_fund), '') != 'ACCOUNTS PAYABLE'",

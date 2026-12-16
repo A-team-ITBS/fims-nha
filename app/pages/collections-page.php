@@ -18,6 +18,14 @@
 
 namespace PHPMaker2024\FIMS;
 
+// The logged-in user's own Region/Office (uac.users.rc_id) — used to pre-select the Region dropdown
+// in the Add form. Empty for users with no office (e.g. administrator), so nothing is pre-selected.
+$_col_userRcId = '';
+try {
+    $_col_userRcId = trim((string) ExecuteScalar('SELECT rc_id FROM uac.users WHERE user_id = ' . (int) CurrentUserID(), 'DB'));
+} catch (\Throwable $e) {
+    $_col_userRcId = '';
+}
 ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2) . '/_shared/css/nha-fims.css'); ?>" />
 
@@ -544,6 +552,7 @@ namespace PHPMaker2024\FIMS;
     let glAccountsAll = null;  // full postable COA, lazy-loaded only once "Show other accounts" is first checked
     let colShowAllAccounts = false;
     let bankAccounts = [];
+    const COL_USER_RC_ID = <?php echo json_encode($_col_userRcId); ?>;
     let regions = [];
     let collectingOfficers = [];
 
@@ -1110,7 +1119,7 @@ namespace PHPMaker2024\FIMS;
                     // means "this one day" (defaults to Period From), not an open-ended claim on
                     // collections dated after it. Without this, a later/newer collection sharing (or
                     // following) that date gets wrongly shown as "already deposited" too.
-                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null }; });
+                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null, reportId: parseInt(d.collection_report_id, 10) || 0 }; });
                 // "Already deposited" nets against every Deposit ever recorded for this Region/Office
                 // regardless of is_swept — see getUndepositedSummary()'s own comment for why the full
                 // collected-lines list below is still shown as-is (never hidden), only this summary
@@ -1125,7 +1134,7 @@ namespace PHPMaker2024\FIMS;
                     return;
                 }
                 const total = rows.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0);
-                const depositedCount = rows.filter(r => colDateAlreadyDeposited(r.report_date)).length;
+                const depositedCount = rows.filter(r => colDateAlreadyDeposited(r.report_date, r.collection_report_id)).length;
                 summary.textContent = rows.length + ' collection' + (rows.length === 1 ? '' : 's') + ' found — Total: ' + fmtPeso(total) +
                     ' — ' + depositedCount + ' deposited, ' + (rows.length - depositedCount) + ' undeposited' + balanceLine;
                 tbody.innerHTML = rows.map(function (r) {
@@ -1134,7 +1143,7 @@ namespace PHPMaker2024\FIMS;
                         '<td>' + escapeHtml(r.report_date || '—') + '</td>' +
                         '<td>' + glLabel + '</td>' +
                         '<td class="text-right">' + fmtPeso(r.amount) + '</td>' +
-                        '<td>' + colDepositedBadge(colDateAlreadyDeposited(r.report_date)) + '</td>' +
+                        '<td>' + colDepositedBadge(colDateAlreadyDeposited(r.report_date, r.collection_report_id)) + '</td>' +
                         '</tr>';
                 }).join('');
             })
@@ -1146,8 +1155,13 @@ namespace PHPMaker2024\FIMS;
 
     // A date already falls inside an existing Deposit's own Period From/To — see
     // colDepositedRangesForRegion's own comment.
-    function colDateAlreadyDeposited(d) {
+    // A backdated collection (report_date inside an old Deposit's period) entered AFTER that
+    // Deposit was recorded was never banked by it — so besides the date range, the Deposit's
+    // report must also be newer than the collection's report (collection_report_id only grows).
+    function colDateAlreadyDeposited(d, collectionReportId) {
+        const cid = parseInt(collectionReportId, 10) || 0;
         return colDepositedRangesForRegion.some(function (r) {
+            if (cid && r.reportId && cid > r.reportId) return false;
             if (r.from && d < r.from) return false;
             if (r.to && d > r.to) return false;
             return true;
@@ -1176,7 +1190,7 @@ namespace PHPMaker2024\FIMS;
                 if (!d) return false;
                 if (periodFrom && d < periodFrom) return false;
                 if (periodTo && d > periodTo) return false;
-                if (colDateAlreadyDeposited(d)) return false;
+                if (colDateAlreadyDeposited(d, r.collection_report_id)) return false;
                 return true;
             })
             .reduce(function (sum, r) { return sum + (parseFloat(r.amount) || 0); }, 0);
@@ -1373,15 +1387,17 @@ namespace PHPMaker2024\FIMS;
     function colApplyMyRc() {
         const sel = document.getElementById('col_rc_id');
         if (!sel || sel.value) return; // don't clobber a value already set (e.g. a fast double-click)
+        const apply = function (rcId) {
+            rcId = rcId == null ? '' : String(rcId);
+            if (!rcId || sel.value) return;
+            sel.value = rcId;
+            if (sel.value === rcId) colOnRegionChange();
+        };
+        // Server-rendered own RC (uac.users.rc_id) — no round trip, no dependency on the API's user attribute.
+        if (COL_USER_RC_ID) { apply(COL_USER_RC_ID); if (sel.value) return; }
         fetch(API + '/my-rc', { headers: authHeaders() })
             .then(r => r.json())
-            .then(function (json) {
-                const rcId = json && json.data && json.data.rc_id;
-                if (rcId && !sel.value) {
-                    sel.value = rcId;
-                    if (sel.value === rcId) colOnRegionChange();
-                }
-            })
+            .then(function (json) { apply(json && json.data && json.data.rc_id); })
             .catch(() => {});
     }
 

@@ -68,6 +68,26 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     #cb-announce-modal .cb-error.show { display: block; }
     #cb-announce-modal #cb-announce-date { width: 100%; }
     #cb-announce-modal .cb-modal .cb-buttons { margin-top: 16px; }   /* beats #cb-root .cb-buttons (20px) further down */
+
+    /* Pending-approval banner (amber, like the schedule banner) + the closing-JEV preview modal */
+    #cb-root .cb-pending-banner { display: none; background: var(--afims-warning-soft, #FEF3C7); border-left: 4px solid var(--afims-warning, #F59E0B); color: var(--afims-warning-text, #92400E); padding: 12px; border-radius: 6px; margin-bottom: 15px; font-size: var(--fs-base); }
+    #cb-root .cb-pending-banner.show { display: block; }
+    #cb-root .cb-pending-link { color: var(--afims-primary-text, #0035A9); font-weight: 600; text-decoration: none; margin-left: 6px; white-space: nowrap; }
+    #cb-root .cb-pending-link:hover { text-decoration: underline; }
+    #cb-jev-modal.cb-modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; align-items: center; justify-content: center; }
+    #cb-jev-modal.cb-modal-overlay.show { display: flex; }
+    #cb-jev-modal .cb-modal.cb-modal-wide { background: var(--afims-surface, #fff); color: var(--afims-text, #1A1B21); width: 680px; max-width: 94vw; border-radius: 12px; padding: 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    #cb-jev-modal .cb-modal-title { margin: 0 0 6px; font-size: var(--fs-lg); font-weight: 700; }
+    #cb-jev-modal .cb-modal-sub { margin: 0 0 14px; font-size: var(--fs-sm); color: var(--afims-text-muted, #62657E); }
+    #cb-jev-modal .cb-jev-tbl-wrap { max-height: 46vh; overflow-y: auto; border: 1px solid var(--afims-border); border-radius: 8px; }
+    #cb-jev-modal table.cb-jev-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
+    #cb-jev-modal .cb-jev-tbl thead th { position: sticky; top: 0; background: var(--afims-heading-fill); color: var(--afims-text-on-dark); text-align: left; padding: 9px 12px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; }
+    #cb-jev-modal .cb-jev-tbl td { padding: 8px 12px; border-bottom: 1px solid var(--afims-border); }
+    #cb-jev-modal .cb-jev-tbl .cb-amt { text-align: right; font-variant-numeric: tabular-nums; }
+    #cb-jev-modal .cb-jev-tbl tfoot td { font-weight: 700; border-top: 2px solid var(--afims-border-strong); background: var(--afims-surface-subtle); }
+    #cb-jev-modal .cb-error { display: none; margin-top: 10px; }
+    #cb-jev-modal .cb-error.show { display: block; }
+    #cb-jev-modal .cb-modal .cb-buttons { margin-top: 16px; }
     #cb-root .cb-reverse-btn { margin-left: 10px; padding: 4px 12px; border: 0; border-radius: 6px; background: var(--afims-danger); color: var(--afims-text-on-dark); cursor: pointer; font-size: var(--fs-sm); }
 
     #cb-root .cb-buttons { display: flex; gap: 10px; margin-top: 20px; }
@@ -117,7 +137,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
     <!-- INFO BANNER -->
     <div id="cb-info" class="cb-info-box no-print show">
-        ℹ️ This preview is computed live from posted General Ledger activity for the selected fiscal year/book — nothing here is typed in by hand. Click "Close Fiscal Year" to post it.
+        ℹ️ This preview is computed live from posted General Ledger activity for the selected fiscal year/book — nothing here is typed in by hand. "Prepare Closing Entry" opens it in the Journal Entry Voucher form, where you review it, save it as a draft and submit it for approval; the year is closed once that JEV is approved &amp; posted.
     </div>
 
     <!-- SUCCESS BANNER — inline, not a JS alert() popup, which browsers can silently suppress -->
@@ -140,6 +160,12 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     <!-- CLOSING SCHEDULED banner — set by "Announce Closing": the deadline Accounting was notified of -->
     <div id="cb-schedule-banner" class="cb-schedule-banner no-print">
         <strong>⏳ Closing announced:</strong> <span id="cb-schedule-msg"></span>
+    </div>
+
+    <!-- PENDING-APPROVAL banner — a closing JEV exists as a draft / in the approval chain, not yet posted -->
+    <div id="cb-pending-banner" class="cb-pending-banner no-print">
+        <strong>⏳ Closing entry pending approval:</strong> <span id="cb-pending-msg"></span>
+        <a id="cb-pending-link" class="cb-pending-link" href="JournalEntryVoucher">Open in Journal Entry Vouchers →</a>
     </div>
 
     <!-- FILTERS -->
@@ -204,7 +230,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         </div>
 
         <div class="cb-buttons no-print">
-            <button type="button" id="cb-close-btn" class="cb-btn-primary" disabled>Close Fiscal Year →</button>
+            <button type="button" id="cb-close-btn" class="cb-btn-primary" title="Review the closing entry, then create it for approval" disabled>Prepare Closing Entry →</button>
             <button type="button" id="cb-announce-btn" class="cb-btn-secondary" title="Notify Accounting that this book will be closed, and give them a deadline to post/approve pending JEVs">📢 Announce Closing</button>
             <button type="button" id="cb-cancel-btn" class="cb-btn-secondary">Cancel</button>
         </div>
@@ -234,6 +260,8 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     // State
     let accounts = [];
     let isLocked = false;
+    let closingLines = [];   // the exact lines the closing entry will create (shown in the preview modal)
+    let hasPending = false;  // a closing JEV is already in the approval chain for this FY/book
     const API_URL = '<?= $_cb_api ?>';
     const JWT_TOKEN = window.ew?.API_JWT_TOKEN || '';
 
@@ -314,6 +342,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         document.getElementById('cb-locked-banner').classList.remove('show');
         document.getElementById('cb-unposted').classList.remove('show');
         document.getElementById('cb-schedule-banner').classList.remove('show');
+        document.getElementById('cb-pending-banner').classList.remove('show');
 
         try {
             const fy = $fy.value;
@@ -332,6 +361,9 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
 
             accounts = data.data.accounts || [];
             isLocked = data.data.is_locked || false;
+            closingLines = data.data.closing_lines || [];
+            const pending = data.data.pending_closing_jev || null;
+            hasPending = !!pending;
 
             document.getElementById('cb-fy').textContent = fy;
 
@@ -346,12 +378,22 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
                 document.getElementById('cb-locked-jev').textContent = `(${data.data.existing_closing_jev?.jev_no})`;
             }
 
+            // A closing JEV already in the approval chain → show it, link to it, and block creating another.
+            const $pend = document.getElementById('cb-pending-banner');
+            if (hasPending) {
+                document.getElementById('cb-pending-msg').textContent =
+                    `Closing entry ${pending.jev_no} is awaiting approval (${pending.status}). Approve it to finish closing the year.`;
+                $pend.classList.add('show');
+            } else {
+                $pend.classList.remove('show');
+            }
+
             const unpostedCount = Number(data.data.unposted_count) || 0;
             showUnposted(data.data.unposted_jevs || [], unpostedCount);
             showSchedule(data.data.schedule, unpostedCount);
 
             renderTable();
-            $closeBtn.disabled = isLocked || accounts.length === 0 || unpostedCount > 0;
+            $closeBtn.disabled = isLocked || hasPending || accounts.length === 0 || unpostedCount > 0 || closingLines.length === 0;
             document.getElementById('cb-announce-btn').disabled = isLocked;  // no point announcing an already-closed book
             $loading.hidden = true;
             $form.hidden = false;
@@ -489,40 +531,13 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
         $tbody.appendChild(netRow);
     }
 
-    // Close the fiscal year
-    async function closeFiscalYear() {
-        try {
-            const resp = await fetch(`${API_URL}/closing_balance`, {
-                method: 'POST',
-                headers: {
-                    'X-Authorization': `Bearer ${JWT_TOKEN}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    fiscal_yr: parseInt($fy.value),
-                    book_id: parseInt($bid.value)
-                })
-            });
-
-            const data = await resp.json();
-
-            if (data.success) {
-                const cf = data.data.carry_forward;
-                let msg = `Fiscal year closed successfully! JEV: ${data.data.jev_no}`;
-                if (cf?.status === 'posted') {
-                    msg += `\n\n✓ Fiscal year ${cf.fiscal_yr} automatically opened with the carried-forward balances (${cf.lines_saved} account(s)).`;
-                } else if (cf?.status === 'skipped') {
-                    msg += `\n\nNote: next fiscal year was not auto-opened (${cf.reason})`;
-                }
-                await loadForm();
-                showSuccess(msg);
-            } else {
-                showError(data.message || (data.errors?.join(', ') || 'Failed to close fiscal year.'));
-            }
-        } catch (e) {
-            console.error('Close error:', e);
-            showError('Failed to close fiscal year.');
-        }
+    // Prepare Closing Entry → hand off to the Journal Entry Voucher module: its Add JEV form opens prefilled with
+    // the year-end closing lines (classification CLOSING), where the entry is reviewed, saved as a draft and taken
+    // through the JEV approval chain. The year is closed once that JEV is approved & posted.
+    function goToClosingJevForm() {
+        if (!$bid.value) { showError('Select a book first.'); return; }
+        if (!closingLines.length) { showError('Nothing to close for this fiscal year/book.'); return; }
+        window.location.href = `JournalEntryVoucher?new_jev_closing=1&fiscal_yr=${encodeURIComponent($fy.value)}&book_id=${encodeURIComponent($bid.value)}`;
     }
 
     function showError(msg) {
@@ -592,7 +607,7 @@ $_cb_api = preg_match('~/api$~', $_cb_api) ? $_cb_api : $_cb_api . '/api';
     $reload.addEventListener('click', loadForm);
     $fy.addEventListener('change', loadForm);
     $bid.addEventListener('change', loadForm);
-    $closeBtn.addEventListener('click', closeFiscalYear);
+    $closeBtn.addEventListener('click', goToClosingJevForm);
     $reverseBtn.addEventListener('click', reverseClosingBalance);
     $cancelBtn.addEventListener('click', () => window.history.back());
     document.getElementById('cb-announce-btn').addEventListener('click', openAnnounce);

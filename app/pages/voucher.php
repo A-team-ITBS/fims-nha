@@ -32,6 +32,9 @@ $_vl_pcf = (int) ($_GET['pcf'] ?? 0);
 $_vl_rep_from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['rep_from'] ?? '')) ? (string) $_GET['rep_from'] : '';
 $_vl_rep_to   = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['rep_to'] ?? '')) ? (string) $_GET['rep_to'] : '';
 $_vl_rep_pcvs = preg_match('/^\d+(,\d+)*$/', (string) ($_GET['rep_pcvs'] ?? '')) ? (string) $_GET['rep_pcvs'] : '';   // the PCVs picked in the Replenish modal ("" = all liquidated ones of the period)
+// ?pcf=<id>&pcr=<replenishment id>: the Replenish modal's "Create Replenishment DV" — a new DV drawing on the RFA raised for that saved replenishment, with its amount and
+// particulars taken from it (see vf_openForPcf()).
+$_vl_pcr = (int) ($_GET['pcr'] ?? 0);
 $_vl_remit_period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['remit_period'] ?? '')) ? (string) $_GET['remit_period'] : ''; // Remittance List "Create DV": the month (YYYY-MM) whose withheld taxes (EWT + VAT + percentage tax, all vendors; no Penalty Tax) to pay to BIR in one DV
 ?>
 
@@ -176,6 +179,7 @@ const VL_RFA = <?= (int) $_vl_rfa ?>; // RFA (allocation_id) to open a new DV al
 const VL_PCF = <?= (int) $_vl_pcf ?>; // petty cash fund to open a new cash advance DV for on load (0 = none) — see vf_openForPcf()
 const VL_REP_FROM = <?= json_encode($_vl_rep_from) ?>; // replenishment period start/end (YYYY-MM-DD, "" = a plain cash advance DV) — see vf_openForPcf()
 const VL_REP_TO = <?= json_encode($_vl_rep_to) ?>;
+const VL_PCR = <?= (int) $_vl_pcr ?>; // saved petty cash replenishment to raise the DV for (0 = none)
 const VL_REP_PCVS = <?= json_encode($_vl_rep_pcvs) ?>; // comma list of PCV ids picked for the replenishment ("" = all of the period)
 const VL_REMIT_PERIOD = <?= json_encode($_vl_remit_period) ?>; // month (YYYY-MM) whose withheld taxes to remit to BIR on load ("" = none) — see vf_openForDvRemit()
 
@@ -218,7 +222,7 @@ async function vl_boot() {
         vf_openForRfa(VL_RFA);
     } else if (VL_PCF > 0) {
         history.replaceState(null, '', location.pathname); // a refresh after saving must not open another DV for the fund
-        vf_openForPcf(VL_PCF, VL_REP_FROM, VL_REP_TO, VL_REP_PCVS);
+        vf_openForPcf(VL_PCF, VL_REP_FROM, VL_REP_TO, VL_REP_PCVS, VL_PCR);
     }
 }
 

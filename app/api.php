@@ -147,6 +147,17 @@ $jwtMiddleware = function (Request $request, RequestHandler $handler): Response 
     $sessionUserLevel = $_SESSION[SESSION_USER_LEVEL_ID] ?? $_SESSION['UAC_Status_UserLevel'] ?? $_SESSION['ACCOUNTING_Status_UserLevel'] ?? (string) AdvancedSecurity::ANONYMOUS_USER_LEVEL_ID;
     $sessionUsername = (string) ($_SESSION[SESSION_USER_NAME] ?? $_SESSION['UAC_Status_UserName'] ?? $_SESSION['ACCOUNTING_Status_UserName'] ?? '');
 
+    // Release the session lock now, before the JWT decode / loginUser() DB work below. PHP's file
+    // session handler holds an exclusive lock from session_start() until the request ends (or this
+    // call), so the 5-8 API calls a page fires on load queued behind one another — each one waiting
+    // for the previous one's auth work to finish — instead of running in parallel: a long loading
+    // screen. $_SESSION stays readable in memory (and loginUser() may still set values in it for
+    // this request); only writes are no longer persisted, so this is limited to GET (read-only)
+    // requests. POST/PUT/DELETE keep the lock since some of those legitimately update the session.
+    if ($request->getMethod() === 'GET' && session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+
     $authHeader = $request->getHeaderLine('Authorization');
     if (!$authHeader) {
         $authHeader = $request->getHeaderLine('X-Authorization');

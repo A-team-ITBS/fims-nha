@@ -61,6 +61,8 @@ if (!isset($_vf_showBoxA)) {
 #vf-root .vf-bb td { padding: 8px 6px; }
 #vf-root .vf-bb thead th { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .04em; color: var(--afims-text-muted, #62657E); }
 #vf-root .vf-bb input.vf-bb-amt { text-align: right; font-variant-numeric: tabular-nums; }
+/* read-only figures look like plain values, not boxes to type in */
+#vf-root .vf-bb input[readonly] { border-color: transparent; background: transparent; box-shadow: none; outline: none; cursor: default; caret-color: transparent; text-align: right; font-weight: 600; padding-left: 0; padding-right: 0; }
 #vf-root .vf-bb tr.vf-bb-total td { font-weight: 700; background: var(--afims-surface-subtle, #F4F7FA); border-bottom: none; }
 #vf-root .vf-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 #vf-root .vf-span2 { grid-column: span 2; }
@@ -675,19 +677,19 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
                      Available Amount follows. Not saved with the voucher yet. ══ -->
                 <div class="vf-doc-section" id="vf-sec-box-b"<?= $_vf_showBoxB ? '' : ' hidden style="display:none"' ?>>
                     <p class="vf-doc-section-hdr">Obligation (Box B)</p>
-                    <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records. FMD checks each figure and may correct it.</p>
+                    <p class="vf-hint" style="margin:0 0 10px;font-size:var(--fs-base);">Filled in by FIMS from the COB and RFA records — read only.</p>
                     <div class="vf-card vf-bb-card">
                         <table class="vf-ledger vf-bb">
                             <thead><tr><th style="width:56px;text-align:left;">Line</th><th style="text-align:left;">Item</th><th style="text-align:right;width:46%;">Amount / Value</th></tr></thead>
                             <tbody>
-                                <tr><td>1</td><td>Program Source</td><td><input type="text" id="vf-bb-source" autocomplete="off"></td></tr>
-                                <tr><td>2</td><td>Approved COB</td><td><input type="text" id="vf-bb-cob" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
-                                <tr><td>3</td><td>Less: Obligated for the Year</td><td><input type="text" id="vf-bb-obl" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>1</td><td>Program Source</td><td><input type="text" id="vf-bb-source" autocomplete="off" readonly tabindex="-1"></td></tr>
+                                <tr><td>2</td><td>Approved COB</td><td><input type="text" id="vf-bb-cob" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
+                                <tr><td>3</td><td>Less: Obligated for the Year</td><td><input type="text" id="vf-bb-obl" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
                                 <tr class="vf-bb-total"><td>4</td><td>Available Amount</td><td class="vf-l-val" id="vf-bb-avail">₱ 0.00</td></tr>
-                                <tr><td>5</td><td>Disbursement for the year</td><td><input type="text" id="vf-bb-disb" class="vf-bb-amt" inputmode="decimal" autocomplete="off"></td></tr>
+                                <tr><td>5</td><td>Disbursement for the year</td><td><input type="text" id="vf-bb-disb" class="vf-bb-amt" inputmode="decimal" autocomplete="off" readonly tabindex="-1"></td></tr>
                                 <tr><td>6</td><td>Add: This Current DV</td><td class="vf-l-val" id="vf-bb-dvamt">₱ 0.00</td></tr>
                                 <tr class="vf-bb-total"><td>7</td><td>Total</td><td class="vf-l-val" id="vf-bb-total">₱ 0.00</td></tr>
-                                <tr><td>8</td><td>Source of Fund</td><td><input type="text" id="vf-bb-fund" autocomplete="off"></td></tr>
+                                <tr><td>8</td><td>Source of Fund</td><td><input type="text" id="vf-bb-fund" autocomplete="off" readonly tabindex="-1"></td></tr>
                             </tbody>
                         </table>
                         <p class="vf-hint" id="vf-bb-note" style="margin:8px 0 0;"></p>
@@ -854,7 +856,7 @@ html.afims-dark[data-bs-theme="dark"] #vf-root :is(input, select, textarea):is(:
             </div><!-- /.vf-split -->
 
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()">Cancel</button>
+                <button type="button" class="nha-btn nha-btn-ghost" id="vf-btn-cancel" onclick="vf_close()" style="display:none;">Close</button><!-- only in the read-only look (vf_setViewMode); the × / Esc close the form otherwise -->
                 <button type="button" class="nha-btn nha-btn-outline" id="vf-btn-draft" onclick="vf_save('DRAFT')">Save as Draft</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="vf-btn-submit" onclick="vf_submit()">Save &amp; Submit to FMD</button>
             </div>
@@ -1026,7 +1028,7 @@ function vf_setViewMode(on) {
         });
     }
     $vf('vf-btn-draft').style.display = $vf('vf-btn-submit').style.display = on ? 'none' : '';
-    $vf('vf-btn-cancel').textContent = on ? 'Close' : 'Cancel';
+    $vf('vf-btn-cancel').style.display = on ? '' : 'none';
 }
 
 /** The same form, read-only, for DV #id — a Remittance DV from the Remittance List (no RFA is needed, so none is loaded). */
@@ -1090,6 +1092,7 @@ function vf_reset() {
     ['vf-jr-by', 'vf-jr-date', 'vf-jr-iby', 'vf-jr-idate', 'vf-ac-name', 'vf-ac-remarks'].forEach(id => { $vf(id).value = ''; });
     $vf('vf-ac-ok').checked = false;
     document.querySelectorAll('#vf-pa-list .vf-pa-chk').forEach(c => { c.checked = false; });
+    vf_seedMe();
     vf_paRfaKey = '';
     $vf('vf-particulars').value = '';
     $vf('vf-is-billing').checked = false;   // a new DV is not a project billing until ticked
@@ -1612,13 +1615,20 @@ function vf_renderRfaBreakdown() {
     Object.keys(vf_rfaFinalPayment).forEach(id => { if (!rfaList.some(r => String(r.allocation_id) === id)) delete vf_rfaFinalPayment[id]; });
     // An Admin Fee / Remittance DV never finalizes an RFA (the fee/remittance doesn't draw its balance) — no column for them.
     const showFinal = !vf_adminFeeId && rfaList.length > 0;
+    // Full / Partial follows the amount: an RFA's lines adding up to its whole balance = Full, less = Partial. Picked for the user only while it is still unset
+    // (a saved DV keeps its choice); every later edit of an Amount re-decides it (vf_autoFinalPayment()).
+    if (showFinal) rfaList.forEach(rf => {
+        if (typeof vf_rfaFinalPayment[String(rf.allocation_id)] === 'boolean') return;
+        const sum = rows.filter(r => r.rfa.allocation_id === rf.allocation_id).reduce((t, r) => t + (amounts[r.key] || 0), 0);
+        if (sum > 0) vf_rfaFinalPayment[String(rf.allocation_id)] = sum >= (Number(rf.remaining_balance) || 0) - 0.005;
+    });
 
     const label = (code, text) => [code, text].filter(Boolean).map(vf_esc).join(' - ') || '—';
     const body = rows.map(r => `<tr>
         <td>${label(r.code, r.text)}</td>
         ${r.first ? `<td rowspan="${r.span}" style="vertical-align:top;">${vf_esc(r.rfa.allocation_number)}</td>
         <td rowspan="${r.span}" style="text-align:right;vertical-align:top;">${vf_peso(r.rfa.remaining_balance)}</td>` : ''}
-        <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
+        <td class="vf-bd-amt"><input type="text" inputmode="decimal" class="vf-rfa-line-amt" data-key="${vf_esc(r.key)}" data-rfa="${vf_esc(r.rfa.allocation_id)}" placeholder="0.00" value="${amounts[r.key] ? vf_fmtMoneyVal(amounts[r.key]) : ''}" aria-label="Amount for ${vf_esc(label(r.code, r.text))}"></td>
         ${r.first && showFinal ? `<td rowspan="${r.span}" style="text-align:center;vertical-align:top;">
             <div class="vf-final-payment" data-rfa="${vf_esc(r.rfa.allocation_id)}" style="display:flex;gap:10px;justify-content:center;">
                 <label><input type="radio" name="vf-pay-type-${vf_esc(r.rfa.allocation_id)}" onchange="vf_onFinalPaymentToggle('${vf_esc(r.rfa.allocation_id)}', true)" ${vf_rfaFinalPayment[r.rfa.allocation_id] === true ? 'checked' : ''}> Full</label>
@@ -1665,6 +1675,22 @@ function vf_onFinalPaymentToggle(allocationId, checked) {
     vf_rfaFinalPayment[String(allocationId)] = checked;
 }
 
+/** An Amount was edited: each RFA whose lines now add up to its whole remaining balance is Full payment, below it Partial — radios follow. */
+function vf_autoFinalPayment() {
+    const sums = {};
+    $vf('vf-rfa-breakdown-body').querySelectorAll('.vf-rfa-line-amt').forEach(inp => {
+        sums[inp.dataset.rfa] = (sums[inp.dataset.rfa] || 0) + vf_numVal(inp.value);
+    });
+    Object.keys(sums).forEach(id => {
+        const rf = vf_rfas[id];
+        if (!rf || !(sums[id] > 0)) return;
+        const full = sums[id] >= (Number(rf.remaining_balance) || 0) - 0.005;
+        vf_rfaFinalPayment[id] = full;
+        const radios = document.querySelectorAll(`input[name="vf-pay-type-${id}"]`);
+        if (radios.length === 2) { radios[0].checked = full; radios[1].checked = !full; }
+    });
+}
+
 /** Computation row: Base amount x % fills the Amount cell when the breakdown has exactly one account line. */
 function vf_onComputationInput() {
     const box = $vf('vf-rfa-breakdown-body');
@@ -1694,6 +1720,7 @@ function vf_onLineAmountInput() {
     const bdGross = $vf('vf-bd-gross-amt');
     if (bdGross) bdGross.innerHTML = `<b>${vf_peso(sum)}</b>`;
     vf_clearFieldError('gross');
+    vf_autoFinalPayment();
     vf_recalc();
 }
 
@@ -2825,7 +2852,7 @@ async function vf_openForRfa(allocationId) {
  * and a custodian is not a vendor — so they are left for the preparer rather than filled with the office's details
  * standing in for the person's.
  */
-async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
+async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '', repId = 0) {
     window.PagePreloader?.show();
     let fund;
     try {
@@ -2838,6 +2865,26 @@ async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
         window.PagePreloader?.hide();
     }
 
+    // A saved replenishment: the DV draws on the RFA raised FOR IT (the fund's own establishment RFA was used up by the funding DV).
+    let rep = null;
+    if (Number(repId) > 0) {
+        try {
+            rep = (await vf_getJson('petty-cash-vouchers/replenishments/' + Number(repId))).data || null;
+        } catch (e) {
+            await vf_open(0);
+            vf_showErrors([e.message]);
+            return;
+        }
+        if (!rep || !rep.allocation_id) {
+            await vf_open(0);
+            vf_showErrors([`Replenishment ${rep?.replenishment_no || '#' + Number(repId)} has no RFA yet \u2014 use "Create RFA" in the Replenish window first.`]);
+            return;
+        }
+        if (!await vf_openForRfa(rep.allocation_id)) return;
+        if (fund.officer_name && !$vf('vf-claimant').value.trim()) $vf('vf-claimant').value = fund.officer_name;
+        vf_applyReplenishmentRecord(rep, fund);
+        return;
+    }
     if (!fund.allocation_id) {
         await vf_open(0);
         vf_showErrors([`Petty cash fund ${fund.pcf_number || '#' + Number(fundId)} has no RFA yet — raise one from the registry first.`]);
@@ -2872,6 +2919,20 @@ async function vf_applyReplenishment(fund, from, to, pcvIds = '') {
     } catch (e) {
         vf_showErrors([e.message]);
     }
+}
+
+/** The DV of a saved replenishment record: amount = what its PCVs actually cost, particulars say what is being replenished. */
+function vf_applyReplenishmentRecord(rep, fund) {
+    const amount = Number(rep.total_amount) || 0;
+    if (amount <= 0) { vf_showErrors(['This replenishment has no amount to pay.']); return; }
+    const fmt = iso => new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    const n = (rep.pcv_ids || []).length;
+    $vf('vf-particulars').value = `To replenishment of the Petty Cash Fund ${rep.pcf_number || fund.pcf_number || ''} (${rep.replenishment_no}) for the expenses incurred from ${fmt(rep.period_from)} to ${fmt(rep.period_to)}`
+        + ` (${n} liquidated PCV${n === 1 ? '' : 's'}).`;
+    $vf('vf-gross').value = vf_fmtMoneyVal(amount);
+    vf_lineAmounts = null;
+    vf_renderRfaBreakdown();
+    vf_recalc();
 }
 
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */
@@ -3252,6 +3313,7 @@ async function vf_loadExisting() {
     $vf('vf-cert-title').value = dv.cert_officer_title || '';
     $vf('vf-fc-name').value    = dv.fmd_officer_name   || '';
     $vf('vf-ac-name').value    = dv.accountant_name    || '';
+    vf_seedMe();
 
     vf_selectedRfaIds = (dv.rfas ?? []).map(r => String(r.allocation_id));
     (dv.rfas ?? []).forEach(r => { vf_rfas[r.allocation_id] = r; });
@@ -3453,7 +3515,7 @@ async function vf_checkPoIar() {
         if (!json.success) return true;
         if ($vf('vf-po-number').value.trim() !== po) return true; // typed on while waiting — a newer check is coming
         if (json.data.has_iar) { warn.style.display = 'none'; return true; }
-        warn.textContent = `⚠ PO ${po} has no IAR yet. A disbursement voucher can't proceed until the IAR is recorded.`;
+        warn.textContent = `⚠ PO ${po} has no deliveries yet. A disbursement voucher can't proceed until the deliveries are recorded.`;
         warn.style.display = 'block';
         return false;
     } catch (e) {
@@ -3483,7 +3545,7 @@ async function vf_save(status) {
     const errors = vf_validate();
     // A PO must have an IAR before a voucher can be prepared against it (the server refuses it too).
     if (!(await vf_checkPoIar())) {
-        errors.push(`PO '${$vf('vf-po-number').value.trim()}' has no IAR (Inspection and Acceptance Report) yet — record the IAR first, or clear the PO Number.`);
+        errors.push(`PO '${$vf('vf-po-number').value.trim()}' has no deliveries yet — record the deliveries first, or clear the PO Number.`);
     }
     if (errors.length) { vf_showErrors(errors); return; }
 
@@ -3612,6 +3674,16 @@ function vf_liveFormatMoney(el) {
    Program Source / Approved COB / Obligated for the Year come from the COB line(s) the selected RFA(s) are allotted against
    (GET voucher/box-b); they are re-read only when the SET of RFAs changes, so what FMD typed over is not overwritten by an
    unrelated re-render. Available Amount is always Approved COB - Obligated. */
+const VF_ME = { name: <?= json_encode($_vf_meName, JSON_UNESCAPED_UNICODE) ?>, title: <?= json_encode($_vf_meTitle, JSON_UNESCAPED_UNICODE) ?> };   // the signed-in user
+/* The role cards the user sees fill in by themselves: the certifying officer is the signed-in user (Box A's designation their position) — only where
+   nothing is typed / saved yet — and the Certified boxes are ticked. Not in the read-only look. */
+function vf_seedMe() {
+    if (vf_viewOnly) return;
+    const fill = (id, v) => { const el = $vf(id); if (el && v && !el.value.trim()) el.value = v; };
+    if (VF_SHOW_BOX_A) { fill('vf-cert-name', VF_ME.name); fill('vf-cert-title', VF_ME.title); $vf('vf-cert-ok').checked = true; }
+    if (VF_SHOW_BOX_B) { fill('vf-fc-name', VF_ME.name); $vf('vf-fc-ok').checked = true; }
+    if (VF_SHOW_ACCT)  { fill('vf-ac-name', VF_ME.name); $vf('vf-ac-ok').checked = true; }
+}
 const VF_SHOW_BOX_A = <?= $_vf_showBoxA ? 'true' : 'false' ?>;   // Originating / superadmin only (see the top of this file)
 const VF_SHOW_ACCT = <?= $_vf_showAcct ? 'true' : 'false' ?>;   // Accounting / superadmin only (see the top of this file)
 const VF_SHOW_BOX_B = <?= $_vf_showBoxB ? 'true' : 'false' ?>;   // FMD / superadmin only (see the top of this file)
@@ -3664,10 +3736,10 @@ async function vf_refreshBoxB() {
         $vf('vf-bb-fund').value = d.source_of_fund || '';
         vf_renderFundSource(d.fund_saro);
         const n = (d.lines || []).length;
-        $vf('vf-bb-note').textContent = n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The selected RFA has no COB line to read the figures from — type them in.';
+        $vf('vf-bb-note').textContent = n ? `From ${n} COB line${n === 1 ? '' : 's'} (revised amount, less what the approved RFAs / LAAs have obligated).` : 'The selected RFA has no COB line to read the figures from.';
         vf_boxBRecalc();
     } catch (e) {
-        if (seq === vf_boxBSeq) $vf('vf-bb-note').textContent = 'Could not load the figures — type them in.';
+        if (seq === vf_boxBSeq) $vf('vf-bb-note').textContent = 'Could not load the figures.';
     }
 }
 

@@ -313,7 +313,17 @@ $USER_LEVEL_PRIVS = [["{FIMS}audit_logs","-2","0"],
     ["{FIMS}income_expense_monitoring.php","-2","0"],
     ["{FIMS}income_expense_monitoring.php","0","0"],
     ["{FIMS}actual-fund-receipt-page.php","-2","0"],
-    ["{FIMS}actual-fund-receipt-page.php","0","0"]];
+    ["{FIMS}actual-fund-receipt-page.php","0","0"],
+    ["{FIMS}trial_balance_print_history_page.php","-2","0"],
+    ["{FIMS}trial_balance_print_history_page.php","0","0"],
+    ["{FIMS}balance_sheet_print_history_page.php","-2","0"],
+    ["{FIMS}balance_sheet_print_history_page.php","0","0"],
+    ["{FIMS}income_statement_print_history_page.php","-2","0"],
+    ["{FIMS}income_statement_print_history_page.php","0","0"],
+    ["{FIMS}statement_of_changes_print_history_page.php","-2","0"],
+    ["{FIMS}statement_of_changes_print_history_page.php","0","0"],
+    ["{FIMS}cash_flow_print_history_page.php","-2","0"],
+    ["{FIMS}cash_flow_print_history_page.php","0","0"]];
 
 /**
  * Tables
@@ -471,4 +481,9 @@ $USER_LEVEL_TABLES = [["audit_logs","audit_logs","Audit Logs",false,"{FIMS}",""]
     ["dof-financing-page.php","dof_financing_page","Net Domestic Financing (Annex A-5)",true,"{FIMS}","DofFinancingPage"],
     ["dof-operations-page.php","dof_operations_page","Financial Operations (Table 31)",true,"{FIMS}","DofOperationsPage"],
     ["income_expense_monitoring.php","income_expense_monitoring","Income / Expense Monitoring",true,"{FIMS}","IncomeExpenseMonitoring"],
-    ["actual-fund-receipt-page.php","actual_fund_receipt_page","Actual Fund Receipt",true,"{FIMS}","ActualFundReceiptPage"]];
+    ["actual-fund-receipt-page.php","actual_fund_receipt_page","Actual Fund Receipt",true,"{FIMS}","ActualFundReceiptPage"],
+    ["trial_balance_print_history_page.php","trial_balance_print_history_page","Trial Balance Print History",true,"{FIMS}","TrialBalancePrintHistoryPage"],
+    ["balance_sheet_print_history_page.php","balance_sheet_print_history_page","Balance Sheet Print History",true,"{FIMS}","BalanceSheetPrintHistoryPage"],
+    ["income_statement_print_history_page.php","income_statement_print_history_page","Income Statement Print History",true,"{FIMS}","IncomeStatementPrintHistoryPage"],
+    ["statement_of_changes_print_history_page.php","statement_of_changes_print_history_page","Statement of Changes Print History",true,"{FIMS}","StatementOfChangesPrintHistoryPage"],
+    ["cash_flow_print_history_page.php","cash_flow_print_history_page","Cash Flow Print History",true,"{FIMS}","CashFlowPrintHistoryPage"]];

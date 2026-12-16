@@ -290,8 +290,11 @@ class BankManagementService
             // no period set would otherwise vanish from every sweep (NULL
             // comparisons are never true in SQL), so fall back to the
             // deposit's own parent Collection Report's report_date here.
-            $periodFilter = ' AND COALESCE(crd.period_from, cr.report_date) <= ' . $this->str($asOf) . '
-                              AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)';
+            // Dated by the END of the Period Covered (Period To, then Period From, then report
+            // date): a Sat–Mon range like Dec 12–14 ends on a weekday and is sweepable, whereas
+            // judging it by Period From (a Saturday) wrongly dropped it.
+            $periodFilter = ' AND COALESCE(crd.period_to, crd.period_from, cr.report_date) <= ' . $this->str($asOf) . '
+                              AND EXTRACT(DOW FROM COALESCE(crd.period_to, crd.period_from, cr.report_date)) NOT IN (0, 6)';
         }
 
         return "(SELECT COALESCE(SUM(crd.amount), 0) FROM fims.collection_report_deposits crd
@@ -352,14 +355,14 @@ class BankManagementService
         $bankAccountId = (int) $bankAccountId;
         $asOf = $this->sweepCutoffDate();
         $rows = App\ExecuteRowsAssociative(
-            "SELECT crd.deposit_id, crd.amount, COALESCE(crd.period_from, cr.report_date) AS deposit_date,
+            "SELECT crd.deposit_id, crd.amount, COALESCE(crd.period_to, crd.period_from, cr.report_date) AS deposit_date,
                     cr.collection_report_id, cr.collecting_office, rc.rc_code, rc.rc_name
              FROM fims.collection_report_deposits crd
              JOIN fims.collection_reports cr ON cr.collection_report_id = crd.collection_report_id
              LEFT JOIN {$this->tableResponsibilityCode} rc ON rc.rc_id = cr.rc_id
              WHERE crd.bank_account_id = {$bankAccountId} AND crd.is_swept = FALSE
-               AND COALESCE(crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
-               AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)
+               AND COALESCE(crd.period_to, crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
+               AND EXTRACT(DOW FROM COALESCE(crd.period_to, crd.period_from, cr.report_date)) NOT IN (0, 6)
              ORDER BY deposit_date, crd.deposit_id",
             'DB'
         );
@@ -442,8 +445,8 @@ class BankManagementService
                      FROM fims.collection_reports cr
                      WHERE crd.collection_report_id = cr.collection_report_id
                        AND crd.bank_account_id = {$row['bank_account_id']} AND crd.is_swept = FALSE
-                       AND COALESCE(crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
-                       AND EXTRACT(DOW FROM COALESCE(crd.period_from, cr.report_date)) NOT IN (0, 6)",
+                       AND COALESCE(crd.period_to, crd.period_from, cr.report_date) <= " . $this->str($asOf) . "
+                       AND EXTRACT(DOW FROM COALESCE(crd.period_to, crd.period_from, cr.report_date)) NOT IN (0, 6)",
                     'DB'
                 );
                 $entry = ['bank_account_id' => $row['bank_account_id'], 'account_name' => $row['account_name'], 'ftla_number' => $result['data']['ftla_number'] ?? null];

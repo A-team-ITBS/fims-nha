@@ -93,6 +93,7 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
                 <select id="dr-f-status" class="nha-filter-select">
                     <option value="">All Statuses</option>
                     <option value="PENDING">Pending (no remittance DV yet)</option>
+                    <option value="FOR_TREASURY">Ready to remit (For Treasury)</option>
                     <option value="IN_PROCESS">In process</option>
                     <option value="REMITTED">Remitted</option>
                     <option value="CONFIRMED">Confirmed</option>
@@ -184,6 +185,22 @@ $_dr_api = preg_match('~/api$~', $_dr_api) ? $_dr_api : $_dr_api . '/api';
             </div>
         </div>
     </div>
+
+    <!-- BIR 1601-C preview: fetched and rendered here directly (not the shared print-preview modal — see dr_print1601c()'s
+         own comment) so it works regardless of which tab the shared modal's markup ends up nested in. -->
+    <div id="dr-1601c-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-lg" role="dialog" aria-modal="true" aria-labelledby="dr-1601c-title">
+            <div class="nha-modal-hdr">
+                <h3 class="nha-modal-title" id="dr-1601c-title">BIR Form 1601-C</h3>
+                <button type="button" class="nha-modal-close" onclick="dr_close('dr-1601c-overlay')" aria-label="Close">&times;</button>
+            </div>
+            <div class="nha-modal-body" style="padding:0;">
+                <div class="nha-loader" id="dr-1601c-loading" style="padding:40px 0;"><div class="nha-spinner-sm"></div> Preparing the BIR 1601-C…</div>
+                <div class="dr-msg" id="dr-1601c-msg" style="margin:16px;"></div>
+                <iframe id="dr-1601c-frame" title="BIR Form 1601-C" style="display:none;width:100%;height:75vh;border:0;"></iframe>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -209,6 +226,16 @@ const DR_MONTH_STATUS = {
     CONFIRMED:  ['nha-bdg-green', 'Confirmed'],
 };
 const $dr = id => document.getElementById(id);
+let dr_onlyTreasury = false;
+// Treasury (can remit) does not create DVs — Create DV and its "waiting" hints are hidden for them
+const dr_canCreate = () => !!dr_can.create_dv && !dr_can.remit;
+// where an in-process remittance DV is, for someone who isn't creating it
+const DR_DV_STAGE = {
+    DRAFT:          ['nha-bdg-gray', 'DV being prepared'],
+    FOR_FMD:        ['nha-bdg-blue', 'With FMD'],
+    FOR_ACCOUNTING: ['nha-bdg-blue', 'With Accounting'],
+    FOR_TREASURY:   ['nha-bdg-green', 'Ready to remit'],
+};
 let dr_rows = [], dr_months = [], dr_can = {}, dr_open = new Set();   // dr_open: months whose agencies are shown
 
 function dr_authFetch(path, opts = {}) {
@@ -237,7 +264,9 @@ function dr_close(id) { $dr(id).classList.remove('open'); }
 /* ── List ───────────────────────────────────────────────────── */
 async function dr_load() {
     const params = new URLSearchParams();
-    ['year', 'month', 'status'].forEach(k => { const v = $dr('dr-f-' + k).value; if (v) params.set(k, v); });
+    // "Ready to remit" is a client-side view of the in-process DVs that have reached Treasury
+    ['year', 'month', 'status'].forEach(k => { const v = $dr('dr-f-' + k).value; if (v) params.set(k, v === 'FOR_TREASURY' ? 'IN_PROCESS' : v); });
+    const onlyTreasury = $dr('dr-f-status').value === 'FOR_TREASURY';
     const body = $dr('dr-tbody');
     body.innerHTML = '<tr><td colspan="8"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     try {
@@ -255,6 +284,15 @@ async function dr_load() {
         $dr('dr-k-remitted-sub').textContent  = `${k.remitted_count ?? 0} remitted / confirmed`;
         dr_rows = json.data || [];
         dr_months = json.months || [];
+        dr_onlyTreasury = onlyTreasury;
+        if (onlyTreasury) {
+            dr_months = dr_months
+                .map(m => ({ ...m, agencies: m.agencies.filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY') }))
+                .filter(m => m.agencies.length);
+            dr_months.forEach(m => dr_open.add(m.key));
+        }
+        const ready = (json.data || []).filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY');
+        $dr('dr-k-scheduled-sub').textContent = `${k.in_dv_count ?? 0} in process · ${ready.length} ready for Treasury`;
         dr_render();
     } catch (e) {
         body.innerHTML = `<tr><td colspan="8"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${dr_esc(e.message)}</span></div></td></tr>`;
@@ -324,6 +362,10 @@ function dr_agencyRow(g) {
         : '—');
     const badge = lines(a => {
         const [acls, atxt] = DR_STATUS[a.status] || ['nha-bdg-gray', a.status];
+        if (a.status === 'IN_DV') {
+            const [scls, stxt] = DR_DV_STAGE[a.remittance_dv_status] || ['nha-bdg-blue', a.remittance_dv_status || 'DV in process'];
+            return `<span class="nha-bdg ${scls}">${dr_esc(stxt)}</span>`;
+        }
         return ['CONFIRMED', 'NOT_REMITTED'].includes(a.status) ? `<span class="nha-bdg ${acls}">${dr_esc(atxt)}</span>` : '';
     });
     const paid = lines(a => (a.status === 'REMITTED' || a.status === 'CONFIRMED')
@@ -333,9 +375,9 @@ function dr_agencyRow(g) {
     let act = '';
     const byCutoff = pending.some(a => a.cutoff);
     if (pending.length && byCutoff) {
-        act = dr_can.create_dv
+        act = dr_canCreate()
             ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_chooseCutoff(${g.rows[0].i})" title="A DV paying ${dr_esc(g.agency_name)} for one cutoff — you choose which">Create DV</button>`
-            : '<span class="dr-hint">Waiting for Accounting</span>';
+            : '';
     }
     act += g.rows.filter(a => !(byCutoff && a.status === 'PENDING')).map(a => {
         const main = dr_agencyMain(a, a.i);
@@ -399,7 +441,11 @@ function dr_toggle(mi) {
 
 /* The month row has no button: each agency below it has its own Create DV. It only says where the month stands. */
 function dr_monthAction(m) {
-    if (m.status === 'PENDING') return '<span class="dr-hint">Expand to create each agency\'s DV</span>';
+    if (m.status === 'PENDING') return dr_canCreate() ? '<span class="dr-hint">Expand to create each agency\'s DV</span>' : '';
+    if (m.status === 'IN_PROCESS' && !dr_canCreate()) {
+        const n = m.agencies.filter(a => a.status === 'IN_DV' && a.remittance_dv_status === 'FOR_TREASURY').length;
+        if (n) return `<span class="dr-hint"><strong>${n} ready to remit</strong></span>`;
+    }
     if (m.status === 'IN_PROCESS') return m.missing_dv ? `<span class="dr-hint">${m.missing_dv} agenc${m.missing_dv === 1 ? 'y' : 'ies'} without a DV</span>` : '<span class="dr-hint">In FMD → Accounting → Treasury</span>';
     if (m.status === 'REMITTED') return '<span class="dr-hint">Remitted — confirm each receipt</span>';
     if (m.status === 'CONFIRMED') return '<span class="dr-hint">Done</span>';
@@ -411,14 +457,56 @@ function dr_monthAction(m) {
 function dr_bir1601c(a) {
     return ` <button type="button" class="nha-btn-act" title="BIR Form 1601-C — the monthly return of taxes withheld on compensation for ${dr_esc(DR_MONTHS[Number(a.payroll_month) - 1] || '')} ${Number(a.fiscal_yr)} (both cutoffs)" onclick="dr_print1601c(${Number(a.fiscal_yr)}, ${Number(a.payroll_month)})">BIR 1601-C</button>`;
 }
-function dr_print1601c(year, month) {
-    if (typeof prp_open === 'function') prp_open({ fiscal_yr: year, month }, { type: 'BIR1601C' });
+/* The shared print-preview modal (readone/print-preview-readone.php) is included once for the whole combined
+   check-disbursement-voucher-page.php (via ftla-page.php's own tab) — its #prp-overlay can end up nested inside
+   that tab's hidden pane, so opening it from here (the Remittances tab) can render invisibly. Rather than touch
+   that shared layout, this fetches the PDF straight through this page's own dr_authFetch()/dr_json() helpers
+   (same ones dr_startDv() / dr_saveStep() already use) and opens it in a new tab — no dependency on prp_open(). */
+let dr_1601cUrl = null;   // blob URL of the last PDF shown, revoked on the next open / page unload
+
+async function dr_print1601c(year, month) {
+    const overlay = $dr('dr-1601c-overlay');
+    const loading = $dr('dr-1601c-loading');
+    const msg = $dr('dr-1601c-msg');
+    const frame = $dr('dr-1601c-frame');
+
+    if (dr_1601cUrl) { URL.revokeObjectURL(dr_1601cUrl); dr_1601cUrl = null; }
+    frame.style.display = 'none';
+    frame.removeAttribute('src');
+    msg.className = 'dr-msg';
+    msg.textContent = '';
+    loading.style.display = '';
+    overlay.classList.add('open');
+
+    try {
+        const pre = await dr_json(await dr_authFetch('print/prefill/bir1601c?year=' + encodeURIComponent(year) + '&month=' + encodeURIComponent(month)));
+        if (!pre.success) throw new Error(pre.message || 'Could not prepare the BIR 1601-C.');
+        const body = Object.assign({ fiscal_yr: year, month: month, format: 'pdf' }, pre.data.editable || {});
+        const pdf = await dr_json(await dr_authFetch('print/bir1601c', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }));
+        if (!pdf.success) throw new Error(pdf.message || 'Could not generate the BIR 1601-C PDF.');
+        const bin = atob(pdf.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        dr_1601cUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        frame.src = dr_1601cUrl;
+        frame.style.display = '';
+    } catch (e) {
+        console.error('dr_print1601c', e);
+        msg.className = 'dr-msg err';
+        msg.textContent = e.message || 'The BIR 1601-C could not be opened. Please try again.';
+    } finally {
+        loading.style.display = 'none';
+    }
 }
 function dr_agencyMain(a, i) {
     if (a.status === 'PENDING') {
-        return dr_can.create_dv
+        return dr_canCreate()
             ? `<button type="button" class="nha-btn-act dr-btn-go" onclick="dr_startDv(${Number(a.payroll_period_id)}, '${dr_esc(a.agency)}', this)" title="A DV paying ${dr_esc(a.agency_name)} for ${dr_esc(a.label)} — no RFA needed">Create DV</button>`
-            : '<span class="dr-hint">Waiting for Accounting</span>';
+            : '';
     }
     if (a.status === 'IN_DV') {
         // remittance_dv_status collapses every non-released DV state (DRAFT, FOR_FMD, FOR_
@@ -430,7 +518,7 @@ function dr_agencyMain(a, i) {
         // by issuing an NHA check).
         return a.remittance_dv_status === 'FOR_TREASURY' && dr_can.remit
             ? `<button type="button" class="nha-btn-act dr-btn-tr" onclick="dr_openStep('remit', ${i})">Remit</button>`
-            : `<span class="dr-hint">${dr_esc(a.remittance_dv_status || 'In review')}</span>`;
+            : `<span class="dr-hint">${a.remittance_dv_status === 'FOR_TREASURY' ? 'Ready — awaiting Treasury' : 'Waiting for ' + ((DR_DV_STAGE[a.remittance_dv_status] || [])[1] || 'review').replace(/^With /, '') + ' to clear the DV'}</span>`;
     }
     if (a.status === 'REMITTED' && dr_can.confirm) {
         return `<button type="button" class="nha-btn-act dr-btn-tr" onclick="dr_openStep('confirm', ${i})">Confirm Receipt</button>`;

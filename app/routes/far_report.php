@@ -24,6 +24,7 @@ $farReports = [
     'far3'  => ['fetchFar3', ['as_of']],
     'far4'  => ['fetchFar4', ['fiscal_year', 'month']],
     'far5'  => ['fetchFar5', ['fiscal_year', 'quarter']],
+    'far4p' => ['fetchFar4Programs', ['fiscal_year', 'month']],   // FAR 4 per Program / Project (the DBM / NHA layout the FAR 4 page shows)
 ];
 
 foreach ($farReports as $path => [$method, $allowed]) {

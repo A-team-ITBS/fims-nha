@@ -2923,7 +2923,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			});
 		} else {
 			// Default supporting document rows (create mode only)
-			addSupportingDocRow('Memo Proposal');
+			// (no default / required supporting document)
 
 			// Payee, when the opener named one — cbaModal.open(null, { payeeName }). The Petty Cash Fund
 			// registry's "Create RFA" sends its fund's accountable officer: a petty cash fund is advanced TO
@@ -2936,6 +2936,11 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 			if (CBA_OPEN_PAYEE) {
 				var payeeEl = vendEl('vendor_search');
 				if (payeeEl) payeeEl.value = CBA_OPEN_PAYEE;
+			}
+			// Description, when the opener wrote one (the petty cash replenishment RFA) — the user can still edit it.
+			if (CBA_OPEN_DESCRIPTION) {
+				var descOpenEl = document.getElementById('project_description');
+				if (descOpenEl) descOpenEl.value = CBA_OPEN_DESCRIPTION;
 			}
 		}
 	}
@@ -3095,7 +3100,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 					att.file_meta.view_url);
 			});
 		} else {
-			addSupportingDocRow('Memo Proposal');
+			// (no default / required supporting document)
 		}
 		if (a.multiple_node_id && g('multiple_node_id')) {
 			g('multiple_node_id').value = a.multiple_node_id;
@@ -3754,7 +3759,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// A payroll RFA (made by Payroll Management → Create RFA) has no checklist — hidden; whatever it saved is kept as is.
 		var isRFA = document.getElementById('allocation_type').value === 'RFA';
 		var rfaRequirementsSection = document.getElementById('rfa_requirements_section');
-		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA && !CBA_IS_PAYROLL_RFA ? '' : 'none';
+		if (rfaRequirementsSection) rfaRequirementsSection.style.display = isRFA && !CBA_IS_PAYROLL_RFA && !CBA_OPEN_NO_CHECKLIST ? '' : 'none';
 		if (isRFA) renderRfaRequirementsChecklist();
 
 		// Requirements Checklist ("Issuance of Letter of Advice of Allotment (LAA)") — LAA only, same deal.
@@ -3858,19 +3863,24 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		if (CBA_OPEN_DIRECT_COE && !PROJECT_BLOCKS.length && cbaBlocksAreParentDriven()) {
 			CBA_OPEN_DIRECT_COE = false;
 			var seedAmount = CBA_OPEN_REQUESTED_AMOUNT;
+			var seedLines = CBA_OPEN_COE_LINES;
 			CBA_OPEN_REQUESTED_AMOUNT = 0;
+			CBA_OPEN_COE_LINES = [];
 			// addProjectBlock() is async (it may load lists first) and creates the block's one line itself,
 			// so the Requested Amount is written once it resolves — there is no line to write to before then.
-			addProjectBlock(true).then(function(blockId) {
-				if (!(seedAmount > 0)) return;
-				var idx = BAA_ROWS.filter(function(i) { return BAA_ROW_BLOCK[i] === blockId; })[0];
-				if (idx == null) return;
-				baaSetAmount(idx, 'requested', seedAmount);
-				// No ceiling to check yet — the line has no COB picked, so baaRequestedExceedsProposed()
-				// returns false and nothing is flagged. Picking an account code re-runs the check with its
-				// real Available Amount (cobSelect() -> baaValidateRequestedAmount()).
+			// With coeLines (a petty cash replenishment) one block per account code is seeded, its account
+			// picked and its amount filled; without, a single empty block with the requested amount.
+			(async function() {
+				var seeds = seedLines.length ? seedLines : [{ code: '', amount: seedAmount }];
+				for (var i = 0; i < seeds.length; i++) {
+					var blockId = await addProjectBlock(true);
+					var idx = BAA_ROWS.filter(function(r) { return BAA_ROW_BLOCK[r] === blockId; })[0];
+					if (idx == null) continue;
+					if (Number(seeds[i].amount) > 0) baaSetAmount(idx, 'requested', Number(seeds[i].amount));
+					if (seeds[i].code) await cobSelectByCode(idx, seeds[i].code, seeds[i].title);   // re-runs the ceiling check with the account's real Available Amount
+				}
 				recomputeBaaTotals();
-			});
+			})();
 		}
 		cbaUpdateAddBlockButtonsVisibility();
 		updateBaaRemoveButtons();
@@ -5865,6 +5875,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		var searchEl = cobEl('bv_search', idx);
 		if (!idEl || !searchEl) return;
 		COB_SEL[idx] = rec;
+		searchEl.classList.remove('error');
+		var noBudget = document.querySelector('.cob-nobudget[data-idx="' + idx + '"]');
+		if (noBudget) noBudget.remove();
 		idEl.value = rec.budget_line_item_id;
 		searchEl.value = cobLabel(rec);
 		var dd = cobEl('bv_dropdown', idx);
@@ -6198,6 +6211,33 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	// travels with whichever COB is picked (see collectBaaLines()).
 	async function cobRestoreLine(idx, line) {
 		await cobSelectById(idx, line.budget_line_item_id, line);
+	}
+
+	// Pick a line's account by its account code (the petty cash replenishment RFA: the PCVs' expense accounts) — nothing happens when the code isn't among the approved COE accounts.
+	async function cobSelectByCode(idx, code, title) {
+		if (!cobEl('bv_search', idx)) return;
+		await cobLoad(idx);
+		var rec = (COB_DATA[idx] || []).find(function(r) { return String(r.account_code || '').trim() === String(code).trim(); });
+		if (rec) { cobSelect(idx, rec); return; }
+		// Not an approved COE account (no budget line item): still show the account the PCVs used, with Available Amount 0.00 —
+		// nothing is picked (no budget line item to draw on), so the line is flagged when the request is submitted.
+		var searchEl = cobEl('bv_search', idx);
+		if (searchEl) {
+			searchEl.value = title ? code + ' - ' + title : code;
+			searchEl.classList.add('error');
+			// A visible warning in the block's header (above the fields, so the row stays aligned); cleared once a real account is picked (cobSelect()).
+			var head = searchEl.closest('.project-block') && searchEl.closest('.project-block').querySelector('.form-group');
+			if (head && !head.querySelector('.cob-nobudget[data-idx="' + idx + '"]')) {
+				var warn = document.createElement('p');
+				warn.className = 'input-hint cob-nobudget';
+				warn.dataset.idx = idx;
+				warn.style.cssText = 'color:#B45309;font-weight:600;';
+				warn.textContent = '\u26A0 No approved budget for account ' + code + ' — Available Amount is 0.00. Pick an account that has a budget, or have Budget add this one.';
+				head.appendChild(warn);
+			}
+		}
+		var proposedEl = cobEl('proposed_amount', idx);
+		if (proposedEl) proposedEl.value = baaFormatAmt(0);
 	}
 
 	// Select a saved line's COB by id (edit mode, "generate from a parent CBA"). It is taken from the line's list
@@ -7118,7 +7158,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		row.innerHTML =
 			'<div class="form-group">' +
 			'<label class="sdoc-label">' + (docLabel ? escSdoc(docLabel) : 'Attach File') +
-			' <span class="required">*</span></label>' +
+			'</label>' +
 			'<div class="sdoc-dropzone" id="sdoc_dz_' + idx + '"' +
 			' ondragover="sdocDragOver(event,' + idx + ')"' +
 			' ondragleave="sdocDragLeave(event,' + idx + ')"' +
@@ -7759,13 +7799,7 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		// Supporting documents are required on create only — an existing
 		// allocation being edited may already have its documents attached
 		// (or intentionally removed via workflow), so don't block updates.
-		if (!CBA_EDIT_MODE && getSupportingDocs().length === 0) {
-			await cbaNotify('Supporting Document Required',
-				'Please attach at least one supporting document before submitting.', 'warning');
-			sdocFlagMissing();
-			return;
-		}
-
+		
 		var req = parseFloat(document.getElementById('requested_amount_raw').value) || 0;
 		var alloc = parseFloat(document.getElementById('allocated_amount_raw').value) || 0;
 		if (alloc > req && alloc > 0) {
@@ -8111,6 +8145,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 	var CBA_OPEN_DIRECT_COE = false;
 	var CBA_OPEN_REQUESTED_AMOUNT = 0;
 	var CBA_OPEN_PAYEE = '';
+	var CBA_OPEN_NO_CHECKLIST = false;   // cbaModal.open(null, { hideChecklist: true }) — petty cash RFAs (establishing a fund / a replenishment) have no Requirements Checklist
+	var CBA_OPEN_COE_LINES = [];   // cbaModal.open(null, { directCoe, coeLines: [{ code, amount }] }) — one Direct COE block per account code (the petty cash replenishment RFA: the PCVs' expense accounts)
+	var CBA_OPEN_DESCRIPTION = '';   // cbaModal.open(null, { description }) — prefilled Description (e.g. the petty cash replenishment RFA)
 
 	function cbaResetState() {
 		CBA_CREATED_AT = null;
@@ -8119,6 +8156,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 		CBA_OPEN_DIRECT_COE = false;
 		CBA_OPEN_REQUESTED_AMOUNT = 0;
 		CBA_OPEN_PAYEE = '';
+		CBA_OPEN_DESCRIPTION = '';
+		CBA_OPEN_COE_LINES = [];
+		CBA_OPEN_NO_CHECKLIST = false;
 		var descHintReset = document.getElementById('project_description_autofill_hint');
 		if (descHintReset) { descHintReset.style.display = 'none'; descHintReset.textContent = ''; }
 		CBA_REQ_RC = Object.assign({ rc_id: '', rc_code: '', rc_name: '', office_type: '' }, CBA_CONFIG.requestingRc || {});   // back to the user's own RC
@@ -8200,6 +8240,9 @@ include_once __DIR__.'/../readone/print-preview-readone.php';
 				CBA_OPEN_DIRECT_COE = !!(opts && opts.directCoe);
 				CBA_OPEN_REQUESTED_AMOUNT = (opts && Number(opts.requestedAmount)) || 0;
 				CBA_OPEN_PAYEE = (opts && typeof opts.payeeName === 'string') ? opts.payeeName.trim() : '';
+				CBA_OPEN_DESCRIPTION = (opts && typeof opts.description === 'string') ? opts.description.trim() : '';
+				CBA_OPEN_NO_CHECKLIST = !!(opts && opts.hideChecklist);
+				CBA_OPEN_COE_LINES = (opts && Array.isArray(opts.coeLines)) ? opts.coeLines.filter(function(l) { return l && l.code; }) : [];
 
 				// create or edit — decided here, before cbaBoot() reads it. The markup was just reset to the server's
 				// "create" rendering, so the edit-only parts are switched on (or left off) now.

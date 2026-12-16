@@ -80,8 +80,10 @@
 .pcf-info-row dd { margin:0;color:var(--afims-text, #1A1B21); }
 
 /* Supporting documents */
-.pcf-doc-row { display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:10px; }
-.pcf-doc-remove { height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
+.pcf-doc-row { display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:start;margin-bottom:10px; }
+/* align-items:start, not end: the upload status line under the File input makes that column taller, which with `end` dropped Document Name below File.
+   The remove button's margin-top lines it up with the inputs (label height + gap). */
+.pcf-doc-remove { margin-top:19px;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
     background:var(--afims-surface, #FFFFFF);color:var(--afims-danger, #DC3545);cursor:pointer;font-size:14px;font-weight:600; }
 .pcf-doc-status { font-size:11px;margin:0; }
 .pcf-doc-status.ok  { color:var(--afims-success, #11A752); }
@@ -266,6 +268,19 @@ function pcf_officerOptions() {
     ).join('');
 }
 
+/* Re-reads the eligible custodians. The list is fetched once at page load, so without this an officer who has since been given a
+   fund (or whose fund was closed) would still be offered / missing until a full reload. Called each time the Establish modal opens.
+   The picker is rebuilt only if nothing has been chosen yet. */
+async function pcf_refreshOfficers() {
+    try {
+        const json = await pcf_api('/accountable-officers/all?status=ACTIVE&with_accountability=1&without_petty_cash_fund=1');
+        pcf_officers = json.data ?? [];
+        const sel = $pcf('pcf-officer');
+        if (sel.value) return;
+        sel.innerHTML = '<option value="">Select an accountable officer…</option>' + pcf_officerOptions();
+    } catch (e) { /* keep the list already loaded */ }
+}
+
 /* The one officer the server-side filter legitimately hides from an EDIT: the fund's own custodian.
    They hold a fund — this one — so ?without_petty_cash_fund=1 drops them, and the select would open
    with nothing chosen and quietly re-save under whoever the user picked instead. Put them back (once)
@@ -298,6 +313,7 @@ function pcf_fillModalLookups() {
 /* ── Open / close ──────────────────────────────────────────── */
 function pcf_openModal(mode, row = null) {
     pcf_showErr('');
+    if (mode === 'add') pcf_refreshOfficers();
     $pcf('pcf-mode').value = mode;
     $pcf('pcf-id').value   = row?.petty_cash_fund_id ?? '';
     $pcf('pcf-node-id').value = row?.multiple_node_id ?? '';

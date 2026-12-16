@@ -310,7 +310,7 @@ $_pcvf_api = Config('API.FIMS_URL');
                         <label id="pcvf-vat-exclusive" onclick="pcvf_vatSetType('exclusive')" title="VAT is added on top of the gross">Exclusive</label>
                         <label id="pcvf-vat-none" onclick="pcvf_vatSetType('none')" title="No VAT applies to this transaction">Non-VAT / No VAT</label>
                     </div></div>
-                    <div class="pcvf-vat-wh">
+                    <div class="pcvf-vat-wh" id="pcvf-vat-wh" style="display:none;">
                         <div class="pcvm-group" style="margin-bottom:0">
                             <label class="pcvm-label">Withholding VAT rate (%) <span style="font-weight:400;color:var(--afims-text-muted, #62657E);">— optional</span></label>
                             <input type="number" class="pcvm-input" id="pcvf-vat-rate" min="0" max="100" step="0.01" placeholder="e.g. 5" oninput="pcvf_vatRateInput(this.value)">
@@ -590,7 +590,7 @@ function pcvf_withholdingVat() {
 }
 function pcvf_vatSetType(type) {
     pcvf_vatType = ['inclusive', 'exclusive', 'none'].includes(type) ? type : 'inclusive';
-    if (pcvf_vatType === 'none') { pcvf_vatRate = 0; const el = document.getElementById('pcvf-vat-rate'); if (el) el.value = ''; }
+    pcvf_vatRate = 0;   // this section only gives the tax base — what is withheld is entered as ATC rows (e.g. WV020 Final Withholding VAT) below
     ['inclusive', 'exclusive', 'none'].forEach(t => document.getElementById('pcvf-vat-' + t)?.classList.toggle('active', t === pcvf_vatType));
     const rateEl = document.getElementById('pcvf-vat-rate');
     if (rateEl) rateEl.disabled = pcvf_vatType === 'none';
@@ -808,8 +808,7 @@ function pcvf_dedCalculate() {
     document.getElementById('pcvf-vat-wamt').value = wvat > 0 ? pcvf_money(wvat).replace('₱', '') : '';
     document.getElementById('pcvf-vat-hint').textContent = pcvf_vatType === 'none'
         ? 'No VAT applies — Tax base = Gross, nothing withheld.'
-        : (pcvf_vatType === 'inclusive' ? 'Tax base = Gross ÷ 1.12' : 'Tax base = Gross (VAT is added on top)')
-          + (pcvf_vatRate > 0 ? ` · Withholding VAT = Tax base × ${pcvf_vatRate}%` : ' · enter a Withholding VAT rate to deduct it');
+        : (pcvf_vatType === 'inclusive' ? 'Tax base = Gross ÷ 1.12 — the base every ATC row below withholds on.' : 'Tax base = Gross (VAT is added on top) — the base every ATC row below withholds on.');
 
     document.getElementById('pcvv-res-ewt').textContent   = pcvf_money(ewt);
     document.getElementById('pcvv-res-vat').textContent   = pcvf_money(wvat);
@@ -1027,6 +1026,23 @@ function pcvf_aeCollect() {
    tagged data-auto and refreshed whenever an amount changes; a line you add by hand (no tag) is never touched. Everything stays editable. */
 let pcvf_fund = {};   // the fund this voucher is recorded against — set by pcvf_openAdd(ctx)
 
+/* An auto-built line (Withholding VAT, an ATC row, an Other Deduction) is known by its account CODE only. Look the account up once (code -> id + title) so the line
+   shows "code — title" and carries its id like a picked account, instead of a bare code. Re-runs the sync when the answer arrives. */
+const pcvf_acctCache = {};   // code -> account object | false (not found) | 'pending'
+function pcvf_acctByCode(code) {
+    const c = String(code || '').trim();
+    if (!c) return null;
+    const hit = pcvf_acctCache[c];
+    if (hit === 'pending' || hit === false) return null;
+    if (hit) return hit;
+    pcvf_acctCache[c] = 'pending';
+    pcvf_api('/accounting/coa/search?q=' + encodeURIComponent(c) + '&limit=10')
+        .then(j => { pcvf_acctCache[c] = (j.data ?? []).find(a => String(a.account_code) === c) || false; })
+        .catch(() => { pcvf_acctCache[c] = false; })
+        .finally(() => { if (pcvf_acctCache[c]) pcvf_dedCalculate(); });
+    return null;
+}
+
 function pcvf_aeUpsertAuto(key, d) {
     const tbody = document.getElementById('pcvf-ae-tbody');
     let tr = [...tbody.children].find(r => r.dataset.auto === key);
@@ -1038,6 +1054,10 @@ function pcvf_aeUpsertAuto(key, d) {
             account_id: tr.querySelector('.pcvf-ae-account-id').value, account_code: tr.querySelector('.pcvf-ae-account-code').value,
             account_title: ti(tr.querySelector('.pcvf-ae-coa-search').value),
             sl_code: tr.querySelector('.pcvf-ae-sl-code').value, sl_title: ti(tr.querySelector('.pcvf-ae-sl-search').value) };
+    }
+    if (d.account_code && !d.account_id) {
+        const a = pcvf_acctByCode(d.account_code);
+        if (a) d = { ...d, account_id: a.account_id, account_title: d.account_title || a.account_title };
     }
     const label = d.sl_code ? (d.sl_title ? `${d.sl_code} — ${d.sl_title}` : d.sl_code)
         : d.account_code ? (d.account_title ? `${d.account_code} — ${d.account_title}` : d.account_code) : '';
