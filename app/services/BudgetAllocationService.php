@@ -366,6 +366,11 @@ class BudgetAllocationService
                 $data['file_attachments'] = (new FileUploadServices())->attachmentsFor($data['multiple_node_id'] ?? null);
             }
             // a payroll RFA (Payroll Management → Create RFA, fims.payroll_periods.rfa_allocation_id): the form hides its Requirements Checklist
+            // a Petty Cash RFA (the one that funds a fund's establishment, or a replenishment's): no Requirements Checklist either — the FMD review hides it
+            $data['is_petty_cash'] = (bool) App\ExecuteScalar(
+                "SELECT 1 WHERE EXISTS (SELECT 1 FROM fims.petty_cash_funds WHERE allocation_id = {$id}) OR EXISTS (SELECT 1 FROM fims.petty_cash_replenishments WHERE allocation_id = {$id})",
+                'DB'
+            );
             $data['payroll_period_id'] = App\ExecuteScalar("SELECT payroll_period_id FROM fims.payroll_periods WHERE rfa_allocation_id = {$id} LIMIT 1", 'DB') ?: null;
 
             return ['success' => true, 'data' => $data];
