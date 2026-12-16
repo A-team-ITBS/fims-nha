@@ -195,6 +195,60 @@ already ran on the real one. For the same reason do not follow it with `npm run 
 database (the normal installer would run every file again); add later SQL files there by hand with
 `psql`.
 
+### Rebuild the live database but keep the user accounts (`npm run resurrect`)
+
+```bash
+npm run resurrect      # = node resurrect.js
+```
+
+For when the database in use has to be rebuilt from the current SQL (new tables, new seed data) **without
+losing the `uac` data** (users, user levels, permissions, departments, positions ...). It asks host, port,
+username, password and the database name (default `fims`) **once**, shows the plan, and only goes on if you
+answer yes (default: No):
+
+1. **Backup file:** `pg_dump` of the whole live database to `_backups/backup-fims-001_<date>_<time>.sql`
+   (plain SQL; the folder is git-ignored). If this fails nothing has been touched yet.
+2. **Renames** `fims` to `backup-fims-001` (`-002`, `-003` ... if that name is taken). Everyone connected to
+   it is disconnected — a running app gets errors until step 4 is done.
+3. **Deletes every `.sql` file in `_assets/sql-consolidated/`** (`by-phase/` and `by-schema/`, also a file you put
+   there by hand — the installer runs everything in `by-phase/`) and generates the consolidated SQL anew
+   (= `node consolidate_sql.js --clean`; with npm: `npm run sql-consolidated -- --clean`). The plan shows how many files will be deleted. Plain
+   `npm run sql-consolidated` is unchanged: it only replaces the files it generated itself.
+4. Creates a new empty `fims` and runs the 9 `by-phase/` files in it (= `npm run install-consolidated`).
+5. Copies the **data** of the `uac` schema from `backup-fims-001` into the new `fims`, replacing the `uac` seed
+   rows, then checks that every copied table has the same row count. Sequences are not lowered below what
+   the backup had, so ids that were used before are not handed out again.
+
+- **The old database is never changed.** `backup-fims-001` is the old `fims` renamed, `uac` included: the
+  copy only *reads* from it, and every write (delete of the seed rows, load, sequence fix) goes to the new
+  `fims`. The backup file is a second copy taken just before the rename.
+- **Only `uac` data comes across.** Everything else the old database held (`fims.*` transactions ...) stays
+  in `backup-fims-001` and in the backup file — it is not copied.
+- **Restore the backup file** into an empty database with `psql`:
+  `createdb backup_restored` then `psql -d backup_restored -f _backups/<file>.sql`. (The file is made by the
+  `pg_dump` on your machine; if the server is older than 17 the one line `SET transaction_timeout = 0;` that a
+  pg_dump 17 writes is blanked out, otherwise the server would refuse the file.)
+- Step 5 is one transaction: if it fails (typically a `uac` column the backup has and the new structure does
+  not) nothing is changed in the new `uac`, and the error is printed. It does not use `TRUNCATE`: other
+  schemas hold foreign keys into `uac` (`fims.* -> uac.users / departments / offices`), so `TRUNCATE ... CASCADE`
+  would empty seeded `fims` tables. It switches foreign-key triggers off for that transaction instead —
+  **the database user must be a superuser** (same as `--disable-triggers` in the other restore commands).
+- If anything fails after the rename, it tells you the old data is safe in `backup-fims-NNN` and asks whether to
+  **roll back** (drop the half-built new `fims`, rename the backup back). Default Yes when the failure was
+  before the copy, No when only the copy failed.
+- If `fims` does not exist there is nothing to back up: it stops and points you to `npm run install-consolidated`.
+- Needs `psql` and `pg_dump` (same lookup as the installer: `PATH`, or `PSQL_PATH` / `PG_DUMP_PATH`, or it asks).
+  A `pg_dump` older than the server is refused by pg_dump itself — then step 1 stops before anything is changed.
+- `.sql_run_history.json` is not read or written.
+
+**Verified 2026-12-16** on a throwaway Postgres 16 (not the Docker `fims-nha-postgres`), with pg_dump/psql 17:
+a snapshot of every table's rows (md5) and every sequence taken before the run was **identical** to the
+renamed `backup-fims-001` afterwards (290 lines, `uac` included), and identical to a fresh database restored
+from the backup file with `psql`. In the new `fims` the 30 `uac` tables equal the old ones, the other 125
+tables have the same row counts as a fresh install, and every `uac` sequence hands out the same next id.
+Also: rename while a client was connected, copy failure with and without rollback, failure before the new
+database exists, a failing pg_dump (aborts before the rename), answering No, a database that does not exist.
+
 ### Check the consolidated files without any database of yours
 
 Run in Git Bash; needs Docker. This uses a throwaway Postgres container that is deleted afterwards:

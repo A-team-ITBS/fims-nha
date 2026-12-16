@@ -58,6 +58,9 @@ const EXCLUDED_SQL_DIR_NAMES = new Set([
     '05 - maintenance'
 ]);
 
+// Where consolidate_sql.js (npm run sql-consolidated) writes the files install-consolidated / resurrect run.
+const CONSOLIDATED_BY_PHASE_DIR = path.join(process.cwd(), '_assets', 'sql-consolidated', 'by-phase');
+
 async function walkFiles(rootDir, shouldIncludeFile, shouldSkipDir) {
     const results = [];
     async function walk(currentDir) {
@@ -292,7 +295,7 @@ async function resolvePgDumpCommand(psqlCommand) {
     return trimmed;
 }
 
-async function promptPostgresConfig() {
+async function promptPostgresConfig({ defaultDatabase = 'health_sync_db' } = {}) {
     const answers = await inquirer.prompt([
         {
             type: 'input',
@@ -323,7 +326,7 @@ async function promptPostgresConfig() {
             type: 'input',
             name: 'database',
             message: 'Database name:',
-            default: 'health_sync_db'
+            default: defaultDatabase
         }
     ]);
 
@@ -463,6 +466,25 @@ async function getSqlFiles(sqlRoot) {
 
     sqlFiles.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
     return sqlFiles;
+}
+
+// Runs consolidate_sql.js — the same thing as `npm run sql-consolidated`. Files only: no database is contacted.
+// clean = also delete .sql files in the output folders that this script did not generate (npm run resurrect).
+async function refreshConsolidatedSql({ clean = false } = {}) {
+    const consolidateScript = path.join(process.cwd(), 'consolidate_sql.js');
+    if (!await fs.pathExists(consolidateScript)) {
+        throw new Error(`--consolidated requires consolidate_sql.js at repo root.`);
+    }
+    console.log(chalk.cyan('Refreshing consolidated SQL files...'));
+    const { code, stderr } = await spawnAsync(
+        process.execPath,
+        clean ? [consolidateScript, '--clean'] : [consolidateScript],
+        { stdio: ['ignore', 'ignore', 'pipe'], env: process.env }
+    );
+    if (code !== 0) {
+        throw new Error(`consolidate_sql.js failed: ${(stderr || '').trim()}`);
+    }
+    console.log(chalk.green('Consolidated SQL refreshed.'));
 }
 
 function escapeSqlLiteral(value) {
@@ -693,7 +715,9 @@ async function ensureDatabaseReady(psqlCommand, pg) {
 // consolidated = the by-phase files written by consolidate_sql.js. That is a FRESH-database install: no "all / only new"
 // question (always all), and .sql_run_history.json is neither read nor written — that file is one list for the whole
 // machine, not per database, so a run against some other database must not mark files as "already run" for the real one.
-async function runSqlFiles(sqlFiles, pg, psqlCommand, { consolidated = false } = {}) {
+// assumeYes = skip the "Run N SQL file(s) against ...?" question, for a caller (npm run resurrect) that has already
+// asked the user to confirm a plan covering this run.
+async function runSqlFiles(sqlFiles, pg, psqlCommand, { consolidated = false, assumeYes = false } = {}) {
     if (sqlFiles.length === 0) {
         console.log(chalk.yellow('No SQL files found to execute.'));
         return;
@@ -743,16 +767,18 @@ async function runSqlFiles(sqlFiles, pg, psqlCommand, { consolidated = false } =
         console.log(chalk.cyan(`${filesToRun.length} new SQL file(s) will be run.`));
     }
 
-    const { confirmSql } = await inquirer.prompt([
-        {
-            type: 'confirm',
-            name: 'confirmSql',
-            message: `Run ${filesToRun.length} SQL file(s) against ${pg.user}@${pg.host}:${pg.port}/${pg.database}?`,
-            default: true
-        }
-    ]);
+    if (!assumeYes) {
+        const { confirmSql } = await inquirer.prompt([
+            {
+                type: 'confirm',
+                name: 'confirmSql',
+                message: `Run ${filesToRun.length} SQL file(s) against ${pg.user}@${pg.host}:${pg.port}/${pg.database}?`,
+                default: true
+            }
+        ]);
 
-    if (!confirmSql) return;
+        if (!confirmSql) return;
+    }
 
     if (runMode === 'all') {
         await ensureDatabaseReady(psqlCommand, pg);
@@ -1535,22 +1561,9 @@ async function main() {
         if (args.consolidated) {
             // Consolidated mode: the by-phase files written by consolidate_sql.js, in installer order.
             // Regenerate first so we never run a stale snapshot.
-            const consolidateScript = path.join(process.cwd(), 'consolidate_sql.js');
-            if (!await fs.pathExists(consolidateScript)) {
-                throw new Error(`--consolidated requires consolidate_sql.js at repo root.`);
-            }
-            console.log(chalk.cyan('Refreshing consolidated SQL files...'));
-            const { code, stderr } = await spawnAsync(
-                process.execPath,
-                [consolidateScript],
-                { stdio: ['ignore', 'ignore', 'pipe'], env: process.env }
-            );
-            if (code !== 0) {
-                throw new Error(`consolidate_sql.js failed: ${(stderr || '').trim()}`);
-            }
-            console.log(chalk.green('Consolidated SQL refreshed.'));
+            await refreshConsolidatedSql();
 
-            sqlRoots = [path.join(process.cwd(), '_assets', 'sql-consolidated', 'by-phase')];
+            sqlRoots = [CONSOLIDATED_BY_PHASE_DIR];
         } else {
             // Default: scan _assets/sql, then append system-specific SQL folders.
             // Each folder is sorted internally (numeric) and kept grouped in this order.
@@ -1596,7 +1609,28 @@ async function main() {
     console.log(chalk.green('Done.'));
 }
 
-main().catch((error) => {
-    console.error(chalk.red(`Error: ${error.message}`));
-    process.exit(1);
-});
+// `node install_system.js` runs the installer; `require('./install_system')` (npm run resurrect) only borrows the helpers.
+if (require.main === module) {
+    main().catch((error) => {
+        console.error(chalk.red(`Error: ${error.message}`));
+        process.exit(1);
+    });
+}
+
+module.exports = {
+    CONSOLIDATED_BY_PHASE_DIR,
+    isMaintenanceFile,
+    spawnAsync,
+    resolvePsqlCommand,
+    resolvePgDumpCommand,
+    promptPostgresConfig,
+    getSqlFiles,
+    refreshConsolidatedSql,
+    escapeSqlLiteral,
+    quotePgIdent,
+    runPsqlCommand,
+    resolveMaintenanceDatabase,
+    databaseExists,
+    runSqlFiles,
+    stripUnsupportedDumpPreamble
+};
