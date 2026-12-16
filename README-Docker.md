@@ -151,9 +151,9 @@ docker-compose exec -T postgres psql -U postgres -d fims < your_dump.sql
 (This loads into the **dockerized** Postgres on 5433 regardless of what `.env` points the app at —
 adjust `DB_HOST`/`DB_PORT` to match if you want the app to see this data.)
 
-> There is no consolidated single-file SQL build checked into this repo right now
-> (`_assets/sql-consolidated/` exists but is empty, and the `consolidate_sql.js` script it depends
-> on isn't present) — use the installer above, not a hand-picked file from that folder.
+> `npm run sql-consolidated` writes a consolidated copy of the SQL into `_assets/sql-consolidated/`
+> (files only — it does not touch any database; see `_assets/sql/README.md`). That folder is for
+> reading; to load the database use the installer above, not a hand-picked file from it.
 
 ## Common commands
 

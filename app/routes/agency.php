@@ -16,7 +16,7 @@ use PHPMaker2024\FIMS\Service\AgencyServices;
 //  GET    /agency/read/{id}    Read one
 //  POST   /agency/add          Create
 //  PATCH  /agency/update/{id}  Update
-//  DELETE /agency/delete/{id}  Delete (hard delete — no deleted_at column; refused while a fund record names the agency)
+//  DELETE /agency/delete/{id}  Delete (SOFT delete — only sets deleted_at; refused while a fund record names the agency)
 //
 // The Funding Agency page (Agency -> General Ledger -> Subsidiary Ledger) — all JWT:
 //  GET    /agency/register                 The register: ?search & status (active|inactive|all) & page & limit; rows carry the agency's GL / SL account (gl_account_*, sl_account_*) + fund_count, and a summary

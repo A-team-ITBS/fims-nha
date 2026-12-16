@@ -6,7 +6,7 @@ use PHPMaker2024\FIMS\Service\FarReportService;
 use PHPMaker2024\FIMS\Service\GlobalService;
 
 // DBM Financial Accountability Reports — read-only. See FarReportService for where each figure comes from,
-// and FAR-ERD.md (repo root) for the tables behind them.
+// and system_docs/general/FAR-ERD.md for the tables behind them.
 //
 //   GET /far_report/far1   ?fiscal_year=2026
 //   GET /far_report/far1a  ?fiscal_year=2026

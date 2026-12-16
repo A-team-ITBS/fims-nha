@@ -690,7 +690,10 @@ async function ensureDatabaseReady(psqlCommand, pg) {
     console.log(chalk.yellow(`Recreated database ${pg.database}.`));
 }
 
-async function runSqlFiles(sqlFiles, pg, psqlCommand) {
+// consolidated = the by-phase files written by consolidate_sql.js. That is a FRESH-database install: no "all / only new"
+// question (always all), and .sql_run_history.json is neither read nor written — that file is one list for the whole
+// machine, not per database, so a run against some other database must not mark files as "already run" for the real one.
+async function runSqlFiles(sqlFiles, pg, psqlCommand, { consolidated = false } = {}) {
     if (sqlFiles.length === 0) {
         console.log(chalk.yellow('No SQL files found to execute.'));
         return;
@@ -700,18 +703,27 @@ async function runSqlFiles(sqlFiles, pg, psqlCommand) {
 
     console.log(chalk.cyan(`Found ${sqlFiles.length} SQL file(s) to execute.`));
 
-    const { runMode } = await inquirer.prompt([
-        {
-            type: 'list',
-            name: 'runMode',
-            message: 'How do you want to run the SQL files?',
-            choices: [
-                { name: `Run ALL SQL files (${sqlFiles.length} file(s))`, value: 'all' },
-                { name: 'Run only NEW SQL files (skip already-executed ones)', value: 'new' },
-                { name: 'Cancel', value: 'cancel' }
-            ]
-        }
-    ]);
+    let runMode;
+    if (consolidated) {
+        console.log(chalk.yellow(
+            'Consolidated install: runs every file in order on a FRESH database. A database that does not exist yet is created; ' +
+            'if it already exists you are asked before it is dropped and recreated. The run history is not used.'
+        ));
+        runMode = 'all';
+    } else {
+        ({ runMode } = await inquirer.prompt([
+            {
+                type: 'list',
+                name: 'runMode',
+                message: 'How do you want to run the SQL files?',
+                choices: [
+                    { name: `Run ALL SQL files (${sqlFiles.length} file(s))`, value: 'all' },
+                    { name: 'Run only NEW SQL files (skip already-executed ones)', value: 'new' },
+                    { name: 'Cancel', value: 'cancel' }
+                ]
+            }
+        ]));
+    }
 
     if (runMode === 'cancel') return;
 
@@ -789,9 +801,12 @@ async function runSqlFiles(sqlFiles, pg, psqlCommand) {
             process.stdout.write(chalk.green('OK') + '\n');
 
             // Record this file as executed so it is skipped in future "new only" runs
-            const rel = path.relative(process.cwd(), filePath);
-            history[rel] = new Date().toISOString();
-            await saveSqlHistory(history);
+            // (not for a consolidated install — see the note above runSqlFiles).
+            if (!consolidated) {
+                const rel = path.relative(process.cwd(), filePath);
+                history[rel] = new Date().toISOString();
+                await saveSqlHistory(history);
+            }
         } catch (error) {
             if (error && error.code === 'ENOENT') {
                 throw new Error("psql not found. Install PostgreSQL client tools (psql) or set `PSQL_PATH` to the full path of psql/psql.exe.");
@@ -1518,7 +1533,7 @@ async function main() {
 
         let sqlRoots;
         if (args.consolidated) {
-            // Consolidated mode: 10 pre-merged per-schema files.
+            // Consolidated mode: the by-phase files written by consolidate_sql.js, in installer order.
             // Regenerate first so we never run a stale snapshot.
             const consolidateScript = path.join(process.cwd(), 'consolidate_sql.js');
             if (!await fs.pathExists(consolidateScript)) {
@@ -1567,7 +1582,7 @@ async function main() {
             const nonMaintenance = sqlFiles.filter((f) => !isMaintenanceFile(f));
             sqlFiles = [...nonMaintenance, ...maintenance];
 
-            await runSqlFiles(sqlFiles, pgConfig, psqlCommand);
+            await runSqlFiles(sqlFiles, pgConfig, psqlCommand, { consolidated: args.consolidated });
         }
         console.log();
     }

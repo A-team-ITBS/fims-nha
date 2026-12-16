@@ -12,6 +12,52 @@ use PHPMaker2024\FIMS as App;
  */
 class UserAccessService
 {
+    /**
+     * Normalise the Division (users.sub_department): trimmed, NULL when empty, and
+     * NULL whenever the user has no Department (users.rc_id) — a Division only
+     * makes sense inside a Department. A Division is the unit_id of a Division row of
+     * fims.rc_division_section whose rc_id is the Department, so anything else is refused.
+     */
+    private static function cleanSubDepartment($value, $rcId)
+    {
+        $value = trim((string)($value ?? ''));
+        if ($value === '' || $rcId === null) {
+            return null;
+        }
+        $isChild = App\ExecuteScalar(
+            "SELECT COUNT(*) FROM fims.rc_division_section WHERE unit_type = 'Division' AND unit_id = " . App\QuotedValue($value, App\DataType::STRING, "DB") .
+            " AND rc_id = " . App\QuotedValue($rcId, App\DataType::STRING, "DB"),
+            "DB"
+        );
+        if (!$isChild) {
+            throw new \InvalidArgumentException("Selected division was not found under the selected department");
+        }
+        return $value;
+    }
+
+    /**
+     * Normalise the Group (users.sub_group): trimmed, NULL when empty, and NULL whenever the
+     * user has no Division (users.sub_department) — a Group only makes sense inside a Division.
+     * A Group is the unit_id of a Section row of fims.rc_division_section whose
+     * parent_unit_id is the Division, so anything else is refused.
+     */
+    private static function cleanSubGroup($value, $subDepartment)
+    {
+        $value = trim((string)($value ?? ''));
+        if ($value === '' || $subDepartment === null) {
+            return null;
+        }
+        $isChild = App\ExecuteScalar(
+            "SELECT COUNT(*) FROM fims.rc_division_section WHERE unit_type = 'Section' AND unit_id = " . App\QuotedValue($value, App\DataType::STRING, "DB") .
+            " AND parent_unit_id = " . App\QuotedValue($subDepartment, App\DataType::STRING, "DB"),
+            "DB"
+        );
+        if (!$isChild) {
+            throw new \InvalidArgumentException("Selected group was not found under the selected division");
+        }
+        return $value;
+    }
+
     public function createUser($data)
     {
         try {
@@ -29,6 +75,8 @@ class UserAccessService
             $suffix = trim($data['suffix'] ?? '') ?: null;
             $mobileNumber = trim($data['mobile_number'] ?? '') ?: null;
             $rcId = trim($data['rc_id'] ?? '') ?: null;
+            $subDepartment = self::cleanSubDepartment($data['sub_department'] ?? null, $rcId);
+            $subGroup = self::cleanSubGroup($data['sub_group'] ?? null, $subDepartment);
             $positionId = empty($data['position_id']) ? null : $data['position_id'];
             $isActive = array_key_exists('is_active', $data) ? App\ConvertToBool($data['is_active']) : true;
 
@@ -85,7 +133,7 @@ class UserAccessService
                 $sql = "INSERT INTO users (
                         username, email, password_hash, employee_id,
                         first_name, middle_name, last_name, suffix, mobile_number,
-                        is_active, rc_id, position_id, date_created
+                        is_active, rc_id, sub_department, sub_group, position_id, date_created
                     ) VALUES (" .
                     App\QuotedValue($username, App\DataType::STRING, "DB") . ", " .
                     App\QuotedValue($email, App\DataType::STRING, "DB") . ", " .
@@ -98,6 +146,8 @@ class UserAccessService
                     $nullableString($mobileNumber) . ", " .
                     App\QuotedValue($isActive ? "1" : "0", App\DataType::BOOLEAN, "DB") . ", " .
                     $nullableString($rcId) . ", " .
+                    $nullableString($subDepartment) . ", " .
+                    $nullableString($subGroup) . ", " .
                     $nullableNumber($positionId) .
                     ", CURRENT_TIMESTAMP)";
                 App\Execute($sql, "DB");
@@ -144,6 +194,8 @@ class UserAccessService
             $suffix = trim($data['suffix'] ?? '') ?: null;
             $mobileNumber = trim($data['mobile_number'] ?? '') ?: null;
             $rcId = trim($data['rc_id'] ?? '') ?: null;
+            $subDepartment = self::cleanSubDepartment($data['sub_department'] ?? null, $rcId);
+            $subGroup = self::cleanSubGroup($data['sub_group'] ?? null, $subDepartment);
             $positionId = empty($data['position_id']) ? null : $data['position_id'];
             $isActive = array_key_exists('is_active', $data) ? App\ConvertToBool($data['is_active']) : true;
 
@@ -205,6 +257,8 @@ class UserAccessService
                 "mobile_number = " . $nullableString($mobileNumber),
                 "is_active = " . App\QuotedValue($isActive ? "1" : "0", App\DataType::BOOLEAN, "DB"),
                 "rc_id = " . $nullableString($rcId),
+                "sub_department = " . $nullableString($subDepartment),
+                "sub_group = " . $nullableString($subGroup),
                 "position_id = " . $nullableNumber($positionId),
             ];
             if ($password !== '') {

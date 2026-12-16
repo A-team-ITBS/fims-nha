@@ -1532,7 +1532,7 @@ $apiBase = Config('API.FMD_URL');
 			if (draftBtn) draftBtn.style.display = 'none';
 		} else {
 			// Default supporting document rows (create mode only)
-			addSupportingDocRow('Memo Proposal');
+			// (no default / required supporting document)
 		}
 	});
 
@@ -1816,7 +1816,7 @@ $apiBase = Config('API.FMD_URL');
 					att.file_meta.view_url);
 			});
 		} else {
-			addSupportingDocRow('Memo Proposal');
+			// (no default / required supporting document)
 		}
 		if (a.multiple_node_id && g('multiple_node_id')) {
 			g('multiple_node_id').value = a.multiple_node_id;
@@ -4198,7 +4198,7 @@ $apiBase = Config('API.FMD_URL');
 		row.innerHTML =
 			'<div class="form-group">' +
 			'<label class="sdoc-label">' + (docLabel ? escSdoc(docLabel) : 'Attach File') +
-			' <span class="required">*</span></label>' +
+			'</label>' +
 			'<div class="sdoc-dropzone" id="sdoc_dz_' + idx + '"' +
 			' ondragover="sdocDragOver(event,' + idx + ')"' +
 			' ondragleave="sdocDragLeave(event,' + idx + ')"' +
@@ -4630,11 +4630,7 @@ $apiBase = Config('API.FMD_URL');
 		// Supporting documents are required on create only — an existing
 		// allocation being edited may already have its documents attached
 		// (or intentionally removed via workflow), so don't block updates.
-		if (!CBA_EDIT_MODE && getSupportingDocs().length === 0) {
-			alert('Please attach at least one supporting document before submitting.');
-			return;
-		}
-
+		
 		var req = parseFloat(document.getElementById('requested_amount_raw').value) || 0;
 		var alloc = parseFloat(document.getElementById('allocated_amount_raw').value) || 0;
 		if (alloc > req && alloc > 0) {
