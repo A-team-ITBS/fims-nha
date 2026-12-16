@@ -2,7 +2,8 @@
 /**
  * UAC - Position Management
  * Lists position categories and position templates, and lets an
- * administrator manage both directly.
+ * administrator manage both directly. The Positions list can be searched,
+ * filtered by category and paged (client side — all rows are rendered here).
  */
 namespace PHPMaker2024\FIMS;
 
@@ -45,8 +46,15 @@ $positions = ExecuteRowsAssociative("
 ", "DB");
 
 $positionsById = [];
+$positionCountByCategory = [];   // position_category_id => number of positions, for the category filter
+$positionsWithoutCategory = 0;
 foreach ($positions as $position) {
     $positionsById[$position['position_id']] = $position;
+    if ($position['position_category_id'] === null || $position['position_category_id'] === '') {
+        $positionsWithoutCategory++;
+    } else {
+        $positionCountByCategory[$position['position_category_id']] = ($positionCountByCategory[$position['position_category_id']] ?? 0) + 1;
+    }
 }
 $positionsByIdJson = json_encode($positionsById);
 
@@ -157,11 +165,22 @@ $canEditPosition = AllowEdit("positions");
             </div>
         </div>
         <div class="card-body">
-            <div class="input-group mb-3" style="max-width: 350px;">
-                <input type="text" id="positionSearchInput" class="form-control" placeholder="Search positions...">
-                <div class="input-group-append">
-                    <span class="input-group-text"><i class="fas fa-search"></i></span>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <div class="input-group" style="max-width: 350px;">
+                    <input type="text" id="positionSearchInput" class="form-control" placeholder="Search positions...">
+                    <div class="input-group-append">
+                        <span class="input-group-text"><i class="fas fa-search"></i></span>
+                    </div>
                 </div>
+                <select id="positionCategoryFilter" class="form-control" style="max-width: 260px;" aria-label="Filter positions by category">
+                    <option value="">All categories</option>
+                    <?php foreach ($categories as $category): ?>
+                    <option value="<?php echo $category['position_category_id']; ?>"><?php echo HtmlEncode($category['category_name']); ?> (<?php echo (int)($positionCountByCategory[$category['position_category_id']] ?? 0); ?>)</option>
+                    <?php endforeach; ?>
+                    <?php if ($positionsWithoutCategory > 0): ?>
+                    <option value="none">(No Category) (<?php echo $positionsWithoutCategory; ?>)</option>
+                    <?php endif; ?>
+                </select>
             </div>
             <div class="table-responsive">
                 <table id="positionsTable" class="table table-hover table-bordered text-nowrap">
@@ -179,7 +198,7 @@ $canEditPosition = AllowEdit("positions");
                     </thead>
                     <tbody>
                         <?php foreach ($positions as $position): ?>
-                        <tr>
+                        <tr class="position-row" data-category-id="<?php echo HtmlEncode((string)($position['position_category_id'] ?? '')); ?>">
                             <td><?php echo HtmlEncode($position['position_code']); ?></td>
                             <td><?php echo HtmlEncode($position['position_title']); ?></td>
                             <td><?php echo $position['category_name'] ? HtmlEncode($position['category_name']) : '—'; ?></td>
@@ -200,8 +219,34 @@ $canEditPosition = AllowEdit("positions");
                             </td>
                         </tr>
                         <?php endforeach; ?>
+                        <tr id="positionsEmptyRow" style="display:none;">
+                            <td colspan="8" class="text-center text-muted py-4"><?php echo count($positions) === 0 ? 'No positions have been added yet.' : 'No position matches the search or the category filter.'; ?></td>
+                        </tr>
                     </tbody>
                 </table>
+            </div>
+            <div class="app-table-pagination">
+                <small class="text-muted" id="positionPaginationInfo"></small>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <label class="mb-0 small text-muted" for="positionPageSize">Rows per page</label>
+                        <select id="positionPageSize" class="form-control form-control-sm" style="width: auto;">
+                            <option value="10">10</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                    </div>
+                    <div class="d-flex align-items-center app-table-pagination-controls">
+                        <button type="button" class="btn app-table-pager-btn" id="positionPrevPageBtn" aria-label="Previous page">
+                            <i class="fas fa-chevron-left"></i>
+                        </button>
+                        <div id="positionPageNumbers" class="d-flex align-items-center app-table-pagination-controls"></div>
+                        <button type="button" class="btn app-table-pager-btn" id="positionNextPageBtn" aria-label="Next page">
+                            <i class="fas fa-chevron-right"></i>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -387,16 +432,120 @@ document.addEventListener('DOMContentLoaded', function () {
     const categoriesById = <?php echo $categoriesByIdJson ?: '{}'; ?>;
     const positionsById = <?php echo $positionsByIdJson ?: '{}'; ?>;
 
-    // ── Position search / filter ──
+    // ── Position search + category filter + pagination ──
+    // The rows are rendered by PHP; filtering and paging only show / hide them, so each row's edit button keeps working on any page. Saving a position reloads
+    // the page, so the view (search text, category, rows per page, page) is kept in sessionStorage and restored — otherwise an edit made on page 3 would land you
+    // back on page 1 with the filter cleared.
+    const POSITION_VIEW_KEY = 'positionManagementView';
+    const POSITION_PAGE_SIZES = [10, 25, 50, 100];
     const positionSearchInput = document.getElementById('positionSearchInput');
+    const positionCategoryFilter = document.getElementById('positionCategoryFilter');
+    const positionPageSizeSelect = document.getElementById('positionPageSize');
+    const positionPaginationInfo = document.getElementById('positionPaginationInfo');
+    const positionPrevPageBtn = document.getElementById('positionPrevPageBtn');
+    const positionNextPageBtn = document.getElementById('positionNextPageBtn');
+    const positionPageNumbers = document.getElementById('positionPageNumbers');
+    const positionEmptyRow = document.getElementById('positionsEmptyRow');
+    let positionPage = 1;
+    let positionPageSize = 10;
+
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(POSITION_VIEW_KEY) || 'null');
+        if (saved) {
+            if (typeof saved.q === 'string' && positionSearchInput) positionSearchInput.value = saved.q;
+            if (typeof saved.cat === 'string' && positionCategoryFilter
+                && Array.prototype.some.call(positionCategoryFilter.options, function (o) { return o.value === saved.cat; })) {
+                positionCategoryFilter.value = saved.cat;
+            }
+            if (POSITION_PAGE_SIZES.indexOf(saved.size) !== -1) positionPageSize = saved.size;
+            if (saved.page > 0) positionPage = saved.page;
+        }
+    } catch (e) { /* no saved view */ }
+    if (positionPageSizeSelect) positionPageSizeSelect.value = String(positionPageSize);
+
+    // 1 … 4 5 6 … 12 — always the first and last page, the current page and its neighbours.
+    function positionPageList(current, total) {
+        if (total <= 7) {
+            return Array.from({ length: total }, function (_, i) { return i + 1; });
+        }
+        const pages = [1];
+        const from = Math.max(2, current - 1);
+        const to = Math.min(total - 1, current + 1);
+        if (from > 2) pages.push('…');
+        for (let p = from; p <= to; p++) pages.push(p);
+        if (to < total - 1) pages.push('…');
+        pages.push(total);
+        return pages;
+    }
+
+    function applyPositionView() {
+        const allRows = Array.from(document.querySelectorAll('#positionsTable tbody tr.position-row'));
+        const term = positionSearchInput ? positionSearchInput.value.trim().toLowerCase() : '';
+        const category = positionCategoryFilter ? positionCategoryFilter.value : '';
+        const matched = allRows.filter(function (row) {
+            const rowCategory = row.dataset.categoryId || '';
+            if (category === 'none' ? rowCategory !== '' : (category !== '' && rowCategory !== category)) return false;
+            return !term || row.textContent.toLowerCase().includes(term);
+        });
+
+        const totalPages = Math.max(1, Math.ceil(matched.length / positionPageSize));
+        if (positionPage > totalPages) positionPage = totalPages;
+        if (positionPage < 1) positionPage = 1;
+        const start = (positionPage - 1) * positionPageSize;
+        const end = start + positionPageSize;
+
+        allRows.forEach(function (row) { row.style.display = 'none'; });
+        matched.forEach(function (row, idx) {
+            row.style.display = (idx >= start && idx < end) ? '' : 'none';
+        });
+        if (positionEmptyRow) positionEmptyRow.style.display = matched.length === 0 ? '' : 'none';
+
+        if (positionPaginationInfo) {
+            const filtering = term !== '' || category !== '';
+            positionPaginationInfo.textContent = matched.length === 0
+                ? ''
+                : 'Showing ' + (start + 1) + '–' + Math.min(end, matched.length) + ' of ' + matched.length
+                    + (filtering ? ' (filtered from ' + allRows.length + ')' : '');
+        }
+        if (positionPrevPageBtn) positionPrevPageBtn.disabled = positionPage <= 1;
+        if (positionNextPageBtn) positionNextPageBtn.disabled = positionPage >= totalPages;
+        if (positionPageNumbers) {
+            positionPageNumbers.innerHTML = positionPageList(positionPage, totalPages).map(function (p) {
+                return p === '…'
+                    ? '<span class="text-muted px-1">…</span>'
+                    : '<button type="button" class="btn app-table-page-btn position-page-btn' + (p === positionPage ? ' is-active' : '') + '" data-page="' + p + '">' + p + '</button>';
+            }).join('');
+        }
+
+        try {
+            sessionStorage.setItem(POSITION_VIEW_KEY, JSON.stringify({ q: positionSearchInput ? positionSearchInput.value : '', cat: category, size: positionPageSize, page: positionPage }));
+        } catch (e) { /* storage unavailable */ }
+    }
+
     if (positionSearchInput) {
-        positionSearchInput.addEventListener('input', function () {
-            const term = this.value.toLowerCase();
-            document.querySelectorAll('#positionsTable tbody tr').forEach(function (row) {
-                row.style.display = row.textContent.toLowerCase().includes(term) ? '' : 'none';
-            });
+        positionSearchInput.addEventListener('input', function () { positionPage = 1; applyPositionView(); });
+    }
+    if (positionCategoryFilter) {
+        positionCategoryFilter.addEventListener('change', function () { positionPage = 1; applyPositionView(); });
+    }
+    if (positionPageSizeSelect) {
+        positionPageSizeSelect.addEventListener('change', function () {
+            positionPageSize = parseInt(this.value, 10) || 10;
+            positionPage = 1;
+            applyPositionView();
         });
     }
+    if (positionPrevPageBtn) positionPrevPageBtn.addEventListener('click', function () { positionPage--; applyPositionView(); });
+    if (positionNextPageBtn) positionNextPageBtn.addEventListener('click', function () { positionPage++; applyPositionView(); });
+    if (positionPageNumbers) {
+        positionPageNumbers.addEventListener('click', function (e) {
+            const btn = e.target.closest('.position-page-btn');
+            if (!btn) return;
+            positionPage = parseInt(btn.dataset.page, 10) || 1;
+            applyPositionView();
+        });
+    }
+    applyPositionView();
 
     function openModal(overlay, form, errorBox) {
         if (!overlay) return;

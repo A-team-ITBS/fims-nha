@@ -40,16 +40,20 @@ class BudgetReqService
      * sample_data/01 and seed_data/07 (a database that still has the old "Endorsed" name instead gets it
      * renamed by alter_table/60 — see REVIEW_STEPS' own doc comment below).
      *
-     * There is no separate "Endorsed" status any more — 'For Endorsement' now plays that exact role (the Budget
-     * Head's step, 'next' => Approved) for BOTH request types, which now follow the exact SAME chain:
-     *   COE (region-submitted) and CO (FMD-filed): Draft -> [Submit for Review] -> For Review ->
-     *     [Budget Officer endorses] -> For Endorsement -> [Budget Head approves] -> Approved
-     * A CO Program no longer skips "For Review" — nothing is exempt from the Budget Officer's own review
-     * just because FMD filed it. The two sides are tracked independently via budget_req.coe_submitted_at /
-     * program_submitted_at (see "83 - budget_req_add_coe_program_submitted_at.sql"), so one side already
-     * being under review doesn't block starting or submitting the other on the same header — see
-     * submitForReview()'s own doc comment.
+     * The two sides have their OWN status each (budget_req.status_id = COE, budget_req.program_status_id = CO,
+     * see "106 - budget_req_add_program_status_id.sql") and their own lock (coe_submitted_at /
+     * program_submitted_at), so either can be processed without the other:
+     *   COE (region-submitted): Draft -> [Submit] -> For Review -> [Budget Officer endorses] ->
+     *                           For Endorsement -> [Budget Head approves] -> Approved
+     *   CO  (FMD / Budget Officer-filed): Draft -> [Submit] -> For Endorsement -> [Budget Head approves] -> Approved
+     *                           (the filer already is FMD, so there is no Budget Officer step — CO_REVIEW_STEPS)
+     * A Return from the Budget Head on CO gives "Returned" (editable again, resubmit).
+     * See submitForReview()'s own doc comment.
      */
+    /** status_change_log.status_for of each side — separate histories/remarks (COE keeps the original 'budget_req'). */
+    private const LOG_COE = 'budget_req';
+    private const LOG_CO = 'budget_req_co';
+
     private const STATUS_FOR_REVIEW = 'For Review';
     private const STATUS_FOR_ENDORSEMENT = 'For Endorsement';
     private const STATUS_APPROVED = 'Approved';
@@ -78,6 +82,16 @@ class BudgetReqService
         ],
         self::STATUS_RETURNED_TO_BUDGET_OFFICER => [
             'actor' => 'Budget Officer', 'next' => self::STATUS_FOR_ENDORSEMENT, 'return' => self::STATUS_RETURNED,
+        ],
+    ];
+
+    /**
+     * The CO/Program side's review chain — one step only (it is submitted straight to the Budget Head):
+     *   For Endorsement -> Budget Head -> Approved;   a Return gives 'Returned' (back to whoever filed it).
+     */
+    private const CO_REVIEW_STEPS = [
+        self::STATUS_FOR_ENDORSEMENT => [
+            'actor' => 'Budget Head', 'next' => self::STATUS_APPROVED, 'return' => self::STATUS_RETURNED,
         ],
     ];
 
@@ -147,8 +161,7 @@ class BudgetReqService
     {
         try {
             $priorYr = $fiscalYr - 1;
-            $approvedId = $this->getStatusIdByName(self::STATUS_APPROVED);
-            if ($projectCode === '' || $approvedId === null) {
+            if ($projectCode === '') {
                 return ['success' => true, 'data' => ['fiscal_yr' => $priorYr, 'available_amount' => 0.0, 'found' => false]];
             }
 
@@ -161,7 +174,7 @@ class BudgetReqService
                  JOIN {$this->table} br ON br.budget_reference_number = brp.budget_reference_number
                  WHERE bprj.project_code = ".App\QuotedValue($projectCode, DataType::STRING, 'DB')."
                    AND br.fiscal_yr = {$priorYr}
-                   AND br.status_id = {$approvedId}
+                   AND br.program_approved_at IS NOT NULL
                  ORDER BY li.budget_line_item_id DESC
                  LIMIT 1",
                 'DB'
@@ -453,7 +466,7 @@ class BudgetReqService
     private function fetchHeaderByFiscalYearAndRc(string $fiscalYr, string $rcId): ?array
     {
         return App\ExecuteRow(
-            "SELECT br.budget_reference_number, br.status_id, br.rc_id, br.coe_submitted_at, br.program_submitted_at,
+            "SELECT br.budget_reference_number, br.status_id, br.program_status_id, br.rc_id, br.coe_submitted_at, br.program_submitted_at,
                     st.name AS status_name
              FROM {$this->table} br
              LEFT JOIN fims.settings_status st ON st.id = br.status_id
@@ -711,15 +724,17 @@ class BudgetReqService
             $liCountWhere   = $excludeSupplemental ? 'WHERE supplemental_revision_id IS NULL' : '';
 
             $joinSql = "SELECT br.*, st.name AS status_name, st.color AS status_color,
+                               pst.name AS program_status_name, pst.color AS program_status_color,
                                rc.rc_code, rc.rc_name, rc.office_type AS rc_office_type,
                                rc.parent_rc_id AS rc_parent_id, prc.rc_code AS rc_parent_code, prc.rc_name AS rc_parent_name,
                                COALESCE(prg.program_count, 0) AS program_count,
                                COALESCE(proj.project_count, 0) AS project_count,
                                COALESCE(li.li_count, 0) AS li_count,
                                COALESCE(li.li_total, 0) AS li_total,
-                               rmk.remarks
+                               rmk.remarks, corm.remarks AS co_remarks
                         FROM {$this->table} br
                         LEFT JOIN fims.settings_status st ON st.id = br.status_id
+                        LEFT JOIN fims.settings_status pst ON pst.id = br.program_status_id
                         LEFT JOIN fims.responsibility_code rc ON rc.rc_id = br.rc_id
                         LEFT JOIN fims.responsibility_code prc ON prc.rc_id = rc.parent_rc_id
                         LEFT JOIN (
@@ -748,6 +763,12 @@ class BudgetReqService
                             WHERE status_for = 'budget_req' AND record_id = br.budget_reference_number
                             ORDER BY changed_at DESC, status_change_log_id DESC LIMIT 1
                         ) rmk ON TRUE
+                        LEFT JOIN LATERAL (
+                            -- same, for the CO/Program side (its own log key — separate remarks from COE's)
+                            SELECT remarks FROM fims.status_change_log
+                            WHERE status_for = 'budget_req_co' AND record_id = br.budget_reference_number
+                            ORDER BY changed_at DESC, status_change_log_id DESC LIMIT 1
+                        ) corm ON TRUE
                         WHERE {$whereSql}";
 
             if ($page === null) {
@@ -959,9 +980,11 @@ class BudgetReqService
     {
         try {
             $id = $budgetReferenceNumber;
-            $sql = "SELECT br.*, st.name AS status_name, st.color AS status_color
+            $sql = "SELECT br.*, st.name AS status_name, st.color AS status_color,
+                           pst.name AS program_status_name, pst.color AS program_status_color
                     FROM {$this->table} br
                     LEFT JOIN fims.settings_status st ON st.id = br.status_id
+                    LEFT JOIN fims.settings_status pst ON pst.id = br.program_status_id
                     WHERE br.budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB');
 
             $data = App\ExecuteRow($sql, 'DB');
@@ -970,7 +993,8 @@ class BudgetReqService
                 return ['success' => false, 'message' => "Budget request {$id} not found."];
             }
 
-            $data['remarks'] = GlobalService::getLatestRemarks('budget_req', $id);
+            $data['remarks'] = GlobalService::getLatestRemarks(self::LOG_COE, $id);
+            $data['co_remarks'] = GlobalService::getLatestRemarks(self::LOG_CO, $id);
 
             [$data] = $this->attachProgramsToHeaders([$data]);
 
@@ -1027,28 +1051,17 @@ class BudgetReqService
      * CO/Program side hasn't been submitted yet (program_submitted_at IS NULL —
      * independent of the header's overall status_id, which belongs to the OTHER side,
      * COE, alone: see "83 - budget_req_add_coe_program_submitted_at.sql"). Rejected
-     * once THIS side has actually been submitted — which, per the next paragraph,
-     * means rejected on any call after the very first one.
+     * once THIS side has actually been submitted.
      *
-     * This save IS the submission: program_submitted_at is stamped here, on the same
-     * save that creates/appends the Programs — CO has no separate "Submit for Review"
-     * step any more (there is nothing to review: CO is auto-approved the instant it's
-     * submitted, see this class's own notes on submitForReview()). FMD's "+ Add CO
-     * Budget Request" is therefore one-shot: once saved, program_submitted_at is set,
-     * the request reads Approved (bgr_rowStatus), and a second call here is rejected the
-     * same as if a since-removed separate submit step had already run. (There used to
-     * be such a step — bgr_fmdActionButtons' own submitForReviewItem,
-     * BudgetReqService::submitForReview($id, 'co') — now redundant and removed from the
-     * UI; submitForReview() itself still accepts 'co' for any caller that predates this,
-     * but nothing in budget-req-page.php calls it that way any more.)
-     * Either way the request's submitted_at is also stamped with NOW() (set on
-     * creation, refreshed on append).
+     * Saving does NOT submit: the CO side is created as Draft (program_status_id) and stays
+     * editable until submitForReview($id, ..., 'co') sends it to the Budget Head
+     * ("For Endorsement" -> "Approved"; a Return gives "Returned" and unlocks it again).
+     * The request's submitted_at is stamped with NOW() (set on creation, refreshed on append).
      *
      * The WHOLE batch is one transaction, and that is the point: the form's "+ Add Program" sends
      * every block of one save together. Done as a call per block instead, block 1's own
-     * program_submitted_at stamp above would immediately trip the "already submitted" guard for
-     * blocks 2..N and silently drop them — the header state must be read ONCE, before any of them is
-     * inserted, and stamped ONCE after all of them are.
+     * header read would see block 1's own insert for blocks 2..N — the header state must be read
+     * ONCE, before any of them is inserted.
      *
      * $programs shape:
      *   [ ['program_code' => .., 'sub_program_code' => .., 'projects' => [
@@ -1115,7 +1128,7 @@ class BudgetReqService
                 if (!empty($existingHeader['program_submitted_at'])) {
                     App\Execute('ROLLBACK', 'DB');
 
-                    return ['success' => false, 'message' => "The CO/Program side of the budget request for fiscal year {$fiscalYr} has already been submitted and approved, and can no longer accept new programs."];
+                    return ['success' => false, 'message' => "The CO/Program side of the budget request for fiscal year {$fiscalYr} has already been submitted for review, and can no longer accept new programs."];
                 }
                 $budgetReferenceNumber = (string) $existingHeader['budget_reference_number'];
 
@@ -1132,12 +1145,16 @@ class BudgetReqService
                 }
 
                 $this->touchSubmittedAt($budgetReferenceNumber);   // appending Programs = a new save of this request
-                // This save IS the CO side's submission — see this method's own doc comment — so its lock
-                // column is stamped right here, same transaction, rather than a separate later step.
-                App\Execute(
-                    "UPDATE {$this->table} SET program_submitted_at = NOW() WHERE budget_reference_number = ".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB'),
-                    'DB'
-                );
+                // The CO side starts as Draft the first time it gets Programs (a header that so far only
+                // carried COE has no program_status_id). A CO that was "Returned" keeps that status until
+                // it is submitted again. It is NOT submitted here — see submitForReview('co').
+                $draftId = $this->getDefaultStatusId();
+                if ($draftId !== null) {
+                    App\Execute(
+                        "UPDATE {$this->table} SET program_status_id = COALESCE(program_status_id, {$draftId}) WHERE budget_reference_number = ".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB'),
+                        'DB'
+                    );
+                }
             } else {
                 $defaultStatusId = $this->getDefaultStatusId();
                 // Must be generated inside this same open transaction, immediately
@@ -1146,14 +1163,14 @@ class BudgetReqService
                 // reserved" caveat (the PRIMARY KEY is what actually stops two
                 // concurrent callers from both succeeding with the same value).
                 $budgetReferenceNumber = GlobalService::generateBudgetReferenceNumber();
-                // program_submitted_at = NOW() here too — same reasoning as the append branch above:
-                // this save IS the submission.
+                // The CO side starts as Draft (program_status_id) — submitted later by submitForReview('co').
                 $headerRow = App\ExecuteRow(
-                    "INSERT INTO {$this->table} (budget_reference_number, fiscal_yr, status_id, rc_id, submitted_at, program_submitted_at)
+                    "INSERT INTO {$this->table} (budget_reference_number, fiscal_yr, status_id, program_status_id, rc_id, submitted_at)
                      VALUES (".App\QuotedValue($budgetReferenceNumber, DataType::STRING, 'DB').', '
                         .App\QuotedValue($fiscalYr, DataType::NUMBER, 'DB').', '
                         .($defaultStatusId !== null ? $defaultStatusId : 'NULL').', '
-                        .App\QuotedValue($rcId, DataType::STRING, 'DB').', NOW(), NOW())
+                        .($defaultStatusId !== null ? $defaultStatusId : 'NULL').', '
+                        .App\QuotedValue($rcId, DataType::STRING, 'DB').', NOW())
                      RETURNING budget_reference_number',
                     'DB'
                 );
@@ -1646,19 +1663,13 @@ class BudgetReqService
      * owned by two different offices (FMD files CO; the originating Regional/District office files COE —
      * see "83 - budget_req_add_coe_program_submitted_at.sql") and are tracked independently.
      *
-     * The two sides are NOT symmetric: only COE goes through the Budget Officer -> Budget Head review
-     * chain (Draft -> For Review -> For Endorsement -> Approved, REVIEW_STEPS). CO is auto-approved the
-     * moment it is submitted — FMD already owns/files it, so there is no separate review step for it, and
-     * it never touches status_id at all. status_id (and the Status column it drives) belongs to COE
-     * alone; a CO row's own displayed status is derived purely from program_submitted_at being set (see
-     * budget-req-page.php's bgr_rowStatus) — there is no "For Review"/"For Endorsement" for CO to pass
-     * through on the way there.
-     *
-     * Submitting COE moves status_id straight to "For Review" on its own — it no longer waits on a CO
-     * Program existing or being submitted too (an earlier version of this method required BOTH sides
-     * submitted before status_id would move at all; that no longer applies now that CO has left the
-     * review chain). If status_id was already past "For Review" from an earlier COE submission, submitting
-     * again (after a Return) pulls it back to "For Review" for a fresh pass.
+     * The two sides have their OWN status and review chain (see the class's status notes):
+     *   COE -> status_id: Draft -> For Review (Budget Officer) -> For Endorsement (Budget Head) -> Approved
+     *   CO  -> program_status_id: Draft -> For Endorsement (Budget Head) -> Approved
+     * Submitting CO goes straight to the Budget Head ("For Endorsement") — whoever files it is already FMD
+     * (Budget Officer / superadmin), so it skips the Budget Officer's processing step. Only FMD or a superadmin
+     * may submit CO. Submitting one side never touches the other side's status. If a side was "Returned",
+     * submitting again starts a fresh pass.
      *
      * Rejected if there is nothing new to submit on the requested side: no Program/line item for that
      * side at all, or that side has already been submitted and nothing was added to it since.
@@ -1693,24 +1704,30 @@ class BudgetReqService
             }
         }
 
-        $targetStatus = self::STATUS_FOR_REVIEW;
-        $targetId = $side === 'coe' ? $this->getStatusIdByName($targetStatus) : null;
-        if ($side === 'coe' && $targetId === null) {
-            return ['success' => false, 'message' => "'{$targetStatus}' status is not configured."];
+        if ($side === 'co' && !$this->isSuperAdmin($userId) && !$this->isReviewer($userId)) {
+            return ['success' => false, 'message' => 'Only the Financial Management Department can submit the CO side of a budget request.', 'forbidden' => true];
+        }
+
+        $targetStatus = $side === 'co' ? self::STATUS_FOR_ENDORSEMENT : self::STATUS_FOR_REVIEW;
+        $targetId = $this->getStatusIdByName($targetStatus);
+        if ($targetId === null) {
+            return $this->statusMissing($targetStatus);
         }
 
         try {
             App\Execute('BEGIN', 'DB');
 
             // submitted_at = the "Date Submitted" shown on the FMD's Budget Requirements list (alter_table/16).
-            // Only the requested side's own lock column is stamped. status_id moves only for 'coe' — CO
-            // never touches it (see this method's own doc comment): it is auto-approved by being submitted,
-            // not by a status_id transition.
+            // Only the requested side's own status + lock column are written.
             $sets = ['submitted_at = NOW()'];
-            if ($side === 'coe') {
+            if ($side === 'co') {
+                $sets[] = "program_status_id = {$targetId}";
+                $sets[] = 'program_submitted_at = NOW()';
+                $sets[] = 'program_approved_at = NULL';
+            } else {
                 $sets[] = "status_id = {$targetId}";
+                $sets[] = 'coe_submitted_at = NOW()';
             }
-            $sets[] = ($side === 'co' ? 'program_submitted_at' : 'coe_submitted_at').' = NOW()';
             App\Execute("UPDATE {$this->table} SET ".implode(', ', $sets)." WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB'), 'DB');
 
             App\Execute('COMMIT', 'DB');
@@ -1720,19 +1737,15 @@ class BudgetReqService
             return ['success' => false, 'message' => $e->getMessage()];
         }
 
-        if ($side === 'co') {
-            // No review step to notify anyone about — CO is done the instant it's submitted.
-            return ['success' => true, 'message' => "The CO/Program side of budget request {$id} was submitted and is approved."];
-        }
-
-        GlobalService::logStatusChange('budget_req', $id, $targetStatus, $userId);
+        GlobalService::logStatusChange($side === 'co' ? self::LOG_CO : self::LOG_COE, $id, $targetStatus, $userId);
 
         $fy = $data['fiscal_yr'] ?? '';
+        $sideLabel = $side === 'co' ? 'CO' : 'COE';
         $this->notifyNextActors($id, $targetStatus, $userId,
             'Budget request submitted for review',
-            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '')." was submitted and is now {$targetStatus}.");
+            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '')." ({$sideLabel}) was submitted and is now {$targetStatus}.");
 
-        return ['success' => true, 'message' => "Budget request submitted — it is now {$targetStatus}."];
+        return ['success' => true, 'message' => "{$sideLabel} budget request submitted — it is now {$targetStatus}."];
     }
 
     /**
@@ -1743,8 +1756,8 @@ class BudgetReqService
      * "For Endorsement" — for the Budget Head — all in one transaction: if any item is invalid, nothing is saved and
      * the status is unchanged. Only a request that is "For Review" or "Returned to Budget Officer" can be endorsed,
      * only by an FMD user holding the Budget Officer user level (see guardReviewStep()). status_id belongs to
-     * COE alone now (see submitForReview()'s own doc comment) — a CO Program never reaches this step at all,
-     * it is auto-approved on submission instead. Rejected unless the header has COE line items (nothing to
+     * COE alone (CO has its own program_status_id and no Budget Officer step — see submitForReview()'s own doc
+     * comment), so this is COE only. Rejected unless the header has COE line items (nothing to
      * endorse without them) and they have actually been submitted for review — see the checks right after
      * guardReviewStep() below. $items (and applyProcessing() below) should only ever carry COE line items;
      * a CO Program's line items have nothing to process here.
@@ -1837,7 +1850,7 @@ class BudgetReqService
     /**
      * Budget Processing / Budget Preview "Return" — ONE step back along the review chain (REVIEW_STEPS), saving the
      * reason via GlobalService::logStatusChange() (into fims.status_change_log — read back with
-     * GlobalService::getLatestRemarks('budget_req', $id)):
+     * GlobalService::getLatestRemarks('budget_req' / 'budget_req_co' per side, $id)):
      *   Budget Head returns    -> "Returned to Budget Officer" (the Budget Officer then sees it in their own status and
      *                             can endorse it again or return it further)
      *   Budget Officer returns -> "Returned" (back to the originating office) — this ALSO clears
@@ -1848,16 +1861,17 @@ class BudgetReqService
      * over REMARKS_MAX_LENGTH characters). Only an FMD user holding the user level of the request's current step may
      * return it (see guardReviewStep()). Like endorse(), it applies to the whole request.
      */
-    public function returnRequest(string $budgetReferenceNumber, ?string $remarks = null, ?int $userId = null): array
+    public function returnRequest(string $budgetReferenceNumber, ?string $remarks = null, ?int $userId = null, string $side = 'coe'): array
     {
         $id = $budgetReferenceNumber;
+        $side = $this->normalizeSide($side);
 
         $check = $this->fetchById($id);
         if (!$check['success']) {
             return $check;
         }
 
-        $guard = $this->guardReviewStep($check['data'], $userId, null);
+        $guard = $this->guardReviewStep($check['data'], $userId, null, $side);
         if (!$guard['success']) {
             return $guard;
         }
@@ -1876,27 +1890,30 @@ class BudgetReqService
         if ($targetId === null) {
             return $this->statusMissing($targetName);
         }
-        $currentId = (int) ($check['data']['status_id'] ?? 0);
+        $statusCol = $side === 'co' ? 'program_status_id' : 'status_id';
+        $currentId = (int) ($check['data'][$statusCol] ?? 0);
 
-        // Fully bouncing back to the originating office reopens COE for a fresh edit/resubmit cycle — see
-        // "83 - budget_req_add_coe_program_submitted_at.sql" and addCoeRequest(). CO is NOT reopened here:
-        // it is no longer part of this review chain at all (see submitForReview()'s own doc comment), so a
-        // COE return has no bearing on a CO Program that was already auto-approved on its own submission.
-        $clearLocks = $targetName === self::STATUS_RETURNED ? ', coe_submitted_at = NULL' : '';
+        // Fully bouncing back to the originating office reopens THAT side for a fresh edit/resubmit cycle — see
+        // "83 - budget_req_add_coe_program_submitted_at.sql". The other side is left alone: CO and COE have their own
+        // status and their own lock.
+        $clearLocks = '';
+        if ($targetName === self::STATUS_RETURNED) {
+            $clearLocks = $side === 'co' ? ', program_submitted_at = NULL, program_approved_at = NULL' : ', coe_submitted_at = NULL';
+        }
 
         $done = App\ExecuteRow(
-            "UPDATE {$this->table} SET status_id = {$targetId}{$clearLocks}"
+            "UPDATE {$this->table} SET {$statusCol} = {$targetId}{$clearLocks}"
             .' WHERE budget_reference_number = '.App\QuotedValue($id, DataType::STRING, 'DB')
-            ." AND status_id = {$currentId} RETURNING budget_reference_number",
+            ." AND {$statusCol} = {$currentId} RETURNING budget_reference_number",
             'DB'
         );
         if (!$done) {
             return ['success' => false, 'message' => 'This budget request was changed by someone else in the meantime. Reload the list and try again.'];
         }
 
-        GlobalService::logStatusChange('budget_req', $id, $targetName, $userId, $remarks);
+        GlobalService::logStatusChange($side === 'co' ? self::LOG_CO : self::LOG_COE, $id, $targetName, $userId, $remarks);
 
-        $backTo = self::REVIEW_STEPS[$targetName]['actor'] ?? null;
+        $backTo = $side === 'co' ? null : (self::REVIEW_STEPS[$targetName]['actor'] ?? null);
 
         // next_actors only exists for 'Returned to Budget Officer' (the Budget Head's return) — 'Returned' (the
         // Budget Officer's, back to the originating office) has none, since there is no single FMD role to
@@ -1904,7 +1921,7 @@ class BudgetReqService
         $fy = $check['data']['fiscal_yr'] ?? '';
         $this->notifyNextActors($id, $targetName, $userId,
             'Budget request returned',
-            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '')." was returned: {$remarks}");
+            "Budget request {$id}".($fy !== '' ? " (FY {$fy})" : '').($side === 'co' ? ' (CO)' : ' (COE)')." was returned: {$remarks}");
 
         return [
             'success' => true,
@@ -1918,20 +1935,20 @@ class BudgetReqService
     /**
      * Budget Preview "Approve" — the last step of the review chain: the Budget Head moves a "For Endorsement" request
      * to "Approved". Only a "For Endorsement" request can be approved — it has to have been through Budget
-     * Processing's "Endorse" first. This is COE's chain only now — CO is auto-approved on submission and
-     * never reaches this step (see submitForReview()'s own doc comment) — and only by an FMD user holding
-     * the Budget Head user level (see guardReviewStep()).
+     * Processing's "Endorse" first (CO: submitted straight to "For Endorsement"). $side picks which side is
+     * approved ('coe' default / 'co'); only by an FMD user holding the Budget Head user level (see guardReviewStep()).
      */
-    public function approve(string $budgetReferenceNumber, ?int $userId = null): array
+    public function approve(string $budgetReferenceNumber, ?int $userId = null, string $side = 'coe'): array
     {
         $id = $budgetReferenceNumber;
+        $side = $this->normalizeSide($side);
 
         $check = $this->fetchById($id);
         if (!$check['success']) {
             return $check;
         }
 
-        $guard = $this->guardReviewStep($check['data'], $userId, self::STATUS_APPROVED);
+        $guard = $this->guardReviewStep($check['data'], $userId, self::STATUS_APPROVED, $side);
         if (!$guard['success']) {
             return $guard;
         }
@@ -1940,18 +1957,21 @@ class BudgetReqService
         if ($approvedId === null) {
             return $this->statusMissing(self::STATUS_APPROVED);
         }
-        $currentId = (int) ($check['data']['status_id'] ?? 0);
+        $statusCol = $side === 'co' ? 'program_status_id' : 'status_id';
+        $currentId = (int) ($check['data'][$statusCol] ?? 0);
+        // CO: program_approved_at is what the COB / Project Costing / balance readers look at
+        $stamp = $side === 'co' ? ', program_approved_at = NOW()' : '';
 
         $done = App\ExecuteRow(
-            "UPDATE {$this->table} SET status_id = {$approvedId} WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB')
-            ." AND status_id = {$currentId} RETURNING budget_reference_number",
+            "UPDATE {$this->table} SET {$statusCol} = {$approvedId}{$stamp} WHERE budget_reference_number = ".App\QuotedValue($id, DataType::STRING, 'DB')
+            ." AND {$statusCol} = {$currentId} RETURNING budget_reference_number",
             'DB'
         );
         if (!$done) {
             return ['success' => false, 'message' => 'This budget request was changed by someone else in the meantime. Reload the list and try again.'];
         }
 
-        GlobalService::logStatusChange('budget_req', $id, self::STATUS_APPROVED, $userId);
+        GlobalService::logStatusChange($side === 'co' ? self::LOG_CO : self::LOG_COE, $id, self::STATUS_APPROVED, $userId);
 
         return ['success' => true, 'message' => 'Budget request approved successfully.', 'status_name' => self::STATUS_APPROVED];
     }
@@ -2026,7 +2046,7 @@ class BudgetReqService
      * A superadmin (isSuperAdmin) needs neither the FMD office nor the step's user level — only the status checks above apply.
      * Returns { success: true, step } (the REVIEW_STEPS entry + 'status') or the refusal.
      */
-    private function guardReviewStep(array $row, ?int $userId, ?string $expectedNext): array
+    private function guardReviewStep(array $row, ?int $userId, ?string $expectedNext, string $side = 'coe'): array
     {
         $fail = fn (string $message): array => ['success' => false, 'message' => $message];
 
@@ -2039,10 +2059,10 @@ class BudgetReqService
         }
 
         $id = (string) ($row['budget_reference_number'] ?? '');
-        $current = (string) ($row['status_name'] ?? '');
-        $step = $this->reviewStepOf($row);
+        $current = (string) ($row[$side === 'co' ? 'program_status_name' : 'status_name'] ?? '');
+        $step = $this->reviewStepOf($row, $side);
         if ($step === null) {
-            return $fail('Only a budget request that is under review ('.implode(', ', array_keys(self::REVIEW_STEPS))
+            return $fail('Only a budget request that is under review ('.implode(', ', array_keys($side === 'co' ? self::CO_REVIEW_STEPS : self::REVIEW_STEPS))
                 .") can be endorsed, approved or returned — budget request {$id} is ".($current !== '' ? "'{$current}'" : 'without a status').'.');
         }
         if ($expectedNext !== null && $step['next'] !== $expectedNext) {
@@ -2074,14 +2094,18 @@ class BudgetReqService
      * enters this review chain (see submitForReview()'s own doc comment), so a CO Program's submitted state
      * has no bearing on whether COE's own review step can be decided.
      */
-    public function reviewInfo(array $row, ?int $userId): array
+    public function reviewInfo(array $row, ?int $userId, string $side = 'coe'): array
     {
-        $step = $this->reviewStepOf($row);
+        $side = $this->normalizeSide($side);
+        $step = $this->reviewStepOf($row, $side);
         if ($step === null) {
             return ['in_review' => false, 'can_decide' => false];
         }
 
-        $hasUnsubmittedSide = !empty($row['coe_line_items']) && empty($row['coe_submitted_at']);
+        // can_decide needs the side actually submitted (adding content never auto-submits)
+        $hasUnsubmittedSide = $side === 'co'
+            ? (!empty($row['programs']) && empty($row['program_submitted_at']))
+            : (!empty($row['coe_line_items']) && empty($row['coe_submitted_at']));
 
         return [
             'in_review' => true,
@@ -2090,7 +2114,7 @@ class BudgetReqService
             'next_status' => $step['next'],
             'is_final' => $step['next'] === self::STATUS_APPROVED,
             'return_status' => $step['return'],
-            'return_actor' => self::REVIEW_STEPS[$step['return']]['actor'] ?? null,
+            'return_actor' => ($side === 'co' ? self::CO_REVIEW_STEPS : self::REVIEW_STEPS)[$step['return']]['actor'] ?? null,
             'is_returned' => $step['status'] === self::STATUS_RETURNED_TO_BUDGET_OFFICER,
             // a superadmin may decide it at any step; anyone else must be FMD AND hold the step's user level
             'can_decide' => !$hasUnsubmittedSide && (
@@ -2105,17 +2129,24 @@ class BudgetReqService
     {
         foreach ($rows as &$row) {
             $row['review'] = $this->reviewInfo($row, $userId);
+            $row['co_review'] = $this->reviewInfo($row, $userId, 'co');
         }
         unset($row);
 
         return $rows;
     }
 
-    /** The REVIEW_STEPS entry (+ 'status') of the status this row is in, or null when it is not under review. */
-    private function reviewStepOf(array $row): ?array
+    /** 'co' or 'coe' (anything else = 'coe', the original behaviour). */
+    private function normalizeSide(string $side): string
     {
-        $name = strtolower(trim((string) ($row['status_name'] ?? '')));
-        foreach (self::REVIEW_STEPS as $status => $step) {
+        return strtolower(trim($side)) === 'co' ? 'co' : 'coe';
+    }
+
+    /** The REVIEW_STEPS (or, for $side 'co', CO_REVIEW_STEPS) entry (+ 'status') of the status this row is in, or null when it is not under review. */
+    private function reviewStepOf(array $row, string $side = 'coe'): ?array
+    {
+        $name = strtolower(trim((string) ($row[$side === 'co' ? 'program_status_name' : 'status_name'] ?? '')));
+        foreach (($side === 'co' ? self::CO_REVIEW_STEPS : self::REVIEW_STEPS) as $status => $step) {
             if ($name === strtolower($status)) {
                 return $step + ['status' => $status];
             }
@@ -2251,7 +2282,8 @@ class BudgetReqService
             if (!$check['success']) {
                 return $check;
             }
-            if (($check['data']['status_name'] ?? '') !== 'Draft') {
+            if (($check['data']['status_name'] ?? '') !== 'Draft'
+                || !empty($check['data']['coe_submitted_at']) || !empty($check['data']['program_submitted_at'])) {
                 return ['success' => false, 'message' => 'Only Draft budget requests can be deleted.'];
             }
 

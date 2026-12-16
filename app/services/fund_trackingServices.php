@@ -114,6 +114,7 @@ class FundTrackingServices
         'fiscal_year',
         'tracking_type_id',
         'reference_id',
+        'reference_no',        // the "Reference No." TYPED on the Funding Registry SARO form (free text, optional, not unique, never generated; "02 - alter_table/107") — not the generated reference_id
         'is_supplemental',     // boolean (never NULL) — a Supplemental fund; the Supplemental Fund Tracking page sends TRUE ("03 - alter_table/93")
         'description',
         'sub_program',         // free text, VARCHAR(225) — the SARO form sends the sub-program CODE of the picked project
@@ -158,6 +159,7 @@ class FundTrackingServices
                     ft_rec.fiscal_year,
                     ft_rec.tracking_type_id,
                     ft_rec.reference_id,
+                    ft_rec.reference_no,
                     ft_rec.is_supplemental,
                     ft_rec.description,
                     ft_rec.sub_program,
@@ -200,7 +202,7 @@ class FundTrackingServices
                     par_tt.fund_tracking_name AS par_tt_name
                 FROM '.$this->table.' ft_rec
                 LEFT JOIN '.$this->tableTrackingTypes.' tt     ON tt.fund_tracking_type_id = ft_rec.tracking_type_id
-                LEFT JOIN '.$this->tableAgency.'        ag     ON ag.name                  = ft_rec.agency_name
+                LEFT JOIN '.$this->tableAgency.'        ag     ON ag.name                  = ft_rec.agency_name AND ag.deleted_at IS NULL
                 LEFT JOIN '.$this->table.'              par    ON par.id = ft_rec.parent_id AND par.deleted_at IS NULL
                 LEFT JOIN '.$this->tableTrackingTypes.' par_tt ON par_tt.fund_tracking_type_id = par.tracking_type_id';
     }
@@ -504,7 +506,7 @@ class FundTrackingServices
         $safe = str_replace("'", "''", trim($agencyName));
 
         $lookup = "SELECT name FROM {$this->tableAgency}
-                    WHERE UPPER(name) = UPPER('{$safe}') OR UPPER(acronym) = UPPER('{$safe}')
+                    WHERE deleted_at IS NULL AND (UPPER(name) = UPPER('{$safe}') OR UPPER(acronym) = UPPER('{$safe}'))
                     ORDER BY (name = '{$safe}') DESC, (UPPER(name) = UPPER('{$safe}')) DESC, agency_id ASC
                     LIMIT 1";
 
@@ -609,6 +611,10 @@ class FundTrackingServices
             return 'reference_id must be 225 characters or fewer.';
         }
 
+        if ($filled('reference_no') && mb_strlen(trim((string) $fields['reference_no'])) > 225) {
+            return 'reference_no must be 225 characters or fewer.';
+        }
+
         if ($filled('bank_account_id')) {
             $bankAccountId = is_numeric($fields['bank_account_id']) ? (int) $fields['bank_account_id'] : 0;
             $exists = $bankAccountId > 0 ? (int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableBankAccounts} WHERE bank_account_id = {$bankAccountId}", 'DB') : 0;
@@ -674,6 +680,40 @@ class FundTrackingServices
         }
         if (in_array($s, ['0', 'false', 'f', 'no', 'n', 'off'], true)) {
             return false;
+        }
+
+        return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // The typed Reference No. (reference_no): trimmed, and an empty / blank one becomes NULL — so "   " is never stored as three spaces. Only when the request
+    // carries the key (an update that does not send it leaves the saved value alone). Changes $fields in place.
+    // -----------------------------------------------------------------------
+    private function normalizeReferenceNo(array &$fields): void
+    {
+        if (!array_key_exists('reference_no', $fields)) {
+            return;
+        }
+
+        $clean = trim((string) ($fields['reference_no'] ?? ''));
+        $fields['reference_no'] = $clean === '' ? null : $clean;
+    }
+
+    // -----------------------------------------------------------------------
+    // An NCA, an OR, a Trust Fund and an NDRRMC record have NO generated number (2026-12-16): the user TYPES it, in `reference_id`, and it is required — create() refuses
+    // a request without one, and no counter is ever used for them. The SARO is the only type whose number is still generated (nextReferenceNumber()). Records saved
+    // before keep the generated number they were given (no migration). typedNumberLabel() says what the number is called for a tracking type (null = not one of the four).
+    // -----------------------------------------------------------------------
+    private function typedNumberLabel(mixed $typeId): ?string
+    {
+        if ($typeId === null || $typeId === '' || !is_numeric($typeId)) {
+            return null;
+        }
+
+        foreach (['NCA' => 'NCA Number', 'OR' => 'OR No.', 'TRUST' => 'Reference ID', 'NDRRMC' => 'Reference ID'] as $code => $label) {
+            if ($this->resolveTrackingTypeId($code) === (int) $typeId) {
+                return $label;
+            }
         }
 
         return null;
@@ -1546,10 +1586,86 @@ class FundTrackingServices
                 $nested = $this->attachFundAdjustments($nested, $id);
             }
 
+            // An NCA, the SARO it was released under, a Trust Fund and an NDRRMC record also show what Treasury actually received — the Actual Fund Receipt records
+            $nested = $this->attachActualReceipts($nested);
+
             return ['success' => true, 'data' => $nested];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * What Treasury actually received (Actual Fund Receipt Recording, fims.actual_fund_receipts), for the View Details of /fund_tracking/read/{id}:
+     *   NCA, Trust Fund, NDRRMC   (the three kinds a receipt is recorded against)
+     *         actual_receipts[]       its own receipts, oldest first (ActualFundReceiptService::forFunds()), each with its Partially / Full status
+     *         actual_received_total   what they add up to
+     *         actual_receipt_status   NONE | PARTIAL | FULL — its standing after all of them (NONE with no receipt)
+     *   SARO  actual_receipts[]       the receipts of the NCAs released under it (Supplemental ones are not part of the SARO's NCA Releases, so they are left out as well),
+     *                                 each also carrying nca_id + nca_reference_id (which NCA it is for)
+     *         actual_received_total   what they add up to over all of its NCAs
+     *   and each NCA in the SARO's children[] gets its own actual_received_total.
+     * Any other kind (an OR, say) gets nothing. A failed lookup (say table 65 is not applied yet) leaves the keys out and never blocks the record.
+     *
+     * @param array<string,mixed> $nested the record, nested (nestRow()) with its children
+     * @return array<string,mixed>
+     */
+    private function attachActualReceipts(array $nested): array
+    {
+        $code = static fn (array $r): string => strtoupper(str_replace('_', ' ', (string) ($r['tracking_type']['fund_tracking_code'] ?? '')));
+        $kind = $code($nested);
+        // a receipt is recorded against an NCA or a funding agreement (Trust Fund / NDRRMC): those show their own; a SARO shows its NCAs'
+        $own = in_array($kind, ['NCA', 'TRUST FUND', 'NDRRMC'], true);
+        if (!$own && $kind !== 'SARO') {
+            return $nested;
+        }
+        $ncas = [];   // the records whose receipts belong on this one: itself, or the NCAs released under the SARO
+        if ($own) {
+            $ncas[] = $nested;
+        } else {
+            foreach (is_array($nested['children'] ?? null) ? $nested['children'] : [] as $child) {
+                if (is_array($child) && $code($child) === 'NCA' && empty($child['is_supplemental'])) {
+                    $ncas[] = $child;
+                }
+            }
+        }
+        try {
+            $byFund = (new ActualFundReceiptService())->forFunds(array_column($ncas, 'id'));
+        } catch (\Throwable $e) {
+            App\LogError('FundTrackingServices::attachActualReceipts '.$e->getMessage());
+
+            return $nested;
+        }
+
+        $receipts = [];
+        $totalOf = [];
+        foreach ($ncas as $nca) {
+            $mine = $byFund[(int) $nca['id']] ?? [];
+            $totalOf[(int) $nca['id']] = round(array_sum(array_column($mine, 'amount_received')), 2);
+            foreach ($mine as $r) {
+                $receipts[] = $kind === 'SARO' ? $r + ['nca_id' => (int) $nca['id'], 'nca_reference_id' => (string) ($nca['reference_id'] ?? '')] : $r;
+            }
+        }
+        if ($kind === 'SARO') {
+            // across several NCAs "oldest first" means by receipt date, then by when it was entered
+            usort($receipts, static fn (array $a, array $b): int => [$a['receipt_date'], $a['receipt_id']] <=> [$b['receipt_date'], $b['receipt_id']]);
+            if (is_array($nested['children'] ?? null)) {
+                foreach ($nested['children'] as &$child) {
+                    if (is_array($child) && isset($totalOf[(int) ($child['id'] ?? 0)])) {
+                        $child['actual_received_total'] = $totalOf[(int) $child['id']];
+                    }
+                }
+                unset($child);
+            }
+        }
+        $nested['actual_receipts'] = $receipts;
+        $nested['actual_received_total'] = round(array_sum($totalOf), 2);
+        if ($own) {
+            $nested['actual_receipt_status'] = $receipts ? end($receipts)['status'] : 'NONE';
+            $nested['actual_receipt_status_label'] = $receipts ? end($receipts)['status_label'] : 'No receipt yet';
+        }
+
+        return $nested;
     }
 
     /**
@@ -2048,12 +2164,12 @@ class FundTrackingServices
     //   parentType / parentName — the tracking type the NEW record must have (a tracking-type code the resolver understands,
     //                             and how it is named in the message), child — the type the children get (and "NCA" / "OR"
     //                             in the messages), max — how many one request may add,
-    //   fields  — what an item may carry besides its reference_id (optional — generated when left out),
+    //   fields  — what an item may carry besides its reference_id (REQUIRED: an NCA's / an OR's number is typed, never generated),
     //   inherit — what a child takes from the new record unless the item gives its own (a key left out inherits, a value
     //             overrides it and must exist, an explicit null / '' means none) — the same carry-forward the Excel import
     //             applies.
     // A child is typed $kind['child'] and points at the new record (its parent_id is filled in once that record has an id). Its
-    // reference is the item's own when it carries one, otherwise it is left '' here and create() generates it (inside its transaction).
+    // reference is the item's own (required); create() checks that no other record already has it.
     //
     // Everything is checked here, BEFORE anything is written, so create() can save the parent and all of its children in one
     // transaction — or none of them.
@@ -2087,15 +2203,18 @@ class FundTrackingServices
                 return [[], "{$label}: invalid entry."];
             }
 
-            $ref = trim((string) ($item['reference_id'] ?? ''));   // '' → generated by create()
-
-            if ($ref !== '') {
-                $key = strtoupper($ref);
-                if (isset($seen[$key])) {
-                    return [[], "{$label}: reference_id '{$ref}' is used more than once in this request."];
-                }
-                $seen[$key] = true;
+            // An NCA's / an OR's number is typed, never generated: reference_id is required
+            $numberName = $child === 'OR' ? 'OR No.' : 'NCA Number';
+            $ref = trim((string) ($item['reference_id'] ?? ''));
+            if ($ref === '') {
+                return [[], "{$label}: the {$numberName} is required."];
             }
+
+            $key = strtoupper($ref);
+            if (isset($seen[$key])) {
+                return [[], "{$label}: the {$numberName} '{$ref}' is used more than once in this request."];
+            }
+            $seen[$key] = true;
 
             $row = ['tracking_type_id' => $childTypeId, 'reference_id' => $ref];
 
@@ -2132,7 +2251,7 @@ class FundTrackingServices
         return [$rows, null];
     }
 
-    // NCA records created together with a new SARO (create()'s `ncas`). Each item: reference_id (optional — generated), description, amount,
+    // NCA records created together with a new SARO (create()'s `ncas`). Each item: reference_id (the NCA Number — required, typed), description, amount,
     // bank_account_no, and optionally its own fiscal_year (an NCA also takes the SARO's is_supplemental unless the item says otherwise). (A child's date is the day it is created.)
     private function prepareNcas(array $items, array $saro, ?int $userId): array
     {
@@ -2143,7 +2262,7 @@ class FundTrackingServices
         ]);
     }
 
-    // OR records created together with a new Trust Fund (create()'s `ors`). Each item: reference_id (optional — generated), description, amount,
+    // OR records created together with a new Trust Fund (create()'s `ors`). Each item: reference_id (the OR No. — required, typed), description, amount,
     // bank_account_no, remarks, and optionally its own fiscal_year and agency_name — an OR takes the Trust
     // Fund's fiscal year, is_supplemental flag and agency unless the item says otherwise. (A child's date is the day it is created.)
     private function prepareOrs(array $items, array $trust, ?int $userId): array
@@ -2158,7 +2277,8 @@ class FundTrackingServices
     // -----------------------------------------------------------------------
     // Create — /fund_tracking/add
     // Required: tracking_type_id. reference_id is optional: left out (or blank) it is GENERATED — see nextReferenceNumber() — and the
-    // response carries it (`reference_id`). Optional is_supplemental marks a Supplemental fund.
+    // response carries it (`reference_id`). EXCEPT for an NCA, an OR, a Trust Fund and an NDRRMC record: their number is TYPED and required, never generated
+    // (see typedNumberLabel()). Optional is_supplemental marks a Supplemental fund.
     //
     // Optional `ncas` (SARO only — see prepareNcas()): NCA records to create under
     // the new SARO. The SARO and every NCA are saved in ONE transaction, so a bad
@@ -2301,6 +2421,7 @@ class FundTrackingServices
 
         try {
             $fields = array_intersect_key($body, array_flip($this->allowedFields));
+            $this->normalizeReferenceNo($fields);
 
             if (empty($fields)) {
                 return ['success' => false, 'message' => 'No valid fields provided.'];
@@ -2332,8 +2453,13 @@ class FundTrackingServices
                 return ['success' => false, 'message' => $error];
             }
 
-            // the Reference No.: the one the request carries, else generated below (inside the transaction, under a lock)
+            // the Reference No.: the one the request carries, else generated below (inside the transaction, under a lock) — except an NCA / OR / Trust Fund / NDRRMC record,
+            // whose number is typed and required
             $fields['reference_id'] = trim((string) ($fields['reference_id'] ?? ''));
+            $typedLabel = $this->typedNumberLabel($fields['tracking_type_id'] ?? null);
+            if ($typedLabel !== null && $fields['reference_id'] === '') {
+                return ['success' => false, 'message' => "{$typedLabel} is required."];
+            }
 
             if ($userId !== null && $userId > 0) {
                 $fields['user_id'] = $userId;
@@ -2387,7 +2513,7 @@ class FundTrackingServices
             // previewReferenceNumber()) is checked under that lock too: kept if it is still free and fits this record's type / year, else replaced.
             // A number the caller TYPED (sent without `reference_suggested` — the forms let the user change the generated one) is kept as typed, under the same lock,
             // unless another record already has it (then the request is refused: the user chose that number, so it is not swapped for another).
-            $suggested = !empty($body['reference_suggested']) && $fields['reference_id'] !== '';
+            $suggested = $typedLabel === null && !empty($body['reference_suggested']) && $fields['reference_id'] !== '';   // a typed number is never a suggestion
             $typedReference = !$suggested && $fields['reference_id'] !== '';
             $referenceReplaced = false;
             $needsReference = $fields['reference_id'] === '' || $suggested || $typedReference;
@@ -2412,7 +2538,20 @@ class FundTrackingServices
                     App\Execute('ROLLBACK', 'DB');
                     $inTransaction = false;
 
-                    return ['success' => false, 'message' => "The Reference No. '{$fields['reference_id']}' is already used by another record. Type a different one, or leave it empty to have one generated."];
+                    return ['success' => false, 'message' => $typedLabel !== null
+                        ? "The {$typedLabel} '{$fields['reference_id']}' is already used by another record. Type a different one."
+                        : "The Reference No. '{$fields['reference_id']}' is already used by another record. Type a different one, or leave it empty to have one generated."];
+                }
+
+                // the children's numbers are typed (prepareChildRecords): none may be another record's, nor this record's own
+                foreach ($children as $child) {
+                    $childNumber = trim((string) ($child['reference_id'] ?? ''));
+                    if ($childNumber !== '' && (strcasecmp($childNumber, (string) $fields['reference_id']) === 0 || $this->referenceTaken($childNumber))) {
+                        App\Execute('ROLLBACK', 'DB');
+                        $inTransaction = false;
+
+                        return ['success' => false, 'message' => 'The '.($this->typedNumberLabel($child['tracking_type_id'] ?? null) ?? 'Reference No.')." '{$childNumber}' is already used by another record. Type a different one."];
+                    }
                 }
 
                 if ($suggested) {
@@ -2577,6 +2716,7 @@ class FundTrackingServices
             $existing = $check['data'];
 
             $fields = array_intersect_key($body, array_flip($this->allowedFields));
+            $this->normalizeReferenceNo($fields);
             // a record always has a date: a null one is "not sent" and leaves the saved date as it is
             if (array_key_exists('date', $fields) && $fields['date'] === null) {
                 unset($fields['date']);
@@ -2590,14 +2730,16 @@ class FundTrackingServices
 
             if (array_key_exists('reference_id', $fields)) {
                 $referenceNumber = trim((string) $fields['reference_id']);
+                // an NCA / OR / Trust Fund / NDRRMC record's number is typed and always required: it is named in the messages
+                $typedLabel = $this->typedNumberLabel(array_key_exists('tracking_type_id', $fields) ? $fields['tracking_type_id'] : ($existing['tracking_type_id'] ?? null));
                 if ($referenceNumber === '') {
-                    return ['success' => false, 'message' => 'reference_id cannot be blank.'];
+                    return ['success' => false, 'message' => $typedLabel !== null ? "{$typedLabel} cannot be blank." : 'reference_id cannot be blank.'];
                 }
                 $fields['reference_id'] = $referenceNumber;
 
                 // a CHANGED number must not be another record's (the same number in another letter case is the same number: that is only a respelling)
                 if (strcasecmp($referenceNumber, trim((string) ($existing['reference_id'] ?? ''))) !== 0 && $this->referenceTaken($referenceNumber, (int) $id)) {
-                    return ['success' => false, 'message' => "The Reference No. '{$referenceNumber}' is already used by another record. Type a different one."];
+                    return ['success' => false, 'message' => 'The '.($typedLabel ?? 'Reference No.')." '{$referenceNumber}' is already used by another record. Type a different one."];
                 }
             }
 

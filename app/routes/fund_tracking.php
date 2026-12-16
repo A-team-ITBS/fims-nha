@@ -117,6 +117,7 @@ $app->get('/fund_tracking/list', function ($request, $response, $args) use ($Ser
 //   allocations      Part 2 — [{ id, project_code, project_name, program_code, program_name, sub_program_code, sub_program_name, approved_budget,
 //                    allocated_amount, sort_order }] (approved_budget = the project's COB Approved Amount as it was when the row was saved)
 //   allocated_total  what they add up to (and allocation_count — the list rows have these two as well)
+// An NCA, a Trust Fund and an NDRRMC record carry the Actual Fund Receipts recorded against them, a SARO those of its NCAs — actual_receipts[], actual_received_total (+ actual_receipt_status unless a SARO) — see FundTrackingServices::attachActualReceipts()
 // -----------------------------------------------------------------------
 $app->get('/fund_tracking/read/{id}', function ($request, $response, $args) use ($Services) {
     try {
@@ -147,7 +148,8 @@ $app->get('/fund_tracking/jev-amount', function ($request, $response, $args) use
 
 // -----------------------------------------------------------------------
 // GET /fund_tracking/next-reference?tracking_type_id=…&fiscal_year=…[&date=YYYY-MM-DD] — the Reference No. the next new record of that type would get (JWT)
-// The forms show it in their read-only Reference field as soon as the type and Fiscal Year are known. NOTHING is reserved: POST /fund_tracking/add
+// The SARO form shows it in its Reference ID field as soon as the type and Fiscal Year are known (an NCA / OR / Trust Fund / NDRRMC record has no generated number any
+// more — 2026-12-16 — and its forms no longer call this). NOTHING is reserved: POST /fund_tracking/add
 // re-checks the number the form sends back (`reference_suggested`: true) under its lock and issues the next free one when it was taken meanwhile.
 // `data`: { reference_id, fiscal_year } — `fiscal_year` is the year the number carries (the one asked for, else the date's, else this year). `400` when
 // tracking_type_id is missing or unknown.
@@ -220,7 +222,11 @@ $app->get('/fund_tracking/projects-held', function ($request, $response, $args) 
 // -----------------------------------------------------------------------
 // POST /fund_tracking/add — create new record
 // Body (JSON): tracking_type_id (required), fiscal_year, reference_id
-//              (optional — GENERATED when left out: "<PREFIX>-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001; the response carries it as `reference_id`),
+//              (a SARO: optional — GENERATED when left out: "SARO-<FISCAL YEAR>-<NNNN>", e.g. SARO-2026-0001; the response carries it as `reference_id`.
+//              An NCA, an OR, a Trust Fund and an NDRRMC record (2026-12-16): REQUIRED — typed by the user, never generated: 400 "NCA Number is required." /
+//              "OR No. is required." / "Reference ID is required.", and 400 "The NCA Number '…' is already used by another record." when another record has it;
+//              `reference_suggested` is ignored for them; the `ncas` / `ors` lists below need a number per item too. update/{id}: such a number cannot be blanked),
+//              reference_no (VARCHAR 225, optional, trimmed, blank = NULL — the "Reference No." typed on the Funding Registry SARO form; not unique, never generated — the generated number, reference_id, is that form's "Reference ID"),
 //              is_supplemental (boolean, default false —
 //              "03 - alter_table/93"), description, sub_program, project_code, amount, bank_account_no,
 //              agency_name (the agency's name as text), remarks, purpose,

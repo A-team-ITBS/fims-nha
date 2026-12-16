@@ -262,6 +262,9 @@ const BGR_CAN_MODIFY = <?php echo $_bgr_canModify ? 'true' : 'false'; ?>;
 const BGR_IS_BUDGET_HEAD = <?php echo $_bgr_isBudgetHead ? 'true' : 'false'; ?>;
 // true for a superadmin (user level -1): no restriction on the review chain (see the PHP at the top)
 const BGR_IS_ADMIN = <?php echo $_bgr_isAdmin ? 'true' : 'false'; ?>;
+// who may file / edit / submit the CO side: FMD (incl. the Budget Officer) or a superadmin — NOT gated by BGR_CAN_MODIFY
+// (that one hides Edit/Delete from the Budget Officer, who is exactly the person that files CO)
+const BGR_CAN_FILE_CO = <?php echo $_bgr_canAddProgram ? 'true' : 'false'; ?>;
 // who is offered the row "Budget Review" action: the Budget Head, or a superadmin
 const BGR_CAN_PREVIEW = <?php echo $_bgr_canPreview ? 'true' : 'false'; ?>;
 // true for a plain Regional/District (originating) office user — not Budget Officer/Head, not FMD, not a
@@ -522,7 +525,7 @@ function bgr_renderFmdTable(headers) {
             <td>${bgr_actionButtons(flatRow, idx)}</td>
         </tr>`;
 
-        if (hasProgram) rows += bgr_fmdChildRow('CO', h.program_submitted_at, coAmount, bgr_fmdCoActions(flatRow, idx), idx, null, startExpanded);
+        if (hasProgram) rows += bgr_fmdChildRow('CO', h.program_submitted_at, coAmount, bgr_fmdCoActions(flatRow, idx), idx, bgr_statusBadge(h.program_status_name || 'Draft', h.program_status_color || '#6B7280'), startExpanded);
         if (hasCoe) rows += bgr_fmdChildRow('COE', h.coe_submitted_at, coeAmount, bgr_fmdCoeActions(flatRow, idx), idx, bgr_statusBadge(h.status_name, h.status_color), startExpanded);
 
         return rows;
@@ -604,8 +607,8 @@ function bgr_actionButtons(flatRow, idx) {
         </a>`
         : '';
     // A COE row is gated on its OWN lock column (coe_submitted_at). A Program row is gated on its own
-    // program_submitted_at instead of isDraft/isReturned — CO is auto-approved the instant it's
-    // submitted (no review chain of its own), so once that column is set there is nothing left to edit.
+    // program_submitted_at instead of isDraft/isReturned — CO has its own status (program_status_id) and is
+    // locked once submitted to the Budget Head (a Return clears it), so once that column is set there is nothing left to edit.
     const editItem = (BGR_CAN_MODIFY && (program || isCoe) && (isCoe ? !header.coe_submitted_at : !header.program_submitted_at))
         ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="${isCoe ? `bgr_editCoe(${idx})` : `bgr_editProgram(${idx})`};bgr_closeMenus();">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
@@ -690,9 +693,9 @@ function bgr_menuWrap(items, deleteItem) {
 }
 
 /* ── FMD PARENT row actions — View (the whole request, read-only) and Delete (the whole request).
-   Everything side-specific (Edit/Submit & Approve for CO; Budget Processing/Budget Review for COE) now
+   Everything side-specific (Edit/Submit/Budget Review for CO; Budget Processing/Budget Review for COE) now
    lives on that side's own CHILD row instead (bgr_fmdCoActions/bgr_fmdCoeActions below) — CO and COE no
-   longer share one action list, since they no longer share one workflow (CO auto-approves on submission;
+   longer share one action list, since they no longer share one workflow (CO: Submit -> Budget Head; 
    only COE goes through Budget Officer/Budget Head review — see BudgetReqService::submitForReview()'s own
    doc comment). ──────────────────────────────────────────────────────────────────────────────── */
 function bgr_fmdActionButtons(flatRow, idx) {
@@ -706,7 +709,7 @@ function bgr_fmdActionButtons(flatRow, idx) {
         </a>`;
 
     // Deletes the WHOLE request — gated on NEITHER side having been submitted yet: CO is "done" the
-    // instant program_submitted_at is set (auto-approved, no status_id of its own to check — see
+    // instant program_submitted_at is set (CO's own status is program_status_id, COE's is status_id — see
     // submitForReview()'s own doc comment), so this simply can't be true any more once either side has
     // gone in.
     const deleteItem = (BGR_CAN_MODIFY && !header.program_submitted_at && !header.coe_submitted_at)
@@ -719,19 +722,27 @@ function bgr_fmdActionButtons(flatRow, idx) {
     return bgr_menuWrap([viewItem], deleteItem);
 }
 
-/* ── FMD CO child row actions — Edit (every Program under the header) and "Submit & Approve" (labeled
-   that way, not "Submit for Review" — there is no review to wait for, see submitForReview()'s own doc
-   comment). NO Budget Processing / Budget Review here: CO never enters that review chain at all, it is
-   auto-approved the instant it's submitted — there is nothing for the Budget Officer or Budget Head to
-   decide on a CO side, ever. ──────────────────────────────────────────────────────────────────────── */
-// No actions at all, ever — CO has nothing left to do once it exists. BudgetReqService::addPrograms()
-// stamps program_submitted_at on the SAME save that creates it (see its own doc comment): the "+ Add CO
-// Budget Request" form's save IS the submission, auto-approved immediately, one shot. By the time this row
-// ever renders, program_submitted_at is already set, so Edit (gated on it being unset) and the old
-// "Submit & Approve" (removed) are both permanently unreachable — kept as a function (rather than inlined)
-// only so bgr_fmdChildRow's call site reads the same as bgr_fmdCoeActions' below.
+/* ── FMD CO child row actions — the CO side has its OWN status (program_status_id) and review, independent of COE:
+   Draft -> [Submit for Review] -> For Endorsement -> [Budget Head: Budget Review -> Approve/Return] -> Approved.
+   There is no Budget Officer processing step: whoever files the CO (FMD / the Budget Officer / a superadmin) submits it
+   straight to the Budget Head. A Return (status "Returned") unlocks Edit/Submit again. ───────────────────────────── */
 function bgr_fmdCoActions(flatRow, idx) {
-    return '';
+    const { header } = flatRow;
+    const icon = '<svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>';
+    const unlocked = !header.program_submitted_at;   // Draft / Returned
+
+    const editItem = (BGR_CAN_FILE_CO && unlocked)
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_editProgram(${idx});bgr_closeMenus();">${icon}Edit</a>`
+        : '';
+    const submitItem = (BGR_CAN_FILE_CO && unlocked)
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_closeMenus();bgr_submitForReview('${header.budget_reference_number}', 'co');">${icon}Submit for Review</a>`
+        : '';
+    // Budget Head (or superadmin) at "For Endorsement": the row's co_review says so (decided on the server)
+    const reviewItem = (header.co_review?.can_decide && header.co_review.actor === 'Budget Head')
+        ? `<a class="nha-menu-item" href="javascript:void(0);" onclick="bgr_coBudgetPreview(${idx});bgr_closeMenus();">${icon}Budget Review</a>`
+        : '';
+
+    return bgr_menuWrap([editItem, submitItem, reviewItem], '');
 }
 
 /* ── FMD COE child row actions — Budget Processing + Budget Review only. Edit/Submit for Review are NOT
@@ -846,7 +857,7 @@ function bgr_viewCoe(idx) {
 /* "Budget Processing" row action (level 2 / Budget Officer only) — opens the
    Budget Processing modal (form/budget-processing-form.php, bpr_*): the header's own COE line items
    (header.coe_line_items) only. CO (Program) line items are NEVER included here any more — CO has no
-   Budget Officer review step at all; it is auto-approved the instant it's submitted
+   Budget Officer step at all (CO goes straight to the Budget Head)
    (BudgetReqService::submitForReview()'s own doc comment), so there is nothing for Budget Processing to
    do with it. A Program's own Type of Fund / Suggested Amount never needed setting through this modal in
    the first place once CO left the review chain. */
@@ -896,6 +907,27 @@ function bgr_budgetPreview(idx) {
     }, [], coeLineItems);
 }
 
+// CO side's Budget Review (Budget Head): the header's Programs (with their Projects/line items), not COE lines.
+// side:'co' makes the modal's Approve/Return act on the CO side only (program_status_id).
+function bgr_coBudgetPreview(idx) {
+    const { header } = bgr_flatRows[idx];
+    const programs = header.programs ?? [];
+    if (!programs.length) return;
+    bpv_openModal({
+        budget_reference_number: header.budget_reference_number,
+        fiscal_yr: header.fiscal_yr,
+        status_name: header.program_status_name,
+        status_color: header.program_status_color,
+        rc_id: header.rc_id,
+        rc_code: header.rc_code,
+        rc_name: header.rc_name,
+        can_decide: !!header.co_review?.can_decide && header.co_review.actor === 'Budget Head',
+        remarks: header.co_remarks,
+        review: header.co_review,
+        side: 'co',
+    }, programs, []);
+}
+
 // COE row only — opens the same Add/Edit modal (form/budget-req-form.php, bgr_*) in 'edit-coe' mode.
 function bgr_editCoe(idx) {
     const { header, isCoe } = bgr_flatRows[idx];
@@ -923,18 +955,12 @@ function bgr_editProgram(idx) {
 }
 
 /* ── Table — one row per Program ──────────────────────────────────── */
-// A flat-list row's OWN status. CO and COE are no longer symmetric (BudgetReqService::submitForReview()'s
-// own doc comment): COE alone goes through the Budget Officer -> Budget Head review chain, and
-// header.status_name/status_color belongs to COE's progress through it. CO has no review step at all —
-// it is auto-approved the instant program_submitted_at is stamped — so a Program row's status is derived
-// purely from that column, never from the shared header status: unset = 'Draft' ('#6B7280'), set =
-// 'Approved' ('#16A34A', fims_settings_status' own seed color for budget_req/Approved, kept in sync with
-// it rather than re-derived). A COE row keeps reading header.status_name/status_color exactly as before.
+// A flat-list row's OWN status. CO and COE each have their own: COE reads header.status_name/status_color
+// (status_id), CO reads header.program_status_name/program_status_color (program_status_id; none yet = 'Draft').
 function bgr_rowStatus(header, isCoe, program) {
     if (!isCoe) {
-        return header.program_submitted_at
-            ? { name: 'Approved', color: '#16A34A' }
-            : { name: 'Draft', color: '#6B7280' };
+        // CO has its OWN status now (budget_req.program_status_id): Draft -> For Endorsement -> Approved / Returned
+        return { name: header.program_status_name || 'Draft', color: header.program_status_color || '#6B7280' };
     }
 
     return { name: header.status_name, color: header.status_color };
@@ -983,7 +1009,10 @@ function bgr_openRemarksDialog(header) {
     Swal.fire({
         icon: 'warning',
         title: header.status_name || 'Remarks',
-        html: `<div class="u-text-left u-text-base u-leading-normal">${bgr_esc(header.remarks)}</div>`,
+        html: `<div class="u-text-left u-text-base u-leading-normal">${
+            [['COE', header.remarks], ['CO', header.co_remarks]].filter(([, t]) => t)
+                .map(([label, t]) => `<div><strong>${label}</strong></div><div>${bgr_esc(t)}</div>`).join('<br>')
+        }</div>`,
         confirmButtonText: 'Close',
     });
 }
@@ -1050,7 +1079,7 @@ function bgr_updateRemarksButton(headers) {
     const btn = $bgr('bgr-view-remarks');
     if (!btn) return;
 
-    const withRemarks = headers.filter(h => h.remarks);
+    const withRemarks = headers.filter(h => h.remarks || h.co_remarks);
     if (!withRemarks.length) {
         btn.hidden = true;
         return;
@@ -1089,17 +1118,15 @@ function bgr_renderPagination(p) {
 function bgr_goTo(page) { bgr_page = page; bgr_load(); }
 
 // $side is required — 'co' or 'coe' — and only THAT side is submitted: see
-// BudgetReqService::submitForReview()'s own doc comment for why this never submits both at once. CO has
-// no review step at all any more — submitting it IS approving it (BudgetReqService::submitForReview()'s
-// own doc comment) — so its dialog says that plainly instead of calling it "for review", which would wrongly
-// imply a Budget Officer/Budget Head step is still coming.
+// BudgetReqService::submitForReview()'s own doc comment for why this never submits both at once. CO goes
+// straight to the Budget Head ("For Endorsement"); COE goes to the Budget Officer first ("For Review").
 function bgr_submitForReview(id, side) {
     Swal.fire(side === 'co' ? {
-        title: 'Submit & Approve',
-        text: `Submit the CO/Program side of budget reference number ${id}? It has no review step — it is approved immediately and can no longer be edited afterward.`,
+        title: 'Submit for Review',
+        text: `Submit the CO/Program side of budget reference number ${id} to the Budget Head for approval? It can no longer be edited once submitted (unless it is returned).`,
         icon: 'question',
         showCancelButton: true,
-        confirmButtonText: 'Yes, submit & approve',
+        confirmButtonText: 'Yes, submit',
         cancelButtonText: 'Cancel',
         confirmButtonColor: '#0f2045',
     } : {

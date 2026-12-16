@@ -437,7 +437,8 @@ const FR_KID_TYPE = { SARO: 'NCA', [FR_TRUST]: 'OR', NDRRMC: 'OR' };
    Each tab is one of the old pages: the tracking types it asks for (`types` — a tree tab asks for its children's type too, as `type` also decides
    which CHILDREN come back), whether it is a tree (roots_only: paging walks the parent rows) and which kind its roots are (rootType, SARO only: an NCA
    with no SARO is listed on the All tab instead), the kind its "+" adds (primary; null = ask), and its columns. */
-const FR_ALL_COLS = ['ref', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
+// `refno` = the Reference No. typed on the SARO form (fund_tracking.reference_no — the generated number, reference_id, is the SARO's "Reference ID"), right after the ID — a SARO only; every other row (NCA, Trust Fund, OR, NDRRMC) shows a dash
+const FR_ALL_COLS = ['ref', 'refno', 'desc', 'year', 'date', 'amount', 'recv', 'unrel', 'charged', 'balance', 'actions'];
 // the kinds that have Part 2 — Fund Allocation and Assignment (FundTrackingAllocationService)
 const FR_PART2_TYPES = ['SARO', FR_TRUST, 'NDRRMC'];
 const FR_TABS = {
@@ -445,12 +446,12 @@ const FR_TABS = {
         label: 'All', types: ['SARO', 'NCA', FR_TRUST, 'OR', 'NDRRMC'], tree: true, rootType: '', primary: null,
         cols: FR_ALL_COLS, idHead: 'Reference', descHead: 'Description / Agency', recvHead: 'Received (₱)',
         recvTitle: 'What a SARO has received as NCAs and what a Trust Fund or an NDRRMC record has received as ORs — an NCA or an OR row shows its own amount',
-        min: 1330, searchLabel: 'Reference No.', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
+        min: 1480, searchLabel: 'Reference ID', add: 'New record', kidsHint: 'its NCAs or ORs', empty: 'No fund records found.',
     },
     saro: {
         label: 'SARO', types: ['SARO', 'NCA'], tree: true, rootType: 'SARO', primary: 'SARO',
         cols: FR_ALL_COLS, idHead: 'SARO ID', descHead: 'Purpose / Particulars', dateHead: 'SARO Date', amountHead: 'SARO Amount (₱)', recvHead: 'NCA Received (₱)', recvTitle: '',
-        min: 1330, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
+        min: 1480, searchLabel: 'SARO ID', add: 'New SARO', kidsHint: 'its NCAs', empty: 'No SARO records found.',
     },
     trust: {
         label: 'Trust Fund', types: [FR_TRUST, 'OR'], tree: true, rootType: '', primary: FR_TRUST,
@@ -703,6 +704,7 @@ function fr_toolsCell(r) {
 function fr_cell(col, r, kids) {
     const saro = fr_typeCode(r) === 'SARO';
     switch (col) {
+        case 'refno':   { const no = String(r.reference_no ?? '').trim(); return `<td>${saro && no ? `<span class="nha-mono">${fr_esc(no)}</span>` : fr_dash}</td>`; }
         case 'desc':    return `<td>${fr_descCell(r)}</td>`;
         case 'agency':  return `<td>${fr_agencyCell(r)}</td>`;
         case 'remarks': return `<td>${fr_remarksCell(r)}</td>`;
@@ -777,6 +779,7 @@ function fr_childRow(c, isLast, cols) {
 const FR_HEAD = {
     ref:     t => `<th style="min-width:210px;"><span class="nha-ft-th-add">${fr_esc(t.idHead)}
                 ${FR_CAN_MANAGE ? `<button type="button" id="fr-add" class="nha-ft-th-plus no-print" onclick="fr_add()" title="${fr_esc(t.add)}" aria-label="${fr_esc(t.add)}">${FR_PLUS_ICON}</button>` : ''}</span></th>`,
+    refno:   () => '<th style="min-width:130px;" title="The Reference No. typed on the SARO form">Reference No.</th>',
     desc:    t => `<th style="min-width:240px;">${fr_esc(t.descHead)}</th>`,
     agency:  () => '<th style="min-width:170px;">Agency</th>',
     year:    () => '<th>Fiscal Year</th>',
@@ -1254,6 +1257,7 @@ async function fr_view(id) {
 
         const agency = fr_agencyName(d);
         const info = [fr_vrow(type === 'SARO' ? 'SARO Date' : type === 'NCA' ? 'NCA Date' : received ? 'Date Recorded' : 'Date', has(d.date) ? fr_esc(fr_fmtDate(d.date)) : fr_dash)];
+        if (type === 'SARO' && has(d.reference_no)) info.unshift(fr_vrow('Reference No.', `<span class="nha-mono">${fr_esc(d.reference_no)}</span>`));   // the number typed on the SARO form (the generated one is the title's SARO ID)
         if (received) info.unshift(fr_vrow('Funding Agency', agency ? fr_esc(agency) : fr_dash));
         else if (type === 'OR') info.unshift(fr_vrow('Agency / LGU', agency ? fr_esc(agency) : fr_dash));
         else if (agency) info.push(fr_vrow('Agency', fr_esc(agency)));
@@ -1348,6 +1352,42 @@ async function fr_view(id) {
                         <td class="r">${fr_esc(fr_pesoFull(j.total_debit))}</td>
                     </tr>`).join('')}</tbody></table></div>`
                 : `<div class="nha-vd-info"><span class="nha-vd-muted">No Journal Entry Voucher is connected to this NCA yet. Use <b>Create JEV</b> in this NCA's Actions menu, or enter this NCA's number (<span class="nha-mono">${fr_esc(d.reference_id || '#' + d.id)}</span>) in the <b>Reference No.</b> field of a Journal Entry Voucher.</span></div>`);
+        }
+
+        // what Treasury actually received (Actual Fund Receipt Recording): an NCA, a Trust Fund and an NDRRMC record show the receipts recorded against them, the SARO those of the
+        // NCAs released under it (an extra NCA column says which one). The API leaves actual_receipts out when it cannot read them (table not applied yet) — then there is no section
+        // rather than a false "none".
+        if ((type === 'NCA' || type === 'SARO' || type === FR_TRUST || type === 'NDRRMC') && Array.isArray(d.actual_receipts)) {
+            const rc = d.actual_receipts;
+            const onSaro = type === 'SARO';
+            const RC_BDG = { PARTIAL: 'nha-bdg-amber', FULL: 'nha-bdg-green' };
+            const gotTotal = parseFloat(d.actual_received_total) || 0;
+            const ofTotal = onSaro ? fr_sum(kids) : (parseFloat(d.amount) || 0);   // what was to be received: the record's own amount (the NCA's, the funding agreement's), or all of the SARO's NCA releases
+            const ofWhat = onSaro ? 'the NCA releases' : type === 'NCA' ? 'the NCA amount' : 'the funding amount';
+            const left = Math.round((ofTotal - gotTotal) * 100) / 100;
+            const cols = onSaro ? 6 : 5;
+            const docLinks = r => (r.documents || []).map(f => {
+                const url = f.view_url || (/^https?:\/\//i.test(f.link || '') ? f.link : '');
+                const name = fr_esc(f.document_name || 'Document');
+                return `<div class="nha-vd-doc">${FR_DOC_ICON}${url ? `<a class="nha-tbl-link" href="${fr_esc(url)}" target="_blank" rel="noopener">${name}</a>` : `<span>${name}</span>`}</div>`;
+            }).join('') || fr_dash;
+            html += fr_vsec(`Actual Fund Receipts (${rc.length})`, rc.length
+                ? `<div class="nha-vd-tbl-wrap"><table class="nha-vd-tbl">
+                    <thead><tr><th>Receipt Date</th>${onSaro ? '<th>NCA</th>' : ''}<th>Bank Credit Reference No.</th><th class="r">Amount Received</th><th>Status</th><th>Supporting Documents</th></tr></thead>
+                    <tbody>${rc.map(r => `<tr>
+                        <td style="white-space:nowrap;">${fr_esc(fr_fmtDate(r.receipt_date))}</td>
+                        ${onSaro ? `<td><a href="#" class="nha-tbl-link nha-mono" onclick="event.preventDefault();fr_view(${Number(r.nca_id)})">${fr_esc(r.nca_reference_id || '#' + r.nca_id)}</a></td>` : ''}
+                        <td class="nha-mono">${r.bank_credit_reference_no ? fr_esc(r.bank_credit_reference_no) : fr_dash}</td>
+                        <td class="r">${fr_esc(fr_pesoFull(r.amount_received))}</td>
+                        <td><span class="nha-bdg ${RC_BDG[r.status] || 'nha-bdg-gray'} nha-bdg-xs" title="The status after this receipt">${fr_esc(r.status_label || r.status || '')}</span></td>
+                        <td>${docLinks(r)}</td>
+                    </tr>`).join('')}
+                    <tr class="nha-vd-total"><td colspan="${cols - 3}">Total received</td><td class="r">${fr_esc(fr_pesoFull(gotTotal))}</td><td colspan="2"></td></tr>
+                    <tr class="nha-vd-total muted"><td colspan="${cols - 3}">${left < 0 ? 'Received over' : 'Still to be received from'} ${ofWhat}</td><td class="r">${fr_esc(fr_pesoFull(Math.abs(left)))}</td><td colspan="2"></td></tr>
+                    </tbody></table></div>`
+                : `<div class="nha-vd-info"><span class="nha-vd-muted">${onSaro
+                    ? 'Treasury has not recorded an Actual Fund Receipt against any NCA of this SARO yet.'
+                    : `Treasury has not recorded an Actual Fund Receipt against this ${fr_esc(fr_label(type))} yet.`} They are recorded on the <b>Actual Fund Receipt</b> page.</span></div>`);
         }
 
         // the SARO's ledger (fims.saro_transaction): every time an RFA took something from this SARO or gave it back, oldest first, with the SARO's balance after it. The

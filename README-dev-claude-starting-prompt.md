@@ -14,7 +14,7 @@ You are working with a developer on **NHA FIMS (Financial Information Management
 1. **Load references yourself.** Read this file, then use §6 (Reference map by task) to pick the docs and code for the dev's task and read them *before* planning or editing. Do not ask the dev for paths that §2 and §6 already give you. Start from `README.md` when the task fits no row in §6.
 2. **Verify before you act.** The docs can lag the code. Check the actual file in `app/`, `_shared/` or `_assets/sql/` and cite `path:line`. Say clearly when something is unverified.
 3. **Do the task the dev asked for.** If asked to implement or fix, make the change within §3's editable paths. If asked for advice, review, or a plan, don't edit. Ask only when a decision is the dev's to make (for example which database or schema a change targets). Otherwise pick the sensible default, say so, and continue. Keep scope tight and don't bundle cleanups.
-4. **Always update `system_docs/`.** Whenever you add or change a feature, endpoint, page, service, table, or business rule, update the matching doc under `system_docs/` (`ERD/` for data model changes, `modules/` for module/feature docs) in the same task. Also update the other docs named in §6 (route list in `app/routes/README.md`, module list in `README.md`, etc.) so nothing drifts. If no matching doc exists yet, create one and say so. Mention in your final summary which docs you updated.
+4. **Always update `system_docs/`.** Whenever you add or change a feature, endpoint, page, service, table, or business rule, update the matching doc under `system_docs/` (`ERD/` for data model changes, `modules/` for module/feature docs) in the same task. Also update the other docs named in §6 (route list in `app/routes/README.md`, module list in `README.md`, etc.) so nothing drifts. If no matching doc exists yet, create one and say so. **Every new documentation file goes inside `system_docs/`** (`general/` for project-level guides, `libis/` for the LIBIS API, `modules/` for a module or feature, `ERD/` for the data model, `developerguide/`) — never loose at the repo root and never inside a code folder such as `LIBIS/` or `app/`; the root keeps only `README.md`. Mention in your final summary which docs you updated.
 5. Never print, copy, or commit secrets (passwords, API keys, JWT secrets, DB logins, SMTP/EMQX keys). If you find one in a file, report the file and line only.
 6. Never run SSH or touch real servers. Give server commands as code blocks for the dev to run.
 7. Respond in the dev's language (English or Taglish is fine).
@@ -47,9 +47,10 @@ You are working with a developer on **NHA FIMS (Financial Information Management
 | `_assets/sql/` | SQL (see `_assets/sql/README.md`). |
 | `_assets/System Requirements/` | SRS `.docx` per department (Accounting, District, FMD, Regional, TD). |
 | `_source/` | PHPMaker project files (`FIMS.pmp`) and `PROJECT_SETUP.md`. |
-| `system_docs/` | `ERD/`, `modules/`. |
+| `system_docs/` | `ERD/`, `modules/`, `general/` (the project-level guides: payroll, presentations, workflow reference — the `README-*` deploy / Docker / install / starting-prompt guides sit at the repo root next to `README.md`), `libis/` (LIBIS API guide). |
 | `models/`, `views/`, `controllers/`, `src/`, `lang/` | **PHPMaker-generated.** See §3. |
-| `swagger/`, `app/lib/ApiService.php` | OpenAPI generation (`GET /Service`, `_shared/Swaggerize.php`). |
+| `swagger/`, `app/lib/ApiService.php` | OpenAPI generation for PHPMaker's generic CRUD API (`GET /Service`). The custom `app/routes` API is documented by `swagger-docs/fims/` and `swagger-docs/libis/` (`_shared/Swaggerize.php`) — see `app/routes/README.md`. |
+| `LIBIS/` | The integration API LIBIS calls on FIMS (`/LIBIS/api/v1/*`: login, chart of accounts, bank accounts, OR/SI series inventory). Standalone entry points `LIBIS/api/v1/<name>/index.php` that bypass Slim + services in `LIBIS/app/services`; set-up and data mapping in `system_docs/libis/README.md`; nginx block in `nginx.conf`. |
 | `README-DEPLOY.md`, `README-Docker.md`, `README-installation.md`, `Dockerfile`, `docker-compose.yml`, `_docker/`, `web.config`, `.htaccess` | Deploy / environment setup. |
 
 ## 3. Hard rules
@@ -111,7 +112,7 @@ Full rules: `_assets/sql/README.md` (read it before writing any SQL). Annotated 
 - **Table format (house style):** banner comment (`-- ===` / `-- TABLE_NAME TABLE` / `-- ===`), then an empty `CREATE TABLE IF NOT EXISTS schema.t();`, then one `ALTER TABLE … ADD COLUMN IF NOT EXISTS …` listing every column (one per line), then a `-- t indexes` comment with `CREATE INDEX IF NOT EXISTS idx_<table>_<col>`. Composite index is named `idx_<table>_composite`. See `_guidelines/sql-structure-sample.sql`.
 - **Idempotent:** use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`, and `DROP VIEW IF EXISTS … CASCADE` before `CREATE VIEW`. The installer runs with `ON_ERROR_STOP=1`, so one error stops everything.
 - **FK trap:** `01 - UAC` sorts before `1.1 - shared`, so a `uac` table must not FK into `shared` in its `CREATE TABLE`. Add the FK in phase `04`.
-- **Consolidated build:** `_assets/sql-consolidated/` is a derived artifact. Edit source files only, never the consolidated ones.
+- **Consolidated build:** `_assets/sql-consolidated/` is a derived artifact. Edit source files only, never the consolidated ones. `npm run sql-consolidated` regenerates it (files only — it never touches a database); `npm run install-consolidated` runs it on a fresh database the dev names.
 - **Schemas:** `shared`, `uac`, `fmd`, `accounting`, `treasury`, `workflow`, `regional`, `district`, `integration`. Permissions live in `uac.user_level_permissions`.
 - Claude writes the SQL file; **the dev runs it** (`npm run sql` → "Run only NEW SQL files"). Ask which database a task targets. Update `system_docs/ERD/` when tables or columns change (§0 item 4).
 - **Verify first:** `_assets/sql/README.md` describes the full FIMS repo (`install_system.js`, `consolidate_sql.js`, 9 phase folders, ~371 files). In this repo only that README is present so far. Check that the folders and installer exist before relying on them.
@@ -132,7 +133,8 @@ Paths are relative to the repo root (`D:\PROJECTS\fims-nha`). Read the doc, then
 | File storage / uploads | — _(TODO)_ | `_shared/storage.php`, `files/` |
 | Printed forms (CBA, CAF, RFA, LAA, LAA release request, PO, PR, IAR, LV, JEV, FTLA, FTLA request, CFA, DV, …) — one form per document across departments; department versions are options (`issuing_office`) | `system_docs/modules/PRINT-FORMS.md` | `app/services/PrintService.php`, `app/services/*PrintService.php`, `app/services/LetterheadLayoutService.php`, `app/routes/print.php`, `app/routes/letterhead.php`, `app/pages/readone/print-preview-readone.php`, `scripts/gen_*_docx.js`, `_shared/template/dv_*.pdf` |
 | Document branding (letterhead) | `_shared/branding/README.md` | `_shared/DocumentBranding.php`, `_shared/docx-branding.js`, `_shared/nha-logos/` |
-| API docs (OpenAPI) | — | `_shared/Swaggerize.php`, `app/lib/ApiService.php`, `app/routes/service.php`, `swagger/` |
+| API docs (OpenAPI) | `app/routes/README.md` (API documentation) | `swagger-docs/{fims,libis}/`, `_shared/Swaggerize.php`, `_shared/swagger-serve.php`, `_shared/swagger-access.php`, `app/lib/ApiService.php`, `app/routes/service.php`, `swagger/` |
+| LIBIS integration API (`/LIBIS/api/v1`) | `system_docs/libis/README.md` | `LIBIS/api/v1/*/index.php`, `LIBIS/api/v1/_shared/auth.php`, `LIBIS/app/services/Libis*Service.php`, `swagger-docs/libis/operations.php`, `nginx.conf` (LIBIS block); SQL: table 69 `or_si_deliveries`, alter 103 `libis_acct_type`, seed 52, uac seed 10 `libis_service` |
 | Business requirements | `_assets/System Requirements/*.docx` (SRS per department) | — |
 | Database / ERD | `_assets/sql/README.md`; `system_docs/ERD/` | — |
 | Module overview | `README.md`; `system_docs/modules/` | — |

@@ -40,12 +40,12 @@ class ProjectCostingService
     /**
      * "An approved budget line" (aliases li = budget_line_items, br = budget_req, st = its settings_status) — the same
      * rule as CobService::conditions() / BudgetLineItemService::approvedConditions(), so Approved Budget here agrees
-     * with COB Monitoring. A CO line (tied to a project) is approved once br.program_submitted_at is stamped: it has no
-     * review chain, and br.status_id belongs to the COE side alone (it stays Draft on a CO-only request). A COE line
+     * with COB Monitoring. A CO line (tied to a project) is approved once br.program_approved_at is stamped (Budget Head approved
+     * the CO side — program_status_id), and br.status_id belongs to the COE side alone. A COE line
      * still needs br.status_id = Approved.
      */
     private const APPROVED_LINE_SQL = "(
-                (li.budget_req_project_id IS NOT NULL AND br.program_submitted_at IS NOT NULL)
+                (li.budget_req_project_id IS NOT NULL AND br.program_approved_at IS NOT NULL)
                 OR (li.budget_req_project_id IS NULL AND st.status_for = 'budget_req' AND LOWER(st.name) = 'approved')
             )";
 

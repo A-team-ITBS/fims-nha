@@ -13,8 +13,9 @@ namespace PHPMaker2024\FIMS;
  *                              (a select — its fund source and funding agency fill in), Reason / Justification, Document Reference No., Supporting Documents (files or links)
  *   2 · Current Funding Status NCA Issued · Actual Funds Received · Outstanding CBA Earmarked · Obligations (RFA) · Outstanding AP · Actual Disbursements · Funding Balance (read-only)
  *   3 · Proposed Adjustment    Realignment: a FROM and a TO project (program, sub-program, current fund assignment, the amount, the revised fund assignment: current − amount / current + amount);
- *                              Increase / Reduction: ONE form for both (12-09) — one project, and an Increase | Reduction switch at the top of Part 3 (the revised fund assignment is current + / − the amount).
- *                              What is stored and listed is still INCREASE or REDUCTION (the switch just picks which), so the API, the ledger and the list filter are as they were.
+ *                              Increase / Reduction: ONE form for both (12-09) — one project and ONE amount whose SIGN is the direction (12-16, replacing the Increase | Reduction switch):
+ *                              50,000 is an increase, −50,000 a reduction (the revised fund assignment is current + / − the amount). The form sends the size of the amount and the
+ *                              adjustment_type that follows from the sign — what is stored and listed is still INCREASE or REDUCTION, so the API, the ledger and the list filter are as they were.
  *   Save as Draft · Submit for Approval. An approver (FMD / superadmin) approves or returns a For Approval request from its details.
  * Prefix: fad_ / FAD_. API: GET /fund_adjustment/{funds, fund/{id}, list, read/{id}}, POST /add, /update/{id}, /submit/{id}, /approve/{id}, /return/{id}, DELETE /delete/{id}.
  */
@@ -60,10 +61,9 @@ $_fad_api = Config('API.FIMS_URL');
 .nha-root .fad-grid .full { grid-column: 1 / -1; }
 @media (max-width: 767px) { .nha-root .fad-grid, .nha-root .fad-grid.c3, .nha-root .fad-grid.c4 { grid-template-columns: 1fr; } }
 
-/* type tabs (Fund Realignment | Increase / Reduction in Funding Authority) and, inside the second kind, the Increase | Reduction switch of Part 3 */
+/* type tabs (Fund Realignment | Increase / Reduction in Funding Authority) and, inside the second kind, the line under Part 3's heading that says which way the typed amount goes */
 .nha-root .fad-type-tabs { margin-bottom: 14px; flex-wrap: wrap; }
-.nha-root .fad-dir { margin-bottom: 6px; flex-wrap: wrap; }
-.nha-root .fad-dir[hidden], .nha-root .fad-dir-hint[hidden] { display: none; }
+.nha-root .fad-dir-hint[hidden] { display: none; }
 .nha-root .fad-dir-hint { margin: 0 0 14px; font-size: 12.5px; color: var(--sec, #62657E); }
 
 /* the searchable select */
@@ -258,7 +258,8 @@ $_fad_card = function (string $k, string $cls) { ?>
             <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-program">Program</label><input type="text" class="fad-in" id="fad-<?php echo $k; ?>-program" readonly tabindex="-1" placeholder="Fills in with the project"></div>
             <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-sub">Sub-Program</label><input type="text" class="fad-in" id="fad-<?php echo $k; ?>-sub" readonly tabindex="-1" placeholder="Fills in with the project"></div>
             <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-current">Current Fund Assignment</label><input type="text" class="fad-in num" id="fad-<?php echo $k; ?>-current" readonly tabindex="-1" placeholder="₱ 0.00"></div>
-            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-amount" id="fad-<?php echo $k; ?>-amount-lbl">Amount to be Realigned</label><input type="text" class="fad-in num" id="fad-<?php echo $k; ?>-amount" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
+            <?php /* the Increase / Reduction card's amount takes a minus sign (−50,000 = a reduction): a "decimal" keypad has no minus key, so it gets the plain text one */ ?>
+            <div><label class="fad-lbl" for="fad-<?php echo $k; ?>-amount" id="fad-<?php echo $k; ?>-amount-lbl">Amount to be Realigned</label><input type="text" class="fad-in num" id="fad-<?php echo $k; ?>-amount" inputmode="<?php echo $k === 'tg' ? 'text' : 'decimal'; ?>" placeholder="<?php echo $k === 'tg' ? '50,000.00 or -50,000.00' : '0.00'; ?>" autocomplete="off"></div>
             <div class="full"><label class="fad-lbl" for="fad-<?php echo $k; ?>-revised" id="fad-<?php echo $k; ?>-revised-lbl">Revised Fund Assignment</label><input type="text" class="fad-in num fad-rev" id="fad-<?php echo $k; ?>-revised" readonly tabindex="-1" placeholder="₱ 0.00"></div>
         </div>
         <div class="fad-warn" id="fad-<?php echo $k; ?>-warn" hidden></div>
@@ -340,11 +341,7 @@ $_fad_card = function (string $k, string $cls) { ?>
                 <!-- ── 3 · Proposed Adjustment ── -->
                 <section class="fad-step">
                     <h4 class="fad-step-hd"><span class="fad-step-n">3</span> Proposed Adjustment <span class="fad-step-sub" id="fad-step3-sub"></span></h4>
-                    <div class="nha-tabs fad-dir" id="fad-dir" role="tablist" aria-label="Increase or reduction" hidden>
-                        <button type="button" class="nha-tab active" role="tab" aria-selected="true" data-dir="INCREASE">Increase</button>
-                        <button type="button" class="nha-tab" role="tab" aria-selected="false" data-dir="REDUCTION">Reduction</button>
-                    </div>
-                    <p class="fad-dir-hint" id="fad-dir-hint" hidden></p>
+                    <p class="fad-dir-hint" id="fad-dir-hint" aria-live="polite" hidden></p>
                     <div class="fad-flowrow is-two" id="fad-flowrow">
                         <?php $_fad_card('from', 'is-from'); ?>
                         <div class="fad-flow" id="fad-flow" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
@@ -399,8 +396,8 @@ const FAD_TYPES = {
     INCREASE:    { label: 'Increase in Funding Authority',  cls: 'nha-bdg-green',  intro: 'Add funds to one project — the funding authority goes up by the same amount.' },
     REDUCTION:   { label: 'Reduction in Funding Authority', cls: 'nha-bdg-orange', intro: 'Take funds off one project — the funding authority goes down by the same amount.' },
 };
-// the second kind of form holds both: the Increase | Reduction switch of Part 3 picks which one is stored
-const FAD_AUTH_INTRO = 'Change the funding authority itself — add funds to a project (an increase) or take funds off one (a reduction). Choose which below; the authority goes up or down by the same amount.';
+// the second kind of form holds both: the SIGN of the amount in Part 3 picks which one is stored (FAD.type follows it — fad_syncDir)
+const FAD_AUTH_INTRO = 'Change the funding authority itself — add funds to a project (an increase) or take funds off one (a reduction). Type the amount with its sign: 50,000 is an increase, −50,000 a reduction; the authority goes up or down by the same amount.';
 const FAD_STATUS = {
     DRAFT:        { label: 'Draft',        cls: 'nha-bdg-gray'  },
     FOR_APPROVAL: { label: 'For Approval', cls: 'nha-bdg-amber' },
@@ -433,31 +430,38 @@ function fad_esc(t) {
 }
 function fad_money(v) { const n = Number(v || 0); return (n < 0 ? '−' : '') + '₱ ' + Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fad_signed(v) { const n = Number(v || 0); return n === 0 ? fad_money(0) : (n > 0 ? '+' : '−') + fad_money(Math.abs(n)); }
-// a typed amount ("1,250.50", "₱ 1250") as a number — null when it is not one
+// a typed amount ("1,250.50", "₱ 1250", "-50,000" — a typographic minus counts too) as a number — null when it is not one
 function fad_num(text) {
-    const s = String(text ?? '').replace(/[,₱\s]/g, '');
+    const s = String(text ?? '').replace(/[,₱\s]/g, '').replace(/^−/, '-');
     return s !== '' && !isNaN(Number(s)) ? Number(s) : null;
 }
-// Regroup what is in an amount input as it is typed or pasted: digits and one dot only (a "₱", a space or a minus sign goes), the whole part with thousands commas, at most two
+// the size of the amount — the Increase / Reduction card's amount carries its direction in its sign (50,000 up, −50,000 down), so only the size is used for the arithmetic and sent
+function fad_size(text) { const n = fad_num(text); return n === null ? null : Math.abs(n); }
+// does the text start with a minus (after an optional ₱ / spaces)? — what the Increase / Reduction amount keeps while it is typed (a lone "-" is a number still to come)
+const fad_hasMinus = text => /^[\s₱]*[-−]/.test(String(text ?? ''));
+// Regroup what is in an amount input as it is typed or pasted: digits and one dot only (a "₱", a space or — except in the signed Increase / Reduction amount — a minus sign goes), the whole part with thousands commas, at most two
 // decimals — "1000" → "1,000", "1250.567" → "1,250.56". The caret stays after the same digit it was after, so typing in the middle of the number does not jump to the end.
-function fad_amountGroup(str) {
+// `signed` (the Increase / Reduction amount only): a leading minus is kept — "-1000" → "-1,000", a lone "-" stays — and a plus sign is simply dropped (a plus number is an increase anyway).
+function fad_amountGroup(str, signed = false) {
+    const neg = signed && fad_hasMinus(str);
     const s = String(str).replace(/[^\d.]/g, '');
     const dot = s.indexOf('.');
     const int = (dot === -1 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     const dec = dot === -1 ? null : s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
-    return dec === null ? int : (int || '0') + '.' + dec;
+    return (neg ? '-' : '') + (dec === null ? int : (int || '0') + '.' + dec);
 }
-function fad_regroupAmount(input) {
+function fad_regroupAmount(input, signed = false) {
     const before = input.value;
     const caret = input.selectionStart === null ? before.length : input.selectionStart;
     const kept = before.replace(/[^\d.]/g, '');
     // digits / dots left of the caret — plus the "0" put in front of a leading dot (".5" → "0.5"), so the caret stays after the dot
     const sig = before.slice(0, caret).replace(/[^\d.]/g, '').length + (kept.charAt(0) === '.' && caret > 0 ? 1 : 0);
-    const next = fad_amountGroup(before);
+    const next = fad_amountGroup(before, signed);
     if (next === before) return;
     input.value = next;
     let pos = 0, seen = 0;
     while (pos < next.length && seen < sig) { if (/[\d.]/.test(next.charAt(pos))) seen++; pos++; }
+    if (pos === 0 && next.charAt(0) === '-' && caret > 0) pos = 1;   // the caret was after the minus sign: keep it there, not in front of it
     try { input.setSelectionRange(pos, pos); } catch (e) { /* not a text control in this browser state — nothing to restore */ }
 }
 function fad_fmtDate(ts) {
@@ -638,35 +642,52 @@ const FAD_ROLE = { from: 'FROM', to: 'TO', tg: 'TARGET' };
 function fad_setType(type) {
     FAD.type = FAD_TYPES[type] ? type : 'REALIGNMENT';
     const two = FAD.type === 'REALIGNMENT';
-    // two kinds of form: a realignment, or a change of the funding authority — and in the second one an Increase | Reduction switch (FAD.type is INCREASE or REDUCTION: what is stored)
+    // two kinds of form: a realignment, or a change of the funding authority. In the second one there is no Increase | Reduction switch: the SIGN of the amount is the direction
+    // (fad_syncDir keeps FAD.type — INCREASE or REDUCTION, what is stored — in step with it)
     document.querySelectorAll('#fad-type-tabs .nha-tab').forEach(b => {
         const on = (b.dataset.kind === 'REALIGNMENT') === two;
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    $fad('fad-dir').hidden = two;
-    document.querySelectorAll('#fad-dir .nha-tab').forEach(b => {
-        const on = b.dataset.dir === FAD.type;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    $fad('fad-dir-hint').hidden = two;
-    $fad('fad-dir-hint').textContent = two ? '' : FAD_TYPES[FAD.type].intro;
+    $fad('fad-dir-hint').hidden = two;   // its text (and the labels that depend on the direction) follow the amount: fad_authLabels, called by fad_calc
     $fad('fad-intro').textContent = two ? FAD_TYPES.REALIGNMENT.intro : FAD_AUTH_INTRO;
     $fad('fad-card-from').hidden = !two; $fad('fad-card-to').hidden = !two; $fad('fad-flow').hidden = !two; $fad('fad-card-tg').hidden = two;
     $fad('fad-flowrow').classList.toggle('is-two', two);
-    $fad('fad-step3-sub').textContent = two ? 'from → to' : (FAD.type === 'INCREASE' ? 'one project, increased' : 'one project, reduced');
     $fad('fad-from-title').textContent = 'From Project';  $fad('fad-from-role').textContent = 'The funds are taken from here';
     $fad('fad-to-title').textContent = 'To Project';      $fad('fad-to-role').textContent = 'The funds are given to here';
-    $fad('fad-tg-title').textContent = 'Project';         $fad('fad-tg-role').textContent = FAD.type === 'INCREASE' ? 'Its fund assignment goes up' : 'Its fund assignment goes down';
+    $fad('fad-tg-title').textContent = 'Project';
     $fad('fad-from-amount-lbl').textContent = 'Amount to be Realigned';
     $fad('fad-to-amount-lbl').textContent = 'Amount to be Realigned';
-    $fad('fad-tg-amount-lbl').textContent = FAD.type === 'INCREASE' ? 'Amount to be Added' : 'Amount to be Reduced';
     $fad('fad-from-revised-lbl').textContent = 'Revised Fund Assignment (current − amount)';
     $fad('fad-to-revised-lbl').textContent = 'Revised Fund Assignment (current + amount)';
-    $fad('fad-tg-revised-lbl').textContent = FAD.type === 'INCREASE' ? 'Revised Fund Assignment (current + amount)' : 'Revised Fund Assignment (current − amount)';
+    $fad('fad-step3-sub').textContent = two ? 'from → to' : '';
     $fad('fad-to-amount').readOnly = true;   // the To project receives exactly what the From project gives
     fad_calc();
+}
+
+// Increase / Reduction form: the direction IS the sign of the amount — "-50,000" is a reduction, "50,000" (or nothing typed yet) an increase. Keeps FAD.type (what is stored, and
+// what decides which projects a reduction may take from) in step with the amount; call it whenever that amount changes.
+function fad_syncDir() {
+    if (FAD.type === 'REALIGNMENT') return;
+    const n = fad_num($fad('fad-tg-amount').value);
+    const dir = n !== null && n < 0 ? 'REDUCTION' : 'INCREASE';
+    if (dir === FAD.type) return;
+    fad_setType(dir);
+    // a reduction takes funds off a project that holds an assignment under this funding: a project picked for an increase that holds none is let go
+    if (dir === 'REDUCTION' && FAD.sel.tg && !(Number(FAD.sel.tg.current) > 0)) { FAD.sel.tg = null; FAD.combos.tg.set(null); fad_calc(); }
+}
+// the words that depend on the direction of the typed amount (Increase / Reduction form only): the line under Part 3's heading, the card's role, the amount's and the revised label
+function fad_authLabels() {
+    const n = fad_num($fad('fad-tg-amount').value);
+    const typed = n !== null && n !== 0;
+    const up = FAD.type === 'INCREASE';
+    $fad('fad-dir-hint').textContent = typed
+        ? `${FAD_TYPES[FAD.type].label} — ${FAD_TYPES[FAD.type].intro}`
+        : 'Type the amount with its sign: a plus amount (50,000) is an increase in the funding authority, a minus amount (−50,000) is a reduction.';
+    $fad('fad-step3-sub').textContent = typed ? (up ? 'one project, increased' : 'one project, reduced') : 'one project — a plus amount adds, a minus amount reduces';
+    $fad('fad-tg-role').textContent = typed ? (up ? 'Its fund assignment goes up' : 'Its fund assignment goes down') : 'Its fund assignment goes up (+) or down (−)';
+    $fad('fad-tg-amount-lbl').textContent = typed ? (up ? 'Amount to be Added' : 'Amount to be Reduced') : 'Amount (+ adds, − reduces)';
+    $fad('fad-tg-revised-lbl').textContent = !typed ? 'Revised Fund Assignment' : (up ? 'Revised Fund Assignment (current + amount)' : 'Revised Fund Assignment (current − amount)');
 }
 
 function fad_loadFunds() {
@@ -751,6 +772,7 @@ function fad_renderStat(box, s, noteBox) {
 }
 function fad_clearLines() {
     ['from', 'to', 'tg'].forEach(k => { FAD.sel[k] = null; FAD.combos[k]?.set(null); $fad(`fad-${k}-amount`).value = ''; });
+    fad_syncDir();   // no amount → no sign → an increase again
     fad_calc();
 }
 
@@ -758,8 +780,8 @@ function fad_clearLines() {
 function fad_calc() {
     const two = FAD.type === 'REALIGNMENT';
     const amtField = two ? $fad('fad-from-amount') : $fad('fad-tg-amount');
-    const amount = fad_num(amtField.value);
-    if (two) $fad('fad-to-amount').value = amtField.value;
+    const amount = fad_size(amtField.value);   // the size: in the Increase / Reduction form the sign is the direction (FAD.type), not part of the arithmetic below
+    if (two) $fad('fad-to-amount').value = amtField.value; else fad_authLabels();
     const cards = two ? [['from', -1], ['to', 1]] : [['tg', FAD.type === 'REDUCTION' ? -1 : 1]];
     cards.forEach(([k, sign]) => {
         const p = FAD.sel[k];
@@ -847,16 +869,20 @@ async function fad_openForm(mode, row = null) {
         const p = { project_code: l.project_code, project_name: l.project_name, program_code: l.program_code, program_name: l.program_name, sub_program_code: l.sub_program_code, sub_program_name: l.sub_program_name, current: Number(cur), charged: Number(asg?.charged) || 0 };
         FAD.sel[k] = p;
         FAD.combos[k].set(p);
-        $fad(`fad-${k}-amount`).value = Number(l.amount) ? Number(l.amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+        // the Increase / Reduction amount shows its direction as its sign: a saved reduction is "-50,000.00" (the line itself stores the size)
+        $fad(`fad-${k}-amount`).value = Number(l.amount) ? (k === 'tg' && row.adjustment_type === 'REDUCTION' ? '-' : '') + Number(l.amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
     };
     fill('from', byRole.FROM); fill('to', byRole.TO); fill('tg', byRole.TARGET);
+    fad_syncDir();
     fad_calc();
 }
 function fad_closeForm() { $fad('fad-overlay').classList.remove('open'); }
 
 function fad_payload(saveAs) {
     const two = FAD.type === 'REALIGNMENT';
-    const raw = id => { const n = fad_num($fad(id).value); return n === null ? ($fad(id).value.trim() === '' ? null : $fad(id).value.trim()) : n; };
+    // the amount as sent: a line always carries the SIZE of the amount — the Increase / Reduction direction goes as adjustment_type (FAD.type, from the amount's sign); a lone "-" is no amount yet
+    const raw = id => { const n = fad_size($fad(id).value); return n === null ? ($fad(id).value.replace(/[-−\s]/g, '') === '' ? null : $fad(id).value.trim()) : n; };
+    if (!two) fad_syncDir();
     const lines = two
         ? [{ line_role: 'FROM', project_code: FAD.sel.from?.project_code || '', amount: raw('fad-from-amount') }, { line_role: 'TO', project_code: FAD.sel.to?.project_code || '', amount: raw('fad-from-amount') }]
         : [{ line_role: 'TARGET', project_code: FAD.sel.tg?.project_code || '', amount: raw('fad-tg-amount') }];
@@ -888,8 +914,8 @@ function fad_check(b) {
     if (two && !FAD.sel.from) return 'Select the From project.';
     if (two && !FAD.sel.to) return 'Select the To project.';
     if (!two && !FAD.sel.tg) return 'Select the project.';
-    const amount = two ? fad_num($fad('fad-from-amount').value) : fad_num($fad('fad-tg-amount').value);
-    if (amount === null || amount <= 0) return 'Enter the amount — more than zero.';
+    const amount = two ? fad_num($fad('fad-from-amount').value) : fad_size($fad('fad-tg-amount').value);
+    if (amount === null || amount <= 0) return two ? 'Enter the amount — more than zero.' : 'Enter the amount — more than zero: a plus amount (50,000) is an increase, a minus amount (−50,000) a reduction.';
     const giver = two ? FAD.sel.from : (FAD.type === 'REDUCTION' ? FAD.sel.tg : null);
     if (giver && amount > giver.current + 0.004) return `The amount is more than the project's current fund assignment (${fad_money(giver.current)}).`;
     if (FAD.type === 'REDUCTION' && amount > Number(FAD.ctx.status.funding_balance) + 0.004) return `A reduction cannot take the funding authority below what is already obligated — its balance is ${fad_money(FAD.ctx.status.funding_balance)}.`;
@@ -1058,20 +1084,13 @@ function fad_bind() {
         fad_setType(b.dataset.kind === 'AUTHORITY' ? 'INCREASE' : 'REALIGNMENT');
         fad_clearLines();   // a project picked for one kind of adjustment is not carried to the other
     });
-    // Increase | Reduction, inside the one form: the project and the amount stay — only a reduction needs a project that holds an assignment under this funding
-    $fad('fad-dir').addEventListener('click', e => {
-        const b = e.target.closest('[data-dir]');
-        if (!b || b.dataset.dir === FAD.type) return;
-        fad_setType(b.dataset.dir);
-        if (FAD.type === 'REDUCTION' && FAD.sel.tg && !(Number(FAD.sel.tg.current) > 0)) { FAD.sel.tg = null; FAD.combos.tg.set(null); }
-        fad_calc();
-    });
-    // The amount fields (Amount to be Realigned / Added / Reduced) put the thousands commas in as it is typed — 1000 shows as 1,000 — and pad to two decimals when the
-    // field is left. The To project's amount (read-only) copies the From's text in fad_calc, so it shows the same.
+    // The amount fields (Amount to be Realigned, and the Increase / Reduction amount) put the thousands commas in as it is typed — 1000 shows as 1,000 — and pad to two decimals when the
+    // field is left. The To project's amount (read-only) copies the From's text in fad_calc, so it shows the same. The Increase / Reduction amount ('fad-tg-amount') also keeps a leading
+    // minus, and its sign is the direction: typing -50,000 turns the form into a reduction, 50,000 into an increase (fad_syncDir) — the project and the amount stay.
     ['fad-from-amount', 'fad-tg-amount'].forEach(id => {
-        const el = $fad(id);
-        el.addEventListener('input', () => { fad_regroupAmount(el); fad_calc(); });
-        el.addEventListener('blur', () => { const n = fad_num(el.value); if (n !== null) el.value = n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); fad_calc(); });
+        const el = $fad(id), signed = id === 'fad-tg-amount';
+        el.addEventListener('input', () => { fad_regroupAmount(el, signed); if (signed) fad_syncDir(); fad_calc(); });
+        el.addEventListener('blur', () => { const n = fad_num(el.value); if (n !== null) el.value = (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); fad_calc(); });
     });
     $fad('fad-doc-add').addEventListener('click', () => { FAD.docs.push({ name: '', link: '', file: null }); fad_renderDocs(); });
     $fad('fad-docs').addEventListener('input', e => {

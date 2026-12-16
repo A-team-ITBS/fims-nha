@@ -432,7 +432,7 @@ $_pcf_canViewVoucher = true;
 
     </div>
 
-    <!-- ── Replenishments tab (custodian): the replenishment records — Draft -> RFA -> DV -> Released -> Submit to Accounting. Code: form/pcv-replenish-form.php (pcvr_). ── -->
+    <!-- ── Replenishments tab (custodian): the replenishment records — Draft -> Submit to Accounting -> Approved -> RFA -> DV -> Released -> Received. Code: form/pcv-replenish-form.php (pcvr_). ── -->
     <div id="pcf-tab-rep" style="display:none;">
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
@@ -444,7 +444,8 @@ $_pcf_canViewVoucher = true;
                     <label class="nha-filter-label">Status</label>
                     <select id="pcvr-t-status" class="nha-filter-select">
                         <option value="">All Status</option>
-                        <option value="DRAFT">Draft / in process</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="FOR_ACCOUNTING">With Accounting</option>
                         <option value="APPROVED">Approved</option>
                         <option value="RETURNED">Returned</option>
                         <option value="CANCELLED">Cancelled</option>

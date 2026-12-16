@@ -33,7 +33,8 @@
  * were dropped, migration alter_table/22.)
  *
  * Trigger: bpv_openModal(requestContext, programs) — called from the list pages' "Budget Preview" row action:
- *   requestContext = { budget_reference_number, fiscal_yr, status_name, status_color, rc_id, rc_code, rc_name, can_decide, review }
+ *   requestContext = { budget_reference_number, fiscal_yr, status_name, status_color, rc_id, rc_code, rc_name, can_decide, review, side }
+ *                    (side = 'co' when the Budget Head is deciding the CO/Program side: Approve/Return then send ?side=co; default 'coe')
  *                    (the rc_* fields are the requesting office, review = the row's review-chain info; both from the list row)
  *   programs       = ONE program or an ARRAY of them, each
  *                    { program_code, program_name, sub_program_code, sub_program_name, projects[] }
@@ -354,7 +355,7 @@ async function bpv_sendDecision(action, init) {
     bpv_setBusy(true);
     window.PagePreloader?.show();
     try {
-        const res  = await fetch(`${BPV_BUDGET_REQ_API}/${action}/${encodeURIComponent(bpv_ctx.budget_reference_number)}`, init);
+        const res  = await fetch(`${BPV_BUDGET_REQ_API}/${action}/${encodeURIComponent(bpv_ctx.budget_reference_number)}?side=${bpv_ctx.side === 'co' ? 'co' : 'coe'}`, init);
         const json = await res.json();
         if (!json.success) throw new Error(json.message || `Failed to ${action} the budget request.`);
 

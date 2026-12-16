@@ -7,7 +7,7 @@ use PHPMaker2024\FIMS\DataType;
 
 /**
  * FarReportService — DBM Financial Accountability Reports, read-only. FAR 1 reads fims.v_far1_figures (57) and FAR 1-A fims.v_far1a_accounts (58), both SQL views;
- * FAR 3 reads fims.v_far3_obligations (59); FAR 4 / 5 are built straight from the FIMS tables with LEFT JOINs. Nothing is written. Routes: app/routes/far_report.php. Diagram: FAR-ERD.md (repo root).
+ * FAR 3 reads fims.v_far3_obligations (59); FAR 4 / 5 are built straight from the FIMS tables with LEFT JOINs. Nothing is written. Routes: app/routes/far_report.php. Diagram: system_docs/general/FAR-ERD.md.
  *
  *   FAR 1   fetchFar1()   Appropriations, Allotments, Obligations, Disbursements and Balances — per Program / Project
  *   FAR 1-A fetchFar1a()  the same figures as FAR 1 per Object of Expenditure (PS / MOOE / CO / Others) and account code

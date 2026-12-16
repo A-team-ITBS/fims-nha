@@ -15,9 +15,11 @@ node install_system.js             # interactive: SQL, composer install, or both
 node install_system.js --sql-only  # SQL only, skip composer
 ```
 
-There is **no `npm run …` wrapper today** — `package.json` at the repo root has no `"scripts"`
-section. Ignore any doc (including older copies of this one) that tells you to run `npm run
-install-system`, `npm run sql`, etc. — invoke `install_system.js` with `node` directly, as above.
+`package.json` also has short `npm run` wrappers: `install-system` (= `node install_system.js`),
+`sql` (= `--sql-only`), `sql-reset` (= `--reset-only`), `sql-consolidated` and `install-consolidated`.
+**`npm run sql-consolidated` does not run any SQL** — it only writes the consolidated copy of the
+scripts into `_assets/sql-consolidated/`. **`npm run install-consolidated`** is the one that runs that
+copy, against a database you name (see "Consolidated copy" below).
 
 ---
 
@@ -110,7 +112,7 @@ node install_system.js --sql-only      # SQL only, skip composer install
 node install_system.js --composer-only # composer install only, skip SQL
 node install_system.js --reset-only    # maintenance files only — currently a no-op (none exist)
 node install_system.js --truncate-only # wipe transaction tables — currently throws, see caveat below
-node install_system.js --consolidated  # currently throws — see caveat below
+node install_system.js --consolidated  # regenerates the consolidated copy, then RUNS it — see caveat below
 ```
 
 Without flags, it prompts for:
@@ -130,10 +132,11 @@ immediately**, and the failed file is not recorded in history.
 
 ### Caveats on the less-common flags
 
-- **`--consolidated`** requires `consolidate_sql.js` at the repo root. **That file does not exist
-  in this repo** — using this flag throws immediately (`--consolidated requires consolidate_sql.js
-  at repo root.`). The `_assets/sql-consolidated/` folder exists but is empty. Don't use this flag
-  until that tooling is rebuilt for this repo (it existed in the predecessor project).
+- **`--consolidated`** regenerates the consolidated copy (`consolidate_sql.js`), then **runs** its
+  `by-phase/` files against the database you pick — normally started with `npm run
+  install-consolidated`. It is always a fresh-database install ("run ALL" only, no "only new"
+  question) and it never reads or writes `.sql_run_history.json`. It is **not** what `npm run
+  sql-consolidated` does (that only writes files).
 - **`--truncate-only`** reads
   `_assets/sql/07 - CROSS-MODULE-DEMO/01 - RESET_truncate_transactions.sql`, which **does not exist
   in this repo** (there is no cross-module demo dataset here yet). It fails with a clear
@@ -141,6 +144,79 @@ immediately**, and the failed file is not recorded in history.
   currently unusable.
 - **`--reset-only`** runs only maintenance-folder files; since none exist yet, it prints "No
   maintenance SQL files found" and exits cleanly.
+
+---
+
+## Consolidated copy (`npm run sql-consolidated`)
+
+```bash
+npm run sql-consolidated      # = node consolidate_sql.js
+```
+
+Puts all the SQL of `_assets/sql/` into a few big files, for reading, diffing or running by hand.
+**It only writes files** — it never connects to a database and never runs a script. Output goes to
+`_assets/sql-consolidated/`:
+
+| Folder | What is in it |
+|---|---|
+| `by-phase/` | One file per phase folder, numbered in installer order: `00 - public`, `01 - uac_table`, `02 - uac_alter_table`, `03 - uac_views`, `04 - uac_seed_data`, `05 - fims_table`, `06 - fims_alter_table`, `07 - fims_views`, `08 - fims_seed_data` (a folder with no `.sql` file gets no output file). Run them with `psql`, in numeric order. |
+| `by-schema/` | One file per module folder: `00 - public`, `01 - uac`, `02 - fims` — the same SQL in the same order, one file per schema. |
+
+- Same file set and order as the installer: everything under `_assets/sql/` except `node_modules`,
+  `.git`, `07 - cross-module-demo`, `03 - afims` and `05 - maintenance` (manual utility scripts).
+- Every source file is copied unchanged under a `-- FROM: <path>` banner, with a transaction and
+  session reset between files (and `client_encoding` set back to UTF8 — `RESET ALL` undoes it).
+- **Never edit the generated files** — each run deletes and rewrites the `.sql` files it generated
+  (a file you put in those folders yourself is left alone). Edit the sources in `_assets/sql/` and
+  run the command again.
+- The output is not git-ignored; whether to commit it is the team's choice.
+
+### Install it into a database you choose (`npm run install-consolidated`)
+
+```bash
+npm run install-consolidated      # = node install_system.js --sql-only --consolidated
+```
+
+Like `npm run install-system`, but the SQL it runs is the consolidated copy (regenerated first, so it
+is never stale). It asks:
+
+1. **PostgreSQL host, port, username, password and database name** — type the database you want it
+   installed into (the Docker Compose Postgres, seen from the host, is port `5433`). If `psql` is not
+   on your PATH it first asks which `psql.exe` to use (or set `PSQL_PATH`).
+2. A database name that **does not exist yet is created**. If it **already exists** it asks
+   "Overwrite it (DROP and recreate)?" — the default is **No**, which stops with the database left
+   exactly as it was.
+3. `Run 9 SQL file(s) against user@host:port/database?` — answer `n` and nothing is run.
+
+It is a fresh-database install: there is no "all or only new" question (always all), and
+`.sql_run_history.json` — one list for the whole machine, not one per database — is neither read nor
+changed, so installing into a test database never makes your normal `npm run sql` believe files
+already ran on the real one. For the same reason do not follow it with `npm run sql` on that same
+database (the normal installer would run every file again); add later SQL files there by hand with
+`psql`.
+
+### Check the consolidated files without any database of yours
+
+Run in Git Bash; needs Docker. This uses a throwaway Postgres container that is deleted afterwards:
+
+```bash
+npm run sql-consolidated
+docker run -d --name sqlcheck -e POSTGRES_PASSWORD=x postgres:16-alpine
+sleep 5
+docker cp _assets/sql-consolidated sqlcheck:/work
+docker exec sqlcheck sh -c 'for f in /work/by-phase/[0-9]*.sql; do echo "== $f"; PGCLIENTENCODING=UTF8 psql -U postgres -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "STOPPED in $f"; break; }; done'
+docker rm -f sqlcheck
+```
+
+It prints `== <file>` for each file it runs and, if a script fails, `STOPPED in <file>` together with
+the SQL error.
+
+**Verified 2026-12-15** on a throwaway Postgres (no real database of anyone's): the real
+`npm run install-consolidated` flow created a new database and ran the 9 `by-phase/` files with no
+error; typing the name of an existing database and answering No left it untouched, answering Yes
+recreated it; `.sql_run_history.json` was not changed. The resulting database had the same schema and
+the same row count in all 150 tables as the 387 files run one by one, and the output matches the
+installer's file list and every source file byte for byte.
 
 ---
 
