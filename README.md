@@ -23,8 +23,9 @@ A financial system for the **National Housing Authority (NHA)**, also referred t
 > [`system_docs/cross-match-developermodules-srs.md`](system_docs/cross-match-developermodules-srs.md)
 > for how each module lines up against the SRS. **Don't trust older docs/notes over those two** —
 > several previously-claimed features (a Payable Registry, FAR 1–5 reports, Petty Cash, a Cash
-> Advance & Liquidation workflow, a LIBIS data-integration pipeline) turned out not to exist anywhere
-> in this codebase when re-checked.
+> Advance & Liquidation workflow) turned out not to exist anywhere in this codebase when
+> re-checked. (The LIBIS integration was absent at that check; the LIBIS API was added afterwards —
+> see "Integrations and API documentation" below.)
 
 This repo currently implements substantially more than a planning slice — all three core departments
 have real, wired modules:
@@ -44,11 +45,14 @@ have real, wired modules:
   Property-for-Distribution), and a full Payroll system.
 - **Treasury Department** — Check Processing, Bank Account Management, Cash Position, FTLA, Fund
   Sweeping, Fidelity Bond.
+- **Integrations** — the **LIBIS API** (`/LIBIS/api/v1/*`, LIBIS calls FIMS: chart of accounts, bank
+  accounts, OR/SI series register) and a **LIBIS sales pull** (FIMS calls LIBIS: Merchandise
+  Inventory → Sales Register). Both are described below.
+- **API documentation** — Swagger / OpenAPI for the whole `/api` and for the LIBIS API.
 
 Known gaps, confirmed absent as of 2026-12-02: a Payable Registry / AP subsidiary ledger, FAR 1–5
-reports, a dedicated Cash Advance & Liquidation workflow, Petty Cash, a real LIBIS data-integration
-pipeline, and Regional/District office scoping. See Developer Guide §12 and the cross-match doc's
-§11/§12 for the full gap list.
+reports, a dedicated Cash Advance & Liquidation workflow, Petty Cash, and Regional/District office
+scoping. See Developer Guide §12 and the cross-match doc's §11/§12 for the full gap list.
 
 ---
 
@@ -71,6 +75,63 @@ is reached externally with an `/api` prefix). Full detail in Developer Guide §2
 
 ---
 
+## Integrations and API documentation
+
+### LIBIS
+
+There are two separate LIBIS links, in opposite directions:
+
+| Direction | What | Where |
+|---|---|---|
+| **LIBIS → FIMS** | The LIBIS API: `health`, `login`, `logout`, `chart-of-accounts`, `bank-accounts`, `invoice-inventory/register`, `/deliver`, `/list`, `/tag-status` (9 endpoints under `/LIBIS/api/v1/`) | `LIBIS/api/v1/<name>/index.php` + `LIBIS/app/services/Libis*Service.php` |
+| **FIMS → LIBIS** | Lot sales pulled for the Merchandise Inventory → Sales Register tab | `app/services/LibisSalesService.php`, `app/routes/libis_sales.php`; `LIBIS_API_BASE` / `LIBIS_API_KEY` in `.env` |
+
+Things worth knowing about the LIBIS API (full detail in
+[`system_docs/libis/README.md`](system_docs/libis/README.md)):
+
+- The endpoints are plain PHP entry points that **bypass Slim/PHPMaker** on purpose, so LIBIS keeps
+  its own small, stable contract. They read the current `fims` schema (`chart_of_accounts`,
+  `bank_accounts`, `or_si_series`, plus the new `or_si_deliveries` and `libis_account_types`).
+- **Only a LIBIS account may use it** — a `uac.users` row whose `profile` JSON has
+  `"system":"LIBIS"` (the seeded `libis_service` account). Any other FIMS account gets the same
+  `401 Invalid credentials.` as a wrong password. The reverse also holds: a LIBIS account cannot log
+  in to FIMS, and its token is refused by the FIMS `/api` routes.
+- Tokens are JWTs (HS512, shared `JWT_SECRET`), one live token per account, kept in
+  `uac.jwt_sessions`; default lifetime is about 10 years (`LIBIS_JWT_EXPIRE_TIME` shortens it).
+- **One-time setup per database:** run table `69` + `70` and seed `53` under `01 - fims`, and uac
+  seed `10 - libis_service_account.sql` (the account is created **inactive with no usable
+  password** — set one, the command is in that file's header and in the LIBIS README). A normal
+  installer run already includes these files. **Reload nginx** after pulling: `nginx.conf` has a
+  `LIBIS` block, and the bind-mounted config only takes effect after
+  `docker compose exec nginx nginx -s reload`.
+
+### Swagger / OpenAPI
+
+Two documents, generated from the code (no spec file to keep in step):
+
+| Document | URL (dev) | Covers |
+|---|---|---|
+| FIMS API | http://localhost:8090/swagger-docs/fims/swagger-ui.php | every `/api` route in `app/routes/` (~760 operations) |
+| LIBIS API | http://localhost:8090/swagger-docs/libis/swagger-ui.php | the 9 `/LIBIS/api/v1/*` endpoints (written by hand) |
+
+- Each folder also serves the raw spec at `api-docs.php` (add `?pretty=1` to read it, `?refresh=1`
+  to rebuild the cache; the first FIMS build takes ~10 s).
+- Click **Authorize** or just use **Try it out** on a login endpoint — the page fills in the JWT for
+  you. The two documents use different tokens (an app token is not a LIBIS token), so authorize
+  each separately.
+- It uses the local `swagger/` UI files (no CDN). The generator is `_shared/Swaggerize.php`; it
+  reads the route files, so a new route appears on the next rebuild.
+- **Production gate:** both documents answer `404` when the app runs as `production`
+  (`ENVIRONMENT` in `src/config.php` or `APP_ENV` in `.env`). Set `SWAGGER_ENABLED=true` in `.env`
+  to publish them on purpose, or `SWAGGER_ENABLED=false` to switch them off anywhere.
+- An operation shows a lock only when its route carries `$jwtMiddleware`. When the Swagger page was
+  added, a number of route files (for example Check Processing, Cash Position, Bank Management)
+  had no `$jwtMiddleware` at all, so those operations show no lock — and answer without a token.
+  The Swagger page reports the code as it is; it does not change it. Re-check before relying on
+  a route being protected.
+
+---
+
 ## Directory map
 
 ```
@@ -89,8 +150,13 @@ fims-nha/
 │                             # file manager, document/editor, chat widget, job queue
 ├── _guidelines/              # House style guides — read before writing new pages/routes
 ├── _assets/sql/                # SQL source tree (schema + seed data), see its own README.md
-├── system_docs/                 # Developer Guide, ERD notes, module SRS docs; general/ = deploy, Docker, payroll and other project guides; libis/ = LIBIS API guide
+├── _assets/sql-consolidated/    # GENERATED by `npm run sql-consolidated` — never edit by hand
+├── LIBIS/                        # LIBIS API: api/v1/<endpoint>/index.php + app/services/Libis*Service.php
+├── swagger-docs/                  # Swagger pages: fims/ (whole /api) and libis/ (the LIBIS API)
+├── swagger/                        # Swagger UI static files (local, no CDN)
+├── system_docs/                 # Developer Guide, ERD notes, module SRS docs; general/ = payroll and other project guides; libis/ = LIBIS API guide
 ├── install_system.js              # SQL + composer installer
+├── consolidate_sql.js              # writes the consolidated SQL copy (files only, runs nothing)
 ├── docker-compose.yml               # php / nginx / postgres / redis / minio / adminer
 └── composer.json                      # `composer routes` regenerates the attribute route cache
 ```
@@ -129,8 +195,34 @@ node install_system.js             # interactive: SQL, composer install, or both
 node install_system.js --sql-only  # SQL only
 ```
 
-This executes the ~49 files under `_assets/sql/` in folder-number order (`00 - public` →
-`00 - uac` → `01 - fims`). See `_assets/sql/README.md` for the folder layout.
+(`npm run install-system` and `npm run sql` are the same two commands.) This executes the ~390
+`.sql` files under `_assets/sql/` in folder-number order (`00 - public` → `00 - uac` → `01 - fims`).
+On a database that already has data, answer **only new** at the prompt — "new" is tracked in
+`.sql_run_history.json`. See `_assets/sql/README.md` for the folder layout.
+
+#### Consolidated SQL (optional)
+
+The same SQL can be written out as a handful of big files, for reading, diffing or running by hand.
+There are two commands, kept apart on purpose:
+
+```bash
+npm run sql-consolidated       # only WRITES _assets/sql-consolidated/ — never connects, never runs SQL
+npm run install-consolidated   # regenerates it, then RUNS it into a database you name
+```
+
+- `sql-consolidated` writes `by-phase/` (9 files, installer order) and `by-schema/` (`public`, `uac`,
+  `fims`). The generated files are never edited by hand — change the sources and run it again.
+- `install-consolidated` asks for host, port, user, password and the **database name**. A new name
+  is created; an existing one is only dropped and recreated if you answer yes (the default is no).
+  It then shows `Run 9 SQL file(s) against user@host:port/db?` before anything runs.
+- It is a **fresh-database install only**: it always runs every file and never reads or writes
+  `.sql_run_history.json`. Don't follow it with `npm run sql` on the same database (that would run
+  every file again) — add later SQL files there by hand with `psql`.
+- Both need `psql`; if it isn't on your `PATH`, set `PSQL_PATH` or the installer asks for it. Seen
+  from the host, the Docker Postgres is port `5433`.
+
+Details and a way to check the files on a throwaway database: `_assets/sql/README.md`,
+"Consolidated copy".
 
 After adding or changing a `#[Map(...)]` route attribute on a controller, regenerate the route
 cache:
@@ -158,12 +250,14 @@ docker exec fims-nha-php sh -lc "composer routes"
 | `app/routes/README.md` | Authoritative per-endpoint reference for the routes it covers |
 | `_guidelines/page-creation-guidelines.md` | Page body patterns: data loading, modals, DataTables wiring |
 | `_guidelines/api-route-service-guidelines.md` | Service/route implementation, query patterns, middleware, transactions |
-| `_assets/sql/README.md` | SQL folder conventions and `install_system.js` usage |
+| `_assets/sql/README.md` | SQL folder conventions, `install_system.js` usage, and the consolidated copy (`sql-consolidated` / `install-consolidated`) |
+| [`system_docs/libis/README.md`](system_docs/libis/README.md) | The LIBIS API — endpoints, one-time setup, authentication, how the data maps to FIMS, differences from the earlier module, known gaps |
+| Swagger UI — `/swagger-docs/fims/swagger-ui.php`, `/swagger-docs/libis/swagger-ui.php` | Live, try-it-out API reference for the whole `/api` and for the LIBIS API (dev only unless `SWAGGER_ENABLED=true`) |
 | `system_docs/ERD/` | Entity-relationship diagrams for `uac` + `fims` |
 | `system_docs/modules/*.docx` | Full target-scope SRS (roadmap, not current state) |
-| `system_docs/general/README-Docker.md` | Local dev Docker stack — ports, container names, the `DB_HOST` gotcha (app talks to a native host Postgres by default, not the dockerized one) |
-| `system_docs/general/README-DEPLOY.md` | On-prem deployment — honestly flags what's real (the dev stack) vs. not yet built (TLS, backups, CI/CD) |
-| `system_docs/general/README-installation.md` | Project-wizard tooling |
+| `README-Docker.md` | Local dev Docker stack — ports, container names, the `DB_HOST` gotcha (app talks to a native host Postgres by default, not the dockerized one) |
+| `README-DEPLOY.md` | On-prem deployment — honestly flags what's real (the dev stack) vs. not yet built (TLS, backups, CI/CD) |
+| `README-installation.md` | Project-wizard tooling |
 
 ---
 

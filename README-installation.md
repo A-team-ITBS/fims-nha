@@ -121,7 +121,7 @@ Target Directory: UAC/
 4. Regenerate the project
 5. Run `composer install` inside the new module directory
 6. Wire the module into `nginx.conf` and `docker-compose.yml` (see "Registering a New Module" below — the wizard does not do this)
-7. Add the module's tables to `_assets/sql/` and run `npm run install-system` (see the root [README.md](../../README.md#sql-directory) — the wizard does not create any schema for you, and `_source/sql/` is not a real per-module migration location in this codebase despite appearing in older docs)
+7. Add the module's tables to `_assets/sql/` and run `npm run install-system` (see the root [README.md](README.md#sql-directory) — the wizard does not create any schema for you, and `_source/sql/` is not a real per-module migration location in this codebase despite appearing in older docs)
 8. Test your new project!
 
 🎉 Happy coding with your new UAC project!
@@ -175,7 +175,7 @@ The wizard includes comprehensive error handling:
 4. **Regenerate the project** in PHPMaker
 5. **Run `composer install`** inside the new module directory
 6. **Wire the module into `nginx.conf` and `docker-compose.yml`** — see "Registering a New Module" below
-7. **Add the module's tables under `_assets/sql/`** and run `npm run install-system` from the repo root — see the root [README.md](../../README.md#sql-directory) for the phase-folder layout. The wizard does not create any database schema for you, and `_source/sql/` is **not** a real per-module migration location in this codebase (only a leftover exists in `UAC/_source/sql/`) — don't be misled by it.
+7. **Add the module's tables under `_assets/sql/`** and run `npm run install-system` from the repo root — see the root [README.md](README.md#sql-directory) for the phase-folder layout. The wizard does not create any database schema for you, and `_source/sql/` is **not** a real per-module migration location in this codebase (only a leftover exists in `UAC/_source/sql/`) — don't be misled by it.
 8. **Test your new project** to ensure everything works correctly
 
 ## 🔌 Registering a New Module (manual steps)
