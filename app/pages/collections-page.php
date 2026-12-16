@@ -915,7 +915,9 @@ try {
                 b.account_name.toLowerCase().includes(q) || (b.bank_name || '').toLowerCase().includes(q)
             ) : bankAccounts).slice(0, 50);
             if (!matches.length) {
-                dropdown.innerHTML = '<div class="col-dd-empty">No matching banks</div>';
+                dropdown.innerHTML = '<div class="col-dd-empty">' + (bankAccounts.length
+                    ? 'No matching banks'
+                    : 'No bank accounts available. Deposits go to an active collection account linked to a Main Depository (set in Bank Management).') + '</div>';
             } else {
                 dropdown.innerHTML = matches.map(b =>
                     '<div class="col-dep-bank-item col-dd-item" data-id="' + b.bank_account_id + '">' +
