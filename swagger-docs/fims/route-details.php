@@ -342,7 +342,7 @@ return function (Swaggerize $swagz): void {
         ],
     ])->patchOperation('GET', '/api/bank-management/all', [
         'summary'     => 'Every bank account (option list)',
-        'description' => "`bank_account_id`, `account_name`, `account_number`, `bank_name`, `status`, `is_active` of every account **whatever its status** — the option list for a \"Bank Account No.\" dropdown outside this page (the SARO / NCA form). Deliberately not limited to active accounts: a SARO may sit on an account that has since gone dormant or closed.\n\nRoute file: `app/routes/bank-management.php`.",
+        'description' => "`bank_account_id`, `account_name`, `account_number`, `bank_name`, `account_type` (CURRENT / SAVINGS / NON_DRAWING_SAVINGS / TIME_DEPOSIT / TRUST, or null), `status`, `is_active` of every account **whatever its status** — the option list for a \"Bank Account No.\" dropdown outside this page (the SARO / NCA form). Deliberately not limited to active accounts: a SARO may sit on an account that has since gone dormant or closed.\n\nRoute file: `app/routes/bank-management.php`.",
     ])->patchOperation('GET', '/api/bank-management/dormancy-alerts', [
         'summary'     => 'Accounts nearing dormancy',
         'description' => "Active accounts whose last transaction was 300–365 days ago, oldest first, with `days_inactive`.\n\nRoute file: `app/routes/bank-management.php`.",
