@@ -3457,7 +3457,7 @@ async function vf_checkPoIar() {
         if (!json.success) return true;
         if ($vf('vf-po-number').value.trim() !== po) return true; // typed on while waiting — a newer check is coming
         if (json.data.has_iar) { warn.style.display = 'none'; return true; }
-        warn.textContent = `⚠ PO ${po} has no IAR yet. A disbursement voucher can't proceed until the IAR is recorded.`;
+        warn.textContent = `⚠ PO ${po} has no deliveries yet. A disbursement voucher can't proceed until the deliveries are recorded.`;
         warn.style.display = 'block';
         return false;
     } catch (e) {
@@ -3487,7 +3487,7 @@ async function vf_save(status) {
     const errors = vf_validate();
     // A PO must have an IAR before a voucher can be prepared against it (the server refuses it too).
     if (!(await vf_checkPoIar())) {
-        errors.push(`PO '${$vf('vf-po-number').value.trim()}' has no IAR (Inspection and Acceptance Report) yet — record the IAR first, or clear the PO Number.`);
+        errors.push(`PO '${$vf('vf-po-number').value.trim()}' has no deliveries yet — record the deliveries first, or clear the PO Number.`);
     }
     if (errors.length) { vf_showErrors(errors); return; }
 
