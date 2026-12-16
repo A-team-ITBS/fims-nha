@@ -10,6 +10,7 @@ tables: every query is in `app/services/FarReportService.php` (using `LEFT JOIN`
 | **FAR 1-A** | Same as FAR 1, per Object of Expenditure (PS / MOOE / CO / Others) and account | `GET /api/far_report/far1a?fiscal_year=2026` |
 | **FAR 3** | Aging of unpaid obligations from any fiscal year: 0–30, 31–90, 91–365, over 365 days | `GET /api/far_report/far3?as_of=2026-11-30` |
 | **FAR 4** | Monthly Report of Disbursements: checks + ADA per bank account, against NCAs received | `GET /api/far_report/far4?fiscal_year=2026&month=11` |
+| **FAR 4** (NHA layout) | Same report per Program / Project: the month's released DVs by PS / MOOE / Fin. Exp / CO, plus prior years' payables, Previous Report / This Month / As of Date | `GET /api/far_report/far4p?fiscal_year=2026&month=11` |
 | **FAR 5** | Quarterly Report of Revenues and Other Receipts: Official Receipts per revenue account | `GET /api/far_report/far5?fiscal_year=2026&quarter=4` |
 
 ## Diagram

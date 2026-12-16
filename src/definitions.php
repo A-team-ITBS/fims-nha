@@ -213,6 +213,11 @@ return [
     "dof_operations_page" => \DI\create(DofOperationsPage::class),
     "income_expense_monitoring" => \DI\create(IncomeExpenseMonitoring::class),
     "actual_fund_receipt_page" => \DI\create(ActualFundReceiptPage::class),
+    "trial_balance_print_history_page" => \DI\create(TrialBalancePrintHistoryPage::class),
+    "balance_sheet_print_history_page" => \DI\create(BalanceSheetPrintHistoryPage::class),
+    "income_statement_print_history_page" => \DI\create(IncomeStatementPrintHistoryPage::class),
+    "statement_of_changes_print_history_page" => \DI\create(StatementOfChangesPrintHistoryPage::class),
+    "cash_flow_print_history_page" => \DI\create(CashFlowPrintHistoryPage::class),
 
     // User table
     "usertable" => \DI\get("users"),

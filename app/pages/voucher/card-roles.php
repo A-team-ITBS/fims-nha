@@ -15,6 +15,31 @@ namespace PHPMaker2024\FIMS;
 $_vf_showBoxA = false;
 $_vf_showBoxB = false;
 $_vf_showAcct = false;
+// The signed-in user — what the certifying-officer boxes (Box A, Funds, Accounting) fill in by default: "First M. Last Suffix" and their position title
+$_vf_meName  = '';
+$_vf_meTitle = '';
+try {
+    $_vf_meId = (int) CurrentUserID();
+    if ($_vf_meId > 0) {
+        $_vf_me = ExecuteRow(
+            'SELECT u.username, u.first_name, u.middle_name, u.last_name, u.suffix, p.position_title FROM uac.users u LEFT JOIN uac.positions p ON p.position_id = u.position_id WHERE u.user_id = ' . $_vf_meId,
+            'DB'
+        );
+        if ($_vf_me) {
+            $_vf_mi = trim((string) ($_vf_me['middle_name'] ?? ''));
+            $_vf_meName = trim(preg_replace('/\s+/', ' ', implode(' ', array_filter([
+                trim((string) ($_vf_me['first_name'] ?? '')),
+                $_vf_mi !== '' ? mb_strtoupper(mb_substr($_vf_mi, 0, 1)) . '.' : '',
+                trim((string) ($_vf_me['last_name'] ?? '')),
+                trim((string) ($_vf_me['suffix'] ?? '')),
+            ], static fn ($v) => $v !== ''))));
+            if ($_vf_meName === '') $_vf_meName = trim((string) ($_vf_me['username'] ?? ''));
+            $_vf_meTitle = trim((string) ($_vf_me['position_title'] ?? ''));
+        }
+    }
+} catch (\Throwable $e) {
+    LogError('voucher/card-roles: could not read the signed-in user\'s name — ' . $e->getMessage());
+}
 try {
     $_vf_uid   = (int) CurrentUserID();
     $_vf_level = (string) CurrentUserLevel();

@@ -1,7 +1,22 @@
-<ew-language date="2026/12/14" id="en-US" author="e.World Technology Limited">
+<ew-language date="2026/12/16" id="en-US" author="e.World Technology Limited">
   <project>
     <phrase id="bodytitle" value="NHA - FIMS" />
     <phrase id="footertext" value="&amp;copy;2026 ITBS Corporation. All rights reserved." />
+    <menu id="1143">
+      <phrase id="menutext" value="Trial Balance Print History" />
+    </menu>
+    <menu id="1144">
+      <phrase id="menutext" value="Balance Sheet Print History" />
+    </menu>
+    <menu id="1145">
+      <phrase id="menutext" value="Income Statement Print History" />
+    </menu>
+    <menu id="1146">
+      <phrase id="menutext" value="Statement of Changes Print History" />
+    </menu>
+    <menu id="1147">
+      <phrase id="menutext" value="Cash Flow Print History" />
+    </menu>
     <menu id="262">
       <phrase id="menutext" value="notification reads" />
     </menu>
@@ -2098,6 +2113,21 @@
     </table>
     <table id="actual_fund_receipt_page">
       <phrase id="tblcaption" value="Actual Fund Receipt" />
+    </table>
+    <table id="trial_balance_print_history_page">
+      <phrase id="tblcaption" value="Trial Balance Print History" />
+    </table>
+    <table id="balance_sheet_print_history_page">
+      <phrase id="tblcaption" value="Balance Sheet Print History" />
+    </table>
+    <table id="income_statement_print_history_page">
+      <phrase id="tblcaption" value="Income Statement Print History" />
+    </table>
+    <table id="statement_of_changes_print_history_page">
+      <phrase id="tblcaption" value="Statement of Changes Print History" />
+    </table>
+    <table id="cash_flow_print_history_page">
+      <phrase id="tblcaption" value="Cash Flow Print History" />
     </table>
   </project>
 </ew-language>
