@@ -200,7 +200,7 @@ class FundTrackingServices
                     par_tt.fund_tracking_name AS par_tt_name
                 FROM '.$this->table.' ft_rec
                 LEFT JOIN '.$this->tableTrackingTypes.' tt     ON tt.fund_tracking_type_id = ft_rec.tracking_type_id
-                LEFT JOIN '.$this->tableAgency.'        ag     ON ag.name                  = ft_rec.agency_name
+                LEFT JOIN '.$this->tableAgency.'        ag     ON ag.name                  = ft_rec.agency_name AND ag.deleted_at IS NULL
                 LEFT JOIN '.$this->table.'              par    ON par.id = ft_rec.parent_id AND par.deleted_at IS NULL
                 LEFT JOIN '.$this->tableTrackingTypes.' par_tt ON par_tt.fund_tracking_type_id = par.tracking_type_id';
     }
@@ -504,7 +504,7 @@ class FundTrackingServices
         $safe = str_replace("'", "''", trim($agencyName));
 
         $lookup = "SELECT name FROM {$this->tableAgency}
-                    WHERE UPPER(name) = UPPER('{$safe}') OR UPPER(acronym) = UPPER('{$safe}')
+                    WHERE deleted_at IS NULL AND (UPPER(name) = UPPER('{$safe}') OR UPPER(acronym) = UPPER('{$safe}'))
                     ORDER BY (name = '{$safe}') DESC, (UPPER(name) = UPPER('{$safe}')) DESC, agency_id ASC
                     LIMIT 1";
 
