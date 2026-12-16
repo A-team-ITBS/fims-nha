@@ -332,6 +332,12 @@ class GeneralLedgerService
 
     public function createPaymentJev(int $dvId, int $bankAccountId, float $amount, string $docRefNo, int $userId): array
     {
+        // The monthly BIR Remittance DV (Remittance List page) is paid by bank transfer through its own "Remit" step, which files BIR's receipt and proof with the payment
+        // (RemittanceListService::remit(), the only caller that sets $remitting) — never by a check prepared in Check Preparation.
+        if (!RemittanceListService::$remitting && (new RemittanceListService())->isRemittanceDv($dvId)) {
+            return ['success' => false, 'message' => 'This is a BIR remittance DV — Treasury remits it from the Remittance List page (Remit), not through Check Preparation.'];
+        }
+
         $setupJev = App\ExecuteRow(
             "SELECT jev_id, jev_no, fiscal_yr, book_id
              FROM {$this->tableJev}

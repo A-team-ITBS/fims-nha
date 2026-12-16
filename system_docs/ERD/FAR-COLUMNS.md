@@ -11,7 +11,7 @@ Names are written `table → column` (all tables are in the `fims` schema). Proc
 | **FAR 1-A** | The same figures per account, grouped as PS / MOOE / CO / Others | Fiscal Year |
 | **FAR 3** | Obligations that are due but still unpaid, by how old they are | Unpaid as of (date) |
 | **FAR 4** | Cash paid out in a month (checks and ADA) against the NCA received | Fiscal Year, Month |
-| **FAR 5** | Money collected through Official Receipts, per revenue account | Fiscal Year, Quarter |
+| **FAR 5** | Money collected (Collection Reports and Official Receipts) per classification of revenue, by quarter, with deposits and variance | Fiscal Year, Quarter |
 
 FAR 1, 1-A, 3 and 4 read ready-made SQL views, so their definitions live in one place:
 `v_far1_figures` (file 57), `v_far1a_accounts` (file 58, built on 57), `v_far3_obligations` (file 59) and `v_far4_cash` (file 60). FAR 1 and FAR 1-A therefore always show the same totals.
@@ -141,9 +141,9 @@ Each group ends with a Subtotal; the Grand Total equals FAR 1's Grand Total.
 
 ---
 
-## FAR 3 — Unpaid Obligations (aging)
+## FAR 3 — Aging of Due and Demandable Obligations
 
-**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). Days / Age and the cards are worked out by the report (yellow).
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The Disbursement split and the cards are worked out by the report (yellow). The page, the PDF and the Excel follow the GAD FAR 3 template (12 columns).
 
 ```mermaid
 flowchart LR
@@ -153,31 +153,34 @@ flowchart LR
     classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
 
-    R1["RFA / LAA No."]:::out --> D1["Document number stamped on final approval, type, project"]:::data --> A1["Request for Allocation — RFA / LAA"]:::proc
-    R2["Payee"]:::out --> D2["Supplier chosen on the request"]:::data --> A2["Request for Allocation — RFA / LAA + Vendors set-up"]:::proc
-    R3["Office"]:::out --> D3["Requesting office"]:::data --> A3["Request for Allocation — RFA / LAA + Responsibility Center set-up"]:::proc
-    R4["PO / DV"]:::out --> D4["PO number, voucher number and voucher status"]:::data --> A4["RFA / LAA + Disbursement Voucher"]:::proc
-    R5["Obligated"]:::out --> D5["Date the RFA / LAA was approved"]:::data --> A5["Request for Allocation — RFA / LAA"]:::proc
-    R6["Due since"]:::out --> D6["Date delivery was accepted, else inspection started, else approval date"]:::data --> A6["IAR Module"]:::proc
-    R7["Unpaid"]:::out --> D7["Approved RFA / LAA amount less what its voucher paid by the chosen date"]:::data --> A7["RFA / LAA + Disbursement Voucher"]:::proc
-    R8["Days / Age"]:::out --> C8["Days since Due since: 0–30 · 31–90 · 91–365 · over 365"]:::calc
-    R9["Cards: unpaid per age band"]:::out --> C9["Total of Unpaid in each age band"]:::calc
+    R1["Project Site / Payee / Contractor"]:::out --> D1["Supplier chosen on the request, project"]:::data --> A1["Request for Allocation — RFA / LAA + Vendors set-up"]:::proc
+    R2["Particulars"]:::out --> D2["Description typed on the request"]:::data --> A2["Request for Allocation — RFA / LAA"]:::proc
+    R3["RFA #"]:::out --> D3["Document number stamped on final approval, type"]:::data --> A3["Request for Allocation — RFA / LAA"]:::proc
+    R4["Date"]:::out --> D4["Date the RFA / LAA was approved"]:::data --> A4["Request for Allocation — RFA / LAA"]:::proc
+    R5["SARO"]:::out --> D5["SARO picked on the request"]:::data --> A5["RFA / LAA + SARO Registry"]:::proc
+    R6["RFA Amount"]:::out --> D6["What the RFA / LAA drew from its CBA"]:::data --> A6["Request for Allocation — RFA / LAA"]:::proc
+    R7["Disbursement: Carry-over / Current"]:::out --> C7["DV share paid, split by the day Treasury released it"]:::calc --> A7["Disbursement Voucher"]:::proc
+    R8["Total"]:::out --> C8["All disbursed by the chosen date"]:::calc
+    R9["Accounts Payable"]:::out --> C9["RFA Amount less Total"]:::calc
+    R10["Cards: unpaid per age band"]:::out --> C10["Accounts Payable in each age band, aged from the due date (IAR Module)"]:::calc
 ```
 
-One row per approved RFA / LAA that is committed on the chosen date and not fully paid.
+One row per approved RFA / LAA that is committed on the chosen date and not fully paid, grouped by program, then office. The Disbursement block has four period columns: **Carry-over** is an RFA / LAA obligated before this year's 1 January (disbursed as of last 31 Dec | from 1 Jan to the chosen date); **Current** is one obligated this year (disbursed before the chosen month | in the chosen month). The labels follow the chosen date, e.g. As of 12/31/2025 · JAN-MAR | JAN-FEB · MAR.
 
 | Screen column | Comes from (process) | What it shows | Database column |
 |---|---|---|---|
-| RFA / LAA No. | RFA / LAA (number stamped on final approval) | Document number, type, project | `budget_allocation → allocation_number` (else `request_referrence_no`), `allocation_type`; `budget_req_project → project_code` |
-| Payee | RFA / LAA (vendor chosen on the request); name from Vendors set-up | Supplier | `vendors → vendor_name` (via `budget_allocation → vendor_id`) |
-| Office | RFA / LAA (requesting office); name from Responsibility Center set-up | Requesting office | `responsibility_code → rc_name` (via `budget_allocation → requesting_rc_id`) |
-| PO / DV | PO number from the RFA / LAA; voucher from Disbursement Voucher | Purchase order and payment voucher, with its status | `budget_allocation → po_number`; `disbursement_vouchers → dv_no`, status (`settings_status → name`) |
-| Obligated | RFA / LAA approval | Date it was approved | `status_change_log → changed_at`, else `budget_line_item_earmark → released_at` |
-| Due since | IAR Module (delivery accepted / inspection report opened); else RFA / LAA approval | Date it became payable: delivery accepted, else the inspection report opened, else the approval date | `inspection_acceptance_report → delivery_accepted_at`, `created_at` (matched by `po_number`) |
-| Days / Age | the report | Days since due; badge 0–30, 31–90, 91–365, over 365 | calculated |
-| Unpaid | RFA / LAA (amount) less Disbursement Voucher (paid) | Obligated amount less what its released DV paid by that date | `budget_line_item_earmark → amount`, `disbursement_vouchers → gross_amount`, `treasury_released_at` |
+| Project Site / Payee / Contractor | RFA / LAA (vendor chosen on the request); name from Vendors set-up | Supplier, with the project beneath | `vendors → vendor_name` (via `budget_allocation → vendor_id`); `budget_req_project → project_code` |
+| Particulars | RFA / LAA | What the request is for | `budget_allocation → description` |
+| RFA # | RFA / LAA (number stamped on final approval) | Document number, with its type beneath | `budget_allocation → allocation_number` (else `request_referrence_no`), `allocation_type` |
+| Date | RFA / LAA approval | Date it was approved | `status_change_log → changed_at`, else `budget_line_item_earmark → released_at` |
+| SARO | RFA / LAA (SARO picked on the request) | SARO the RFA / LAA is charged to | `budget_allocation → fund_tracking_id` → `fund_tracking → reference_id` |
+| RFA Amount | RFA / LAA | What it drew from its CBA | `budget_line_item_earmark → amount` (status `converted`) |
+| Carry-over: as of 12/31 · JAN–month | Disbursement Voucher | DV share paid, for an RFA / LAA obligated before this year | `disbursement_vouchers → gross_amount`, `treasury_released_at` |
+| Current: JAN–month before · month | Disbursement Voucher | DV share paid, for an RFA / LAA obligated this year | same |
+| Total | the report | The four disbursement columns added | calculated |
+| Accounts Payable | RFA / LAA (amount) less Disbursement Voucher (paid) | RFA Amount less Total | calculated |
 
-Cards: total unpaid in each age band.
+Cards: total unpaid in each age band. The age band no longer has a column of its own; it ages the Accounts Payable from the day delivery was accepted (`inspection_acceptance_report → delivery_accepted_at`), else the inspection report opened (`created_at`), else the approval date.
 
 ---
 
@@ -218,9 +221,9 @@ One row per bank account.
 | NCA Balance | the report | NCA Received − Paid Year to Date | calculated |
 | Payments this month (list) | Disbursement Preparation; DV from Disbursement Voucher | Each check / ADA: number, date, payee, DV no. | `checks → check_number`, `payee`; `ada_releases → ada_no`, `payee`; `disbursement_vouchers → dv_no` (found through `checks → dv_number`, `ada_releases → dv_number`) |
 
-## FAR 5 — Quarterly Receipts (cash)
+## FAR 5 — Quarterly Report of Revenues and Other Receipts
 
-**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The totals are worked out by the report (yellow).
+**Where the data comes from** — each report column (green) with the figure behind it (grey) and the process that enters it (blue). The totals and the variance are worked out by the report (yellow); the red column has no source yet. The page, the PDF and the Excel follow the NHA FAR No. 5 sheet.
 
 ```mermaid
 flowchart LR
@@ -230,17 +233,31 @@ flowchart LR
     classDef calc fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef gap fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-dasharray: 4 3
 
-    R1["Revenue Account"]:::out --> D1["Account on each receipt line and its title"]:::data --> A1["Official Receipts + Chart of Accounts set-up"]:::proc
-    R2["1st / 2nd / 3rd month"]:::out --> D2["Amount collected, by month of the receipt date"]:::data --> A2["Official Receipts"]:::proc
-    R3["Card: official receipts"]:::out --> D3["Number of receipts"]:::data --> A3["Official Receipts"]:::proc
-    R4["Quarter Total"]:::out --> C4["The three months added"]:::calc
-    R5["Year to Date"]:::out --> C5["January up to the end of the quarter"]:::calc
+    R1["Classification (Business / Service / Grants and Donations / Other Income / Other Receipts)"]:::out --> D1["Credited account of each collection line, sorted by its chart-of-accounts code"]:::data --> A1["Collections + Official Receipts + Chart of Accounts set-up"]:::proc
+    R2["1st – 4th Quarter"]:::out --> D2["Amount collected, by quarter of the report / receipt date"]:::data --> A2["Collections (Collection Reports) + Official Receipts"]:::proc
+    R3["Deposited with AGDB"]:::out --> D3["Deposits recorded, up to the end of the quarter"]:::data --> A3["Collections (Deposit section)"]:::proc
+    R4["Remittance to BTr"]:::out --> G4["No record in the system (shows -)"]:::gap
+    R5["Revenue Target (Annual)"]:::out --> G5["No source: typed on the page, kept in the browser per fiscal year"]:::gap
+    R6["Total · Variance Amount / %"]:::out --> C6["Total = the four quarters · Variance = Total less Target · % = Variance / Target"]:::calc
 ```
 
-One row per revenue account.
+Rows: A. General Fund → Non-Tax → General Income from Operations (Business Income, Service Income, Income from Grants and Donations), Other Income, Other Receipts, TOTAL. The report runs to the end of the chosen quarter (the later quarters stay empty). Amounts are shown in million pesos (as the sheet) or in pesos.
 
 | Screen column | Comes from (process) | What it shows | Database column |
 |---|---|---|---|
+| Classification | Collections (Collection Report lines) and Official Receipts; account from Chart of Accounts set-up | Business Income = 4-02-02 · Service Income = 4-02-01 · Income from Grants and Donations = 4-04 · Other Income = any other 4-… revenue account · Other Receipts = any account that is not revenue (e.g. a collected receivable) and the 4-03 Assistance and Subsidy | `collection_report_lines → coa_account_id` → `chart_of_accounts → account_code`; `official_receipt_lines → account_code` |
+| Revenue Target (Annual) | typed on the page | The year's target per classification | not stored in the database |
+| 1st – 4th Quarter | Collections + Official Receipts | Collected in the quarter | `collection_report_lines → amount` by `collection_reports → report_date`; `official_receipt_lines → amount` by `official_receipts → or_date` |
+| Total | the report | The four quarters added | same |
+| Remittance to BTr | none | - | no record |
+| Deposited with AGDB | Collections (Deposit section) | Deposits from 1 January to the end of the quarter | `collection_report_deposits → amount`, dated by `period_to` (else `collection_reports → report_date`) |
+| Total (cumulative) | the report | Remittance + Deposited | calculated |
+| Variance Amount / % | the report | Total less Revenue Target; and that over the target | calculated |
+| Remarks | - | left blank | - |
+
+Cards: Business Income, Service Income, Total Collections, Deposited with AGDB.
+
+---|---|---|---|
 | Revenue Account | Official Receipts (account on each receipt line); title from Chart of Accounts | Account code and title | `official_receipt_lines → account_code`; `chart_of_accounts → account_title` |
 | 1st / 2nd / 3rd month | Official Receipts | Collected in each month of the quarter | `official_receipt_lines → amount`, by month of `official_receipts → or_date` |
 | Quarter Total | the report | The three months added | same |
@@ -259,4 +276,4 @@ One row per revenue account.
 - **FAR 4 limits.** Nothing in the app writes `ada_releases` yet, so the ADA column stays at ₱0. A check is linked to its DV by `checks → dv_id`, else by `checks → dv_number`, so the PS / MOOE / CO split works. A check whose DV number matches no voucher falls into "Others".
   - *Why both:* when a check is prepared (`CheckProcessingService::saveCheck()`), the app saves only the DV **number** on the check, not the DV **id**, so `checks → dv_id` stays empty. The table design says `dv_id` is the real link (`28 - fims_checks.sql`); every other check screen already matches by number. A replacement check copies the old check's two fields, so it has the same gap.
   - *To fix at the source:* add `dv_id` to the check INSERT in `saveCheck()`, then fill old checks once: `UPDATE fims.checks c SET dv_id = d.dv_id FROM fims.disbursement_vouchers d WHERE d.dv_no = c.dv_number AND c.dv_id IS NULL;`. Not done yet; the report works either way.
-- **FAR 5 limits.** Receipts have no status column, so a cancelled receipt cannot be left out.
+- **FAR 5 limits.** Receipts have no status column, so a cancelled receipt cannot be left out. A Collection Report and an Official Receipt for the same money would be counted twice (the app writes no Official Receipt today). Remittance to BTr has no record and the Revenue Target is not stored.

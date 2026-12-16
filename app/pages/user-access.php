@@ -32,6 +32,8 @@ $users = ExecuteRowsAssociative("
         u.last_login,
         u.department_id,
         u.rc_id,
+        u.sub_department,
+        u.sub_group,
         u.position_id,
         d.department_name,
         d.department_acronym,
@@ -211,6 +213,53 @@ usort($allModules, function ($a, $b) {
 // ── Departments / Positions (for the Add User form) ──
 $positions = ExecuteRowsAssociative("SELECT position_id, position_title FROM positions WHERE is_active = TRUE ORDER BY position_title", "DB");
 $rcCodes = ExecuteRowsAssociative("SELECT rc_id, rc_code, rc_name FROM fims.responsibility_code WHERE status = 'Active' ORDER BY rc_code", "DB");
+
+// ── Department → Division → Group choices on the User form ──
+// "Department" is the user's responsibility center (users.rc_id, fims.responsibility_code): only the offices in $departmentRcIds
+// are offered (FMD, Accounting, Treasury, Regions 1-10), named as the table names them. "Division" (users.sub_department) is the
+// unit_id of a Division row of fims.rc_division_section under the chosen department (Divisions and Sections have their own table —
+// seed 51 adds them for FMD / Accounting / Treasury). "Group" (users.sub_group) is the unit_id of a Section row under the chosen DIVISION.
+// To offer another department or region, add its rc_id here; add / rename divisions and sections on the Department Management page.
+$departmentRcIds = ['013', '012', '014', 'R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09', 'R10'];
+$rcRowsById = [];
+foreach ($rcCodes as $rc) {
+    $rcRowsById[$rc['rc_id']] = $rc;
+}
+$departmentChoices = [];
+$divisionsByRcId = [];
+foreach ($departmentRcIds as $deptRcId) {
+    if (!isset($rcRowsById[$deptRcId])) {
+        continue; // not in the table (or not Active) — nothing to offer
+    }
+    $departmentChoices[] = ['rc_id' => $deptRcId, 'label' => $rcRowsById[$deptRcId]['rc_name']];
+    $divisionsByRcId[$deptRcId] = [];
+}
+$divisionRows = ExecuteRowsAssociative("SELECT unit_id, rc_id, unit_name FROM fims.rc_division_section WHERE unit_type = 'Division' AND status = 'Active' ORDER BY unit_code", "DB") ?: [];
+foreach ($divisionRows as $dv) {
+    if (isset($divisionsByRcId[$dv['rc_id']])) {
+        $divisionsByRcId[$dv['rc_id']][] = ['value' => $dv['unit_id'], 'label' => $dv['unit_name']];
+    }
+}
+// only the divisions of an offered department can be picked, so only their sections are needed
+$groupsByDivisionId = [];
+$offeredDivisionIds = [];
+foreach ($divisionsByRcId as $divisionList) {
+    foreach ($divisionList as $division) {
+        $offeredDivisionIds[$division['value']] = true;
+    }
+}
+$sectionRows = ExecuteRowsAssociative("SELECT unit_id, parent_unit_id, unit_name FROM fims.rc_division_section WHERE unit_type = 'Section' AND status = 'Active' ORDER BY unit_code", "DB") ?: [];
+foreach ($sectionRows as $sc) {
+    if (isset($offeredDivisionIds[$sc['parent_unit_id']])) {
+        $groupsByDivisionId[$sc['parent_unit_id']][] = ['value' => $sc['unit_id'], 'label' => $sc['unit_name']];
+    }
+}
+// Full label of every RC — a user saved against an office that is not on the list above (an older
+// account) keeps it, shown as the current value, instead of being blanked on the next save.
+$rcLabelsById = [];
+foreach ($rcCodes as $rc) {
+    $rcLabelsById[$rc['rc_id']] = $rc['rc_id'] . ' — ' . $rc['rc_name'];
+}
 
 // ── Systems (for the Create User Level form) ──
 $systems = ExecuteRowsAssociative("SELECT system_id, system_name FROM systems WHERE is_active = TRUE ORDER BY system_name", "DB");
@@ -743,32 +792,46 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 					</div>
 
 					<div class="add-user-step" data-step="2" style="display:none;">
-						<div class="step-heading">RC ID &amp; Position</div>
+						<div class="step-heading">Department &amp; Position</div>
 						<div class="form-row">
 							<div class="form-group col-md-6">
-								<label>RC ID</label>
-								<div class="searchable-select" data-searchable-select data-placeholder="(No RC ID)">
+								<label>Department</label>
+								<div class="searchable-select" data-searchable-select data-placeholder="(No Department)">
 									<input type="text" class="form-control" id="addUserRcIdInput"
-										placeholder="(No RC ID)" autocomplete="off">
+										placeholder="(No Department)" autocomplete="off">
 									<i class="fas fa-chevron-down searchable-select-caret"></i>
 									<input type="hidden" name="rc_id" id="addUserRcId">
 									<div class="searchable-select-menu" style="display:none;">
 										<div class="searchable-select-option is-empty" data-value="" data-label="">No
 											results found</div>
-										<div class="searchable-select-option" data-value="" data-label="(No RC ID)">(No
-											RC ID)</div>
-										<?php foreach ($rcCodes as $rc): ?>
+										<div class="searchable-select-option" data-value="" data-label="(No Department)">(No
+											Department)</div>
+										<?php foreach ($departmentChoices as $choice): ?>
 										<div class="searchable-select-option"
-											data-value="<?php echo HtmlEncode($rc['rc_id']); ?>"
-											data-label="<?php echo HtmlEncode($rc['rc_id']); ?> — <?php echo HtmlEncode($rc['rc_name']); ?>">
-											<?php echo HtmlEncode($rc['rc_id']); ?>
-											—
-											<?php echo HtmlEncode($rc['rc_name']); ?>
+											data-value="<?php echo HtmlEncode($choice['rc_id']); ?>"
+											data-label="<?php echo HtmlEncode($choice['label']); ?>">
+											<?php echo HtmlEncode($choice['label']); ?>
 										</div>
 										<?php endforeach; ?>
 									</div>
 								</div>
-								<small class="form-text text-muted">The user's responsibility center</small>
+								<small class="form-text text-muted">The user's department or regional office</small>
+							</div>
+							<div class="form-group col-md-6">
+								<label>Division</label>
+								<select class="form-control" name="sub_department" id="addUserSubDepartment" disabled>
+									<option value="">(Select a Department first)</option>
+								</select>
+								<small class="form-text text-muted">Only the divisions of the selected department are listed</small>
+							</div>
+						</div>
+						<div class="form-row">
+							<div class="form-group col-md-6">
+								<label>Group</label>
+								<select class="form-control" name="sub_group" id="addUserSubGroup" disabled>
+									<option value="">(Select a Division first)</option>
+								</select>
+								<small class="form-text text-muted">Only the sections of the selected division are listed</small>
 							</div>
 							<div class="form-group col-md-6">
 								<label>Position</label>
@@ -913,32 +976,46 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 					</div>
 
 					<div class="edit-user-step add-user-step" data-step="2" style="display:none;">
-						<div class="step-heading">RC ID &amp; Position</div>
+						<div class="step-heading">Department &amp; Position</div>
 						<div class="form-row">
 							<div class="form-group col-md-6">
-								<label>RC ID</label>
-								<div class="searchable-select" data-searchable-select data-placeholder="(No RC ID)">
+								<label>Department</label>
+								<div class="searchable-select" data-searchable-select data-placeholder="(No Department)">
 									<input type="text" class="form-control" id="editUserRcIdInput"
-										placeholder="(No RC ID)" autocomplete="off">
+										placeholder="(No Department)" autocomplete="off">
 									<i class="fas fa-chevron-down searchable-select-caret"></i>
 									<input type="hidden" name="rc_id" id="editUserRcId">
 									<div class="searchable-select-menu" style="display:none;">
 										<div class="searchable-select-option is-empty" data-value="" data-label="">No
 											results found</div>
-										<div class="searchable-select-option" data-value="" data-label="(No RC ID)">(No
-											RC ID)</div>
-										<?php foreach ($rcCodes as $rc): ?>
+										<div class="searchable-select-option" data-value="" data-label="(No Department)">(No
+											Department)</div>
+										<?php foreach ($departmentChoices as $choice): ?>
 										<div class="searchable-select-option"
-											data-value="<?php echo HtmlEncode($rc['rc_id']); ?>"
-											data-label="<?php echo HtmlEncode($rc['rc_id']); ?> — <?php echo HtmlEncode($rc['rc_name']); ?>">
-											<?php echo HtmlEncode($rc['rc_id']); ?>
-											—
-											<?php echo HtmlEncode($rc['rc_name']); ?>
+											data-value="<?php echo HtmlEncode($choice['rc_id']); ?>"
+											data-label="<?php echo HtmlEncode($choice['label']); ?>">
+											<?php echo HtmlEncode($choice['label']); ?>
 										</div>
 										<?php endforeach; ?>
 									</div>
 								</div>
-								<small class="form-text text-muted">The user's responsibility center</small>
+								<small class="form-text text-muted">The user's department or regional office</small>
+							</div>
+							<div class="form-group col-md-6">
+								<label>Division</label>
+								<select class="form-control" name="sub_department" id="editUserSubDepartment" disabled>
+									<option value="">(Select a Department first)</option>
+								</select>
+								<small class="form-text text-muted">Only the divisions of the selected department are listed</small>
+							</div>
+						</div>
+						<div class="form-row">
+							<div class="form-group col-md-6">
+								<label>Group</label>
+								<select class="form-control" name="sub_group" id="editUserSubGroup" disabled>
+									<option value="">(Select a Division first)</option>
+								</select>
+								<small class="form-text text-muted">Only the sections of the selected division are listed</small>
 							</div>
 							<div class="form-group col-md-6">
 								<label>Position</label>
@@ -1123,6 +1200,11 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 			deleteAssignmentBaseUrl = <?php echo json_encode($deleteAssignmentBaseUrl); ?> ;
 		const
 			canManagePermissions = <?php echo $canManagePermissions ? 'true' : 'false'; ?> ;
+		// Department (rc_id) -> its divisions [{value: unit_id, label}], and the full label of every RC (for a department saved on an office that is not on the list)
+		const divisionsByRcId = <?php echo json_encode($divisionsByRcId, JSON_HEX_TAG | JSON_HEX_AMP) ?: '{}'; ?> ;
+		// Division (unit_id) -> its Sections [{value: unit_id, label}] — the "Group" choices
+		const groupsByDivisionId = <?php echo json_encode((object) $groupsByDivisionId, JSON_HEX_TAG | JSON_HEX_AMP); ?> ;
+		const rcLabelsById = <?php echo json_encode($rcLabelsById, JSON_HEX_TAG | JSON_HEX_AMP) ?: '{}'; ?> ;
 
 		// ── Searchable select (combobox) ──
 		function initSearchableSelect(wrap) {
@@ -1178,7 +1260,7 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 				setTimeout(closeMenu, 150);
 			});
 
-			options.forEach(function(o) {
+			function bindOption(o) {
 				o.addEventListener('mousedown', function(e) {
 					e.preventDefault();
 					hidden.value = o.dataset.value;
@@ -1188,13 +1270,39 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 					input.value = o.dataset.label || placeholder;
 					menu.style.display = 'none';
 				});
-			});
+			}
+			options.forEach(bindOption);
+
+			// A saved value that is not one of the options (e.g. an older account on an office that is no
+			// longer offered) is added as one temporary option so editing the user does not blank it.
+			let extraOption = null;
+
+			function dropExtraOption() {
+				if (!extraOption) return;
+				options.splice(options.indexOf(extraOption), 1);
+				extraOption.remove();
+				extraOption = null;
+			}
 
 			wrap.resetSearchableSelect = function() {
+				dropExtraOption();
 				hidden.value = '';
 				input.value = placeholder;
 			};
-			wrap.setSearchableSelectValue = function(value) {
+			wrap.setSearchableSelectValue = function(value, fallbackLabel) {
+				dropExtraOption();
+				if (value && fallbackLabel && !options.some(function(o) {
+						return o.dataset.value === value;
+					})) {
+					extraOption = document.createElement('div');
+					extraOption.className = 'searchable-select-option';
+					extraOption.dataset.value = value;
+					extraOption.dataset.label = fallbackLabel;
+					extraOption.textContent = fallbackLabel;
+					menu.appendChild(extraOption);
+					options.push(extraOption);
+					bindOption(extraOption);
+				}
 				hidden.value = value || '';
 				input.value = labelFor(hidden.value);
 			};
@@ -1203,6 +1311,70 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 		}
 
 		document.querySelectorAll('[data-searchable-select]').forEach(initSearchableSelect);
+
+		// ── Division follows the Department ──
+		// Lists only the divisions (child rows) of the chosen department; disabled until one is chosen or when it has none.
+		function fillDivisionSelect(select, rcId, selected) {
+			if (!select) return;
+			const list = (rcId && divisionsByRcId[rcId]) ? divisionsByRcId[rcId] : [];
+			select.innerHTML = '';
+			const blank = document.createElement('option');
+			blank.value = '';
+			blank.textContent = !rcId ? '(Select a Department first)' :
+				(list.length ? '(No Division)' : '(No divisions for this department)');
+			select.appendChild(blank);
+			list.forEach(function(item) {
+				const opt = document.createElement('option');
+				opt.value = item.value;
+				opt.textContent = item.label;
+				select.appendChild(opt);
+			});
+			select.value = list.some(function(item) {
+				return item.value === selected;
+			}) ? selected : '';
+			select.disabled = list.length === 0;
+		}
+
+		// ── Group follows the Division ── (its Sections; disabled until a division is chosen or when it has none)
+		function fillGroupSelect(select, divisionId, selected) {
+			if (!select) return;
+			const list = (divisionId && groupsByDivisionId[divisionId]) ? groupsByDivisionId[divisionId] : [];
+			select.innerHTML = '';
+			const blank = document.createElement('option');
+			blank.value = '';
+			blank.textContent = !divisionId ? '(Select a Division first)' :
+				(list.length ? '(No Group)' : '(No groups for this division)');
+			select.appendChild(blank);
+			list.forEach(function(item) {
+				const opt = document.createElement('option');
+				opt.value = item.value;
+				opt.textContent = item.label;
+				select.appendChild(opt);
+			});
+			select.value = list.some(function(item) {
+				return item.value === selected;
+			}) ? selected : '';
+			select.disabled = list.length === 0;
+		}
+
+		[
+			['addUserRcId', 'addUserSubDepartment', 'addUserSubGroup'],
+			['editUserRcId', 'editUserSubDepartment', 'editUserSubGroup']
+		].forEach(function(ids) {
+			const rcHidden = document.getElementById(ids[0]);
+			const division = document.getElementById(ids[1]);
+			const group = document.getElementById(ids[2]);
+			if (!rcHidden || !division || !group) return;
+			// picking another department clears the division (it belonged to the old one) and so the group too
+			rcHidden.addEventListener('change', function() {
+				fillDivisionSelect(division, rcHidden.value, '');
+				fillGroupSelect(group, '', '');
+			});
+			// picking another division clears the group
+			division.addEventListener('change', function() {
+				fillGroupSelect(group, division.value, '');
+			});
+		});
 
 		function escapeHtml(str) {
 			return String(str)
@@ -1982,6 +2154,8 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 			addUserForm.querySelectorAll('[data-searchable-select]').forEach(function(wrap) {
 				if (wrap.resetSearchableSelect) wrap.resetSearchableSelect();
 			});
+			fillDivisionSelect(document.getElementById('addUserSubDepartment'), '', '');
+			fillGroupSelect(document.getElementById('addUserSubGroup'), '', '');
 			addUserError.style.display = 'none';
 			showAddUserStep(0);
 			addUserOverlay.style.display = 'flex';
@@ -2028,6 +2202,8 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 					suffix: document.getElementById('addUserSuffix').value || null,
 					mobile_number: document.getElementById('addUserMobileNumber').value.trim() || null,
 					rc_id: document.getElementById('addUserRcId').value || null,
+					sub_department: document.getElementById('addUserSubDepartment').value || null,
+					sub_group: document.getElementById('addUserSubGroup').value || null,
 					position_id: document.getElementById('addUserPosition').value || null,
 					is_active: document.getElementById('addUserIsActive').checked
 				};
@@ -2301,8 +2477,11 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 			document.getElementById('editUserMobileNumber').value = user.mobile_number || '';
 			const editUserRcIdWrap = document.getElementById('editUserRcId').closest('[data-searchable-select]');
 			if (editUserRcIdWrap && editUserRcIdWrap.setSearchableSelectValue) {
-				editUserRcIdWrap.setSearchableSelectValue(user.rc_id || '');
+				editUserRcIdWrap.setSearchableSelectValue(user.rc_id || '', rcLabelsById[user.rc_id]);
 			}
+			fillDivisionSelect(document.getElementById('editUserSubDepartment'), user.rc_id || '', user.sub_department || '');
+			// the group is shown under the division that is actually selected (an old, no-longer-valid division is not)
+			fillGroupSelect(document.getElementById('editUserSubGroup'), document.getElementById('editUserSubDepartment').value, user.sub_group || '');
 			document.getElementById('editUserPosition').value = user.position_id || '';
 			document.getElementById('editUserIsActive').checked = !!user.is_active;
 
@@ -2357,6 +2536,8 @@ $deleteAssignmentBaseUrl = GetUrl("UserLevelAssignmentsDelete");
 					mobile_number: document.getElementById('editUserMobileNumber').value.trim() ||
 						null,
 					rc_id: document.getElementById('editUserRcId').value || null,
+					sub_department: document.getElementById('editUserSubDepartment').value || null,
+					sub_group: document.getElementById('editUserSubGroup').value || null,
 					position_id: document.getElementById('editUserPosition').value || null,
 					is_active: document.getElementById('editUserIsActive').checked
 				};

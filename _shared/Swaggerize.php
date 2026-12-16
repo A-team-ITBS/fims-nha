@@ -5,7 +5,12 @@
  * Generates OpenAPI 3.0 JSON documentation from PHP route files
  * using PHP reflection to dynamically analyze service classes and route definitions.
  *
- * Systems supported:
+ * Two layouts are understood:
+ *   - this app (the system name ''): route files in app/routes/[!_]*.php — the same files app/api.php loads — services in
+ *     app/services and app/lib, every path under /api (new Swaggerize(['']))
+ *   - the old multi-module layout, a sibling folder per system ({SYSTEM}/app/routes, paths under /{SYSTEM}/api)
+ *
+ * Systems of the old layout:
  *   UAC          → uac schema          (User Access Control & Authentication)
  *   FMD          → fmd schema          (Financial Management Department)
  *   Accounting   → accounting schema   (Accounting Department)
@@ -38,10 +43,32 @@ class Swaggerize {
     private $serviceClasses = [];
     private $routeDefinitions = [];
     private $pruneUnusedSchemas = false;
+    private $appOnly = false;             // true when the only system is this app ('')
+    private $routeFileNotes = [];         // route file => one-line description (app/routes/README.md tree, else the file's header comment)
+    private $tagFiles = [];               // tag => [route file => true]
+    private $usedOperationIds = [];
+    private $routeFilesSkipped = [];      // route files app/api.php never registers (they only `return function ...`)
+    private $fileLines = [];
+    private $currentFileContent = '';
+    private $routeFileFilter = null;      // basenames of the route files to document (null = every one)
+    private $serviceFileFilter = null;    // basenames of the service / lib files to load (null = every one)
+    private $includeLogin = true;         // false: the document brings its own login operation (the LIBIS one)
+    private $operationPatches = [];       // [method, full path, patch] — hand-written details laid over the generated operations
 
-    public function __construct($systems = []) {
+    /**
+     * $options (this app only): 'routes' => route file names (no ".php") to document instead of all of them, and 'services' => the service /
+     * lib file names to load (all when left out) — for a focused document such as the LIBIS one (an empty list = none) — and
+     * 'login' => false to leave out the generated POST /api/login. They are options of the constructor because the constructor is what
+     * reads the files.
+     */
+    public function __construct($systems = [], array $options = []) {
         $this->systems = is_array($systems) ? $systems : [$systems];
+        $this->appOnly = ($this->systems === ['']);
+        $this->routeFileFilter   = $options['routes'] ?? null;
+        $this->serviceFileFilter = $options['services'] ?? null;
+        $this->includeLogin      = $options['login'] ?? true;
         $this->initializeComponents();
+        $this->addCommonResponses();
         $this->loadServiceClasses();
         $this->parseRouteFiles();
     }
@@ -739,13 +766,27 @@ class Swaggerize {
      */
     private function loadServiceClasses() {
         foreach ($this->systems as $system) {
-            $servicesPath = __DIR__ . "/../{$system}/app/services/";
+            if ($this->isAppLayout($system)) {
+                // The files app/api.php require_once's (services/[!_]*.php) plus app/lib, whose services the route files load themselves
+                $appDir       = $this->systemRoot($system) . '/app';
+                $serviceFiles = array_merge(
+                    glob($appDir . '/services/[!_]*.php') ?: [],
+                    glob($appDir . '/lib/[!_]*.php') ?: []
+                );
+                if ($this->serviceFileFilter !== null) {
+                    $serviceFiles = array_values(array_filter($serviceFiles, function ($f) {
+                        return in_array(basename($f, '.php'), $this->serviceFileFilter, true);
+                    }));
+                }
+            } else {
+                $servicesPath = $this->systemRoot($system) . '/app/services/';
 
-            if (!is_dir($servicesPath)) {
-                continue;
+                if (!is_dir($servicesPath)) {
+                    continue;
+                }
+
+                $serviceFiles = glob($servicesPath . "*.php");
             }
-
-            $serviceFiles = glob($servicesPath . "*.php");
 
             // Pre-load trait/interface definitions first. A service class may
             // `use` a trait (e.g. SnapshotWorkflowTrait) defined in a sibling
@@ -760,7 +801,7 @@ class Swaggerize {
                 $definesClass = preg_match('/^\s*(abstract\s+|final\s+)*class\s+\w+/m', $content);
                 if ($definesTrait && !$definesClass) {
                     try {
-                        include_once $file;
+                        $this->safeInclude($file);
                     } catch (\Throwable $e) {
                         // Skip files that can't be pre-loaded
                     }
@@ -782,7 +823,7 @@ class Swaggerize {
         $content = file_get_contents($file);
 
         // Extract class name from file
-        if (preg_match('/class\s+(\w+)/', $content, $matches)) {
+        if (preg_match('/^\s*(?:abstract\s+|final\s+)*class\s+(\w+)/m', $content, $matches)) {
             $className = $matches[1];
 
             // Prefer the namespace declared in the file itself (e.g.
@@ -810,7 +851,7 @@ class Swaggerize {
                     }
                 }
                 if (!$alreadyLoaded) {
-                    include_once $file;
+                    $this->safeInclude($file);
                 }
 
                 foreach ($namespaces as $fullClassName) {
@@ -846,7 +887,10 @@ class Swaggerize {
                 'parameters'  => [],
                 'returnType'  => $this->getReturnType($method),
                 'docComment'  => $method->getDocComment(),
-                'description' => $this->extractDescriptionFromDoc($method->getDocComment())
+                'description' => $this->extractDescriptionFromDoc($method->getDocComment()),
+                'file'        => $method->getFileName(),
+                'start'       => $method->getStartLine(),
+                'end'         => $method->getEndLine()
             ];
 
             // Analyze parameters
@@ -872,10 +916,23 @@ class Swaggerize {
      */
     private function parseRouteFiles() {
         foreach ($this->systems as $system) {
+            if ($this->isAppLayout($system)) {
+                // Same discovery rule as app/api.php: the top-level routes/[!_]*.php files (no sub-folders, nothing starting with "_")
+                $routeFiles = glob($this->systemRoot($system) . '/app/routes/[!_]*.php') ?: [];
+                sort($routeFiles);
+                foreach ($routeFiles as $file) {
+                    if ($this->routeFileFilter !== null && !in_array(basename($file, '.php'), $this->routeFileFilter, true)) {
+                        continue;
+                    }
+                    $this->parseRouteFile($file, $system);
+                }
+                continue;
+            }
+
             // Try app/routes first, then app/api/routes
-            $routesPath = __DIR__ . "/../{$system}/app/routes/";
+            $routesPath = $this->systemRoot($system) . '/app/routes/';
             if (!is_dir($routesPath)) {
-                $routesPath = __DIR__ . "/../{$system}/app/api/routes/";
+                $routesPath = $this->systemRoot($system) . '/app/api/routes/';
                 if (!is_dir($routesPath)) {
                     continue;
                 }
@@ -909,82 +966,564 @@ class Swaggerize {
         $content  = file_get_contents($file);
         $filename = basename($file, '.php');
 
-        // Extract routes using improved regex
+        // some route files were saved as Windows-1252 (a long dash in a comment would otherwise come out as U+FFFD in the document)
+        if (!mb_check_encoding($content, 'UTF-8')) {
+            $content = mb_convert_encoding($content, 'UTF-8', 'Windows-1252');
+        }
+
+        if ($this->isAppLayout($system)) {
+            // app/api.php only require_once's each route file. A file that just `return function ($app) { ... }` is never called,
+            // so none of its routes exist — leave them out instead of documenting endpoints that answer 404.
+            if (preg_match('/^return\s+function\s*\(/m', $content)) {
+                $this->routeFilesSkipped[] = $filename;
+                return;
+            }
+            $this->routeFileNotes[$filename] = $this->routeFileNote($filename, $content);
+        }
+
+        $this->currentFileContent = $content;
+
+        // Extract routes
         $this->extractRoutes($content, $filename, $system);
     }
 
     /**
-     * Extract routes from file content
+     * Is this system THIS app (route files in app/routes, paths under /api) rather than an old-layout module folder?
+     */
+    private function isAppLayout($system) {
+        return $system === '';
+    }
+
+    private function systemRoot($system) {
+        return $system === '' ? dirname(__DIR__) : __DIR__ . "/../{$system}";
+    }
+
+    private function apiPrefix($system) {
+        return $system === '' ? '/api' : "/{$system}/api";
+    }
+
+    /**
+     * Include a service file without letting it print anything into the JSON that is being built.
+     */
+    private function safeInclude($file) {
+        ob_start();
+        try {
+            include_once $file;
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /**
+     * One-line description of a route file: its line in the app/routes/README.md tree, else the first real line of its header comment.
+     */
+    private function routeFileNote($filename, $content) {
+        static $readme = null;
+        if ($readme === null) {
+            $readme = [];
+            $file   = dirname(__DIR__) . '/app/routes/README.md';
+            if (is_file($file)
+                && preg_match_all('/^[\x{2502}\s]*[\x{251C}\x{2514}]\x{2500}+\s+(\S+?)\.php\s+#\s+(.+?)\s*$/mu', file_get_contents($file), $rows, PREG_SET_ORDER)) {
+                foreach ($rows as $row) {
+                    $readme[$row[1]] = trim($row[2]);
+                }
+            }
+        }
+        if (!empty($readme[$filename])) {
+            return $readme[$filename];
+        }
+
+        // only the part of the file above its first route counts as the file's own description
+        $firstRoute = strpos($content, '$app->');
+        $header     = substr($content, 0, $firstRoute === false ? 3000 : min($firstRoute, 3000));
+        if ($firstRoute !== false) {
+            // the comment glued to the first route describes that route, not the file
+            $rows = preg_split('/\R/', $header);
+            if ($rows && trim(end($rows)) === '') {
+                array_pop($rows);
+            }
+            while ($rows && preg_match('~^\s*(?://|/\*|\*)~', end($rows))) {
+                array_pop($rows);
+            }
+            $header = implode("\n", $rows);
+        }
+
+        $isText = function ($line) {
+            return $line !== '' && $line[0] !== '@' && preg_match_all('/[A-Za-z]{2,}/', $line) >= 3 && strpos($line, '__BASE__') === false;
+        };
+
+        $ns = strpos($header, 'namespace ');
+        if ($ns === false) {
+            return '';
+        }
+        if (preg_match('/\/\*\*(.*?)\*\//s', substr($header, 0, $ns), $m)) {
+            foreach (preg_split('/\R/', $m[1]) as $line) {
+                $line = trim(preg_replace('/^\s*\*\s?/', '', $line));
+                if ($isText($line)) {
+                    return mb_substr($line, 0, 200);
+                }
+            }
+        }
+
+        // else the first block of // comment lines ABOVE the namespace line (the file's own header), as one paragraph, up to its first sentence:
+        // "// Backs app/pages/bank-management-page.php — see app/services/BankManagementService.php."
+        // A comment further down belongs to the code under it, so it is not used.
+        $blocks = [[]];
+        foreach (preg_split('/\R/', substr($header, 0, $ns)) as $line) {
+            $line = trim($line);
+            if (strpos($line, '//') === 0) {
+                $text = trim(substr($line, 2));
+                $text = trim(preg_replace('/^[=\-_*#]{3,}|[=\-_*#]{3,}$/', '', $text));
+                if ($text !== '' && strpos($text, '__BASE__') === false && !preg_match('/^(?:Route file|File)\s*:/i', $text)) {
+                    $blocks[count($blocks) - 1][] = $text;
+                }
+            } else {
+                $blocks[] = [];
+            }
+        }
+        foreach ($blocks as $block) {
+            $paragraph = trim(preg_replace('/\s+/', ' ', implode(' ', $block)));
+            if ($isText($paragraph) && strpos($paragraph, '$') === false) {
+                $sentence = preg_split('/(?<=[.!?])\s+(?=[A-Z])/', $paragraph, 2)[0];
+                return mb_substr($sentence, 0, 200);
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Index of the "}" closing the "{" at $open, skipping string literals, heredocs and comments (a quote inside a comment or a brace
+     * inside a string must not shift the count). Returns null when the text ends first.
+     */
+    private function matchingBrace($s, $open) {
+        $len   = strlen($s);
+        $depth = 0;
+        for ($i = $open; $i < $len; $i++) {
+            $c = $s[$i];
+            if ($c === '\'' || $c === '"') {
+                for ($i++; $i < $len; $i++) {
+                    if ($s[$i] === '\\') {
+                        $i++;
+                        continue;
+                    }
+                    if ($s[$i] === $c) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if ($c === '/' && $i + 1 < $len) {
+                if ($s[$i + 1] === '/') {
+                    $e = strpos($s, "\n", $i);
+                    if ($e === false) {
+                        return null;
+                    }
+                    $i = $e;
+                    continue;
+                }
+                if ($s[$i + 1] === '*') {
+                    $e = strpos($s, '*/', $i + 2);
+                    if ($e === false) {
+                        return null;
+                    }
+                    $i = $e + 1;
+                    continue;
+                }
+            }
+            if ($c === '<' && substr($s, $i, 3) === '<<<' && preg_match('/\G<<<[ \t]*([\'"]?)(\w+)\1\r?\n/', $s, $hm, 0, $i)) {
+                if (!preg_match('/\n[ \t]*' . preg_quote($hm[2], '/') . '\b/', $s, $em, PREG_OFFSET_CAPTURE, $i + strlen($hm[0]))) {
+                    return null;
+                }
+                $i = $em[0][1] + strlen($em[0][0]) - 1;
+                continue;
+            }
+            if ($c === '{') {
+                $depth++;
+            } elseif ($c === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    return $i;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Plain brace counting — the fallback when matchingBrace() cannot make sense of the text.
+     */
+    private function matchingBraceNaive($s, $open) {
+        $len   = strlen($s);
+        $depth = 0;
+        for ($i = $open; $i < $len; $i++) {
+            if ($s[$i] === '{') {
+                $depth++;
+            } elseif ($s[$i] === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    return $i;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * End index of the balanced $o ... $c pair opening at $open, no string handling (used for route paths and argument lists).
+     */
+    private function balancedEnd($s, $open, $o, $c) {
+        $depth = 0;
+        for ($i = $open, $len = strlen($s); $i < $len; $i++) {
+            if ($s[$i] === $o) {
+                $depth++;
+            } elseif ($s[$i] === $c) {
+                $depth--;
+                if ($depth === 0) {
+                    return $i;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Body of the closure assigned to $var ($save = function (...) use (...) { ... };), '' when there is none.
+     */
+    private function closureBodyOf($content, $var) {
+        if (!preg_match('/\$' . preg_quote($var, '/') . '\s*=\s*(?:static\s+)?function\s*\([^)]*\)(?:\s*use\s*\([^)]*\))?(?:\s*:\s*[\w\\\\?|]+)?\s*\{/', $content, $m, PREG_OFFSET_CAPTURE)) {
+            return '';
+        }
+        $open  = $m[0][1] + strlen($m[0][0]) - 1;
+        $close = $this->matchingBrace($content, $open);
+        return $close === null ? '' : substr($content, $open + 1, $close - $open - 1);
+    }
+
+    /**
+     * `foreach ($reports as $key => ...) { $app->get('/prefix/' . $key, ...) }` — one path per key of the array literal $reports.
+     */
+    private function expandLoopedPaths($content, $prefix, $var, $pos) {
+        $before = substr($content, 0, $pos);
+        if (!preg_match_all('/foreach\s*\(\s*\$(\w+)\s+as\s+\$' . preg_quote($var, '/') . '\b/', $before, $fm, PREG_SET_ORDER)) {
+            return [];
+        }
+        $list = end($fm)[1];
+        if (!preg_match('/\$' . preg_quote($list, '/') . '\s*=\s*\[/', $before, $am, PREG_OFFSET_CAPTURE)) {
+            return [];
+        }
+        $open = $am[0][1] + strlen($am[0][0]) - 1;
+        $end  = $this->balancedEnd($before, $open, '[', ']');
+        if ($end === null) {
+            return [];
+        }
+        $literal = substr($before, $open, $end - $open + 1);
+        if (!preg_match_all('/^([ \t]*)[\'"]([^\'"]+)[\'"]\s*=>/m', $literal, $km, PREG_SET_ORDER)) {
+            return [];
+        }
+        $indent = min(array_map(function ($k) { return strlen($k[1]); }, $km));
+        $paths  = [];
+        foreach ($km as $k) {
+            if (strlen($k[1]) === $indent) {
+                $paths[] = $prefix . $k[2];
+            }
+        }
+        return $paths;
+    }
+
+    /**
+     * The comment directly above a route (// lines or a docblock, no blank line between) — what the author wrote about it.
+     */
+    private function leadingComment($content, $pos) {
+        $lines = preg_split('/\R/', rtrim(substr($content, max(0, $pos - 1500), min(1500, $pos))));
+        $out   = [];
+        for ($i = count($lines) - 1; $i >= 0; $i--) {
+            $l = trim($lines[$i]);
+            if (strpos($l, '//') === 0) {
+                array_unshift($out, trim(substr($l, 2)));
+            } elseif (substr($l, -2) === '*/') {
+                $block = [];
+                for (; $i >= 0; $i--) {
+                    $b = trim($lines[$i]);
+                    $t = preg_replace('#^/\*+#', '', $b);
+                    $t = preg_replace('#\*+/$#', '', $t);
+                    $t = preg_replace('#^\*+\s?#', '', trim($t));
+                    array_unshift($block, trim($t));
+                    if (strpos($b, '/*') === 0) {
+                        break;
+                    }
+                }
+                $out = array_merge($block, $out);
+                break;
+            } else {
+                break;
+            }
+        }
+
+        // the note that keeps static routes ahead of the /{id} catch-all (FastRoute) sits above the first route of a few files — it is about the file
+        if (stripos(implode(' ', $out), 'FastRoute') !== false) {
+            return '';
+        }
+
+        $kept = [];
+        foreach ($out as $line) {
+            // section banners ("// ── Lookups ──"), annotations and empty lines are not a description
+            if ($line === '' || $line[0] === '@' || preg_match_all('/[A-Za-z]{2,}/', $line) < 2) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+        return mb_substr(trim(preg_replace('/\s+/', ' ', implode(' ', $kept))), 0, 500);
+    }
+
+    /**
+     * First sentence of a route's comment, when it is short enough to serve as the operation summary.
+     */
+    private function summaryFromComment($comment) {
+        if ($comment === '') {
+            return '';
+        }
+        $first = preg_split('/(?<=[.!?])\s+/', $comment, 2)[0];
+        $first = rtrim(trim($first), '.');
+        $len   = mb_strlen($first);
+        return ($len >= 4 && $len <= 110) ? $first : '';
+    }
+
+    /**
+     * Slim path -> OpenAPI path template: {id:[0-9]+} becomes {id}, an optional segment /x[/{y}] is left out.
+     */
+    private function normalizeRoutePath($path) {
+        $out = '';
+        $len = strlen($path);
+        for ($i = 0; $i < $len; $i++) {
+            $c = $path[$i];
+            if ($c === '{') {
+                $end = $this->balancedEnd($path, $i, '{', '}');
+                if ($end === null) {
+                    break;
+                }
+                $name = trim(explode(':', substr($path, $i + 1, $end - $i - 1), 2)[0]);
+                $out .= '{' . $name . '}';
+                $i = $end;
+            } elseif ($c === '[') {
+                $end = $this->balancedEnd($path, $i, '[', ']');
+                if ($end === null) {
+                    break;
+                }
+                $i = $end;
+            } else {
+                $out .= $c;
+            }
+        }
+        $out = preg_replace('#/+#', '/', $out);
+        return $out === '' ? '/' : $out;
+    }
+
+    /**
+     * Names of the variables a route body assigns from an expression matching $rhs ($params = $request->getQueryParams()).
+     */
+    private function variablesAssignedFrom($body, $rhs) {
+        if (!preg_match_all('~\$(\w+)\s*=\s*(?:\(array\)\s*)?' . $rhs . '~', $body, $m)) {
+            return [];
+        }
+        return array_values(array_unique($m[1]));
+    }
+
+    /**
+     * Keys read from an array variable: $var['key'] (also inside isset() / ?? / empty()).
+     */
+    private function arrayKeysRead($body, $var) {
+        if (!preg_match_all('/\$' . preg_quote($var, '/') . '\[\s*[\'"]([A-Za-z0-9_\-]+)[\'"]\s*\]/', $body, $m)) {
+            return [];
+        }
+        return array_values(array_unique($m[1]));
+    }
+
+    private function matchAll($pattern, $subject) {
+        return preg_match_all($pattern, $subject, $m) ? $m[1] : [];
+    }
+
+    /**
+     * The class behind a `$xService` variable: `$xService = new SomeService()` in the route file, else the variable name itself.
+     */
+    private function resolveServiceClass($var) {
+        if (preg_match('/\$' . preg_quote($var, '/') . '\s*=\s*new\s+\\\\?(?:[\w\\\\]+\\\\)?(\w+)\s*\(/', $this->currentFileContent, $m)) {
+            return $m[1];
+        }
+        return ucfirst($var);
+    }
+
+    /**
+     * Keys the service method reads from the array the route hands it ($service->save($data) -> $data['name'] inside save()).
+     */
+    private function keysReadByService($functionBody, $bodyVars, $inline = '$request->getParsedBody()') {
+        $keys = [];
+        if (!preg_match_all('/\$(\w+)->(\w+)\(/', $functionBody, $calls, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            return $keys;
+        }
+        foreach ($calls as $call) {
+            $var = $call[1][0];
+            if (!preg_match('/service$/i', $var)) {
+                continue;
+            }
+            $class = $this->resolveServiceClass($var);
+            $info  = $this->serviceClasses[$class]['methods'][$call[2][0]] ?? null;
+            if (!$info || empty($info['file'])) {
+                continue;
+            }
+            $open = $call[0][1] + strlen($call[0][0]) - 1;
+            $end  = $this->balancedEnd($functionBody, $open, '(', ')');
+            if ($end === null) {
+                continue;
+            }
+            $args = array_map('trim', explode(',', substr($functionBody, $open + 1, $end - $open - 1)));
+            foreach ($args as $index => $arg) {
+                $isBody = strpos($arg, $inline) === 0   // also `$request->getParsedBody() ?: []`
+                    || (preg_match('/^\$(\w+)$/', $arg, $am) && in_array($am[1], $bodyVars, true));
+                $param  = $info['parameters'][$index] ?? null;
+                if (!$isBody || !$param) {
+                    continue;
+                }
+                if (!isset($this->fileLines[$info['file']])) {
+                    $this->fileLines[$info['file']] = file($info['file'], FILE_IGNORE_NEW_LINES) ?: [];
+                }
+                $source = implode("\n", array_slice($this->fileLines[$info['file']], $info['start'] - 1, $info['end'] - $info['start'] + 1));
+                $keys   = array_merge($keys, $this->arrayKeysRead($source, $param['name']));
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * Shared error responses, referenced from every operation ($ref) instead of being repeated 700 times.
+     */
+    private function addCommonResponses() {
+        $error = function ($description) {
+            return [
+                'description' => $description,
+                'content'     => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/Error']]]
+            ];
+        };
+        $this->components['responses'] = [
+            'BadRequest'    => $error('Bad request'),
+            'Unauthorized'  => $error('Unauthorized — no valid JWT bearer token or signed-in session'),
+            'Forbidden'     => $error('Forbidden'),
+            'NotFound'      => $error('Not found'),
+            'Unprocessable' => $error('Unprocessable — business rule violation'),
+            'ServerError'   => $error('Internal server error')
+        ];
+    }
+
+    /**
+     * Description of a tag taken from the route files behind it.
+     */
+    private function tagDescriptionFromRouteFiles($tagName) {
+        foreach (array_keys($this->tagFiles[$tagName] ?? []) as $file) {
+            if (!empty($this->routeFileNotes[$file])) {
+                return $this->routeFileNotes[$file];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Binary media type of a route that streams a file (a Content-Disposition header plus a known download type), else null.
+     */
+    private function downloadMediaType($functionBody) {
+        if (stripos($functionBody, 'Content-Disposition') === false) {
+            return null;
+        }
+        if (preg_match('#[\'"](application/(?:pdf|zip|octet-stream|vnd\.[\w.\-+]+)|text/csv)[\'"]#', $functionBody, $m)) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    /**
+     * Extract routes from file content.
+     *
+     * Understands $app->get|post|put|delete|patch('/path', function (...) use (...) { ... })->add(...), the same with a
+     * `: Response` return type or `static function`, $app->map(['PUT', 'POST'], '/path', ...) (one operation per verb), a handler
+     * that is a variable holding a closure, and `'/prefix/' . $key` paths registered inside a foreach over an array literal.
      */
     private function extractRoutes($content, $filename, $system) {
-        // Pattern to match various function signatures including closures with use()
-        $pattern = '/\$app->(get|post|put|delete|patch)\s*\(\s*["\']([^"\']+)["\']\s*,\s*function\s*\([^)]*\)(?:\s*use\s*\([^)]*\))?\s*\{/s';
+        preg_match_all('/\$app->(get|post|put|delete|patch|map)\s*\(/', $content, $heads, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
-        preg_match_all($pattern, $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        foreach ($heads as $head) {
+            $start   = $head[0][1];
+            $cursor  = $start + strlen($head[0][0]);
+            $methods = [strtoupper($head[1][0])];
 
-        foreach ($matches as $match) {
-            $method   = strtoupper($match[1][0]);
-            $path     = $match[2][0];
-            $startPos = $match[0][1] + strlen($match[0][0]) - 1; // Position after opening brace
+            if ($methods[0] === 'MAP') {
+                if (!preg_match('/\G\s*\[([^\]]*)\]\s*,/', $content, $mm, 0, $cursor)) {
+                    continue;
+                }
+                preg_match_all('/[\'"]([A-Za-z]+)[\'"]/', $mm[1], $verbs);
+                $methods = array_values(array_intersect(array_map('strtoupper', $verbs[1]), ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']));
+                if (!$methods) {
+                    continue;
+                }
+                $cursor += strlen($mm[0]);
+            }
 
-            // Find the matching closing brace
-            $braceCount   = 1;
-            $pos          = $startPos;
+            // path: 'literal', or 'literal' . $var for routes registered in a loop
+            if (!preg_match('/\G\s*([\'"])([^\'"]*)\1(?:\s*\.\s*\$(\w+))?\s*,/', $content, $pm, 0, $cursor)) {
+                continue;
+            }
+            $paths = [$pm[2]];
+            if (!empty($pm[3])) {
+                $paths = $this->expandLoopedPaths($content, $pm[2], $pm[3], $start);
+                if (!$paths) {
+                    continue;
+                }
+            }
+            $cursor += strlen($pm[0]);
+
+            // handler: an inline closure, or the variable a closure was assigned to
             $functionBody = '';
-
-            while ($braceCount > 0 && $pos < strlen($content)) {
-                $pos++;
-                $char = $content[$pos];
-
-                if ($char === '{') {
-                    $braceCount++;
-                } elseif ($char === '}') {
-                    $braceCount--;
+            $chainFrom    = null;
+            if (preg_match('/\G\s*(?:static\s+)?function\s*\([^)]*\)(?:\s*use\s*\([^)]*\))?(?:\s*:\s*[\w\\\\?|]+)?\s*\{/', $content, $fm, 0, $cursor)) {
+                $open  = $cursor + strlen($fm[0]) - 1;
+                $close = $this->matchingBrace($content, $open);
+                if ($close === null || !preg_match('/\G\s*\)/', $content, $x, 0, $close + 1)) {
+                    // the string/comment-aware scan lost its way (a heredoc, an odd quote): fall back to plain brace counting
+                    $alt = $this->matchingBraceNaive($content, $open);
+                    if ($alt !== null) {
+                        $close = $alt;
+                    }
                 }
-
-                if ($braceCount > 0) {
-                    $functionBody .= $char;
+                if ($close === null) {
+                    continue;
                 }
+                $functionBody = substr($content, $open + 1, $close - $open - 1);
+                $chainFrom    = $close + 1;
+            } elseif (preg_match('/\G\s*\$(\w+)\s*\)/', $content, $vm, 0, $cursor)) {
+                $functionBody = $this->closureBodyOf($content, $vm[1]);
+                $chainFrom    = $cursor + strlen($vm[0]);
+            } else {
+                continue;
             }
 
-            // Now find the end of the route definition including middleware
-            $routeEnd = $pos + 1;
+            // what stands between the handler and the statement's ';' is the middleware chain: )->add($accessMiddleware)->add($jwtMiddleware)
+            $semi  = strpos($content, ';', $chainFrom);
+            $chain = ($semi === false) ? '' : substr($content, $chainFrom, min($semi - $chainFrom, 600));
 
-            // Look for middleware chains after the function
-            while ($routeEnd < strlen($content)) {
-                $char = $content[$routeEnd];
+            $comment = $this->leadingComment($content, $start);
 
-                // Stop at semicolon, newline, or next route definition
-                if ($char === ';' || $char === "\n" || $char === "\r") {
-                    break;
+            foreach ($paths as $path) {
+                foreach ($methods as $method) {
+                    $this->addPath($path, $method, $filename, $system, $functionBody, $chain, $comment);
                 }
-
-                // Stop if we hit another route definition
-                if (preg_match('/\$app->(get|post|put|delete|patch)/', substr($content, $routeEnd, 20))) {
-                    break;
-                }
-
-                $routeEnd++;
             }
-
-            // Extract the full route definition including middleware
-            $routeStart          = $match[0][1];
-            $fullRouteDefinition = substr($content, $routeStart, $routeEnd - $routeStart);
-
-            $this->addPath($path, $method, $filename, $system, $functionBody, $fullRouteDefinition);
         }
     }
 
     /**
      * Add path to OpenAPI spec
      */
-    private function addPath($path, $method, $filename, $system, $functionBody, $fullRouteDefinition = '') {
-        // Clean path - remove optional parameters notation
-        $cleanPath = preg_replace('/\[[^\]]+\]/', '', $path);
-        $cleanPath = str_replace('//', '/', $cleanPath);
+    private function addPath($path, $method, $filename, $system, $functionBody, $fullRouteDefinition = '', $leadingComment = '') {
+        $cleanPath = $this->normalizeRoutePath($path);
 
-        // Add system prefix to path.
-        $fullPath = "/{$system}/api{$cleanPath}";
+        // Add the API prefix to the path (/api for this app, /{system}/api for the old layout).
+        $fullPath = $this->apiPrefix($system) . $cleanPath;
 
         if (!isset($this->paths[$fullPath])) {
             $this->paths[$fullPath] = [];
@@ -995,15 +1534,19 @@ class Swaggerize {
 
         // Extract query parameters from function body
         $queryParams = $this->extractQueryParameters($functionBody, $path);
+        $pathNames   = array_column($pathParams, 'name');
+        $queryParams = array_values(array_filter($queryParams, function ($p) use ($pathNames) {
+            return !in_array($p['name'], $pathNames, true);
+        }));
 
-        // Extract request body schema from service method
+        // Extract request body schema from the route / the service method it calls
         $requestBody = $this->extractRequestBodyFromService($functionBody, $path, $method);
 
         // Generate operation using reflection data
         $operation = $this->generateOperation(
-            $path, $method, $filename, $system,
+            $cleanPath, $method, $filename, $system,
             $pathParams, $queryParams, $requestBody,
-            $functionBody, $fullRouteDefinition
+            $functionBody, $fullRouteDefinition, $leadingComment
         );
 
         $this->paths[$fullPath][strtolower($method)] = $operation;
@@ -1014,15 +1557,43 @@ class Swaggerize {
      */
     private function extractPathParameters($path) {
         $params = [];
-        preg_match_all('/\{([^}]+)\}/', $path, $matches);
+        $seen   = [];
+        $len    = strlen($path);
 
-        foreach ($matches[1] as $param) {
-            $type     = (substr($param, -3) === '_id' || $param === 'id') ? 'integer' : 'string';
+        for ($i = 0; $i < $len; $i++) {
+            if ($path[$i] === '[') {
+                // optional segment: left out of the documented path, so are its parameters
+                $end = $this->balancedEnd($path, $i, '[', ']');
+                if ($end === null) {
+                    break;
+                }
+                $i = $end;
+                continue;
+            }
+            if ($path[$i] !== '{') {
+                continue;
+            }
+            $end = $this->balancedEnd($path, $i, '{', '}');
+            if ($end === null) {
+                break;
+            }
+            $parts = explode(':', substr($path, $i + 1, $end - $i - 1), 2);
+            $i     = $end;
+            $name  = trim($parts[0]);
+            if ($name === '' || isset($seen[$name])) {
+                continue;
+            }
+            $seen[$name] = true;
+
+            // An id is not always a number here (rc_id '012', unit_id 'DIV-001'), so a path parameter is a string unless its route
+            // pattern says digits ({id:[0-9]+}) — Swagger UI checks the type before it sends the request.
+            $regex   = isset($parts[1]) ? trim($parts[1]) : '';
+            $numeric = $regex !== '' && preg_match('/^(?:\[0-9\]|\\\\d)[+*]?$/', $regex);
             $params[] = [
-                'name'     => $param,
+                'name'     => $name,
                 'in'       => 'path',
                 'required' => true,
-                'schema'   => ['type' => $type]
+                'schema'   => ['type' => $numeric ? 'integer' : 'string']
             ];
         }
 
@@ -1033,90 +1604,97 @@ class Swaggerize {
      * Extract query parameters from function body
      */
     private function extractQueryParameters($functionBody, $path) {
-        $params = [];
-        $seen   = [];
+        $names = [];
 
-        // Look for getQueryParams() usage patterns
-        $patterns = [
-            '/\$params\[[\'"]([^\'"]+)[\'"]\]/',
-            '/getQueryParam\([\'"]([^\'"]+)[\'"]\)/',
-            '/\$request->getQueryParams\(\)\[[\'"]([^\'"]+)[\'"]\]/'
-        ];
+        // $params = $request->getQueryParams();  ... $params['search'] — whatever the variable is called
+        $vars = $this->variablesAssignedFrom($functionBody, '(?:\$request->getQueryParams\(\)|\$_GET\b)');
+        if (!$vars && strpos($functionBody, 'getQueryParams') !== false) {
+            $vars = ['params'];
+        }
+        foreach ($vars as $var) {
+            $names = array_merge($names, $this->arrayKeysRead($functionBody, $var));
+        }
+        $names = array_merge(
+            $names,
+            $this->matchAll('/\$request->getQueryParams\(\)\[[\'"]([^\'"]+)[\'"]\]/', $functionBody),
+            $this->matchAll('/getQueryParam\([\'"]([^\'"]+)[\'"]/', $functionBody),
+            // the whole query array handed to a service method ($service->getList($request->getQueryParams())): its keys are the filters
+            $this->keysReadByService($functionBody, $vars, '$request->getQueryParams()')
+        );
 
-        foreach ($patterns as $pattern) {
-            if (preg_match_all($pattern, $functionBody, $matches)) {
-                foreach ($matches[1] as $paramName) {
-                    if (!isset($seen[$paramName])) {
-                        $seen[$paramName] = true;
-                        if (substr($paramName, -3) === '_id'
-                            || in_array($paramName, ['page', 'per_page', 'limit', 'offset', 'fiscal_year', 'year'])) {
-                            $type = 'integer';
-                        } elseif (in_array($paramName, ['selectable', 'is_active', 'active'])) {
-                            $type = 'boolean';
-                        } else {
-                            $type = 'string';
-                        }
-                        $params[] = [
-                            'name'     => $paramName,
-                            'in'       => 'query',
-                            'required' => false,
-                            'schema'   => ['type' => $type]
-                        ];
-                    }
-                }
-            }
+        $integers = ['page', 'per_page', 'limit', 'offset', 'fiscal_year', 'year', 'month', 'quarter'];
+        $params   = [];
+        foreach (array_unique($names) as $name) {
+            // *_id stays a string here: it can be '012' or 'DIV-001', and Swagger UI refuses a non-number in an integer field
+            $params[] = [
+                'name'     => $name,
+                'in'       => 'query',
+                'required' => false,
+                'schema'   => ['type' => in_array($name, $integers, true) ? 'integer' : 'string']
+            ];
         }
 
         return $params;
     }
 
     /**
-     * Extract request body schema from service method
+     * Extract request body schema: the keys the route reads from the parsed body, plus the keys the service method it hands the body to reads.
      */
     private function extractRequestBodyFromService($functionBody, $path, $method) {
         if (!in_array($method, ['POST', 'PUT', 'PATCH'])) {
             return null;
         }
 
-        // Look for getParsedBody() usage
-        if (strpos($functionBody, 'getParsedBody()') !== false) {
-            // Find the service method being called
+        $uploads   = strpos($functionBody, 'getUploadedFiles') !== false;
+        $readsBody = $uploads || preg_match('/getParsedBody\(\)|\$\w*(?:[Pp]arse\w*|[Bb]ody|[Pp]ayload|[Ii]nput)\w*\(\s*\$request|php:\/\/input|->getBody\(\)/', $functionBody);
+        if (!$readsBody) {
+            return null;
+        }
+
+        $properties = $this->inferRequestBodyProperties($functionBody, $path);
+
+        if (!$properties && !$uploads && !$this->appOnly) {
+            // old layout: a service method with plain parameters describes the body (in this app a service method's parameters are
+            // not the request body: record($body, $userId) would come out as the fields "body" and "userId")
             $serviceMethod = $this->findServiceMethodFromRoute($functionBody);
-
             if ($serviceMethod && isset($this->serviceClasses[$serviceMethod['class']])) {
-                $serviceInfo = $this->serviceClasses[$serviceMethod['class']];
-                $methodInfo  = $serviceInfo['methods'][$serviceMethod['method']] ?? null;
-
-                if ($methodInfo) {
-                    return $this->buildRequestBodyFromMethod($methodInfo);
+                $methodInfo = $this->serviceClasses[$serviceMethod['class']]['methods'][$serviceMethod['method']] ?? null;
+                $fromMethod = $methodInfo ? $this->buildRequestBodyFromMethod($methodInfo) : null;
+                if ($fromMethod && !isset($fromMethod['content']['application/json']['schema']['properties']['data'])) {
+                    return $fromMethod;
                 }
             }
+        }
 
-            // Fallback to generic schema
+        if ($uploads) {
+            $properties['file'] = ['type' => 'string', 'format' => 'binary', 'description' => 'The file to upload'];
             return [
                 'required' => true,
-                'content'  => [
-                    'application/json' => [
-                        'schema' => [
-                            'type'       => 'object',
-                            'properties' => $this->inferRequestBodyProperties($functionBody, $path)
-                        ]
-                    ]
-                ]
+                'content'  => ['multipart/form-data' => ['schema' => ['type' => 'object', 'properties' => $properties]]]
             ];
         }
 
-        return null;
+        $schema = ['type' => 'object'];
+        if ($properties) {
+            $schema['properties'] = $properties;
+        } else {
+            $schema['additionalProperties'] = true;
+        }
+
+        return [
+            'required' => true,
+            'content'  => ['application/json' => ['schema' => $schema]]
+        ];
     }
 
     /**
      * Find service method from route function body
      */
     private function findServiceMethodFromRoute($functionBody) {
-        // e.g. $result = $fmdService->saveSaro($data);
-        if (preg_match('/\$(\w+Service)->(\w+)\(\s*\$(?:data|request)\s*\)/', $functionBody, $matches)) {
+        // e.g. $result = $fmdService->saveSaro($data);   or   $BudgetReqService->create($body, $userId)
+        if (preg_match('/\$(\w*[Ss]ervice)->(\w+)\(/', $functionBody, $matches)) {
             return [
-                'class'  => ucfirst($matches[1]),
+                'class'  => $this->resolveServiceClass($matches[1]),
                 'method' => $matches[2]
             ];
         }
@@ -1161,22 +1739,27 @@ class Swaggerize {
     }
 
     /**
-     * Infer request body properties from $data[] access patterns
+     * Infer request body properties from the array the route reads the body into ($data['x'], $body['x'], ...) and from the service method
+     * that receives it. Returns [] when nothing can be told.
      */
     private function inferRequestBodyProperties($functionBody, $path) {
-        $properties = [];
-
-        // Look for data array access patterns
-        if (preg_match_all('/\$data\[[\'"]([^\'"]+)[\'"]\]/', $functionBody, $matches)) {
-            foreach ($matches[1] as $field) {
-                $properties[$field] = ['type' => $this->guessFieldType($field)];
-            }
+        $bodyRhs = '(?:\$request->getParsedBody\(\)|\$\w*(?:[Pp]arse\w*|[Bb]ody|[Pp]ayload|[Ii]nput)\w*\(\s*\$request'
+            . '|json_decode\(\s*(?:\$request->getBody\(\)|file_get_contents\(\s*[\'"]php://input))';
+        $vars = $this->variablesAssignedFrom($functionBody, $bodyRhs);
+        if (!$vars) {
+            $vars = ['data'];
         }
 
-        if (empty($properties)) {
-            $properties = [
-                'data' => ['type' => 'object', 'description' => 'Request data']
-            ];
+        $keys = [];
+        foreach ($vars as $var) {
+            $keys = array_merge($keys, $this->arrayKeysRead($functionBody, $var));
+        }
+        $keys = array_merge($keys, $this->matchAll('/getParsedBody\(\)\[[\'"]([^\'"]+)[\'"]\]/', $functionBody));
+        $keys = array_merge($keys, $this->keysReadByService($functionBody, $vars));
+
+        $properties = [];
+        foreach (array_unique($keys) as $key) {
+            $properties[$key] = ['type' => $this->guessFieldType($key)];
         }
 
         return $properties;
@@ -1185,11 +1768,18 @@ class Swaggerize {
     /**
      * Generate operation object
      */
-    private function generateOperation($path, $method, $filename, $system, $pathParams, $queryParams, $requestBody, $functionBody, $fullRouteDefinition = '') {
+    private function generateOperation($path, $method, $filename, $system, $pathParams, $queryParams, $requestBody, $functionBody, $fullRouteDefinition = '', $leadingComment = '') {
+        $tag          = $this->getTagName($filename, $system);
+        $requiresAuth = $this->requiresAuth($path, $filename, $functionBody, $fullRouteDefinition);
+        $this->tagFiles[$tag][$filename] = true;
+
+        // this app: the author's own comment above the route says more than "Get List"
+        $summary = $this->isAppLayout($system) ? $this->summaryFromComment($leadingComment) : '';
+
         $operation = [
-            'tags'        => [$this->getTagName($filename, $system)],
-            'summary'     => $this->generateSummary($path, $method, $filename),
-            'description' => $this->generateDescription($path, $method, $filename, $functionBody),
+            'tags'        => [$tag],
+            'summary'     => $summary !== '' ? $summary : $this->generateSummary($path, $method, $filename),
+            'description' => $this->generateDescription($path, $method, $filename, $functionBody, $system, $leadingComment),
             'operationId' => $this->generateOperationId($path, $method, $system)
         ];
 
@@ -1205,10 +1795,10 @@ class Swaggerize {
         }
 
         // Add responses
-        $operation['responses'] = $this->generateResponses($path, $method, $filename, $functionBody);
+        $operation['responses'] = $this->generateResponses($path, $method, $filename, $functionBody, $requiresAuth);
 
         // Add security
-        if ($this->requiresAuth($path, $filename, $functionBody, $fullRouteDefinition)) {
+        if ($requiresAuth) {
             $operation['security'] = [['Bearer' => []]];
         }
 
@@ -1220,6 +1810,17 @@ class Swaggerize {
      * Maps filename + system to one of the five system tag groups
      */
     private function getTagName($filename, $system) {
+        // This app: one tag per route file — "fund_tracking" -> "Fund Tracking", "or_si_registry" -> "OR SI Registry"
+        if ($this->isAppLayout($system)) {
+            $acronyms = ['cob', 'bur', 'fmr', 'caf', 'far', 'ftla', 'dof', 'cibr', 'iar', 'po', 'dr', 'or', 'si', 'nca', 'saro',
+                         'coe', 'gl', 'sl', 'jev', 'dv', 'rfa', 'ndrrmc', 'ps', 'mooe', 'uac', 'libis', 'fmd', 'scbaa', 'crud', 'pcf', 'sof'];
+            $words = preg_split('/[_\-\s]+/', $filename, -1, PREG_SPLIT_NO_EMPTY);
+            foreach ($words as $i => $word) {
+                $words[$i] = in_array(strtolower($word), $acronyms, true) ? strtoupper($word) : ucfirst(strtolower($word));
+            }
+            return implode(' ', $words);
+        }
+
         // System-level routing
         if ($system === 'UAC') {
             return 'UAC';
@@ -1310,7 +1911,20 @@ class Swaggerize {
     /**
      * Generate operation description
      */
-    private function generateDescription($path, $method, $filename, $functionBody) {
+    private function generateDescription($path, $method, $filename, $functionBody, $system = '', $leadingComment = '') {
+        // This app: what the author wrote above the route (else the service method's doc comment), and where the route lives.
+        // The path table further down is for the old modules — a suffix match would put "List all system users" on POST /user-access/users.
+        if ($this->isAppLayout($system)) {
+            $text = $leadingComment;
+            if ($text === '') {
+                $serviceMethod = $this->findServiceMethodFromRoute($functionBody);
+                $methodInfo    = $serviceMethod ? ($this->serviceClasses[$serviceMethod['class']]['methods'][$serviceMethod['method']] ?? null) : null;
+                $text          = $methodInfo['description'] ?? '';
+            }
+            $where = 'Route file: `app/routes/' . $filename . '.php`.';
+            return $text !== '' ? $text . "\n\n" . $where : $where;
+        }
+
         // Try to get description from service method
         $serviceMethod = $this->findServiceMethodFromRoute($functionBody);
         if ($serviceMethod && isset($this->serviceClasses[$serviceMethod['class']])) {
@@ -1373,86 +1987,63 @@ class Swaggerize {
     }
 
     /**
-     * Generate operation ID
+     * Generate operation ID (unique across the document)
      */
     private function generateOperationId($path, $method, $system) {
         $cleanPath = preg_replace('/[^a-zA-Z0-9]/', '_', $path);
         $cleanPath = preg_replace('/_+/', '_', $cleanPath);
         $cleanPath = trim($cleanPath, '_');
 
-        return strtolower($method) . '_' . $cleanPath;
+        $base = strtolower($method) . '_' . $cleanPath;
+        $id   = $base;
+        $n    = 2;
+        while (isset($this->usedOperationIds[$id])) {
+            $id = $base . '_' . $n++;
+        }
+        $this->usedOperationIds[$id] = true;
+
+        return $id;
     }
 
     /**
      * Generate responses
      */
-    private function generateResponses($path, $method, $filename, $functionBody) {
-        $successSchema = $this->resolveSuccessSchema($path, $method);
+    private function generateResponses($path, $method, $filename, $functionBody, $requiresAuth = true) {
+        // a route that streams a file answers with that file, not JSON
+        $download = $this->downloadMediaType($functionBody);
+        $success  = ['description' => 'Successful operation'];
+        if ($download) {
+            $success['content'] = [$download => ['schema' => ['type' => 'string', 'format' => 'binary']]];
+        } else {
+            $success['content'] = ['application/json' => ['schema' => $this->resolveSuccessSchema($path, $method)]];
+        }
 
-        return [
-            '200' => [
-                'description' => 'Successful operation',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => $successSchema
-                    ]
-                ]
-            ],
-            '400' => [
-                'description' => 'Bad request',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ],
-            '401' => [
-                'description' => 'Unauthorized',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ],
-            '403' => [
-                'description' => 'Forbidden',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ],
-            '404' => [
-                'description' => 'Not found',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ],
-            '422' => [
-                'description' => 'Unprocessable — business rule violation',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ],
-            '500' => [
-                'description' => 'Internal server error',
-                'content'     => [
-                    'application/json' => [
-                        'schema' => ['$ref' => '#/components/schemas/Error']
-                    ]
-                ]
-            ]
+        $responses = [
+            '200' => $success,
+            '400' => ['$ref' => '#/components/responses/BadRequest']
         ];
+        if ($requiresAuth) {
+            // only a route behind $jwtMiddleware answers 401
+            $responses['401'] = ['$ref' => '#/components/responses/Unauthorized'];
+        }
+        $responses['403'] = ['$ref' => '#/components/responses/Forbidden'];
+        $responses['404'] = ['$ref' => '#/components/responses/NotFound'];
+        $responses['422'] = ['$ref' => '#/components/responses/Unprocessable'];
+        $responses['500'] = ['$ref' => '#/components/responses/ServerError'];
+
+        return $responses;
     }
 
     /**
      * Resolve typed 200 schema from path keywords
      */
     private function resolveSuccessSchema($path, $method) {
+        // This app's endpoints answer with their own shapes ({success, data, ...}); the table below types the old modules' paths and
+        // would hang a wrong model on e.g. /check-processing/... (TreasuryCheck) or /user-access/users (User).
+        if ($this->appOnly) {
+            return ['$ref' => '#/components/schemas/Success'];
+        }
+
         // Endpoints whose response envelope is fully typed by a single schema
         // (no generic Success / PaginatedList wrapper). Keep this list small —
         // it's for integration endpoints whose payload doesn't fit the FIMS
@@ -1526,19 +2117,12 @@ class Swaggerize {
 
     /**
      * Check if route requires authentication based on middleware
+     *
+     * $fullRouteDefinition is the middleware chain after the handler: )->add($accessMiddleware)->add($jwtMiddleware).
+     * Only $jwtMiddleware turns an anonymous caller away ($accessMiddleware passes everything through).
      */
     private function requiresAuth($path, $filename, $functionBody, $fullRouteDefinition = '') {
-        // Check if the route has middleware added
-        if (strpos($fullRouteDefinition, '->add(') !== false) {
-            return true;
-        }
-
-        // Also check the function body as a fallback
-        if (strpos($functionBody, '->add(') !== false || strpos($functionBody, '$jwtMiddleware') !== false) {
-            return true;
-        }
-
-        return false;
+        return strpos($fullRouteDefinition, 'jwtMiddleware') !== false;
     }
 
     /**
@@ -1597,6 +2181,9 @@ class Swaggerize {
         // Add login endpoint for each system
         $this->addLoginEndpoints();
 
+        // Hand-written details (before the prune, so the schemas they reference are kept)
+        $this->applyOperationPatches();
+
         // Prune schemas if requested — must run after addLoginEndpoints() so
         // lazily-added login response $refs (e.g. LoginResponse) survive.
         if ($this->pruneUnusedSchemas) {
@@ -1625,6 +2212,11 @@ class Swaggerize {
             'paths'      => $this->paths,
             'components' => $this->components
         ];
+
+        if ($this->appOnly) {
+            // the contact above is the old project's placeholder; this app has no published contact to put in its place
+            unset($spec['info']['contact']);
+        }
 
         return $spec;
     }
@@ -1701,7 +2293,7 @@ class Swaggerize {
             'Treasury - Reports'         => 'Cash position reports, disbursement summaries, treasury dashboards'
         ];
 
-        return $descriptions[$tagName] ?? "Operations for {$tagName}";
+        return $descriptions[$tagName] ?? $this->tagDescriptionFromRouteFiles($tagName) ?? "Operations for {$tagName}";
     }
 
     /**
@@ -1714,7 +2306,50 @@ class Swaggerize {
      * FIMS login schema.
      */
     private function addLoginEndpoints() {
+        if (!$this->includeLogin) {
+            return;
+        }
         foreach ($this->systems as $system) {
+            if ($this->isAppLayout($system)) {
+                $this->addTag('Authentication', 'Sign in for a JWT bearer token. A protected route takes it as `X-Authorization: Bearer <token>` (`Authorization: Bearer <token>` works too); '
+                    . 'a browser that is already signed in to the app is accepted on its session cookie, so "Try it out" also works without a token.');
+                $this->paths['/api/login'] = [
+                    'post' => [
+                        'tags'        => ['Authentication'],
+                        'summary'     => 'User Login',
+                        'description' => 'Authenticate and receive a JWT bearer token (`JWT` in the response). Paste it into **Authorize** to call the protected routes. '
+                            . 'This is the framework\'s own login endpoint, not one of the files in `app/routes`.',
+                        'operationId' => 'login',
+                        'requestBody' => [
+                            'required' => true,
+                            'content'  => [
+                                'application/x-www-form-urlencoded' => [
+                                    'schema' => [
+                                        'type'       => 'object',
+                                        'required'   => ['username', 'password'],
+                                        'properties' => [
+                                            'username'     => ['type' => 'string'],
+                                            'password'     => ['type' => 'string', 'format' => 'password'],
+                                            'securitycode' => ['type' => 'string', 'description' => 'Two-factor / security code, when the account has one'],
+                                            'expire'       => ['type' => 'integer', 'description' => 'Token lifetime in seconds (optional)'],
+                                            'permission'   => ['type' => 'integer', 'description' => 'Restrict the token to a permission bit mask (optional)']
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ],
+                        'responses' => [
+                            '200' => [
+                                'description' => 'Login successful',
+                                'content'     => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/LoginResponse']]]
+                            ],
+                            '401' => ['$ref' => '#/components/responses/Unauthorized']
+                        ]
+                    ]
+                ];
+                continue;
+            }
+
             $isLibis   = ($system === 'LIBIS');
             // LIBIS integration endpoints live under /LIBIS/api/v1/*; all other
             // FIMS modules use the legacy /{system}/api/login path.
@@ -1808,6 +2443,71 @@ class Swaggerize {
     }
 
     /**
+     * Add a component schema (referenced from a patched operation as #/components/schemas/<name>).
+     */
+    public function addSchema($name, array $schema) {
+        $this->components['schemas'][$name] = $schema;
+        return $this;
+    }
+
+    /**
+     * Lay hand-written details over a generated operation. $path is the full documented path ("/api/libis-sales/register").
+     * Keys of $patch replace the generated ones (summary, description, requestBody, ...); 'parameters' are merged by name (a new
+     * name is added) and 'responses' by status code (null removes that code).
+     */
+    /**
+     * Add an operation that is not read from a route file (a contract the document describes by hand). $path is the full path.
+     */
+    public function addOperation($method, $path, array $operation) {
+        $this->paths[$path][strtolower($method)] = $operation;
+        return $this;
+    }
+
+    public function patchOperation($method, $path, array $patch) {
+        $this->operationPatches[] = [strtolower($method), $path, $patch];
+        return $this;
+    }
+
+    private function applyOperationPatches() {
+        foreach ($this->operationPatches as $entry) {
+            list($method, $path, $patch) = $entry;
+            if (!isset($this->paths[$path][$method])) {
+                error_log("Swaggerize: patchOperation() found no " . strtoupper($method) . " {$path} to patch");
+                continue;
+            }
+            $op = $this->paths[$path][$method];
+            foreach ($patch as $key => $value) {
+                if ($key === 'parameters') {
+                    foreach ($value as $new) {
+                        $placed = false;
+                        foreach ($op['parameters'] ?? [] as $i => $old) {
+                            if ($old['name'] === $new['name'] && $old['in'] === ($new['in'] ?? $old['in'])) {
+                                $op['parameters'][$i] = array_replace_recursive($old, $new);
+                                $placed = true;
+                                break;
+                            }
+                        }
+                        if (!$placed) {
+                            $op['parameters'][] = $new + ['in' => 'query'];
+                        }
+                    }
+                } elseif ($key === 'responses') {
+                    foreach ($value as $code => $response) {
+                        if ($response === null) {
+                            unset($op['responses'][$code]);   // null removes a generated response that does not apply
+                        } else {
+                            $op['responses'][$code] = $response;
+                        }
+                    }
+                } else {
+                    $op[$key] = $value;
+                }
+            }
+            $this->paths[$path][$method] = $op;
+        }
+    }
+
+    /**
      * Actual prune pass — called from buildOpenAPISpec() when the flag is set.
      * Walks $this->paths for "#/components/schemas/X" $refs and follows refs
      * inside those schemas (breadth-first), then drops anything not reached.
@@ -1819,7 +2519,10 @@ class Swaggerize {
 
         $schemas   = $this->components['schemas'];
         $reachable = [];
-        $frontier  = $this->collectSchemaRefs($this->paths);
+        $frontier  = array_merge(
+            $this->collectSchemaRefs($this->paths),
+            $this->collectSchemaRefs($this->components['responses'] ?? [])
+        );
 
         while (!empty($frontier)) {
             $name = array_pop($frontier);

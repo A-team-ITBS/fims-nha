@@ -252,6 +252,65 @@ class ActualFundReceiptService
     }
 
     /**
+     * The receipts recorded against each of the given funds — what the Funding Registry's View Details shows on an NCA (its own receipts) and on a SARO (the receipts
+     * of the NCAs released under it). One query for all of them, plus one for the documents.
+     *
+     * @param list<int|string> $fundIds fims.fund_tracking ids
+     * @return array<int,list<array<string,mixed>>> fund id => its receipts, oldest first (receipt date, then when entered); a fund with none is absent. Each receipt:
+     *         receipt_id, fund_tracking_id, receipt_date, amount_received, bank_credit_reference_no, received_to_date, balance (the fund's amount less received_to_date),
+     *         status PARTIAL | FULL and status_label — the fund's standing AFTER that receipt, as in the list — and documents[] (document_name, link, view_url) + document_count.
+     * Throws when the query fails (say table 65 is not applied yet): the caller decides what that means — the registry leaves the receipts out and never blocks the record.
+     */
+    public function forFunds(array $fundIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $fundIds), static fn (int $i): bool => $i > 0)));
+        if (!$ids) {
+            return [];
+        }
+        $in = implode(',', $ids);
+        $rows = App\ExecuteRowsAssociative(
+            "WITH r AS (
+                 SELECT x.receipt_id, x.fund_tracking_id, x.receipt_date, x.amount_received, x.bank_credit_reference_no, x.multiple_node_id,
+                        SUM(x.amount_received) OVER (PARTITION BY x.fund_tracking_id ORDER BY x.receipt_date, x.receipt_id) AS received_to_date
+                   FROM {$this->table} x
+                  WHERE x.deleted_at IS NULL AND x.fund_tracking_id IN ({$in})
+             )
+             SELECT r.*, f.amount AS fund_amount
+               FROM r
+               LEFT JOIN fims.fund_tracking f ON f.id = r.fund_tracking_id
+              ORDER BY r.fund_tracking_id, r.receipt_date, r.receipt_id",
+            'DB'
+        ) ?: [];
+
+        $docs = (new FileUploadServices())->attachmentsForMany(array_column($rows, 'multiple_node_id'));
+        $byFund = [];
+        foreach ($rows as $r) {
+            $toDate = round((float) ($r['received_to_date'] ?? 0), 2);
+            $amount = round((float) ($r['fund_amount'] ?? 0), 2);
+            $status = self::statusOf($toDate, $amount);
+            $documents = array_map(
+                static fn (array $a) => ['document_name' => $a['file_meta']['document_name'], 'link' => $a['file_meta']['link'], 'view_url' => $a['file_meta']['view_url']],
+                $docs[strtolower((string) ($r['multiple_node_id'] ?? ''))] ?? []
+            );
+            $byFund[(int) $r['fund_tracking_id']][] = [
+                'receipt_id'               => (int) $r['receipt_id'],
+                'fund_tracking_id'         => (int) $r['fund_tracking_id'],
+                'receipt_date'             => $r['receipt_date'],
+                'amount_received'          => round((float) ($r['amount_received'] ?? 0), 2),
+                'bank_credit_reference_no' => (string) ($r['bank_credit_reference_no'] ?? ''),
+                'received_to_date'         => $toDate,
+                'balance'                  => round($amount - $toDate, 2),
+                'status'                   => $status,
+                'status_label'             => self::statusLabel($status),
+                'documents'                => $documents,
+                'document_count'           => count($documents),
+            ];
+        }
+
+        return $byFund;
+    }
+
+    /**
      * The funds Treasury can record a receipt for — GET /actual-fund-receipts/sources?kind=NCA|AGREEMENT[&q=…]: the NCAs, or the funding
      * agreements (Trust Fund + NDRRMC records), each with what has been received so far (`received_total`, `status` NONE | PARTIAL | FULL).
      */

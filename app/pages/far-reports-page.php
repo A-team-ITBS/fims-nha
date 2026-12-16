@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far-reports-page.php — FAR Reports (PHPMaker page FarReportsPage, view views/FarReportsPage.php; Reports menu).
 // DBM Financial Accountability Reports (FAR 1, 1-A, 3, 4, 5) — read-only, one tab per report.
 // API: GET {API.FIMS_URL}/far_report/{far1|far1a|far3|far4|far5} (app/routes/far_report.php → FarReportService).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 // Each per-report page (Far1ReportsPage ... Far5ReportsPage) sets $far_initial_tab to show just that report, with no tabs.
@@ -118,7 +118,7 @@ $_far_start = $_far_single ? $far_initial_tab : 'far1';
     <div class="nha-tabs no-print" id="far-tabs">
         <button type="button" class="nha-tab" data-far="far1">FAR 1 · Budget Status</button>
         <button type="button" class="nha-tab" data-far="far1a">FAR 1-A · By Expense Type</button>
-        <button type="button" class="nha-tab" data-far="far3">FAR 3 · Unpaid Obligations</button>
+        <button type="button" class="nha-tab" data-far="far3">FAR 3 · AGING OF DUE AND DEMANDABLE OBLIGATIONS</button>
         <button type="button" class="nha-tab" data-far="far4">FAR 4 · Monthly Disbursements</button>
         <button type="button" class="nha-tab" data-far="far5">FAR 5 · Quarterly Receipts</button>
     </div>

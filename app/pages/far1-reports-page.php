@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far1-reports-page.php — FAR 1 Reports (PHPMaker page Far1ReportsPage, view views/Far1ReportsPage.php; Reports menu).
 // DBM FAR No. 1: Statement of Appropriations, Allotments, Obligations, Disbursements and Balances — read-only.
 // API: GET {API.FIMS_URL}/far_report/far1?fiscal_year=YYYY (app/routes/far_report.php → FarReportService::fetchFar1).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>
@@ -136,6 +136,15 @@ $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
                 <label class="nha-filter-label" for="far-fy">Fiscal Year</label>
                 <select id="far-fy" class="nha-filter-select"></select>
             </div>
+            <div class="nha-filter-group">
+                <label class="nha-filter-label" for="far-quarter">Quarter</label>
+                <select id="far-quarter" class="nha-filter-select">
+                    <option value="1">Q1 (Jan – Mar)</option>
+                    <option value="2">Q2 (Apr – Jun)</option>
+                    <option value="3">Q3 (Jul – Sep)</option>
+                    <option value="4">Q4 (Oct – Dec)</option>
+                </select>
+            </div>
         </div>
         <button id="far-export" type="button" class="nha-btn-hdr" title="Print or export FAR 1 — PDF or Excel" aria-haspopup="true" aria-expanded="false" style="white-space:nowrap;">
             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
@@ -197,7 +206,9 @@ const far_fetch = url => far_authFetch(url).then(r => r.json());
 function far_boot() {
     const y = new Date().getFullYear();
     $far('far-fy').innerHTML = [y + 1, y, y - 1, y - 2].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
+    $far('far-quarter').value = String(Math.floor(new Date().getMonth() / 3) + 1);
     $far('far-fy').addEventListener('change', far_load);
+    $far('far-quarter').addEventListener('change', far_load);
     $far('far-refresh').addEventListener('click', far_load);
     far_bindExport();
     far_load();
@@ -212,13 +223,13 @@ async function far_load() {
     $far('far-tbody').innerHTML = '<tr><td><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr>';
     $far('far-tfoot').innerHTML = '';
     try {
-        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ fiscal_year: $far('far-fy').value }));
+        const json = await far_fetch(FAR_API + '?' + new URLSearchParams({ fiscal_year: $far('far-fy').value, quarter: $far('far-quarter').value }));
         if (seq !== far_seq) return;   // a newer request (another year / refresh) is already running
         if (!json || !json.success) throw new Error(json?.message || 'Could not load the report.');
         far_render(json);
     } catch (e) {
         if (seq !== far_seq) return;
-        far_last = { fiscal_year: $far('far-fy').value, data: [], totals: {} };   // nothing to export after a failed load
+        far_last = { fiscal_year: $far('far-fy').value, quarter: $far('far-quarter').value, data: [], totals: {} };   // nothing to export after a failed load
         $far('far-cards').innerHTML = '';
         $far('far-thead').innerHTML = '';
         $far('far-tbody').innerHTML = far_empty(1, far_esc(e.message));
@@ -226,7 +237,9 @@ async function far_load() {
 }
 
 /* ── FAR 1 ────────────────────────────────────────────── */
-let far_last = { fiscal_year: '', data: [], totals: {} };   // last loaded report, reused by the PDF / Excel export
+const FAR_Q_LABEL = ['Q1 (Jan – Mar)', 'Q2 (Apr – Jun)', 'Q3 (Jul – Sep)', 'Q4 (Oct – Dec)'];
+const far_qLabel = () => FAR_Q_LABEL[(+(far_last.quarter || $far('far-quarter').value) || 4) - 1];
+let far_last = { fiscal_year: '', quarter: '', data: [], totals: {} };   // last loaded report, reused by the PDF / Excel export
 function far_render(json) {
     far_last = json;
     const t = json.totals || {};
@@ -304,7 +317,7 @@ function far_toggleMenu(open) {
 }
 
 /* The file name stem both formats share: FAR-1_<year> (the server builds the same one for the PDF). */
-const far_fileStem = () => 'FAR-1_' + (far_last.fiscal_year || $far('far-fy').value);
+const far_fileStem = () => 'FAR-1_' + (far_last.fiscal_year || $far('far-fy').value) + '-Q' + (far_last.quarter || $far('far-quarter').value);
 
 function far_xState(msg, err) {
     $far('far-x-msg').hidden = !msg;
@@ -327,7 +340,7 @@ async function far_openExport(format) {
     far_x.format = format === 'xlsx' ? 'xlsx' : 'pdf';
     const pdf = far_x.format === 'pdf';
     $far('far-x-title').textContent = 'FAR 1 — ' + (pdf ? 'PDF' : 'Excel');
-    $far('far-x-info').textContent = 'Fiscal Year ' + far_last.fiscal_year;
+    $far('far-x-info').textContent = 'Fiscal Year ' + far_last.fiscal_year + ' · ' + far_qLabel();
     $far('far-x-print').hidden = !pdf;                       // an Excel file is downloaded, not printed
     $far('far-x-download').textContent = pdf ? 'Download PDF' : 'Download Excel';
     far_xReady(false);
@@ -355,7 +368,7 @@ function far_closeExport() {
 async function far_loadPdf(my) {
     const res = await far_authFetch(FAR_PRINT_API, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fiscal_year: far_last.fiscal_year, rows: far_last.data, format: 'pdf' }),
+        body: JSON.stringify({ fiscal_year: far_last.fiscal_year, quarter: far_last.quarter, rows: far_last.data, format: 'pdf' }),
     });
     let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
     if (!res.ok || !json || json.success === false) throw new Error((json && json.message) || ('HTTP ' + res.status));
@@ -412,21 +425,18 @@ const FAR_KEYS = ['appropriation', 'allotment',
     'unreleased_appropriation', 'unobligated_allotment', 'unpaid_obligation'];
 const FAR_N = FAR_KEYS.length + 1;   // + the Program / Project column
 
-/* Header colour group of a sheet column: 0 plain · 1 obligations · 2 disbursements · 3 balances. */
-const far_groupOf = c => c < 3 ? 0 : c <= 7 ? 1 : c <= 12 ? 2 : 3;
-const FAR_HEAD = [{ fill: 'E8EAF6', color: '1A237E' }, { fill: 'FFF3E0', color: 'E65100' }, { fill: 'FFEBEE', color: 'C62828' }, { fill: 'E0F2F1', color: '00695C' }];
 const FAR_KIND = {
-    org:     { b: 1, sz: 12, color: '4A148C', h: 'center' },
-    title:   { b: 1, sz: 14, color: '4A148C', h: 'center' },
-    sub:     { i: 1, sz: 10, color: '6B7280', h: 'center' },
+    org:     { b: 1, sz: 12, h: 'center' },
+    title:   { b: 1, sz: 14, h: 'center' },
+    sub:     { i: 1, sz: 10, h: 'center' },
     blank:   {},
-    program: { b: 1, sz: 10, color: '4A148C', fill: 'EDE7F6', h: 'left', box: 1 },
+    program: { b: 1, sz: 10, h: 'left', box: 1 },
     item:    { sz: 10, box: 1 },
-    total:   { b: 1, sz: 11, color: 'FFFFFF', fill: '4A148C', box: 1 },
+    total:   { b: 1, sz: 11, box: 1 },
 };
-/* Look of one cell: { b, i, sz, color, fill, h, box, wrap } from its row kind + column. */
+/* Look of one cell: { b, i, sz, h, box, wrap } from its row kind + column. */
 function far_cellStyle(kind, c, isNum) {
-    if (kind === 'head') return { b: 1, sz: 10, h: 'center', box: 1, wrap: 1, ...FAR_HEAD[far_groupOf(c)] };
+    if (kind === 'head') return { b: 1, sz: 10, h: 'center', box: 1, wrap: 1 };
     const st = { ...(FAR_KIND[kind] || {}) };
     if (kind === 'item' || kind === 'total') { st.h = isNum ? 'right' : 'left'; if (c === 0) st.wrap = 1; }
     return st;
@@ -441,7 +451,7 @@ function far_sheet() {
 
     band('org', 'NATIONAL HOUSING AUTHORITY');
     band('title', 'STATEMENT OF APPROPRIATIONS, ALLOTMENTS, OBLIGATIONS, DISBURSEMENTS AND BALANCES');
-    band('sub', 'FAR No. 1   |   Fiscal Year ' + far_last.fiscal_year);
+    band('sub', 'FAR No. 1   |   Fiscal Year ' + far_last.fiscal_year + '   |   ' + far_qLabel());
     add('blank', []);
 
     const q = ['Q1', 'Q2', 'Q3', 'Q4', 'Total'];
@@ -482,8 +492,7 @@ function far_buildWorkbook() {
         vals.forEach((v, c) => {
             const st = far_cellStyle(kind, c, typeof v === 'number');
             const cell = row.getCell(c + 1);
-            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, ...(st.color ? { color: { argb: 'FF' + st.color } } : {}) };
-            if (st.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + st.fill } };
+            cell.font = { name: 'Calibri', size: st.sz || 10, bold: !!st.b, italic: !!st.i, color: { argb: 'FF000000' } };
             cell.alignment = { horizontal: st.h, vertical: 'middle', wrapText: !!st.wrap };
             if (st.box) cell.border = { top: thin, bottom: thin, left: thin, right: thin };
             if (typeof v === 'number') cell.numFmt = NUM;
@@ -508,7 +517,7 @@ function far_excelPreviewHtml() {
         for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) covered.add(r + ',' + c);
     });
     const css = (st, kind) => [
-        st.fill && 'background:#' + st.fill, st.color && 'color:#' + st.color, st.b && 'font-weight:700', st.i && 'font-style:italic',
+        'color:#000', st.b && 'font-weight:700', st.i && 'font-style:italic',
         st.sz && 'font-size:' + st.sz + 'pt', st.h && 'text-align:' + st.h, st.box && 'border:1px solid #BFC7DB',
         st.h === 'center' && 'vertical-align:middle', kind === 'head' && 'height:38px', kind === 'title' && 'height:26px',
     ].filter(Boolean).join(';');

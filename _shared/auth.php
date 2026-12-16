@@ -88,15 +88,15 @@ function getLoggedInSystem() {
  * Detect whether the given username belongs to a LIBIS-only account (i.e. a
  * service account created for the LIBIS integration surface). Such accounts
  * MUST NOT be allowed to sign in through the FIMS UI login page — they are
- * intended only for programmatic use via `POST /LIBIS/api/login`, which has
+ * intended only for programmatic use via `POST /LIBIS/api/v1/login`, which has
  * its own direct DB path and bypasses this check.
  *
  * Matching rule: an account is considered LIBIS-only when its
  * `uac.users.profile` JSON contains:
  *   - "system" = "LIBIS"
  *
- * Populated by `_assets/sql/05 - schema_sample_data_structure/01 - UAC/
- * 05 -sample_data/05 - libis_integration_service_account.sql`.
+ * Populated by `_assets/sql/00 - uac/04 - seed_data/10 - libis_service_account.sql`.
+ * Used by models/Login.php (userLoggingIn) and app/api.php; the logic lives in _shared/libis-account.php.
  *
  * Fail-open behaviour: on any DB error, malformed JSON, or missing profile,
  * this returns `false` (i.e. allows the login attempt to continue to the
@@ -107,56 +107,10 @@ function getLoggedInSystem() {
  */
 function isLibisOnlyAccount(string $username): bool
 {
-    $username = trim($username);
-    if ($username === '') {
-        return false;
-    }
+    // One definition for the whole project: _shared/libis-account.php (fails open on any database error, as above).
+    require_once __DIR__ . '/libis-account.php';
 
-    // Reuse the centralised .env loader + env() helper.
-    require_once __DIR__ . '/load-env.php';
-
-    try {
-        $pdo = new PDO(
-            sprintf(
-                'pgsql:host=%s;port=%s;dbname=%s',
-                (string)env('DB_HOST', 'localhost'),
-                (string)env('DB_PORT', '5432'),
-                (string)env('DB_NAME', 'govflow360_nha')
-            ),
-            (string)env('DB_USER', 'postgres'),
-            (string)env('DB_PASSWORD', ''),
-            [
-                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES   => false,
-            ]
-        );
-    } catch (Throwable $e) {
-        error_log('[isLibisOnlyAccount] DB connect failed: ' . $e->getMessage());
-        return false; // fail open
-    }
-
-    try {
-        $stmt = $pdo->prepare('SELECT profile FROM uac.users WHERE username = :u LIMIT 1');
-        $stmt->execute([':u' => $username]);
-        $row = $stmt->fetch();
-    } catch (Throwable $e) {
-        error_log('[isLibisOnlyAccount] user lookup failed: ' . $e->getMessage());
-        return false; // fail open
-    }
-
-    if (!$row || empty($row['profile'])) {
-        return false;
-    }
-
-    $profile = json_decode((string)$row['profile'], true);
-    if (!is_array($profile)) {
-        return false; // malformed JSON — treat as non-LIBIS
-    }
-
-    $system = strtoupper((string)($profile['system'] ?? ''));
-
-    return $system === 'LIBIS';
+    return libis_account_is_libis_username($username);
 }
 
 /**

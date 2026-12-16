@@ -25,13 +25,14 @@ class Far1aPrintService
     ];
 
     /**
-     * Model. Payload: fiscal_year (default this year), groups [{ object_class, accounts [{ account_code, account_title, <the 7 amount columns> }] }]
+     * Model. Payload: fiscal_year (default this year), quarter (1-4, default 4 — the report runs to the end of it), groups [{ object_class, accounts [{ account_code, account_title, <the 7 amount columns> }] }]
      * in print order (the `data` of GET /far_report/far1a). Subtotals and the grand total are added up here from the accounts.
      */
     public function model(array $p): array
     {
         $fy = PrintService::text($p['fiscal_year'] ?? '');
         $fy = preg_match('/^\d{4}$/', $fy) ? $fy : date('Y');
+        $q  = min(4, max(1, (int) ($p['quarter'] ?? 4)));
 
         $groups = [];
         $grand  = array_fill_keys(self::NUM_COLS, 0.0);
@@ -64,12 +65,14 @@ class Far1aPrintService
 
         return [
             'fiscal_year'  => $fy,
+            'quarter'      => $q,
+            'quarter_label' => 'Q' . $q . ' (' . ['Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec'][$q - 1] . ')',
             'groups'       => $groups,
             'totals'       => array_map(static fn ($v) => round($v, 2), $grand),
             'orientation'  => 'landscape',
             'header_parts' => [],
             'footer_text'  => '',
-            'file_base'    => 'FAR-1A_' . $fy,   // the name the page's Excel export uses too
+            'file_base'    => 'FAR-1A_' . $fy . '-Q' . $q,   // the name the page's Excel export uses too
         ];
     }
 
@@ -111,7 +114,7 @@ class Far1aPrintService
         $title = '<div class="ttl"><div class="formno">FAR No. 1-A</div>'
             . '<div class="org">NATIONAL HOUSING AUTHORITY</div>'
             . '<div class="name">SUMMARY OF APPROPRIATIONS, ALLOTMENTS, OBLIGATIONS, DISBURSEMENTS AND BALANCES BY OBJECT OF EXPENDITURES</div>'
-            . '<div class="sub">FAR No. 1-A &nbsp;|&nbsp; Fiscal Year ' . $e($m['fiscal_year']) . '</div></div>';
+            . '<div class="sub">FAR No. 1-A &nbsp;|&nbsp; Fiscal Year ' . $e($m['fiscal_year']) . ' &nbsp;|&nbsp; ' . $e($m['quarter_label']) . '</div></div>';
 
         $pageCss = $media === 'print'
             ? '@page{size:A4 landscape;margin:29pt;}body{margin:0;}'
@@ -120,24 +123,24 @@ class Far1aPrintService
 
         return '<!doctype html><html><head><meta charset="utf-8"><title>' . $e($m['file_base']) . '</title><style>'
             . $pageCss
-            . 'body,table{font-family:Arial,Helvetica,sans-serif;font-size:7.5pt;color:#1f2937;}'
+            . 'body,table{font-family:Arial,Helvetica,sans-serif;font-size:7.5pt;color:#000;}'
             . '.ttl{position:relative;text-align:center;margin-bottom:8pt;padding:0 80pt;}'
-            . '.ttl .formno{position:absolute;right:0;top:0;border:.75pt solid #4A148C;color:#4A148C;font-weight:bold;font-size:8pt;padding:2pt 6pt;}'
-            . '.ttl .org{font-size:10pt;font-weight:bold;color:#4A148C;}'
-            . '.ttl .name{font-size:11pt;font-weight:bold;color:#4A148C;margin-top:2pt;}'
-            . '.ttl .sub{font-size:7.5pt;font-style:italic;color:#6B7280;margin-top:3pt;}'
+            . '.ttl .formno{position:absolute;right:0;top:0;border:.75pt solid #4A148C;color:#000;font-weight:bold;font-size:8pt;padding:2pt 6pt;}'
+            . '.ttl .org{font-size:10pt;font-weight:bold;color:#000;}'
+            . '.ttl .name{font-size:11pt;font-weight:bold;color:#000;margin-top:2pt;}'
+            . '.ttl .sub{font-size:7.5pt;font-style:italic;color:#000;margin-top:3pt;}'
             . 'table.far{width:100%;border-collapse:collapse;table-layout:fixed;}'
             . 'table.far th,table.far td{border:.5pt solid #BFC7DB;padding:2.5pt 3pt;}'
-            . 'table.far th{background:#E8EAF6;color:#1A237E;font-weight:bold;text-align:center;vertical-align:middle;}'
+            . 'table.far th{color:#000;font-weight:bold;text-align:center;vertical-align:middle;}'
             . 'table.far th.pl{text-align:left;}'
-            . 'table.far th.g1{background:#FFF3E0;color:#E65100;}table.far th.g2{background:#FFEBEE;color:#C62828;}table.far th.g3{background:#E0F2F1;color:#00695C;}'
+            . 'table.far th.g1{color:#000;}table.far th.g2{color:#000;}table.far th.g3{color:#000;}'
             . 'table.far tr{page-break-inside:avoid;}'
             . 'table.far tr.w td{height:0;padding:0 !important;border:0 !important;}'
             . 'td.am{text-align:right;white-space:nowrap;}'
-            . 'td.acct{padding-left:10pt !important;}td.acct .code{color:#6B7280;}'
-            . 'tr.prog td{background:#EDE7F6;color:#4A148C;font-weight:bold;font-size:8pt;}'
-            . 'tr.sub td{background:#F8FAFC;font-weight:bold;}'
-            . 'tr.total td{background:#4A148C;color:#fff;font-weight:bold;border-color:#4A148C;}'
+            . 'td.acct{padding-left:10pt !important;}td.acct .code{color:#000;}'
+            . 'tr.prog td{color:#000;font-weight:bold;font-size:8pt;}'
+            . 'tr.sub td{font-weight:bold;}'
+            . 'tr.total td{color:#000;font-weight:bold;border-color:#BFC7DB;}'
             . 'td.none{text-align:center;padding:24pt 0 !important;}'
             . '</style></head>'
             . PrintService::bodyOpen($media, 'sheet', '', '')

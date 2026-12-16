@@ -7,6 +7,7 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
 
 // Bootstrap PagePermission for API routes
 require_once dirname(__DIR__, 1) . '/_shared/PagePermission.php';
+require_once dirname(__DIR__, 1) . '/_shared/libis-account.php';
 \PagePermission::boot('PHPMaker2024\\FIMS');
 
 // ---------------------------------------------------------------------------
@@ -209,6 +210,18 @@ $jwtMiddleware = function (Request $request, RequestHandler $handler): Response 
         return $response->withStatus(401);
     }
 
+    // A LIBIS account (uac.users.profile "system":"LIBIS") is not a FIMS user. A FIMS token of one is already refused
+    // by the app-level guard below (which tells us here whom it checked); this covers the other way in — a browser
+    // SESSION of one — and the token case when the guard did not run. Fails open (see libis_account_marked_by_user_id).
+    $libisCheckId = $jwtUserId > 0 ? $jwtUserId : $sessionUserId;
+    if ($libisCheckId > 0 && $request->getAttribute('libis_checked_user_id') !== $libisCheckId
+        && libis_account_marked_by_user_id($libisCheckId)) {
+        $response = new \Nyholm\Psr7\Response();
+        $response = $response->withHeader('Content-Type', 'application/json');
+        $response->getBody()->write(json_encode(['error' => 'Unauthorized', 'message' => 'A LIBIS account cannot use the FIMS API.']));
+        return $response->withStatus(401);
+    }
+
     // Login the user via Security so that CurrentUserID() works in services.
     // The custom $jwtMiddleware doesn't call Security->loginUser() unlike the
     // PHPMaker JwtMiddleware class, so user_id from JWT is always -1 (guest).
@@ -267,6 +280,149 @@ $accessMiddleware = function (Request $request, RequestHandler $handler): Respon
     $response = $handler->handle($request);
     return $response;
 };
+
+// ---------------------------------------------------------------------------
+// A LIBIS account (uac.users.profile "system":"LIBIS", e.g. libis_service) is for the LIBIS API only
+// (/LIBIS/api/v1/*). It must never obtain or use a FIMS token. Three independent layers, so that no single way of
+// sending the request (or a future change to one layer) opens a hole:
+//
+//   1. THE LOGIN ROUTE ("login" = POST /api/login, the call that mints FIMS tokens) refuses a LIBIS user name with an
+//      empty 401 — identical to a wrong password, no hint that the account exists or what it is. The guard is
+//      attached to the ROUTE, so it runs after routing and body parsing and reads the very data the login code reads:
+//      form, JSON, XML, multipart, the name in the query or the body, twice, as a list — every value under the
+//      user-name key is checked, wherever it came from. (A guard in front of body parsing was bypassed that way.)
+//   2. EVERY REQUEST carrying a FIMS bearer token (either header) whose owner is a LIBIS account is refused (401) —
+//      on all routes, the generated ones too — covering tokens issued before the marker was set.
+//   3. EVERY RESPONSE that would hand out a FIMS token is inspected: a token issued to a LIBIS account is withheld
+//      (empty 401) and the session that login created is destroyed, whichever route or format got it that far.
+//
+// All three fail open on a database error (see _shared/libis-account.php). The web login form is guarded separately in
+// models/Login.php::userLoggingIn (POST /api/login does NOT run that model).
+// ---------------------------------------------------------------------------
+
+/**
+ * Is the uac.users row with this id a LIBIS account? Uses the app's own connection (one primary-key lookup).
+ * Fails open: a database error returns false, never blocks anybody (every route needs the database anyway).
+ */
+function libis_account_marked_by_user_id(int $userId): bool
+{
+    if ($userId <= 0) {
+        return false; // the superadmin's id is -1 and is never a LIBIS account
+    }
+    try {
+        $profile = ExecuteScalar('SELECT profile FROM uac.users WHERE user_id = ' . $userId);
+    } catch (\Throwable $e) {
+        return false;
+    }
+
+    return libis_account_marked(is_string($profile) ? $profile : null);
+}
+
+/** Do these decoded JWT claims belong to a LIBIS account? Looks at the user id; with no id, at the user name. */
+function libis_claims_are_libis($claims): bool
+{
+    if (!is_array($claims)) {
+        return false;
+    }
+    $userId = (int) ($claims['userid'] ?? 0);
+    if ($userId > 0) {
+        return libis_account_marked_by_user_id($userId);
+    }
+    $name = $claims['username'] ?? '';
+
+    return is_string($name) && $name !== '' && libis_account_is_libis_username($name);
+}
+
+/** The ways the API's consumers cut "Bearer " off a header value (they differ), plus the value itself. */
+function libis_token_candidates(string $header): array
+{
+    $header = trim($header);
+
+    return $header === '' ? [] : array_values(array_unique([
+        $header,
+        trim((string) preg_replace('/^Bearer\s+/i', '', $header)),
+        trim(str_replace('Bearer ', '', $header)),
+    ]));
+}
+
+function libis_unauthorized(string $message = ''): Response
+{
+    $response = new \Nyholm\Psr7\Response(401);
+    if ($message === '') {
+        return $response; // empty body: exactly what a wrong password gets
+    }
+    $response = $response->withHeader('Content-Type', 'application/json');
+    $response->getBody()->write(json_encode(['error' => 'Unauthorized', 'message' => $message]));
+
+    return $response;
+}
+
+// Layer 1 — the login route itself.
+try {
+    $app->getRouteCollector()->getNamedRoute('login')->add(function (Request $request, RequestHandler $handler): Response {
+        $field = (string) Config('API_LOGIN_USERNAME');
+        $names = libis_account_names_in($request->getQueryParams(), $field);
+        array_push($names, ...libis_account_names_in($request->getParsedBody(), $field));
+        if ($names && libis_account_any_username($names)) {
+            error_log('[fims-api-login] a LIBIS account tried to get a FIMS token; refused');
+
+            return libis_unauthorized();
+        }
+
+        return $handler->handle($request);
+    });
+} catch (\Throwable $e) {
+    // Layers 2 and 3 still stop a token being issued or used; but say loudly that layer 1 is missing.
+    error_log('[fims-api-login] LIBIS guard NOT attached to the login route: ' . $e->getMessage());
+}
+
+// Layers 2 and 3 — every request and every response.
+$app->add(function (Request $request, RequestHandler $handler): Response {
+    // 2. a FIMS token of a LIBIS account (X-Authorization and Authorization are both looked at — the API's consumers
+    //    read different ones first)
+    foreach ([(string) Config('JWT.AUTH_HEADER'), 'Authorization'] as $headerName) {
+        foreach (libis_token_candidates($request->getHeaderLine($headerName)) as $token) {
+            $claims = DecodeJwt($token);
+            if (!is_array($claims) || isset($claims['failureMessage'])) {
+                continue;
+            }
+            $userId = (int) ($claims['userid'] ?? 0);
+            if ($userId > 0) {
+                // Remember who was checked so $jwtMiddleware does not look the same account up again.
+                $request = $request->withAttribute('libis_checked_user_id', $userId);
+            }
+            if (libis_claims_are_libis($claims)) {
+                return libis_unauthorized('A LIBIS account cannot use the FIMS API.');
+            }
+        }
+    }
+
+    $response = $handler->handle($request);
+
+    // 3. a token about to leave the server: {"JWT":"..."} is small, so only small JSON answers are looked at
+    if ($response->getStatusCode() === 200 && stripos($response->getHeaderLine('Content-Type'), 'json') !== false) {
+        $body = $response->getBody();
+        $size = $body->getSize();
+        if ($size !== null && $size > 0 && $size <= 4096 && $body->isSeekable()) {
+            $text = (string) $body;
+            $body->rewind();
+            if (strpos($text, '"JWT"') !== false) {
+                $issued = json_decode($text, true);
+                if (is_array($issued) && is_string($issued['JWT'] ?? null) && libis_claims_are_libis(DecodeJwt($issued['JWT']))) {
+                    error_log('[fims-api-login] a FIMS token for a LIBIS account was about to be issued; withheld');
+                    if (session_status() === PHP_SESSION_ACTIVE) { // the login created a session: do not leave it usable
+                        $_SESSION = [];
+                        session_destroy();
+                    }
+
+                    return libis_unauthorized();
+                }
+            }
+        }
+    }
+
+    return $response;
+});
 
 // Service classes and route files are auto-discovered — drop a new .php file
 // into app/services/ or app/routes/ (not starting with "_") and it's picked

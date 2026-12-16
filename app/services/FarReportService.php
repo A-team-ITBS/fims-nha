@@ -7,7 +7,7 @@ use PHPMaker2024\FIMS\DataType;
 
 /**
  * FarReportService — DBM Financial Accountability Reports, read-only. FAR 1 reads fims.v_far1_figures (57) and FAR 1-A fims.v_far1a_accounts (58), both SQL views;
- * FAR 3 reads fims.v_far3_obligations (59); FAR 4 / 5 are built straight from the FIMS tables with LEFT JOINs. Nothing is written. Routes: app/routes/far_report.php. Diagram: FAR-ERD.md (repo root).
+ * FAR 3 reads fims.v_far3_obligations (59); FAR 4 / 5 are built straight from the FIMS tables with LEFT JOINs. Nothing is written. Routes: app/routes/far_report.php. Diagram: system_docs/general/FAR-ERD.md.
  *
  *   FAR 1   fetchFar1()   Appropriations, Allotments, Obligations, Disbursements and Balances — per Program / Project
  *   FAR 1-A fetchFar1a()  the same figures as FAR 1 per Object of Expenditure (PS / MOOE / CO / Others) and account code
@@ -44,7 +44,9 @@ class FarReportService
     /* ═════════════════════════════ FAR 1 ═════════════════════════════ */
 
     /**
-     * Filters: fiscal_year (default this year), rc_id (from the route). One row per Program / Project + totals.
+     * Filters: fiscal_year (default this year), quarter (1-4, default 4: the whole year), rc_id (from the route). One row per Program / Project + totals.
+     * quarter = the report runs to the END of that quarter: the later quarters' obligation / disbursement columns are left at 0, so the totals and the
+     * balances are those at that quarter's end (appropriation and allotment have no date of their own and stay as they are).
      *
      * Follows the budget process (system_docs/process-flow, BudgetLineBalanceSql), per budget line, grouped by the line's own Program / Project
      * (see far1Figures()):
@@ -59,7 +61,8 @@ class FarReportService
     {
         try {
             $fy = $this->fiscalYear($filters);
-            $rows = array_values(array_map([$this, 'withBalances'], $this->far1Figures($fy, $filters)));
+            $quarter = min(4, max(1, $this->intFilter($filters, 'quarter') ?? 4));
+            $rows = array_values(array_map([$this, 'withBalances'], $this->far1Figures($fy, $filters, $quarter)));
             // Program / Project order; the lines with no program (COE) last
             $order = fn ($r) => ($r['program_code'] === null || $r['program_code'] === '' ? '~' : $r['program_code']) . '|' . ($r['project_code'] ?? '');
             usort($rows, fn ($a, $b) => strcmp($order($a), $order($b)));
@@ -67,7 +70,7 @@ class FarReportService
             $totals = $this->sumColumns($rows);
             $totals['saro_allotment'] = $this->saroTotal($fy);
 
-            return ['success' => true, 'fiscal_year' => $fy, 'data' => $rows, 'totals' => $totals];
+            return ['success' => true, 'fiscal_year' => $fy, 'quarter' => $quarter, 'data' => $rows, 'totals' => $totals];
         } catch (\Throwable $e) {
             App\LogError('FarReportService::fetchFar1 ' . $e->getMessage());
 
@@ -78,15 +81,16 @@ class FarReportService
     /* ═════════════════════════════ FAR 1-A ═════════════════════════════ */
 
     /**
-     * Filters: fiscal_year, rc_id. FAR 1's Appropriation / Allotment / Obligation / Disbursement and balances (same definitions, same total), per account
-     * of the budget line (budget_line_items.account_id -> chart_of_accounts), grouped by object class (PS / MOOE / CO / Others) + totals. The year's
-     * totals are shown, not the quarters.
+     * Filters: fiscal_year, quarter (1-4, default 4: the whole year), rc_id. FAR 1's Appropriation / Allotment / Obligation / Disbursement and balances (same
+     * definitions, same total), per account of the budget line (budget_line_items.account_id -> chart_of_accounts), grouped by object class (PS / MOOE / CO /
+     * Others) + totals. As in FAR 1, the report runs to the END of the chosen quarter: obligation and disbursement are the quarters 1..quarter added together.
      */
     public function fetchFar1a(array $filters = []): array
     {
         try {
             $fy = $this->fiscalYear($filters);
-            $rows = $this->far1aRows($fy, $filters);
+            $quarter = min(4, max(1, $this->intFilter($filters, 'quarter') ?? 4));
+            $rows = $this->far1aRows($fy, $filters, $quarter);
 
             $order = ['PS' => 1, 'MOOE' => 2, 'CO' => 3, 'Others' => 4];
             usort($rows, fn ($a, $b) => [$order[$a['object_class']], $a['account_code']] <=> [$order[$b['object_class']], $b['account_code']]);
@@ -101,7 +105,7 @@ class FarReportService
                 $groups[] = ['object_class' => $class, 'accounts' => $items, 'subtotal' => $this->sumColumns($items)];
             }
 
-            return ['success' => true, 'fiscal_year' => $fy, 'data' => $groups, 'totals' => $this->sumColumns($rows)];
+            return ['success' => true, 'fiscal_year' => $fy, 'quarter' => $quarter, 'data' => $groups, 'totals' => $this->sumColumns($rows)];
         } catch (\Throwable $e) {
             App\LogError('FarReportService::fetchFar1a ' . $e->getMessage());
 
@@ -116,7 +120,7 @@ class FarReportService
      *
      * @return array<int, array<string, mixed>>
      */
-    private function far1Figures(int $fy, array $filters): array
+    private function far1Figures(int $fy, array $filters, int $quarter = 4): array
     {
         $cols = ['appropriation', 'allotment',
             'obligation_q1', 'obligation_q2', 'obligation_q3', 'obligation_q4',
@@ -130,6 +134,9 @@ class FarReportService
             'DB'
         ) ?: [] as $r) {
             $f = array_map(fn ($c) => (float) $r[$c], array_combine($cols, $cols));
+            for ($k = $quarter + 1; $k <= 4; $k++) {   // the report ends with the chosen quarter
+                $f["obligation_q{$k}"] = $f["disbursement_q{$k}"] = 0.0;
+            }
             $rows[] = [
                 'program_code' => $r['program_code'],
                 'program_name' => ($r['program_code'] ?? '') === '' ? self::NO_PROGRAM : $r['program_name'],
@@ -146,21 +153,32 @@ class FarReportService
     }
 
     /**
-     * FAR 1-A rows, one per account, from fims.v_far1a_accounts (58 - v_far1a_accounts.sql: object class, year totals and the balance columns).
-     * Here: filter by fiscal year and RC scope and add up the RCs.
+     * FAR 1-A rows, one per account, with the object class (5-01 PS · 5-02 MOOE · any 1-… account CO · else Others — the COB's rule, the same CASE as
+     * fims.v_far1a_accounts). Read from fims.v_far1_figures (57), which is what that view is built on, so FAR 1 and FAR 1-A add up to the same totals; it is read
+     * here (not through the 1-A view) because that view adds up the whole year and the report ends with the chosen quarter. Filter by fiscal year and RC scope,
+     * add up the RCs, take obligation / disbursement for quarters 1..$quarter, then the three balance columns.
      *
      * @return array<int, array<string, mixed>>
      */
-    private function far1aRows(int $fy, array $filters): array
+    private function far1aRows(int $fy, array $filters, int $quarter = 4): array
     {
-        $cols = ['appropriation', 'allotment', 'obligation', 'disbursement', 'unreleased_appropriation', 'unobligated_allotment', 'unpaid_obligation'];
-        $sums = implode(', ', array_map(fn ($c) => "COALESCE(SUM({$c}), 0) AS {$c}", $cols));
+        $qs = range(1, $quarter);
+        $obl = implode(' + ', array_map(fn ($k) => "obligation_q{$k}", $qs));
+        $dis = implode(' + ', array_map(fn ($k) => "disbursement_q{$k}", $qs));
 
         return array_map(
-            fn ($r) => $this->round2($r),
+            fn ($r) => $this->withBalances($r),
             App\ExecuteRows(
-                "SELECT object_class, account_code, MAX(account_title) AS account_title, {$sums}
-                 FROM fims.v_far1a_accounts WHERE " . $this->far1Where($fy, $filters) . ' GROUP BY object_class, account_code',
+                "SELECT t.object_class, t.account_code, MAX(t.account_title) AS account_title,
+                        COALESCE(SUM(t.appropriation), 0) AS appropriation, COALESCE(SUM(t.allotment), 0) AS allotment,
+                        COALESCE(SUM(t.obligation), 0) AS obligation, COALESCE(SUM(t.disbursement), 0) AS disbursement
+                 FROM (
+                     SELECT CASE WHEN account_code LIKE '5-01%' THEN 'PS' WHEN account_code LIKE '5-02%' THEN 'MOOE' WHEN account_code LIKE '1-%' THEN 'CO' ELSE 'Others' END AS object_class,
+                            COALESCE(account_code, '') AS account_code,
+                            CASE WHEN account_code IS NULL THEN '(No account)' ELSE account_title END AS account_title,
+                            appropriation, allotment, ({$obl}) AS obligation, ({$dis}) AS disbursement
+                     FROM fims.v_far1_figures WHERE " . $this->far1Where($fy, $filters) . "
+                 ) t GROUP BY t.object_class, t.account_code",
                 'DB'
             ) ?: []
         );
@@ -180,6 +198,8 @@ class FarReportService
      *   obligated = what the RFA / LAA drew from its CBA (the 'converted' earmarks), from the date it was Approved;
      *   paid      = its DV's gross, shared over what that DV's RFAs / LAAs drew, once the DV is RELEASED by Treasury on or before as_of;
      *   unpaid    = obligated - paid (a part-paid or cancelled / unreleased DV leaves it unpaid). 'amount' is the unpaid amount.
+     * Each row also carries the template's Disbursement split (disb_carry_prior / disb_carry_ytd / disb_current_prior / disb_current_month, adding up to paid_amount),
+     * its Particulars and its SARO number.
      * Due date = the day the PO's delivery was accepted (Delivery Acceptance), else the day its IAR was opened, else the obligation date (an RFA / LAA
      * with no PO, or no delivery yet, has no due date of its own); only dates on or before as_of count.
      */
@@ -213,6 +233,16 @@ class FarReportService
                 $bucket = $days <= 30 ? '0_30' : ($days <= 90 ? '31_90' : ($days <= 365 ? '91_365' : 'over_365'));
                 $buckets[$bucket] += $unpaid;
 
+                // the template's Disbursement block: an RFA / LAA obligated before this year's 1 January is CARRY-OVER, else CURRENT. What was paid is split by the day
+                // Treasury released the DV: carry-over → up to last 31 Dec | this year up to as_of; current → this year before the as-of month | in the as-of month.
+                $yearStart = substr($asOf, 0, 4) . '-01-01';
+                $monthStart = substr($asOf, 0, 8) . '01';
+                $carry = $obligated < $yearStart;
+                $split = ['carry_prior' => 0.0, 'carry_ytd' => 0.0, 'current_prior' => 0.0, 'current_month' => 0.0];
+                if ($paid > 0) {
+                    $split[$carry ? ($released < $yearStart ? 'carry_prior' : 'carry_ytd') : ($released < $monthStart ? 'current_prior' : 'current_month')] = round($paid, 2);
+                }
+
                 // where its voucher stands ON the as-of date (a voucher released later was still in process then)
                 $dvState = $r['dv_no'] === null ? null : ($r['dv_status'] === 'RELEASED' ? ($dvReleased ? 'RELEASED' : 'IN PROCESS') : $r['dv_status']);
 
@@ -222,6 +252,8 @@ class FarReportService
                     'allocation_number' => $r['allocation_number'],
                     'request_referrence_no' => $r['request_referrence_no'],
                     'payee' => $r['vendor_name'],
+                    'particulars' => $r['particulars'],
+                    'saro_no' => $r['saro_no'],
                     'rc_name' => $r['rc_name'],
                     'program_code' => $r['program_code'],
                     'project_code' => $r['project_code'],
@@ -233,6 +265,10 @@ class FarReportService
                     'days_outstanding' => $days,
                     'age_bucket' => $bucket,
                     'obligated_amount' => round($amount, 2),
+                    'disb_carry_prior' => $split['carry_prior'],
+                    'disb_carry_ytd' => $split['carry_ytd'],
+                    'disb_current_prior' => $split['current_prior'],
+                    'disb_current_month' => $split['current_month'],
                     'paid_amount' => round($paid, 2),
                     'amount' => $unpaid,
                 ];
@@ -450,8 +486,23 @@ class FarReportService
     /* ═════════════════════════════ FAR 5 ═════════════════════════════ */
 
     /**
-     * Filters: fiscal_year, quarter (1-4, default this quarter). Per revenue (credited) account: the amount
-     * collected in each month of the quarter, the quarter total and the year-to-date total.
+     * FAR 5 — Quarterly Report of Revenues and Other Receipts, in the NHA layout (the "FAR No. 5" sheet): per classification of revenue, the actual collections of
+     * each quarter of the year and their total, and the cumulative deposits to date.
+     *
+     * Filters: fiscal_year, quarter (1-4, default this quarter). The report runs to the END of that quarter: the later quarters stay 0.
+     *
+     * Where the figures come from (collections and receipts; the GL / Income Statement is not read — a collection reaches it only once a JEV is prepared):
+     *   Collections   fims.collection_report_lines (Collections module: a Collecting Officer's report — revenue / receivable account + amount, dated by the report date)
+     *                 + fims.official_receipt_lines (the Official Receipts register — credited account + amount, dated by the OR date). Both are summed; no OR is written by the app
+     *                 today, so they do not overlap in practice.
+     *   Classification of the credited account (chart of accounts): 4-02-02 Business Income · 4-02-01 Service Income · 4-04 Shares, Donations and Grants → Income from Grants and
+     *                 Donations · any other 4-… revenue account (Gains, Other Non-Operating Income, Tax …) → Other Income · everything else (a collection of a receivable, a
+     *                 liability, the 4-03 Assistance and Subsidy) → Other Receipts, so the TOTAL is every peso collected.
+     *   Deposits      fims.collection_report_deposits (the "Deposit" section of the Collections module: bank, period covered, amount), cumulative from 1 Jan to the quarter's end, dated by the
+     *                 period's end (else the report date) → Deposited with AGDB. Remittance to BTr has NO record in the system (it is 0).
+     *   Revenue target (annual) has no source either (the SCBAA says the same of own-income targets): the page lets the user type it.
+     *
+     * Returns the new shape (lines · summary) AND the old one (data per account by month of the quarter · months · totals) that app/pages/far-reports-page.php still reads.
      */
     public function fetchFar5(array $filters = []): array
     {
@@ -463,35 +514,103 @@ class FarReportService
             }
             $m1 = ($quarter - 1) * 3 + 1;
             $qEnd = date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $fy, $m1 + 2)));
+            $qe = $this->q($qEnd);
 
+            // every collected peso up to the quarter's end, per account and month
             $rows = App\ExecuteRows(
-                "SELECT l.account_code, coa.account_title,
-                        SUM(CASE WHEN EXTRACT(MONTH FROM r.or_date) = {$m1} THEN l.amount ELSE 0 END) AS month1,
-                        SUM(CASE WHEN EXTRACT(MONTH FROM r.or_date) = " . ($m1 + 1) . " THEN l.amount ELSE 0 END) AS month2,
-                        SUM(CASE WHEN EXTRACT(MONTH FROM r.or_date) = " . ($m1 + 2) . " THEN l.amount ELSE 0 END) AS month3,
-                        SUM(CASE WHEN EXTRACT(MONTH FROM r.or_date) BETWEEN {$m1} AND " . ($m1 + 2) . " THEN l.amount ELSE 0 END) AS quarter_total,
-                        SUM(l.amount) AS year_to_date,
-                        COUNT(DISTINCT r.receipt_id) AS receipts
-                 FROM fims.official_receipts r
-                 LEFT JOIN fims.official_receipt_lines l ON l.receipt_id = r.receipt_id
-                 LEFT JOIN fims.chart_of_accounts coa  ON coa.account_code = l.account_code
-                 WHERE EXTRACT(YEAR FROM r.or_date) = {$fy} AND r.or_date <= {$this->q($qEnd)}
-                 GROUP BY l.account_code, coa.account_title
-                 ORDER BY l.account_code",
+                "SELECT s.account_code, MAX(coa.account_title) AS account_title, s.m, SUM(s.amount) AS amount, COUNT(*) AS n
+                 FROM (
+                     SELECT l.account_code, EXTRACT(MONTH FROM r.or_date)::int AS m, l.amount
+                     FROM fims.official_receipts r JOIN fims.official_receipt_lines l ON l.receipt_id = r.receipt_id
+                     WHERE EXTRACT(YEAR FROM r.or_date) = {$fy} AND r.or_date <= {$qe}
+                     UNION ALL
+                     SELECT a.account_code, EXTRACT(MONTH FROM cr.report_date)::int, cl.amount
+                     FROM fims.collection_reports cr
+                     JOIN fims.collection_report_lines cl ON cl.collection_report_id = cr.collection_report_id
+                     JOIN fims.chart_of_accounts a ON a.account_id = cl.coa_account_id
+                     WHERE EXTRACT(YEAR FROM cr.report_date) = {$fy} AND cr.report_date <= {$qe}
+                 ) s
+                 LEFT JOIN fims.chart_of_accounts coa ON coa.account_code = s.account_code
+                 GROUP BY s.account_code, s.m
+                 ORDER BY s.account_code, s.m",
                 'DB'
             ) ?: [];
-            $rows = array_map(fn ($r) => $this->round2($r), $rows);
 
+            // classification lines, in the order of the form
+            $defs = [
+                'business'       => ['label' => 'Business Income', 'group' => 'general_income'],
+                'service'        => ['label' => 'Service Income', 'group' => 'general_income'],
+                'grants'         => ['label' => 'Income from Grants and Donations', 'group' => 'general_income'],
+                'other_income'   => ['label' => 'Other Income', 'group' => 'other'],
+                'other_receipts' => ['label' => 'Other Receipts', 'group' => 'other'],
+            ];
+            $lines = [];
+            foreach ($defs as $k => $d) {
+                $lines[$k] = $d + ['key' => $k, 'q' => [0.0, 0.0, 0.0, 0.0], 'total' => 0.0, 'accounts' => []];
+            }
+            $byAccount = [];   // old shape
+            $entries = 0;
+            foreach ($rows as $r) {
+                $code = (string) $r['account_code'];
+                $m = (int) $r['m'];
+                $amt = (float) $r['amount'];
+                $qi = (int) ceil($m / 3) - 1;
+                $entries += (int) $r['n'];
+
+                $key = str_starts_with($code, '4-02-02') ? 'business'
+                    : (str_starts_with($code, '4-02-01') ? 'service'
+                    : (str_starts_with($code, '4-04') ? 'grants'
+                    : (str_starts_with($code, '4-03') ? 'other_receipts'
+                    : (str_starts_with($code, '4-') ? 'other_income' : 'other_receipts'))));
+                $lines[$key]['q'][$qi] += $amt;
+                $lines[$key]['total'] += $amt;
+                $lines[$key]['accounts'][$code] ??= ['account_code' => $code, 'account_title' => (string) $r['account_title'], 'q' => [0.0, 0.0, 0.0, 0.0], 'total' => 0.0];
+                $lines[$key]['accounts'][$code]['q'][$qi] += $amt;
+                $lines[$key]['accounts'][$code]['total'] += $amt;
+
+                $byAccount[$code] ??= ['account_code' => $code, 'account_title' => $r['account_title'], 'month1' => 0.0, 'month2' => 0.0, 'month3' => 0.0, 'quarter_total' => 0.0, 'year_to_date' => 0.0];
+                $byAccount[$code]['year_to_date'] += $amt;
+                if ($m >= $m1 && $m <= $m1 + 2) {
+                    $byAccount[$code]['month' . ($m - $m1 + 1)] += $amt;
+                    $byAccount[$code]['quarter_total'] += $amt;
+                }
+            }
+            $r2 = fn (float $v) => round($v, 2);
+            foreach ($lines as &$l) {
+                $l['q'] = array_map($r2, $l['q']);
+                $l['total'] = $r2($l['total']);
+                $l['accounts'] = array_values(array_map(fn ($a) => ['q' => array_map($r2, $a['q']), 'total' => $r2($a['total'])] + $a, $l['accounts']));
+            }
+            unset($l);
+
+            // cumulative deposits to the quarter's end (the Deposit section of the Collections module)
+            $deposited = round((float) App\ExecuteScalar(
+                "SELECT COALESCE(SUM(d.amount), 0)
+                 FROM fims.collection_report_deposits d
+                 JOIN fims.collection_reports cr ON cr.collection_report_id = d.collection_report_id
+                 WHERE EXTRACT(YEAR FROM COALESCE(d.period_to, cr.report_date)) = {$fy} AND COALESCE(d.period_to, cr.report_date) <= {$qe}",
+                'DB'
+            ), 2);
+
+            $summary = ['q' => [0.0, 0.0, 0.0, 0.0], 'total' => 0.0, 'btr' => 0.0, 'agdb' => $deposited, 'deposits_total' => $deposited, 'entries' => $entries];
+            foreach ($lines as $l) {
+                foreach ($l['q'] as $i => $v) {
+                    $summary['q'][$i] += $v;
+                }
+                $summary['total'] += $l['total'];
+            }
+            $summary['q'] = array_map($r2, $summary['q']);
+            $summary['total'] = $r2($summary['total']);
+
+            // old shape, for the combined FAR page
+            $data = array_values(array_map(fn ($r) => $this->round2($r), $byAccount));
             $months = array_map(fn ($m) => date('M', mktime(0, 0, 0, $m, 1)), [$m1, $m1 + 1, $m1 + 2]);
 
             return [
-                'success' => true, 'fiscal_year' => $fy, 'quarter' => $quarter, 'months' => $months,
-                'data' => $rows,
-                // an OR with several revenue lines is counted under each account, so count the ORs themselves here
-                'totals' => ['receipts' => (int) App\ExecuteScalar(
-                    "SELECT COUNT(*) FROM fims.official_receipts WHERE EXTRACT(YEAR FROM or_date) = {$fy} AND or_date <= {$this->q($qEnd)}",
-                    'DB'
-                )] + $this->sumColumns($rows),
+                'success' => true, 'fiscal_year' => $fy, 'quarter' => $quarter, 'months' => $months, 'as_of' => $qEnd,
+                'lines' => array_values($lines), 'summary' => $summary,
+                'data' => $data,
+                'totals' => ['receipts' => $entries] + $this->sumColumns($data),
             ];
         } catch (\Throwable $e) {
             App\LogError('FarReportService::fetchFar5 ' . $e->getMessage());
@@ -509,9 +628,16 @@ class FarReportService
      */
     private function far3Rows(array $filters): array
     {
-        $where = $this->rcWhere($filters, 'rc_id');
+        $where = $this->rcWhere($filters, 'v.rc_id');
 
-        return App\ExecuteRows('SELECT * FROM fims.v_far3_obligations' . ($where ? " WHERE {$where}" : ''), 'DB') ?: [];
+        // + what the template prints that the view does not carry: the RFA / LAA's Particulars (its description) and the SARO it is charged to (budget_allocation.fund_tracking_id)
+        return App\ExecuteRows(
+            'SELECT v.*, a.description AS particulars, ft.reference_id AS saro_no FROM fims.v_far3_obligations v'
+            . ' LEFT JOIN fims.budget_allocation a ON a.allocation_id = v.allocation_id'
+            . ' LEFT JOIN fims.fund_tracking ft ON ft.id = a.fund_tracking_id AND ft.deleted_at IS NULL'
+            . ($where ? " WHERE {$where}" : ''),
+            'DB'
+        ) ?: [];
     }
 
     /** Total of the year's SAROs (fund_tracking type 1). */
