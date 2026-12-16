@@ -8,8 +8,11 @@
  *   pcvr_open()   uses the fund picked in the tab's Fund filter, asks for the period covered, and shows the summary for it:
  *                 total authorized amount, unliquidated PCVs, and the liquidated-but-unreplenished expenses.
  *
- * First step of fund liquidation & replenishment. "Create Replenishment DV" opens a new DV for the fund (Voucher?pcf=&rep_from=&rep_to=) with its
- * amount set to the period's liquidated expenses. Choosing which PCVs to include, approval and the printable report come next. Backend: GET /petty-cash-vouchers/replenishment-summary (PettyCashVoucherService).
+ * Fund liquidation & replenishment (steps 7-13): this modal ("New Replenishment", opened from the Replenishments tab) shows the summary and the PCV picker,
+ * and "Create RFA" stores a DRAFT record that claims the ticked PCVs and opens the RFA / LAA Memo Request for it (PettyCashVoucherService, "01 - table/68"). The record then lives in the
+ * Replenishments tab (pcvr_loadTab): Create RFA (RFA / LAA Memo Request, which writes the RFA back) -> once that RFA is Approved, Create DV
+ * (Voucher?pcf=&pcr=). The DV then goes through its normal route; at its Accounting stage Accounting reviews the PCVs inside the DV (voucher/replenishment-review.php).
+ * Backend: /petty-cash-vouchers/replenishment-summary and /replenishments.
  * Depends on pcf-page.php for: pcf_api, pcf_esc, pcf_money, pcf_toast.
  */
 ?>
@@ -49,7 +52,7 @@
 <div class="nha-overlay" id="pcvr-overlay" role="dialog" aria-modal="true">
     <div class="nha-modal" style="width:100%;max-width:94vw;">
         <div class="nha-modal-hdr">
-            <div class="nha-modal-title">Replenish Petty Cash Fund</div>
+            <div class="nha-modal-title">New Replenishment</div>
             <button type="button" class="nha-modal-close" onclick="pcvr_close()">&times;</button>
         </div>
         <div class="nha-modal-body">
@@ -79,7 +82,7 @@
         </div>
         <div class="nha-modal-foot">
             <button type="button" class="nha-btn nha-btn-ghost" id="pcvr-show-record" onclick="pcvr_showRecord()" disabled>Petty Cash Fund Record</button>
-            <button type="button" class="nha-btn nha-btn-primary" id="pcvr-create" onclick="pcvr_createDv()" disabled>Create Replenishment DV</button>
+            <button type="button" class="nha-btn nha-btn-primary" id="pcvr-submit" onclick="pcvr_saveRep()" disabled>Create RFA</button>
         </div>
     </div>
 </div>
@@ -109,7 +112,8 @@ let pcvr_data = null;   // last summary (record + period) — what the preview /
 const $pcvr = id => document.getElementById(id);
 
 function pcvr_open() {
-    const sel = $pcf('pcv-filter-fund');
+    const sel = $pcf('pcvr-t-fund');
+    if (!sel.value && sel.options.length === 2) sel.value = sel.options[1].value;   // only one fund: take it
     pcvr_fundId = sel?.value || '';
     if (!pcvr_fundId) { pcf_toast('Pick a Petty Cash Fund in the filter first.', 'warning'); return; }
     $pcvr('pcvr-fund').textContent = sel.options[sel.selectedIndex]?.text || '';
@@ -121,12 +125,123 @@ function pcvr_open() {
     document.getElementById('pcvr-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
     pcvr_load();
 }
-// Hands off to the Disbursement Voucher page with a new DV for this fund, already opened and set to the period's liquidated expenses.
-function pcvr_createDv() {
-    const from = $pcvr('pcvr-from').value, to = $pcvr('pcvr-to').value;
-    if (!pcvr_fundId || !from || !to || pcvr_amount <= 0) return;
-    window.location.href = PCF_VOUCHER_URL + '?pcf=' + encodeURIComponent(pcvr_fundId) + '&rep_from=' + encodeURIComponent(from) + '&rep_to=' + encodeURIComponent(to)
-        + '&rep_pcvs=' + pcvr_selectedIds().join(',');
+/* ── Replenishment records (the Replenishments tab) ───────────────────────────────────────────────────────────────────────
+   "Create RFA" stores what is ticked above as a DRAFT record (POST /petty-cash-vouchers/replenishments), which claims those PCVs.
+   Each record then goes: Create RFA -> (RFA approved) Create DV -> the DV's Accounting stage reviews its PCVs (voucher/replenishment-review.php). */
+let pcvr_reps = [];
+
+async function pcvr_saveRep() {
+    const from = $pcvr('pcvr-from').value, to = $pcvr('pcvr-to').value, ids = pcvr_selectedIds();
+    if (!pcvr_fundId || !from || !to || !ids.length) return;
+    $pcvr('pcvr-submit').disabled = true;
+    try {
+        const json = await pcf_api('/petty-cash-vouchers/replenishments', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ petty_cash_fund_id: Number(pcvr_fundId), from, to, pcv_ids: ids }),
+        });
+        // The record now exists (Draft, PCVs claimed): go straight to the RFA / LAA Memo Request, which writes the RFA back onto it.
+        pcvr_goRfa(json.replenishment_id, pcvr_amount, pcvr_fundId, json.replenishment_no, from, to, ids.length);
+    } catch (e) {
+        pcf_toast(e.message, 'error');
+        pcvr_load(true);
+    }
+}
+
+/* The tab: fund filter (from the funds the page already loaded), status, search. */
+function pcvr_fillFunds() {
+    const sel = $pcf('pcvr-t-fund'), keep = sel.value;
+    sel.innerHTML = '<option value="">All Funds</option>' + (typeof pcv_funds !== 'undefined' ? pcv_funds : []).map(f =>
+        `<option value="${Number(f.petty_cash_fund_id)}">${pcf_esc(f.pcf_number)} — ${pcf_esc(f.officer_name || '')}</option>`).join('');
+    sel.value = keep;
+}
+function pcvr_bindEvents() {
+    ['pcvr-t-fund', 'pcvr-t-status'].forEach(id => $pcf(id).addEventListener('change', pcvr_renderTab));
+    $pcf('pcvr-t-search').addEventListener('input', pcvr_renderTab);
+}
+async function pcvr_loadTab() {
+    pcvr_fillFunds();
+    try {
+        pcvr_reps = (await pcf_api('/petty-cash-vouchers/replenishments')).data || [];
+        pcvr_renderTab();
+    } catch (e) {
+        $pcf('pcvr-t-body').innerHTML = `<tr><td colspan="10" style="padding:16px;text-align:center;font-size:12px;">${pcf_esc(e.message)}</td></tr>`;
+    }
+}
+
+function pcvr_renderTab() {
+    const fund = $pcf('pcvr-t-fund').value, st = $pcf('pcvr-t-status').value, q = $pcf('pcvr-t-search').value.trim().toLowerCase();
+    const rows = pcvr_reps.filter(r => (!fund || String(r.petty_cash_fund_id) === fund) && (!st ? true : r.status === st)
+        && (!q || [r.replenishment_no, r.pcf_number, r.officer_name, r.rfa_reference_no, r.dv_no].some(v => String(v || '').toLowerCase().includes(q))));
+    $pcf('pcvr-t-count').textContent = rows.length;
+    if (!rows.length) { $pcf('pcvr-t-body').innerHTML = '<tr><td colspan="10" style="padding:16px;text-align:center;font-size:12px;color:var(--afims-text-muted, #62657E);">No replenishments.</td></tr>'; return; }
+    const short = iso => String(iso || '').slice(0, 10);
+    $pcf('pcvr-t-body').innerHTML = rows.map((r, n) => {
+        const id = Number(r.replenishment_id);
+        const rfaApproved = String(r.rfa_status_name || '').toLowerCase() === 'approved';
+        const released = String(r.dv_status_name || '').toUpperCase() === 'RELEASED';
+        let label, color;
+        if (r.status === 'DRAFT') {
+            [label, color] = !r.allocation_id ? ['Draft — raise RFA', '#64748B'] : !rfaApproved ? [`RFA ${r.rfa_status_name || 'pending'}`, '#2563EB']
+                : !r.dv_id ? ['RFA approved — create DV', '#16A34A'] : released ? ['DV released', '#16A34A']
+                : String(r.dv_status_name || '').toUpperCase() === 'FOR_ACCOUNTING' ? ['DV with Accounting — PCVs under review', '#D97706'] : [`DV ${String(r.dv_status_name || 'in process').replace(/_/g, ' ').toLowerCase()}`, '#2563EB'];
+        } else {
+            [label, color] = ({ APPROVED: ['Approved by Accounting', '#16A34A'], RETURNED: ['Returned', '#DC2626'], CANCELLED: ['Cancelled', '#64748B'] })[r.status] || [r.status, '#64748B'];
+        }
+        const btn = (txt, fn, cls = 'nha-btn-ghost', arg = id) => `<button type="button" class="nha-btn ${cls}" style="padding:4px 10px;font-size:11px;margin-left:4px;" onclick="${fn}(${arg})">${txt}</button>`;
+        let act = '';
+        if (r.status === 'DRAFT' && !r.dv_id) {
+            if (!r.allocation_id) act = btn('Create RFA', 'pcvr_createRfa', 'nha-btn-primary') + btn('Cancel', 'pcvr_cancelRep');
+            else act = (rfaApproved ? btn('Create DV', 'pcvr_createDv', 'nha-btn-primary') : '') + btn('View RFA', 'pcvr_viewRfa');
+        } else if (r.dv_id) act = btn('View DV', 'pcf_viewDv', 'nha-btn-ghost', Number(r.dv_id));
+        return `<tr><td>${n + 1}</td>
+            <td><code class="nha-code">${pcf_esc(r.replenishment_no)}</code><div style="font-size:11px;color:var(--afims-text-muted, #62657E);">${pcf_esc(short(r.created_at))}</div></td>
+            <td><code class="nha-code">${pcf_esc(r.pcf_number)}</code><div style="font-size:11px;color:var(--afims-text-muted, #62657E);">${pcf_esc(r.officer_name)}</div></td>
+            <td style="white-space:nowrap;">${pcf_esc(short(r.period_from))} → ${pcf_esc(short(r.period_to))}</td>
+            <td style="text-align:right;">${Number(r.pcv_count)}${Number(r.returned_count) ? `<div style="font-size:11px;color:#DC2626;">${Number(r.returned_count)} returned</div>` : ''}</td>
+            <td style="text-align:right;"><b>${pcf_money(r.total_amount)}</b></td>
+            <td><span class="nha-bdg" style="background:${color}1A;color:${color};border:1px solid ${color}40;">${pcf_esc(label)}</span></td>
+            <td>${r.allocation_id ? pcf_esc(r.rfa_reference_no || 'RFA #' + r.allocation_id) : '—'}</td>
+            <td>${r.dv_id ? pcf_esc(r.dv_no || 'DV #' + r.dv_id) : '—'}</td>
+            <td style="white-space:nowrap;">${act}</td></tr>`;
+    }).join('');
+}
+
+async function pcvr_repAction(id, path, okMsg) {
+    try {
+        const json = await pcf_api(`/petty-cash-vouchers/replenishments/${encodeURIComponent(id)}/${path}`, { method: 'PATCH' });
+        pcf_toast(json.message || okMsg, 'success');
+        await pcvr_loadTab();
+    } catch (e) { pcf_toast(e.message, 'error'); }
+}
+async function pcvr_cancelRep(id) {
+    if (await pcf_confirm('Cancel this replenishment?', 'Its PCVs become available to replenish again.', 'Cancel replenishment', 'warning')) pcvr_repAction(id, 'cancel', 'Cancelled.');
+}
+// RFA / LAA Memo Request with a COE block, the total as its amount and the custodian as payee; ?pcr= makes the page write the RFA back onto the record.
+function pcvr_goRfa(repId, amount, fundId, repNo, from, to, pcvCount) {
+    const fund = (typeof pcv_funds !== 'undefined' ? pcv_funds : []).find(f => Number(f.petty_cash_fund_id) === Number(fundId));
+    // The RFA's Description: what is being requested and for how much.
+    const fmt = iso => new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    const desc = `Request for fund allotment for the replenishment of Petty Cash Fund ${fund?.pcf_number || ''}${repNo ? ' (' + repNo + ')' : ''} amounting to ${pcf_money(amount)}`
+        + (from && to ? `, covering the expenses incurred from ${fmt(from)} to ${fmt(to)}` : '')
+        + (pcvCount ? ` (${pcvCount} liquidated PCV${pcvCount === 1 ? '' : 's'})` : '') + '.';
+    window.location.href = PCF_RFA_URL + '?open=new&coe=1&amount=' + encodeURIComponent(Number(amount) || 0)
+        + '&pcr=' + encodeURIComponent(repId) + (fund?.officer_name ? '&payee=' + encodeURIComponent(fund.officer_name) : '')
+        + '&desc=' + encodeURIComponent(desc);
+}
+// A record saved earlier whose RFA was never raised (e.g. the form was abandoned): raise it now.
+function pcvr_createRfa(id) {
+    const r = pcvr_reps.find(x => Number(x.replenishment_id) === Number(id));
+    if (r) pcvr_goRfa(id, r.total_amount, r.petty_cash_fund_id, r.replenishment_no, r.period_from, r.period_to, Number(r.pcv_count) || 0);
+}
+function pcvr_viewRfa(id) {
+    const r = pcvr_reps.find(x => Number(x.replenishment_id) === Number(id));
+    if (r?.allocation_id) window.location.href = PCF_RFA_URL + '?open=' + encodeURIComponent(r.allocation_id);
+}
+// The replenishment's DV: Voucher?pcf=&pcr= — drawn on the RFA raised for the record.
+function pcvr_createDv(id) {
+    const r = pcvr_reps.find(x => Number(x.replenishment_id) === Number(id));
+    if (!r) return;
+    window.location.href = PCF_VOUCHER_URL + '?pcf=' + encodeURIComponent(r.petty_cash_fund_id) + '&pcr=' + encodeURIComponent(id);
 }
 // The Petty Cash Fund Record (Annex A) for the period — receipts, payments and balance, the taxes withheld, and one column per expense account.
 function pcvr_recordHtml(rec, from, to, fundLabel) {
@@ -202,28 +317,31 @@ function pcvr_renderPicker(list) {
     body.innerHTML = list.map(p => {
         const diff = Number(p.excess_cash) > 0 ? `${pcf_money(p.excess_cash)} <span style="color:var(--afims-text-muted, #62657E);font-size:11px;">excess</span>`
             : Number(p.additional_reimbursement) > 0 ? `${pcf_money(p.additional_reimbursement)} <span style="color:var(--afims-text-muted, #62657E);font-size:11px;">additional</span>` : '—';
+        const done = !!p.replenishment_no;   // already in a replenishment: listed, but not selectable
         return `<tr data-id="${p.petty_cash_voucher_id}"${p.selected ? '' : ' class="off"'}>
-            <td><input type="checkbox" class="pcvr-chk" value="${p.petty_cash_voucher_id}"${p.selected ? ' checked' : ''} onchange="pcvr_pickChanged()"></td>
-            <td><code class="nha-code">${pcf_esc(p.pcv_number)}</code><div style="font-size:11px;color:var(--afims-text-muted, #62657E);">${pcf_esc(p.lv_number || '')}</div></td>
+            <td><input type="checkbox" class="pcvr-chk" value="${p.petty_cash_voucher_id}"${p.selected ? ' checked' : ''}${done ? ' disabled' : ''} onchange="pcvr_pickChanged()"></td>
+            <td><code class="nha-code">${pcf_esc(p.pcv_number)}</code><div style="font-size:11px;color:var(--afims-text-muted, #62657E);">${pcf_esc(p.lv_number || '')}</div>
+                ${done ? `<div style="font-size:11px;color:#16A34A;font-weight:600;">Replenished · ${pcf_esc(p.replenishment_no)}</div>` : ''}
+                ${p.returned_remarks ? `<div style="font-size:11px;color:#DC2626;">Returned for compliance: ${pcf_esc(p.returned_remarks)}</div>` : ''}</td>
             <td style="white-space:nowrap;">${pcf_esc(dt(p.date))}</td><td>${pcf_esc(p.particulars) || '—'}</td>
             <td class="r">${pcf_money(p.amount_granted)}</td><td class="r"><b>${pcf_money(p.amount_paid)}</b></td><td class="r">${diff}</td></tr>`;
     }).join('');
 }
 function pcvr_updatePickerFoot() {
-    const rows = [...document.querySelectorAll('#pcvr-pick-body tr')];
+    const rows = [...document.querySelectorAll('#pcvr-pick-body tr')].filter(r => !r.querySelector('input.pcvr-chk').disabled);   // replenished PCVs are not selectable
     const on = rows.filter(r => r.querySelector('input.pcvr-chk').checked);
     rows.forEach(r => r.classList.toggle('off', !r.querySelector('input.pcvr-chk').checked));
     $pcvr('pcvr-all').checked = rows.length > 0 && on.length === rows.length;
     $pcvr('pcvr-pick-count').textContent = `${on.length} of ${rows.length} selected`;
     $pcvr('pcvr-pick-total').textContent = pcf_money(on.reduce((t, r) => t + (Number(r.children[5].textContent.replace(/[^0-9.]/g, '')) || 0), 0));
 }
-function pcvr_toggleAll(on) { document.querySelectorAll('#pcvr-pick-body input.pcvr-chk').forEach(c => { c.checked = on; }); pcvr_pickChanged(); }
+function pcvr_toggleAll(on) { document.querySelectorAll('#pcvr-pick-body input.pcvr-chk:not(:disabled)').forEach(c => { c.checked = on; }); pcvr_pickChanged(); }
 function pcvr_pickChanged() { pcvr_updatePickerFoot(); pcvr_load(true); }
 
 async function pcvr_load(keepSelection = false) {
     const from = $pcvr('pcvr-from').value, to = $pcvr('pcvr-to').value;
     const cards = $pcvr('pcvr-cards'), msg = $pcvr('pcvr-msg');
-    $pcvr('pcvr-create').disabled = true; pcvr_amount = 0; pcvr_data = null; $pcvr('pcvr-show-record').disabled = true;
+    $pcvr('pcvr-submit').disabled = true; pcvr_amount = 0; pcvr_data = null; $pcvr('pcvr-show-record').disabled = true;
     if (!from || !to) { cards.style.display = 'none'; $pcvr('pcvr-pick-wrap').style.display = 'none'; msg.textContent = 'Pick the period to liquidate and replenish.'; return; }
     if (from > to) { cards.style.display = 'none'; $pcvr('pcvr-pick-wrap').style.display = 'none'; msg.textContent = 'The period start cannot be after its end.'; return; }
     const seq = ++pcvr_seq;
@@ -238,16 +356,18 @@ async function pcvr_load(keepSelection = false) {
         $pcvr('pcvr-unliq').textContent = pcf_money(d.unliquidated_amount);
         $pcvr('pcvr-unliq-s').textContent = `${d.unliquidated_count} PCV${d.unliquidated_count === 1 ? '' : 's'} still to liquidate`;
         $pcvr('pcvr-unrep').textContent = pcf_money(d.unreplenished_amount);
-        $pcvr('pcvr-unrep-s').textContent = `${d.unreplenished_count} of ${(d.pcvs || []).length} liquidated PCV${(d.pcvs || []).length === 1 ? '' : 's'} selected`;
+        const open = (d.pcvs || []).filter(x => !x.replenishment_no).length;   // liquidated PCVs not yet in a replenishment
+        $pcvr('pcvr-unrep-s').textContent = `${d.unreplenished_count} of ${open} unreplenished PCV${open === 1 ? '' : 's'} selected`;
         cards.style.display = 'grid';
         pcvr_data = { d, from, to };
         if (!keepSelection) { pcvr_renderPicker(d.pcvs || []); }   // a new period: everything liquidated starts ticked
         pcvr_updatePickerFoot();
         $pcvr('pcvr-show-record').disabled = false;
         pcvr_amount = Number(d.unreplenished_amount) || 0;
-        $pcvr('pcvr-create').disabled = pcvr_amount <= 0;
+        $pcvr('pcvr-submit').disabled = pcvr_amount <= 0;
         msg.textContent = d.unliquidated_count > 0
-            ? 'Liquidate the remaining PCVs first — only liquidated PCVs can be replenished.' : ((d.pcvs || []).length === 0 ? 'No liquidated PCVs in this period.' : (d.unreplenished_count === 0 ? 'Tick at least one PCV to replenish.' : ''));
+            ? 'Liquidate the remaining PCVs first — only liquidated PCVs can be replenished.' : ((d.pcvs || []).length === 0 ? 'No liquidated PCVs in this period.'
+                : (open === 0 ? 'Every liquidated PCV in this period is already in a replenishment.' : (d.unreplenished_count === 0 ? 'Tick at least one PCV to replenish.' : '')));
     } catch (e) {
         if (seq !== pcvr_seq) return;
         cards.style.display = 'none'; msg.textContent = e.message;
