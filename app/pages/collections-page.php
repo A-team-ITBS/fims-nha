@@ -1119,7 +1119,7 @@ try {
                     // means "this one day" (defaults to Period From), not an open-ended claim on
                     // collections dated after it. Without this, a later/newer collection sharing (or
                     // following) that date gets wrongly shown as "already deposited" too.
-                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null }; });
+                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null, reportId: parseInt(d.collection_report_id, 10) || 0 }; });
                 // "Already deposited" nets against every Deposit ever recorded for this Region/Office
                 // regardless of is_swept — see getUndepositedSummary()'s own comment for why the full
                 // collected-lines list below is still shown as-is (never hidden), only this summary
@@ -1134,7 +1134,7 @@ try {
                     return;
                 }
                 const total = rows.reduce((sum, r) => sum + (parseFloat(r.amount) || 0), 0);
-                const depositedCount = rows.filter(r => colDateAlreadyDeposited(r.report_date)).length;
+                const depositedCount = rows.filter(r => colDateAlreadyDeposited(r.report_date, r.collection_report_id)).length;
                 summary.textContent = rows.length + ' collection' + (rows.length === 1 ? '' : 's') + ' found — Total: ' + fmtPeso(total) +
                     ' — ' + depositedCount + ' deposited, ' + (rows.length - depositedCount) + ' undeposited' + balanceLine;
                 tbody.innerHTML = rows.map(function (r) {
@@ -1143,7 +1143,7 @@ try {
                         '<td>' + escapeHtml(r.report_date || '—') + '</td>' +
                         '<td>' + glLabel + '</td>' +
                         '<td class="text-right">' + fmtPeso(r.amount) + '</td>' +
-                        '<td>' + colDepositedBadge(colDateAlreadyDeposited(r.report_date)) + '</td>' +
+                        '<td>' + colDepositedBadge(colDateAlreadyDeposited(r.report_date, r.collection_report_id)) + '</td>' +
                         '</tr>';
                 }).join('');
             })
@@ -1155,8 +1155,13 @@ try {
 
     // A date already falls inside an existing Deposit's own Period From/To — see
     // colDepositedRangesForRegion's own comment.
-    function colDateAlreadyDeposited(d) {
+    // A backdated collection (report_date inside an old Deposit's period) entered AFTER that
+    // Deposit was recorded was never banked by it — so besides the date range, the Deposit's
+    // report must also be newer than the collection's report (collection_report_id only grows).
+    function colDateAlreadyDeposited(d, collectionReportId) {
+        const cid = parseInt(collectionReportId, 10) || 0;
         return colDepositedRangesForRegion.some(function (r) {
+            if (cid && r.reportId && cid > r.reportId) return false;
             if (r.from && d < r.from) return false;
             if (r.to && d > r.to) return false;
             return true;
@@ -1185,7 +1190,7 @@ try {
                 if (!d) return false;
                 if (periodFrom && d < periodFrom) return false;
                 if (periodTo && d > periodTo) return false;
-                if (colDateAlreadyDeposited(d)) return false;
+                if (colDateAlreadyDeposited(d, r.collection_report_id)) return false;
                 return true;
             })
             .reduce(function (sum, r) { return sum + (parseFloat(r.amount) || 0); }, 0);

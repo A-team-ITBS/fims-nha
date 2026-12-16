@@ -35,6 +35,16 @@
 #lvf-overlay .lvf-sum b { font-family:'IBM Plex Mono',monospace; }
 #lvf-overlay .lvf-sum-res { padding:10px 12px;border-radius:8px;background:var(--afims-primary-soft, #E3EBFB);font-weight:700;color:var(--afims-heading, #000E3E); }
 #lvf-overlay .lvf-sum-res.add { background:var(--afims-warning-soft, #FFF4CC); }
+#lvf-overlay .lvf-dz { display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px dashed var(--afims-border, #E4ECF2);border-radius:10px;padding:10px 14px;font-size:13px; }
+#lvf-overlay .lvf-dz.drag-over { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
+#lvf-overlay .lvf-dz-hint { font-size:11px;color:var(--afims-text-muted, #62657E);margin-left:auto; }
+#lvf-overlay .lvf-link-row { display:flex;gap:8px;margin-top:10px;align-items:center; }
+#lvf-overlay .lvf-link-row input { flex:1;font-size:13px;padding:8px 10px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;box-sizing:border-box; }
+#lvf-overlay .lvf-link-row input#lvf-att-link-name { flex:0 0 200px; }
+#lvf-overlay .lvf-att-list { display:flex;flex-direction:column;gap:8px;margin-top:12px; }
+#lvf-overlay .lvf-att-row { display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+#lvf-overlay .lvf-att-name { flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+#lvf-overlay .lvf-att-remove { background:none;border:none;cursor:pointer;color:var(--afims-danger, #DC3545);font-size:18px;line-height:1;padding:2px 6px;border-radius:5px; }
 #lvf-overlay .lvf-chk { display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer; }
 @media (max-width:760px) { #lvf-overlay .lvf-grid2 { grid-template-columns:1fr; } }
 </style>
@@ -106,7 +116,24 @@
                     </div>
                 </div>
 
-                <p class="lvf-hdr">D. Liquidated By</p>
+                <p class="lvf-hdr">D. Supporting Documents</p>
+                <div class="lvf-card">
+                    <div class="lvf-dz" id="lvf-dz" ondragover="event.preventDefault(); this.classList.add('drag-over');" ondragleave="this.classList.remove('drag-over');" ondrop="lvf_onAttDrop(event)">
+                        <button type="button" class="nha-btn nha-btn-ghost" onclick="document.getElementById('lvf-att-input').click()">+ Attach files</button>
+                        <span id="lvf-att-status">No files attached</span>
+                        <span class="lvf-dz-hint">Max 25MB each &middot; PDF, DOC, XLS, JPG, PNG</span>
+                    </div>
+                    <input type="file" id="lvf-att-input" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" onchange="lvf_onAttChange(event)">
+                    <div class="lvf-link-row">
+                        <input type="text" id="lvf-att-link-name" placeholder="Document name">
+                        <input type="text" id="lvf-att-link-url" placeholder="e.g. https://drive.google.com/…">
+                        <button type="button" class="nha-btn nha-btn-ghost" onclick="lvf_addLinkAttachment()">+ Add Link</button>
+                    </div>
+                    <div class="lvf-att-list" id="lvf-att-list"></div>
+                    <p class="lvf-note" style="margin:10px 0 0;">The receipts / invoices (OR / SI) that prove the expenses. Accounting checks them when the replenishment is reviewed.</p>
+                </div>
+
+                <p class="lvf-hdr">E. Liquidated By</p>
                 <div class="lvf-card">
                     <div class="lvf-grid2">
                         <div><label class="lvf-lbl">Name</label><input type="text" class="lvf-inp" id="lvf-by-name" placeholder="Name"></div>
@@ -126,6 +153,7 @@
 let lvf_sources = [];
 let lvf_granted = 0;
 let lvf_saving = false;
+let lvf_attachments = [];   // { document_name, link, size, uploading } — the supporting documents staged for this liquidation
 const $lvf = id => document.getElementById(id);
 
 function lvf_parse(v) { return parseFloat(String(v || '').replace(/,/g, '')) || 0; }
@@ -145,6 +173,7 @@ function lvf_fmtMoney(el) {
 
 async function lvf_open(ctx = {}) {
     lvf_sources = []; lvf_granted = 0;
+    lvf_attachments = []; lvf_renderAttachments();
     $lvf('lvf-type').value = ctx.source_type || 'PCV';
     $lvf('lvf-lines').innerHTML = '<tr><td colspan="6" style="padding:14px;text-align:center;color:var(--afims-text-muted, #62657E);">Pick a document above.</td></tr>';
     const ret = $lvf('lvf-returned'); ret.value = ''; ret.dataset.touched = '';
@@ -203,6 +232,58 @@ function lvf_pick(id) {
     lvf_compute();
 }
 
+/* ── Supporting documents — same convention as the DV form: each file uploads (POST /upload/file) as soon as it is picked, and the batch is
+   registered (POST /upload/multi-upload) when the liquidation is saved; its multiple_node_id is what the liquidation stores. ───────── */
+const LVF_ATT_MAX_BYTES = 26214400;   // 25MB — FileUploadServices' own limit
+function lvf_onAttDrop(e) {
+    e.preventDefault();
+    $lvf('lvf-dz').classList.remove('drag-over');
+    if (e.dataTransfer.files?.length) lvf_stageAttFiles(e.dataTransfer.files);
+}
+function lvf_onAttChange(e) {
+    if (e.target.files?.length) lvf_stageAttFiles(e.target.files);
+    e.target.value = '';
+}
+async function lvf_stageAttFiles(fileList) {
+    for (const file of Array.from(fileList)) {
+        if (file.size > LVF_ATT_MAX_BYTES) { lv_toast(`"${file.name}" is over the 25MB limit and was not added.`, 'error'); continue; }
+        const row = { document_name: file.name.replace(/\.[^./]+$/, ''), link: null, size: file.size, uploading: true };
+        lvf_attachments.push(row);
+        lvf_renderAttachments();
+        const form = new FormData();
+        form.append('file', file);
+        try {
+            const json = await lv_api('/upload/file', { method: 'POST', body: form });
+            row.link = json.link;
+            row.uploading = false;
+        } catch (e) {
+            lvf_attachments = lvf_attachments.filter(r => r !== row);
+            lv_toast(`Failed to upload "${file.name}": ${e.message}`, 'error');
+        }
+        lvf_renderAttachments();
+    }
+}
+function lvf_removeAttachment(i) { lvf_attachments.splice(i, 1); lvf_renderAttachments(); }
+function lvf_addLinkAttachment() {
+    const nameEl = $lvf('lvf-att-link-name'), urlEl = $lvf('lvf-att-link-url');
+    const name = nameEl.value.trim(), url = urlEl.value.trim();
+    if (!name || !url) { lv_toast('Enter both a document name and a link.', 'error'); return; }
+    if (!/^https?:\/\//i.test(url)) { lv_toast('Link must start with http:// or https://', 'error'); return; }
+    lvf_attachments.push({ document_name: name, link: url, size: null });
+    nameEl.value = ''; urlEl.value = '';
+    lvf_renderAttachments();
+}
+function lvf_fmtSize(bytes) { return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB'; }
+function lvf_renderAttachments() {
+    $lvf('lvf-att-status').textContent = lvf_attachments.length ? `${lvf_attachments.length} file${lvf_attachments.length > 1 ? 's' : ''} attached` : 'No files attached';
+    $lvf('lvf-att-list').innerHTML = lvf_attachments.map((a, i) => {
+        const isLink = /^https?:\/\//i.test(a.link || '');
+        const name = isLink ? `<a href="${lv_esc(a.link)}" target="_blank" rel="noopener noreferrer">${lv_esc(a.document_name)}</a>` : lv_esc(a.document_name);
+        return `<div class="lvf-att-row"><span class="lvf-att-name" title="${lv_esc(a.document_name)}">${a.uploading ? '⏳ ' : ''}${name}${a.size ? ' <small>(' + lvf_fmtSize(a.size) + ')</small>' : ''}</span>
+            <button type="button" class="lvf-att-remove" title="Remove" onclick="lvf_removeAttachment(${i})">&times;</button></div>`;
+    }).join('');
+}
+
 function lvf_lines() {
     return [...document.querySelectorAll('#lvf-lines tr[data-name]')].map(tr => ({
         expense_name: tr.dataset.name, account_code: tr.dataset.acctCode || '', account_title: tr.dataset.acctTitle || '', granted: lvf_parse(tr.dataset.granted), actual: lvf_parse(tr.querySelector('.lvf-actual').value),
@@ -241,14 +322,24 @@ async function lvf_save(ev) {
     if (returned > diff + 0.001) { lv_toast('The amount returned cannot be more than the excess cash.', 'error'); return; }
     if (returned > 0 && !retDate) { lv_toast('Enter the date the excess cash was returned.', 'error'); return; }
 
+    if (lvf_attachments.some(a => a.uploading)) { lv_toast('Wait for the files to finish uploading.', 'error'); return; }
+
     lvf_saving = true;
     try {
+        // Register the staged documents as one batch first; the liquidation stores its multiple_node_id.
+        let nodeId = null;
+        const fileData = lvf_attachments.filter(a => a.link).map(a => ({ document_name: a.document_name, link: a.link }));
+        if (fileData.length) {
+            const up = await lv_api('/upload/multi-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file_data: fileData }) });
+            nodeId = up.multiple_node_id || null;
+        }
         const json = await lv_api('/liquidation-vouchers/add', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 source_type: $lvf('lvf-type').value, source_id: Number(sourceId), lines,
                 amount_returned: returned > 0 ? returned : null, returned_date: returned > 0 ? retDate : null,
                 return_received: returned > 0 && $lvf('lvf-return-received').checked,
+                multiple_node_id: nodeId,
                 liquidated_by_name: $lvf('lvf-by-name').value.trim(), liquidated_by_position: $lvf('lvf-by-pos').value.trim(),
             }),
         });

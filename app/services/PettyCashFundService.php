@@ -721,6 +721,9 @@ class PettyCashFundService
             if ($statusCode === self::STATUS_ACTIVE && (int) App\ExecuteScalar("SELECT COUNT(*) FROM fims.status_change_log WHERE status_for = " . $this->str(self::STATUS_FOR) . " AND record_id = '{$id}' AND status = 'ACKNOWLEDGED'", 'DB') > 0) {
                 $statusCode = self::STATUS_ACKNOWLEDGED;
             }
+            if ($statusCode === self::STATUS_CLOSED || $statusCode === self::STATUS_FOR_CLOSURE) {
+                return $this->fail('A fund is closed through a closure request (Fund Closure) — it needs a reason, an authority document and approval.');
+            }
             $targetId = $this->statusIdByCode($statusCode);
             if ($targetId === null) {
                 return $this->fail("\"{$statusCode}\" is not a status defined for petty cash funds.");
@@ -804,6 +807,433 @@ class PettyCashFundService
             App\LogError('PettyCashFundService::acknowledge ' . $e->getMessage());
 
             return $this->fail('Failed to acknowledge the petty cash fund.');
+        }
+    }
+
+    // ───────────────────────── Fund closure (PCF Management) ─────────────────────────
+    // select a fund -> closure request (reason + authority document; the fund becomes FOR_CLOSURE, which stops new PCVs and ordinary
+    // cash releases) -> review: approve (fund CLOSED) or reject (fund back to the status it had). Table: "01 - table/66".
+
+    public const STATUS_FOR_CLOSURE = 'FOR_CLOSURE';
+
+    private string $tableClosure = 'fims.petty_cash_fund_closures';
+
+    /** CLS-<year>-<0001>, counted within the year; call inside the request's transaction. */
+    private function nextClosureNumber(): string
+    {
+        App\ExecuteScalar("SELECT pg_advisory_xact_lock(hashtext('fims.petty_cash_fund_closures.closure_no'))", 'DB');
+
+        $prefix = 'CLS-' . date('Y') . '-';
+        $len = strlen($prefix);
+        $last = (int) App\ExecuteScalar(
+            "SELECT COALESCE(MAX(CASE WHEN SUBSTRING(closure_no FROM " . ($len + 1) . ") ~ '^[0-9]{1,6}$'
+                                      THEN CAST(SUBSTRING(closure_no FROM " . ($len + 1) . ") AS INTEGER) END), 0)
+             FROM {$this->tableClosure} WHERE LEFT(closure_no, {$len}) = " . $this->str($prefix),
+            'DB'
+        );
+
+        return $prefix . str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /** Closure requests, newest first — every fund's, or one fund's (petty_cash_fund_id). Each carries its authority documents. */
+    public function fetchClosures(?int $fundId = null): array
+    {
+        try {
+            $where = $fundId ? 'c.petty_cash_fund_id = ' . (int) $fundId : 'TRUE';
+            $rows = App\ExecuteRows(
+                "SELECT c.closure_id, c.closure_no, c.petty_cash_fund_id, c.reason, c.multiple_node_id, c.status, c.previous_status_code,
+                        (SELECT l.changed_at FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_closure' AND l.record_id = c.closure_id::text AND l.status = 'PENDING' ORDER BY l.status_change_log_id LIMIT 1) AS requested_at,
+                        (SELECT l.changed_by FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_closure' AND l.record_id = c.closure_id::text AND l.status = 'PENDING' ORDER BY l.status_change_log_id LIMIT 1) AS requested_by,
+                        (SELECT l.changed_at FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_closure' AND l.record_id = c.closure_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS reviewed_at,
+                        (SELECT l.changed_by FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_closure' AND l.record_id = c.closure_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS reviewed_by,
+                        (SELECT l.remarks FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_closure' AND l.record_id = c.closure_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS review_remarks,
+                        pcf.pcf_number, pcf.authorized_amount, " . self::FULL_NAME_SQL . " AS officer_name,
+                        st.status_code AS fund_status_code, st.name AS fund_status_name
+                 FROM {$this->tableClosure} c
+                 JOIN {$this->table} pcf ON pcf.petty_cash_fund_id = c.petty_cash_fund_id
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = pcf.accountable_officer_id
+                 LEFT JOIN {$this->tableStatus} st ON st.id = pcf.status_id
+                 WHERE {$where}
+                 ORDER BY c.closure_id DESC",
+                'DB'
+            ) ?: [];
+
+            $files = new FileUploadServices();
+            foreach ($rows as &$r) {
+                $r['file_attachments'] = $files->attachmentsFor($r['multiple_node_id'] ?? null);
+            }
+            unset($r);
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashFundService::fetchClosures ' . $e->getMessage());
+
+            return $this->fail('Failed to load the closure requests.');
+        }
+    }
+
+    /**
+     * Step 2 of the closure flow. Body: { reason, multiple_node_id (the authority document batch) }. The fund must be Active /
+     * Acknowledged and have no pending request; it is moved to FOR_CLOSURE and its previous status is kept for a rejection.
+     */
+    public function requestClosure(int|string $fundId, array $body, ?int $userId = null): array
+    {
+        $inTransaction = false;
+        try {
+            $fundId = (int) $fundId;
+            $reason = trim((string) ($body['reason'] ?? ''));
+            $node = trim((string) ($body['multiple_node_id'] ?? ''));
+            if ($reason === '') {
+                return $this->fail('Indicate the reason for closing the fund.');
+            }
+            if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $node)) {
+                return $this->fail('Attach the authority for the closure.');
+            }
+
+            $fund = App\ExecuteRow(
+                "SELECT pcf.petty_cash_fund_id, pcf.pcf_number, st.status_code
+                 FROM {$this->table} pcf LEFT JOIN {$this->tableStatus} st ON st.id = pcf.status_id
+                 WHERE pcf.petty_cash_fund_id = {$fundId} AND pcf.deleted_at IS NULL",
+                'DB'
+            );
+            if (!$fund) {
+                return $this->fail("Petty cash fund #{$fundId} not found.");
+            }
+            $current = strtoupper((string) $fund['status_code']);
+            if (!in_array($current, [self::STATUS_ACTIVE, self::STATUS_ACKNOWLEDGED], true)) {
+                return $this->fail($current === self::STATUS_FOR_CLOSURE
+                    ? 'This fund already has a closure request.'
+                    : 'Only an Active or Acknowledged fund can be closed (this one is ' . ($current ?: 'without a status') . ').');
+            }
+            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableClosure} WHERE petty_cash_fund_id = {$fundId} AND status = 'PENDING'", 'DB') > 0) {
+                return $this->fail('This fund already has a pending closure request.');
+            }
+            $forClosureId = $this->statusIdByCode(self::STATUS_FOR_CLOSURE);
+            if ($forClosureId === null) {
+                return $this->fail('The "For Closure" status is not set up — run "04 - seed_data/51 - petty_cash_fund_for_closure_status.sql".');
+            }
+
+            App\Execute('BEGIN', 'DB');
+            $inTransaction = true;
+            $closureNo = $this->nextClosureNumber();
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->tableClosure} (closure_no, petty_cash_fund_id, reason, multiple_node_id, status, previous_status_code)
+                 VALUES (" . $this->str($closureNo) . ", {$fundId}, " . $this->str($reason) . ', ' . $this->str($node) . "::uuid, 'PENDING', "
+                    . $this->str($current) . ')
+                 RETURNING closure_id',
+                'DB'
+            );
+            if (!$row) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return $this->fail('Failed to file the closure request.');
+            }
+            App\Execute("UPDATE {$this->table} SET status_id = {$forClosureId}, updated_at = CURRENT_TIMESTAMP WHERE petty_cash_fund_id = {$fundId}", 'DB');
+            App\Execute('COMMIT', 'DB');
+            $inTransaction = false;
+
+            GlobalService::logStatusChange('petty_cash_fund_closure', (int) $row['closure_id'], 'PENDING', $userId, $reason);
+            GlobalService::logStatusChange(self::STATUS_FOR, $fundId, self::STATUS_FOR_CLOSURE, $userId, $reason);
+
+            return ['success' => true, 'message' => "Closure request {$closureNo} filed — {$fund['pcf_number']} is now For Closure.",
+                'closure_id' => (int) $row['closure_id'], 'closure_no' => $closureNo];
+        } catch (\Throwable $e) {
+            if ($inTransaction) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $ignored) {
+                }
+            }
+            App\LogError('PettyCashFundService::requestClosure ' . $e->getMessage());
+
+            return $this->fail('Failed to file the closure request.');
+        }
+    }
+
+    /**
+     * Step 3 of the closure flow. $action is 'approve' (the fund becomes CLOSED — refused while it still has PCVs not yet liquidated)
+     * or 'reject' (remarks required; the fund returns to the status it had before the request).
+     */
+    public function reviewClosure(int|string $closureId, string $action, ?string $remarks = null, ?int $userId = null): array
+    {
+        try {
+            $closureId = (int) $closureId;
+            $action = strtolower(trim($action));
+            $remarks = trim((string) $remarks);
+            if (!in_array($action, ['approve', 'reject'], true)) {
+                return $this->fail('Choose approve or reject.');
+            }
+            $req = App\ExecuteRow(
+                "SELECT c.closure_id, c.closure_no, c.petty_cash_fund_id, c.status, c.previous_status_code, pcf.pcf_number
+                 FROM {$this->tableClosure} c JOIN {$this->table} pcf ON pcf.petty_cash_fund_id = c.petty_cash_fund_id
+                 WHERE c.closure_id = {$closureId}",
+                'DB'
+            );
+            if (!$req) {
+                return $this->fail("Closure request #{$closureId} not found.");
+            }
+            if (strtoupper((string) $req['status']) !== 'PENDING') {
+                return $this->fail('This closure request has already been ' . strtolower((string) $req['status']) . '.');
+            }
+            $fundId = (int) $req['petty_cash_fund_id'];
+
+            if ($action === 'reject') {
+                if ($remarks === '') {
+                    return $this->fail('Remarks are required to reject a closure request.');
+                }
+                $restore = in_array($req['previous_status_code'], [self::STATUS_ACTIVE, self::STATUS_ACKNOWLEDGED], true) ? $req['previous_status_code'] : self::STATUS_ACTIVE;
+                $statusId = $this->statusIdByCode($restore);
+                $newCode = $restore;
+                $newStatus = 'REJECTED';
+            } else {
+                $open = (int) App\ExecuteScalar(
+                    "SELECT COUNT(*) FROM fims.petty_cash_vouchers pcv JOIN {$this->tableStatus} pst ON pst.id = pcv.status_id
+                     WHERE pcv.petty_cash_fund_id = {$fundId} AND pcv.deleted_at IS NULL AND pst.status_code = 'ISSUED'",
+                    'DB'
+                );
+                if ($open > 0) {
+                    return $this->fail("The fund still has {$open} petty cash voucher(s) not yet liquidated — liquidate them before approving the closure.");
+                }
+                $statusId = $this->statusIdByCode(self::STATUS_CLOSED);
+                $newCode = self::STATUS_CLOSED;
+                $newStatus = 'APPROVED';
+            }
+            if ($statusId === null) {
+                return $this->fail("The \"{$newCode}\" status is not defined for petty cash funds.");
+            }
+
+            App\Execute("UPDATE {$this->tableClosure} SET status = " . $this->str($newStatus) . " WHERE closure_id = {$closureId}", 'DB');
+            GlobalService::logStatusChange('petty_cash_fund_closure', $closureId, $newStatus, $userId, $remarks ?: null);
+            App\Execute("UPDATE {$this->table} SET status_id = {$statusId}, updated_at = CURRENT_TIMESTAMP WHERE petty_cash_fund_id = {$fundId}", 'DB');
+            GlobalService::logStatusChange(self::STATUS_FOR, $fundId, $newCode, $userId, $remarks ?: null);
+
+            return ['success' => true, 'message' => $action === 'approve'
+                ? "Closure approved — {$req['pcf_number']} is now Closed."
+                : "Closure rejected — {$req['pcf_number']} is back to " . $newCode . '.'];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashFundService::reviewClosure ' . $e->getMessage());
+
+            return $this->fail('Failed to review the closure request.');
+        }
+    }
+
+    // ───────────────────────── Fund adjustment (PCF Management) ─────────────────────────
+    // select a fund -> request (increase / decrease the authorized amount, reason, supporting documents) -> review: approve applies the
+    // new authorized amount (settlement_status then says what is due: FOR_DV for an increase, FOR_RETURN of the excess cash for a
+    // decrease), reject changes nothing. Table: "01 - table/67".
+
+    private string $tableAdjustment = 'fims.petty_cash_fund_adjustments';
+
+    private function nextAdjustmentNumber(): string
+    {
+        App\ExecuteScalar("SELECT pg_advisory_xact_lock(hashtext('fims.petty_cash_fund_adjustments.adjustment_no'))", 'DB');
+
+        $prefix = 'PCA-' . date('Y') . '-';
+        $len = strlen($prefix);
+        $last = (int) App\ExecuteScalar(
+            "SELECT COALESCE(MAX(CASE WHEN SUBSTRING(adjustment_no FROM " . ($len + 1) . ") ~ '^[0-9]{1,6}$'
+                                      THEN CAST(SUBSTRING(adjustment_no FROM " . ($len + 1) . ") AS INTEGER) END), 0)
+             FROM {$this->tableAdjustment} WHERE LEFT(adjustment_no, {$len}) = " . $this->str($prefix),
+            'DB'
+        );
+
+        return $prefix . str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /** Adjustment requests, newest first — every fund's, or one fund's. Each carries its supporting documents. */
+    public function fetchAdjustments(?int $fundId = null): array
+    {
+        try {
+            $where = $fundId ? 'a.petty_cash_fund_id = ' . (int) $fundId : 'TRUE';
+            $rows = App\ExecuteRows(
+                "SELECT a.adjustment_id, a.adjustment_no, a.petty_cash_fund_id, a.adjustment_type, a.current_amount, a.new_amount, a.amount,
+                        a.reason, a.multiple_node_id, a.status, a.settlement_status,
+                        (SELECT l.changed_at FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_adjustment' AND l.record_id = a.adjustment_id::text AND l.status = 'PENDING' ORDER BY l.status_change_log_id LIMIT 1) AS requested_at,
+                        (SELECT l.changed_by FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_adjustment' AND l.record_id = a.adjustment_id::text AND l.status = 'PENDING' ORDER BY l.status_change_log_id LIMIT 1) AS requested_by,
+                        (SELECT l.changed_at FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_adjustment' AND l.record_id = a.adjustment_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS reviewed_at,
+                        (SELECT l.changed_by FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_adjustment' AND l.record_id = a.adjustment_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS reviewed_by,
+                        (SELECT l.remarks FROM fims.status_change_log l WHERE l.status_for = 'petty_cash_fund_adjustment' AND l.record_id = a.adjustment_id::text AND l.status IN ('APPROVED', 'REJECTED') ORDER BY l.status_change_log_id DESC LIMIT 1) AS review_remarks,
+                        pcf.pcf_number, " . self::FULL_NAME_SQL . " AS officer_name
+                 FROM {$this->tableAdjustment} a
+                 JOIN {$this->table} pcf ON pcf.petty_cash_fund_id = a.petty_cash_fund_id
+                 JOIN {$this->tableOfficer} ao ON ao.accountable_officer_id = pcf.accountable_officer_id
+                 WHERE {$where}
+                 ORDER BY a.adjustment_id DESC",
+                'DB'
+            ) ?: [];
+
+            $files = new FileUploadServices();
+            foreach ($rows as &$r) {
+                $r['file_attachments'] = $files->attachmentsFor($r['multiple_node_id'] ?? null);
+            }
+            unset($r);
+
+            return ['success' => true, 'data' => $rows];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashFundService::fetchAdjustments ' . $e->getMessage());
+
+            return $this->fail('Failed to load the adjustment requests.');
+        }
+    }
+
+    /** The refusal for a requested new amount against the fund, or null: it must change the amount, and an increase stays within the custodian's accountability. */
+    private function adjustmentAmountError(array $fund, string $type, float $newAmount): ?string
+    {
+        $current = (float) $fund['authorized_amount'];
+        if ($newAmount < 0) {
+            return 'The new authorized amount cannot be negative.';
+        }
+        if ($type === 'INCREASE') {
+            if ($newAmount <= $current + 0.004) {
+                return 'An increase must raise the authorized amount above ' . number_format($current, 2) . '.';
+            }
+            $officer = $this->validateOfficer((int) $fund['accountable_officer_id']);
+
+            return $officer ? $this->ceilingError($officer, $newAmount) : 'The custodian is not in the Accountable Officer Registry.';
+        }
+        if ($newAmount >= $current - 0.004) {
+            return 'A decrease must lower the authorized amount below ' . number_format($current, 2) . '.';
+        }
+
+        return null;
+    }
+
+    /** Step 2 of the adjustment flow. Body: { adjustment_type: INCREASE|DECREASE, new_amount, reason, multiple_node_id (supporting documents) }. */
+    public function requestAdjustment(int|string $fundId, array $body, ?int $userId = null): array
+    {
+        $inTransaction = false;
+        try {
+            $fundId = (int) $fundId;
+            $type = strtoupper(trim((string) ($body['adjustment_type'] ?? '')));
+            $reason = trim((string) ($body['reason'] ?? ''));
+            $node = trim((string) ($body['multiple_node_id'] ?? ''));
+            $newAmount = is_numeric($body['new_amount'] ?? null) ? round((float) $body['new_amount'], 2) : null;
+            if (!in_array($type, ['INCREASE', 'DECREASE'], true)) {
+                return $this->fail('Choose whether the fund is increased or decreased.');
+            }
+            if ($newAmount === null) {
+                return $this->fail('The new authorized amount is required.');
+            }
+            if ($reason === '') {
+                return $this->fail('Indicate the reason for the adjustment.');
+            }
+            if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $node)) {
+                return $this->fail('Attach the supporting documents for the adjustment.');
+            }
+
+            $fund = App\ExecuteRow(
+                "SELECT pcf.petty_cash_fund_id, pcf.pcf_number, pcf.authorized_amount, pcf.accountable_officer_id, st.status_code
+                 FROM {$this->table} pcf LEFT JOIN {$this->tableStatus} st ON st.id = pcf.status_id
+                 WHERE pcf.petty_cash_fund_id = {$fundId} AND pcf.deleted_at IS NULL",
+                'DB'
+            );
+            if (!$fund) {
+                return $this->fail("Petty cash fund #{$fundId} not found.");
+            }
+            if (!in_array(strtoupper((string) $fund['status_code']), [self::STATUS_ACTIVE, self::STATUS_ACKNOWLEDGED], true)) {
+                return $this->fail('Only an Active or Acknowledged fund can be adjusted (this one is ' . ($fund['status_code'] ?: 'without a status') . ').');
+            }
+            if ((int) App\ExecuteScalar("SELECT COUNT(*) FROM {$this->tableAdjustment} WHERE petty_cash_fund_id = {$fundId} AND status = 'PENDING'", 'DB') > 0) {
+                return $this->fail('This fund already has a pending adjustment request.');
+            }
+            if ($err = $this->adjustmentAmountError($fund, $type, $newAmount)) {
+                return $this->fail($err);
+            }
+            $current = round((float) $fund['authorized_amount'], 2);
+            $diff = round(abs($newAmount - $current), 2);
+
+            App\Execute('BEGIN', 'DB');
+            $inTransaction = true;
+            $no = $this->nextAdjustmentNumber();
+            $row = App\ExecuteRow(
+                "INSERT INTO {$this->tableAdjustment}
+                    (adjustment_no, petty_cash_fund_id, adjustment_type, current_amount, new_amount, amount, reason, multiple_node_id, status)
+                 VALUES (" . $this->str($no) . ", {$fundId}, " . $this->str($type) . ", {$current}, {$newAmount}, {$diff}, " . $this->str($reason) . ', '
+                    . $this->str($node) . "::uuid, 'PENDING')
+                 RETURNING adjustment_id",
+                'DB'
+            );
+            if (!$row) {
+                App\Execute('ROLLBACK', 'DB');
+
+                return $this->fail('Failed to file the adjustment request.');
+            }
+            App\Execute('COMMIT', 'DB');
+            $inTransaction = false;
+
+            GlobalService::logStatusChange('petty_cash_fund_adjustment', (int) $row['adjustment_id'], 'PENDING', $userId, $reason);
+
+            return ['success' => true, 'message' => "Adjustment request {$no} filed for {$fund['pcf_number']}.", 'adjustment_id' => (int) $row['adjustment_id'], 'adjustment_no' => $no];
+        } catch (\Throwable $e) {
+            if ($inTransaction) {
+                try {
+                    App\Execute('ROLLBACK', 'DB');
+                } catch (\Throwable $ignored) {
+                }
+            }
+            App\LogError('PettyCashFundService::requestAdjustment ' . $e->getMessage());
+
+            return $this->fail('Failed to file the adjustment request.');
+        }
+    }
+
+    /** Step 3 of the adjustment flow: $action 'approve' (re-validates, applies the new authorized amount) or 'reject' (remarks required). */
+    public function reviewAdjustment(int|string $adjustmentId, string $action, ?string $remarks = null, ?int $userId = null): array
+    {
+        try {
+            $adjustmentId = (int) $adjustmentId;
+            $action = strtolower(trim($action));
+            $remarks = trim((string) $remarks);
+            if (!in_array($action, ['approve', 'reject'], true)) {
+                return $this->fail('Choose approve or reject.');
+            }
+            $req = App\ExecuteRow(
+                "SELECT a.adjustment_id, a.adjustment_no, a.petty_cash_fund_id, a.adjustment_type, a.new_amount, a.status,
+                        pcf.pcf_number, pcf.authorized_amount, pcf.accountable_officer_id, st.status_code
+                 FROM {$this->tableAdjustment} a
+                 JOIN {$this->table} pcf ON pcf.petty_cash_fund_id = a.petty_cash_fund_id
+                 LEFT JOIN {$this->tableStatus} st ON st.id = pcf.status_id
+                 WHERE a.adjustment_id = {$adjustmentId}",
+                'DB'
+            );
+            if (!$req) {
+                return $this->fail("Adjustment request #{$adjustmentId} not found.");
+            }
+            if (strtoupper((string) $req['status']) !== 'PENDING') {
+                return $this->fail('This adjustment request has already been ' . strtolower((string) $req['status']) . '.');
+            }
+
+            if ($action === 'reject') {
+                if ($remarks === '') {
+                    return $this->fail('Remarks are required to reject an adjustment request.');
+                }
+                App\Execute("UPDATE {$this->tableAdjustment} SET status = 'REJECTED' WHERE adjustment_id = {$adjustmentId}", 'DB');
+                GlobalService::logStatusChange('petty_cash_fund_adjustment', $adjustmentId, 'REJECTED', $userId, $remarks);
+
+                return ['success' => true, 'message' => "Adjustment {$req['adjustment_no']} rejected."];
+            }
+
+            // Approve: validated again against the fund as it is NOW (it may have changed, or been put For Closure, since the request).
+            if (!in_array(strtoupper((string) $req['status_code']), [self::STATUS_ACTIVE, self::STATUS_ACKNOWLEDGED], true)) {
+                return $this->fail('The fund is ' . ($req['status_code'] ?: 'without a status') . ' now — it can no longer be adjusted.');
+            }
+            $type = (string) $req['adjustment_type'];
+            $newAmount = round((float) $req['new_amount'], 2);
+            if ($err = $this->adjustmentAmountError($req, $type, $newAmount)) {
+                return $this->fail($err);
+            }
+            $settlement = $type === 'INCREASE' ? 'FOR_DV' : 'FOR_RETURN';
+            $fundId = (int) $req['petty_cash_fund_id'];
+            App\Execute("UPDATE {$this->table} SET authorized_amount = {$newAmount}, updated_at = CURRENT_TIMESTAMP WHERE petty_cash_fund_id = {$fundId}", 'DB');
+            App\Execute("UPDATE {$this->tableAdjustment} SET status = 'APPROVED', settlement_status = " . $this->str($settlement) . " WHERE adjustment_id = {$adjustmentId}", 'DB');
+            GlobalService::logStatusChange('petty_cash_fund_adjustment', $adjustmentId, 'APPROVED', $userId, $remarks ?: null);
+
+            return ['success' => true, 'message' => "Adjustment {$req['adjustment_no']} approved — {$req['pcf_number']} is now authorized for " . number_format($newAmount, 2)
+                . ($type === 'INCREASE' ? '. A Disbursement Voucher is due for the additional amount.' : '. The custodian is to return the excess cash.')];
+        } catch (\Throwable $e) {
+            App\LogError('PettyCashFundService::reviewAdjustment ' . $e->getMessage());
+
+            return $this->fail('Failed to review the adjustment request.');
         }
     }
 

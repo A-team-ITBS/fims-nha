@@ -2828,7 +2828,7 @@ async function vf_openForRfa(allocationId) {
  * and a custodian is not a vendor — so they are left for the preparer rather than filled with the office's details
  * standing in for the person's.
  */
-async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
+async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '', repId = 0) {
     window.PagePreloader?.show();
     let fund;
     try {
@@ -2841,6 +2841,26 @@ async function vf_openForPcf(fundId, repFrom = '', repTo = '', repPcvs = '') {
         window.PagePreloader?.hide();
     }
 
+    // A saved replenishment: the DV draws on the RFA raised FOR IT (the fund's own establishment RFA was used up by the funding DV).
+    let rep = null;
+    if (Number(repId) > 0) {
+        try {
+            rep = (await vf_getJson('petty-cash-vouchers/replenishments/' + Number(repId))).data || null;
+        } catch (e) {
+            await vf_open(0);
+            vf_showErrors([e.message]);
+            return;
+        }
+        if (!rep || !rep.allocation_id) {
+            await vf_open(0);
+            vf_showErrors([`Replenishment ${rep?.replenishment_no || '#' + Number(repId)} has no RFA yet \u2014 use "Create RFA" in the Replenish window first.`]);
+            return;
+        }
+        if (!await vf_openForRfa(rep.allocation_id)) return;
+        if (fund.officer_name && !$vf('vf-claimant').value.trim()) $vf('vf-claimant').value = fund.officer_name;
+        vf_applyReplenishmentRecord(rep, fund);
+        return;
+    }
     if (!fund.allocation_id) {
         await vf_open(0);
         vf_showErrors([`Petty cash fund ${fund.pcf_number || '#' + Number(fundId)} has no RFA yet — raise one from the registry first.`]);
@@ -2875,6 +2895,20 @@ async function vf_applyReplenishment(fund, from, to, pcvIds = '') {
     } catch (e) {
         vf_showErrors([e.message]);
     }
+}
+
+/** The DV of a saved replenishment record: amount = what its PCVs actually cost, particulars say what is being replenished. */
+function vf_applyReplenishmentRecord(rep, fund) {
+    const amount = Number(rep.total_amount) || 0;
+    if (amount <= 0) { vf_showErrors(['This replenishment has no amount to pay.']); return; }
+    const fmt = iso => new Date(String(iso).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
+    const n = (rep.pcv_ids || []).length;
+    $vf('vf-particulars').value = `To replenishment of the Petty Cash Fund ${rep.pcf_number || fund.pcf_number || ''} (${rep.replenishment_no}) for the expenses incurred from ${fmt(rep.period_from)} to ${fmt(rep.period_to)}`
+        + ` (${n} liquidated PCV${n === 1 ? '' : 's'}).`;
+    $vf('vf-gross').value = vf_fmtMoneyVal(amount);
+    vf_lineAmounts = null;
+    vf_renderRfaBreakdown();
+    vf_recalc();
 }
 
 /** Payroll Management's "Create DV" (Voucher?payroll={id}): a new DV with that imported month already picked. */

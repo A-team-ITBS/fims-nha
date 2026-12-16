@@ -124,6 +124,7 @@ class LiquidationVoucherService
             if (!$row) {
                 return $this->fail($notFound);
             }
+            $row['file_attachments'] = (new FileUploadServices())->attachmentsFor($row['multiple_node_id'] ?? null);
             $row['lines'] = App\ExecuteRows(
                 "SELECT line_no, expense_name, account_code, account_title, amount_granted AS granted, actual_amount AS actual, doc_type, doc_no, doc_date
                  FROM {$this->tableItem} WHERE liquidation_voucher_id = " . (int) $row['liquidation_voucher_id'] . ' ORDER BY line_no',
@@ -296,13 +297,20 @@ class LiquidationVoucherService
             }
             $received = $returned && !empty($body['return_received']);
 
+            // Supporting documents: the upload batch the form registered (POST /upload/multi-upload), if any.
+            $node = trim((string) ($body['multiple_node_id'] ?? ''));
+            if ($node !== '' && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $node)) {
+                return $this->fail('The supporting documents batch is not valid.');
+            }
+
             $lvNo = $this->nextLvNumber();
             App\Execute(
                 "INSERT INTO {$this->table}
                     (lv_number, source_type, source_id, amount_granted, total_amount_paid, excess_cash, additional_reimbursement,
-                     amount_returned, returned_date, return_received, liquidated_by_name, liquidated_by_position, created_by)
+                     amount_returned, returned_date, return_received, multiple_node_id, liquidated_by_name, liquidated_by_position, created_by)
                  VALUES (" . $this->str($lvNo) . ", 'PCV', {$sourceId}, {$granted}, {$paid}, {$excess}, {$additional}, "
                 . ($returned !== null ? $returned : 'NULL') . ', ' . $this->dateOrNull($returnDate) . ', ' . ($received ? 'TRUE' : 'FALSE') . ', '
+                . ($node !== '' ? $this->str($node) . '::uuid' : 'NULL') . ', '
                 . $this->strOrNull($body['liquidated_by_name'] ?? null) . ', ' . $this->strOrNull($body['liquidated_by_position'] ?? null) . ', '
                 . ($userId !== null ? $userId : 'NULL') . ')',
                 'DB'
