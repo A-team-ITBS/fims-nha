@@ -787,7 +787,9 @@ async function amp_submitJev(active) {
         return;
     }
 
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(rc.delivery_date || '')) ? rc.delivery_date : new Date().toISOString().slice(0, 10);
+    // the JEV is dated the day it is submitted (today, local time) — NOT the delivery date, which may be edited/back-dated
+    const now  = new Date();
+    const date = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
     const body = {
         po_number         : amp_pf.po,
         dr_number         : rc.dr_number,

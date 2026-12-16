@@ -208,6 +208,7 @@ There are two commands, kept apart on purpose:
 ```bash
 npm run sql-consolidated       # only WRITES _assets/sql-consolidated/ — never connects, never runs SQL
 npm run install-consolidated   # regenerates it, then RUNS it into a database you name
+npm run resurrect              # rebuilds the live database fresh but keeps its uac data (old one -> backup-fims-001)
 ```
 
 - `sql-consolidated` writes `by-phase/` (9 files, installer order) and `by-schema/` (`public`, `uac`,

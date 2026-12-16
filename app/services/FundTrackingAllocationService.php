@@ -18,7 +18,8 @@ use PHPMaker2024\FIMS as App;
  * PART 2 — fims.fund_tracking_allocation ("01 - table/61"): the projects a SARO is assigned to and what each gets.
  *   "Approved Budget (COB)" of a project = its Approved Amount on the COB for the SARO's fiscal year = the sum of budget_line_items.suggested_amount of the
  *   Approved budget requests that carry the project (CobService::sourcesAndUses(), the COB's own approved_amount — NOT the revised amount).
- *   Two caps hold whenever the projects are saved: a project's allocated amount may not be more than its Approved Budget, and the amounts of all the projects together may not be
+ *   Two caps hold whenever the projects are saved: a project's allocated amount may not be more than its Approved Budget — a project with NO Approved Budget on the COB for the year
+ *   has no cap (12-16: it used to be refused, "no Approved Budget … cannot be allocated any funds"), and the amounts of all the projects together may not be
  *   more than the SARO's own amount (FundTrackingServices::prepareSaroSave() passes strict = true, requireOne = true).
  *   The Allocated Amount itself is RECOMMENDED, NOT REQUIRED (12-08): a project can be saved with none (stored 0.00) and is then not checked against the COB;
  *   the caps only apply to the amounts that are given. At least one project is still needed.
@@ -155,7 +156,7 @@ class FundTrackingAllocationService
      * Validates the `allocations` of a request and makes the rows to save.
      *
      * @param mixed $allocations [{ project_code, allocated_amount }, …]
-     * @param bool  $strict      a save that holds the projects to the caps: every amount that is given (> 0) within the project's COB Approved Budget, and all of them within $sarAmount.
+     * @param bool  $strict      a save that holds the projects to the caps: every amount that is given (> 0) within the project's COB Approved Budget (a project with none has no cap), and all of them within $sarAmount.
      *                           An amount left blank / 0 is allowed (recommended, not required) and is not checked.
      * @param bool  $requireOne  at least one project
      * @param string $kind       'SARO' (the default) | 'TRUST' | 'NDRRMC' — the wording of the messages (the kind of the fund being saved)
@@ -251,10 +252,9 @@ class FundTrackingAllocationService
                     continue;   // assigned with no amount yet — nothing to hold to the COB
                 }
                 $cap = $budgets[$code]['approved'] ?? 0.0;
-                if ($cap <= 0) {
-                    return [null, "Project {$code} has no Approved Budget on the COB for FY {$fiscalYear}, so it cannot be allocated any funds."];
-                }
-                if (round($amt - $cap, 2) > 0) {
+                // A project with NO Approved Budget on the COB for this year (not on it, or 0.00) is not held to one — it has no cap (12-16, at the user's request; it used to be refused).
+                // A project that has one is still capped by it.
+                if ($cap > 0 && round($amt - $cap, 2) > 0) {
                     return [null, "Project {$code}: the allocated amount ".self::money($amt).' is more than its Approved Budget '.self::money($cap)." on the COB for FY {$fiscalYear}."];
                 }
                 $total += $amt;

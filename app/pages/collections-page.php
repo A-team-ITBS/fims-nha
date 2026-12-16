@@ -915,7 +915,9 @@ try {
                 b.account_name.toLowerCase().includes(q) || (b.bank_name || '').toLowerCase().includes(q)
             ) : bankAccounts).slice(0, 50);
             if (!matches.length) {
-                dropdown.innerHTML = '<div class="col-dd-empty">No matching banks</div>';
+                dropdown.innerHTML = '<div class="col-dd-empty">' + (bankAccounts.length
+                    ? 'No matching banks'
+                    : 'No bank accounts available. Deposits go to an active collection account linked to a Main Depository (set in Bank Management).') + '</div>';
             } else {
                 dropdown.innerHTML = matches.map(b =>
                     '<div class="col-dep-bank-item col-dd-item" data-id="' + b.bank_account_id + '">' +
@@ -1119,7 +1121,7 @@ try {
                     // means "this one day" (defaults to Period From), not an open-ended claim on
                     // collections dated after it. Without this, a later/newer collection sharing (or
                     // following) that date gets wrongly shown as "already deposited" too.
-                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null, reportId: parseInt(d.collection_report_id, 10) || 0 }; });
+                    .map(function (d) { return { from: d.period_from || null, to: d.period_to || d.period_from || null, reportId: parseInt(d.collection_report_id, 10) || 0, amount: parseFloat(d.amount) || 0 }; });
                 // "Already deposited" nets against every Deposit ever recorded for this Region/Office
                 // regardless of is_swept — see getUndepositedSummary()'s own comment for why the full
                 // collected-lines list below is still shown as-is (never hidden), only this summary
@@ -1158,14 +1160,29 @@ try {
     // A backdated collection (report_date inside an old Deposit's period) entered AFTER that
     // Deposit was recorded was never banked by it — so besides the date range, the Deposit's
     // report must also be newer than the collection's report (collection_report_id only grows).
-    function colDateAlreadyDeposited(d, collectionReportId) {
+    function colRangesCovering(d, collectionReportId) {
         const cid = parseInt(collectionReportId, 10) || 0;
-        return colDepositedRangesForRegion.some(function (r) {
+        return colDepositedRangesForRegion.filter(function (r) {
             if (cid && r.reportId && cid > r.reportId) return false;
             if (r.from && d < r.from) return false;
             if (r.to && d > r.to) return false;
             return true;
         });
+    }
+    // A date inside a Deposit's period only counts as deposited when that Deposit actually banked
+    // the period's collections: if the Deposits covering the line total LESS than the collections
+    // they cover (e.g. a backdated collection added after a smaller deposit), the line is still
+    // (partly) undeposited — shown as Undeposited, and not skipped by colSumCollectedForPeriod().
+    function colDateAlreadyDeposited(d, collectionReportId) {
+        const cover = colRangesCovering(d, collectionReportId);
+        if (!cover.length) return false;
+        const banked = cover.reduce(function (t, r) { return t + r.amount; }, 0);
+        const collected = colCollectedForRegion.reduce(function (t, l) {
+            if (!l.report_date) return t;
+            const lc = colRangesCovering(l.report_date, l.collection_report_id);
+            return lc.some(function (r) { return cover.indexOf(r) !== -1; }) ? t + (parseFloat(l.amount) || 0) : t;
+        }, 0);
+        return banked + 0.005 >= collected;
     }
 
     // Per-row status badge for the panel above — same "exact, not inferred" signal

@@ -243,19 +243,19 @@
       <phrase id="menutext" value="FAR Report" />
     </menu>
     <menu id="987">
-      <phrase id="menutext" value="FAR 1" />
+      <phrase id="menutext" value="Budget Status (FAR 1)" />
     </menu>
     <menu id="988">
-      <phrase id="menutext" value="FAR 1-A" />
+      <phrase id="menutext" value="Budget by Expense Type (FAR 1-A)" />
     </menu>
     <menu id="989">
-      <phrase id="menutext" value="FAR 3 " />
+      <phrase id="menutext" value="Aging of Obligations (FAR 3)" />
     </menu>
     <menu id="990">
-      <phrase id="menutext" value="FAR 4" />
+      <phrase id="menutext" value="Monthly Disbursements (FAR 4)" />
     </menu>
     <menu id="991">
-      <phrase id="menutext" value="FAR 5" />
+      <phrase id="menutext" value="Quarterly Revenues &amp; Receipts (FAR 5)" />
     </menu>
     <menu id="994">
       <phrase id="menutext" value="COB" />

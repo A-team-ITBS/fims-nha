@@ -135,6 +135,7 @@ and answer **yes** to recreating it.
 |---|---|
 | `npm run install-consolidated` | Regenerates the consolidated SQL and **runs it into a database you name** — a fresh install |
 | `npm run sql-consolidated` | Only **writes** `_assets/sql-consolidated/`. Never connects to a database |
+| `npm run resurrect` | Rebuilds the live database from the consolidated SQL **and keeps its `uac` data**: saves a backup file to `_backups/`, renames `fims` to `backup-fims-001` (left untouched), installs a new `fims`, copies the `uac` schema's data across. See [`_assets/sql/README.md`](_assets/sql/README.md) |
 | `npm run sql` | Runs the SQL sources one by one (`00 - public` → `00 - uac` → `01 - fims`); "only new" skips what `.sql_run_history.json` says already ran |
 | `npm run install-system` | The interactive installer: SQL, `composer install`, or both |
 | `npm run sql-reset` | Maintenance-folder SQL only — currently a no-op (there are no such files) |
