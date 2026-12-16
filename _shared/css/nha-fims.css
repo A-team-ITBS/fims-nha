@@ -156,6 +156,277 @@ body { font-family: var(--font-body); }
 .u-text-warning { color: var(--afims-warning-text, #7E6908) !important; }
 .u-text-white   { color: #FFFFFF !important; }
 
+/* word break / white space (u-break-words, u-nowrap and u-truncate are above) */
+.u-break-normal     { word-break: normal !important; overflow-wrap: normal !important; }
+.u-break-all        { word-break: break-all !important; }      /* break anywhere, e.g. a long reference no. / URL in a narrow cell */
+.u-break-keep       { word-break: keep-all !important; }
+.u-whitespace-normal { white-space: normal !important; }
+.u-pre-line         { white-space: pre-line !important; }       /* keep the line breaks of a typed remark / description */
+.u-pre-wrap         { white-space: pre-wrap !important; }
+
+/* display — to show / hide from JS use the hidden attribute, not a display class */
+.u-block        { display: block !important; }
+.u-inline-block { display: inline-block !important; }
+.u-inline       { display: inline !important; }
+.u-flex         { display: flex !important; }
+.u-inline-flex  { display: inline-flex !important; }
+.u-grid         { display: grid !important; }
+.u-inline-grid  { display: inline-grid !important; }
+.u-contents     { display: contents !important; }
+.u-hidden       { display: none !important; }
+/* the hidden attribute still hides an element that has a display utility */
+:is(.u-block, .u-inline-block, .u-inline, .u-flex, .u-inline-flex, .u-grid, .u-inline-grid, .u-contents)[hidden] { display: none !important; }
+
+/* flex direction / wrap / grow */
+.u-flex-row          { flex-direction: row !important; }
+.u-flex-col          { flex-direction: column !important; }
+.u-flex-row-reverse  { flex-direction: row-reverse !important; }
+.u-flex-col-reverse  { flex-direction: column-reverse !important; }
+.u-flex-wrap         { flex-wrap: wrap !important; }
+.u-flex-nowrap       { flex-wrap: nowrap !important; }
+.u-flex-wrap-reverse { flex-wrap: wrap-reverse !important; }
+.u-flex-1            { flex: 1 1 0% !important; min-width: 0 !important; }   /* take the free space; min-width 0 lets long text shrink */
+.u-flex-auto         { flex: 1 1 auto !important; }
+.u-flex-none         { flex: none !important; }
+.u-shrink-0          { flex-shrink: 0 !important; }
+.u-min-w-0           { min-width: 0 !important; }
+
+/* align-items / align-self (flex and grid) */
+.u-items-start    { align-items: flex-start !important; }
+.u-items-center   { align-items: center !important; }
+.u-items-end      { align-items: flex-end !important; }
+.u-items-baseline { align-items: baseline !important; }
+.u-items-stretch  { align-items: stretch !important; }
+.u-self-start     { align-self: flex-start !important; }
+.u-self-center    { align-self: center !important; }
+.u-self-end       { align-self: flex-end !important; }
+.u-self-stretch   { align-self: stretch !important; }
+
+/* justify-content (flex and grid) */
+.u-justify-start   { justify-content: flex-start !important; }
+.u-justify-center  { justify-content: center !important; }
+.u-justify-end     { justify-content: flex-end !important; }
+.u-justify-between { justify-content: space-between !important; }
+.u-justify-around  { justify-content: space-around !important; }
+.u-justify-evenly  { justify-content: space-evenly !important; }
+.u-place-center    { place-items: center !important; }
+
+/* gap (flex and grid) — the number is the size in px; u-gap-x-* is between columns, u-gap-y-* between rows */
+.u-gap-0  { gap: 0 !important; }
+.u-gap-2  { gap: 2px !important; }
+.u-gap-4  { gap: 4px !important; }
+.u-gap-6  { gap: 6px !important; }
+.u-gap-8  { gap: 8px !important; }
+.u-gap-10 { gap: 10px !important; }
+.u-gap-12 { gap: 12px !important; }
+.u-gap-14 { gap: 14px !important; }
+.u-gap-16 { gap: 16px !important; }
+.u-gap-20 { gap: 20px !important; }
+.u-gap-24 { gap: 24px !important; }
+.u-gap-x-4  { column-gap: 4px !important; }   .u-gap-y-4  { row-gap: 4px !important; }
+.u-gap-x-8  { column-gap: 8px !important; }   .u-gap-y-8  { row-gap: 8px !important; }
+.u-gap-x-12 { column-gap: 12px !important; }  .u-gap-y-12 { row-gap: 12px !important; }
+.u-gap-x-16 { column-gap: 16px !important; }  .u-gap-y-16 { row-gap: 16px !important; }
+.u-gap-x-20 { column-gap: 20px !important; }  .u-gap-y-20 { row-gap: 20px !important; }
+
+/* grid — use with u-grid. u-grid-cols-N: N equal columns (minmax(0, 1fr), so long content can't stretch one).
+   u-grid-fit-N: as many columns of at least N px as fit, so the grid wraps by itself on a narrow screen. */
+.u-grid-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+.u-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.u-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.u-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.u-grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+.u-grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+.u-grid-fit-160 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; }
+.u-grid-fit-200 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important; }
+.u-grid-fit-240 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)) !important; }
+.u-grid-fit-300 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important; }
+.u-col-span-2    { grid-column: span 2 / span 2 !important; }
+.u-col-span-3    { grid-column: span 3 / span 3 !important; }
+.u-col-span-full { grid-column: 1 / -1 !important; }
+/* on a phone the fixed column counts stack into one column */
+@media (max-width: 640px) {
+    :is(.u-grid-cols-2, .u-grid-cols-3, .u-grid-cols-4, .u-grid-cols-5, .u-grid-cols-6) { grid-template-columns: minmax(0, 1fr) !important; }
+    :is(.u-col-span-2, .u-col-span-3) { grid-column: 1 / -1 !important; }
+}
+
+/* margin / padding — the number is the size in px (same scale as u-gap-*).
+   u-m-* / u-p-* all sides, -t top, -r right, -b bottom, -l left, -x left + right, -y top + bottom.
+   e.g. u-mt-8, u-mb-0, u-px-12, u-py-6. u-m*-auto pushes an element (u-ml-auto: to the right of a flex row). */
+.u-m-0 { margin: 0 !important; }
+.u-m-2 { margin: 2px !important; }
+.u-m-4 { margin: 4px !important; }
+.u-m-6 { margin: 6px !important; }
+.u-m-8 { margin: 8px !important; }
+.u-m-10 { margin: 10px !important; }
+.u-m-12 { margin: 12px !important; }
+.u-m-14 { margin: 14px !important; }
+.u-m-16 { margin: 16px !important; }
+.u-m-20 { margin: 20px !important; }
+.u-m-24 { margin: 24px !important; }
+.u-m-32 { margin: 32px !important; }
+.u-mt-0 { margin-top: 0 !important; }
+.u-mt-2 { margin-top: 2px !important; }
+.u-mt-4 { margin-top: 4px !important; }
+.u-mt-6 { margin-top: 6px !important; }
+.u-mt-8 { margin-top: 8px !important; }
+.u-mt-10 { margin-top: 10px !important; }
+.u-mt-12 { margin-top: 12px !important; }
+.u-mt-14 { margin-top: 14px !important; }
+.u-mt-16 { margin-top: 16px !important; }
+.u-mt-20 { margin-top: 20px !important; }
+.u-mt-24 { margin-top: 24px !important; }
+.u-mt-32 { margin-top: 32px !important; }
+.u-mr-0 { margin-right: 0 !important; }
+.u-mr-2 { margin-right: 2px !important; }
+.u-mr-4 { margin-right: 4px !important; }
+.u-mr-6 { margin-right: 6px !important; }
+.u-mr-8 { margin-right: 8px !important; }
+.u-mr-10 { margin-right: 10px !important; }
+.u-mr-12 { margin-right: 12px !important; }
+.u-mr-14 { margin-right: 14px !important; }
+.u-mr-16 { margin-right: 16px !important; }
+.u-mr-20 { margin-right: 20px !important; }
+.u-mr-24 { margin-right: 24px !important; }
+.u-mr-32 { margin-right: 32px !important; }
+.u-mb-0 { margin-bottom: 0 !important; }
+.u-mb-2 { margin-bottom: 2px !important; }
+.u-mb-4 { margin-bottom: 4px !important; }
+.u-mb-6 { margin-bottom: 6px !important; }
+.u-mb-8 { margin-bottom: 8px !important; }
+.u-mb-10 { margin-bottom: 10px !important; }
+.u-mb-12 { margin-bottom: 12px !important; }
+.u-mb-14 { margin-bottom: 14px !important; }
+.u-mb-16 { margin-bottom: 16px !important; }
+.u-mb-20 { margin-bottom: 20px !important; }
+.u-mb-24 { margin-bottom: 24px !important; }
+.u-mb-32 { margin-bottom: 32px !important; }
+.u-ml-0 { margin-left: 0 !important; }
+.u-ml-2 { margin-left: 2px !important; }
+.u-ml-4 { margin-left: 4px !important; }
+.u-ml-6 { margin-left: 6px !important; }
+.u-ml-8 { margin-left: 8px !important; }
+.u-ml-10 { margin-left: 10px !important; }
+.u-ml-12 { margin-left: 12px !important; }
+.u-ml-14 { margin-left: 14px !important; }
+.u-ml-16 { margin-left: 16px !important; }
+.u-ml-20 { margin-left: 20px !important; }
+.u-ml-24 { margin-left: 24px !important; }
+.u-ml-32 { margin-left: 32px !important; }
+.u-mx-0 { margin-left: 0 !important; margin-right: 0 !important; }
+.u-mx-2 { margin-left: 2px !important; margin-right: 2px !important; }
+.u-mx-4 { margin-left: 4px !important; margin-right: 4px !important; }
+.u-mx-6 { margin-left: 6px !important; margin-right: 6px !important; }
+.u-mx-8 { margin-left: 8px !important; margin-right: 8px !important; }
+.u-mx-10 { margin-left: 10px !important; margin-right: 10px !important; }
+.u-mx-12 { margin-left: 12px !important; margin-right: 12px !important; }
+.u-mx-14 { margin-left: 14px !important; margin-right: 14px !important; }
+.u-mx-16 { margin-left: 16px !important; margin-right: 16px !important; }
+.u-mx-20 { margin-left: 20px !important; margin-right: 20px !important; }
+.u-mx-24 { margin-left: 24px !important; margin-right: 24px !important; }
+.u-mx-32 { margin-left: 32px !important; margin-right: 32px !important; }
+.u-my-0 { margin-top: 0 !important; margin-bottom: 0 !important; }
+.u-my-2 { margin-top: 2px !important; margin-bottom: 2px !important; }
+.u-my-4 { margin-top: 4px !important; margin-bottom: 4px !important; }
+.u-my-6 { margin-top: 6px !important; margin-bottom: 6px !important; }
+.u-my-8 { margin-top: 8px !important; margin-bottom: 8px !important; }
+.u-my-10 { margin-top: 10px !important; margin-bottom: 10px !important; }
+.u-my-12 { margin-top: 12px !important; margin-bottom: 12px !important; }
+.u-my-14 { margin-top: 14px !important; margin-bottom: 14px !important; }
+.u-my-16 { margin-top: 16px !important; margin-bottom: 16px !important; }
+.u-my-20 { margin-top: 20px !important; margin-bottom: 20px !important; }
+.u-my-24 { margin-top: 24px !important; margin-bottom: 24px !important; }
+.u-my-32 { margin-top: 32px !important; margin-bottom: 32px !important; }
+.u-m-auto  { margin: auto !important; }
+.u-mx-auto { margin-left: auto !important; margin-right: auto !important; }
+.u-ml-auto { margin-left: auto !important; }
+.u-mr-auto { margin-right: auto !important; }
+.u-mt-auto { margin-top: auto !important; }
+.u-p-0 { padding: 0 !important; }
+.u-p-2 { padding: 2px !important; }
+.u-p-4 { padding: 4px !important; }
+.u-p-6 { padding: 6px !important; }
+.u-p-8 { padding: 8px !important; }
+.u-p-10 { padding: 10px !important; }
+.u-p-12 { padding: 12px !important; }
+.u-p-14 { padding: 14px !important; }
+.u-p-16 { padding: 16px !important; }
+.u-p-20 { padding: 20px !important; }
+.u-p-24 { padding: 24px !important; }
+.u-p-32 { padding: 32px !important; }
+.u-pt-0 { padding-top: 0 !important; }
+.u-pt-2 { padding-top: 2px !important; }
+.u-pt-4 { padding-top: 4px !important; }
+.u-pt-6 { padding-top: 6px !important; }
+.u-pt-8 { padding-top: 8px !important; }
+.u-pt-10 { padding-top: 10px !important; }
+.u-pt-12 { padding-top: 12px !important; }
+.u-pt-14 { padding-top: 14px !important; }
+.u-pt-16 { padding-top: 16px !important; }
+.u-pt-20 { padding-top: 20px !important; }
+.u-pt-24 { padding-top: 24px !important; }
+.u-pt-32 { padding-top: 32px !important; }
+.u-pr-0 { padding-right: 0 !important; }
+.u-pr-2 { padding-right: 2px !important; }
+.u-pr-4 { padding-right: 4px !important; }
+.u-pr-6 { padding-right: 6px !important; }
+.u-pr-8 { padding-right: 8px !important; }
+.u-pr-10 { padding-right: 10px !important; }
+.u-pr-12 { padding-right: 12px !important; }
+.u-pr-14 { padding-right: 14px !important; }
+.u-pr-16 { padding-right: 16px !important; }
+.u-pr-20 { padding-right: 20px !important; }
+.u-pr-24 { padding-right: 24px !important; }
+.u-pr-32 { padding-right: 32px !important; }
+.u-pb-0 { padding-bottom: 0 !important; }
+.u-pb-2 { padding-bottom: 2px !important; }
+.u-pb-4 { padding-bottom: 4px !important; }
+.u-pb-6 { padding-bottom: 6px !important; }
+.u-pb-8 { padding-bottom: 8px !important; }
+.u-pb-10 { padding-bottom: 10px !important; }
+.u-pb-12 { padding-bottom: 12px !important; }
+.u-pb-14 { padding-bottom: 14px !important; }
+.u-pb-16 { padding-bottom: 16px !important; }
+.u-pb-20 { padding-bottom: 20px !important; }
+.u-pb-24 { padding-bottom: 24px !important; }
+.u-pb-32 { padding-bottom: 32px !important; }
+.u-pl-0 { padding-left: 0 !important; }
+.u-pl-2 { padding-left: 2px !important; }
+.u-pl-4 { padding-left: 4px !important; }
+.u-pl-6 { padding-left: 6px !important; }
+.u-pl-8 { padding-left: 8px !important; }
+.u-pl-10 { padding-left: 10px !important; }
+.u-pl-12 { padding-left: 12px !important; }
+.u-pl-14 { padding-left: 14px !important; }
+.u-pl-16 { padding-left: 16px !important; }
+.u-pl-20 { padding-left: 20px !important; }
+.u-pl-24 { padding-left: 24px !important; }
+.u-pl-32 { padding-left: 32px !important; }
+.u-px-0 { padding-left: 0 !important; padding-right: 0 !important; }
+.u-px-2 { padding-left: 2px !important; padding-right: 2px !important; }
+.u-px-4 { padding-left: 4px !important; padding-right: 4px !important; }
+.u-px-6 { padding-left: 6px !important; padding-right: 6px !important; }
+.u-px-8 { padding-left: 8px !important; padding-right: 8px !important; }
+.u-px-10 { padding-left: 10px !important; padding-right: 10px !important; }
+.u-px-12 { padding-left: 12px !important; padding-right: 12px !important; }
+.u-px-14 { padding-left: 14px !important; padding-right: 14px !important; }
+.u-px-16 { padding-left: 16px !important; padding-right: 16px !important; }
+.u-px-20 { padding-left: 20px !important; padding-right: 20px !important; }
+.u-px-24 { padding-left: 24px !important; padding-right: 24px !important; }
+.u-px-32 { padding-left: 32px !important; padding-right: 32px !important; }
+.u-py-0 { padding-top: 0 !important; padding-bottom: 0 !important; }
+.u-py-2 { padding-top: 2px !important; padding-bottom: 2px !important; }
+.u-py-4 { padding-top: 4px !important; padding-bottom: 4px !important; }
+.u-py-6 { padding-top: 6px !important; padding-bottom: 6px !important; }
+.u-py-8 { padding-top: 8px !important; padding-bottom: 8px !important; }
+.u-py-10 { padding-top: 10px !important; padding-bottom: 10px !important; }
+.u-py-12 { padding-top: 12px !important; padding-bottom: 12px !important; }
+.u-py-14 { padding-top: 14px !important; padding-bottom: 14px !important; }
+.u-py-16 { padding-top: 16px !important; padding-bottom: 16px !important; }
+.u-py-20 { padding-top: 20px !important; padding-bottom: 20px !important; }
+.u-py-24 { padding-top: 24px !important; padding-bottom: 24px !important; }
+.u-py-32 { padding-top: 32px !important; padding-bottom: 32px !important; }
+
 /* ── 5. Modal size utilities (u-modal-*) ─────────────────────────────────────
    Put the class on the modal's box — .nha-modal, .fims-modal-dialog, .modal-dialog or a hand-built card such as
    #vnd-card. Responsive widths:
@@ -5486,6 +5757,10 @@ textarea.fims-form-control   { resize: vertical; }
   margin-bottom: 22px;
   box-shadow: var(--fims-shadow-sm);
 }
+/* a filter toolbar panel sitting on top of its table panel, so the two read as one box:
+   <div class="fims-table-panel fims-panel-top"> (toolbar) then <div class="fims-table-panel fims-panel-square"> (table) */
+.fims-table-panel.fims-panel-top    { border-radius: var(--fims-radius-lg) var(--fims-radius-lg) 0 0; border-bottom: none; margin-bottom: 0; }
+.fims-table-panel.fims-panel-square { border-radius: 0; }
 .fims-toolbar {
   display: flex;
   align-items: center;
@@ -5721,6 +5996,18 @@ textarea.fims-form-control   { resize: vertical; }
   transition: background .15s, color .15s;
 }
 .fims-modal-close:hover { background: var(--fims-red-bg); color: var(--fims-red); }
+/* boxed close "×" for a fims-modal header: the shape of .nha-modal-close (28px box, 1px border, 6px corners), in the light
+   header's colours; in dark mode the same white-on-navy look as .nha-modal-close.
+   <button class="fims-modal-close fims-modal-x" aria-label="Close">&times;</button> */
+.fims-modal-close.fims-modal-x {
+  width: 28px; height: 28px; padding: 0; line-height: 1;
+  border: 1px solid var(--afims-border-strong, #C9D3DD); border-radius: 6px;
+  background: var(--afims-surface, #FFFFFF); color: var(--afims-text, #1A1B21); opacity: .8;
+}
+.fims-modal-close.fims-modal-x:hover { opacity: 1; background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-text, #1A1B21); }
+html.afims-dark[data-bs-theme="dark"] .fims-modal-close.fims-modal-x {
+  background: color-mix(in srgb, #FFFFFF 15%, transparent); border-color: rgba(255,255,255,.25); color: var(--afims-pure-white, #FFFFFF);
+}
 
 /* Body — scrollable vertically, never horizontally */
 .fims-modal-body {

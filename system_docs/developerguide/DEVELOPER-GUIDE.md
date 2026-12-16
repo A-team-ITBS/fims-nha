@@ -263,6 +263,46 @@ the opt-in `.nha-legacy` form kit → token wiring.
   `app-page-header` (banner), `nha-filters`, `nha-tbl`, `nha-sc` (KPI cards), `nha-bdg`, `nha-btn-*`,
   `nha-overlay` / `nha-modal`. The class list is in the comment above section 6 of the file.
 - Use the **type scale** and **`u-` utilities** instead of hard-coded `font-size` / `font-weight` / `font-family`.
+- **REQUIRED: put a class from `nha-fims.css` on the element — don't write the variable in a page rule.** When an
+  element needs a font size, weight, line height, letter spacing, case, text colour, alignment, layout (display /
+  flex / gap / grid), margin or padding, add the **`u-` class** for it in the markup (or in the HTML the script
+  builds). Writing the same thing as a page rule with a variable is not allowed when a class exists:
+
+  | Don't (page `<style>`) | Do (class on the element) |
+  |---|---|
+  | `#x-root .x-note { font-size: var(--fs-sm); }` | `<p class="u-text-sm">` |
+  | `#x-root .x-name { font-weight: var(--fw-semibold); }` | `<div class="u-font-semibold">` |
+  | `#x-root .x-hint { font-size: var(--fs-xs); color: var(--afims-text-muted); text-transform: uppercase; letter-spacing: var(--ls-wide); }` | `<span class="u-text-xs u-text-muted u-uppercase u-tracking-wide">` |
+  | `#x-root .x-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }` | `<div class="u-flex u-items-center u-gap-8 u-mt-12">` |
+  | `#x-root .x-box { padding: 10px 14px; }` | `<div class="u-px-14 u-py-10">` |
+
+  The **variables** (`--fs-*`, `--fw-*`, `--lh-*`, `--ls-*`, `--font-*`, colour tokens) are only for the rules that
+  can't be a class on the element:
+  - a **state or part** a class can't reach: `:hover`, `:focus`, `::before`, `::placeholder`, `[aria-expanded="true"]`,
+    a dark-mode override (`html.afims-dark[data-bs-theme="dark"] …`);
+  - markup the page doesn't write: a shared include, PHPMaker output, a third-party widget;
+  - a **table cell's font size**: `_shared/js/custom.js` sizes every `td` / `th` from the user's text-size setting,
+    so don't put `u-text-*` on a `<td>` / `<th>`. Put it on a `<span>` inside the cell instead;
+  - a property with no utility (a border, background, radius, shadow, an exact width or column template, position).
+    Such a page rule keeps only those properties; the font size, spacing and layout of the same element still go as
+    `u-` classes in the markup.
+- **REQUIRED: the font family comes from `nha-fims.css` only — a page never sets its own.** The three fonts are
+  defined once, as tokens in `nha-fims.css` §2, and the body, the page roots and the titles already get them, so
+  most elements need **no `font-family` at all** (it is inherited).
+  - Where an element must switch font, use a class: `u-font-body`, `u-font-heading`, `u-font-mono`, or a shared
+    component that already has it (`nha-mono`, `nha-code`, `amt-cell` …).
+  - In a page `<style>` that truly needs it, write only the token: `font-family: var(--font-body)`,
+    `var(--font-heading)` or `var(--font-mono)` (inside `.nha-root` also `var(--font)` / `var(--mono)`).
+  - **Never write a font name** — `'IBM Plex Sans', sans-serif`, `"IBM Plex Mono", monospace`, `Arial`,
+    `monospace`, `inherit` copies of the body font … — in a page `<style>`, an inline `style="…"`, or a style set
+    from JavaScript. Don't `<link>` or `@import` a font from a page either.
+  - The only exception is a **print / PDF window** opened with `window.open()` or an `<iframe>`: it is a separate
+    document that doesn't load `nha-fims.css`, so its own print CSS may name the fonts.
+- **Layout comes from the `u-` layout utilities, not page CSS.** `display`, `flex-direction`, `flex-wrap`,
+  `align-items`, `justify-content`, `gap`, simple `grid-template-columns` and `word-break` / `white-space` all have a
+  class (table "Utility classes" below): `<div class="u-flex u-items-center u-justify-between u-gap-8">`, not a page
+  rule or `style="display:flex;align-items:center;…"`. A page rule is only for what no utility covers (an exact
+  column template such as `190px minmax(0, 1fr)`, a `min-width`).
 - Colours: use the `--afims-*` tokens (or the `.nha-root` vars such as `--navy`, `--txt`, `--muted`), never a bare
   hex, so dark mode works by itself. Dark-mode overrides use `html.afims-dark[data-bs-theme="dark"] …`.
 - **REQUIRED: use `nha-fims.css` before you write a custom style.** Every page must be styled from the classes and
@@ -271,21 +311,25 @@ the opt-in `.nha-legacy` form kit → token wiring.
   **only after** you have followed these steps in this order:
   1. **Search the stylesheet for a class.** Look in `_shared/css/nha-fims.css` (the class list is in the comment above
      section 6, and the table below covers the common needs) and in the `u-` utilities. If one does the job, use it.
-     Combining classes (`nha-btn nha-btn-sm`, `amt-cell u-nowrap`) is the normal way to get a variant.
+     Combining classes (`nha-btn nha-btn-sm`, `amt-cell u-nowrap`, `u-text-sm u-text-muted u-mt-4`) is the normal way
+     to get a variant — a class on the element always comes before a page rule with a variable (rule above).
   2. **If no class fits but other pages could use it, add it to `nha-fims.css`.** Put it in section 6 with a comment
      saying what it is for and its class names, build it from the variables below, and use it from there. Don't
      keep it in the page, even if only one page uses it today.
   3. **Only a rule that is truly specific to this one page goes in the page's own `<style>` block** (for example
      one table's `min-width`, or a column width). Every selector is scoped under the page root id
      (`#bgr-root .my-thing { … }`), and every value comes from a **variable** in the table below: no hard-coded
-     px font sizes, font names, hex / `rgb()` colours, radii or shadows.
+     px font sizes, font names, hex / `rgb()` colours, radii or shadows. The rule holds only what no `u-` class can
+     do (see "put a class on the element" above) — no `font-size`, `font-weight`, `margin`, `padding`, `display`,
+     `gap` … that a class on the element could carry.
   4. **Inline styles** are only for a value computed at run time (a bar's `width:${pct}%`) and for showing / hiding
      an element (`display: none`). Anything else is a class.
 
   When a page does need its own `<style>`, add a short comment above each rule saying why no shared class could do
   it. Code review sends back a page whose `<style>` repeats something `nha-fims.css` already has.
 
-  **Variables a page style must use** (never write the raw value):
+  **Variables a page style must use** (never write the raw value) — for the rules that can't be a class on the
+  element; where a `u-` class exists, use the class instead:
 
   | For | Use | Defined in |
   |---|---|---|
@@ -303,8 +347,10 @@ the opt-in `.nha-legacy` form kit → token wiring.
   token the variable points to. Both switch to the dark palette by themselves, which a raw hex can't do.
 
   **Before you commit a page, check it:** search the page for `<style`, `style="` and `.style.`, and for `px`, `#` hex
-  colours, `rgb(` and font names inside them. Each hit must be a step-3 or step-4 case above; anything else moves
-  to a shared class.
+  colours, `rgb(` and font names inside them (`font-family` with anything but a `var(--font-…)` token is always a
+  fix: see the font-family rule above). Each hit must be a step-3 or step-4 case above; anything else moves
+  to a shared class. A page rule that sets `font-size: var(--fs-…)`, `font-weight`, `margin`, `padding`, `display`
+  or `gap` on an element the page writes itself is also a fix: move it to `u-` classes on that element.
 
   Common needs and the class to use:
 
@@ -329,9 +375,11 @@ the opt-in `.nha-legacy` form kit → token wiring.
 | Wrapper of an included form / modal (`form/*.php`) | `<div class="nha-root nha-root-embed">` — scopes the `.nha-root` styles without padding or background (not `style="padding:0;background:none"`) |
 | Disabled button | the `disabled` attribute — `nha-btn` / `nha-btn-hdr` fade and show a not-allowed cursor |
 | Filter bar | `nha-filters` › `nha-filter-row` › `nha-filter-group` (search: `nha-filter-group-search`; buttons: `nha-filter-group-actions`) |
+  | A `fims-*` page's filter toolbar panel joined to its table panel (Bank Reconciliation since 2026-12-16; Bank Management, Actual Fund Receipt, Cash Position and Check Disbursement Voucher still write it inline) | `<div class="fims-table-panel fims-panel-top">` (the toolbar) then `<div class="fims-table-panel fims-panel-square">` (the table), not `style="border-radius:…;border-bottom:none;margin-bottom:0"` / `style="border-radius:0"` |
+  | Close "×" of a `fims-modal` window that looks like a button (the 28px bordered box of `nha-modal-close`; white-on-navy in dark mode) | `<button type="button" class="fims-modal-close fims-modal-x" aria-label="Close">&times;</button>` (Bank Reconciliation since 2026-12-16). Its size can't come from a font size: `custom.js` sets every `<button>` to `1em` of its parent, so the × shows at 13px here and in `nha-modal-close` alike |
   | % with a small bar | `fims-coverage-bar` › `fims-coverage-fill fims-progress-fill` (`danger` / `warning` / `success`) |
 
-  **Table cells take their font size from the user's text-size setting**: `_shared/js/custom.js` adds `td, th { font-size: calc(1em * var(--td-scale)) !important; }`, so a `style="font-size:…"` on a `<td>` never shows. Don't put a `u-text-*` size class on a `<td>` / `<th>` either — its own `!important` would win and switch off the user's setting for that cell. Size a `<span>` inside the cell instead (found on the Fund Sourcing Dashboard, 2026-12-15).
+  **Table cells take their font size from the user's text-size setting**: `_shared/js/custom.js` adds `td, th { font-size: calc(1em * var(--td-scale)) !important; }`, so a `style="font-size:…"` on a `<td>` never shows. Don't put a `u-text-*` size class on a `<td>` / `<th>` either — its own `!important` would win and switch off the user's setting for that cell. Size a `<span>` inside the cell instead (found on the Fund Sourcing Dashboard, 2026-12-15). The same script also sets `font-family: "IBM Plex Sans", sans-serif !important` on `body, button, input, select, textarea, td, th`, so a page rule that changes the font family of an input or a cell never shows, and `u-font-body` on them is not needed (found on Bank Reconciliation, 2026-12-16).
 
   A value computed at run time (a bar's `width:${pct}%`) may stay inline. A **print preview window** opened with
   `window.open()` is a separate document that does not load `nha-fims.css`, so its own print CSS is allowed there.
@@ -368,7 +416,9 @@ font automatically.
 | `--fs-3xl` | `u-text-3xl` | 26px | page title (`app-page-title`) |
 
 The shared components already take their sizes from these tokens (section 9 of the file), so a page built from them
-needs no font-size rules. In a page `<style>` write `font-size: var(--fs-sm)`, not `12px`.
+needs no font-size rules. To size an element, put the **utility class** on it (`<span class="u-text-sm">`), not a
+page rule. Only a rule that can't be a class (a `:hover` / `::before` / dark-mode override, markup the page doesn't
+write) writes the variable, `font-size: var(--fs-sm)` — and never `12px`.
 
 **Utility classes** (Tailwind-like, prefixed `u-` so they never clash with Bootstrap's `.fs-*` / `.fw-*` /
 `.text-*`; all use `!important`, so a utility on an element always wins)
@@ -383,11 +433,22 @@ needs no font-size rules. In a page `<style>` write `font-size: var(--fs-sm)`, n
 | Letter spacing | `u-tracking-tight` `u-tracking-normal` `u-tracking-wide` `u-tracking-wider` |
 | Case | `u-uppercase` `u-lowercase` `u-capitalize` `u-normal-case` |
 | Alignment | `u-text-left` `u-text-center` `u-text-right` |
-| Wrapping | `u-truncate` (one line with …) `u-nowrap` `u-break-words` |
+| Wrapping / word break | `u-truncate` (one line with …) `u-nowrap` `u-break-words` (wrap a long word anywhere) `u-break-all` (`word-break: break-all`) `u-break-keep` `u-break-normal` `u-whitespace-normal` `u-pre-line` (keep the line breaks of typed text) `u-pre-wrap` |
 | Colour (dark-aware) | `u-text-heading` `u-text-body` `u-text-muted` `u-text-primary` `u-text-success` `u-text-danger` `u-text-warning` `u-text-white` |
+| Display | `u-block` `u-inline-block` `u-inline` `u-flex` `u-inline-flex` `u-grid` `u-inline-grid` `u-contents` `u-hidden` — to show / hide from JS use the `hidden` attribute (it still hides an element with a display utility) |
+| Flex direction / wrap / size | `u-flex-row` `u-flex-col` `u-flex-row-reverse` `u-flex-col-reverse`; `u-flex-wrap` `u-flex-nowrap` `u-flex-wrap-reverse`; `u-flex-1` (take the free space, can shrink) `u-flex-auto` `u-flex-none` `u-shrink-0` `u-min-w-0` |
+| Align items / self | `u-items-start` `u-items-center` `u-items-end` `u-items-baseline` `u-items-stretch`; `u-self-start` `u-self-center` `u-self-end` `u-self-stretch` |
+| Justify content | `u-justify-start` `u-justify-center` `u-justify-end` `u-justify-between` `u-justify-around` `u-justify-evenly`; `u-place-center` (grid: centre both ways) |
+| Margin (px) | `u-m-*` (all sides) `u-mt-*` `u-mr-*` `u-mb-*` `u-ml-*` `u-mx-*` (left + right) `u-my-*` (top + bottom), sizes `0` `2` `4` `6` `8` `10` `12` `14` `16` `20` `24` `32` — e.g. `u-mt-8`, `u-mb-0`; `u-m-auto` `u-mx-auto` `u-ml-auto` (push to the right of a flex row) `u-mr-auto` `u-mt-auto` |
+| Padding (px) | `u-p-*` `u-pt-*` `u-pr-*` `u-pb-*` `u-pl-*` `u-px-*` `u-py-*`, same sizes — e.g. `u-px-12 u-py-6` |
+| Gap (px) | `u-gap-0` `u-gap-2` `u-gap-4` `u-gap-6` `u-gap-8` `u-gap-10` `u-gap-12` `u-gap-14` `u-gap-16` `u-gap-20` `u-gap-24`; columns only `u-gap-x-4/8/12/16/20`, rows only `u-gap-y-4/8/12/16/20` |
+| Grid | with `u-grid`: `u-grid-cols-1` … `u-grid-cols-6` (equal columns; 2–6 stack into one column under 640px), `u-grid-fit-160` / `-200` / `-240` / `-300` (as many columns of at least that width as fit — wraps by itself), `u-col-span-2` `u-col-span-3` `u-col-span-full` |
 
 Example: `<td class="u-font-mono u-text-right u-tabular-nums">1,250,000.00</td>`,
-`<span class="u-text-xs u-uppercase u-tracking-wide u-text-muted">Status</span>`.
+`<span class="u-text-xs u-uppercase u-tracking-wide u-text-muted">Status</span>`,
+`<div class="u-flex u-flex-wrap u-items-center u-justify-between u-gap-8">…</div>` (a toolbar row),
+`<div class="u-grid u-grid-cols-2 u-gap-12">…</div>` (two form fields side by side),
+`<div class="u-grid u-grid-fit-200 u-gap-12">…</div>` (cards that wrap).
 
 **Modal sizes** — put one class on the modal's box (`.nha-modal`, `.fims-modal-dialog`, Bootstrap `.modal-dialog`
 or a hand-built card), instead of a per-page `max-width` rule. Modal widths are responsive: **laptop / desktop (992px and wider) 70% of the screen, tablet (768–991px) 90%, phone (under 768px) the full width** (tokens `--modal-desktop`, `--modal-tablet`).
@@ -853,7 +914,7 @@ The furthest-along business workflow in the repo — a Budget Request → Revisi
   - **Reports** (header buttons; every one asks the **signatories** first, `prp_sigAsk()`: Prepared by = the signed-in user's name + position, Reviewed by / Certified correct have default titles; **the names are optional**): Lapsing Schedule, Quarterly Depreciation Schedule, and **Fully Depreciated** (`prp_fullyDepr()`: one page per category — header "{GL} - {name}", columns DESCRIPTION · ACQ. DATE (mm.yyyy) · QTY · UNIT COST · ACQ. COST · ACCU. DEPR'N. · NET BOOK VALUE · END-USER, a TOTAL line with the double line under the amounts only; donated and not donated items together).
   - **Which items are listed.** (1) An **IAR item** reaches the register / cards / depreciation only when the JEV of its delivery is **POSTED** (a delivery with no JEV, or a JEV in draft / approval / approved, has none here). (2) **No duplicate with the PIS:** an IAR item whose **property number** (PAR no., e.g. `AC-01-(95)` — the IAR deliveries have no PIS id) equals one already saved from the PIS — a property record or a donated asset (the donations come from the PIS) — is hidden; the comparison ignores capitals, spaces and punctuation; an IAR item with no property number is always listed. (3) A **dropped item** (Asset Disposal) leaves the register, the Donated Assets tab, the cards, the depreciation and every report **only when its disposal JEV is POSTED** (`isDropped()`: the item's `DISP_JEV`); until then it stays, with its dropped status. Donated assets still need their donation JEV APPROVED / POSTED.
   - **Styles (2026-12-15).** The page `<style>` keeps only what nha-fims.css has no class for, with `--fs-*` / `--fw-*` / `--ls-*` tokens (the quarter-picker `<style>` was folded into it). Shared classes: `nha-root nha-tools-dark` on `#prp-root`, the Actions menu (`nha-tools-menu` / `nha-tools-dropdown` / `nha-menu-item`), `nha-sec-title`, the category cards (`nha-cat-grid` / `nha-cat-card`; each card's edge colour is still set inline from `PRP_CATS`), `nha-jev-st` for the Depreciation Entries status, `nha-split nha-split-7-5` / `nha-split-panel` / `nha-zoom` in Create JEV, and `u-text-center` / `u-nowrap` / `u-font-semibold` in the register. Inline styles became page classes (`prp-money`, `prp-red`, `prp-green`, `prp-mw-*` / `prp-w-*` column widths, `prp-modal-400/460/560/full`, `prp-foot`, `prp-sig-row`, `prp-dp-bar`, `prp-dp-bal.ok/.bad`, `prp-dp-msg` + `prp-ok/prp-err`, `prp-toast-*`, `prp-pv-*`). Tabs, messages and panes are shown with the `hidden` attribute (`#prp-root [hidden]{display:none !important}`). custom.css gives `min-width:0` only to children of an *inline* grid inside a window, so the page sets it on `.prp-po-row`, `.prp-dv-grid` and `.prp-sig-row`. Visible changes: the dark Actions menu uses the shared dark border / shadow, and the donated-card badge row has an 8px gap. The printed reports (register, schedules, JEV) keep their own CSS. A td's font size comes from custom.js `--td-scale`, so cells don't carry `u-text-*` size classes.
-  - **Cards without the coloured border (2026-12-16).** Every card of Property Records has a plain 1px border, `nha-sc-plain`: the category cards (Property Records and Donated Assets tabs; the per-category `border-left-color` from `PRP_CAT_COLORS` is no longer set, the colours only tint the picked card), the Depreciation KPI cards (`prp-iar-kpis`) and the Add-from-PO result cards (Items Found / Total Cost / Already Saved / Selected). `nha-fims.css` now also accepts `nha-sc-plain` on `.nha-cat-card` (opt-in; Asset Disposal's category cards are unchanged).
+  - **Cards without the coloured border (2026-12-16).** Every card of Property Records has a plain 1px border, `nha-sc-plain`: the category cards (Property Records and Donated Assets tabs; the per-category `border-left-color` from `PRP_CAT_COLORS` is no longer set, the colours only tint the picked card), the Depreciation KPI cards (`prp-iar-kpis`) and the Add-from-PO result cards (Items Found / Total Cost / Already Saved / Selected). `nha-fims.css` now also accepts `nha-sc-plain` on `.nha-cat-card` (opt-in; Asset Disposal's cards use it too since 2026-12-16, §8.16).
 - **Token.** `PIS_API_BASE_URL` / `PIS_API_TOKEN` are in `.env` (git-ignored; `.env.example` has the placeholders), read with `Env()` on the server only; PIS needs a `Bearer` token.
 - **One table, one row per PO, items as JSONB.** `fims.property_records`: `po_number` (unique), `rc_id` (FK → `responsibility_code.rc_id`) and `line_transaction` (JSONB array, one element per saved unit). Only these PIS fields are kept, under the PIS's own names:
   `inv_id, TYPENO, GL, accnt_desc, GLCODE_SUB, inv_glcode_sub, PROPNO, SNO, ITEMDESC, MODELNO, DATEACQD, COST, UNIT, SERV, RCCODE, dept_proj_desc, PO_NO, DEPTCD, District`. Saving more items of a PO appends to its row; `inv_id` uniqueness is checked in PHP.
@@ -1002,7 +1063,7 @@ more detailed than this table.
 | Bank Account Management | `app/pages/bank-management-page.php` + `BankManagementService.php` + `app/routes/bank-management.php` | `fims.bank_accounts` (+ `bank_account_documents`) | One row per disbursing bank account; `fund_source` is free text (no `shared.fund_sources` lookup here, unlike TREASURY); Region/Office is a Responsibility Center (`rc_id`, unenforced), not `uac.departments`. `status` (ACTIVE/DORMANT/CLOSED) is kept in sync with the pre-existing `is_active` boolean. Documents are Google-Drive links, not uploads |
 | Cash Position | `app/pages/cash-position-page.php` + `CashPositionService.php` / `CashPositionSoaService.php` / `CashPositionReportsService.php` + `app/routes/cash-position.php` | `fims.cash_position`, `cash_position_activity_log`, `bank_transactions`/`soa_bank_transactions` | 4 tabs, 3 real + 1 mostly stubbed. **Dashboard** and **Position Updates** (manual entries + SOA upload — a verbatim-ported pure-PHP xlsx parser, `ZipArchive`+`SimpleXML`, no PhpSpreadsheet) and **Available Cash Balances Tracking** are fully wired. **Reports** (18 report types off one `report_type` dispatch) has daily/period/working-paper/individual-ledger/new-FY-opening-balance real against this schema; the rest (`cash_flow`, `investment`, `interest_earnings*`, `garnished`, `expropriation*`, `investment_schedule`) are **intentionally stubbed** — each needs a whole TREASURY subsystem (Collections/Investments/FTLA/Garnished/Expropriation Accounts) this project has never built |
 | Check Disbursement Voucher (Check Processing) | `app/pages/check-disbursement-voucher-page.php` + `CheckProcessingService.php` + `app/routes/check-processing.php` | `fims.checks`, `check_booklets`, `check_register`, `check_cancellations`, `check_claimant_releases`, `check_claimant_email_log`, `check_region_releases`, `check_region_email_log` | 7 tabs ported from TREASURY's 7 check-processing pages: **Check Preparation** (only a `FOR_TREASURY` DV can get a check — doing so calls `DisbursementVoucherService::changeStatus()` to flip it `RELEASED`, same auth as every other caller, and then posts a **payment-settlement JEV** via `GeneralLedgerService::postPaymentJev()` — see §8.5's 2026-11-15 note — so Accounts Payable comes down and Cash moves; the bank account must have a Cash `account_code` mapped first), **Check Registry** (`check_booklets`/`check_register`, incl. the RAF inventory tab computed live from `fims.checks` rows in a booklet's number range, not stored), **Released to Claimants**, **Released to Regions/Departments** (both send real SMTP email via `App\SendEmail()`, a PHPMailer wrapper — Regions' Google-Drive attachment is still a `saveRegionDriveLink()` stub), and **Cancellation & Replacements**. All RC-scoped like Bank Management, not department-scoped |
-| Bank Reconciliation | `app/pages/bank-reconciliation-page.php` + `BankReconciliationService.php` + `app/routes/bank-reconciliation.php` | `fims.bank_reconciliations`, `bank_reconciliation_cleared_items`, `fims.settings_status` (`status_for = 'bank_reconciliation'`) | One reconciliation per bank account per period: book-side GL lines matched against uploaded SOA (statement-of-account) transactions. `setCleared()` (2026-12-01) now pairs a GL line to a specific SOA line (not just a bulk "cleared" flag), with check-number-based pairing suggestions. **Approval workflow (2026-12-01):** `Draft → Prepared → Reviewed → Certified` (status rows in `fims.settings_status`, same `next_actors` JSON gate — `{"users":[…],"userLevel":"…","department":"…"}` — used elsewhere; `userMatchesActors()` + an `isSuperAdmin()` fail-closed check decide who may transition a given reconciliation); reaching `Reviewed` or `Certified` locks the record until it's returned to `Draft`. A new `PATCH`-style workflow-action endpoint in `bank-reconciliation.php` drives the transitions from the page |
+| Bank Reconciliation | `app/pages/bank-reconciliation-page.php` + `BankReconciliationService.php` + `app/routes/bank-reconciliation.php` | `fims.bank_reconciliations`, `bank_reconciliation_cleared_items`, `fims.settings_status` (`status_for = 'bank_reconciliation'`) | One reconciliation per bank account per period: book-side GL lines matched against uploaded SOA (statement-of-account) transactions. `setCleared()` (2026-12-01) now pairs a GL line to a specific SOA line (not just a bulk "cleared" flag), with check-number-based pairing suggestions. **Approval workflow (2026-12-01):** `Draft → Prepared → Reviewed → Certified` (status rows in `fims.settings_status`, same `next_actors` JSON gate — `{"users":[…],"userLevel":"…","department":"…"}` — used elsewhere; `userMatchesActors()` + an `isSuperAdmin()` fail-closed check decide who may transition a given reconciliation); reaching `Reviewed` or `Certified` locks the record until it's returned to `Draft`. A new `PATCH`-style workflow-action endpoint in `bank-reconciliation.php` drives the transitions from the page. **Styles (2026-12-16):** the font size / weight, spacing and layout are `u-*` classes on the elements, in the markup and in the script-built rows: the form labels are `fims-label u-text-base` and the "Add:" / "Less:" lines `u-text-base` (13px, `--fs-base`; bigger than the shared 11.5px label so the worksheet is easier to read, 2026-12-16), the hints in brackets inside a label `u-text-xs`, the other hints `u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal`, column titles `u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10`, amounts `u-tabular-nums u-text-right`, the ledger tags `BR_TAG` (`br-soa-tag` + `u-inline-block u-ml-4 u-text-2xs u-font-bold u-uppercase u-nowrap`, colour `br-soa-tag-soa` / `-manual`). The filter panel is `fims-panel-top` / `fims-panel-square` (§5); the banner's button row is the shared `app-page-header-actions`. The `<style>` keeps the colours, borders, backgrounds, the grid columns (with the 900px stacking), the ledger table's cells, the toast's position and the JEV account search's drop-down. The posted-JEV note is shown and hidden with the `hidden` attribute (`#brModule [hidden]`), because its `u-flex` would beat `style.display = 'none'`. No visible change. The three windows' close "×" is the boxed `fims-modal-close fims-modal-x` (§5), and the worksheet window has no Cancel button any more (2026-12-16): it is closed with the × (or a click outside it). |
 
 ### 8.7 Fund Tracking (SARO / NCA / Trust Funds / Supplemental)
 
@@ -1475,6 +1536,13 @@ The items the Property Inventory System (PIS) **dropped** — status of the item
 - **Create JEV window** (full screen, the Property Records depreciation window): left the report of the entries (zoom, no signatories), right the editable pro-forma (Book *, Particulars, searchable accounts, Debit **or** Credit, **+ Add row** and the balance below the table, **Print JEV** — `POST /print/jev` — and **Submit**, which asks with the SweetAlert "Submit this Journal Entry Voucher?"). `GET /asset-disposal/proforma?ids=` / `POST /asset-disposal/jev-submit {ids, book_id, particulars, entries[]}` → `DisbursementVoucherService::createStandaloneJev` (needs the `reference_id` column of "02 - alter_table/87" + "89": run the migrations after a merge) → `DISP_JEV` on the items → `FOR_SECTION_CHIEF`. **Prompt 1:** Debit 4-05-01-170 Gain on Sale (the gain, up to the book value) · Debit 5-05-04-090 Loss of Assets (the rest) · Credit 1-99-99-990 Other Assets (the book value); particulars "To recognize the dropping of unserviceable PE's recorded in the {Other Assets} account disposed of through sale via public bidding. See attached documents." **Prompt 2:** Debit 3-01-01-010-03 Prior Years' Credits (gain) · Debit 3-01-01-010-02 Prior Years' Charges (loss) · per category Debit its Accumulated Depreciation (cost − book value) and Credit its asset account (cost); particulars "To recognize the dropping in the books of account of the unserviceable {sub category} of {Region} disposed of through sale dated {n/j/y}. See attached documents." ("destroyed on / donated on / transferred on" for the other types; several items are joined with "and").
 - **Disposed Assets** (`GET /asset-disposal/disposed`): the dropped items whose JEV is **POSTED** — exactly the ones that disappear from Property Records / Donated Assets. Category breakdown cards (the 10 property categories, even empty; click to filter), searchable Type of Disposal / Year (of the JEV) filters, list Description · Acq. Date ("December 01, 1995") · Acq. Cost · Accum. Depr'n. · Net Book Value · Reference (the JEV) · End-User. **Preview** (header, needs a category chosen first) opens the "DROPPED EQUIPMENTS" report of that category — lines DESCRIPTION · ACCT. CODE · ACQ/ DATE · UNIT COST · ACQ. COST · ACCUM. DEPR'N. · NET BOOK VALUE · REFERENCE (`JEV#26.02.1279`) · END USER, fixed column widths with a wrapping description, sorted by acquisition date newest first, units of the same description / date / cost / JEV / end-user combined ("2 units …"), signatories first.
 - **Disposal Entries** (`GET /asset-disposal/historical`): one row per submitted JEV like the Depreciation Entries of Property Records — Prompt · JEV No. · Date · Particulars · Status chip · **Preview** (the report of its items, no header title) / **View** (the same full-screen window, read-only, with Print JEV).
+- **Styles (2026-12-16).** The `<style>` block keeps only what no class does: the colours with no token (the red / green notes, the toast, the `#fff` report paper), borders, backgrounds, widths / min-widths, the grid columns (`#adp-kpis`, `.adp-grid` with its 760px breakpoint, `.adp-r`, `.adp-sig-row`) and the preview's z-index. Everything else is a `u-` class on the element:
+  - **Text:** the form labels are `u-block u-mb-4 u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted`, the panel titles likewise with `u-font-bold`, the small grey lines `u-text-xs u-text-muted`. Amount cells are `u-text-right u-nowrap`; their headers only `u-nowrap` (the headers stay left-aligned, as before). The wrapping cells are `u-whitespace-normal u-break-words`.
+  - **Mono:** the property numbers and JEV numbers are `u-font-mono u-text-sm` (the shared IBM Plex Mono; the page no longer names its own monospace fonts).
+  - **Layout and spacing:** the Manual JEV bar, the report head, the JEV bars and the window footers are `u-flex` with `u-items-*` / `u-justify-*` / `u-gap-*`; the margins and paddings are `u-m*` / `u-p*`.
+  - **Show / hide:** the tabs, the header buttons, the error note, the Transfer window's groups and the print-preview frame use the `hidden` attribute (`#adp-root [hidden]{display:none !important}`), not `style.display`.
+  - **Toast:** `adp_toast` builds `adp-toast-wrap` / `adp-toast adp-toast-<type>` (classes, not `cssText`).
+  - **Cards:** the status cards and the Disposed Assets category cards are `nha-sc-plain`: a plain 1px border with no coloured left stripe. The category colour now only tints the picked card. To bring the stripe back, remove `nha-sc-plain` in `adp_kpis()` / `adp_dCatsDraw()`, and for the category cards set `border-left-color` from `ADP_CAT_COLORS` again.
 
 **Pitfalls.** The CLI `php` has no `pdo_pgsql` and no CA bundle: test with `php -d extension=pgsql -d extension=pdo_pgsql -d curl.cainfo=<cacert.pem>` and PDO stand-ins for the `App\Execute` / `ExecuteRows` helpers. Shell here and in `node -e` strips backslashes — write patch scripts with the Write tool. The guide file and some pages are CRLF: normalise before matching.
 ---

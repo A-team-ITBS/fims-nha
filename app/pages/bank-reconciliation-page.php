@@ -35,9 +35,9 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         </div>
     </div>
 
-    <div class="fims-table-panel" style="border-radius:var(--fims-radius-lg) var(--fims-radius-lg) 0 0;border-bottom:none;margin-bottom:0">
+    <div class="fims-table-panel fims-panel-top">
         <div class="fims-toolbar">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="u-flex u-items-center u-gap-8 u-flex-wrap">
                 <select class="fims-select fims-input-sm" id="brFilterStatus" style="width:160px">
                     <option value="">All Statuses</option>
                     <option value="RECONCILED">Reconciled</option>
@@ -50,7 +50,7 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         </div>
     </div>
 
-    <div class="fims-table-panel" style="border-radius:0">
+    <div class="fims-table-panel fims-panel-square">
         <div class="fims-panel-header">
             <div class="fims-panel-title" id="brTableSubtitle">Bank Reconciliation Listing</div>
         </div>
@@ -79,33 +79,33 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     ══════════════════════════════════════════════ -->
     <div class="fims-modal-overlay" id="m-br-recon" style="display:none;">
         <div class="fims-modal-dialog u-modal-full">
-            <div class="fims-modal-content">
+            <div class="fims-modal-content u-flex u-flex-col">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Bank Reconciliation</div></div>
-                    <button class="fims-modal-close" data-close="m-br-recon">&times;</button>
+                    <button type="button" class="fims-modal-close fims-modal-x" data-close="m-br-recon" aria-label="Close">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <div class="fims-form-grid br-head-grid" style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:14px;">
+                    <div class="fims-form-grid br-head-grid u-grid u-gap-12 u-mb-14">
                         <div class="fims-form-group">
-                            <label class="fims-label">Bank</label>
+                            <label class="fims-label u-text-base">Bank</label>
                             <select class="fims-select" id="field-bank-account-id">
                                 <option value="">— Select —</option>
                             </select>
                         </div>
                         <div class="fims-form-group">
-                            <label class="fims-label">From (Month)</label>
+                            <label class="fims-label u-text-base">From (Month)</label>
                             <input type="month" class="fims-input" id="field-period-from">
                         </div>
                         <div class="fims-form-group">
-                            <label class="fims-label">To (Month) <span class="br-hint">(as of month-end)</span></label>
+                            <label class="fims-label u-text-base">To (Month) <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(as of month-end)</span></label>
                             <input type="month" class="fims-input" id="field-period">
                         </div>
                     </div>
 
                     <!-- BOOK LEDGER (left) vs BANK STATEMENT (right), side by side for visual matching -->
-                    <div class="br-ledger-grid">
-                        <div class="br-ledger-wrap">
-                            <div class="br-recon-col-title">BOOK LEDGER (General Ledger)</div>
+                    <div class="br-ledger-grid u-grid u-gap-16 u-mb-16">
+                        <div class="br-ledger-wrap u-p-12">
+                            <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-center">BOOK LEDGER (General Ledger)</div>
                             <div class="fims-table-wrap" style="max-height:220px;overflow-y:auto;overflow-x:auto;">
                                 <table class="fims-table br-ledger-table">
                                     <thead>
@@ -122,11 +122,11 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                     <tbody id="brLedgerBody"><tr class="fims-empty"><td colspan="7">Select a Bank and period above.</td></tr></tbody>
                                 </table>
                             </div>
-                            <p class="br-hint" style="margin:6px 2px 0;">Tick <strong>Cleared</strong> once the bank has processed a line. Unticked lines fall into Deposits in Transit / Outstanding Checks below.</p>
+                            <p class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-mt-6 u-mx-2 u-mb-0">Tick <strong>Cleared</strong> once the bank has processed a line. Unticked lines fall into Deposits in Transit / Outstanding Checks below.</p>
                         </div>
 
-                        <div class="br-ledger-wrap">
-                            <div class="br-recon-col-title">BANK STATEMENT (Uploaded SOA)</div>
+                        <div class="br-ledger-wrap u-p-12">
+                            <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-center">BANK STATEMENT (Uploaded SOA)</div>
                             <div class="fims-table-wrap" style="max-height:220px;overflow-y:auto;overflow-x:auto;">
                                 <table class="fims-table br-ledger-table">
                                     <thead>
@@ -142,75 +142,75 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                                     <tbody id="brSoaLedgerBody"><tr class="fims-empty"><td colspan="6">No SOA uploaded for this account/period yet.</td></tr></tbody>
                                 </table>
                             </div>
-                            <p class="br-hint" style="margin:6px 2px 0;">A line tagged <strong>Unmatched</strong> is on the bank statement but not yet in the book (e.g. a bank charge or interest) — book it via the Add/Less fields below.</p>
+                            <p class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-mt-6 u-mx-2 u-mb-0">A line tagged <strong>Unmatched</strong> is on the bank statement but not yet in the book (e.g. a bank charge or interest) — book it via the Add/Less fields below.</p>
                         </div>
                     </div>
 
-                    <div class="br-recon-grid">
+                    <div class="br-recon-grid u-grid u-gap-20">
                         <!-- PER BOOKS -->
-                        <div class="br-recon-col">
-                            <div class="br-recon-col-title">PER BOOKS</div>
+                        <div class="br-recon-col u-p-12">
+                            <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-center">PER BOOKS</div>
                             <div class="fims-form-group">
-                                <label class="fims-label">Unreconciled Balance <span class="br-hint">(ending ledger balance)</span></label>
-                                <input type="text" class="fims-input br-mono" id="field-book-balance" readonly>
+                                <label class="fims-label u-text-base">Unreconciled Balance <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(ending ledger balance)</span></label>
+                                <input type="text" class="fims-input u-tabular-nums u-text-right" id="field-book-balance" readonly>
                             </div>
-                            <div class="br-recon-sub">Add:</div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Deposits</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-unrecorded-deposit" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Credit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-credit-memo" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Interest Income</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-interest-income" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(under recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-book-error-under" value="0"></div>
-                            <div class="br-recon-sub">Less:</div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Debit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-debit-memo" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Withholding Tax</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-withholding-tax" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Unrecorded Bank Charges/Cost of Checkbooks</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-charges" value="0"></div>
-                            <div class="fims-form-group"><label class="fims-label">Book Error <span class="br-hint">(over recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-book-error-over" value="0"></div>
-                            <div class="br-recon-total">
+                            <div class="u-text-base u-font-semibold u-text-muted u-mt-8 u-mb-4">Add:</div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Deposits</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-add-unrecorded-deposit" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Credit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-add-credit-memo" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Interest Income</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-add-interest-income" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Book Error <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(under recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-add-book-error-under" value="0"></div>
+                            <div class="u-text-base u-font-semibold u-text-muted u-mt-8 u-mb-4">Less:</div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Debit Memo</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-less-debit-memo" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Withholding Tax</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-less-withholding-tax" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Unrecorded Bank Charges/Cost of Checkbooks</label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-less-bank-charges" value="0"></div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Book Error <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(over recording of deposits / misposting)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-less-book-error-over" value="0"></div>
+                            <div class="br-recon-total u-flex u-justify-between u-items-center u-mt-10 u-pt-8 u-font-bold u-text-base">
                                 <span>Reconciled Balance</span>
-                                <span class="br-mono" id="calc-adjusted-book">0.00</span>
+                                <span class="u-font-body u-tabular-nums u-text-right" id="calc-adjusted-book">0.00</span>
                             </div>
                         </div>
 
                         <!-- PER BANK -->
-                        <div class="br-recon-col">
-                            <div class="br-recon-col-title">PER BANK</div>
+                        <div class="br-recon-col u-p-12">
+                            <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-center">PER BANK</div>
                             <div class="fims-form-group">
-                                <label class="fims-label">Unreconciled Balance <span class="br-hint">(per bank statement)</span></label>
-                                <input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-bank-balance" value="0">
-                                <p class="br-hint" id="brSoaBalanceHint" style="margin:4px 2px 0;">No SOA uploaded for this account yet.</p>
+                                <label class="fims-label u-text-base">Unreconciled Balance <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(per bank statement)</span></label>
+                                <input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-bank-balance" value="0">
+                                <p class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-mt-4 u-mx-2 u-mb-0" id="brSoaBalanceHint">No SOA uploaded for this account yet.</p>
                             </div>
-                            <div class="br-recon-sub">Add:</div>
+                            <div class="u-text-base u-font-semibold u-text-muted u-mt-8 u-mb-4">Add:</div>
                             <div class="fims-form-group">
-                                <label class="fims-label">Deposit in Transit</label>
-                                <ul class="br-item-list" id="brDepositsInTransitList"><li class="br-item-empty">None</li></ul>
-                                <input type="text" class="fims-input br-mono" id="field-add-deposit-in-transit" value="0.00" readonly>
+                                <label class="fims-label u-text-base">Deposit in Transit</label>
+                                <ul class="br-item-list u-m-0 u-mb-6 u-p-0 u-text-sm" id="brDepositsInTransitList"><li class="br-item-empty u-flex u-justify-center u-gap-8 u-py-2 u-px-4 u-text-muted">None</li></ul>
+                                <input type="text" class="fims-input u-tabular-nums u-text-right" id="field-add-deposit-in-transit" value="0.00" readonly>
                             </div>
-                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(under validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-add-bank-error-under" value="0"></div>
-                            <div class="br-recon-sub">Less:</div>
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Bank Error <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(under validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-add-bank-error-under" value="0"></div>
+                            <div class="u-text-base u-font-semibold u-text-muted u-mt-8 u-mb-4">Less:</div>
                             <div class="fims-form-group">
-                                <label class="fims-label">Outstanding Checks</label>
-                                <ul class="br-item-list" id="brOutstandingChecksList"><li class="br-item-empty">None</li></ul>
-                                <input type="text" class="fims-input br-mono" id="field-less-outstanding-check" value="0.00" readonly>
+                                <label class="fims-label u-text-base">Outstanding Checks</label>
+                                <ul class="br-item-list u-m-0 u-mb-6 u-p-0 u-text-sm" id="brOutstandingChecksList"><li class="br-item-empty u-flex u-justify-center u-gap-8 u-py-2 u-px-4 u-text-muted">None</li></ul>
+                                <input type="text" class="fims-input u-tabular-nums u-text-right" id="field-less-outstanding-check" value="0.00" readonly>
                             </div>
-                            <div class="fims-form-group"><label class="fims-label">Bank Error <span class="br-hint">(over validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input br-mono br-amt" id="field-less-bank-error-over" value="0"></div>
-                            <div class="br-recon-total">
+                            <div class="fims-form-group"><label class="fims-label u-text-base">Bank Error <span class="u-font-normal u-text-xs u-text-muted u-normal-case u-tracking-normal">(over validation of deposits)</span></label><input type="text" inputmode="decimal" autocomplete="off" class="fims-input u-tabular-nums u-text-right br-amt" id="field-less-bank-error-over" value="0"></div>
+                            <div class="br-recon-total u-flex u-justify-between u-items-center u-mt-10 u-pt-8 u-font-bold u-text-base">
                                 <span>Reconciled Balance</span>
-                                <span class="br-mono" id="calc-adjusted-bank">0.00</span>
+                                <span class="u-font-body u-tabular-nums u-text-right" id="calc-adjusted-bank">0.00</span>
                             </div>
                         </div>
                     </div>
 
-                    <div id="brStatusBanner" class="br-status-banner" style="display:none;"></div>
+                    <div id="brStatusBanner" class="br-status-banner u-mt-14 u-py-10 u-px-14 u-text-base u-font-semibold u-text-center" style="display:none;"></div>
 
                     <!-- Approval workflow: Draft -> Prepared -> Reviewed -> Certified Correct. Who may act on each step
                          is set in Settings Status (status_for = bank_reconciliation, next_actors). Reviewed/Certified lock. -->
-                    <div id="brApprovalPanel" class="br-jev-panel" style="display:none;margin-top:14px;">
-                        <div class="br-recon-col-title" style="text-align:left;">Approval <span id="brApprovalBadge" style="margin-left:6px;"></span></div>
-                        <div class="br-sign-grid">
-                            <div><div class="br-sign-role">Prepared by</div><div id="brSignPrepared"></div></div>
-                            <div><div class="br-sign-role">Reviewed by</div><div id="brSignReviewed"></div></div>
-                            <div><div class="br-sign-role">Certified Correct</div><div id="brSignCertified"></div></div>
+                    <div id="brApprovalPanel" class="br-jev-panel u-mt-14 u-p-12" style="display:none;">
+                        <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-left">Approval <span id="brApprovalBadge" class="u-ml-6"></span></div>
+                        <div class="br-sign-grid u-grid u-gap-12">
+                            <div><div class="u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-4">Prepared by</div><div id="brSignPrepared"></div></div>
+                            <div><div class="u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-4">Reviewed by</div><div id="brSignReviewed"></div></div>
+                            <div><div class="u-text-xs u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-4">Certified Correct</div><div id="brSignCertified"></div></div>
                         </div>
-                        <p id="brApprovalNote" class="br-hint" style="margin:8px 0 0;"></p>
+                        <p id="brApprovalNote" class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-mt-8 u-mx-0 u-mb-0"></p>
                     </div>
 
                     <!-- ══════════════════════════════════════════════
@@ -220,23 +220,22 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
                          reconciliation first; this panel only appears once it has a
                          reconciliation_id.
                     ══════════════════════════════════════════════ -->
-                    <div id="brJevPanel" class="br-jev-panel" style="display:none;margin-top:14px;">
-                        <div class="br-recon-col-title" style="text-align:left;">Adjusting Journal Entry</div>
+                    <div id="brJevPanel" class="br-jev-panel u-mt-14 u-p-12" style="display:none;">
+                        <div class="u-text-sm u-font-bold u-uppercase u-tracking-wide u-text-muted u-mb-10 u-text-left">Adjusting Journal Entry</div>
 
-                        <div id="brJevAlreadyPosted" style="display:none;" class="br-jev-posted"></div>
-                        <p id="brJevLockedNote" class="br-hint" style="display:none;margin:6px 0 0;"><i class="fas fa-lock mr-1"></i>The Per Books Add/Less amounts are locked — they're already in the General Ledger through this JEV, so the Reconciled Balance counts the ledger balance only.</p>
+                        <div id="brJevAlreadyPosted" class="br-jev-posted u-flex u-items-center u-justify-between u-gap-12 u-flex-wrap u-py-8 u-px-10 u-text-base u-font-semibold" hidden></div>
+                        <p id="brJevLockedNote" class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-mt-6 u-mx-0 u-mb-0" style="display:none;"><i class="fas fa-lock mr-1"></i>The Per Books Add/Less amounts are locked — they're already in the General Ledger through this JEV, so the Reconciled Balance counts the ledger balance only.</p>
 
                         <!-- The adjusting JEV itself is created from the listing: row Actions > Create JEV (see m-br-jev),
                              once the reconciliation is Submitted. This panel only reports a JEV that already exists. -->
                     </div>
 
-                    <div class="fims-form-group" style="margin-top:12px;">
-                        <label class="fims-label">Remarks</label>
+                    <div class="fims-form-group u-mt-12">
+                        <label class="fims-label u-text-base">Remarks</label>
                         <textarea class="fims-input" id="field-remarks" rows="2" placeholder="Optional notes…"></textarea>
                     </div>
                 </div>
                 <div class="fims-modal-footer">
-                    <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-recon">Cancel</button>
                     <button type="button" class="fims-btn fims-btn-outline" id="brPrintBtn"><i class="fas fa-print mr-1"></i>Print</button>
                     <button type="button" class="fims-btn fims-btn-ghost" id="brBtnReturn" style="display:none;" title="Clear the sign-offs and unlock it"><i class="fas fa-rotate-left mr-1"></i>Return to Draft</button>
                     <button type="button" class="fims-btn fims-btn-outline" id="brSaveBtn" title="Save your work; it stays a Draft">Save as Draft</button>
@@ -251,19 +250,19 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     <!-- MODAL: Create the adjusting JEV for a submitted reconciliation (opened from the row's Actions menu) -->
     <div class="fims-modal-overlay" id="m-br-jev" style="display:none;">
         <div class="fims-modal-dialog fims-modal-lg">
-            <div class="fims-modal-content">
+            <div class="fims-modal-content u-flex u-flex-col">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Create Adjusting JEV</div>
-                        <div class="br-hint" id="brJevModalSub"></div></div>
-                    <button class="fims-modal-close" data-close="m-br-jev">&times;</button>
+                        <div class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal" id="brJevModalSub"></div></div>
+                    <button type="button" class="fims-modal-close fims-modal-x" data-close="m-br-jev" aria-label="Close">&times;</button>
                 </div>
                 <div class="fims-modal-body">
-                    <p class="br-hint" style="margin:0 0 8px;">These Per Books amounts aren't in the General Ledger yet. Choose a Book, pick a contra account for each line, review the entry below, then click Submit — the JEV is created and sent for review (Section Chief → Division Manager → Department Manager). It posts to the General Ledger only when the Department Manager approves it.</p>
+                    <p class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-m-0 u-mb-8">These Per Books amounts aren't in the General Ledger yet. Choose a Book, pick a contra account for each line, review the entry below, then click Submit — the JEV is created and sent for review (Section Chief → Division Manager → Department Manager). It posts to the General Ledger only when the Department Manager approves it.</p>
                     <div class="fims-form-group" style="max-width:260px;">
-                        <label class="fims-label">Book</label>
+                        <label class="fims-label u-text-base">Book</label>
                         <select class="fims-select" id="field-jev-book"></select>
                     </div>
-                    <table class="fims-table br-jev-entries" style="margin-top:6px;">
+                    <table class="fims-table br-jev-entries u-mt-6">
                         <thead><tr><th>Account Code / Account Description</th><th>Particulars</th><th class="text-right" style="width:140px">Debit (₱)</th><th class="text-right" style="width:140px">Credit (₱)</th></tr></thead>
                         <tbody id="brJevItemsBody"></tbody>
                         <tfoot id="brJevItemsFoot"></tfoot>
@@ -280,15 +279,15 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
     <!-- MODAL: pick the book line a bank statement line belongs to -->
     <div class="fims-modal-overlay" id="m-br-pick" style="display:none;">
         <div class="fims-modal-dialog">
-            <div class="fims-modal-content">
+            <div class="fims-modal-content u-flex u-flex-col">
                 <div class="fims-modal-header">
                     <div><div class="fims-modal-title">Match bank line to a book line</div>
-                        <div class="br-hint" id="brPickTitle"></div></div>
-                    <button class="fims-modal-close" data-close="m-br-pick">&times;</button>
+                        <div class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal" id="brPickTitle"></div></div>
+                    <button type="button" class="fims-modal-close fims-modal-x" data-close="m-br-pick" aria-label="Close">&times;</button>
                 </div>
                 <div class="fims-modal-body">
                     <div id="brPickList"></div>
-                    <label class="br-hint" style="display:block;margin-top:10px;"><input type="checkbox" id="brPickAll"> Show lines with a different amount</label>
+                    <label class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-block u-mt-10"><input type="checkbox" id="brPickAll"> Show lines with a different amount</label>
                 </div>
                 <div class="fims-modal-footer">
                     <button type="button" class="fims-btn fims-btn-ghost" data-close="m-br-pick">Cancel</button>
@@ -298,26 +297,32 @@ $brCssVer = @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css');
         </div>
     </div>
 
-    <div id="brToast" style="display:none;position:fixed;bottom:20px;right:20px;padding:12px 18px;border-radius:8px;color:#fff;font-size:14px;z-index:9999;"></div>
+    <div id="brToast" class="br-toast u-text-white u-text-md" style="display:none;"></div>
 </div>
 
 <style>
-/* Shared (_shared/css/nha-fims.css), on #brModule: fims-navy (navy primary buttons), fims-num-plain (plain numerals) and
-   nha-tools-dark (the dark look of the row Actions menu, the shared nha-tools-* menu). */
-#brModule .fims-modal-content { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+/* Bank Reconciliation — only what nha-fims.css has no class for. From nha-fims.css, on #brModule: fims-navy (navy primary buttons),
+   fims-num-plain (plain numerals) and nha-tools-dark (the dark row Actions menu); the banner's button row (app-page-header-actions);
+   the filter panel joined to the table (fims-panel-top / fims-panel-square). The font size / weight, spacing and layout are the
+   u-* utilities on the elements. Left here: colours, borders, backgrounds, the grid columns (and where they stack), the ledger
+   table's cells, the toast's position and the JEV account search's drop-down. */
+#brModule [hidden] { display:none !important; }   /* the script shows / hides the posted-JEV note with the hidden attribute */
+#brModule .fims-modal-content { min-height:0; overflow:hidden; }
 
-/* page header: the "+ Bank Recon" button sits on the right of the banner, above its decorative circles, in the
-   green the other pages use for their Add buttons (the page's navy primary would vanish on the navy banner) */
-#brModule .app-page-header { flex-wrap:wrap; }
-#brModule .app-page-header-actions { position:relative; z-index:1; margin-left:auto; display:flex; flex-wrap:wrap; gap:8px; }
+/* the "+ Bank Recon" button in the banner: the green the other pages use for their Add buttons (navy would vanish on the navy banner) */
 #brModule .app-page-header-actions .fims-btn-primary,
 html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-btn-primary { background:var(--afims-success); border-color:var(--afims-success); color:var(--afims-text-on-dark); }
 #brModule .app-page-header-actions .fims-btn-primary:hover,
 html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-btn-primary:hover { background:var(--afims-success-hover); border-color:var(--afims-success-hover); color:var(--afims-text-on-dark); }
 
-#brModule .br-ledger-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
-#brModule .br-ledger-wrap { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
-@media (max-width:900px) { #brModule .br-ledger-grid { grid-template-columns:1fr; } #brModule .br-head-grid { grid-template-columns:1fr !important; } }
+/* grid columns: Bank / From / To, the two ledgers, Per Books / Per Bank, the three sign-offs */
+#brModule .br-head-grid { grid-template-columns:2fr 1fr 1fr; }
+#brModule .br-ledger-grid, #brModule .br-recon-grid { grid-template-columns:1fr 1fr; }
+#brModule .br-sign-grid { grid-template-columns:repeat(3,1fr); }
+@media (max-width:900px) { #brModule :is(.br-ledger-grid, .br-head-grid, .br-sign-grid) { grid-template-columns:1fr; } }
+#brModule :is(.br-ledger-wrap, .br-recon-col, .br-jev-panel) { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; }
+
+/* the Book Ledger / Bank Statement tables (cells: custom.js sizes td, so the size stays here) */
 #brModule .br-ledger-table { table-layout:fixed; width:100%; box-sizing:border-box; }
 #brModule .br-ledger-table th, #brModule .br-ledger-table td { padding:6px 8px; font-size:var(--fs-sm); overflow-wrap:break-word; word-break:break-word; box-sizing:border-box; }
 #brModule .br-ledger-table th { font-size:var(--fs-xs); white-space:normal; line-height:1.25; vertical-align:bottom; }
@@ -325,42 +330,30 @@ html.afims-dark[data-bs-theme="dark"] #brModule .app-page-header-actions .fims-b
 #brModule .br-ledger-table td.text-right, #brModule .br-ledger-table td.fims-col-mono { white-space:nowrap; }
 #brModule .br-ledger-table tr.br-row-uncleared td { color:var(--afims-danger-text); }
 #brModule .br-ledger-table input[type="checkbox"] { width:16px; height:16px; cursor:pointer; vertical-align:middle; }
-#brModule .br-ledger-table .fims-badge { white-space:nowrap; }
-#brModule .br-match-cell { line-height:1.5; }
-#brModule .br-pick-item { display:flex; align-items:center; gap:10px; justify-content:space-between; padding:8px 6px; border-bottom:1px dashed var(--fims-border,#E4ECF2); cursor:pointer; font-size:var(--fs-sm); }
-#brModule .br-pick-item > span:first-of-type { flex:1; }
-#brModule .br-pick-item:hover { background:var(--afims-surface-subtle); }
-#brModule .br-soa-tick { width:16px; height:16px; margin-right:6px; vertical-align:middle; accent-color:var(--afims-success); cursor:pointer; }
-#brModule .br-match-ref { display:block; font-size:var(--fs-2xs); font-family:var(--font-body); font-variant-numeric:tabular-nums; color:var(--fims-text-subtle); margin-top:2px; }
-#brModule .br-soa-tag { display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:var(--fs-2xs); font-weight:700; text-transform:uppercase; letter-spacing:.03em; vertical-align:middle; white-space:nowrap; }
+#brModule .br-soa-tick { accent-color:var(--afims-success); }
+#brModule .br-soa-tag { padding:1px 5px; border-radius:4px; letter-spacing:.03em; vertical-align:middle; }
 #brModule .br-soa-tag-soa { background:var(--afims-primary-soft); color:var(--afims-primary-text); }
-#brModule .br-soa-tag-manual { background:var(--afims-warning-soft); color:var(--afims-warning-text); }#brModule .br-item-list { list-style:none; margin:0 0 6px; padding:0; font-size:var(--fs-sm); }
-#brModule .br-item-list li { display:flex; justify-content:space-between; gap:8px; padding:2px 4px; border-bottom:1px dashed var(--fims-border,#E4ECF2); }
-#brModule .br-item-list .br-item-empty { color:var(--fims-text-subtle); justify-content:center; border-bottom:none; }
-#brModule .br-recon-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
-#brModule .br-recon-col { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
-#brModule .br-recon-col-title { font-size:var(--fs-sm); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:10px; text-align:center; }
-#brModule .br-recon-sub { font-size:var(--fs-xs); font-weight:600; color:var(--fims-text-subtle); margin:8px 0 4px; }
-/* amounts: the page's normal font with tabular (equal-width) digits, so columns still line up but the zero is
-   a plain 0 — the monospace font drew a dotted/slashed zero */
-#brModule .br-mono { font-family:var(--font-body); font-variant-numeric:tabular-nums; text-align:right; }
-#brModule .fims-col-mono { font-family:var(--font-body); font-variant-numeric:tabular-nums; }
-#brModule .br-hint { font-weight:400; font-size:var(--fs-2xs); color:var(--fims-text-subtle); text-transform:none; letter-spacing:0; }
-#brModule .br-recon-total { display:flex; justify-content:space-between; align-items:center; margin-top:10px; padding-top:8px; border-top:2px solid var(--afims-heading-fill); font-weight:700; font-size:var(--fs-base); }
-#brModule .br-status-banner { margin-top:14px; padding:10px 14px; border-radius:6px; font-size:var(--fs-base); font-weight:600; text-align:center; }
+#brModule .br-soa-tag-manual { background:var(--afims-warning-soft); color:var(--afims-warning-text); }
+
+/* the match picker's lines, and the Deposit in Transit / Outstanding Checks lists */
+#brModule .br-pick-item { border-bottom:1px dashed var(--fims-border,#E4ECF2); cursor:pointer; }
+#brModule .br-pick-item:hover { background:var(--afims-surface-subtle); }
+#brModule .br-item-list { list-style:none; }
+#brModule .br-item-list li:not(.br-item-empty) { border-bottom:1px dashed var(--fims-border,#E4ECF2); }
+#brModule .br-recon-total { border-top:2px solid var(--afims-heading-fill); }
+
+#brModule .br-status-banner { border-radius:6px; }
 #brModule .br-status-banner.reconciled { background:var(--afims-success-soft); color:var(--afims-success-hover); border:1px solid var(--afims-success); }
 #brModule .br-status-banner.unreconciled { background:var(--afims-danger-soft); color:var(--afims-danger-text); border:1px solid var(--afims-danger); }
+#brModule .br-jev-posted { border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); }
+#brModule .br-toast { position:fixed; bottom:20px; right:20px; padding:12px 18px; border-radius:8px; z-index:9999; }
 
 /* row "Actions" menu: the open dropdown is moved to <body> (out of #brModule), so it carries nha-tools-dark itself and
    br-menu-drop: this page's menu width, and its dimmer icons in dark mode */
 .nha-tools-dropdown.br-menu-drop { min-width:170px; }
 html.afims-dark[data-bs-theme="dark"] .br-menu-drop .nha-menu-item svg { opacity:.7; }
 
-#brModule .br-sign-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
-#brModule .br-sign-role { font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--fims-text-subtle); margin-bottom:4px; }
-@media (max-width:900px) { #brModule .br-sign-grid { grid-template-columns:1fr; } }
-#brModule .br-jev-panel { border:1px solid var(--fims-border,#E4ECF2); border-radius:8px; padding:12px; }
-#brModule .br-jev-posted { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:8px 10px; border-radius:6px; background:var(--afims-primary-soft); color:var(--afims-primary-text); font-size:var(--fs-base); font-weight:600; }
+/* Create Adjusting JEV: the entry table, and the GL account search in each line */
 #brModule .br-jev-entries thead th { background:#0B1E4B; color:#fff; font-size:var(--fs-sm); letter-spacing:.04em; text-transform:uppercase; }
 #brModule .br-jev-entries td { vertical-align:middle; }
 #brModule .br-jev-entries tfoot td { font-weight:700; border-top:2px solid var(--afims-border, #E4ECF2); }
@@ -368,7 +361,7 @@ html.afims-dark[data-bs-theme="dark"] .br-menu-drop .nha-menu-item svg { opacity
 #brModule .br-jev-account-search { width:100%; }
 #brModule .br-jev-account-dropdown.up { top:auto; bottom:100%; margin-top:0; margin-bottom:2px; }
 #brModule .br-jev-account-dropdown { display:none; position:absolute; top:100%; left:0; right:0; margin-top:2px; background:var(--afims-surface); border:1px solid var(--afims-border); border-radius:6px; max-height:160px; overflow-y:auto; z-index:1002; box-shadow:0 4px 12px rgba(0,0,0,.1); }
-#brModule .br-jev-account-item { padding:7px 10px; cursor:pointer; font-size:var(--fs-sm); border-bottom:1px solid var(--afims-border); }
+#brModule .br-jev-account-item { padding:7px 10px; cursor:pointer; border-bottom:1px solid var(--afims-border); }
 #brModule .br-jev-account-item:hover { background:var(--afims-surface-subtle); }
 
 html.afims-dark[data-bs-theme="dark"] #brModule { color-scheme:dark; }
@@ -376,15 +369,12 @@ html.afims-dark[data-bs-theme="dark"] #brModule .fims-btn-primary { background:#
 html.afims-dark[data-bs-theme="dark"] #brModule .fims-btn-primary:hover { background:#2E59B8; color:#fff; }
 html.afims-dark[data-bs-theme="dark"] #brModule :is(select.fims-select, .fims-input, textarea.fims-input) {
     background-color:var(--afims-surface, #1A1F38); color:var(--afims-text, #E4ECF2); border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-recon-col,
-html.afims-dark[data-bs-theme="dark"] #brModule .br-ledger-wrap { border-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-item-list li { border-color:var(--afims-border-strong, #4A5270); }
+html.afims-dark[data-bs-theme="dark"] #brModule :is(.br-recon-col, .br-ledger-wrap, .br-jev-panel, .br-item-list li) { border-color:var(--afims-border-strong, #4A5270); }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-ledger-table tr.br-row-uncleared td { color:#F5A3A3; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-soa-tag-soa { background:#15294D; color:#8FB8FF; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-soa-tag-manual { background:#3A2A10; color:#F0B35E; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-status-banner.reconciled { background:#123524; color:#8FE3B3; border-color:#1F5A3B; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-status-banner.unreconciled { background:#3A1414; color:#F5A3A3; border-color:#6B2222; }
-html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-panel { border-color:var(--afims-border-strong, #4A5270); }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-posted { background:#15294D; color:#8FB8FF; }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-dropdown { background:var(--afims-surface, #1A1F38); border-color:var(--afims-border-strong, #4A5270); }
 html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item { border-color:var(--afims-border-strong, #4A5270); color:var(--afims-text, #E4ECF2); }
@@ -411,6 +401,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         el.style.display = 'block';
         setTimeout(() => { el.style.display = 'none'; }, 3500);
     }
+
+    // the small uppercase tags on the ledger lines (paired / no bank line / amount differs …); colour: br-soa-tag-soa / -manual
+    const BR_TAG = 'br-soa-tag u-inline-block u-ml-4 u-text-2xs u-font-bold u-uppercase u-nowrap ';
 
     function escapeHtml(str) {
         return String(str ?? '')
@@ -485,7 +478,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     const JEV_STATUS_LABEL = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief', FOR_DIVISION_MANAGER: 'For Division Manager', FOR_DEPARTMENT_MANAGER: 'For Dept Manager', POSTED: 'Posted', REVERSED: 'Reversed' };
     function jevCell(r) {
         if (!r.jev_id) return '—';
-        return '<span class="fims-col-mono">' + escapeHtml(r.jev_no || '') + '</span><br><span class="br-hint" style="margin:0;">' + escapeHtml(JEV_STATUS_LABEL[r.jev_status] || r.jev_status || '') + '</span>';
+        return '<span class="fims-col-mono u-font-body u-tabular-nums">' + escapeHtml(r.jev_no || '') + '</span><br><span class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal">' + escapeHtml(JEV_STATUS_LABEL[r.jev_status] || r.jev_status || '') + '</span>';
     }
     function actionsMenu(r) {
         const items = (r.reconciliation_id ? '<a class="nha-menu-item" href="javascript:void(0);" data-view="' + r.reconciliation_id + '" data-bank="' + r.bank_account_id + '">' + BRX_ICON.view + 'View</a>' : '') +
@@ -549,10 +542,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     const balance = r.adjusted_bank_balance != null ? r.adjusted_bank_balance : (r.adjusted_book_balance != null ? r.adjusted_book_balance : null);
                     return '<tr>' +
                         '<td>' + escapeHtml(r.bank_name || '') + '</td>' +
-                        '<td class="fims-col-mono">' + escapeHtml(r.account_number || '') + '</td>' +
+                        '<td class="fims-col-mono u-tabular-nums">' + escapeHtml(r.account_number || '') + '</td>' +
                         '<td>' + escapeHtml(r.account_name || '') + '</td>' +
                         '<td>' + escapeHtml(asOf) + '</td>' +
-                        '<td class="text-right br-mono">' + (balance != null ? peso(balance) : '—') + '</td>' +
+                        '<td class="text-right u-tabular-nums u-text-right">' + (balance != null ? peso(balance) : '—') + '</td>' +
                         '<td class="text-center">' + statusBadge(r.status) + '</td>' +
                         '<td class="text-center">' + (r.reconciliation_id ? approvalBadge(r.approval_status || 'DRAFT', r.approval_color) : '—') + '</td>' +
                         '<td class="text-center">' + jevCell(r) + '</td>' +
@@ -664,8 +657,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
     }
 
     function signCell(card) {
-        if (!card) return '<span class="br-hint">— not yet —</span>';
-        return '<strong>' + escapeHtml(card.name) + '</strong><br><span class="br-hint">' +
+        if (!card) return '<span class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal">— not yet —</span>';
+        return '<strong>' + escapeHtml(card.name) + '</strong><br><span class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal">' +
             escapeHtml((card.position ? card.position + ' · ' : '') + String(card.at).slice(0, 10)) + '</span>';
     }
 
@@ -739,8 +732,8 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         document.getElementById('brStatusBanner').style.display = 'none';
         document.getElementById('brLedgerBody').innerHTML = '<tr class="fims-empty"><td colspan="7">Select a Bank and period above.</td></tr>';
         document.getElementById('brSoaLedgerBody').innerHTML = '<tr class="fims-empty"><td colspan="6">No SOA uploaded for this account/period yet.</td></tr>';
-        document.getElementById('brDepositsInTransitList').innerHTML = '<li class="br-item-empty">None</li>';
-        document.getElementById('brOutstandingChecksList').innerHTML = '<li class="br-item-empty">None</li>';
+        document.getElementById('brDepositsInTransitList').innerHTML = '<li class="br-item-empty u-flex u-justify-center u-gap-8 u-py-2 u-px-4 u-text-muted">None</li>';
+        document.getElementById('brOutstandingChecksList').innerHTML = '<li class="br-item-empty u-flex u-justify-center u-gap-8 u-py-2 u-px-4 u-text-muted">None</li>';
         currentBankAccountId = null;
         currentReconciliationId = null;
         document.getElementById('brJevPanel').style.display = 'none';
@@ -778,7 +771,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const banner = document.getElementById('brStatusBanner');
         const reconciled = Math.abs(adjBook - adjBank) < 0.01;
         banner.style.display = 'block';
-        banner.className = 'br-status-banner ' + (reconciled ? 'reconciled' : 'unreconciled');
+        banner.className = 'br-status-banner u-mt-14 u-py-10 u-px-14 u-text-base u-font-semibold u-text-center ' + (reconciled ? 'reconciled' : 'unreconciled');
         banner.innerHTML = reconciled
             ? '<i class="fas fa-check-circle mr-1"></i>Reconciled — both reconciled balances match.'
             : '<i class="fas fa-triangle-exclamation mr-1"></i>Unreconciled — difference of ' + peso(Math.abs(adjBook - adjBank)) + '.';
@@ -802,9 +795,9 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
 
     function renderItemList(elId, rows, amountKey) {
         const el = document.getElementById(elId);
-        if (!rows.length) { el.innerHTML = '<li class="br-item-empty">None</li>'; return; }
+        if (!rows.length) { el.innerHTML = '<li class="br-item-empty u-flex u-justify-center u-gap-8 u-py-2 u-px-4 u-text-muted">None</li>'; return; }
         el.innerHTML = rows.map(r =>
-            '<li><span>' + escapeHtml(r.reference_no || '') + ' — ' + escapeHtml(r.description || '') + '</span><span class="br-mono">' + peso(r[amountKey]) + '</span></li>'
+            '<li class="u-flex u-justify-between u-gap-8 u-py-2 u-px-4"><span>' + escapeHtml(r.reference_no || '') + ' — ' + escapeHtml(r.description || '') + '</span><span class="u-font-body u-tabular-nums u-text-right">' + peso(r[amountKey]) + '</span></li>'
         ).join('');
     }
 
@@ -836,23 +829,23 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
             return;
         }
         tbody.innerHTML = soaRows.map(function (r) {
-            const warn = r.amount_mismatch ? '<span class="br-soa-tag br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>' : '';
+            const warn = r.amount_mismatch ? '<span class="' + BR_TAG + 'br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>' : '';
             let matchCell;
             if (r.matched) {
-                matchCell = '<input type="checkbox" checked class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Untick to un-match"><span class="fims-badge fims-badge-green">Matched</span>' + warn;
+                matchCell = '<input type="checkbox" checked class="br-soa-tick u-mr-6" data-soa-id="' + r.soa_transaction_id + '" title="Untick to un-match"><span class="fims-badge fims-badge-green u-nowrap">Matched</span>' + warn;
             } else if (r.suggested_gl_id) {
-                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to accept the suggested pair"><span class="fims-badge fims-badge-gray">Unmatched</span>' +
-                    '<span class="br-match-ref">same check no. as ' + escapeHtml(r.suggested_reference_no || '') + '</span>' + warn;
+                matchCell = '<input type="checkbox" class="br-soa-tick u-mr-6" data-soa-id="' + r.soa_transaction_id + '" title="Tick to accept the suggested pair"><span class="fims-badge fims-badge-gray u-nowrap">Unmatched</span>' +
+                    '<span class="u-block u-mt-2 u-text-2xs u-font-body u-tabular-nums u-text-muted">same check no. as ' + escapeHtml(r.suggested_reference_no || '') + '</span>' + warn;
             } else {
-                matchCell = '<input type="checkbox" class="br-soa-tick" data-soa-id="' + r.soa_transaction_id + '" title="Tick to pair with a book ledger line"><span class="fims-badge fims-badge-gray">Unmatched</span>';
+                matchCell = '<input type="checkbox" class="br-soa-tick u-mr-6" data-soa-id="' + r.soa_transaction_id + '" title="Tick to pair with a book ledger line"><span class="fims-badge fims-badge-gray u-nowrap">Unmatched</span>';
             }
             return '<tr class="' + (r.matched ? '' : 'br-row-uncleared') + '">' +
                 '<td>' + escapeHtml(r.transaction_date) + '</td>' +
-                '<td class="fims-col-mono">' + escapeHtml(r.check_no || '') + '</td>' +
+                '<td class="fims-col-mono u-tabular-nums">' + escapeHtml(r.check_no || '') + '</td>' +
                 '<td>' + escapeHtml(r.description || '') + '</td>' +
-                '<td class="text-right br-mono">' + (r.debit_amount > 0 ? peso(r.debit_amount) : '') + '</td>' +
-                '<td class="text-right br-mono">' + (r.credit_amount > 0 ? peso(r.credit_amount) : '') + '</td>' +
-                '<td class="text-center br-match-cell">' + matchCell + '</td>' +
+                '<td class="text-right u-tabular-nums u-text-right">' + (r.debit_amount > 0 ? peso(r.debit_amount) : '') + '</td>' +
+                '<td class="text-right u-tabular-nums u-text-right">' + (r.credit_amount > 0 ? peso(r.credit_amount) : '') + '</td>' +
+                '<td class="text-center u-leading-normal">' + matchCell + '</td>' +
                 '</tr>';
         }).join('');
 
@@ -894,10 +887,10 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const isDeposit = pickSoa.credit_amount > 0;
         list.innerHTML = cands.length ? cands.map(function (c) {
             const a = isDeposit ? c.g.debit : c.g.credit;
-            return '<label class="br-pick-item"><input type="radio" name="brPick" value="' + c.g.gl_id + '">' +
-                '<span>' + escapeHtml(c.g.posting_date) + ' · <strong>' + escapeHtml(c.g.reference_no || '') + '</strong> · ' + escapeHtml(c.g.description || '') + '</span>' +
-                '<span class="br-mono">' + peso(a) + (c.same ? '' : ' <span class="br-soa-tag br-soa-tag-manual">differs</span>') + '</span></label>';
-        }).join('') : '<p class="br-hint" style="padding:8px">No unpaired book line with this amount. Tick “show different amounts” to pick one anyway.</p>';
+            return '<label class="br-pick-item u-flex u-items-center u-justify-between u-gap-10 u-py-8 u-px-6 u-text-sm"><input type="radio" name="brPick" value="' + c.g.gl_id + '">' +
+                '<span class="u-flex-1">' + escapeHtml(c.g.posting_date) + ' · <strong>' + escapeHtml(c.g.reference_no || '') + '</strong> · ' + escapeHtml(c.g.description || '') + '</span>' +
+                '<span class="u-font-body u-tabular-nums u-text-right">' + peso(a) + (c.same ? '' : ' <span class="' + BR_TAG + 'br-soa-tag-manual">differs</span>') + '</span></label>';
+        }).join('') : '<p class="u-font-normal u-text-2xs u-text-muted u-normal-case u-tracking-normal u-p-8">No unpaired book line with this amount. Tick “show different amounts” to pick one anyway.</p>';
     }
     function openPicker(soa) {
         pickSoa = soa;
@@ -947,29 +940,29 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 setAmt('field-book-balance', d.ending_balance);
                 document.getElementById('field-book-balance').readOnly = true;
 
-                let rowsHtml = '<tr><td colspan="3"><strong>Beginning Balance</strong></td><td class="text-right br-mono"></td><td class="text-right br-mono"></td><td class="text-right br-mono"><strong>' + peso(d.beginning_balance) + '</strong></td><td></td></tr>';
+                let rowsHtml = '<tr><td colspan="3"><strong>Beginning Balance</strong></td><td class="text-right u-tabular-nums u-text-right"></td><td class="text-right u-tabular-nums u-text-right"></td><td class="text-right u-tabular-nums u-text-right"><strong>' + peso(d.beginning_balance) + '</strong></td><td></td></tr>';
                 if (!d.rows.length) {
                     rowsHtml += '<tr class="fims-empty"><td colspan="7">No transactions posted for this period yet.</td></tr>';
                 } else {
                     rowsHtml += d.rows.map(function (r) {
                         let badge = '';
                         if (r.cleared && r.soa_matched) {
-                            badge = '<span class="br-soa-tag br-soa-tag-soa" title="Paired with a bank statement line">paired</span>';
+                            badge = '<span class="' + BR_TAG + 'br-soa-tag-soa" title="Paired with a bank statement line">paired</span>';
                         } else if (r.cleared) {
-                            badge = '<span class="br-soa-tag br-soa-tag-manual" title="Cleared by you with no bank statement line paired">no bank line</span>';
+                            badge = '<span class="' + BR_TAG + 'br-soa-tag-manual" title="Cleared by you with no bank statement line paired">no bank line</span>';
                         } else if (r.suggested_soa_id) {
-                            badge = '<span class="br-soa-tag br-soa-tag-soa" title="A bank line carries the same check number — tick to pair it">chq no. match</span>';
+                            badge = '<span class="' + BR_TAG + 'br-soa-tag-soa" title="A bank line carries the same check number — tick to pair it">chq no. match</span>';
                         }
                         if (r.amount_mismatch) {
-                            badge += '<span class="br-soa-tag br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>';
+                            badge += '<span class="' + BR_TAG + 'br-soa-tag-manual" title="The book and bank amounts differ">amount differs</span>';
                         }
                         return '<tr class="' + (r.cleared ? '' : 'br-row-uncleared') + '">' +
                             '<td>' + escapeHtml(r.posting_date) + '</td>' +
-                            '<td class="fims-col-mono">' + escapeHtml(r.reference_no || '') + '</td>' +
+                            '<td class="fims-col-mono u-tabular-nums">' + escapeHtml(r.reference_no || '') + '</td>' +
                             '<td>' + escapeHtml(r.description || '') + '</td>' +
-                            '<td class="text-right br-mono">' + (r.debit > 0 ? peso(r.debit) : '') + '</td>' +
-                            '<td class="text-right br-mono">' + (r.credit > 0 ? peso(r.credit) : '') + '</td>' +
-                            '<td class="text-right br-mono">' + peso(r.balance) + '</td>' +
+                            '<td class="text-right u-tabular-nums u-text-right">' + (r.debit > 0 ? peso(r.debit) : '') + '</td>' +
+                            '<td class="text-right u-tabular-nums u-text-right">' + (r.credit > 0 ? peso(r.credit) : '') + '</td>' +
+                            '<td class="text-right u-tabular-nums u-text-right">' + peso(r.balance) + '</td>' +
                             '<td class="text-center"><input type="checkbox" data-gl-id="' + r.gl_id + '" ' + (r.cleared ? 'checked' : '') + '>' + badge + '</td>' +
                             '</tr>';
                     }).join('');
@@ -1138,13 +1131,13 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                     .then(function (json) {
                         const rows = (json && json.data) ? json.data : [];
                         if (!rows.length) {
-                            dropdown.innerHTML = '<div class="br-jev-account-item">No matches.</div>';
+                            dropdown.innerHTML = '<div class="br-jev-account-item u-text-sm">No matches.</div>';
                             dropdown.style.display = 'block';
                             placeJevDropdown(input, dropdown);
                             return;
                         }
                         dropdown.innerHTML = rows.map(a =>
-                            '<div class="br-jev-account-item" data-code="' + escapeHtml(a.account_code) + '" data-title="' + escapeHtml(a.account_title) + '"><strong>' + escapeHtml(a.account_code) + '</strong> — ' + escapeHtml(a.account_title) + '</div>'
+                            '<div class="br-jev-account-item u-text-sm" data-code="' + escapeHtml(a.account_code) + '" data-title="' + escapeHtml(a.account_title) + '"><strong>' + escapeHtml(a.account_code) + '</strong> — ' + escapeHtml(a.account_title) + '</div>'
                         ).join('');
                         dropdown.style.display = 'block';
                         placeJevDropdown(input, dropdown);
@@ -1191,7 +1184,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         let netCash = 0, totalDr = 0, totalCr = 0;
         d.items.forEach(it => { netCash += (it.side === 'add' ? 1 : -1) * Number(it.amount); });
         netCash = Math.round(netCash * 100) / 100;
-        const amtCell = v => '<td class="text-right br-mono">' + (v > 0 ? peso(v) : '') + '</td>';
+        const amtCell = v => '<td class="text-right u-tabular-nums u-text-right">' + (v > 0 ? peso(v) : '') + '</td>';
         let html = '';
         if (netCash !== 0) {
             const cash = d.cash_account || {};
@@ -1208,7 +1201,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         });
         tbody.innerHTML = html;
         document.getElementById('brJevItemsFoot').innerHTML =
-            '<tr><td colspan="2" class="text-right">Total</td><td class="text-right br-mono">' + peso(totalDr) + '</td><td class="text-right br-mono">' + peso(totalCr) + '</td></tr>';
+            '<tr><td colspan="2" class="text-right">Total</td><td class="text-right u-tabular-nums u-text-right">' + peso(totalDr) + '</td><td class="text-right u-tabular-nums u-text-right">' + peso(totalCr) + '</td></tr>';
         tbody.querySelectorAll('.br-jev-account-search').forEach(bindJevAccountSearch);
     }
 
@@ -1247,7 +1240,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
         const panel = document.getElementById('brJevPanel');
         const alreadyEl = document.getElementById('brJevAlreadyPosted');
         panel.style.display = 'none';
-        alreadyEl.style.display = 'none';
+        alreadyEl.hidden = true;
         setJevLocked(false); // re-evaluated below once we know whether the JEV is POSTED
         if (!reconciliationId) return;
 
@@ -1257,7 +1250,7 @@ html.afims-dark[data-bs-theme="dark"] #brModule .br-jev-account-item:hover { bac
                 if (!json || !json.success || !json.data.already_posted) return;
                 const d = json.data;
                 panel.style.display = 'block';
-                alreadyEl.style.display = 'flex';
+                alreadyEl.hidden = false;
                 const posted = d.jev_status === 'POSTED';
                 setJevLocked(posted);
                 // Same deep link Collections uses: opens this voucher on the Journal Entry Vouchers page
