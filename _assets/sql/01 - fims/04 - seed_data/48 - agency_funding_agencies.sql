@@ -1,3 +1,7 @@
+-- DISABLED (12-16, at the user's request: "comment the seed for now") — nothing in this file runs. Everything below is wrapped in ONE block comment, so the installer
+-- (npm run install-system / install-consolidated / resurrect) finds an empty file: no funding agencies are added, the old 40 sample agencies are NOT retired, and no
+-- GL / SL sub-ledgers are created. To turn it back on, delete the opening "/*" line and the closing "*/" line. Agencies already in a database are not touched either way.
+/*
 -- Funding Agency register — the sample data: the client's funding agencies, and ONLY these 21 (the client's 20 of 12-10, plus NDRRMC — added 12-10 at the user's request, the Funding Agency of every NDRRMC record; before this the register held the 40 UACS departments of the client's
 -- "Unified Accounts Code Structure" PDF, which the old "47 - agency_uacs_departments.sql" added — that file is gone, this one replaces it).
 -- The names are exactly as the client wrote them: fims.fund_tracking.agency_name points at fims.agency.name by that text, so the Trust Fund / NDRRMC forms, the imports and
@@ -169,3 +173,4 @@ END
 $seed$;
 
 DROP TABLE agency_sample;
+*/

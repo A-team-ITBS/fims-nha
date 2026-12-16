@@ -1118,7 +1118,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             let msg = '', bad = false, hint = false;
             if (code && !(a.amt > 0)) { msg = 'Recommended: enter how much of this fund goes to this project. Until then nothing is allocated to it (you can still submit).'; hint = true; }
             else if (code && b === null && S.budgetErr) { msg = 'The COB could not be read (' + S.budgetErr + ') — the amount cannot be checked against it yet.'; bad = true; }
-            else if (code && b !== null && b <= 0) { msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — this project cannot be given an allocation.'; bad = true; }
+            else if (code && b !== null && b <= 0) msg = 'No Approved Budget on the COB for FY ' + c.fy + ' — no budget limit applies to this project.';   // a note only: a project with no Approved Budget is not held to one
             else if (code && b !== null && round2(a.amt - b) > 0) { msg = 'More than the project\'s Approved Budget (' + peso(b) + ') — lower it before submitting.'; bad = true; }
             else if (code && b !== null) msg = 'Approved Amount of this project on the COB for FY ' + c.fy + '.';
             if (a.auto && a.amt > 0 && !bad) msg = 'The fund\'s remaining balance — it follows the ' + amountName() + ' until you type your own, which then changes the ' + amountName() + ' too.' + (msg ? ' ' + msg : '');
@@ -1145,8 +1145,7 @@ $_tf_steps = !empty($tfSteps);   // the host's switch for Part 2 (see the header
             if (!(a.amt > 0)) return;   // the Allocated Amount is recommended, not required: a project with none is assigned with nothing to check against the COB
             const b = budgetOf(code);
             if (b === null) out.push('The COB Approved Budget for FY ' + c.fy + ' could not be read, so the allocation cannot be checked.');
-            else if (b <= 0) out.push(name + ' has no Approved Budget on the COB for FY ' + c.fy + '.');
-            else if (round2(a.amt - b) > 0) out.push(name + ': ' + peso(a.amt) + ' is more than its Approved Budget (' + peso(b) + ').');
+            else if (b > 0 && round2(a.amt - b) > 0) out.push(name + ': ' + peso(a.amt) + ' is more than its Approved Budget (' + peso(b) + ').');   // no Approved Budget (0 / none) = no limit to check
         });
         if (round2(c.total - c.fund) > 0) out.push('The projects add up to ' + peso(c.total) + ', more than the ' + amountName() + ' (' + peso(c.fund) + ').');
         return [...new Set(out)];

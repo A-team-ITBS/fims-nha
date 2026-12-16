@@ -236,7 +236,7 @@ class BankManagementService
     public function getAll()
     {
         $rows = App\ExecuteRowsAssociative(
-            "SELECT bank_account_id, account_name, account_number, bank_name, status, is_active
+            "SELECT bank_account_id, account_name, account_number, bank_name, account_type, status, is_active
              FROM {$this->tableBankAccounts}
              ORDER BY account_name",
             'DB'
