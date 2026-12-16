@@ -8,7 +8,7 @@ namespace PHPMaker2024\FIMS;
 // API: GET {API.FIMS_URL}/far_report/far4p?fiscal_year=YYYY&month=1-12 (app/routes/far_report.php → FarReportService::fetchFar4Programs).
 // Print / Export: PDF = POST {API.FIMS_URL}/print/far4 (Far4PrintService); Excel = built here (ExcelJS) — both shown in a preview first.
 // Look: the shared kit of _shared/css/nha-fims.css, as the Trial Balance page (fims-report-table*, nha-summary, nha-xp-*).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>

@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far1-reports-page.php — FAR 1 Reports (PHPMaker page Far1ReportsPage, view views/Far1ReportsPage.php; Reports menu).
 // DBM FAR No. 1: Statement of Appropriations, Allotments, Obligations, Disbursements and Balances — read-only.
 // API: GET {API.FIMS_URL}/far_report/far1?fiscal_year=YYYY (app/routes/far_report.php → FarReportService::fetchFar1).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>

@@ -647,6 +647,18 @@ class Login extends Users
     // User Logging In event
     public function userLoggingIn($usr, &$pwd)
     {
+        // A LIBIS account (uac.users.profile "system":"LIBIS", e.g. libis_service) is for the LIBIS API only
+        // (/LIBIS/api/v1/login). It must not sign in to the FIMS web screens. This runs for the web login form, before
+        // the password is checked. (POST /api/login does NOT go through this model — it is guarded in app/api.php.)
+        // The password is replaced by a random string instead of cancelling the login: the account then fails the
+        // normal credential check, so the answer is exactly the one for a wrong password (no hint that the account
+        // exists or what it is). See _shared/libis-account.php. Fails open: a database error never blocks anybody.
+        require_once dirname(__DIR__) . '/_shared/libis-account.php';
+        if (libis_account_is_libis_username((string) $usr)) {
+            $pwd = bin2hex(random_bytes(16));
+            error_log('[fims-login] a LIBIS account tried to sign in to FIMS; refused');
+        }
+
         // Enter your code here
         // To cancel, set return value to false
         return true;

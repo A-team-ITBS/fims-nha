@@ -5,7 +5,7 @@ namespace PHPMaker2024\FIMS;
 // far3-reports-page.php — FAR 3 Reports (PHPMaker page Far3ReportsPage, view views/Far3ReportsPage.php; Reports menu).
 // DBM FAR No. 3: Aging of Due and Demandable Obligations (unpaid RFAs / LAAs as of a date) — read-only.
 // API: GET {API.FIMS_URL}/far_report/far3?as_of=YYYY-MM-DD (app/routes/far_report.php → FarReportService::fetchFar3).
-// Tables behind each figure: FAR-ERD.md.
+// Tables behind each figure: system_docs/general/FAR-ERD.md.
 $_far_api = rtrim((string) Config('API.FIMS_URL'), '/');
 $_far_api = preg_match('~/api$~', $_far_api) ? $_far_api : $_far_api . '/api';
 ?>

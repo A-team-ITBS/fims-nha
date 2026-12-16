@@ -264,6 +264,15 @@ class ResponsibilityCenterService
                 return ['success' => false, 'message' => 'Cannot delete: this responsibility center has child offices under it.'];
             }
 
+            // its Divisions (fims.rc_division_section — their own table, not child rows of this one) belong to it too
+            $divisionCount = (int) App\ExecuteScalar(
+                'SELECT COUNT(*) FROM fims.rc_division_section WHERE rc_id = ' . App\QuotedValue($id, App\DataType::STRING, 'DB'),
+                'DB'
+            );
+            if ($divisionCount > 0) {
+                return ['success' => false, 'message' => 'Cannot delete: this responsibility center has divisions under it.'];
+            }
+
             $sql = "DELETE FROM {$this->table} WHERE rc_id = " . App\QuotedValue($id, App\DataType::STRING, 'DB');
             App\Execute($sql, 'DB');
 

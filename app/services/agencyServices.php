@@ -13,6 +13,10 @@ use PHPMaker2024\FIMS\DataType;
 //           client-settable), acronym (varchar(50), "02 - alter_table/95", optional);
 //           coa_account_id / sl_code / fund_cluster ("02 - alter_table/96", all
 //           optional). (uacs_code was removed — "02 - alter_table/98".)
+//           updated_at / deleted_at (timestamp, "02 - alter_table/106"): update() stamps
+//           updated_at on every edit; delete() is a SOFT delete — it only sets deleted_at,
+//           and every read here (and the fund_tracking join / the Trust Fund import lookup)
+//           skips a row whose deleted_at is set. `name` is unique among the live rows only.
 //
 // The Funding Agency page (app/pages/funding_agency_page.php) reads the register
 // with fetchRegister(). An agency's General Ledger / Subsidiary Ledger accounts
@@ -38,7 +42,7 @@ class AgencyServices
     {
         try {
             if ($page === null) {
-                $sql = "SELECT * FROM {$this->table} ORDER BY name ASC";
+                $sql = "SELECT * FROM {$this->table} WHERE deleted_at IS NULL ORDER BY name ASC";
                 $data = App\ExecuteRows($sql, 'DB');
 
                 return [
@@ -49,10 +53,11 @@ class AgencyServices
 
             $offset = ($page - 1) * $limit;
 
-            $countSql = "SELECT COUNT(*) FROM {$this->table}";
+            $countSql = "SELECT COUNT(*) FROM {$this->table} WHERE deleted_at IS NULL";
             $total = (int) App\ExecuteScalar($countSql, 'DB');
 
             $sql = "SELECT * FROM {$this->table}
+                     WHERE deleted_at IS NULL
                      ORDER BY name ASC
                      LIMIT {$limit} OFFSET {$offset}";
             $data = App\ExecuteRows($sql, 'DB');
@@ -88,7 +93,7 @@ class AgencyServices
             $limit = max(1, min(200, (int) ($q['limit'] ?? 15)));
             $offset = ($page - 1) * $limit;
 
-            $where = [];
+            $where = ['a.deleted_at IS NULL'];   // a deleted agency is gone from the register (its row is kept, with deleted_at set)
             $search = trim((string) ($q['search'] ?? ''));
             if ($search !== '') {
                 $kw = App\QuotedValue('%'.$search.'%', DataType::STRING, 'DB');
@@ -171,7 +176,7 @@ class AgencyServices
                 return 'Agency Name is too long (200 characters at most).';
             }
             $dup = App\ExecuteScalar(
-                "SELECT name FROM {$this->table} WHERE UPPER(name) = UPPER(".App\QuotedValue($name, DataType::STRING, 'DB').") {$selfSql} LIMIT 1",
+                "SELECT name FROM {$this->table} WHERE deleted_at IS NULL AND UPPER(name) = UPPER(".App\QuotedValue($name, DataType::STRING, 'DB').") {$selfSql} LIMIT 1",
                 'DB'
             );
             if ($dup) {
@@ -192,23 +197,10 @@ class AgencyServices
     //   GL = an Active account whose code has 4 segments (1-06-03-010); SL = an Active child of it with the 5th segment (1-06-03-010-01).
     private const GL_CODE = '/^[0-9]-[0-9]{2}-[0-9]{2}-[0-9]{3}$/';
     private const GL_CODE_SQL = '^[0-9]-[0-9]{2}-[0-9]{2}-[0-9]{3}$';
-    // The GL account the pick list suggests FIRST: Accounts Payable (the parent payables account — what a vendor's sub-ledger goes under on the Vendors page). It is only a
-    // suggestion: glOptions() lists it first and flags it `recommended`; nothing is picked for the user and any other 4-segment GL account can still be chosen.
-    private const RECOMMENDED_GL_CODE = '2-01-01-010';
-
     private function coaRow(string $accountId): ?array
     {
         return App\ExecuteRow(
             'SELECT account_id, account_code, account_title, account_type, status, TRIM(parent_account_id) AS parent_account_id FROM fims.chart_of_accounts WHERE account_id = '.App\QuotedValue($accountId, DataType::STRING, 'DB'),
-            'DB'
-        ) ?: null;
-    }
-
-    // The recommended GL (Accounts Payable, RECOMMENDED_GL_CODE) when it is there and Active — null otherwise. checkLedgers() still validates whatever is used.
-    private function recommendedGlRow(): ?array
-    {
-        return App\ExecuteRow(
-            "SELECT account_id, account_code FROM fims.chart_of_accounts WHERE account_code = ".App\QuotedValue(self::RECOMMENDED_GL_CODE, DataType::STRING, 'DB')." AND status = 'Active' LIMIT 1",
             'DB'
         ) ?: null;
     }
@@ -230,7 +222,7 @@ class AgencyServices
             ." AND c.status = 'Active'"
             .' AND c.account_code ~ '.$q('^'.$gl['account_code'].'-[^-]+$')
             .' AND UPPER(TRIM(c.account_title)) = UPPER('.$q($title).')'
-            ." AND NOT EXISTS (SELECT 1 FROM {$this->table} a WHERE a.sl_code = c.account_id)"
+            ." AND NOT EXISTS (SELECT 1 FROM {$this->table} a WHERE a.sl_code = c.account_id AND a.deleted_at IS NULL)"
             .' AND NOT EXISTS (SELECT 1 FROM fims.vendors v WHERE v.sl_code = c.account_id)'
             .' ORDER BY c.account_code LIMIT 1',
             'DB'
@@ -307,8 +299,7 @@ class AgencyServices
 
     // -----------------------------------------------------------------------
     // The GL account picker — /agency/gl-options?search=
-    // Active accounts whose code has 4 segments (x-xx-xx-xxx), by code or title. Accounts Payable (RECOMMENDED_GL_CODE) comes first, flagged `recommended: true`
-    // (when it matches the search); the rest follow in code order.
+    // Active accounts whose code has 4 segments (x-xx-xx-xxx), by code or title, in code order. Nothing is recommended or listed first (12-16).
     // -----------------------------------------------------------------------
     public function glOptions(string $search = '', int $limit = 30): array
     {
@@ -320,15 +311,10 @@ class AgencyServices
                 $kw = App\QuotedValue('%'.$search.'%', DataType::STRING, 'DB');
                 $where[] = "(account_code ILIKE {$kw} OR account_title ILIKE {$kw})";
             }
-            $rec = App\QuotedValue(self::RECOMMENDED_GL_CODE, DataType::STRING, 'DB');
             $rows = App\ExecuteRows(
-                'SELECT account_id, account_code, account_title, account_type FROM fims.chart_of_accounts WHERE '.implode(' AND ', $where)." ORDER BY (account_code = {$rec}) DESC, account_code LIMIT {$limit}",
+                'SELECT account_id, account_code, account_title, account_type FROM fims.chart_of_accounts WHERE '.implode(' AND ', $where)." ORDER BY account_code LIMIT {$limit}",
                 'DB'
             ) ?: [];
-            foreach ($rows as &$row) {
-                $row['recommended'] = trim((string) $row['account_code']) === self::RECOMMENDED_GL_CODE;
-            }
-            unset($row);
 
             return ['success' => true, 'data' => $rows];
         } catch (\Exception $e) {
@@ -380,7 +366,7 @@ class AgencyServices
     {
         try {
             $id = (int) $id; // safe cast — no QuotedValue needed for integers
-            $sql = "SELECT * FROM {$this->table} WHERE agency_id = {$id}";
+            $sql = "SELECT * FROM {$this->table} WHERE agency_id = {$id} AND deleted_at IS NULL";
 
             $data = App\ExecuteRow($sql, 'DB');
 
@@ -422,14 +408,11 @@ class AgencyServices
             $fields['name'] = trim((string) $fields['name']);
 
             // `auto_ledger: true` (the Funding Agency page sends it for a NEW agency that has a GL picked and no SL): the agency gets its own sub-ledger under its GL account,
-            // titled with its name (or `sl_title`) — and, when the request names no GL at all, under Accounts Payable. Off unless asked for, so the other callers (the Trust Fund
-            // form's "new agency", the importers) never create accounts in the chart behind anyone's back.
+            // titled with its name (or `sl_title`). With no GL named there is nothing to make it under: the agency is saved without one (no GL is ever chosen for the user, 12-16).
+            // Off unless asked for, so the other callers (the Trust Fund form's "new agency", the importers) never create accounts in the chart behind anyone's back.
             $autoSl = false;
             $slTitle = '';
             if (filter_var($body['auto_ledger'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                if (trim((string) ($fields['coa_account_id'] ?? '')) === '' && ($ap = $this->recommendedGlRow())) {
-                    $fields['coa_account_id'] = $ap['account_id'];
-                }
                 if (trim((string) ($fields['coa_account_id'] ?? '')) !== '' && trim((string) ($fields['sl_code'] ?? '')) === '') {
                     $slTitle = trim((string) ($body['sl_title'] ?? '')) ?: $fields['name'];
                     if (mb_strlen($slTitle) > 255) {
@@ -568,6 +551,7 @@ class AgencyServices
                 }
             }
 
+            $setParts[] = 'updated_at = CURRENT_TIMESTAMP';   // every edit (the Edit form and Link SL) stamps the row
             $setClause = implode(', ', $setParts);
 
             $sql = "UPDATE {$this->table}
@@ -598,7 +582,8 @@ class AgencyServices
 
     // -----------------------------------------------------------------------
     // Delete — /agency/delete/{id}
-    // Hard delete — fims.agency has no deleted_at column to soft-delete with.
+    // SOFT delete — the row stays and only deleted_at is set (updated_at is not touched);
+    // every read skips it from then on, and its name and sub-ledger are free to use again.
     // An agency that a fund record names (fims.fund_tracking.agency_name) is not
     // deleted — set it Inactive instead. The chart of accounts is never touched.
     // -----------------------------------------------------------------------
@@ -618,8 +603,9 @@ class AgencyServices
                 return ['success' => false, 'message' => "\"{$check['data']['name']}\" is on {$used} fund record".($used > 1 ? 's' : '').' — it cannot be deleted. Set it Inactive instead.'];
             }
 
-            $sql = "DELETE FROM {$this->table}
-                    WHERE agency_id = ".App\QuotedValue($id, DataType::NUMBER, 'DB');
+            $sql = "UPDATE {$this->table}
+                    SET deleted_at = CURRENT_TIMESTAMP
+                    WHERE deleted_at IS NULL AND agency_id = ".App\QuotedValue($id, DataType::NUMBER, 'DB');
 
             App\Execute($sql, 'DB');
 
