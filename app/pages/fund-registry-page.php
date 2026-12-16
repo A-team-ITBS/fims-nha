@@ -261,11 +261,11 @@ if ($_fr_userId > 0) {
 
     <!-- ── SUMMARY CARDS (fr_renderCards) ─────────────────── -->
     <div class="nha-summary nha-summary-flex nha-summary-wide" id="fr-cards">
-        <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
-        <div class="nha-sc nha-sc-blue"><div class="nha-sc-top"><div><div class="nha-sc-label">Total SARO</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
-        <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NCA</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
-        <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Trust Fund</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
-        <div class="nha-sc nha-sc-purple"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NDRRMC</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-blue nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total SARO</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NCA</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-amber nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Trust Fund</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
+        <div class="nha-sc nha-sc-purple nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total NDRRMC</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">&nbsp;</p></div>
     </div>
 
     <!-- ── TABLE: the columns follow the tab (fr_renderHead) ── -->
@@ -933,7 +933,7 @@ const fr_tabCount = (c, tab) => (c ? (tab === 'all' ? c.saro.count + c.nca.count
 function fr_renderCards(c) {
     const tab = FR_TABS[fr.tab];
     const card = (cls, label, valueHtml, sub) =>
-        `<div class="nha-sc ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div>${valueHtml}</div></div><p class="nha-kpi-sub">${sub}</p></div>`;
+        `<div class="nha-sc nha-sc-plain ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div>${valueHtml}</div></div><p class="nha-kpi-sub">${sub}</p></div>`;
     const shows = kind => fr.tab === 'all' || fr.tab === kind;
     if (!c) {
         const dash = '<div class="nha-sc-val">—</div>';

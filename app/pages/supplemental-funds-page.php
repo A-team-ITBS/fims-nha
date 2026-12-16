@@ -35,6 +35,10 @@ $_sr_api = Config('API.FIMS_URL');
 <script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
+    /* Supplemental Fund Tracking — only what nha-fims.css has no class for. From nha-fims.css: the banner, filters, cards (plain
+       border: nha-sc-plain), error banner, modals, the Actions menu (nha-tools-menu …) and the u-* utilities (u-text-right,
+       u-text-center, u-nowrap). Font sizes use the --fs-* / --fw-* tokens. */
+    #sr-root [hidden] { display: none !important; }   /* the error banner is display:flex */
     #sr-root { --sr-amt-scale: .85; }
 
     /* ── Summary cards: grow with the amount instead of clipping it ── */
@@ -57,9 +61,13 @@ $_sr_api = Config('API.FIMS_URL');
 
     /* ── Table: one row per Supplemental record ── */
     #sr-root .sr-tbl { min-width: 980px; }
-    #sr-root .sr-tbl .sr-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
+    #sr-root .sr-tbl .sr-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
     #sr-root .sr-amt { font-size: calc(1em * var(--sr-amt-scale, 1)); white-space: nowrap; }
-    #sr-root .sr-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: 13px; }
+    #sr-root .sr-fy { font-size: var(--fs-xs); }
+    #sr-root .sr-name { font-size: var(--fs-sm); }
+    #sr-root .sr-tbl th.sr-th-id { min-width: 210px; }
+    #sr-root .sr-tbl th.sr-th-name { min-width: 170px; }
+    #sr-root .sr-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: var(--fs-base); }
 
     /* Each row sets --sr-row-bg; its cells paint it. The Actions cell is sticky (below), so it needs the same
        opaque colour as its row — a variable keeps that in one place for every row state. */
@@ -67,79 +75,73 @@ $_sr_api = Config('API.FIMS_URL');
     #sr-root .sr-row > td { background: var(--sr-row-bg); }
     #sr-root .sr-row:hover { --sr-row-bg: var(--afims-surface-subtle, #F4F7FA); }
     #sr-root .sr-row > td:first-child { vertical-align: top; white-space: nowrap; }
-    #sr-root .sr-row .sr-ref { font-size: 13px; font-weight: 700; }
+    #sr-root .sr-row .sr-ref { font-size: var(--fs-base); font-weight: var(--fw-bold); }
 
     /* Actions stay reachable at the right edge while the wide table scrolls sideways */
     #sr-root .sr-tbl thead th:last-child { position: sticky; right: 0; z-index: 3; background: var(--afims-heading-fill, #000E3E); }
     #sr-root .sr-row > td:last-child { position: sticky; right: 0; z-index: 2; box-shadow: -10px 0 10px -10px rgba(15, 32, 69, .28); }
 
-    /* ── Actions dropdown (the same menu as budget-prop-page.php / saro-registry-page.php) ──────────────────────────
+    /* ── Actions dropdown: the shared nha-tools-menu kit of nha-fims.css (dark through nha-tools-dark on #sr-root; Delete is
+       nha-menu-danger). This page adds only the open trigger's look and the lift below.
        The menu is `position: fixed`, so the table's own overflow never clips it — but it sits inside the sticky Actions
        cell, which is a stacking context of its own. Every row's cell has the same z-index, so the cells of the rows BELOW
        would paint over the open menu: the cell that owns it is lifted above them while it is open. */
-    #sr-root .nha-tools-menu { position: relative; display: inline-block; }
-    #sr-root .nha-menu-trigger { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px;
-        font-size: 11px; font-weight: 600; cursor: pointer; border: 1px solid var(--afims-border, #E4ECF2);
-        background: var(--afims-surface, #FFFFFF); color: var(--afims-text, #1A1B21); white-space: nowrap;
-        font-family: 'IBM Plex Sans', sans-serif; transition: all .15s; }
-    #sr-root .nha-menu-trigger:hover, #sr-root .nha-menu-trigger[aria-expanded="true"] { background: var(--afims-surface-subtle, #F4F7FA); border-color: var(--afims-text-disabled, #A9AAB8); }
-    #sr-root .nha-menu-trigger svg { width: 12px; height: 12px; flex-shrink: 0; }
-    #sr-root .nha-tools-dropdown { display: none; position: fixed; min-width: 170px; background: var(--afims-surface, #FFFFFF);
-        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
-        z-index: 9999; padding: 4px 0; text-align: left; }
-    #sr-root .nha-tools-dropdown.open { display: block; }
-    #sr-root .nha-menu-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; font-weight: 500;
-        color: var(--afims-text, #1A1B21); text-decoration: none; white-space: nowrap; cursor: pointer;
-        border: none; background: none; width: 100%; text-align: left; transition: background .1s; font-family: 'IBM Plex Sans', sans-serif; }
-    #sr-root .nha-menu-item:hover, #sr-root .nha-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-heading-fill, #000E3E); outline: none; }
-    #sr-root .nha-menu-item svg { width: 13px; height: 13px; flex-shrink: 0; opacity: .7; }
-    #sr-root .nha-menu-divider { border-top: 1px solid var(--afims-border, #E4ECF2); margin: 3px 0; }
-    #sr-root .nha-menu-item.danger { color: var(--afims-danger, #DC3545); }
-    #sr-root .nha-menu-item.danger:hover, #sr-root .nha-menu-item.danger:focus-visible { background: var(--afims-danger-soft, #FAE1E3); color: var(--afims-danger, #DC3545); }
+    #sr-root .nha-menu-trigger[aria-expanded="true"] { background: var(--afims-surface-subtle, #F4F7FA); border-color: var(--afims-text-disabled, #A9AAB8); }
+    html.afims-dark[data-bs-theme="dark"] #sr-root .nha-menu-trigger[aria-expanded="true"] { background: #2E59B8; border-color: #2E59B8; }
     #sr-root .sr-tbl .sr-row > td.sr-menu-open { z-index: 30; }
 
     /* what a record IS (its tracking type) and, when it has one, the record it is linked to */
     #sr-root .sr-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
-    #sr-root .sr-tag { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
-    #sr-root .sr-tag-type { background: var(--afims-primary-text, #0035A9); color: var(--afims-surface, #FFFFFF); letter-spacing: .04em; }
+    #sr-root .sr-tag { display: inline-flex; align-items: center; font-size: var(--fs-xs); font-weight: var(--fw-semibold); padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+    #sr-root .sr-tag-type { background: var(--afims-primary-text, #0035A9); color: var(--afims-surface, #FFFFFF); letter-spacing: var(--ls-wide); }
     #sr-root .sr-tag-link { background: var(--afims-surface, #FFFFFF); color: var(--afims-success-hover, #0C7539); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--afims-success, #11A752) 45%, transparent); }
 
     /* ── Modals (shared .nha-overlay / .nha-modal) ── */
-    #sr-root .sr-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
+    #sr-root .sr-hint { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--afims-text-disabled, #A9AAB8); }
+    #sr-root .sr-xm-note { margin: 0 0 14px; }
+    #sr-root .sr-fg-last { margin-bottom: 0; }
 
     /* ── View Details modal — the look of the Budget Preview modal (readone/budget-preview-readone.php): the reference in the
        title, bordered info cards of label / value rows ── */
-    #sr-root .srv-ref { margin-left: 8px; font-family: var(--mono); font-weight: 600; letter-spacing: .02em;
+    #sr-root .srv-ref { margin-left: 8px; font-family: var(--mono); font-weight: var(--fw-semibold); letter-spacing: .02em;
         color: color-mix(in srgb, var(--afims-primary, #0035A9) 40%, #FFFFFF); }
     #sr-root .srv-badge { margin-left: 12px; vertical-align: 1px; }
     #sr-root .srv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 20px; }
-    #sr-root .srv-stat { padding: 12px 16px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-left: 3px solid var(--afims-primary, #0035A9); border-radius: 12px; }
-    #sr-root .srv-stat-l { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
-    #sr-root .srv-stat-v { margin-top: 5px; font: 700 17px/1.2 var(--mono); color: var(--afims-heading, #000E3E); white-space: nowrap; }
+    #sr-root .srv-stat { padding: 12px 16px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 12px; }
+    #sr-root .srv-stat-l { font-size: 10.5px; font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
+    #sr-root .srv-stat-v { margin-top: 5px; font: var(--fw-bold) 17px/var(--lh-tight) var(--mono); color: var(--afims-heading, #000E3E); white-space: nowrap; }
     #sr-root .srv-sec { margin-bottom: 20px; }
     #sr-root .srv-sec:last-child { margin-bottom: 0; }
-    #sr-root .srv-sec-hd { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
+    #sr-root .srv-sec-hd { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
     #sr-root .srv-info { display: grid; gap: 9px; padding: 15px 18px; background: var(--surf); border: 1px solid var(--bdr); border-radius: 12px; }
-    #sr-root .srv-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; }
-    #sr-root .srv-k { font-weight: 600; color: var(--sec); }
+    #sr-root .srv-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: var(--fs-base); }
+    #sr-root .srv-k { font-weight: var(--fw-semibold); color: var(--sec); }
     #sr-root .srv-v { color: var(--txt); overflow-wrap: anywhere; }
     #sr-root .srv-muted { color: var(--subtle); }
-    #sr-root .srv-doc { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: 13px;
+    #sr-root .srv-doc { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: var(--fs-base);
         background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 10px; }
     #sr-root .srv-doc svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--afims-primary, #0035A9); }
     #sr-root .srv-doc a, #sr-root .srv-doc span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* the records linked to this one (its children), as a small table */
     #sr-root .srv-nca-wrap { overflow-x: auto; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 12px; }
     #sr-root .srv-nca { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    #sr-root .srv-nca th { padding: 8px 12px; text-align: left; white-space: nowrap; font-size: 10.5px; font-weight: 700; letter-spacing: .05em;
+    #sr-root .srv-nca th { padding: 8px 12px; text-align: left; white-space: nowrap; font-size: 10.5px; font-weight: var(--fw-bold); letter-spacing: .05em;
         text-transform: uppercase; color: var(--sec); background: var(--surf); border-bottom: 1px solid var(--bdr); }
     #sr-root .srv-nca td { padding: 9px 12px; border-bottom: 1px solid var(--bdr); }
     #sr-root .srv-nca tr:last-child td { border-bottom: none; }
     #sr-root .srv-nca .r { text-align: right; white-space: nowrap; font-family: var(--mono); }
     @media (max-width: 640px) { #sr-root .srv-row { grid-template-columns: 1fr; gap: 2px; } }
+
+    /* ── Toast (appended to <body>, outside #sr-root) ── */
+    .sr-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .sr-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb; border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0,0,0,.14); font-size: var(--fs-base); color: #1e293b; min-width: 260px; max-width: 340px; pointer-events: auto; }
+    .sr-toast-success { border-left-color: #16a34a; } .sr-toast-error { border-left-color: #dc2626; } .sr-toast-warning { border-left-color: #d97706; }
+    .sr-toast-msg { flex: 1; }
+    .sr-toast-x { border: none; background: none; cursor: pointer; color: var(--afims-text-disabled, #A9AAB8); font-size: var(--fs-xl); line-height: 1; padding: 0 2px; flex-shrink: 0; }
 </style>
 
-<div id="sr-root" class="nha-root">
+<div id="sr-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="nha-hdr no-print">
@@ -173,7 +175,7 @@ $_sr_api = Config('API.FIMS_URL');
     </div>
 
     <!-- Error banner -->
-    <div id="sr-error" class="nha-error" style="display:none;">
+    <div id="sr-error" class="nha-error" hidden>
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="sr-error-msg">Failed to load data. Please refresh.</span>
     </div>
@@ -229,8 +231,8 @@ $_sr_api = Config('API.FIMS_URL');
 
     <!-- ── SUMMARY CARDS ──────────────────────────────────── -->
     <div class="nha-summary" id="sr-cards">
-        <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">Supplemental entries</p></div>
-        <div class="nha-sc nha-sc-blue"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Amount</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">Supplemental entries</p></div>
+        <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Records</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">Supplemental entries</p></div>
+        <div class="nha-sc nha-sc-blue nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Amount</div><div class="nha-sc-val">—</div></div></div><p class="nha-kpi-sub">Supplemental entries</p></div>
     </div>
 
     <!-- ── TABLE ──────────────────────────────────────────── -->
@@ -239,12 +241,12 @@ $_sr_api = Config('API.FIMS_URL');
             <table class="nha-tbl sr-tbl">
                 <thead>
                     <tr>
-                        <th style="min-width:210px;">Reference No.</th>
-                        <th style="min-width:170px;">Name / Title</th>
+                        <th class="sr-th-id">Reference No.</th>
+                        <th class="sr-th-name">Name / Title</th>
                         <th>Fiscal Year</th>
-                        <th style="text-align:right;">Amount (₱)</th>
+                        <th class="u-text-right">Amount (₱)</th>
                         <th>Date</th>
-                        <th class="no-print" style="text-align:center;">Actions</th>
+                        <th class="no-print u-text-center">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="sr-tbody">
@@ -293,7 +295,7 @@ $_sr_api = Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="sr-xm-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <p class="sr-hint" style="margin:0 0 14px;">All matching records are exported, not just the current page.</p>
+                <p class="sr-hint sr-xm-note">All matching records are exported, not just the current page.</p>
                 <div class="nha-fg">
                     <label>Fiscal Year</label>
                     <div class="sr-range">
@@ -316,7 +318,7 @@ $_sr_api = Config('API.FIMS_URL');
                         <option value="trillion">Trillions (T)</option>
                     </select>
                 </div>
-                <div class="nha-fg" style="margin-bottom:0;">
+                <div class="nha-fg sr-fg-last">
                     <label for="sr-xm-format">Export As</label>
                     <select id="sr-xm-format">
                         <option value="csv">Excel-compatible (.csv)</option>
@@ -386,25 +388,23 @@ async function sr_api(url, opts = {}) {
 }
 
 function sr_toast(msg, type = 'info') {
-    const colors = { success: '#16a34a', error: '#dc2626', warning: '#d97706', info: '#2563eb' };
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
         document.body.appendChild(wrap);
     }
-    const color = colors[type] || colors.info;
+    wrap.classList.add('sr-toast-wrap');
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${color};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:340px;pointer-events:auto;`;
-    t.innerHTML = `<div style="flex:1"><span>${sr_esc(msg)}</span></div><button type="button" style="border:none;background:none;cursor:pointer;color:var(--afims-text-disabled, #A9AAB8);font-size:18px;line-height:1;padding:0 2px;flex-shrink:0">&times;</button>`;
+    t.className = 'sr-toast sr-toast-' + type;          // the edge colour: success / error / warning (info: the default blue)
+    t.innerHTML = `<div class="sr-toast-msg"><span>${sr_esc(msg)}</span></div><button type="button" class="sr-toast-x">&times;</button>`;
     t.querySelector('button').addEventListener('click', () => t.remove());
     wrap.appendChild(t);
     setTimeout(() => t.remove(), 4500);
 }
 
-function sr_showError(msg) { $sr('sr-error').style.display = 'flex'; $sr('sr-error-msg').textContent = msg; }
-function sr_hideError() { $sr('sr-error').style.display = 'none'; }
+function sr_showError(msg) { $sr('sr-error').hidden = false; $sr('sr-error-msg').textContent = msg; }
+function sr_hideError() { $sr('sr-error').hidden = true; }
 function sr_setUpdated() {
     $sr('sr-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' });
 }
@@ -495,7 +495,7 @@ async function sr_fetchAll(f) {
 function sr_renderCards(c) {
     c = c || { total: 0, amount: 0 };
     const card = (cls, label, valueHtml, sub) =>
-        `<div class="nha-sc ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div>${valueHtml}</div></div>${sub}</div>`;
+        `<div class="nha-sc nha-sc-plain ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div>${valueHtml}</div></div>${sub}</div>`;
     const sub = text => `<p class="nha-kpi-sub">${text}</p>`;
 
     $sr('sr-cards').innerHTML =
@@ -541,11 +541,11 @@ async function sr_loadTypes() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const sr_dash = '<span class="nha-text-muted">—</span>';
 
-const sr_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
+const sr_yearCell = r => (r.fiscal_year ? `<span class="sr-fy">FY ${sr_esc(r.fiscal_year)}</span>` : sr_dash);
 // The Name the form collects. A record saved before this form took a Name may only have a Purpose, so that is the fallback.
 const sr_nameCell = r => {
     const t = (r.description && String(r.description).trim()) || (r.purpose && String(r.purpose).trim()) || '';
-    return t ? `<span style="font-size:12px;">${sr_esc(t)}</span>` : sr_dash;
+    return t ? `<span class="sr-name">${sr_esc(t)}</span>` : sr_dash;
 };
 
 function sr_amountCell(v) {
@@ -575,14 +575,14 @@ const SR_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="1
 const sr_toolsCell = r => {
     const id = Number(r.id);
     return `
-    <td class="no-print" style="text-align:center;">
+    <td class="no-print u-text-center">
         <div class="nha-tools-menu">
             <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" onclick="sr_toggleMenu(this)">${SR_MENU_ICON}Actions</button>
             <div class="nha-tools-dropdown" role="menu">
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="sr_closeMenus();sr_view(${id})">${SR_VIEW_ICON}View Details</button>
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="sr_closeMenus();sr_edit(${id})">${SR_EDIT_ICON}Edit</button>
                 <div class="nha-menu-divider" role="separator"></div>
-                <button type="button" role="menuitem" class="nha-menu-item danger" onclick="sr_closeMenus();sr_delete(${id})">${SR_DELETE_ICON}Delete</button>
+                <button type="button" role="menuitem" class="nha-menu-item nha-menu-danger" onclick="sr_closeMenus();sr_delete(${id})">${SR_DELETE_ICON}Delete</button>
             </div>
         </div>
     </td>`;
@@ -616,7 +616,7 @@ function sr_closeMenus() {
     });
 }
 
-document.addEventListener('mousedown', e => { if (!e.target.closest('.nha-tools-menu')) sr_closeMenus(); });
+document.addEventListener('mousedown', e => { if (!e.target.closest('#sr-root .nha-tools-menu')) sr_closeMenus(); });
 document.addEventListener('scroll', sr_closeMenus, true);
 window.addEventListener('resize', sr_closeMenus);
 
@@ -630,7 +630,7 @@ function sr_row(r) {
         <td>${sr_nameCell(r)}</td>
         <td>${sr_yearCell(r)}</td>
         <td class="sr-num">${sr_amountCell(r.amount)}</td>
-        <td class="nha-td-date" style="white-space:nowrap;">${sr_esc(sr_fmtDate(r.date))}</td>
+        <td class="nha-td-date u-nowrap">${sr_esc(sr_fmtDate(r.date))}</td>
         ${sr_toolsCell(r)}
     </tr>`;
 }
@@ -806,7 +806,7 @@ async function sr_view(id) {
                 <td>${sr_esc(sr_typeCode(c) || '—')}</td>
                 <td>${c.fiscal_year ? 'FY ' + sr_esc(c.fiscal_year) : sr_dash}</td>
                 <td class="r">${sr_esc(sr_pesoFull(c.amount))}</td>
-                <td style="white-space:nowrap;">${sr_esc(sr_fmtDate(c.date))}</td>
+                <td class="u-nowrap">${sr_esc(sr_fmtDate(c.date))}</td>
             </tr>`).join('');
             html += sr_vsec(`Linked Records (${kids.length})`, `<div class="srv-nca-wrap"><table class="srv-nca">
                 <thead><tr><th>Reference No.</th><th>Type</th><th>Fiscal Year</th><th class="r">Amount</th><th>Date</th></tr></thead>

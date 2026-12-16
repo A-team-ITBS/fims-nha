@@ -10,18 +10,16 @@ $_cobr_api = Config('API.FIMS_URL');
           next to this page, so a changed stylesheet is never served stale). */ ?>
 <link rel="stylesheet" href="<?php echo GetUrl('_shared/css/nha-fims.css'); ?>?v=<?php echo @filemtime(dirname(__DIR__, 2).'/_shared/css/nha-fims.css'); ?>" />
 <style>
-#cobr-root .nha-summary { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 900px) { #cobr-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
+/* COB Report: only what nha-fims.css has no class for. The KPI row is the shared 4-column .nha-summary; the section headings are .nha-sec-hd. */
 
 /* the form sits in one card: the filters, the four reports, the buttons */
 #cobr-root .cobr-card { padding: 18px 20px 20px; }
 #cobr-root .cobr-card .nha-filters { margin: 0 0 18px; padding: 0; background: transparent; border: 0; box-shadow: none; }
 #cobr-root .cobr-card .nha-filter-row + .nha-filter-row { margin-top: 14px; }
-#cobr-root .cobr-sec { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--afims-text-muted, #62657E); }
-#cobr-root .cobr-sec::after { content: ''; flex: 1; height: 1px; background: var(--afims-border, #E4ECF2); }
-#cobr-root .cobr-fy { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
+#cobr-root .cobr-card .nha-sec-hd { margin-bottom: 10px; }
+#cobr-root .cobr-fy { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 4px 12px; border-radius: 999px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); background: var(--afims-primary-soft, #E6EBF6); color: var(--afims-primary-text, #0035A9); }
 #cobr-root .cobr-fy svg { width: 13px; height: 13px; stroke: currentColor; fill: none; }
-#cobr-root .cobr-hint { min-height: 16px; margin: -10px 0 18px; font-size: 11.5px; color: var(--afims-text-muted, #62657E); }
+#cobr-root .cobr-hint { min-height: 16px; margin: -10px 0 18px; font-size: var(--fs-xs); color: var(--afims-text-muted, #62657E); }
 /* Detail lists levels as long as "Uses by Component, Sub-Component, Program, Sub-Program and Project": it takes the room that is left and cuts the text, never the row */
 #cobr-root .cobr-depth-group { flex: 1 1 300px; min-width: 0; }
 #cobr-root #cobr-f-depth { width: 100%; max-width: 100%; text-overflow: ellipsis; }
@@ -32,8 +30,8 @@ $_cobr_api = Config('API.FIMS_URL');
 #cobr-root .cobr-comp:hover { background: var(--afims-surface-subtle, #F4F7FA); }
 #cobr-root .cobr-comp.on { border-color: var(--afims-heading-fill, #000E3E); background: var(--afims-surface-subtle, #F4F7FA); box-shadow: 0 0 0 1px var(--afims-heading-fill, #000E3E) inset; }
 #cobr-root .cobr-comp input { margin-top: 3px; accent-color: var(--afims-heading-fill, #000E3E); }
-#cobr-root .cobr-comp strong { display: block; font-size: 13px; color: var(--afims-heading, #000E3E); }
-#cobr-root .cobr-comp small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: var(--afims-text-muted, #62657E); }
+#cobr-root .cobr-comp strong { display: block; font-size: var(--fs-base); color: var(--afims-heading, #000E3E); }
+#cobr-root .cobr-comp small { display: block; margin-top: 2px; font-size: var(--fs-xs); line-height: var(--lh-normal); color: var(--afims-text-muted, #62657E); }
 #cobr-root .cobr-actions { display: flex; justify-content: flex-end; gap: 10px; }
 </style>
 
@@ -95,7 +93,7 @@ $_cobr_api = Config('API.FIMS_URL');
     <div class="nha-table-wrap cobr-card no-print">
         <div class="cobr-fy"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span id="cobr-fy-label">Fiscal year</span></div>
 
-        <p class="cobr-sec">Report Configuration</p>
+        <div class="nha-sec-hd"><span>Report Configuration</span><span class="nha-sec-hd-line"></span></div>
         <div class="nha-filters">
             <div class="nha-filter-row">
                 <div class="nha-filter-group">
@@ -147,7 +145,7 @@ $_cobr_api = Config('API.FIMS_URL');
         </div>
         <p class="cobr-hint" id="cobr-detail-hint"></p>
 
-        <p class="cobr-sec">Report</p>
+        <div class="nha-sec-hd"><span>Report</span><span class="nha-sec-hd-line"></span></div>
         <div class="cobr-comps" id="cobr-comps" role="radiogroup" aria-label="Report"></div>
 
         <div class="cobr-actions">

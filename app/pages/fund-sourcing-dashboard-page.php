@@ -46,14 +46,15 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
 
     /* Faint "static" marker — flags the parts still answered from sample data (FSD_STATIC). Deliberately quiet:
        tiny, low-contrast, takes its colour from its surroundings (so it also works on the active navy tab); hover for the note. */
-    #fsd-root .fsd-static { display: inline-block; vertical-align: middle; margin-left: 7px; padding: 0 4px; font-size: 8.5px; font-weight: 600; line-height: 13px;
-        letter-spacing: .08em; text-transform: uppercase; color: currentColor; opacity: .4; border: 1px dashed currentColor; border-radius: 3px; cursor: help; white-space: nowrap; }
+    #fsd-root .fsd-static { display: inline-block; vertical-align: middle; margin-left: 7px; padding: 0 4px; font-size: 8.5px; font-weight: var(--fw-semibold); line-height: 13px;
+        letter-spacing: var(--ls-wider); text-transform: uppercase; color: currentColor; opacity: .4; border: 1px dashed currentColor; border-radius: 3px; cursor: help; white-space: nowrap; }
     #fsd-root .fsd-static:hover { opacity: .8; }
 
     /* ── Sample-data notice (only while FSD_USE_MOCK is on) ── */
-    #fsd-root .fsd-note { display: flex; align-items: center; gap: 10px; background: var(--amber-bg); border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent); border-radius: 8px; padding: 9px 14px; font-size: 12px; color: var(--amber-txt); margin-bottom: 14px; }
+    #fsd-root .fsd-note { display: flex; align-items: center; gap: 10px; background: var(--amber-bg); border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent); border-radius: 8px; padding: 9px 14px; font-size: var(--fs-sm); color: var(--amber-txt); margin-bottom: 14px; }
+    #fsd-root :is(.fsd-note, .nha-error)[hidden] { display: none; }   /* the banners are shown / hidden with the hidden attribute */
     #fsd-root .fsd-note svg { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; }
-    #fsd-root .fsd-note code { font-family: var(--mono); font-size: 11px; background: color-mix(in srgb, var(--amber) 22%, transparent); padding: 1px 5px; border-radius: 4px; }
+    #fsd-root .fsd-note code { font-family: var(--mono); font-size: var(--fs-xs); background: color-mix(in srgb, var(--amber) 22%, transparent); padding: 1px 5px; border-radius: 4px; }
 
     /* ── Summary cards: grow with the amount instead of clipping it ── */
     #fsd-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; }
@@ -66,15 +67,16 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
     #fsd-root .nha-ico-teal   { color: var(--green-txt); }
     #fsd-root .nha-ico-purple { color: var(--afims-primary, #0035A9); }
     #fsd-root .nha-ico-amber  { color: var(--amber-txt); }
+    #fsd-root .nha-sc-val.fsd-sc-na { font-size: var(--fs-xl); color: var(--muted); }   /* "Not available yet" in place of an amount */
     #fsd-root .fsd-prog { height: 5px; border-radius: 3px; background: var(--surf); overflow: hidden; margin-top: 12px; }
     #fsd-root .fsd-prog > span { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--afims-heading-fill, #000E3E); transition: width .7s ease; }
-    #fsd-root .fsd-prog-lbl { font-size: 10px; color: var(--muted); margin: 4px 0 0; }
+    #fsd-root .fsd-prog-lbl { font-size: var(--fs-2xs); color: var(--muted); margin: 4px 0 0; }
 
     /* Payable / Receivable: one card, two halves with a divider between them (stacked on phones) */
     #fsd-root .fsd-pr { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; }
     #fsd-root .fsd-pr-col { min-width: 0; }
     #fsd-root .fsd-pr-col + .fsd-pr-col { border-left: 1px solid var(--bdr); padding-left: 32px; }
-    #fsd-root .fsd-overdue { display: inline-flex; align-items: center; font-size: 10px; font-weight: 700; background: var(--red-bg); color: var(--red); padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
+    #fsd-root .fsd-overdue { display: inline-flex; align-items: center; font-size: var(--fs-2xs); font-weight: var(--fw-bold); background: var(--red-bg); color: var(--red); padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
     @media (max-width: 575px) {
         #fsd-root .fsd-pr { grid-template-columns: 1fr; row-gap: 14px; }
         #fsd-root .fsd-pr-col + .fsd-pr-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--bdr); padding-top: 14px; }
@@ -82,6 +84,10 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
 
     /* ── Loading skeleton ── */
     #fsd-root .fsd-skel { background: linear-gradient(90deg, var(--surf) 25%, var(--bdr) 50%, var(--surf) 75%); background-size: 200% 100%; animation: fsd-shimmer 1.3s infinite; border-radius: 5px; }
+    #fsd-root .fsd-skel-card { height: 112px; }
+    #fsd-root .fsd-skel-l1 { height: 10px; width: 50%; margin-bottom: 12px; }
+    #fsd-root .fsd-skel-l2 { height: 24px; width: 42%; margin-bottom: 10px; }
+    #fsd-root .fsd-skel-l3 { height: 10px; width: 70%; }
     @keyframes fsd-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
     /* ── Filters ──
@@ -96,12 +102,13 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
     #fsd-root .fsd-ch-grid > * { min-width: 0; }
     #fsd-root .fsd-ch-card { background: var(--card); border: 1px solid var(--bdr); border-radius: var(--r); padding: 16px 18px; box-shadow: var(--sh-sm); }
     #fsd-root .fsd-ch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-    #fsd-root .fsd-ch-title { margin: 0; font-size: 13px; font-weight: 700; color: var(--afims-heading, #000E3E); }
-    #fsd-root .fsd-ch-sub { margin: 2px 0 0; font-size: 11px; color: var(--sec); }
-    #fsd-root .fsd-ch-pill { font-size: 10px; font-weight: 600; color: var(--sec); background: var(--surf); border: 1px solid var(--bdr); border-radius: 20px; padding: 2px 9px; white-space: nowrap; }
+    #fsd-root .fsd-ch-title { margin: 0; font-size: var(--fs-base); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); }
+    #fsd-root .fsd-ch-sub { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--sec); }
+    #fsd-root .fsd-ch-pill { font-size: var(--fs-2xs); font-weight: var(--fw-semibold); color: var(--sec); background: var(--surf); border: 1px solid var(--bdr); border-radius: 20px; padding: 2px 9px; white-space: nowrap; }
     #fsd-root .fsd-ch-wrap { position: relative; }
-    #fsd-root .fsd-ch-off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); text-align: center; }
-    #fsd-root .fsd-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 10px; font-size: 11.5px; color: var(--sec); }
+    #fsd-root .fsd-ch-h190 { height: 190px; } #fsd-root .fsd-ch-h200 { height: 200px; } #fsd-root .fsd-ch-h230 { height: 230px; } #fsd-root .fsd-ch-h240 { height: 240px; }
+    #fsd-root .fsd-ch-off { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
+    #fsd-root .fsd-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 10px; font-size: var(--fs-xs); color: var(--sec); }
     #fsd-root .fsd-legend-item { display: inline-flex; align-items: center; gap: 6px; }
     #fsd-root .fsd-legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
     @media (max-width: 900px) { #fsd-root .fsd-ch-grid { grid-template-columns: 1fr; } }
@@ -110,11 +117,11 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
     #fsd-root .nha-tabs { overflow-x: auto; }
     #fsd-root .fsd-sub-filter { display: flex; flex-direction: column; gap: 5px; max-width: 320px; }
     #fsd-root .fsd-sub-filter-wrap { background: var(--card); border: 1px solid var(--bdr); border-radius: var(--r); padding: 14px 18px; margin-bottom: 14px; box-shadow: var(--sh-sm); }
-    #fsd-root .fsd-total { font-size: 12px; font-weight: 700; color: var(--afims-heading, #000E3E); white-space: nowrap; }
+    #fsd-root .fsd-total { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--afims-heading, #000E3E); white-space: nowrap; }
     #fsd-root .nha-pag-wrap { gap: 10px; flex-wrap: wrap; }
     #fsd-root .fsd-tbl .num { font-family: var(--mono); text-align: right; white-space: nowrap; }
     #fsd-root .fsd-tbl th.num { font-family: inherit; }
-    #fsd-root .fsd-tbl .fsd-state { text-align: center; color: var(--muted); padding: 30px; font-size: 13px; }
+    #fsd-root .fsd-tbl .fsd-state { text-align: center; color: var(--muted); padding: 30px; font-size: var(--fs-base); }
     #fsd-root .fsd-tbl .fsd-state.err { color: var(--red); }
 
     /* Overview: each fund-source row expands into its own records */
@@ -124,6 +131,11 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
     #fsd-root .fsd-ov-child > td { background: var(--surf); padding: 14px 16px; }
     #fsd-root .fsd-ov-child .nha-table-wrap { margin: 0; }
     #fsd-root .fsd-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    /* the fund-source dots: the same colours as the charts (FSD_COLOR); purple / dark amber have no token */
+    #fsd-root .fsd-dot-saro { background: var(--afims-primary, #0035A9); }
+    #fsd-root .fsd-dot-nca { background: var(--afims-success, #11A752); }
+    #fsd-root .fsd-dot-trust { background: #6D5BD0; }
+    #fsd-root .fsd-dot-supp { background: #B45309; }
 </style>
 
 <div id="fsd-root" class="nha-root">
@@ -154,13 +166,13 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
     </div>
 
     <!-- Sample-data notice — shown only while FSD_USE_MOCK is true -->
-    <div id="fsd-note" class="fsd-note no-print" style="display:none;">
+    <div id="fsd-note" class="fsd-note no-print" hidden>
         <svg viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         <span>Showing sample figures — the live API is not connected yet. Set <code>FSD_USE_MOCK = false</code> in this page to read from the FIMS API.</span>
     </div>
 
     <!-- Error banner -->
-    <div id="fsd-error" class="nha-error" style="display:none;">
+    <div id="fsd-error" class="nha-error" hidden>
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="fsd-error-msg">Failed to load data. Please refresh.</span>
     </div>
@@ -208,7 +220,7 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
                     </div>
                     <span class="fsd-ch-pill">Government Funds</span>
                 </div>
-                <div class="fsd-ch-wrap" style="height:240px;"><canvas id="fsd-chart-gov"></canvas><div class="fsd-ch-off"></div></div>
+                <div class="fsd-ch-wrap fsd-ch-h240"><canvas id="fsd-chart-gov"></canvas><div class="fsd-ch-off"></div></div>
             </div>
             <div class="fsd-ch-card">
                 <div class="fsd-ch-head">
@@ -217,7 +229,7 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
                         <p class="fsd-ch-sub">NCA received vs available funds</p>
                     </div>
                 </div>
-                <div class="fsd-ch-wrap" style="height:200px;"><canvas id="fsd-chart-saro"></canvas><div class="fsd-ch-off"></div></div>
+                <div class="fsd-ch-wrap fsd-ch-h200"><canvas id="fsd-chart-saro"></canvas><div class="fsd-ch-off"></div></div>
                 <div class="fsd-legend" id="fsd-leg-saro"></div>
             </div>
         </div>
@@ -241,7 +253,7 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
                     </div>
                     <span class="fsd-ch-pill">All Sources</span>
                 </div>
-                <div class="fsd-ch-wrap" style="height:230px;"><canvas id="fsd-chart-all"></canvas><div class="fsd-ch-off"></div></div>
+                <div class="fsd-ch-wrap fsd-ch-h230"><canvas id="fsd-chart-all"></canvas><div class="fsd-ch-off"></div></div>
             </div>
             <div class="fsd-ch-card">
                 <div class="fsd-ch-head">
@@ -250,7 +262,7 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
                         <p class="fsd-ch-sub">Trust vs. Supplemental</p>
                     </div>
                 </div>
-                <div class="fsd-ch-wrap" style="height:190px;"><canvas id="fsd-chart-special"></canvas><div class="fsd-ch-off"></div></div>
+                <div class="fsd-ch-wrap fsd-ch-h190"><canvas id="fsd-chart-special"></canvas><div class="fsd-ch-off"></div></div>
                 <div class="fsd-legend" id="fsd-leg-special"></div>
             </div>
         </div>
@@ -287,8 +299,8 @@ $_fsd_api = rtrim((string) Config('API.FIMS_URL'), '/');
                         <thead>
                             <tr>
                                 <th>Fund Source</th>
-                                <th class="num" style="text-align:right;">Amount</th>
-                                <th class="num" style="text-align:right;">Records</th>
+                                <th class="num">Amount</th>
+                                <th class="num">Records</th>
                             </tr>
                         </thead>
                         <tbody id="fsd-ov-body">
@@ -424,10 +436,10 @@ const fsd_filters = () => ({ fiscal_year: fsd.fy });
 
 function fsd_showError(msg) {
     if (!fsd.errors.includes(msg)) fsd.errors.push(msg);
-    $f('fsd-error').style.display = 'flex';
+    $f('fsd-error').hidden = false;
     $f('fsd-error-msg').textContent = fsd.errors.join(' · ');
 }
-function fsd_hideError() { fsd.errors = []; $f('fsd-error').style.display = 'none'; }
+function fsd_hideError() { fsd.errors = []; $f('fsd-error').hidden = true; }
 function fsd_stamp() { $f('fsd-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' }); }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -444,8 +456,8 @@ const FSD_ICON = {
 const fsd_icon = (name, tone) => `<div class="nha-sc-ico nha-ico-${tone}"><svg viewBox="0 0 24 24"><path d="${FSD_ICON[name]}"/></svg></div>`;
 
 function fsd_skeleton(n, wide) {
-    const one = `<div class="nha-sc" style="height:112px;"><div class="fsd-skel" style="height:10px;width:50%;margin-bottom:12px;"></div><div class="fsd-skel" style="height:24px;width:42%;margin-bottom:10px;"></div><div class="fsd-skel" style="height:10px;width:70%;"></div></div>`;
-    const first = wide ? one.replace('class="nha-sc"', 'class="nha-sc fsd-wide"') : one;
+    const one = `<div class="nha-sc fsd-skel-card"><div class="fsd-skel fsd-skel-l1"></div><div class="fsd-skel fsd-skel-l2"></div><div class="fsd-skel fsd-skel-l3"></div></div>`;
+    const first = wide ? one.replace('class="nha-sc ', 'class="nha-sc fsd-wide ') : one;
     return first + one.repeat(Math.max(0, n - 1));
 }
 
@@ -473,7 +485,7 @@ function fsd_renderCross() {
     if (!c) {
         el.innerHTML = `<div class="nha-sc nha-sc-gray"><div class="nha-sc-top"><div>
             <p class="nha-sc-label">Payable / Receivable</p>
-            <p class="nha-sc-val" style="font-size:18px;color:var(--muted);">Not available yet</p>
+            <p class="nha-sc-val fsd-sc-na">Not available yet</p>
             <p class="nha-kpi-sub">The FIMS API does not provide fund transfer figures yet.</p></div></div></div>`;
         return;
     }
@@ -640,7 +652,7 @@ const fsd_badge = (text, tone) => text ? `<span class="nha-bdg nha-bdg-${tone}">
 const fsd_amtCell = v => { const n = parseFloat(v) || 0; return `<td class="num" title="${fsd_pesoFull(n)}">${n ? fsd_peso(n) : '—'}</td>`; };
 const fsd_parentRef = r => (Array.isArray(r.parent) ? r.parent[0] : null)?.reference_id || '';
 const fsd_refCell = ref => ref ? `<span class="nha-mono nha-td-bold">${fsd_esc(ref)}</span>` : fsd_dash;
-const fsd_yearCell = r => r.fiscal_year ? `<span style="font-size:11px;">FY ${fsd_esc(r.fiscal_year)}</span>` : fsd_dash;
+const fsd_yearCell = r => r.fiscal_year ? `<span class="u-text-xs">FY ${fsd_esc(r.fiscal_year)}</span>` : fsd_dash;
 const fsd_transferTone = s => ({ completed: 'green', pending: 'amber', overdue: 'red', cancelled: 'gray' }[String(s || '').toLowerCase()] || 'gray');
 
 // Column sets. `head`: [label, right-aligned?] · `row(r)`: the cells after the leading #.
@@ -662,14 +674,14 @@ const FSD_COLS = {
     // Supplemental Funds — identified by `purpose` rather than a name
     supp: {
         head: [['Reference No.'], ['Purpose'], ['Fiscal Year'], ['Amount (₱)', 1], ['Parent Reference'], ['Date']],
-        row: r => `<td>${fsd_refCell(r.reference_id)}</td><td style="font-size:12px;">${fsd_esc(r.purpose) || fsd_dash}</td>
+        row: r => `<td>${fsd_refCell(r.reference_id)}</td><td>${fsd_esc(r.purpose) || fsd_dash}</td>
             <td>${fsd_yearCell(r)}</td>${fsd_amtCell(r.amount)}
-            <td>${fsd_parentRef(r) ? `<span class="nha-mono" style="font-size:12px;">${fsd_esc(fsd_parentRef(r))}</span>` : fsd_dash}</td><td>${fsd_date(r.date)}</td>`,
+            <td>${fsd_parentRef(r) ? `<span class="nha-mono u-text-sm">${fsd_esc(fsd_parentRef(r))}</span>` : fsd_dash}</td><td>${fsd_date(r.date)}</td>`,
     },
     transfer: {
         head: [['FTLA No. / Reference'], ['Transfer Date'], ['From'], ['To'], ['Payee'], ['Amount (₱)', 1], ['Purpose'], ['Status']],
         row: r => `<td>${fsd_refCell(r.ftla_no)}</td><td>${fsd_date(r.transfer_date)}</td><td>${fsd_esc(r.from) || fsd_dash}</td><td>${fsd_esc(r.to) || fsd_dash}</td>
-            <td>${fsd_esc(r.payee) || fsd_dash}</td>${fsd_amtCell(r.amount)}<td style="font-size:12px;">${fsd_esc(r.purpose) || fsd_dash}</td>
+            <td>${fsd_esc(r.payee) || fsd_dash}</td>${fsd_amtCell(r.amount)}<td>${fsd_esc(r.purpose) || fsd_dash}</td>
             <td>${fsd_badge(r.status, fsd_transferTone(r.status))}</td>`,
     },
 };
@@ -719,7 +731,7 @@ function fsd_makeList(cfg) {
 
         st.box.innerHTML = `
             <div class="nha-tbl-scroll"><table class="nha-tbl fsd-tbl">
-                <thead><tr><th>#</th>${cols.head.map(([t, right]) => `<th${right ? ' class="num" style="text-align:right;"' : ''}>${t}</th>`).join('')}</tr></thead>
+                <thead><tr><th>#</th>${cols.head.map(([t, right]) => `<th${right ? ' class="num"' : ''}>${t}</th>`).join('')}</tr></thead>
                 <tbody>${body}</tbody>
             </table></div>
             <div class="nha-pag-wrap no-print">
@@ -745,10 +757,10 @@ function fsd_makeList(cfg) {
    Supplemental Funds are matched by their is_supplemental flag (supplemental=1), not by tracking type. */
 const fsd_filterParams = () => ({ fiscal_year: fsd.fy });
 const FSD_OV = {
-    saro:  { label: 'SARO Allocation / GAAAO', tone: 'blue',   dot: FSD_COLOR.blue,   cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'SARO' }),       fallbackTotal: () => fsd.gov?.saro_allocation },
-    nca:   { label: 'NCA Received',            tone: 'green',  dot: FSD_COLOR.green,  cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'NCA' }),        fallbackTotal: () => fsd.gov?.nca_received },
-    trust: { label: 'Trust Funds',             tone: 'purple', dot: FSD_COLOR.purple, cols: 'trust',    params: () => ({ ...fsd_filterParams(), type: 'TRUST_FUND' }), fallbackTotal: () => fsd.special?.trust_funds },
-    supp:  { label: 'Supplemental Funds',      tone: 'amber',  dot: '#B45309',        cols: 'supp',     params: () => ({ ...fsd_filterParams(), supplemental: '1' }), fallbackTotal: () => fsd.special?.supplemental_funds },
+    saro:  { label: 'SARO Allocation / GAAAO', tone: 'blue',   cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'SARO' }),       fallbackTotal: () => fsd.gov?.saro_allocation },
+    nca:   { label: 'NCA Received',            tone: 'green',  cols: 'tracking', params: () => ({ ...fsd_filterParams(), type: 'NCA' }),        fallbackTotal: () => fsd.gov?.nca_received },
+    trust: { label: 'Trust Funds',             tone: 'purple', cols: 'trust',    params: () => ({ ...fsd_filterParams(), type: 'TRUST_FUND' }), fallbackTotal: () => fsd.special?.trust_funds },
+    supp:  { label: 'Supplemental Funds',      tone: 'amber',  cols: 'supp',     params: () => ({ ...fsd_filterParams(), supplemental: '1' }), fallbackTotal: () => fsd.special?.supplemental_funds },
 };
 const fsd_ovLists = {};
 Object.entries(FSD_OV).forEach(([k, c]) => { fsd_ovLists[k] = fsd_makeList(c); });
@@ -792,7 +804,7 @@ function fsd_renderOverview() {
         const open = fsd.expanded.has(k);
         return `
         <tr class="fsd-ov-parent${open ? ' expanded' : ''}" data-ov="${k}">
-            <td>${FSD_CARET}<span class="nha-bdg nha-bdg-${c.tone}"><span class="fsd-dot" style="background:${c.dot};"></span>${fsd_esc(c.label)}</span></td>
+            <td>${FSD_CARET}<span class="nha-bdg nha-bdg-${c.tone}"><span class="fsd-dot fsd-dot-${k}"></span>${fsd_esc(c.label)}</span></td>
             <td class="num" title="${fsd_pesoFull(amount)}">${fsd_peso(amount)}</td>
             <td class="num">${count !== null ? count : '—'}</td>
         </tr>${open ? `<tr class="fsd-ov-child"><td colspan="3"><div class="nha-table-wrap" id="fsd-ov-box-${k}"></div></td></tr>` : ''}`;
@@ -1083,7 +1095,7 @@ const fsd_mock = (() => {
 })();
 
 /* ── Boot ───────────────────────────────────────────────────── */
-if (FSD_USE_MOCK) $f('fsd-note').style.display = 'flex';
+if (FSD_USE_MOCK) $f('fsd-note').hidden = false;
 fsd_renderOverview();
 fsd_loadFilterOptions();
 fsd_loadDashboard();

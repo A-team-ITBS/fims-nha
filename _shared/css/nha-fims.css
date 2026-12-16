@@ -1409,7 +1409,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
                        holding the caret <svg class="nha-tree-caret [open]"> and an optional second line .nha-tree-sub; a detail row under
                        a leaf .nha-tree-detail (its cell also takes --d; also usable for a toggled detail row in any .nha-tbl).
    .nha-tbl-bar-tools .nha-filter-select   a compact select (e.g. an amount-unit picker) in the table bar
-   .nha-sc-plain       a KPI card (.nha-sc or .nha-kpi-card) with a plain 1px border all round — no coloured left stripe
+   .nha-sc-plain       a KPI card (.nha-sc or .nha-kpi-card) or a category card (.nha-cat-card) with a plain 1px border all round — no coloured left stripe
 ════════════════════════════════════════════════════════════ */
 .nha-root .nha-tbl-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--bdr); }
 .nha-root .nha-tbl-bar-hint { font-size: var(--fs-sm); color: var(--sec); }
@@ -1429,7 +1429,7 @@ html.afims-dark[data-bs-theme="dark"] .nha-root .nha-code { color: #FFFFFF; back
 .nha-root .nha-tree .nha-tree-total > td { border-bottom: 2px solid var(--bdr); }
 .nha-root .nha-tree-detail > td { background: var(--surf); padding: 6px 10px 10px calc(var(--d, 0) * 16px + 22px); }
 .nha-root .nha-tbl-bar-tools .nha-filter-select { width: auto; height: 30px; font-size: var(--fs-sm); }
-.nha-root :is(.nha-sc, .nha-kpi-card).nha-sc-plain { border-left: 1px solid var(--bdr); }
+.nha-root :is(.nha-sc, .nha-kpi-card, .nha-cat-card).nha-sc-plain { border-left: 1px solid var(--bdr); }
 
 /* ── FIXED-LAYOUT TABLE · ROW TOGGLE   (added 2026-12-14; used by Budget Requirements' FMD list) ──
    .nha-tbl-fixed      on a .nha-tbl: table-layout:fixed, so the column widths set on its <th>s hold while rows are hidden / shown

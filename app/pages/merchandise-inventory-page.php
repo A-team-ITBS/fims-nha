@@ -19,92 +19,123 @@ $_mi_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-/* Actions dropdown (the same menu as the Work-In-Process page) */
-.mi-menu { position:relative;display:inline-block; }
-.mi-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif; }
-.mi-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.mi-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.mi-menu-drop { display:none;position:fixed;min-width:190px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.mi-menu-drop.open { display:block; }
-.mi-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;font-family:'IBM Plex Sans',sans-serif; }
-.mi-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.mi-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-html.afims-dark[data-bs-theme="dark"] .mi-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .mi-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .mi-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .mi-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
+/* Merchandise Inventory — only what nha-fims.css has no class for. From nha-fims.css: the Actions menu (nha-tools-menu,
+   nha-tools-dropdown, nha-menu-item; dark through nha-tools-dark on the root), the cards (nha-summary, plain border:
+   nha-sc-plain), the status pills (nha-jev-st), the required mark (nha-req) and the u-* utilities (u-nowrap, u-text-center).
+   The colours with no matching token are this page's own. */
+#mi-root [hidden] { display:none !important; }   /* the tab panes, the cards and the buttons have a display of their own */
+
+/* the lists: their headers are centred (the cells keep their own alignment) */
 #mi-root .nha-tbl th { white-space:nowrap;line-height:1.3; }
 #mi-root .nha-tbl td { vertical-align:top; }
-#mi-root .nha-table-wrap .nha-tbl th { text-align:center !important; }   /* the list's column headers are centered (the cells keep their own alignment) */
+#mi-root .nha-table-wrap .nha-tbl th { text-align:center !important; }
 #mi-root .mi-num { text-align:right;white-space:nowrap; }
+#mi-root .nha-tbl td.mi-neg { color:#B91C1C; }
+#mi-root tr.mi-sales-row, #mi-root tr.mi-adj-row { cursor:pointer; }   /* a click on the row ticks it */
+#mi-root tr.mi-sales-done { opacity:.75; }
+/* the Sales Register (4) and Sales Adjustment (5) cards keep one row */
+#mi-root .mi-sales-cards { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+#mi-root .mi-adj-cards { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+/* the project filter of the Sales Register / Sales Adjustment tabs is wider */
+#mi-root .mi-fg-project { flex:1.2;min-width:300px; }
+#mi-root .mi-fc-wide { min-width:320px; }
+/* the Record bar under the Sales Register / Sales Adjustment lists */
+.mi-rec-bar { display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--afims-border, #E4ECF2); }
+.mi-rec-msg { font-size:var(--fs-base); }   /* the page's text colour; red on an error, green once recorded */
+.mi-rec-msg.bad { color:#B42318; } .mi-rec-msg.ok { color:#166534; }
+#mi-root .mi-sel-count { margin-left:12px;color:var(--afims-primary, #0035A9); }
+/* the REMARKS / TYPE pills (nha-jev-st is the green one) */
+.nha-jev-st.mi-st-loss { background:#FEE2E2;color:#991B1B; }
+.nha-jev-st.mi-adj-t { background:#F3F4F6;color:#374151; }
+.nha-jev-st.mi-adj-t-cancellation { background:#FEE2E2;color:#B91C1C; }
+.nha-jev-st.mi-adj-t-price-increase { background:#FEF3C7;color:#92400E; }
+.nha-jev-st.mi-adj-t-price-decrease { background:#EDE9FE;color:#6D28D9; }
+.nha-jev-st.mi-adj-t-area-increase { background:#DCFCE7;color:#166534; }
+.nha-jev-st.mi-adj-t-area-decrease { background:#DBEAFE;color:#1D4ED8; }
+.mi-k.mi-recorded { text-transform:none;letter-spacing:0;color:#166534; }
+
 /* Book / Region filter dropdowns (searchable; same look as the Work-In-Process page) */
-.mi-fc { position:relative; min-width:230px; }
-.mi-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
-.mi-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
-.mi-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
-              background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.mi-fc { position:relative;min-width:230px; }
+.mi-fc input { width:100%;box-sizing:border-box;padding-right:28px; }
+.mi-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;font-size:var(--fs-lg);line-height:1;color:var(--afims-text-secondary, #6b7280);padding:2px 4px; }
+.mi-fc-list { display:none;position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(420px, 90vw);max-height:260px;overflow:auto;
+              background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
 .mi-fc.open .mi-fc-list { display:block; }
-.mi-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
-.mi-fc.mi-fc-right .mi-fc-list { left:auto; right:0; }   /* the last filter opens leftwards so its list stays on screen */
-.mi-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
-.mi-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
-.mi-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
-/* View window */
+.mi-fc-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
+.mi-fc.mi-fc-right .mi-fc-list { left:auto;right:0; }   /* the last filter opens leftwards so its list stays on screen */
+.mi-fc-opt:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.mi-fc-opt.active { font-weight:var(--fw-semibold);color:var(--afims-primary, #1d4ed8); }
+.mi-fc-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+
+/* View / Edit windows */
 .mi-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
-.mi-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
-.mi-v { font-size:13px;color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
+.mi-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
+.mi-v { font-size:var(--fs-base);color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
 .mi-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
-.mi-card h4 { margin:0 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading-fill, #000E3E); }
-.mi-lc-name { border:1px solid var(--afims-text, #1A1B21);border-bottom:0;padding:14px 14px 30px;font-size:16px;font-weight:700; }
-.mi-lc-tbl { width:100%;border-collapse:collapse;font-size:13px; }
-.mi-lc-tbl th, .mi-lc-tbl td { border:1px solid var(--afims-text, #1A1B21);padding:6px 10px; }
-.mi-lc-tbl th { text-align:center;font-weight:700; }
-.mi-lc-tot td { font-weight:700; }
+.mi-card h4 { margin:0 0 10px;font-size:var(--fs-base);font-weight:var(--fw-bold);color:var(--afims-heading-fill, #000E3E); }
 html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
+#mi-root .mi-modal-460 { max-width:460px; }
+.mi-k.mi-edit-proj { text-transform:none;letter-spacing:0;margin-bottom:12px;font-size:var(--fs-base); }
+#mi-edit-code { width:100%;box-sizing:border-box; }
+#mi-edit-err { margin-top:10px;padding:8px 12px; }
+/* the Ledger Card table (the print window has its own copy of these rules) */
+.mi-lc-name { border:1px solid var(--afims-text, #1A1B21);border-bottom:0;padding:14px 14px 30px;font-size:var(--fs-lg);font-weight:var(--fw-bold); }
+.mi-lc-tbl { width:100%;border-collapse:collapse;font-size:var(--fs-base); }
+.mi-lc-tbl th, .mi-lc-tbl td { border:1px solid var(--afims-text, #1A1B21);padding:6px 10px; }
+.mi-lc-tbl th { text-align:center;font-weight:var(--fw-bold); }
+.mi-lc-tot td { font-weight:var(--fw-bold); }
+.mi-k.mi-lc-note { text-transform:none;letter-spacing:0;margin-top:10px; }
+
 /* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Print JEV / Submit) */
-.mi-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
-.mi-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
-.mi-pf-lbl .req { color:#DC3545; } .mi-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
-.mi-pf-input { width:100%; box-sizing:border-box; padding:9px 12px; font-size:14px; font-family:inherit; color:var(--afims-text, #1A1B21);
-    background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
-.mi-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
-.mi-pf-input[readonly], .mi-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
+.mi-pf-title { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin:0 0 14px; }
+.mi-pf-lbl { display:block;margin:0 0 6px;font-size:var(--fs-sm);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
+.mi-pf-lbl .req { color:#DC3545; } .mi-pf-lbl .opt { font-weight:var(--fw-normal);text-transform:none;letter-spacing:0;color:var(--afims-text-muted, #62657E); }
+.mi-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+textarea.mi-pf-input { resize:vertical; }
+.mi-pf-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
+.mi-pf-input[readonly], .mi-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
 .mi-pf-field { margin-bottom:16px; }
-.mi-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
-.mi-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
+.mi-pf-tbl { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;overflow:visible; }
+.mi-pf-row { display:grid;grid-template-columns:minmax(0, 1fr) 190px 190px;align-items:center;border-top:1px solid var(--afims-border, #E4ECF2); }
 .mi-pf-row:first-child { border-top:0; }
-.mi-pf-row > div { padding:10px 12px; min-width:0; }
-.mi-pf-head { background:var(--afims-surface-subtle, #F4F7FA); font-size:12px; font-weight:600; color:var(--afims-text-secondary, #5B5E73); border-radius:10px 10px 0 0; }
+.mi-pf-row > div { padding:10px 12px;min-width:0; }
+.mi-pf-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #5B5E73);border-radius:10px 10px 0 0; }
 .mi-pf-head > div:nth-child(n+2) { text-align:center; }
-.mi-pf-money { display:flex; align-items:center; gap:8px; } .mi-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
+.mi-pf-money { display:flex;align-items:center;gap:8px; } .mi-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
 .mi-pf-money .mi-pf-input { text-align:right; }
-.mi-pf-total { background:var(--afims-surface-subtle, #F4F7FA); font-weight:700; border-radius:0 0 10px 10px; }
-.mi-pf-total .lbl { text-align:right; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.mi-pf-total { background:var(--afims-surface-subtle, #F4F7FA);font-weight:var(--fw-bold);border-radius:0 0 10px 10px; }
+.mi-pf-total .lbl { text-align:right;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:var(--ls-wide); }
 .mi-pf-total .mi-pf-money { justify-content:space-between; }
-.mi-pf-actions { display:flex; justify-content:flex-end; margin-top:14px; }
-.mi-pf-btn { height:38px; padding:0 24px; border-radius:8px; border:1px solid var(--afims-heading-fill, #000E3E); background:var(--afims-heading-fill, #000E3E);
-    color:var(--afims-pure-white, #FFFFFF); font-size:13px; font-weight:600; font-family:'IBM Plex Sans',sans-serif; cursor:pointer; }
-.mi-ef-err.mi-pf-ok { background:#E7F6EC; color:#166534; border:1px solid #BBE5C8; }
-.mi-pf-btn:hover:not(:disabled) { opacity:.9; } .mi-pf-btn:disabled { opacity:.5; cursor:not-allowed; }
-#mi-dep-create-print { height:38px; padding:0 16px; font-size:13px; }
+/* + Add row and the balance line under the table */
+.mi-pf-bar { margin-top:10px; }
+.mi-pf-bal { margin-left:10px;font-size:var(--fs-sm);color:#B42318; }
+.mi-pf-actions { display:flex;justify-content:flex-end;margin-top:14px; }
+#mi-root .mi-pf-actions .nha-btn-act { margin-right:8px; }
+.mi-pf-btn { height:38px;padding:0 24px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);
+    color:var(--afims-pure-white, #FFFFFF);font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.mi-pf-btn:hover:not(:disabled) { opacity:.9; } .mi-pf-btn:disabled { opacity:.5;cursor:not-allowed; }
 @media (max-width:900px) { .mi-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
-.mi-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:600; }
-.mi-sr-combo { position:relative; }
-.mi-sr-list { display:none; position:absolute; z-index:80; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(560px, 90vw); max-height:240px; overflow:auto; background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.14); }
+/* the message above the pro-forma (red; green once submitted) and the Edit window's error */
+.mi-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+.mi-ef-err.show { display:block; }
+.mi-ef-err.mi-pf-ok { background:#E7F6EC;color:#166534;border:1px solid #BBE5C8; }
+/* the account search of a pro-forma row */
+.mi-sr-combo { position:relative;display:flex;align-items:center;gap:6px; }
+.mi-sr-field { position:relative;flex:1;min-width:0; }
+.mi-sr-list { display:none;position:absolute;z-index:80;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(560px, 90vw);max-height:240px;overflow:auto;background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14); }
 .mi-sr-combo.open .mi-sr-list { display:block; }
-.mi-sr-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
+.mi-sr-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
 .mi-sr-opt:hover, .mi-sr-opt.active { background:var(--afims-surface-subtle, #F4F7FA); }
-.mi-sr-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary, #6b7280); }
-.mi-sr-del { border:0; background:none; cursor:pointer; color:#B42318; font-size:18px; line-height:1; padding:0 4px; }
-.mi-sr-sum { font-size:13px; color:var(--afims-text-secondary, #5B5E73); margin:0 0 14px; line-height:1.6; }
-#mi-sr-overlay .nha-modal { max-width:min(1100px, 96vw); }
+.mi-sr-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+.mi-sr-del { border:0;background:none;cursor:pointer;color:#B42318;font-size:var(--fs-xl);line-height:1;padding:0 4px; }
+.mi-sr-sum { font-size:var(--fs-base);color:var(--afims-text-secondary, #5B5E73);margin:0 0 14px;line-height:1.6; }
+.mi-sr-sum.mi-sr-note { color:#92400E;margin:0 0 12px; }
 
 @media (max-width:760px) { .mi-grid { grid-template-columns:minmax(0, 1fr); } }
 </style>
 
-<div id="mi-root" class="nha-root">
+<div id="mi-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="app-page-header no-print">
@@ -163,9 +194,9 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
                         <th>REGIONAL OFFICE/DISTRICT <br> OFFICE</th>
                         <th>PROJECT <br> CODE</th>
                         <th>PROJECT <br> NAME</th>
-                        <th style="text-align:right;">AREA / <br> UNITS</th>
-                        <th style="text-align:right;">TOTAL <br> AMOUNT</th>
-                        <th style="text-align:right;">COST PER <br> SQM / UNIT</th>
+                        <th>AREA / <br> UNITS</th>
+                        <th>TOTAL <br> AMOUNT</th>
+                        <th>COST PER <br> SQM / UNIT</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -182,12 +213,12 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
 
     <!-- ── SALES REGISTER TAB (GET /libis-sales/register): the sales of LIBIS, one project at a time ── -->
     <!-- ── SALES ADJUSTMENT (LIBIS): cancellations, price changes and area increases / decreases of one project ── -->
-    <div id="mi-adj-pane" style="display:none;">
+    <div id="mi-adj-pane" hidden>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
-                <div class="nha-filter-group" style="flex:1.2;min-width:300px;">
+                <div class="nha-filter-group mi-fg-project">
                     <label class="nha-filter-label" for="mi-adj-project">Project Code</label>
-                    <div class="mi-fc" id="mi-adj-project-fc" style="min-width:320px;"><input type="text" id="mi-adj-project" class="nha-filter-input" autocomplete="off" placeholder="All projects — or search / enter a project code"><div class="mi-fc-list"></div></div>
+                    <div class="mi-fc mi-fc-wide" id="mi-adj-project-fc"><input type="text" id="mi-adj-project" class="nha-filter-input" autocomplete="off" placeholder="All projects — or search / enter a project code"><div class="mi-fc-list"></div></div>
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label" for="mi-adj-type-text">Adjustment Type</label>
@@ -202,18 +233,18 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
                 </div>
             </div>
         </div>
-        <div class="nha-summary no-print" id="mi-adj-cards" style="grid-template-columns:repeat(5, minmax(0, 1fr));display:none;">
-            <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Adjustments</div><div class="nha-sc-val" id="mi-adj-k-all">—</div></div></div><p class="nha-kpi-sub">Reported by LIBIS</p></div>
-            <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Cancellations</div><div class="nha-sc-val" id="mi-adj-k-can">—</div></div></div><p class="nha-kpi-sub">Cancelled awards</p></div>
-            <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Area Changes</div><div class="nha-sc-val" id="mi-adj-k-area">—</div></div></div><p class="nha-kpi-sub">Increase · decrease</p></div>
-            <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Price Changes</div><div class="nha-sc-val" id="mi-adj-k-price">—</div></div></div><p class="nha-kpi-sub">Increase · decrease</p></div>
-            <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Amount Delta</div><div class="nha-sc-val" id="mi-adj-k-delta">—</div></div></div><p class="nha-kpi-sub">Of the listed adjustments</p></div>
+        <div class="nha-summary mi-adj-cards no-print" id="mi-adj-cards" hidden>
+            <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Adjustments</div><div class="nha-sc-val" id="mi-adj-k-all">—</div></div></div><p class="nha-kpi-sub">Reported by LIBIS</p></div>
+            <div class="nha-sc nha-sc-amber nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Cancellations</div><div class="nha-sc-val" id="mi-adj-k-can">—</div></div></div><p class="nha-kpi-sub">Cancelled awards</p></div>
+            <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Area Changes</div><div class="nha-sc-val" id="mi-adj-k-area">—</div></div></div><p class="nha-kpi-sub">Increase · decrease</p></div>
+            <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Price Changes</div><div class="nha-sc-val" id="mi-adj-k-price">—</div></div></div><p class="nha-kpi-sub">Increase · decrease</p></div>
+            <div class="nha-sc nha-sc-teal nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Amount Delta</div><div class="nha-sc-val" id="mi-adj-k-delta">—</div></div></div><p class="nha-kpi-sub">Of the listed adjustments</p></div>
         </div>
         <div class="nha-table-wrap">
             <div class="nha-tbl-scroll">
                 <table class="nha-tbl">
                     <thead id="mi-adj-thead"><tr>
-                        <th>PROJECT CODE</th><th>PROJECT NAME</th><th>DATE</th><th>COM. CODE</th><th>AWARDEE</th><th>LOT</th><th>TYPE</th><th style="text-align:right;">OLD VALUE</th><th style="text-align:right;">NEW VALUE</th><th style="text-align:right;">AMOUNT DELTA</th><th>REFERENCE NO.</th><th>REMARKS</th><th>SELECT <br> <input type="checkbox" id="mi-adj-all" title="Select / clear the cancellations of this page"></th>
+                        <th>PROJECT CODE</th><th>PROJECT NAME</th><th>DATE</th><th>COM. CODE</th><th>AWARDEE</th><th>LOT</th><th>TYPE</th><th>OLD VALUE</th><th>NEW VALUE</th><th>AMOUNT DELTA</th><th>REFERENCE NO.</th><th>REMARKS</th><th>SELECT <br> <input type="checkbox" id="mi-adj-all" title="Select / clear the cancellations of this page"></th>
                     </tr></thead>
                     <tbody id="mi-adj-tbody"><tr><td colspan="10"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Enter the project code to load its Sales Adjustments from LIBIS.</span></div></td></tr></tbody>
                 </table>
@@ -222,17 +253,17 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
                 <span class="nha-pag-info">Showing <strong><span id="mi-adj-from">0</span>–<span id="mi-adj-to">0</span></strong> of <strong><span id="mi-adj-total">0</span></strong></span>
                 <div id="mi-adj-pagination" class="nha-pag-btns"></div>
             </div>
-            <div class="no-print" style="display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--afims-border, #E4ECF2);">
-                <div id="mi-adj-msg" style="font-size:13px;color:var(--afims-text-secondary, #5B5E73);">Tick the cancellations of ONE project (or click a row), then record them.</div>
+            <div class="mi-rec-bar no-print">
+                <div id="mi-adj-msg" class="mi-rec-msg">Tick the cancellations of ONE project (or click a row), then record them.</div>
                 <button type="button" id="mi-adj-record" class="nha-btn nha-btn-primary" disabled>Record selected cancellations</button>
             </div>
         </div>
     </div>
-    <div id="mi-sales-pane" style="display:none;">
+    <div id="mi-sales-pane" hidden>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
-                <div class="nha-filter-group" style="flex:1.2;min-width:300px;">
-                    <label class="nha-filter-label" for="mi-sales-project">Project Code <span style="color:#DC2626;">*</span></label>
+                <div class="nha-filter-group mi-fg-project">
+                    <label class="nha-filter-label" for="mi-sales-project">Project Code <span class="nha-req">*</span></label>
                     <input type="text" id="mi-sales-project" class="nha-filter-input" list="mi-sales-projects" autocomplete="off" placeholder="Enter the project code (the LIBIS project code)">
                     <datalist id="mi-sales-projects"></datalist>
                 </div>
@@ -245,44 +276,44 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
                 </div>
             </div>
         </div>
-        <div class="nha-summary no-print" id="mi-sales-cards" style="grid-template-columns:repeat(4, minmax(0, 1fr));display:none;">
-            <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Lots Sold</div><div class="nha-sc-val" id="mi-sales-k-lots">—</div></div></div><p class="nha-kpi-sub">Awarded lots of the project</p></div>
-            <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Accounts</div><div class="nha-sc-val" id="mi-sales-k-acct">—</div></div></div><p class="nha-kpi-sub">Beneficiaries (awardees)</p></div>
-            <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Area</div><div class="nha-sc-val" id="mi-sales-k-area">—</div></div></div><p class="nha-kpi-sub">sq.m. awarded</p></div>
-            <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Selling Price</div><div class="nha-sc-val" id="mi-sales-k-price">—</div></div></div><p class="nha-kpi-sub">Sales register total</p></div>
+        <div class="nha-summary mi-sales-cards no-print" id="mi-sales-cards" hidden>
+            <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Lots Sold</div><div class="nha-sc-val" id="mi-sales-k-lots">—</div></div></div><p class="nha-kpi-sub">Awarded lots of the project</p></div>
+            <div class="nha-sc nha-sc-amber nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Accounts</div><div class="nha-sc-val" id="mi-sales-k-acct">—</div></div></div><p class="nha-kpi-sub">Beneficiaries (awardees)</p></div>
+            <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Area</div><div class="nha-sc-val" id="mi-sales-k-area">—</div></div></div><p class="nha-kpi-sub">sq.m. awarded</p></div>
+            <div class="nha-sc nha-sc-teal nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Selling Price</div><div class="nha-sc-val" id="mi-sales-k-price">—</div></div></div><p class="nha-kpi-sub">Sales register total</p></div>
         </div>
         <div class="nha-table-wrap">
             <div class="nha-tbl-scroll">
                 <table class="nha-tbl">
                     <thead><tr>
-                        <th>COM. CODE</th><th>LNAME</th><th>FNAME</th><th>MNAME</th><th>NO. OF <br> ACCTS</th><th style="text-align:right;">AREA</th><th style="text-align:right;">PRC. SQM</th><th style="text-align:right;">TSP</th>
+                        <th>COM. CODE</th><th>LNAME</th><th>FNAME</th><th>MNAME</th><th>NO. OF <br> ACCTS</th><th>AREA</th><th>PRC. SQM</th><th>TSP</th>
                         <th>SR NUMBER</th><th>SR DATE</th><th>REMARKS</th><th>SELECT <br> <input type="checkbox" id="mi-sales-all" title="Select / clear the rows of this page"></th>
                     </tr></thead>
                     <tbody id="mi-sales-tbody"><tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Enter the project code to load its Sales Register from LIBIS.</span></div></td></tr></tbody>
                 </table>
             </div>
             <div class="nha-pag-wrap">
-                <span class="nha-pag-info">Showing <strong><span id="mi-sales-from">0</span>–<span id="mi-sales-to">0</span></strong> of <strong><span id="mi-sales-total">0</span></strong> <strong id="mi-sales-sel" style="margin-left:12px;color:var(--afims-primary, #0035A9);"></strong></span>
+                <span class="nha-pag-info">Showing <strong><span id="mi-sales-from">0</span>–<span id="mi-sales-to">0</span></strong> of <strong><span id="mi-sales-total">0</span></strong> <strong id="mi-sales-sel" class="mi-sel-count"></strong></span>
                 <div id="mi-sales-pagination" class="nha-pag-btns"></div>
             </div>
-            <div class="no-print" style="display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--afims-border, #E4ECF2);">
-                <div id="mi-sales-msg" style="font-size:13px;color:var(--afims-text-secondary, #5B5E73);">Choose a project: its awards that are ready for take-up are selected. Tick or untick (or click a row), then record them.</div>
+            <div class="mi-rec-bar no-print">
+                <div id="mi-sales-msg" class="mi-rec-msg">Choose a project: its awards that are ready for take-up are selected. Tick or untick (or click a row), then record them.</div>
                 <button type="button" id="mi-sales-record" class="nha-btn nha-btn-primary" disabled>Record selected awards to Sales Register</button>
             </div>
         </div>
     </div>
     <!-- ── EDIT WINDOW (POST /infra-iar/reference-save): the Project Code (the reference number of the MOA) ── -->
     <div class="nha-overlay" id="mi-edit-overlay">
-        <div class="nha-modal" style="max-width:460px;">
+        <div class="nha-modal mi-modal-460">
             <div class="nha-modal-hdr">
                 <h3 id="mi-edit-title">Edit Project Code</h3>
                 <button type="button" class="nha-modal-close" id="mi-edit-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="mi-k" id="mi-edit-proj" style="text-transform:none;letter-spacing:0;margin-bottom:12px;font-size:13px;"></div>
-                <label class="nha-filter-label" for="mi-edit-code">Project Code <span style="color:#DC2626;">*</span></label>
-                <input type="text" id="mi-edit-code" class="nha-filter-input" maxlength="100" autocomplete="off" placeholder="The reference number of the MOA (the LIBIS project code)" style="width:100%;box-sizing:border-box;">
-                <div id="mi-edit-err" style="display:none;margin-top:10px;padding:8px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:600;"></div>
+                <div class="mi-k mi-edit-proj" id="mi-edit-proj"></div>
+                <label class="nha-filter-label" for="mi-edit-code">Project Code <span class="nha-req">*</span></label>
+                <input type="text" id="mi-edit-code" class="nha-filter-input" maxlength="100" autocomplete="off" placeholder="The reference number of the MOA (the LIBIS project code)">
+                <div id="mi-edit-err" class="mi-ef-err"></div>
             </div>
             <div class="nha-modal-foot">
                 <button type="button" class="nha-btn nha-btn-ghost" id="mi-edit-cancel">Cancel</button>
@@ -318,7 +349,7 @@ html.afims-dark[data-bs-theme="dark"] .mi-card h4 { color:#FFFFFF; }
     </div>
     <!-- ── LEDGER CARD (GET /infra-iar/ledger-card): the project as transferred, the dispositions (awards recorded to the Sales Register) and the balance ── -->
     <div class="nha-overlay" id="mi-lc-overlay">
-        <div class="nha-modal u-modal-lg" style="max-width:min(1250px, 96vw);">
+        <div class="nha-modal u-modal-lg">
             <div class="nha-modal-hdr">
                 <h3 id="mi-lc-title">Ledger Card</h3>
                 <button type="button" class="nha-modal-close" id="mi-lc-close" aria-label="Close">&times;</button>
@@ -431,8 +462,8 @@ let mi_salesPage = 1, mi_salesProjectsLoaded = false, mi_salesSeq = 0, mi_salesA
 const mi_salesMissing = v => v === null || v === undefined || v === '' || !(Number(v) > 0);
 const mi_salesIsLoss = r => mi_salesMissing(r.area_sqm) || mi_salesMissing(r.price_per_sqm) || mi_salesMissing(r.total_selling_price);
 const mi_salesRemark = r => mi_salesIsLoss(r)
-    ? '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#FEE2E2;color:#991B1B;" title="The area, the price per sqm or the total selling price is missing">Loss</span>'
-    : '<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#DCF1E3;color:#166534;">Ready for take-up</span>';
+    ? '<span class="nha-jev-st mi-st-loss" title="The area, the price per sqm or the total selling price is missing">Loss</span>'
+    : '<span class="nha-jev-st">Ready for take-up</span>';
 let mi_salesCap = null;                                  // { name, area, recorded, remaining } of the project: the awards cannot go past what is left
 const mi_salesAreas = new Map();                        // common code → its area (every lot of the project, not only the page on screen)
 const mi_salesSel = new Map();                          // common code → its LIBIS project code                          // the SELECTED lots (common codes) — kept while paging, like the old Sales Register preview
@@ -455,7 +486,7 @@ async function mi_salesLoadProjects() {
 }
 async function mi_salesLoad() {
     const code = mi_$('mi-sales-project').value.trim(), tbody = mi_$('mi-sales-tbody'), mine = ++mi_salesSeq;
-    mi_$('mi-sales-cards').style.display = 'none';
+    mi_$('mi-sales-cards').hidden = true;
     mi_$('mi-sales-search').disabled = code === '';           // the search comes after the project code
     if (code === '') {                                       // nothing of LIBIS is shown until the project code is entered
         tbody.innerHTML = '<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Enter the project code to load its Sales Register from LIBIS.</span></div></td></tr>';
@@ -478,30 +509,30 @@ async function mi_salesLoad() {
             mi_salesAuto = false;
             mi_salesSel.clear();
             (json.ready_codes || []).forEach(c => mi_salesSel.set(String(c), code));
-            mi_$('mi-sales-msg').style.color = ''; mi_$('mi-sales-msg').textContent = mi_salesSel.size + ' award' + (mi_salesSel.size === 1 ? '' : 's') + ' ready for take-up selected. Tick or untick, then record.';
+            mi_$('mi-sales-msg').classList.remove('bad', 'ok'); mi_$('mi-sales-msg').textContent = mi_salesSel.size + ' award' + (mi_salesSel.size === 1 ? '' : 's') + ' ready for take-up selected. Tick or untick, then record.';
         }
         const byProject = code !== '';                          // a project: its awarded lots grouped by lot; none: LIBIS's own pages (one row per beneficiary, every project)
         tbody.innerHTML = rows.length ? rows.map(r => {
-            return `<tr class="${r.recorded ? 'mi-sales-done' : 'mi-sales-row'}" style="${r.recorded ? 'opacity:.75;' : 'cursor:pointer;'}">
-                <td style="white-space:nowrap;"><strong>${mi_dash(r.common_code)}</strong>${r.recorded ? '<div class="mi-k" style="text-transform:none;letter-spacing:0;color:#166534;">Recorded</div>' : ''}</td>
+            return `<tr class="${r.recorded ? 'mi-sales-done' : 'mi-sales-row'}">
+                <td class="u-nowrap"><strong>${mi_dash(r.common_code)}</strong>${r.recorded ? '<div class="mi-k mi-recorded">Recorded</div>' : ''}</td>
                 <td>${mi_dash(r.last_name)}</td>
                 <td>${mi_dash(r.first_name)}</td>
                 <td>${mi_dash(r.middle_name)}</td>
-                <td style="text-align:center;">${mi_dash(r.no_of_accounts)}</td>
+                <td class="u-text-center">${mi_dash(r.no_of_accounts)}</td>
                 <td class="mi-num">${mi_money2(r.area_sqm)}</td>
                 <td class="mi-num">${mi_money2(r.price_per_sqm)}</td>
                 <td class="mi-num"><strong>${mi_money2(r.total_selling_price)}</strong></td>
-                <td style="white-space:nowrap;">${mi_dash(r.sales_report_no)}</td>
-                <td style="white-space:nowrap;">${mi_dash(String(r.sales_register_date || '').split('T')[0])}</td>
-                <td style="white-space:nowrap;">${mi_salesRemark(r)}</td>
-                <td style="text-align:center;"><input type="checkbox" class="mi-sales-chk" data-code="${mi_esc(r.common_code)}" data-project="${mi_esc(r.project_code || '')}"${r.recorded ? ' disabled' : (mi_salesSel.has(String(r.common_code)) ? ' checked' : '')}></td></tr>`;
+                <td class="u-nowrap">${mi_dash(r.sales_report_no)}</td>
+                <td class="u-nowrap">${mi_dash(String(r.sales_register_date || '').split('T')[0])}</td>
+                <td class="u-nowrap">${mi_salesRemark(r)}</td>
+                <td class="u-text-center"><input type="checkbox" class="mi-sales-chk" data-code="${mi_esc(r.common_code)}" data-project="${mi_esc(r.project_code || '')}"${r.recorded ? ' disabled' : (mi_salesSel.has(String(r.common_code)) ? ' checked' : '')}></td></tr>`;
         }).join('') : '<tr><td colspan="12"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + (byProject ? 'No awarded lots found in LIBIS for project “' + mi_esc(code) + '”. The project\'s Project Code must be its LIBIS project code.' : 'LIBIS returned no sales.') + '</span></div></td></tr>';
         if (json.totals) {                                     // the cards: only for a chosen project
             mi_$('mi-sales-k-lots').textContent  = (t.lots || 0).toLocaleString('en-PH');
             mi_$('mi-sales-k-acct').textContent  = (t.accounts || 0).toLocaleString('en-PH');
             mi_$('mi-sales-k-area').textContent  = mi_money(t.area_sqm) + ' sq.m.';
             mi_$('mi-sales-k-price').textContent = '₱' + mi_money(t.total_selling_price);
-            mi_$('mi-sales-cards').style.display = 'grid';
+            mi_$('mi-sales-cards').hidden = false;
         }
         mi_salesPagination(json.pagination || {});
         mi_salesSyncSel();
@@ -559,17 +590,17 @@ function mi_adjSyncSel() {
     const boxes = [...document.querySelectorAll('#mi-adj-tbody .mi-adj-chk')], all = mi_$('mi-adj-all');
     if (all) { all.checked = boxes.length > 0 && boxes.every(b => b.checked); all.indeterminate = boxes.some(b => b.checked) && !all.checked; }
     mi_$('mi-adj-record').disabled = mi_adjSel.size === 0;
-    const m = mi_$('mi-adj-msg'); m.style.color = '';
+    const m = mi_$('mi-adj-msg'); m.classList.remove('bad', 'ok');
     m.textContent = mi_adjSel.size ? mi_adjSel.size + ' cancellation' + (mi_adjSel.size === 1 ? '' : 's') + ' selected.' : 'Tick the cancellations of ONE project (or click a row), then record them.';
 }
-const MI_ADJ_TYPES = { CANCELLATION: ['Cancellation', '#B91C1C', '#FEE2E2'], PRICE_INCREASE: ['Price Increase', '#92400E', '#FEF3C7'], PRICE_DECREASE: ['Price Decrease', '#6D28D9', '#EDE9FE'], AREA_INCREASE: ['Area Increase', '#166534', '#DCFCE7'], AREA_DECREASE: ['Area Decrease', '#1D4ED8', '#DBEAFE'] };
+const MI_ADJ_TYPES = { CANCELLATION: 'Cancellation', PRICE_INCREASE: 'Price Increase', PRICE_DECREASE: 'Price Decrease', AREA_INCREASE: 'Area Increase', AREA_DECREASE: 'Area Decrease' };   // the pill colours: .mi-adj-t-<type>
 async function mi_adjLoad() {
     const code = mi_$('mi-adj-project').value.trim(), tbody = mi_$('mi-adj-tbody'), mine = ++mi_adjSeq, cx = mi_$('mi-adj-type').value === 'CANCELLATION', cols = cx ? 10 : 13;
     const selAll = '<th>SELECT <br> <input type="checkbox" id="mi-adj-all" title="Select / clear the cancellations of this page"></th>';
     mi_$('mi-adj-thead').innerHTML = cx
-        ? '<tr><th>PROJECT CODE</th><th>COM. CODE</th><th>LNAME</th><th>FNAME</th><th>MNAME</th><th style="text-align:right;">AREA</th><th style="text-align:right;">AMOUNT</th><th>CANCELLED</th><th>REMARKS</th>' + selAll + '</tr>'
-        : '<tr><th>PROJECT CODE</th><th>PROJECT NAME</th><th>DATE</th><th>COM. CODE</th><th>AWARDEE</th><th>LOT</th><th>TYPE</th><th style="text-align:right;">OLD VALUE</th><th style="text-align:right;">NEW VALUE</th><th style="text-align:right;">AMOUNT DELTA</th><th>REFERENCE NO.</th><th>REMARKS</th>' + selAll + '</tr>';
-    mi_$('mi-adj-cards').style.display = 'none';
+        ? '<tr><th>PROJECT CODE</th><th>COM. CODE</th><th>LNAME</th><th>FNAME</th><th>MNAME</th><th>AREA</th><th>AMOUNT</th><th>CANCELLED</th><th>REMARKS</th>' + selAll + '</tr>'
+        : '<tr><th>PROJECT CODE</th><th>PROJECT NAME</th><th>DATE</th><th>COM. CODE</th><th>AWARDEE</th><th>LOT</th><th>TYPE</th><th>OLD VALUE</th><th>NEW VALUE</th><th>AMOUNT DELTA</th><th>REFERENCE NO.</th><th>REMARKS</th>' + selAll + '</tr>';
+    mi_$('mi-adj-cards').hidden = true;
     tbody.innerHTML = `<tr><td colspan="${cols}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">Loading the Sales Adjustments from LIBIS…</span></div></td></tr>`;
     try {
         const params = new URLSearchParams({ project_code: code, type: mi_$('mi-adj-type').value, search: mi_$('mi-adj-search').value || '', page: mi_adjPage, limit: MI_PAGE_SIZE * 2 });
@@ -582,18 +613,18 @@ async function mi_adjLoad() {
         const chk = r => r.type === 'CANCELLATION' ? `<input type="checkbox" class="mi-adj-chk" data-code="${mi_esc(r.common_code)}" data-project="${mi_esc(r.project_code || '')}" data-amount="${Number(r.amount) > 0 ? 1 : 0}"${mi_adjSel.has(String(r.common_code)) ? ' checked' : ''}>` : '';
         const empty = `<tr><td colspan="${cx ? 10 : 13}"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">${json.browse ? 'No Sales Adjustments on this page of LIBIS — go to the next page, or enter a project code.' : 'No Sales Adjustments for this project.'}</span></div></td></tr>`;
         if (cx) {   // Cancellation: like the Sales Register — only the information needed
-            tbody.innerHTML = rows.length ? rows.map(r => `<tr class="mi-adj-row" style="cursor:pointer;"><td style="white-space:nowrap;">${mi_esc(r.project_code || '')}</td><td>${mi_esc(r.common_code || '')}</td>
+            tbody.innerHTML = rows.length ? rows.map(r => `<tr class="mi-adj-row"><td class="u-nowrap">${mi_esc(r.project_code || '')}</td><td>${mi_esc(r.common_code || '')}</td>
                 <td>${mi_esc(r.last_name || '')}</td><td>${mi_esc(r.first_name || '')}</td><td>${mi_esc(r.middle_name || '')}</td>
-                <td style="text-align:right;white-space:nowrap;">${mi_money2(r.area_sqm)}</td><td style="text-align:right;white-space:nowrap;">${Number(r.amount) > 0 ? '₱' + mi_money(r.amount) : '—'}</td>
-                <td style="white-space:nowrap;">${mi_esc(r.date || '')}</td><td>${mi_esc(r.remarks || '')}</td><td style="text-align:center;">${chk(r)}</td></tr>`).join('') : empty;
+                <td class="mi-num">${mi_money2(r.area_sqm)}</td><td class="mi-num">${Number(r.amount) > 0 ? '₱' + mi_money(r.amount) : '—'}</td>
+                <td class="u-nowrap">${mi_esc(r.date || '')}</td><td>${mi_esc(r.remarks || '')}</td><td class="u-text-center">${chk(r)}</td></tr>`).join('') : empty;
         } else {
             tbody.innerHTML = rows.length ? rows.map(r => {
-                const t = MI_ADJ_TYPES[r.type] || [r.type, '#374151', '#F3F4F6'], area = String(r.type).startsWith('AREA_'), fmt = v => area ? mi_money(v) + ' sq.m.' : '₱' + mi_money(v);
-                return `<tr><td style="white-space:nowrap;">${mi_esc(r.project_code || '')}</td><td>${mi_esc(r.project_name || '')}</td><td style="white-space:nowrap;">${mi_esc(r.date || '')}</td><td>${mi_esc(r.common_code || '')}</td><td>${mi_esc(r.awardee_name || '')}</td><td>${mi_esc(r.lot || '')}</td>
-                    <td><span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;color:${t[1]};background:${t[2]};white-space:nowrap;">${mi_esc(t[0])}</span></td>
-                    <td style="text-align:right;white-space:nowrap;">${fmt(r.old_value)}</td><td style="text-align:right;white-space:nowrap;">${fmt(r.new_value)}</td>
-                    <td style="text-align:right;white-space:nowrap;${Number(r.amount_delta) < 0 ? 'color:#B91C1C;' : ''}">${area ? '—' : '₱' + money(r.amount_delta)}</td><td style="white-space:nowrap;">${mi_esc(r.reference_no || '')}</td><td>${mi_esc(r.remarks || '')}</td>
-                    <td style="text-align:center;">${chk(r)}</td></tr>`;
+                const known = MI_ADJ_TYPES[r.type], area = String(r.type).startsWith('AREA_'), fmt = v => area ? mi_money(v) + ' sq.m.' : '₱' + mi_money(v);
+                return `<tr><td class="u-nowrap">${mi_esc(r.project_code || '')}</td><td>${mi_esc(r.project_name || '')}</td><td class="u-nowrap">${mi_esc(r.date || '')}</td><td>${mi_esc(r.common_code || '')}</td><td>${mi_esc(r.awardee_name || '')}</td><td>${mi_esc(r.lot || '')}</td>
+                    <td><span class="nha-jev-st mi-adj-t${known ? ' mi-adj-t-' + r.type.toLowerCase().replace(/_/g, '-') : ''}">${mi_esc(known || r.type)}</span></td>
+                    <td class="mi-num">${fmt(r.old_value)}</td><td class="mi-num">${fmt(r.new_value)}</td>
+                    <td class="mi-num${Number(r.amount_delta) < 0 ? ' mi-neg' : ''}">${area ? '—' : '₱' + money(r.amount_delta)}</td><td class="u-nowrap">${mi_esc(r.reference_no || '')}</td><td>${mi_esc(r.remarks || '')}</td>
+                    <td class="u-text-center">${chk(r)}</td></tr>`;
             }).join('') : empty;
         }
         const t = json.totals || {};
@@ -602,7 +633,7 @@ async function mi_adjLoad() {
         mi_$('mi-adj-k-area').textContent  = (t.area_increases || 0) + ' · ' + (t.area_decreases || 0);
         mi_$('mi-adj-k-price').textContent = (t.price_increases || 0) + ' · ' + (t.price_decreases || 0);
         mi_$('mi-adj-k-delta').textContent = '₱' + money(t.amount_delta || 0);
-        mi_$('mi-adj-cards').style.display = 'grid';
+        mi_$('mi-adj-cards').hidden = false;
         mi_adjPagination(json.pagination || {}, !!json.browse);
         mi_adjSyncSel();
     } catch (e) {
@@ -631,7 +662,7 @@ async function mi_adjRecord() {
         if (!json.success) throw new Error(json.message || 'Failed to prepare the pro-forma JEV.');
         mi_cxOpen(json.data);
     } catch (e) {
-        const m = mi_$('mi-adj-msg'); m.style.color = '#B42318'; m.textContent = e.message;
+        const m = mi_$('mi-adj-msg'); m.classList.add('bad'); m.textContent = e.message;
     } finally {
         btn.disabled = mi_adjSel.size === 0;
         window.PagePreloader?.hide();
@@ -654,7 +685,7 @@ function mi_cxOpen(d) {
                 ${p.book_id ? `<select class="mi-pf-input" disabled tabindex="-1"><option>${mi_esc(p.book_name || '')}</option></select><input type="hidden" id="mi-cx-book" value="${mi_esc(p.book_id)}">`
                             : `<select id="mi-cx-book" class="mi-pf-input"><option value="">Select the book</option>${(d.books || []).map(b => `<option value="${mi_esc(b.value)}"${b.label === 'Main Office' ? ' selected' : ''}>${mi_esc(b.label)}</option>`).join('')}</select>`}</div>
             <div class="mi-pf-field"><label class="mi-pf-lbl" for="mi-cx-part">Particulars <span class="opt">(optional)</span></label>
-                <textarea id="mi-cx-part" class="mi-pf-input" rows="2" style="resize:vertical;">${mi_esc(d.particulars)}</textarea></div>
+                <textarea id="mi-cx-part" class="mi-pf-input" rows="2">${mi_esc(d.particulars)}</textarea></div>
             <div class="mi-pf-tbl">
                 <div class="mi-pf-row mi-pf-head"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div></div>
                 <div class="mi-pf-row">
@@ -666,9 +697,9 @@ function mi_cxOpen(d) {
                 <div class="mi-pf-row mi-pf-total"><div class="lbl">Total</div>
                     <div class="mi-pf-money"><span>₱</span><b>${mi_money(d.total_selling_price)}</b></div><div class="mi-pf-money"><span>₱</span><b id="mi-cx-tc">0.00</b></div></div>
             </div>
-            <div style="margin-top:10px;"><button type="button" class="nha-btn-act" id="mi-cx-add">+ Add credit account</button> <span id="mi-cx-bal" style="margin-left:10px;font-size:12px;"></span></div>
+            <div class="mi-pf-bar"><button type="button" class="nha-btn-act" id="mi-cx-add">+ Add credit account</button> <span id="mi-cx-bal" class="mi-pf-bal"></span></div>
             <div class="mi-pf-actions">
-                <button type="button" class="nha-btn-act" style="margin-right:8px;" id="mi-cx-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                <button type="button" class="nha-btn-act" id="mi-cx-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                 <button type="button" class="mi-pf-btn" id="mi-cx-save" disabled>Submit</button>
             </div>
         </div>`;
@@ -683,7 +714,7 @@ function mi_cxOpen(d) {
 function mi_cxAddCredit(amount) {
     const row = document.createElement('div');
     row.className = 'mi-pf-row mi-sr-row';
-    row.innerHTML = `<div class="mi-sr-combo" style="display:flex;align-items:center;gap:6px;"><div style="position:relative;flex:1;min-width:0;"><input type="text" class="mi-pf-input mi-sr-text" placeholder="Select the credit account" autocomplete="off"><input type="hidden" class="mi-sr-code"><div class="mi-sr-list"></div></div><button type="button" class="mi-sr-del" title="Remove">&times;</button></div>
+    row.innerHTML = `<div class="mi-sr-combo"><div class="mi-sr-field"><input type="text" class="mi-pf-input mi-sr-text" placeholder="Select the credit account" autocomplete="off"><input type="hidden" class="mi-sr-code"><div class="mi-sr-list"></div></div><button type="button" class="mi-sr-del" title="Remove">&times;</button></div>
         <div class="mi-pf-money"><span></span><input type="text" class="mi-pf-input" value="0.00" readonly tabindex="-1"></div>
         <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-amt" value="${amount ? mi_money(amount) : ''}"></div>`;
     mi_$('mi-cx-credits').appendChild(row);
@@ -731,7 +762,6 @@ function mi_cxRecalc() {
     mi_$('mi-cx-tc').textContent = mi_money(credit);
     const bal = mi_$('mi-cx-bal');
     bal.textContent = balanced ? '' : 'The credits must equal ₱' + mi_money(total) + (credit ? ' (difference ₱' + mi_money(Math.abs(total - credit)) + ')' : '');
-    bal.style.color = '#B42318';
     mi_$('mi-cx-save').disabled = !!mi_cx.done || !balanced || !allOk;
 }
 function mi_cxRows() {
@@ -748,8 +778,8 @@ function mi_cxPrint() {
 async function mi_cxSubmit() {
     if (!mi_cx || mi_cx.done) return;
     const msg = mi_$('mi-cx-msg'), btn = mi_$('mi-cx-save'), book = mi_$('mi-cx-book').value;
-    if (!book) { msg.textContent = 'Select the Book of Accounts.'; msg.style.display = 'block'; return; }
-    msg.style.display = 'none';
+    if (!book) { msg.textContent = 'Select the Book of Accounts.'; msg.classList.add('show'); return; }
+    msg.classList.remove('show');
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
@@ -760,15 +790,15 @@ async function mi_cxSubmit() {
         if (!json.success) throw new Error(json.message || 'Failed to record the cancellations.');
         mi_cx.done = { jev_no: json.data.jev_no, jev_date: new Date().toISOString().slice(0, 10), status: json.data.jev_status };
         msg.innerHTML = 'Submitted as Journal Entry Voucher <strong>' + mi_esc(json.data.jev_no) + '</strong> (' + mi_esc(String(json.data.jev_status || '').replace(/_/g, ' ').toLowerCase()) + ') — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a>';
-        msg.className = 'mi-ef-err mi-pf-ok'; msg.style.display = 'block';
+        msg.className = 'mi-ef-err mi-pf-ok show';
         mi_$('mi-cx-body').querySelectorAll('input:not([readonly]), select, textarea').forEach(el => { if (el.tagName === 'SELECT') el.disabled = true; else el.readOnly = true; });
-        mi_$('mi-cx-add').style.display = 'none';
-        document.querySelectorAll('#mi-cx-credits .mi-sr-del').forEach(b => { b.style.display = 'none'; });
+        mi_$('mi-cx-add').hidden = true;
+        document.querySelectorAll('#mi-cx-credits .mi-sr-del').forEach(b => { b.hidden = true; });
         btn.hidden = true;
         mi_adjSel.clear(); mi_adjNoAmt.clear();
         mi_adjLoad();                                        // the recorded cancellations no longer show
     } catch (e) {
-        msg.className = 'mi-ef-err'; msg.textContent = e.message; msg.style.display = 'block';
+        msg.className = 'mi-ef-err show'; msg.textContent = e.message;
         btn.disabled = false;
     } finally {
         window.PagePreloader?.hide();
@@ -809,7 +839,7 @@ async function mi_salesRecord() {
     }
     const msg = mi_$('mi-sales-msg'), btn = mi_$('mi-sales-record');
     btn.disabled = true;
-    msg.style.color = ''; msg.textContent = 'Preparing the pro-forma JEV…';
+    msg.classList.remove('bad', 'ok'); msg.textContent = 'Preparing the pro-forma JEV…';
     window.PagePreloader?.show();
     try {
         const res  = await fetch(`${MI_LIBIS}/proforma`, { method: 'POST', credentials: 'same-origin', headers: mi_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ items: mi_srItems() }) });
@@ -819,7 +849,7 @@ async function mi_salesRecord() {
         msg.textContent = '';
         mi_srOpen(json.data);
     } catch (e) {
-        msg.style.color = '#B42318'; msg.textContent = e.message;
+        msg.classList.add('bad'); msg.textContent = e.message;
     } finally {
         btn.disabled = mi_salesSel.size === 0;
         window.PagePreloader?.hide();
@@ -837,23 +867,23 @@ function mi_srOpen(d) {
             ${kv('Regional Office / District Office', mi_esc(p.region || '—'))}${kv('Area / Units', p.area === null || p.area === undefined ? '—' : mi_esc(Number(p.area).toLocaleString('en-PH', { maximumFractionDigits: 2 })) + ' sq.m.')}
             ${kv('Total Amount', p.total_amount === null || p.total_amount === undefined ? '—' : '<strong>₱' + mi_money(p.total_amount) + '</strong>')}${kv('Cost Per Sqm / Unit', mi_orDash(p.cost_per_unit))}
         </div></div>
-        ${notes.length ? '<div class="mi-sr-sum" style="color:#92400E;margin:0 0 12px;">' + mi_esc(notes.join(' · ')) + '</div>' : ''}
+        ${notes.length ? '<div class="mi-sr-sum mi-sr-note">' + mi_esc(notes.join(' · ')) + '</div>' : ''}
         <div class="mi-card">
             <div class="mi-pf-title">Pro-forma JEV — Sales Register</div>
             <div class="mi-pf-field"><label class="mi-pf-lbl" for="mi-sr-book">Book <span class="req">*</span></label>
                 ${p.book_id ? `<select class="mi-pf-input" disabled tabindex="-1"><option>${mi_esc(p.book_name || '')}</option></select><input type="hidden" id="mi-sr-book" value="${mi_esc(p.book_id)}">`
                             : `<select id="mi-sr-book" class="mi-pf-input"><option value="">Select the book</option>${(d.books || []).map(b => `<option value="${mi_esc(b.value)}"${b.label === 'Main Office' ? ' selected' : ''}>${mi_esc(b.label)}</option>`).join('')}</select>`}</div>
             <div class="mi-pf-field"><label class="mi-pf-lbl" for="mi-sr-part">Particulars <span class="opt">(optional)</span></label>
-                <textarea id="mi-sr-part" class="mi-pf-input" rows="2" style="resize:vertical;">${mi_esc(d.particulars)}</textarea></div>
+                <textarea id="mi-sr-part" class="mi-pf-input" rows="2">${mi_esc(d.particulars)}</textarea></div>
             <div class="mi-pf-tbl">
                 <div class="mi-pf-row mi-pf-head"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div></div>
                 <div id="mi-sr-debits"></div>
                 <div class="mi-pf-row mi-pf-total"><div class="lbl">Total</div>
                     <div class="mi-pf-money"><span>₱</span><b id="mi-sr-td">0.00</b></div><div class="mi-pf-money"><span>₱</span><b id="mi-sr-tc">0.00</b></div></div>
             </div>
-            <div style="margin-top:10px;"><button type="button" class="nha-btn-act" id="mi-sr-add">+ Add row</button> <span id="mi-sr-bal" style="margin-left:10px;font-size:12px;"></span></div>
+            <div class="mi-pf-bar"><button type="button" class="nha-btn-act" id="mi-sr-add">+ Add row</button> <span id="mi-sr-bal" class="mi-pf-bal"></span></div>
             <div class="mi-pf-actions">
-                <button type="button" class="nha-btn-act" style="margin-right:8px;" id="mi-sr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                <button type="button" class="nha-btn-act" id="mi-sr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                 <button type="button" class="mi-pf-btn" id="mi-sr-save" disabled>Submit</button>
             </div>
         </div>`;
@@ -869,7 +899,7 @@ function mi_srAddDebit(init) {
     init = init || {};
     const row = document.createElement('div');
     row.className = 'mi-pf-row mi-sr-row';
-    row.innerHTML = `<div class="mi-sr-combo" style="display:flex;align-items:center;gap:6px;"><div style="position:relative;flex:1;min-width:0;"><input type="text" class="mi-pf-input mi-sr-text" placeholder="Select the debit account" autocomplete="off"><input type="hidden" class="mi-sr-code"><div class="mi-sr-list"></div></div><button type="button" class="mi-sr-del" title="Remove">&times;</button></div>
+    row.innerHTML = `<div class="mi-sr-combo"><div class="mi-sr-field"><input type="text" class="mi-pf-input mi-sr-text" placeholder="Select the debit account" autocomplete="off"><input type="hidden" class="mi-sr-code"><div class="mi-sr-list"></div></div><button type="button" class="mi-sr-del" title="Remove">&times;</button></div>
         <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-amt" placeholder="0.00" value="${init.debit ? mi_money(init.debit) : ''}"></div>
         <div class="mi-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="mi-pf-input mi-sr-cam" placeholder="0.00" value="${init.credit ? mi_money(init.credit) : ''}"></div>`;
     mi_$('mi-sr-debits').appendChild(row);
@@ -920,7 +950,6 @@ function mi_srRecalc() {
     mi_$('mi-sr-td').textContent = mi_money(debit); mi_$('mi-sr-tc').textContent = mi_money(credit);
     const bal = mi_$('mi-sr-bal');
     bal.textContent = balanced ? '' : (debit || credit) ? 'Debit and Credit must be equal (difference ₱' + mi_money(Math.abs(debit - credit)) + ')' : '';
-    bal.style.color = '#B42318';
     mi_$('mi-sr-save').disabled = !!mi_sr.done || !balanced || !allOk;
 }
 function mi_srRows() {
@@ -935,8 +964,8 @@ function mi_srPrint() {
 async function mi_srSubmit() {
     if (!mi_sr || mi_sr.done) return;
     const msg = mi_$('mi-sr-msg'), btn = mi_$('mi-sr-save'), book = mi_$('mi-sr-book').value;
-    if (!book) { msg.textContent = 'Select the Book of Accounts.'; msg.style.display = 'block'; return; }
-    msg.style.display = 'none';
+    if (!book) { msg.textContent = 'Select the Book of Accounts.'; msg.classList.add('show'); return; }
+    msg.classList.remove('show');
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
@@ -947,16 +976,16 @@ async function mi_srSubmit() {
         mi_sr.done = { jev_no: json.data.jev_no, jev_date: new Date().toISOString().slice(0, 10), status: json.data.jev_status };
         // like the other pro-formas: the window stays open, a green message, everything locked, no Submit
         msg.innerHTML = 'Submitted as Journal Entry Voucher <strong>' + mi_esc(json.data.jev_no) + '</strong> (' + mi_esc(String(json.data.jev_status || '').replace(/_/g, ' ').toLowerCase()) + ') — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a>';
-        msg.className = 'mi-ef-err mi-pf-ok'; msg.style.display = 'block';
+        msg.className = 'mi-ef-err mi-pf-ok show';
         mi_$('mi-sr-body').querySelectorAll('input:not([readonly]), select, textarea').forEach(el => { if (el.tagName === 'SELECT') el.disabled = true; else el.readOnly = true; });
-        mi_$('mi-sr-add').style.display = 'none';
-        document.querySelectorAll('#mi-sr-debits .mi-sr-del').forEach(b => { b.style.display = 'none'; });
+        mi_$('mi-sr-add').hidden = true;
+        document.querySelectorAll('#mi-sr-debits .mi-sr-del').forEach(b => { b.hidden = true; });
         btn.hidden = true;
         mi_salesSel.clear();
-        mi_$('mi-sales-msg').style.color = '#166534'; mi_$('mi-sales-msg').textContent = json.message;
+        mi_$('mi-sales-msg').classList.remove('bad'); mi_$('mi-sales-msg').classList.add('ok'); mi_$('mi-sales-msg').textContent = json.message;
         mi_salesLoad();                                      // the recorded awards now read "Recorded"
     } catch (e) {
-        msg.className = 'mi-ef-err'; msg.textContent = e.message; msg.style.display = 'block';
+        msg.className = 'mi-ef-err show'; msg.textContent = e.message;
         btn.disabled = false;
     } finally {
         window.PagePreloader?.hide();
@@ -983,9 +1012,9 @@ function mi_selectTab(code, force) {
     if (!force && code === mi_tab) return;
     mi_tab = code;
     const sales = code === MI_SALES, adj = code === MI_ADJ;   // the Sales Register / Sales Adjustment tabs replace the inventory list by the data of LIBIS
-    ['mi-main-filters', 'mi-main-table'].forEach(id => { mi_$(id).style.display = sales || adj ? 'none' : ''; });
-    mi_$('mi-sales-pane').style.display = sales ? '' : 'none';
-    mi_$('mi-adj-pane').style.display = adj ? '' : 'none';
+    ['mi-main-filters', 'mi-main-table'].forEach(id => { mi_$(id).hidden = sales || adj; });
+    mi_$('mi-sales-pane').hidden = !sales;
+    mi_$('mi-adj-pane').hidden = !adj;
     try { const u = new URL(window.location.href); u.searchParams.set('tab', code); window.history.replaceState(null, '', u.toString()); } catch (e) { /* the URL just stays */ }   // a refresh keeps the tab
     mi_$('mi-tabs').querySelectorAll('.nha-tab').forEach(b => {         // the selected tab is highlighted (the Sales Register too)
         const on = b.dataset.code === code;
@@ -1040,22 +1069,22 @@ function mi_render(rows, error) {
         <td class="mi-num">${(v => v === null || v === undefined || v === '' ? '—' : Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 }) + ' sq.m.')(r.total_land_area)}</td>
         <td class="mi-num"><strong>${mi_money(r.total_amount)}</strong></td>
         <td class="mi-num">${mi_orDash(r.cost_per_unit)}</td>
-        <td style="white-space:nowrap;">
-            <div class="mi-menu">
-                <button type="button" class="mi-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="mi_toggleMenu(this)">
+        <td class="u-nowrap">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="mi_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="mi-menu-drop">
-                    <button type="button" class="mi-menu-item" onclick="mi_closeMenus();mi_view(${i})">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="mi_closeMenus();mi_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="mi-menu-item" onclick="mi_closeMenus();mi_ledger(${i})">
+                    <button type="button" class="nha-menu-item" onclick="mi_closeMenus();mi_ledger(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                         Ledger Card
                     </button>
-                    ${r.has_sales_register ? '' : `<button type="button" class="mi-menu-item" onclick="mi_closeMenus();mi_edit(${i})">
+                    ${r.has_sales_register ? '' : `<button type="button" class="nha-menu-item" onclick="mi_closeMenus();mi_edit(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
                     </button>`}
@@ -1083,7 +1112,7 @@ function mi_goTo(p) { if (p < 1) return; mi_page = p; mi_load(); }
 
 /* ── Actions menu ── */
 function mi_toggleMenu(btn) {
-    const drop = btn.closest('.mi-menu').querySelector('.mi-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     mi_closeMenus();
     if (isOpen) return;
@@ -1094,10 +1123,10 @@ function mi_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function mi_closeMenus() {
-    document.querySelectorAll('.mi-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.mi-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#mi-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#mi-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.mi-menu')) mi_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#mi-root .nha-tools-menu')) mi_closeMenus(); });
 window.addEventListener('scroll', mi_closeMenus, true);
 
 /* ── Ledger Card: the project as transferred (Disposable Area / Unit, Project Cost) less its DISPOSITIONS — the awards recorded to the Sales Register — = the Balance (the Area / Units and Total Amount of the list) ── */
@@ -1131,7 +1160,7 @@ async function mi_ledger(i) {
         mi_lcPrint();   // straight to the print preview — no modal
         return;
         mi_$('mi-lc-body').innerHTML = `<div class="mi-lc-name">${mi_esc(String(json.meta.project_name || '').toUpperCase())}</div>${mi_lcTable(json)}
-            <div class="mi-k" style="text-transform:none;letter-spacing:0;margin-top:10px;">The Balance is the Area / Units and Total Amount of the list: what is left of the project after the awards recorded to the Sales Register (once their JEV is approved).</div>`;
+            <div class="mi-k mi-lc-note">The Balance is the Area / Units and Total Amount of the list: what is left of the project after the awards recorded to the Sales Register (once their JEV is approved).</div>`;
         mi_$('mi-lc-print').disabled = false;
         mi_$('mi-lc-overlay').classList.add('open');
     } catch (e) {
@@ -1176,14 +1205,14 @@ function mi_edit(i) {
     mi_$('mi-edit-title').textContent = 'Edit Project Code — ' + (r.swa_number || '');
     mi_$('mi-edit-proj').textContent = r.project_name || '';
     mi_$('mi-edit-code').value = r.reference_number || '';
-    mi_$('mi-edit-err').style.display = 'none';
+    mi_$('mi-edit-err').classList.remove('show');
     mi_$('mi-edit-overlay').classList.add('open');
     mi_$('mi-edit-code').focus();
 }
 function mi_closeEdit() { mi_$('mi-edit-overlay').classList.remove('open'); }
 async function mi_saveEdit() {
     const code = mi_$('mi-edit-code').value.trim(), err = mi_$('mi-edit-err'), btn = mi_$('mi-edit-save');
-    if (!code) { err.textContent = 'Enter the Project Code.'; err.style.display = 'block'; mi_$('mi-edit-code').focus(); return; }
+    if (!code) { err.textContent = 'Enter the Project Code.'; err.classList.add('show'); mi_$('mi-edit-code').focus(); return; }
     btn.disabled = true;
     window.PagePreloader?.show();
     try {
@@ -1193,7 +1222,7 @@ async function mi_saveEdit() {
         mi_closeEdit();
         mi_load();
     } catch (e) {
-        err.textContent = e.message; err.style.display = 'block';
+        err.textContent = e.message; err.classList.add('show');
     } finally {
         btn.disabled = false;
         window.PagePreloader?.hide();

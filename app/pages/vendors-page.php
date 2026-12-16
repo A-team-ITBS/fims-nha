@@ -6,27 +6,44 @@ $_vnd_api = Config('API.FIMS_URL');
 
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 <style>
-/* ── Actions dropdown menu ──────────────────────────────────── */
-.nha-tools-menu { position:relative;display:inline-block; }
-.nha-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;
-    font-size:11px;font-weight:600;cursor:pointer;border:1px solid var(--afims-border, #E4ECF2);
-    background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;
-    font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.nha-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.nha-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.nha-tools-dropdown { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);
-    border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);
-    z-index:9999;padding:4px 0; }
-.nha-tools-dropdown.open { display:block; }
-.nha-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;
-    color:var(--afims-text, #1A1B21);text-decoration:none;white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s; }
-.nha-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.nha-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
+    /* Vendors — only what nha-fims.css has no class for. From nha-fims.css: the banner, cards (plain border: nha-sc-plain),
+       filters, table, badges and the Actions menu (the nha-tools-menu kit; dark through nha-tools-dark on #vnd-root).
+       The Add / Edit Vendor modal's own styles are in form/vendor-form.php; the Link SL modal's are with its markup below.
+       Font sizes / weights use the --fs-* / --fw-* tokens. */
+    #vnd-root [hidden] { display: none !important; }   /* the script shows and hides with the hidden attribute */
+    #vnd-root .vnd-name { font-weight: var(--fw-semibold); }
+    #vnd-root .vnd-sub { margin-top: 2px; }
 
+    /* ── GL / Sub-Ledger pickers — used by the Add / Edit Vendor form and the Link SL modal; the list items are drawn by the
+       script below. The dark-mode look of the lists and the "Selected" boxes is with each modal's styles. ── */
+    #vnd-root .vnd-pick { position: relative; }
+    #vnd-root .vnd-dd { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; background: #fff; border: 1px solid #E4ECF2;
+        border-radius: 8px; max-height: 180px; overflow-y: auto; z-index: 1000; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+    #vnd-root .vnd-dd.vnd-dd-tall { max-height: 200px; }
+    #vnd-root .vnd-dd.vnd-dd-high { z-index: 1001; }
+    #vnd-root .vnd-dd.vnd-dd-low { z-index: 999; }
+    #vnd-root .vnd-dd-item { padding: 10px 12px; border-bottom: 1px solid #E4ECF2; cursor: pointer; font-size: var(--fs-base); transition: background .15s; }
+    #vnd-root .vnd-dd-item:hover { background: #F4F7FA; }
+    #vnd-root .vnd-dd-code { font-weight: var(--fw-semibold); }
+    #vnd-root .vnd-dd-title { font-size: var(--fs-xs); color: #999; margin-top: 2px; }
+    #vnd-root .vnd-dd-empty { padding: 10px; color: #999; font-size: var(--fs-sm); }
+    html.afims-dark[data-bs-theme="dark"] #vnd-root .vnd-dd-empty { color: #999; }   /* stays grey over the dark lists' item colour */
+    #vnd-root .vnd-picked { padding: 10px; background: #F4F7FA; border-radius: 6px; margin-top: 8px; }
+    #vnd-root .vnd-off { opacity: .5; pointer-events: none; }   /* step 2 until a GL account is picked */
+    #vnd-root .vnd-note-bad { color: var(--afims-danger, #DC3545) !important; }   /* beats the hint colour, dark mode too */
+    #vnd-root .vnd-new-sl { margin-top: 14px; border-top: 1px dashed var(--afims-border, #E4ECF2); padding-top: 14px; }
+    #vnd-root .vnd-create-sl { margin-top: 8px; align-self: flex-start; }
+
+    /* ── Toast (appended to <body>, outside #vnd-root) ── */
+    .vnd-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .vnd-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb; border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0,0,0,.14); font-size: var(--fs-base); color: #1e293b; min-width: 260px; max-width: 340px; pointer-events: auto; }
+    .vnd-toast-success { border-left-color: #16a34a; } .vnd-toast-error { border-left-color: #dc2626; } .vnd-toast-warning { border-left-color: #d97706; }
+    .vnd-toast-msg { flex: 1; }
+    .vnd-toast-x { border: none; background: none; cursor: pointer; color: #A9AAB8; font-size: var(--fs-xl); line-height: 1; padding: 0 2px; flex-shrink: 0; }
 </style>
 
-<div id="vnd-root" class="nha-root">
+<div id="vnd-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -54,21 +71,21 @@ $_vnd_api = Config('API.FIMS_URL');
 
     <!-- ── KPI CARDS (cover every row matching the filters, not just this page) ── -->
     <div class="nha-summary">
-        <div class="nha-sc nha-sc-navy">
+        <div class="nha-sc nha-sc-navy nha-sc-plain">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Total Vendors</div>
                 <div class="nha-sc-val" id="vnd-kpi-total">—</div>
             </div></div>
             <p class="nha-kpi-sub">Matches current filters</p>
         </div>
-        <div class="nha-sc nha-sc-green">
+        <div class="nha-sc nha-sc-green nha-sc-plain">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Active</div>
                 <div class="nha-sc-val" id="vnd-kpi-active">—</div>
             </div></div>
             <p class="nha-kpi-sub">Can be used on purchase orders</p>
         </div>
-        <div class="nha-sc nha-sc-amber">
+        <div class="nha-sc nha-sc-amber nha-sc-plain">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Inactive / Blacklisted</div>
                 <div class="nha-sc-val" id="vnd-kpi-inactive">—</div>
@@ -148,38 +165,39 @@ $_vnd_api = Config('API.FIMS_URL');
     #vnd-sl-overlay.open { display:flex; }
     #vnd-sl-card { background:var(--afims-surface, #FFFFFF);border-radius:16px;
         max-height:85vh;display:flex;flex-direction:column;overflow:hidden;
-        box-shadow:0 32px 80px rgba(0,0,0,.28);font-family:'IBM Plex Sans',sans-serif;
+        box-shadow:0 32px 80px rgba(0,0,0,.28);font-family:var(--font-body);
         animation:vndSlIn .2s ease; }
     @keyframes vndSlIn { from{opacity:0;transform:translateY(16px) scale(.98);} to{opacity:1;transform:none;} }
 
     #vnd-sl-header { display:flex;align-items:center;justify-content:space-between;
         padding:16px 22px;background:var(--afims-heading-fill, #000E3E);flex-shrink:0; }
     #vnd-sl-header-info { display:flex;align-items:center;gap:10px; }
-    .vnd-sl-hdr-tag { font-size:10px;color:var(--afims-text-disabled, #A9AAB8);margin:0 0 2px;letter-spacing:.06em;text-transform:uppercase; }
-    .vnd-sl-hdr-title { font-size:14px;font-weight:700;color:var(--afims-pure-white, #FFFFFF);margin:0; }
+    .vnd-sl-hdr-tag { font-size:var(--fs-2xs);color:var(--afims-text-disabled, #A9AAB8);margin:0 0 2px;letter-spacing:.06em;text-transform:uppercase; }
+    .vnd-sl-hdr-title { font-size:var(--fs-md);font-weight:var(--fw-bold);color:var(--afims-pure-white, #FFFFFF);margin:0; }
     #vnd-sl-close { border:none;background:color-mix(in srgb, var(--afims-surface, #FFFFFF) 12%, transparent);cursor:pointer;
         width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;
-        color:var(--afims-text-disabled, #A9AAB8);font-size:18px;line-height:1;transition:background .15s; }
+        color:var(--afims-text-disabled, #A9AAB8);font-size:var(--fs-xl);line-height:1;transition:background .15s; }
     #vnd-sl-close:hover { background:color-mix(in srgb, var(--afims-surface, #FFFFFF) 22%, transparent);color:var(--afims-pure-white, #FFFFFF); }
 
-    #vnd-sl-err { display:none;margin:18px 22px -4px;background:var(--afims-danger-soft, #FAE1E3);
+    #vnd-sl-err { margin:18px 22px -4px;background:var(--afims-danger-soft, #FAE1E3);
         border:1px solid var(--afims-danger-soft, #FAE1E3);border-radius:8px;padding:10px 14px;
-        font-size:12px;color:var(--afims-danger, #DC3545); }
+        font-size:var(--fs-sm);color:var(--afims-danger, #DC3545); }
 
     #vnd-sl-form { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin:0; }
+    #vnd-sl-body .vnd-sl-step2 { margin-top:22px; }
     #vnd-sl-body { flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px; }
     #vnd-sl-footer { flex-shrink:0; }
-    .vnd-sl-section { font-size:11px;font-weight:700;color:var(--afims-text-muted, #62657E);text-transform:uppercase;
+    .vnd-sl-section { font-size:var(--fs-xs);font-weight:var(--fw-bold);color:var(--afims-text-muted, #62657E);text-transform:uppercase;
         letter-spacing:.06em;margin:0 0 12px;padding-bottom:6px;border-bottom:1px solid var(--afims-border, #E4ECF2); }
     .vnd-sl-group { display:flex;flex-direction:column;gap:5px;margin-bottom:14px; }
-    .vnd-sl-label { font-size:11px;font-weight:700;color:var(--afims-text, #1A1B21);
+    .vnd-sl-label { font-size:var(--fs-xs);font-weight:var(--fw-bold);color:var(--afims-text, #1A1B21);
         text-transform:uppercase;letter-spacing:.05em; }
     .vnd-sl-input { width:100%;padding:9px 12px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;
-        font-size:13px;color:var(--afims-text, #1A1B21);font-family:'IBM Plex Sans',sans-serif;
+        font-size:var(--fs-base);color:var(--afims-text, #1A1B21);font-family:var(--font-body);
         background:var(--afims-surface, #FFFFFF);transition:border-color .15s,box-shadow .15s;box-sizing:border-box; }
     .vnd-sl-input:focus { outline:none;border-color:var(--afims-heading-fill, #000E3E);box-shadow:0 0 0 3px rgba(15,32,69,.08); }
-    .vnd-sl-hint { font-size:11px;color:var(--afims-text-disabled, #A9AAB8);margin:0; }
-    .vnd-sl-radio { display:flex;align-items:center;gap:8px;font-size:13px;color:var(--afims-text, #1A1B21);
+    .vnd-sl-hint { font-size:var(--fs-xs);color:var(--afims-text-disabled, #A9AAB8);margin:0; }
+    .vnd-sl-radio { display:flex;align-items:center;gap:8px;font-size:var(--fs-base);color:var(--afims-text, #1A1B21);
         padding:10px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;cursor:pointer;margin-bottom:8px;transition:background .15s; }
     .vnd-sl-radio:hover { background:var(--afims-surface-subtle, #F4F7FA); }
     .vnd-sl-radio input[type="radio"] { width:16px;height:16px;accent-color:var(--afims-heading-fill, #000E3E); }
@@ -187,7 +205,7 @@ $_vnd_api = Config('API.FIMS_URL');
     #vnd-sl-footer { display:flex;align-items:center;justify-content:flex-end;gap:8px;
         padding:14px 22px;background:var(--afims-surface-subtle, #F4F7FA);border-top:1px solid var(--afims-border, #E4ECF2);flex-shrink:0; }
     #vnd-sl-footer .vnd-sl-btn { height:36px;padding:0 20px;border-radius:8px;border:1px solid var(--afims-border, #E4ECF2);
-        font-size:13px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;cursor:pointer;transition:background .15s; }
+        font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer;transition:background .15s; }
     #vnd-sl-footer .vnd-sl-btn:disabled { opacity:.5;cursor:not-allowed; }
     #vnd-sl-footer .vnd-sl-btn-ghost { background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21); }
     #vnd-sl-footer .vnd-sl-btn-ghost:hover:not(:disabled) { background:var(--afims-surface-subtle, #F4F7FA); }
@@ -196,7 +214,7 @@ $_vnd_api = Config('API.FIMS_URL');
 
     /* "+ Create Sub-Ledger Account" sits in the body, so the #vnd-sl-footer button rules never reached it. */
     #vnd-sl-body .vnd-sl-btn { height:34px;padding:0 16px;border-radius:8px;border:1px solid #3861BC;
-        font-size:13px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;cursor:pointer;
+        font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer;
         display:inline-flex;align-items:center;gap:6px;background:#3861BC;color:#FFFFFF;transition:background .15s,border-color .15s; }
     #vnd-sl-body .vnd-sl-btn:hover:not(:disabled) { background:#2E59B8;border-color:#2E59B8; }
     #vnd-sl-body .vnd-sl-btn:disabled { opacity:.5;cursor:not-allowed; }
@@ -216,6 +234,7 @@ $_vnd_api = Config('API.FIMS_URL');
     html.afims-dark[data-bs-theme="dark"] #vnd-sl-card .vnd-sl-hint { color:#9AA3B5; }
     html.afims-dark[data-bs-theme="dark"] #vnd-sl-card .vnd-sl-radio:hover { background:#22294A; }
     html.afims-dark[data-bs-theme="dark"] #vnd-sl-card .vnd-sl-radio input[type="radio"] { accent-color:#3861BC; }
+    /* the search lists and "Selected" boxes (vnd-dd / vnd-picked, above) */
     html.afims-dark[data-bs-theme="dark"] :is(#vnd-sl-gl-dropdown, #vnd-sl-dropdown) {
         background:#1A1F38 !important;border-color:#4A5270 !important;box-shadow:0 8px 20px rgba(0,0,0,.45) !important; }
     html.afims-dark[data-bs-theme="dark"] :is(#vnd-sl-gl-dropdown, #vnd-sl-dropdown) > div {
@@ -243,43 +262,43 @@ $_vnd_api = Config('API.FIMS_URL');
             <button type="button" id="vnd-sl-close">&times;</button>
         </div>
 
-        <div id="vnd-sl-err"></div>
+        <div id="vnd-sl-err" hidden></div>
 
         <form id="vnd-sl-form" novalidate>
             <div id="vnd-sl-body">
                 <input type="hidden" id="vnd-sl-vendor-id" value="">
 
                 <p class="vnd-sl-section">1. Select GL Account</p>
-                <div class="vnd-sl-group" style="position:relative;">
+                <div class="vnd-sl-group vnd-pick">
                     <label class="vnd-sl-label">Search GL Account <span class="req">*</span></label>
                     <input type="hidden" id="vnd-sl-gl-account-id" value="">
                     <input type="text" class="vnd-sl-input" id="vnd-sl-gl-search" maxlength="500" placeholder="Type GL account code or name...">
-                    <div id="vnd-sl-gl-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1px solid #E4ECF2;border-radius:8px;max-height:180px;overflow-y:auto;z-index:1001;box-shadow:0 4px 12px rgba(0,0,0,.1);"></div>
+                    <div id="vnd-sl-gl-dropdown" class="vnd-dd vnd-dd-high" hidden></div>
                     <p class="vnd-sl-hint">This is the parent payables account for the vendor.</p>
                 </div>
-                <div id="vnd-sl-gl-selected" style="padding:10px;background:#F4F7FA;border-radius:6px;display:none;margin-top:8px;">
+                <div id="vnd-sl-gl-selected" class="vnd-picked" hidden>
                     <strong>GL:</strong> <span id="vnd-sl-gl-selected-text"></span>
                 </div>
 
-                <div id="vnd-sl-section-2" style="margin-top:22px;opacity:.5;pointer-events:none;">
+                <div id="vnd-sl-section-2" class="vnd-sl-step2 vnd-off">
                     <p class="vnd-sl-section">2. Select or Create Sub-Ledger (Child Account)</p>
-                    <div class="vnd-sl-group" style="position:relative;">
+                    <div class="vnd-sl-group vnd-pick">
                         <label class="vnd-sl-label">Search Sub-Ledger <span class="req">*</span></label>
                         <input type="text" class="vnd-sl-input" id="vnd-sl-search" maxlength="500" placeholder="Select a GL account first…" disabled>
-                        <div id="vnd-sl-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1px solid #E4ECF2;border-radius:8px;max-height:180px;overflow-y:auto;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,.1);"></div>
+                        <div id="vnd-sl-dropdown" class="vnd-dd" hidden></div>
                         <p class="vnd-sl-hint">Pick an existing child account under this GL, or create a new one below.</p>
-                        <p id="vnd-sl-empty-note" class="vnd-sl-hint" style="display:none;color:var(--afims-danger, #DC3545);">No child accounts exist under this GL account yet. Create one below.</p>
+                        <p id="vnd-sl-empty-note" class="vnd-sl-hint vnd-note-bad" hidden>No child accounts exist under this GL account yet. Create one below.</p>
                     </div>
-                    <div id="vnd-sl-selected-item" style="padding:10px;background:#F4F7FA;border-radius:6px;display:none;margin-top:8px;">
+                    <div id="vnd-sl-selected-item" class="vnd-picked" hidden>
                         <strong>Selected:</strong> <span id="vnd-sl-selected-code"></span>
                     </div>
                     <input type="hidden" id="vnd-sl-selected-code-value">
 
-                    <div class="vnd-sl-group" style="margin-top:14px;border-top:1px dashed var(--afims-border, #E4ECF2);padding-top:14px;">
+                    <div class="vnd-sl-group vnd-new-sl">
                         <label class="vnd-sl-label">New Sub-Ledger Title</label>
                         <input type="text" class="vnd-sl-input" id="vnd-sl-new-title" maxlength="255" placeholder="e.g., 0213 CONSTRUCTION AND SUPPLIES OPC">
                         <p class="vnd-sl-hint">Not in the list above? Type a title and click Create.</p>
-                        <button type="button" class="vnd-sl-btn vnd-sl-btn-ghost" id="vnd-sl-create-btn" style="margin-top:8px;align-self:flex-start;">+ Create Sub-Ledger Account</button>
+                        <button type="button" class="vnd-sl-btn vnd-sl-btn-ghost vnd-create-sl" id="vnd-sl-create-btn">+ Create Sub-Ledger Account</button>
                     </div>
                 </div>
             </div>
@@ -415,17 +434,17 @@ function vnd_renderTable(rows) {
         <td class="nha-td-seq">${offset + i + 1}</td>
         <td><code class="nha-code">${vnd_esc(r.vendor_code)}</code></td>
         <td>
-            <div style="font-weight:600;">${vnd_esc(r.vendor_name)}</div>
-            ${r.tin ? `<div class="nha-td-sub" style="margin-top:2px;">TIN ${vnd_esc(r.tin)}</div>` : ''}
+            <div class="vnd-name">${vnd_esc(r.vendor_name)}</div>
+            ${r.tin ? `<div class="nha-td-sub vnd-sub">TIN ${vnd_esc(r.tin)}</div>` : ''}
         </td>
         <td>${r.vendor_type ? `<span class="nha-bdg nha-bdg-blue">${vnd_esc(r.vendor_type)}</span>` : '—'}</td>
         <td>
             <div>${vnd_esc(r.contact_person || '—')}</div>
-            ${contact ? `<div class="nha-td-sub" style="margin-top:2px;">${contact}</div>` : ''}
+            ${contact ? `<div class="nha-td-sub vnd-sub">${contact}</div>` : ''}
         </td>
         <td>
             ${vnd_truthy(r.is_vat_registered) ? '<span class="nha-bdg nha-bdg-teal">VAT</span>' : '<span class="nha-bdg nha-bdg-gray">Non-VAT</span>'}
-            ${r.tax_classification ? `<div class="nha-td-sub" style="margin-top:2px;">${vnd_esc(r.tax_classification)}</div>` : ''}
+            ${r.tax_classification ? `<div class="nha-td-sub vnd-sub">${vnd_esc(r.tax_classification)}</div>` : ''}
         </td>
         <td><code class="nha-code">${vnd_esc(r.coa_account_code || '—')}</code></td>
         <td>
@@ -472,11 +491,11 @@ function vnd_toggleMenu(btn) {
 }
 
 function vnd_closeMenus() {
-    document.querySelectorAll('.nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#vnd-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
 }
 
 document.addEventListener('click', e => {
-    if (!e.target.closest('.nha-tools-menu')) vnd_closeMenus();
+    if (!e.target.closest('#vnd-root .nha-tools-menu')) vnd_closeMenus();
 });
 document.addEventListener('scroll', vnd_closeMenus, true);
 
@@ -554,10 +573,10 @@ function vnd_closeModal() {
 function vnd_showErr(msg) {
     const el = $vnd('vnd-err');
     el.textContent = msg;
-    el.style.display = 'block';
+    el.hidden = false;
 }
 function vnd_hideErr() {
-    $vnd('vnd-err').style.display = 'none';
+    $vnd('vnd-err').hidden = true;
 }
 
 async function vnd_edit(id) {
@@ -632,23 +651,21 @@ function vnd_escAttr(text) {
 }
 
 function vnd_toast(msg, type = 'info') {
-    const colors = { success: '#16a34a', error: '#dc2626', warning: '#d97706', info: '#2563eb' };
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
         document.body.appendChild(wrap);
     }
-    const color = colors[type] || colors.info;
+    wrap.classList.add('vnd-toast-wrap');
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${color};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:340px;pointer-events:auto;`;
+    t.className = 'vnd-toast vnd-toast-' + type;        // the edge colour: success / error / warning (info: the default blue)
     const span = document.createElement('span');
-    span.style.flex = '1';
+    span.className = 'vnd-toast-msg';
     span.textContent = msg;                 // textContent — messages may contain server text
     const close = document.createElement('button');
     close.innerHTML = '&times;';
-    close.style.cssText = 'border:none;background:none;cursor:pointer;color:#A9AAB8;font-size:18px;line-height:1;padding:0 2px;flex-shrink:0';
+    close.className = 'vnd-toast-x';
     close.onclick = () => t.remove();
     t.append(span, close);
     wrap.appendChild(t);
@@ -662,10 +679,10 @@ function vnd_formGlSlBindEvents() {
         glSearch.addEventListener('input', vnd_formSearchGlAccounts);
         document.addEventListener('click', (e) => {
             if (!e.target.closest('#vnd-form-gl-search') && !e.target.closest('#vnd-form-gl-dropdown')) {
-                $vnd('vnd-form-gl-dropdown').style.display = 'none';
+                $vnd('vnd-form-gl-dropdown').hidden = true;
             }
             if (!e.target.closest('#vnd-form-sl-search') && !e.target.closest('#vnd-form-sl-dropdown')) {
-                $vnd('vnd-form-sl-dropdown').style.display = 'none';
+                $vnd('vnd-form-sl-dropdown').hidden = true;
             }
         });
     }
@@ -677,20 +694,19 @@ function vnd_formGlSlReset() {
     $vnd('vnd-form-gl-account-id').value = '';
     $vnd('vnd-form-gl-search').value = '';
     $vnd('vnd-form-gl-dropdown').innerHTML = '';
-    $vnd('vnd-form-gl-dropdown').style.display = 'none';
-    $vnd('vnd-form-gl-selected').style.display = 'none';
+    $vnd('vnd-form-gl-dropdown').hidden = true;
+    $vnd('vnd-form-gl-selected').hidden = true;
 
     $vnd('vnd-form-sl-search').value = '';
     $vnd('vnd-form-sl-search').disabled = true;
     $vnd('vnd-form-sl-search').placeholder = 'Select a GL account first…';
     $vnd('vnd-form-sl-selected-code-value').value = '';
-    $vnd('vnd-form-sl-selected-item').style.display = 'none';
+    $vnd('vnd-form-sl-selected-item').hidden = true;
     $vnd('vnd-form-sl-dropdown').innerHTML = '';
-    $vnd('vnd-form-sl-dropdown').style.display = 'none';
-    $vnd('vnd-form-sl-empty-note').style.display = 'none';
+    $vnd('vnd-form-sl-dropdown').hidden = true;
+    $vnd('vnd-form-sl-empty-note').hidden = true;
     $vnd('vnd-form-sl-new-title').value = '';
-    $vnd('vnd-form-sl-section').style.opacity = '.5';
-    $vnd('vnd-form-sl-section').style.pointerEvents = 'none';
+    $vnd('vnd-form-sl-section').classList.add('vnd-off');
 }
 
 let vnd_formGlSearchTimer;
@@ -700,7 +716,7 @@ function vnd_formSearchGlAccounts(ev) {
     clearTimeout(vnd_formGlSearchTimer);
 
     if (!query) {
-        dropdown.style.display = 'none';
+        dropdown.hidden = true;
         return;
     }
 
@@ -710,20 +726,18 @@ function vnd_formSearchGlAccounts(ev) {
             .then(json => {
                 if (json.success && json.data?.length) {
                     dropdown.innerHTML = json.data.map(a =>
-                        `<div class="vnd-form-gl-item" data-id="${a.account_id}" data-code="${vnd_escAttr(a.account_code)}" data-name="${vnd_escAttr(a.account_title)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-                            <div style="font-weight:600;">${vnd_esc(a.account_code)}</div>
-                            <div style="font-size:11px;color:#999;margin-top:2px;">${vnd_esc(a.account_title)}</div>
+                        `<div class="vnd-dd-item vnd-form-gl-item" data-id="${a.account_id}" data-code="${vnd_escAttr(a.account_code)}" data-name="${vnd_escAttr(a.account_title)}">
+                            <div class="vnd-dd-code">${vnd_esc(a.account_code)}</div>
+                            <div class="vnd-dd-title">${vnd_esc(a.account_title)}</div>
                         </div>`
                     ).join('');
-                    dropdown.style.display = 'block';
+                    dropdown.hidden = false;
                     dropdown.querySelectorAll('.vnd-form-gl-item').forEach(item => {
-                        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                        item.addEventListener('mouseout', () => item.style.background = 'transparent');
                         item.addEventListener('click', () => vnd_formSelectGlAccount(item));
                     });
                 } else {
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No accounts found.</div>';
-                    dropdown.style.display = 'block';
+                    dropdown.innerHTML = '<div class="vnd-dd-empty">No accounts found.</div>';
+                    dropdown.hidden = false;
                 }
             })
             .catch(e => vnd_showErr('GL search failed: ' + e.message));
@@ -737,20 +751,19 @@ function vnd_formSelectGlAccount(item, preselectSlId = null) {
 
     $vnd('vnd-form-gl-account-id').value = accountId;
     $vnd('vnd-form-gl-search').value = `${code} — ${name}`;
-    $vnd('vnd-form-gl-dropdown').style.display = 'none';
+    $vnd('vnd-form-gl-dropdown').hidden = true;
 
     const selected = $vnd('vnd-form-gl-selected');
     selected.innerHTML = `<strong>${vnd_esc(code)}</strong> — ${vnd_esc(name)}`;
-    selected.style.display = 'block';
+    selected.hidden = false;
 
     // Changing the GL invalidates any previously selected SL.
     $vnd('vnd-form-sl-selected-code-value').value = '';
-    $vnd('vnd-form-sl-selected-item').style.display = 'none';
+    $vnd('vnd-form-sl-selected-item').hidden = true;
     $vnd('vnd-form-sl-search').value = '';
     $vnd('vnd-form-sl-search').disabled = false;
     $vnd('vnd-form-sl-search').placeholder = 'Type account code or description...';
-    $vnd('vnd-form-sl-section').style.opacity = '1';
-    $vnd('vnd-form-sl-section').style.pointerEvents = 'auto';
+    $vnd('vnd-form-sl-section').classList.remove('vnd-off');
 
     vnd_formLoadSlCodesForAccount(accountId, preselectSlId);
 }
@@ -761,8 +774,8 @@ async function vnd_formLoadSlCodesForAccount(accountId, preselectId = null) {
         const json = await res.json();
 
         if (!json.success || !json.data?.length) {
-            $vnd('vnd-form-sl-empty-note').style.display = 'block';
-            $vnd('vnd-form-sl-dropdown').style.display = 'none';
+            $vnd('vnd-form-sl-empty-note').hidden = false;
+            $vnd('vnd-form-sl-dropdown').hidden = true;
             // No SL in the chart of accounts yet: auto-fill the create field with the vendor name.
             const vendorName = ($vnd('vnd-vendor-name')?.value || '').trim();
             if (!$vnd('vnd-form-sl-new-title').value.trim() && vendorName) {
@@ -771,9 +784,9 @@ async function vnd_formLoadSlCodesForAccount(accountId, preselectId = null) {
             return;
         }
 
-        $vnd('vnd-form-sl-empty-note').style.display = 'none';
+        $vnd('vnd-form-sl-empty-note').hidden = true;
         vnd_formRenderSlList(json.data);
-        $vnd('vnd-form-sl-dropdown').style.display = 'none';
+        $vnd('vnd-form-sl-dropdown').hidden = true;
 
         if (preselectId) {
             const match = json.data.find(a => String(a.account_id) === String(preselectId));
@@ -781,7 +794,7 @@ async function vnd_formLoadSlCodesForAccount(accountId, preselectId = null) {
                 $vnd('vnd-form-sl-search').value = match.account_code;
                 $vnd('vnd-form-sl-selected-code-value').value = match.account_id;
                 $vnd('vnd-form-sl-selected-code').textContent = match.account_code;
-                $vnd('vnd-form-sl-selected-item').style.display = 'block';
+                $vnd('vnd-form-sl-selected-item').hidden = false;
             }
         }
     } catch (e) {
@@ -792,16 +805,14 @@ async function vnd_formLoadSlCodesForAccount(accountId, preselectId = null) {
 function vnd_formRenderSlList(items) {
     const dropdown = $vnd('vnd-form-sl-dropdown');
     dropdown.innerHTML = items.map(item =>
-        `<div class="vnd-form-sl-item" data-code="${vnd_escAttr(item.account_id)}" data-display="${vnd_escAttr(item.account_code)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-            <div style="font-weight:600;">${vnd_esc(item.account_code)}</div>
-            ${item.account_title ? `<div style="font-size:11px;color:#999;margin-top:2px;">${vnd_esc(item.account_title)}</div>` : ''}
+        `<div class="vnd-dd-item vnd-form-sl-item" data-code="${vnd_escAttr(item.account_id)}" data-display="${vnd_escAttr(item.account_code)}">
+            <div class="vnd-dd-code">${vnd_esc(item.account_code)}</div>
+            ${item.account_title ? `<div class="vnd-dd-title">${vnd_esc(item.account_title)}</div>` : ''}
         </div>`
     ).join('');
 
-    dropdown.style.display = 'block';
+    dropdown.hidden = false;
     dropdown.querySelectorAll('.vnd-form-sl-item').forEach(item => {
-        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-        item.addEventListener('mouseout', () => item.style.background = 'transparent');
         item.addEventListener('click', () => vnd_formSelectSlCode(item));
     });
 }
@@ -812,8 +823,8 @@ function vnd_formSelectSlCode(item) {
     $vnd('vnd-form-sl-search').value = display;
     $vnd('vnd-form-sl-selected-code-value').value = slId;
     $vnd('vnd-form-sl-selected-code').textContent = display;
-    $vnd('vnd-form-sl-selected-item').style.display = 'block';
-    $vnd('vnd-form-sl-dropdown').style.display = 'none';
+    $vnd('vnd-form-sl-selected-item').hidden = false;
+    $vnd('vnd-form-sl-dropdown').hidden = true;
 }
 
 let vnd_formSlSearchTimer;
@@ -822,7 +833,7 @@ function vnd_formSearchSlAccounts(ev) {
     clearTimeout(vnd_formSlSearchTimer);
 
     if (!query) {
-        $vnd('vnd-form-sl-dropdown').style.display = 'none';
+        $vnd('vnd-form-sl-dropdown').hidden = true;
         return;
     }
 
@@ -836,8 +847,8 @@ function vnd_formSearchSlAccounts(ev) {
                     vnd_formRenderSlList(json.data);
                 } else {
                     const dropdown = $vnd('vnd-form-sl-dropdown');
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No matching sub-ledgers. Try creating one below.</div>';
-                    dropdown.style.display = 'block';
+                    dropdown.innerHTML = '<div class="vnd-dd-empty">No matching sub-ledgers. Try creating one below.</div>';
+                    dropdown.hidden = false;
                 }
             })
             .catch(e => vnd_showErr('Search failed: ' + e.message));
@@ -867,8 +878,8 @@ async function vnd_formCreateSlAccount() {
         $vnd('vnd-form-sl-search').value = created.account_code;
         $vnd('vnd-form-sl-selected-code-value').value = created.account_id;
         $vnd('vnd-form-sl-selected-code').textContent = created.account_code;
-        $vnd('vnd-form-sl-selected-item').style.display = 'block';
-        $vnd('vnd-form-sl-empty-note').style.display = 'none';
+        $vnd('vnd-form-sl-selected-item').hidden = false;
+        $vnd('vnd-form-sl-empty-note').hidden = true;
         $vnd('vnd-form-sl-new-title').value = '';
 
         vnd_toast('Sub-ledger account created.', 'success');
@@ -889,21 +900,20 @@ function vnd_openSlModal(vendorId, accountId, currentSl, vendorName = '') {
     $vnd('vnd-sl-gl-account-id').value = '';
     $vnd('vnd-sl-gl-search').value = '';
     $vnd('vnd-sl-gl-dropdown').innerHTML = '';
-    $vnd('vnd-sl-gl-dropdown').style.display = 'none';
-    $vnd('vnd-sl-gl-selected').style.display = 'none';
+    $vnd('vnd-sl-gl-dropdown').hidden = true;
+    $vnd('vnd-sl-gl-selected').hidden = true;
 
     // Reset SL section
     $vnd('vnd-sl-search').value = '';
     $vnd('vnd-sl-search').disabled = true;
     $vnd('vnd-sl-search').placeholder = 'Select a GL account first…';
     $vnd('vnd-sl-selected-code-value').value = '';
-    $vnd('vnd-sl-selected-item').style.display = 'none';
+    $vnd('vnd-sl-selected-item').hidden = true;
     $vnd('vnd-sl-dropdown').innerHTML = '';
-    $vnd('vnd-sl-dropdown').style.display = 'none';
-    $vnd('vnd-sl-empty-note').style.display = 'none';
+    $vnd('vnd-sl-dropdown').hidden = true;
+    $vnd('vnd-sl-empty-note').hidden = true;
     $vnd('vnd-sl-new-title').value = '';
-    $vnd('vnd-sl-section-2').style.opacity = '.5';
-    $vnd('vnd-sl-section-2').style.pointerEvents = 'none';
+    $vnd('vnd-sl-section-2').classList.add('vnd-off');
 
     vnd_slHideErr();
     $vnd('vnd-sl-overlay').classList.add('open');
@@ -941,10 +951,10 @@ function vnd_closeSlModal() {
 function vnd_slShowErr(msg) {
     const el = $vnd('vnd-sl-err');
     el.textContent = msg;
-    el.style.display = 'block';
+    el.hidden = false;
 }
 function vnd_slHideErr() {
-    $vnd('vnd-sl-err').style.display = 'none';
+    $vnd('vnd-sl-err').hidden = true;
 }
 
 /* ── Step 1: GL Account picker ──────────────────────────────── */
@@ -955,7 +965,7 @@ $vnd('vnd-sl-gl-search')?.addEventListener('input', (ev) => {
     clearTimeout(vnd_slGlSearchTimer);
 
     if (!query) {
-        dropdown.style.display = 'none';
+        dropdown.hidden = true;
         return;
     }
 
@@ -965,20 +975,18 @@ $vnd('vnd-sl-gl-search')?.addEventListener('input', (ev) => {
             .then(json => {
                 if (json.success && json.data?.length) {
                     dropdown.innerHTML = json.data.map(a =>
-                        `<div class="vnd-sl-gl-item" data-id="${a.account_id}" data-code="${vnd_escAttr(a.account_code)}" data-name="${vnd_escAttr(a.account_title)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-                            <div style="font-weight:600;">${vnd_esc(a.account_code)}</div>
-                            <div style="font-size:11px;color:#999;margin-top:2px;">${vnd_esc(a.account_title)}</div>
+                        `<div class="vnd-dd-item vnd-sl-gl-item" data-id="${a.account_id}" data-code="${vnd_escAttr(a.account_code)}" data-name="${vnd_escAttr(a.account_title)}">
+                            <div class="vnd-dd-code">${vnd_esc(a.account_code)}</div>
+                            <div class="vnd-dd-title">${vnd_esc(a.account_title)}</div>
                         </div>`
                     ).join('');
-                    dropdown.style.display = 'block';
+                    dropdown.hidden = false;
                     dropdown.querySelectorAll('.vnd-sl-gl-item').forEach(item => {
-                        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-                        item.addEventListener('mouseout', () => item.style.background = 'transparent');
                         item.addEventListener('click', () => vnd_selectGlAccount(item));
                     });
                 } else {
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No accounts found.</div>';
-                    dropdown.style.display = 'block';
+                    dropdown.innerHTML = '<div class="vnd-dd-empty">No accounts found.</div>';
+                    dropdown.hidden = false;
                 }
             })
             .catch(e => vnd_slShowErr('GL search failed: ' + e.message));
@@ -992,20 +1000,19 @@ function vnd_selectGlAccount(item) {
 
     $vnd('vnd-sl-gl-account-id').value = accountId;
     $vnd('vnd-sl-gl-search').value = `${code} — ${name}`;
-    $vnd('vnd-sl-gl-dropdown').style.display = 'none';
+    $vnd('vnd-sl-gl-dropdown').hidden = true;
 
     const selected = $vnd('vnd-sl-gl-selected');
     selected.innerHTML = `<strong>${vnd_esc(code)}</strong> — ${vnd_esc(name)}`;
-    selected.style.display = 'block';
+    selected.hidden = false;
 
     // Changing the GL invalidates any previously selected SL.
     $vnd('vnd-sl-selected-code-value').value = '';
-    $vnd('vnd-sl-selected-item').style.display = 'none';
+    $vnd('vnd-sl-selected-item').hidden = true;
     $vnd('vnd-sl-search').value = '';
     $vnd('vnd-sl-search').disabled = false;
     $vnd('vnd-sl-search').placeholder = 'Type account code or description...';
-    $vnd('vnd-sl-section-2').style.opacity = '1';
-    $vnd('vnd-sl-section-2').style.pointerEvents = 'auto';
+    $vnd('vnd-sl-section-2').classList.remove('vnd-off');
 
     vnd_loadSlCodesForAccount(accountId);
 }
@@ -1019,8 +1026,8 @@ async function vnd_loadSlCodesForAccount(accountId, preselectId = null) {
 
         if (!json.success || !json.data?.length) {
             // Quiet inline note instead of an overlapping dropdown box.
-            $vnd('vnd-sl-empty-note').style.display = 'block';
-            $vnd('vnd-sl-dropdown').style.display = 'none';
+            $vnd('vnd-sl-empty-note').hidden = false;
+            $vnd('vnd-sl-dropdown').hidden = true;
             // No SL in the chart of accounts yet: auto-fill the create field with the vendor name.
             if (!$vnd('vnd-sl-new-title').value.trim() && vnd_slVendorName) {
                 $vnd('vnd-sl-new-title').value = vnd_slVendorName;
@@ -1028,9 +1035,9 @@ async function vnd_loadSlCodesForAccount(accountId, preselectId = null) {
             return;
         }
 
-        $vnd('vnd-sl-empty-note').style.display = 'none';
+        $vnd('vnd-sl-empty-note').hidden = true;
         vnd_renderSlList(json.data);
-        $vnd('vnd-sl-dropdown').style.display = 'none'; // don't force it open — just cache for typing
+        $vnd('vnd-sl-dropdown').hidden = true; // don't force it open — just cache for typing
 
         if (preselectId) {
             const match = json.data.find(a => String(a.account_id) === String(preselectId));
@@ -1038,7 +1045,7 @@ async function vnd_loadSlCodesForAccount(accountId, preselectId = null) {
                 $vnd('vnd-sl-search').value = match.account_code;
                 $vnd('vnd-sl-selected-code-value').value = match.account_id;
                 $vnd('vnd-sl-selected-code').textContent = match.account_code;
-                $vnd('vnd-sl-selected-item').style.display = 'block';
+                $vnd('vnd-sl-selected-item').hidden = false;
             }
         }
     } catch (e) {
@@ -1050,16 +1057,14 @@ async function vnd_loadSlCodesForAccount(accountId, preselectId = null) {
 function vnd_renderSlList(items) {
     const dropdown = $vnd('vnd-sl-dropdown');
     dropdown.innerHTML = items.map(item =>
-        `<div class="vnd-sl-item" data-code="${vnd_escAttr(item.account_id)}" data-display="${vnd_escAttr(item.account_code)}" style="padding:10px 12px;border-bottom:1px solid #E4ECF2;cursor:pointer;font-size:13px;transition:background .15s;">
-            <div style="font-weight:600;">${vnd_esc(item.account_code)}</div>
-            ${item.account_title ? `<div style="font-size:11px;color:#999;margin-top:2px;">${vnd_esc(item.account_title)}</div>` : ''}
+        `<div class="vnd-dd-item vnd-sl-item" data-code="${vnd_escAttr(item.account_id)}" data-display="${vnd_escAttr(item.account_code)}">
+            <div class="vnd-dd-code">${vnd_esc(item.account_code)}</div>
+            ${item.account_title ? `<div class="vnd-dd-title">${vnd_esc(item.account_title)}</div>` : ''}
         </div>`
     ).join('');
 
-    dropdown.style.display = 'block';
+    dropdown.hidden = false;
     dropdown.querySelectorAll('.vnd-sl-item').forEach(item => {
-        item.addEventListener('mouseover', () => item.style.background = '#F4F7FA');
-        item.addEventListener('mouseout', () => item.style.background = 'transparent');
         item.addEventListener('click', () => vnd_selectSlCode(item));
     });
 }
@@ -1071,8 +1076,8 @@ function vnd_selectSlCode(item) {
     $vnd('vnd-sl-search').value = display;
     $vnd('vnd-sl-selected-code-value').value = slId;
     $vnd('vnd-sl-selected-code').textContent = display;
-    $vnd('vnd-sl-selected-item').style.display = 'block';
-    $vnd('vnd-sl-dropdown').style.display = 'none';
+    $vnd('vnd-sl-selected-item').hidden = false;
+    $vnd('vnd-sl-dropdown').hidden = true;
 }
 
 // Handle SL search input
@@ -1082,7 +1087,7 @@ $vnd('vnd-sl-search')?.addEventListener('input', (ev) => {
     clearTimeout(vnd_slSearchTimer);
 
     if (!query) {
-        $vnd('vnd-sl-dropdown').style.display = 'none';
+        $vnd('vnd-sl-dropdown').hidden = true;
         return;
     }
 
@@ -1096,8 +1101,8 @@ $vnd('vnd-sl-search')?.addEventListener('input', (ev) => {
                     vnd_renderSlList(json.data);
                 } else {
                     const dropdown = $vnd('vnd-sl-dropdown');
-                    dropdown.innerHTML = '<div style="padding:10px;color:#999;font-size:12px;">No matching sub-ledgers. Try creating one below.</div>';
-                    dropdown.style.display = 'block';
+                    dropdown.innerHTML = '<div class="vnd-dd-empty">No matching sub-ledgers. Try creating one below.</div>';
+                    dropdown.hidden = false;
                 }
             })
             .catch(e => vnd_slShowErr('Search failed: ' + e.message));
@@ -1128,8 +1133,8 @@ $vnd('vnd-sl-create-btn')?.addEventListener('click', async () => {
         $vnd('vnd-sl-search').value = created.account_code;
         $vnd('vnd-sl-selected-code-value').value = created.account_id;
         $vnd('vnd-sl-selected-code').textContent = created.account_code;
-        $vnd('vnd-sl-selected-item').style.display = 'block';
-        $vnd('vnd-sl-empty-note').style.display = 'none';
+        $vnd('vnd-sl-selected-item').hidden = false;
+        $vnd('vnd-sl-empty-note').hidden = true;
         $vnd('vnd-sl-new-title').value = '';
 
         vnd_toast('Sub-ledger account created.', 'success');
@@ -1176,10 +1181,10 @@ $vnd('vnd-sl-form')?.addEventListener('submit', async (ev) => {
 // Close button
 document.addEventListener('click', (e) => {
     if (!e.target.closest('#vnd-sl-gl-search') && !e.target.closest('#vnd-sl-gl-dropdown')) {
-        $vnd('vnd-sl-gl-dropdown').style.display = 'none';
+        $vnd('vnd-sl-gl-dropdown').hidden = true;
     }
     if (!e.target.closest('#vnd-sl-search') && !e.target.closest('#vnd-sl-dropdown')) {
-        $vnd('vnd-sl-dropdown').style.display = 'none';
+        $vnd('vnd-sl-dropdown').hidden = true;
     }
 });
 $vnd('vnd-sl-close')?.addEventListener('click', vnd_closeSlModal);

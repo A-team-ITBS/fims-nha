@@ -228,6 +228,8 @@ How it works:
   project rows carry their year (`· FY 2026`) so the copies of a long-running project can be told apart.
 - Amounts are printed without a currency sign (the unit is in the header): Dompdf's fonts have no peso glyph.
 
+**Page styles (2026-12-16).** `cob-report.php` uses `nha-fims.css` first: the KPI row is the shared 4-column `.nha-summary` (no page rule), and the *Report Configuration* / *Report* headings are the shared `.nha-sec-hd` + `.nha-sec-hd-line`. The page `<style>` keeps only the configuration card, the FY pill, the hint line and the report cards, with the `--fs-*` / `--fw-*` / `--lh-*` tokens. The hint and the report-card descriptions are 11px (`--fs-xs`, were 11.5px), so the report cards are one line shorter. The preview dialog (`readone/cob-report-preview-readone.php`) was not changed.
+
 ## Who sees what
 
 Same rule as the Budget Request list (`GlobalService::getUserRcScope()` / `resolveBudgetReqRcFilter()`): a user with an RC sees that RC and its descendants;

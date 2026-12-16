@@ -8,40 +8,31 @@ $_amp_api = $_brv_api;
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-/* ── Actions dropdown (the same menu as the Memo Requests list) ── */
-.iar-menu { position:relative;display:inline-block; }
-.iar-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-.iar-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-.iar-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.iar-menu-drop { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;
-    box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.iar-menu-drop.open { display:block; }
-.iar-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;transition:background .1s;font-family:'IBM Plex Sans',sans-serif; }
-.iar-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.iar-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-.iar-menu-divider { border-top:1px solid var(--afims-border, #E4ECF2);margin:3px 0; }
-/* Dark mode: the hovered item's text was the navy fill colour (navy on dark — "View" went blank on hover) */
-html.afims-dark[data-bs-theme="dark"] .iar-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);
-    box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item svg { opacity:.85; }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-divider { border-top-color:var(--afims-border-strong, #4A5270); }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
-html.afims-dark[data-bs-theme="dark"] .iar-menu-trigger:hover { background:#2E59B8;border-color:#2E59B8; }
+/* Certificate of Accomplishment: only what nha-fims.css has no class for. The row Actions menu is the shared nha-tools-menu
+   (dark through nha-tools-dark on #amp-root), the KPI row is .nha-summary.nha-summary-3 with plain cards (.nha-sc-plain),
+   the header buttons .nha-btn-hdr-green / -blue. */
+#amp-root [hidden] { display: none !important; }     /* the header buttons, the Pro-forma's pill / Add row / Submit / × have a display of their own */
 /* Dark mode: the IAR / PO number chips (shared .nha-code, restyled on this page only) — white text on the brand blue,
    the same look as the Memo Request modal's code chips */
-html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;background:#3861BC;border-color:#5B7FCF; }
-/* three KPI cards here: fill the row (the shared .nha-summary assumes four) */
-#amp-root .nha-summary { grid-template-columns: repeat(3, 1fr); }
-@media (max-width: 900px) { #amp-root .nha-summary { grid-template-columns: repeat(2, 1fr); } }
+html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color: #FFFFFF; background: #3861BC; border-color: #5B7FCF; }
 
+/* Pro-forma JEV window (its own classes are in form/dr-module-form.php) */
+#amp-root .amp-pf-form { margin-top: 14px; }
+#amp-root .amp-pf-form .amp-row { margin-bottom: 12px; }
+#amp-root .amp-jev-total .amp-pf-totlbl { gap: 10px; }
+#amp-root .amp-jev-pill.amp-pf-pill { padding: 4px 10px; font-size: var(--fs-xs); text-transform: none; letter-spacing: var(--ls-normal); }
+#amp-root .amp-mr-8 { margin-right: 8px; }
 
+/* toast (appended to <body>, outside #amp-root) */
+.amp-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.amp-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.14);
+    font-size: var(--fs-base); color: #1e293b; min-width: 260px; max-width: 340px; pointer-events: auto; }
+.amp-toast-success { border-left-color: #16a34a; } .amp-toast-error { border-left-color: #dc2626; } .amp-toast-warning { border-left-color: #d97706; }
+.amp-toast-msg { flex: 1; }
+.amp-toast-x { border: none; background: none; cursor: pointer; color: #A9AAB8; font-size: var(--fs-xl); line-height: 1; padding: 0 2px; }
 </style>
 
-<div id="amp-root" class="nha-root">
+<div id="amp-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="app-page-header no-print">
@@ -59,11 +50,11 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                 Refresh
             </button>
-            <button id="amp-add" type="button" class="nha-btn-hdr" style="background:var(--afims-success, #11A752);" title="Add an Infrastructure record">
+            <button id="amp-add" type="button" class="nha-btn-hdr nha-btn-hdr-green" title="Add an Infrastructure record">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 <span id="amp-add-label">Add Infrastructure Record</span>
             </button>
-            <button id="amp-add-donated" type="button" class="nha-btn-hdr" style="background:var(--afims-primary, #0035A9);" title="Add a donated asset (not based on an RFA)">
+            <button id="amp-add-donated" type="button" class="nha-btn-hdr nha-btn-hdr-blue" title="Add a donated asset (not based on an RFA)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>
                 Add Donated Asset
             </button>
@@ -79,21 +70,21 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
         </div>
         <div id="ifr-main">
         <!-- ── CARDS (GET /infra-iar/summary), by PHYSICAL accomplishment, like Construction in Progress; clicking one filters the list ── -->
-        <div class="nha-summary no-print" id="ifr-cards" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+        <div class="nha-summary nha-summary-3 no-print" id="ifr-cards">
             <!-- Accounting Department only (shown by ifr_loadCaps()): the projects with an unposted accounting event -->
-            <div class="nha-sc nha-sc-teal ifr-card-btn" id="ifr-card-pending-wrap" data-status="pending_jev" role="button" tabindex="0" hidden title="Show the projects with an unposted accounting event: the pro-forma JEV not yet prepared or not yet posted, or a transfer JEV not yet posted">
+            <div class="nha-sc nha-sc-teal nha-sc-plain ifr-card-btn" id="ifr-card-pending-wrap" data-status="pending_jev" role="button" tabindex="0" hidden title="Show the projects with an unposted accounting event: the pro-forma JEV not yet prepared or not yet posted, or a transfer JEV not yet posted">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">Pending JEV Posting</div><div class="nha-sc-val" id="ifr-card-pending">—</div></div></div>
                 <p class="nha-kpi-sub">Unposted accounting event</p>
             </div>
-            <div class="nha-sc nha-sc-navy ifr-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
+            <div class="nha-sc nha-sc-navy nha-sc-plain ifr-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (under 100% physical accomplishment)">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">On Going Projects</div><div class="nha-sc-val" id="ifr-card-ongoing">—</div></div></div>
                 <p class="nha-kpi-sub">Under 100% physical accomplishment</p>
             </div>
-            <div class="nha-sc nha-sc-amber ifr-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
+            <div class="nha-sc nha-sc-amber nha-sc-plain ifr-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects at 90% or more of physical accomplishment">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">For Transfer</div><div class="nha-sc-val" id="ifr-card-transfer">—</div></div></div>
                 <p class="nha-kpi-sub">90% or more physical accomplishment</p>
             </div>
-            <div class="nha-sc nha-sc-green ifr-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
+            <div class="nha-sc nha-sc-green nha-sc-plain ifr-card-btn" data-status="completed" role="button" tabindex="0" title="Show the projects that reached 100% physical accomplishment">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">Completed Project</div><div class="nha-sc-val" id="ifr-card-completed">—</div></div></div>
                 <p class="nha-kpi-sub">100% physical accomplishment</p>
             </div>
@@ -132,7 +123,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                             <th>Project Name</th>
                             <th>Contractor</th>
                             <th>Regional Office/District Office</th>
-                            <th style="text-align:right;">Revised Contract Cost</th>
+                            <th class="u-text-right">Revised Contract Cost</th>
                             <th>% Accomplishment</th>
                             <th id="ifr-th-status" hidden>Status</th>
                             <th>Actions</th>
@@ -182,7 +173,7 @@ html.afims-dark[data-bs-theme="dark"] #amp-root .nha-code { color:#FFFFFF;backgr
                                 <th>Regional Office/District Office</th>
                                 <th>Location</th>
                                 <th>Donated Date</th>
-                                <th style="text-align:right;">Acquisition Cost</th>
+                                <th class="u-text-right">Acquisition Cost</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -225,8 +216,8 @@ function amp_bindEvents() {
     $amp('amp-add-donated')?.addEventListener('click', () => dna_openModal('add'));
     // the header buttons follow the role (the API refuses the rest too)
     if (typeof ifr_loadCaps === 'function') ifr_loadCaps().then(c => {
-        if (c && c.add === false) $amp('amp-add')?.style.setProperty('display', 'none');                 // Accounting adds no Infrastructure record
-        if (c && c.donated === false) $amp('amp-add-donated')?.style.setProperty('display', 'none');     // only Accounting adds a Donated Asset
+        if (c && c.add === false) { const b = $amp('amp-add'); if (b) b.hidden = true; }  // Accounting adds no Infrastructure record
+        if (c && c.donated === false) { const b = $amp('amp-add-donated'); if (b) b.hidden = true; }  // only Accounting adds a Donated Asset
     });
 }
 function amp_bootstrapLoad() {
@@ -248,7 +239,7 @@ if (document.readyState === 'loading') {
 
 // Actions dropdown of a row (fixed position, so the table's scrolling never clips it)
 function amp_toggleMenu(btn) {
-    const drop = btn.closest('.iar-menu').querySelector('.iar-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     amp_closeMenus();
     if (isOpen) return;
@@ -259,10 +250,10 @@ function amp_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function amp_closeMenus() {
-    document.querySelectorAll('.iar-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.iar-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#amp-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#amp-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.iar-menu')) amp_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#amp-root .nha-tools-menu')) amp_closeMenus(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') amp_closeMenus(); });
 document.addEventListener('scroll', amp_closeMenus, true);
 
@@ -329,8 +320,8 @@ function amp_renderProforma(active) {
         </div>
         <div class="amp-vw-card"><h4 class="amp-vw-card-title">Pro-forma JEV</h4>
         ${infra ? '' : '<div class="amp-tabs">' + amp_pf.receipts.map(tab).join('') + '</div>'}
-        <div style="margin-top:14px;">
-            <div class="amp-row c2" style="margin-bottom:12px;">
+        <div class="amp-pf-form">
+            <div class="amp-row c2">
                 <div class="amp-group">
                     <label class="amp-label" for="amp-pf-book">Book <span class="req">*</span></label>
                     <select id="amp-pf-book" class="amp-input"><option value="">Select a book…</option>${(amp_books || []).map(b => `<option value="${amp_attrEsc(b.book_id)}"${String(d.book) === String(b.book_id) ? ' selected' : ''}>${amp_esc(b.name)}</option>`).join('')}</select>
@@ -350,7 +341,7 @@ function amp_renderProforma(active) {
             </div>
             ${d.rows.map(rowHtml).join('')}
             <div class="amp-jev-row amp-jev-total">
-                <div class="amp-jev-c1" style="gap:10px;">Total <span class="amp-jev-pill bad" id="amp-pf-pill" style="display:none;padding:4px 10px;font-size:11px;text-transform:none;letter-spacing:0;">&#10006; Exceeds DR total</span></div>
+                <div class="amp-jev-c1 amp-pf-totlbl">Total <span class="amp-jev-pill bad amp-pf-pill" id="amp-pf-pill" hidden>&#10006; Exceeds DR total</span></div>
                 <div class="amp-jev-amt"><span>₱</span><span id="amp-pf-tot-debit">0.00</span></div>
                 <div class="amp-jev-amt"><span>₱</span><span id="amp-pf-tot-credit">0.00</span></div>
             </div>
@@ -359,7 +350,7 @@ function amp_renderProforma(active) {
             <span class="amp-pf-msg" id="amp-pf-msg"></span>
         </div>
         <div class="amp-jev-actions">
-            <button type="button" class="nha-btn-act" style="margin-right:8px;" onclick="amp_printProformaJev(${active})" title="Print this pro-forma JEV (the rows as edited)">Print JEV</button>
+            <button type="button" class="nha-btn-act amp-mr-8" onclick="amp_printProformaJev(${active})" title="Print this pro-forma JEV (the rows as edited)">Print JEV</button>
             <button type="button" class="amp-jev-btn" id="amp-pf-submit" onclick="amp_submitJev(${active})">Submit</button>
         </div></div>`;
 
@@ -416,7 +407,7 @@ function amp_pfRefresh(active) {
     set('amp-pf-tot-debit', money(t.debit / 100));
     set('amp-pf-tot-credit', money(t.credit / 100));
     const err = amp_pfError(rc), msg = $amp('amp-pf-msg'), pill = $amp('amp-pf-pill');
-    if (pill) { pill.innerHTML = err && err.pill ? err.pill : ''; pill.style.display = err && err.hard ? '' : 'none'; }   // warning pill: exceeds DR total / not balanced
+    if (pill) { pill.innerHTML = err && err.pill ? err.pill : ''; pill.hidden = !(err && err.hard); }   // warning pill: exceeds DR total / not balanced
     if (msg) {
         msg.textContent = err && !err.hard && !err.submitOnly ? err.text : '';           // grey: an incomplete row
         msg.classList.add('muted');
@@ -429,8 +420,8 @@ function amp_pfRefresh(active) {
         ['amp-pf-book', 'amp-pf-particulars'].forEach(id => { const el = $amp(id); if (el) el.disabled = true; });
         document.querySelectorAll('#amp-view-body .amp-pf-row input').forEach(el => { el.disabled = true; });
         // nothing left to edit or submit: no Add row, Submit or remove (×) buttons — only Print JEV remains
-        ['amp-pf-add', 'amp-pf-submit'].forEach(id => { const el = $amp(id); if (el) el.style.display = 'none'; });
-        document.querySelectorAll('#amp-view-body .amp-pf-del').forEach(el => { el.style.display = 'none'; });
+        ['amp-pf-add', 'amp-pf-submit'].forEach(id => { const el = $amp(id); if (el) el.hidden = true; });
+        document.querySelectorAll('#amp-view-body .amp-pf-del').forEach(el => { el.hidden = true; });
     }
 }
 
@@ -571,23 +562,21 @@ function amp_escAttr(text) {
 }
 
 function amp_toast(msg, type = 'info') {
-    const colors = { success: '#16a34a', error: '#dc2626', warning: '#d97706', info: '#2563eb' };
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
         document.body.appendChild(wrap);
     }
-    const color = colors[type] || colors.info;
+    wrap.classList.add('amp-toast-wrap');
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${color};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:340px;pointer-events:auto;`;
+    t.className = 'amp-toast amp-toast-' + type;          // the edge colour: success / error / warning (info: the default blue)
     const span = document.createElement('span');
-    span.style.flex = '1';
+    span.className = 'amp-toast-msg';
     span.textContent = msg;
     const x = document.createElement('button');
+    x.className = 'amp-toast-x';
     x.innerHTML = '&times;';
-    x.style.cssText = 'border:none;background:none;cursor:pointer;color:#A9AAB8;font-size:18px;line-height:1;padding:0 2px;';
     x.onclick = () => t.remove();
     t.append(span, x);
     wrap.appendChild(t);

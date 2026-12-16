@@ -19,122 +19,123 @@ $_cip_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-/* Actions dropdown (the same menu as the Work-In-Process page) */
-.cip-menu { position:relative;display:inline-block; }
-.cip-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif; }
-.cip-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.cip-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.cip-menu-drop { display:none;position:fixed;min-width:190px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.cip-menu-drop.open { display:block; }
-.cip-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;font-family:'IBM Plex Sans',sans-serif; }
-.cip-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.cip-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-html.afims-dark[data-bs-theme="dark"] .cip-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .cip-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .cip-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .cip-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
-/* the table has many columns: it scrolls sideways inside its wrapper */
+/* Construction in Progress — only what nha-fims.css has no class for. From nha-fims.css: the Actions menu (nha-tools-menu,
+   nha-tools-dropdown, nha-menu-item, nha-menu-divider; dark through nha-tools-dark on the root), the three cards (nha-summary
+   nha-summary-3, plain border: nha-sc-plain), the % bars (fims-coverage-bar / fims-coverage-fill), the Transfer window width (u-modal-full) and the u-*
+   utilities (u-text-right, u-nowrap …); the Variation Order colours are nha-text-success / nha-text-danger. The colours with
+   no matching token (the green / red boxes and messages) are this page's own. */
+
+/* the list: many columns, it scrolls sideways; its headers are centred (the cells keep their own alignment) */
 #cip-root .nha-tbl th { white-space:nowrap;line-height:1.3; }
 #cip-root .nha-tbl td { vertical-align:top; }
-#cip-root .nha-table-wrap .nha-tbl th { text-align:center !important; }   /* the list's column headers are centered (the cells keep their own alignment) */
-#cip-root .cip-num { text-align:right;white-space:nowrap; }
-.cip-bar { display:inline-block;vertical-align:middle;width:84px;height:8px;margin-right:8px;border-radius:4px;overflow:hidden;background:var(--afims-border, #E4ECF2); }
-.cip-bar > i { display:block;height:100%;background:var(--afims-primary, #0035A9); }
-.cip-bar.done > i { background:#16A34A; }
-.cip-vo.pos { color:var(--afims-success, #1B7F3B);font-weight:600; } .cip-vo.neg { color:var(--afims-error, #C62828);font-weight:600; }
-/* the three cards are buttons: the selected one is outlined and its projects fill the list */
-.cip-card-btn { cursor:pointer; user-select:none; }
-.cip-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
-.cip-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
-/* Book / Region filter dropdowns (searchable; same look as the Work-In-Process page) */
-.cip-fc { position:relative; min-width:230px; }
-.cip-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
-.cip-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
-.cip-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
-               background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-.cip-fc.open .cip-fc-list { display:block; }
-.cip-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
-.cip-fc.cip-fc-right .cip-fc-list { left:auto; right:0; }   /* the last filter opens leftwards so its list stays on screen */
-.cip-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
-.cip-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
-.cip-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
-/* View window: Financials cards */
-.cip-fin { display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px; }
-.cip-fin-box { border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface-subtle, #F4F7FA);border-radius:10px;padding:14px;text-align:center; }
-.cip-fin-box span { display:block;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--afims-text-muted, #62657E); }
-.cip-fin-box strong { display:block;margin-top:6px;font-size:15px; }
-.cip-fin-green { background:#DCF1E3;border-color:#B6DEC2; }
-.cip-fin-red { background:#FBE0E2;border-color:#F3BEC3; }
-@media (max-width:760px) { .cip-fin { grid-template-columns:minmax(0, 1fr); } }
-/* View window */
-.cip-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
-.cip-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
-.cip-v { font-size:13px;color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
-.cip-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
-.cip-card h4 { margin:0 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading-fill, #000E3E); }
-html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
-@media (max-width:760px) { .cip-grid { grid-template-columns:minmax(0, 1fr); } }
-/* Transfer to MI/PED window */
-.cip-menu-divider { height:1px; margin:4px 0; background:var(--afims-border, #E4ECF2); }
-.cip-tr-msg { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#B42318; background:#FDECEC; border:1px solid #F5C2C0; }
-.cip-tr-msg.ok { color:#166534; background:#E7F6EC; border-color:#BBE5C8; }
-.cip-tr-done { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#166534; background:#E7F6EC; border:1px solid #BBE5C8; }
-/* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
-/* the project of the MOA/Transfer notification */
+#cip-root .nha-table-wrap .nha-tbl th { text-align:center !important; }
+#cip-root .cip-pre { white-space:pre-wrap; }
+/* the MOA / Transfer notification's project */
 #cip-root .nha-tbl tr.cip-hl > td { background:color-mix(in srgb, var(--afims-warning, #FCD20F) 24%, transparent) !important; }
 #cip-root .nha-tbl tr.cip-hl > td:first-child { box-shadow:inset 4px 0 0 var(--afims-warning, #FCD20F); }
+
+/* the three cards are buttons: the selected one is outlined and its projects fill the list */
+.cip-card-btn { cursor:pointer;user-select:none; }
+.cip-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9);outline-offset:2px; }
+.cip-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
+
+/* Book / Region filters: searchable dropdowns (the same look as the Work-In-Process page) */
+.cip-fc { position:relative;min-width:230px; }
+.cip-fc input { width:100%;box-sizing:border-box;padding-right:28px; }
+.cip-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;font-size:var(--fs-lg);line-height:1;color:var(--afims-text-secondary, #6b7280);padding:2px 4px; }
+.cip-fc-list { display:none;position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(420px, 90vw);max-height:260px;overflow:auto;
+               background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.cip-fc.open .cip-fc-list { display:block; }
+.cip-fc.cip-fc-right .cip-fc-list { left:auto;right:0; }   /* the last filter opens leftwards so its list stays on screen */
+.cip-fc-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
+.cip-fc-opt:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.cip-fc-opt.active { font-weight:var(--fw-semibold);color:var(--afims-primary, #1d4ed8); }
+.cip-fc-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+
+/* View / Transfer windows: bordered sections of label / value pairs */
+.cip-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
+.cip-card h4 { margin:0 0 10px;font-size:var(--fs-base);font-weight:var(--fw-bold);color:var(--afims-heading-fill, #000E3E); }
+html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
+.cip-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
+.cip-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
+.cip-k-gap { margin-bottom:6px; }
+.cip-v { font-size:var(--fs-base);color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
+@media (max-width:760px) { .cip-grid { grid-template-columns:minmax(0, 1fr); } }
+/* View window: the Financials boxes */
+.cip-fin { display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px; }
+.cip-fin-box { border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface-subtle, #F4F7FA);border-radius:10px;padding:14px;text-align:center; }
+.cip-fin-box span { display:block;font-size:var(--fs-2xs);font-weight:var(--fw-semibold);letter-spacing:.06em;color:var(--afims-text-muted, #62657E); }
+.cip-fin-box strong { display:block;margin-top:6px;font-size:var(--fs-lg);color:var(--afims-primary, #0035A9); }
+.cip-fin-green { background:#DCF1E3;border-color:#B6DEC2; }
+.cip-fin-green strong { color:#16A34A; }
+.cip-fin-red { background:#FBE0E2;border-color:#F3BEC3; }
+.cip-fin-red strong { color:#DC2626; }
+@media (max-width:760px) { .cip-fin { grid-template-columns:minmax(0, 1fr); } }
+
 /* Transfer window: the MOA at the left, the pro-forma JEV at the right */
-.cip-tr-ref { display:flex; gap:8px; margin:2px 0 6px; align-items:center; }
-.cip-tr-ref .cip-pf-input { flex:1; font-weight:600; }
-#cip-tr-overlay .nha-modal { width:min(1500px, 96vw); max-width:min(1500px, 96vw); }
-#cip-tr-body { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; align-items:start; }
-.cip-tr-left { position:sticky; top:0; }
-.cip-tr-doc { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin-bottom:6px; border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; font-size:13px; }
-.cip-tr-doc a { color:var(--afims-primary, #0035A9); font-weight:600; text-decoration:none; }
-.cip-tr-pv { border:0; background:none; padding:0; margin-right:10px; cursor:pointer; color:var(--afims-primary, #0035A9); font-weight:600; font-size:13px; }
-.cip-tr-preview { display:flex; align-items:center; justify-content:center; min-height:300px; height:52vh; border:1px dashed var(--afims-border-strong, #C9D3DE); border-radius:10px; background:var(--afims-surface, #fff); overflow:hidden; text-align:center; font-size:13px; color:var(--afims-text-muted, #62657E); }
-.cip-tr-preview img { max-width:100%; max-height:100%; object-fit:contain; }
-.cip-tr-preview iframe { width:100%; height:100%; border:0; }
-.cip-tr-preview .cip-pv-msg { padding:20px; }
+#cip-tr-body { display:grid;grid-template-columns:minmax(0, 5fr) minmax(0, 7fr);gap:18px;align-items:start; }
+.cip-tr-left { position:sticky;top:0; }
 @media (max-width:1000px) { #cip-tr-body { grid-template-columns:minmax(0, 1fr); } .cip-tr-left { position:static; } }
-.cip-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
-.cip-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
-.cip-pf-lbl .req { color:#DC3545; } .cip-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
-.cip-pf-input { width:100%; box-sizing:border-box; padding:9px 12px; font-size:14px; font-family:inherit; color:var(--afims-text, #1A1B21);
-    background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
-.cip-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
-.cip-pf-input[readonly], .cip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
-.cip-pf-input.cip-need, .cip-pf-input.cip-need[readonly] { background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); border-color:var(--afims-primary, #0035A9); cursor:pointer; }   /* the account to choose (Debit): white, outlined — it needs an input */
-.cip-pf-input.cip-need::placeholder { color:var(--afims-text-secondary, #5B5E73); opacity:1; }
+.cip-tr-msg { margin-bottom:12px;padding:8px 12px;border-radius:8px;font-size:var(--fs-base);color:#B42318;background:#FDECEC;border:1px solid #F5C2C0; }
+.cip-tr-msg.ok, .cip-tr-done { margin-bottom:12px;padding:8px 12px;border-radius:8px;font-size:var(--fs-base);color:#166534;background:#E7F6EC;border:1px solid #BBE5C8; }
+html.afims-dark[data-bs-theme="dark"] .cip-tr-msg { color:#FCA5A5;background:rgba(220,53,69,.18);border-color:rgba(220,53,69,.45); }
+html.afims-dark[data-bs-theme="dark"] :is(.cip-tr-msg.ok, .cip-tr-done) { color:#86EFAC;background:rgba(22,163,74,.18);border-color:rgba(22,163,74,.45); }
+.cip-tr-ref { display:flex;gap:8px;margin:2px 0 6px;align-items:center; }
+.cip-tr-ref .cip-pf-input { flex:1;font-weight:var(--fw-semibold); }
+.cip-tr-ref-msg { text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px; }
+.cip-tr-ref-msg.err { color:#B42318; }
+.cip-tr-ref-msg.ok { color:#166534; }
+.cip-tr-doc { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:6px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;font-size:var(--fs-base); }
+.cip-tr-doc a { color:var(--afims-primary, #0035A9);font-weight:var(--fw-semibold);text-decoration:none; }
+.cip-tr-pv { border:0;background:none;padding:0;margin-right:10px;cursor:pointer;color:var(--afims-primary, #0035A9);font-weight:var(--fw-semibold);font-size:var(--fs-base); }
+.cip-tr-preview { display:flex;align-items:center;justify-content:center;min-height:300px;height:52vh;border:1px dashed var(--afims-border-strong, #C9D3DE);border-radius:10px;background:var(--afims-surface, #fff);overflow:hidden;text-align:center;font-size:var(--fs-base);color:var(--afims-text-muted, #62657E); }
+.cip-tr-preview img { max-width:100%;max-height:100%;object-fit:contain; }
+.cip-tr-preview iframe { width:100%;height:100%;border:0; }
+.cip-tr-preview .cip-pv-msg { padding:20px; }
+
+/* the pro-forma card: the same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
+.cip-pf-title { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin:0 0 14px; }
 .cip-pf-field { margin-bottom:16px; }
-.cip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
-.cip-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
+.cip-pf-lbl { display:block;margin:0 0 6px;font-size:var(--fs-sm);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
+.cip-pf-lbl .req { color:#DC3545; }
+.cip-pf-lbl .opt { font-weight:var(--fw-normal);text-transform:none;letter-spacing:0;color:var(--afims-text-muted, #62657E); }
+.cip-pf-note { margin-top:6px;font-size:var(--fs-sm);color:var(--afims-text-secondary, #5B5E73); }
+.cip-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+textarea.cip-pf-input { resize:vertical; }
+.cip-pf-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
+.cip-pf-input[readonly], .cip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
+/* the account to choose (Debit): white and outlined while it still needs an input */
+.cip-pf-input.cip-need, .cip-pf-input.cip-need[readonly] { background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);border-color:var(--afims-primary, #0035A9);cursor:pointer; }
+.cip-pf-input.cip-need::placeholder { color:var(--afims-text-secondary, #5B5E73);opacity:1; }
+#cip-tr-debit { cursor:pointer; }
+.cip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;overflow:visible; }
+.cip-pf-row { display:grid;grid-template-columns:minmax(0, 1fr) 190px 190px;align-items:center;border-top:1px solid var(--afims-border, #E4ECF2); }
 .cip-pf-row:first-child { border-top:0; }
-.cip-pf-row > div { padding:10px 12px; min-width:0; }
-.cip-pf-head { background:var(--afims-surface-subtle, #F4F7FA); font-size:12px; font-weight:600; color:var(--afims-text-secondary, #5B5E73); border-radius:10px 10px 0 0; }
+.cip-pf-row > div { padding:10px 12px;min-width:0; }
+.cip-pf-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #5B5E73);border-radius:10px 10px 0 0; }
 .cip-pf-head > div:nth-child(n+2) { text-align:center; }
-.cip-pf-money { display:flex; align-items:center; gap:8px; } .cip-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
+.cip-pf-money { display:flex;align-items:center;gap:8px; }
+.cip-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
 .cip-pf-money .cip-pf-input { text-align:right; }
-.cip-pf-total { background:var(--afims-surface-subtle, #F4F7FA); font-weight:700; border-radius:0 0 10px 10px; }
-.cip-pf-total .lbl { text-align:right; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+.cip-pf-total { background:var(--afims-surface-subtle, #F4F7FA);font-weight:var(--fw-bold);border-radius:0 0 10px 10px; }
+.cip-pf-total .lbl { text-align:right;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:var(--ls-wide); }
 .cip-pf-total .cip-pf-money { justify-content:space-between; }
 .cip-pf-combo { position:relative; }
-.cip-pf-list { display:none; position:absolute; z-index:70; top:calc(100% + 4px); left:0; right:0; background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.cip-pf-list { display:none;position:absolute;z-index:70;top:calc(100% + 4px);left:0;right:0;background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
 .cip-pf-combo.open .cip-pf-list { display:block; }
-.cip-pf-opt { padding:9px 12px; font-size:13px; cursor:pointer; }
+.cip-pf-opt { padding:9px 12px;font-size:var(--fs-base);cursor:pointer; }
 .cip-pf-opt:hover, .cip-pf-opt.active { background:var(--afims-surface-subtle, #F4F7FA); }
-.cip-pf-actions { display:flex; justify-content:flex-end; margin-top:14px; }
-.cip-pf-btn { height:38px; padding:0 24px; border-radius:8px; border:1px solid var(--afims-heading-fill, #000E3E); background:var(--afims-heading-fill, #000E3E);
-    color:var(--afims-pure-white, #FFFFFF); font-size:13px; font-weight:600; font-family:'IBM Plex Sans',sans-serif; cursor:pointer; }
-.cip-pf-btn:hover:not(:disabled) { opacity:.9; } .cip-pf-btn:disabled { opacity:.5; cursor:not-allowed; }
-#cip-tr-print { height:38px; padding:0 16px; font-size:13px; }
-.cip-pf-orig { font-size:12px; color:var(--afims-text-secondary, #5B5E73); line-height:1.7; }
+.cip-pf-actions { display:flex;justify-content:flex-end;margin-top:14px; }
+#cip-tr-print { height:38px;padding:0 16px;margin-right:8px;font-size:var(--fs-base); }
+.cip-pf-btn { height:38px;padding:0 24px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);
+    color:var(--afims-pure-white, #FFFFFF);font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.cip-pf-btn:hover:not(:disabled) { opacity:.9; }
+.cip-pf-btn:disabled { opacity:.5;cursor:not-allowed; }
 @media (max-width:900px) { .cip-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
 </style>
 
-<div id="cip-root" class="nha-root">
+<div id="cip-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="app-page-header no-print">
@@ -159,22 +160,22 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
     <div class="nha-tabs no-print" id="cip-tabs"></div>
 
     <!-- ── CARDS of the selected category, by PHYSICAL accomplishment (GET /infra-iar/cip-summary?account=); clicking one filters the list ── -->
-    <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
-        <div class="nha-sc nha-sc-navy cip-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (not yet for transfer, not completed)">
+    <div class="nha-summary nha-summary-3 no-print">
+        <div class="nha-sc nha-sc-plain cip-card-btn" data-status="ongoing" role="button" tabindex="0" title="Show the projects still being built (not yet for transfer, not completed)">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">On Going Projects</div>
                 <div class="nha-sc-val" id="cip-card-ongoing">—</div>
             </div></div>
             <p class="nha-kpi-sub">Under 90% physical accomplishment, or no MOA yet</p>
         </div>
-        <div class="nha-sc nha-sc-amber cip-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage (physical accomplishment) is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
+        <div class="nha-sc nha-sc-plain cip-card-btn" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage (physical accomplishment) is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">For Transfer</div>
                 <div class="nha-sc-val" id="cip-card-transfer">—</div>
             </div></div>
             <p class="nha-kpi-sub">SWA 90% or more and MOA uploaded, until the transfer JEV is approved</p>
         </div>
-        <div class="nha-sc nha-sc-green cip-card-btn" data-status="completed" role="button" tabindex="0" title="Show the transferred projects (transfer JEV approved), and those at 100% that cannot be transferred (no MOA)">
+        <div class="nha-sc nha-sc-plain cip-card-btn" data-status="completed" role="button" tabindex="0" title="Show the transferred projects (transfer JEV approved), and those at 100% that cannot be transferred (no MOA)">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Completed Project</div>
                 <div class="nha-sc-val" id="cip-card-completed">—</div>
@@ -220,13 +221,13 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
                         <th>LOCATION</th>
                         <th>CONTRACTOR</th>
                         <th>CONTRACT</th>
-                        <th style="text-align:right;">ORIGINAL CONTRACT <br> COST</th>
-                        <th style="text-align:right;">VARIATION <br> ORDER</th>
-                        <th style="text-align:right;">REVISED CONTRACT <br> COST</th>
+                        <th>ORIGINAL CONTRACT <br> COST</th>
+                        <th>VARIATION <br> ORDER</th>
+                        <th>REVISED CONTRACT <br> COST</th>
                         <th>PHYSICAL <br> ACCOMPLISHMENT</th>
-                        <th style="text-align:right;">AMOUNT <br> PAID</th>
+                        <th>AMOUNT <br> PAID</th>
                         <th>PERCENTAGE OF <br> COMPLETION</th>
-                        <th style="text-align:right;">UNBILLED <br> AMOUNT</th>
+                        <th>UNBILLED <br> AMOUNT</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -257,7 +258,7 @@ html.afims-dark[data-bs-theme="dark"] .cip-card h4 { color:#FFFFFF; }
 
     <!-- ── TRANSFER TO FIXED ASSETS (pro-forma reclassification JEV) ── -->
     <div class="nha-overlay" id="cip-tr-overlay">
-        <div class="nha-modal u-modal-lg">
+        <div class="nha-modal u-modal-full">
             <div class="nha-modal-hdr">
                 <h3>Transfer to Fixed Assets — Pro-forma JEV</h3>
                 <button type="button" class="nha-modal-close" id="cip-tr-close" aria-label="Close">&times;</button>
@@ -290,10 +291,10 @@ const cip_dash  = v => (v === null || v === undefined || v === '') ? '—' : cip
 const cip_money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cip_pct   = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
 function cip_signed(v) { v = Number(v) || 0; return (v > 0 ? '+' : (v < 0 ? '−' : '')) + cip_money(Math.abs(v)); }
-function cip_voClass(v) { v = Number(v) || 0; return v > 0 ? ' pos' : (v < 0 ? ' neg' : ''); }
+function cip_voClass(v) { v = Number(v) || 0; return v > 0 ? ' nha-text-success u-font-semibold' : (v < 0 ? ' nha-text-danger u-font-semibold' : ''); }   // a variation order: + green, − red
 function cip_bar(p) {
     const n = Math.max(0, Math.min(100, Number(p) || 0));
-    return `<span class="cip-bar${(Number(p) || 0) >= 100 ? ' done' : ''}"><i style="width:${n}%"></i></span>${cip_pct(p)}`;
+    return `<span class="fims-coverage-bar"><span class="fims-coverage-fill fims-progress-fill d-block${(Number(p) || 0) >= 100 ? ' success' : ''}" style="width:${n}%"></span></span>${cip_pct(p)}`;
 }
 
 /* ── Filters: Book of Accounts and Region — searchable dropdowns ── */
@@ -456,26 +457,26 @@ function cip_render0(rows, error) {
         <td>${cip_dash(r.location)}</td>
         <td>${cip_dash(r.contractor)}</td>
         <td>${cip_dash(r.contract)}</td>
-        <td class="cip-num">${cip_money(r.original_contract_cost)}</td>
-        <td class="cip-num"><span class="cip-vo${cip_voClass(r.variation_order)}">${cip_signed(r.variation_order)}</span></td>
-        <td class="cip-num"><strong>${cip_money(r.contract_cost)}</strong></td>
-        <td style="white-space:nowrap;">${cip_bar(r.accomplishment)}</td>
-        <td class="cip-num">${cip_money(r.amount_paid)}</td>
-        <td style="white-space:nowrap;">${cip_bar(r.percent_completion)}</td>
-        <td class="cip-num">${cip_money(r.unbilled_amount)}</td>
-        <td style="white-space:nowrap;">
-            <div class="cip-menu">
-                <button type="button" class="cip-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="cip_toggleMenu(this)">
+        <td class="u-text-right u-nowrap">${cip_money(r.original_contract_cost)}</td>
+        <td class="u-text-right u-nowrap"><span class="${cip_voClass(r.variation_order).trim()}">${cip_signed(r.variation_order)}</span></td>
+        <td class="u-text-right u-nowrap"><strong>${cip_money(r.contract_cost)}</strong></td>
+        <td class="u-nowrap">${cip_bar(r.accomplishment)}</td>
+        <td class="u-text-right u-nowrap">${cip_money(r.amount_paid)}</td>
+        <td class="u-nowrap">${cip_bar(r.percent_completion)}</td>
+        <td class="u-text-right u-nowrap">${cip_money(r.unbilled_amount)}</td>
+        <td class="u-nowrap">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="cip_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="cip-menu-drop">
-                    <button type="button" class="cip-menu-item" onclick="cip_closeMenus();cip_view(${i})">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="cip_closeMenus();cip_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="cip-menu-divider"></div>
-                    <button type="button" class="cip-menu-item" onclick="cip_closeMenus();cip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + cip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
+                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="nha-menu-divider"></div>
+                    <button type="button" class="nha-menu-item" onclick="cip_closeMenus();cip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + cip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + cip_esc(r.transfer_jev_no) : 'Transfer to Fixed Assets'}
                     </button>` : ''}
@@ -503,7 +504,7 @@ function cip_goTo(p) { if (p < 1) return; cip_page = p; cip_load(); }
 
 /* ── Actions menu ── */
 function cip_toggleMenu(btn) {
-    const drop = btn.closest('.cip-menu').querySelector('.cip-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     cip_closeMenus();
     if (isOpen) return;
@@ -514,10 +515,10 @@ function cip_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function cip_closeMenus() {
-    document.querySelectorAll('.cip-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.cip-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#cip-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#cip-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.cip-menu')) cip_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#cip-root .nha-tools-menu')) cip_closeMenus(); });
 window.addEventListener('scroll', cip_closeMenus, true);
 
 /* ── View window ── */
@@ -539,7 +540,7 @@ function cip_view(i) {
         </div></div>
         <div class="cip-card"><h4>Contract Cost</h4><div class="cip-grid">
             ${kv('Original Contract Cost', cip_money(r.original_contract_cost))}
-            ${kv('Variation Order', '<span class="cip-vo' + cip_voClass(r.variation_order) + '">' + cip_signed(r.variation_order) + '</span>')}
+            ${kv('Variation Order', '<span class="' + cip_voClass(r.variation_order).trim() + '">' + cip_signed(r.variation_order) + '</span>')}
             ${kv('Revised Contract Cost', '<strong>' + cip_money(r.contract_cost) + '</strong>')}
             ${kv('Physical Accomplishment', cip_bar(r.accomplishment))}${kv('Amount Paid', cip_money(r.amount_paid))}
             ${kv('Percentage of Completion', cip_bar(r.percent_completion))}${kv('Unbilled Amount', cip_money(r.unbilled_amount))}
@@ -547,17 +548,17 @@ function cip_view(i) {
             ${kv('Contract Duration', cip_dash(r.contract_duration))}
         </div></div>
         <div class="cip-card"><h4>Statement of Work Accomplishments</h4>
-            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Description</th><th style="text-align:right;">Cost</th><th style="text-align:right;">% Accomplishment</th></tr></thead>
-            <tbody>${items.map(it => `<tr><td style="white-space:pre-wrap;">${cip_esc(it.description)}</td><td class="cip-num">${cip_money(it.cost)}</td><td class="cip-num">${cip_pct(it.accomplishment_pct)}</td></tr>`).join('')}</tbody>
-            <tfoot><tr><td style="text-align:right;">Total</td><td class="cip-num">${cip_money(r.items_cost)}</td><td class="cip-num">${cip_pct(r.accomplishment)}</td></tr></tfoot></table></div>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Description</th><th class="u-text-right">Cost</th><th class="u-text-right">% Accomplishment</th></tr></thead>
+            <tbody>${items.map(it => `<tr><td class="cip-pre">${cip_esc(it.description)}</td><td class="u-text-right u-nowrap">${cip_money(it.cost)}</td><td class="u-text-right u-nowrap">${cip_pct(it.accomplishment_pct)}</td></tr>`).join('')}</tbody>
+            <tfoot><tr><td class="u-text-right">Total</td><td class="u-text-right u-nowrap">${cip_money(r.items_cost)}</td><td class="u-text-right u-nowrap">${cip_pct(r.accomplishment)}</td></tr></tfoot></table></div>
         </div>
         <div class="cip-card"><h4>Financials</h4><div class="cip-fin">
-            <div class="cip-fin-box"><span>CONTRACT COST</span><strong style="color:#0035A9;">₱${cip_money(r.contract_cost)}</strong></div>
-            <div class="cip-fin-box cip-fin-green"><span>BILLING PROGRESS</span><strong id="cip-bill-total" style="color:#16A34A;">₱0.00</strong></div>
-            <div class="cip-fin-box cip-fin-red"><span>UNBILLED AMOUNT</span><strong id="cip-bill-unbilled" style="color:#DC2626;">₱${cip_money(r.contract_cost)}</strong></div>
+            <div class="cip-fin-box"><span>CONTRACT COST</span><strong>₱${cip_money(r.contract_cost)}</strong></div>
+            <div class="cip-fin-box cip-fin-green"><span>BILLING PROGRESS</span><strong id="cip-bill-total">₱0.00</strong></div>
+            <div class="cip-fin-box cip-fin-red"><span>UNBILLED AMOUNT</span><strong id="cip-bill-unbilled">₱${cip_money(r.contract_cost)}</strong></div>
         </div></div>
-        <div class="cip-card"><h4>Billing Progress <small style="font-weight:400;color:var(--afims-text-muted,#62657E);">&nbsp;Recognised through a Disbursement Voucher or an approved JEV</small></h4>
-            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Date</th><th>JEV Number</th><th>JEV Status</th><th style="text-align:right;">Billed</th><th style="text-align:right;">Running Total</th><th>Particulars</th></tr></thead>
+        <div class="cip-card"><h4>Billing Progress <small class="u-font-normal u-text-muted">&nbsp;Recognised through a Disbursement Voucher or an approved JEV</small></h4>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Date</th><th>JEV Number</th><th>JEV Status</th><th class="u-text-right">Billed</th><th class="u-text-right">Running Total</th><th>Particulars</th></tr></thead>
             <tbody id="cip-bill-body"><tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody></table></div>
         </div>`;
     cip_$('cip-overlay').classList.add('open');
@@ -573,7 +574,7 @@ async function cip_loadBilling(r) {
         const e = json.data.entries || [], billed = Number(json.data.billed || 0), cost = Number(r.contract_cost || 0);
         cip_$('cip-bill-total').textContent = '₱' + cip_money(billed);
         cip_$('cip-bill-unbilled').textContent = '₱' + cip_money(Math.max(0, cost - billed));
-        body.innerHTML = e.length ? e.map(x => `<tr><td style="white-space:nowrap;">${cip_dash(x.date)}</td><td>${cip_dash(x.jev_no)}</td><td>${cip_dash(x.jev_status)}</td><td class="cip-num">${cip_money(x.billed)}</td><td class="cip-num">${cip_money(x.running_total)}</td><td><strong>${cip_esc(x.label)}</strong>${x.particulars ? ' — ' + cip_esc(x.particulars) : ''}</td></tr>`).join('')
+        body.innerHTML = e.length ? e.map(x => `<tr><td class="u-nowrap">${cip_dash(x.date)}</td><td>${cip_dash(x.jev_no)}</td><td>${cip_dash(x.jev_status)}</td><td class="u-text-right u-nowrap">${cip_money(x.billed)}</td><td class="u-text-right u-nowrap">${cip_money(x.running_total)}</td><td><strong>${cip_esc(x.label)}</strong>${x.particulars ? ' — ' + cip_esc(x.particulars) : ''}</td></tr>`).join('')
             : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billing progress entries yet.</span></div></td></tr>';
     } catch (err) {
         body.innerHTML = '<tr><td colspan="6">' + cip_esc(err.message) + '</td></tr>';
@@ -648,17 +649,17 @@ async function cip_trSaveRef(d) {
     if (!el) return true;
     const v = el.value.trim();
     if (v === String(d.reference_number || '')) return true;
-    if (!v) { msg.textContent = 'Enter the reference number.'; msg.style.color = '#B42318'; return false; }
+    if (!v) { msg.textContent = 'Enter the reference number.'; msg.className = 'cip-k cip-tr-ref-msg err'; return false; }
     try {
         const res  = await fetch(`${CIP_API}/reference-save?id=${encodeURIComponent(d.id)}`, { method: 'POST', credentials: 'same-origin', headers: cip_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ reference_number: v }) });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to save.');
         d.reference_number = v;
-        msg.textContent = 'Saved.'; msg.style.color = '#166534';
+        msg.textContent = 'Saved.'; msg.className = 'cip-k cip-tr-ref-msg ok';
         cip_load();
         return true;
     } catch (e) {
-        msg.textContent = e.message; msg.style.color = '#B42318';
+        msg.textContent = e.message; msg.className = 'cip-k cip-tr-ref-msg err';
         return false;
     }
 }
@@ -667,8 +668,8 @@ function cip_trMoa(d) {
     const left = document.createElement('div');
     left.className = 'cip-tr-left';
     left.innerHTML = '<div class="cip-card"><h4>MOA / Transfer</h4>'
-        + '<div class="cip-k">Reference Number (Project Code)</div><div class="cip-tr-ref"><input type="text" id="cip-tr-ref" class="cip-pf-input" maxlength="100" value="' + cip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="cip-tr-ref-save">Save</button>') + '</div><div id="cip-tr-ref-msg" class="cip-k" style="text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px;"></div>'
-        + '<div class="cip-k" style="margin-bottom:6px;">Documents</div>'
+        + '<div class="cip-k">Reference Number (Project Code)</div><div class="cip-tr-ref"><input type="text" id="cip-tr-ref" class="cip-pf-input" maxlength="100" value="' + cip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="cip-tr-ref-save">Save</button>') + '</div><div id="cip-tr-ref-msg" class="cip-k cip-tr-ref-msg"></div>'
+        + '<div class="cip-k cip-k-gap">Documents</div>'
         + (docs.length ? docs.map((a, k) => { const m = a.file_meta || {}, url = m.view_url || m.link || ''; return '<div class="cip-tr-doc"><span>' + cip_esc(m.document_name || 'Document') + '</span><span>' + (url ? '<button type="button" class="cip-tr-pv" data-k="' + k + '">Preview</button><a href="' + cip_esc(url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</span></div>'; }).join('')
                        : '<div class="cip-v">No document uploaded.</div>')
         + '</div><div id="cip-tr-preview" class="cip-tr-preview"><div class="cip-pv-msg">Choose a document to preview it here.</div></div>';
@@ -692,14 +693,14 @@ function cip_trOpen(d) {
             ${done ? `<div class="cip-tr-done">Already submitted as Journal Entry Voucher <strong>${cip_esc(d.transfer.jev_no)}</strong>.</div>` : ''}
             <div class="cip-pf-field"><label class="cip-pf-lbl">Book <span class="req">*</span></label>
                 <select class="cip-pf-input" disabled tabindex="-1"><option>${cip_esc(d.book_name || '')}</option></select>
-                ${d.mplc ? '<div style="margin-top:6px;font-size:12px;color:var(--afims-text-secondary,#5B5E73);">MPLC book: only the MPLC accounts can be chosen (Power Supply Systems, School Buildings, Hospitals and Health Centers, Markets).</div>' : ''}</div>
+                ${d.mplc ? '<div class="cip-pf-note">MPLC book: only the MPLC accounts can be chosen (Power Supply Systems, School Buildings, Hospitals and Health Centers, Markets).</div>' : ''}</div>
             <div class="cip-pf-field"><label class="cip-pf-lbl" for="cip-tr-part">Particulars <span class="opt">(optional)</span></label>
-                <textarea id="cip-tr-part" class="cip-pf-input" rows="3" style="resize:vertical;"></textarea></div>
+                <textarea id="cip-tr-part" class="cip-pf-input" rows="3"></textarea></div>
             <div class="cip-pf-tbl">
                 <div class="cip-pf-row cip-pf-head"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div></div>
                 <div class="cip-pf-row">
                     <div><div class="cip-pf-combo" id="cip-tr-combo">
-                        <input type="text" id="cip-tr-debit" class="cip-pf-input" placeholder="Select the new account (Debit)" autocomplete="off" readonly style="cursor:pointer;">
+                        <input type="text" id="cip-tr-debit" class="cip-pf-input" placeholder="Select the new account (Debit)" autocomplete="off" readonly>
                         <div class="cip-pf-list">${d.debit_accounts.map(a => `<div class="cip-pf-opt" data-code="${cip_esc(a.account_code)}">${cip_esc(a.account_code)} - ${cip_esc(a.account_title)}</div>`).join('')}</div>
                     </div></div>
                     <div class="cip-pf-money"><span>₱</span><input type="text" inputmode="decimal" id="cip-tr-amount" class="cip-pf-input" value="${f(d.amount)}"></div>
@@ -714,7 +715,7 @@ function cip_trOpen(d) {
                     <div class="cip-pf-money"><span>₱</span><b id="cip-tr-td">${f(d.amount)}</b></div><div class="cip-pf-money"><span>₱</span><b id="cip-tr-tc">${f(d.amount)}</b></div></div>
             </div>
             <div class="cip-pf-actions">
-                <button type="button" class="nha-btn-act" style="margin-right:8px;" id="cip-tr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                <button type="button" class="nha-btn-act" id="cip-tr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                 <button type="button" class="cip-pf-btn" id="cip-tr-save">Submit</button>
             </div>
         </div>`;

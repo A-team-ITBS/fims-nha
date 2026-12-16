@@ -15,123 +15,122 @@ $_wip_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
-/* Actions dropdown (the same menu as the IAR module list) */
-.wip-menu { position:relative;display:inline-block; }
-.wip-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif; }
-.wip-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.wip-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.wip-menu-drop { display:none;position:fixed;min-width:190px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.wip-menu-drop.open { display:block; }
-.wip-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;font-family:'IBM Plex Sans',sans-serif; }
-.wip-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.wip-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-html.afims-dark[data-bs-theme="dark"] .wip-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .wip-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .wip-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .wip-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
-/* the table has many columns: it scrolls sideways inside its wrapper */
+/* Work-In-Process — only what nha-fims.css has no class for. From nha-fims.css: the Actions menu (nha-tools-menu,
+   nha-tools-dropdown, nha-menu-item, nha-menu-divider; dark through nha-tools-dark on the root), the three cards (nha-summary
+   nha-summary-3, plain border: nha-sc-plain), the % bars (fims-coverage-bar / fims-coverage-fill), the Transfer window width (u-modal-full) and the u-*
+   utilities (u-text-right, u-nowrap …); the Variation Order colours are nha-text-success / nha-text-danger. The colours with
+   no matching token (the green / red boxes and messages) are this page's own. */
+
+/* the list: many columns, it scrolls sideways; its headers are centred (the cells keep their own alignment) */
 #wip-root .nha-tbl th { white-space:nowrap;line-height:1.3; }
 #wip-root .nha-tbl td { vertical-align:top; }
-#wip-root .nha-table-wrap .nha-tbl th { text-align:center !important; }   /* the list's column headers are centered (the cells keep their own alignment) */
-#wip-root .wip-num { text-align:right;white-space:nowrap; }
-.wip-bar { display:inline-block;vertical-align:middle;width:84px;height:8px;margin-right:8px;border-radius:4px;overflow:hidden;background:var(--afims-border, #E4ECF2); }
-.wip-bar > i { display:block;height:100%;background:var(--afims-primary, #0035A9); }
-.wip-bar.done > i { background:#16A34A; }
-.wip-vo.pos { color:var(--afims-success, #1B7F3B);font-weight:600; } .wip-vo.neg { color:var(--afims-error, #C62828);font-weight:600; }
-/* Book / Region filter dropdowns (searchable; same look as the IAR module's filters) */
-.wip-fc { position:relative; min-width:230px; }
-.wip-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
-.wip-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
-.wip-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
-               background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-.wip-fc.open .wip-fc-list { display:block; }
-.wip-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }   /* long names wrap instead of running off the screen */
-.wip-fc.wip-fc-right .wip-fc-list { left:auto; right:0; }   /* the last filter opens leftwards so its list stays on screen */
-.wip-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
-.wip-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
-.wip-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
-/* the three cards are buttons: the selected one is outlined and its projects fill the list */
-.wip-card-btn { cursor:pointer; user-select:none; }
-.wip-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
-.wip-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
-/* Transfer to MI/PED window */
-.wip-menu-divider { height:1px; margin:4px 0; background:var(--afims-border, #E4ECF2); }
-.wip-tr-msg { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#B42318; background:#FDECEC; border:1px solid #F5C2C0; }
-.wip-tr-msg.ok { color:#166534; background:#E7F6EC; border-color:#BBE5C8; }
-.wip-tr-done { margin-bottom:12px; padding:8px 12px; border-radius:8px; font-size:13px; color:#166534; background:#E7F6EC; border:1px solid #BBE5C8; }
-/* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
-/* the project of the MOA/Transfer notification */
+#wip-root .nha-table-wrap .nha-tbl th { text-align:center !important; }
+#wip-root .wip-pre { white-space:pre-wrap; }
+/* the MOA / Transfer notification's project */
 #wip-root .nha-tbl tr.wip-hl > td { background:color-mix(in srgb, var(--afims-warning, #FCD20F) 24%, transparent) !important; }
 #wip-root .nha-tbl tr.wip-hl > td:first-child { box-shadow:inset 4px 0 0 var(--afims-warning, #FCD20F); }
-/* Transfer window: the MOA at the left, the pro-forma JEV at the right */
-.wip-tr-ref { display:flex; gap:8px; margin:2px 0 6px; align-items:center; }
-.wip-tr-ref .wip-pf-input { flex:1; font-weight:600; }
-#wip-tr-overlay .nha-modal { width:min(1500px, 96vw); max-width:min(1500px, 96vw); }
-#wip-tr-body { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; align-items:start; }
-.wip-tr-left { position:sticky; top:0; }
-.wip-tr-doc { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin-bottom:6px; border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; font-size:13px; }
-.wip-tr-doc a { color:var(--afims-primary, #0035A9); font-weight:600; text-decoration:none; }
-.wip-tr-pv { border:0; background:none; padding:0; margin-right:10px; cursor:pointer; color:var(--afims-primary, #0035A9); font-weight:600; font-size:13px; }
-.wip-tr-preview { display:flex; align-items:center; justify-content:center; min-height:300px; height:52vh; border:1px dashed var(--afims-border-strong, #C9D3DE); border-radius:10px; background:var(--afims-surface, #fff); overflow:hidden; text-align:center; font-size:13px; color:var(--afims-text-muted, #62657E); }
-.wip-tr-preview img { max-width:100%; max-height:100%; object-fit:contain; }
-.wip-tr-preview iframe { width:100%; height:100%; border:0; }
-.wip-tr-preview .wip-pv-msg { padding:20px; }
-@media (max-width:1000px) { #wip-tr-body { grid-template-columns:minmax(0, 1fr); } .wip-tr-left { position:static; } }
-.wip-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
-.wip-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
-.wip-pf-lbl .req { color:#DC3545; } .wip-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
-.wip-pf-input { width:100%; box-sizing:border-box; padding:9px 12px; font-size:14px; font-family:inherit; color:var(--afims-text, #1A1B21);
-    background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
-.wip-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
-.wip-pf-input[readonly], .wip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
-.wip-pf-input.wip-need, .wip-pf-input.wip-need[readonly] { background:var(--afims-surface, #FFFFFF); color:var(--afims-text, #1A1B21); border-color:var(--afims-primary, #0035A9); cursor:pointer; }   /* the account to choose (Debit): white, outlined — it needs an input */
-.wip-pf-input.wip-need::placeholder { color:var(--afims-text-secondary, #5B5E73); opacity:1; }
-.wip-pf-field { margin-bottom:16px; }
-.wip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
-.wip-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
-.wip-pf-row:first-child { border-top:0; }
-.wip-pf-row > div { padding:10px 12px; min-width:0; }
-.wip-pf-head { background:var(--afims-surface-subtle, #F4F7FA); font-size:12px; font-weight:600; color:var(--afims-text-secondary, #5B5E73); border-radius:10px 10px 0 0; }
-.wip-pf-head > div:nth-child(n+2) { text-align:center; }
-.wip-pf-money { display:flex; align-items:center; gap:8px; } .wip-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
-.wip-pf-money .wip-pf-input { text-align:right; }
-.wip-pf-total { background:var(--afims-surface-subtle, #F4F7FA); font-weight:700; border-radius:0 0 10px 10px; }
-.wip-pf-total .lbl { text-align:right; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
-.wip-pf-total .wip-pf-money { justify-content:space-between; }
-.wip-pf-combo { position:relative; }
-.wip-pf-list { display:none; position:absolute; z-index:70; top:calc(100% + 4px); left:0; right:0; background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-.wip-pf-combo.open .wip-pf-list { display:block; }
-.wip-pf-opt { padding:9px 12px; font-size:13px; cursor:pointer; }
-.wip-pf-opt:hover, .wip-pf-opt.active { background:var(--afims-surface-subtle, #F4F7FA); }
-.wip-pf-actions { display:flex; justify-content:flex-end; margin-top:14px; }
-.wip-pf-btn { height:38px; padding:0 24px; border-radius:8px; border:1px solid var(--afims-heading-fill, #000E3E); background:var(--afims-heading-fill, #000E3E);
-    color:var(--afims-pure-white, #FFFFFF); font-size:13px; font-weight:600; font-family:'IBM Plex Sans',sans-serif; cursor:pointer; }
-.wip-pf-btn:hover:not(:disabled) { opacity:.9; } .wip-pf-btn:disabled { opacity:.5; cursor:not-allowed; }
-#wip-tr-print { height:38px; padding:0 16px; font-size:13px; }
-.wip-pf-orig { font-size:12px; color:var(--afims-text-secondary, #5B5E73); line-height:1.7; }
-@media (max-width:900px) { .wip-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
-/* View window: Financials cards */
+
+/* the three cards are buttons: the selected one is outlined and its projects fill the list */
+.wip-card-btn { cursor:pointer;user-select:none; }
+.wip-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9);outline-offset:2px; }
+.wip-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
+
+/* Book / Region filters: searchable dropdowns (the same look as the Construction in Progress page) */
+.wip-fc { position:relative;min-width:230px; }
+.wip-fc input { width:100%;box-sizing:border-box;padding-right:28px; }
+.wip-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;font-size:var(--fs-lg);line-height:1;color:var(--afims-text-secondary, #6b7280);padding:2px 4px; }
+.wip-fc-list { display:none;position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(420px, 90vw);max-height:260px;overflow:auto;
+               background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.wip-fc.open .wip-fc-list { display:block; }
+.wip-fc.wip-fc-right .wip-fc-list { left:auto;right:0; }   /* the last filter opens leftwards so its list stays on screen */
+.wip-fc-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
+.wip-fc-opt:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.wip-fc-opt.active { font-weight:var(--fw-semibold);color:var(--afims-primary, #1d4ed8); }
+.wip-fc-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+
+/* View / Transfer windows: bordered sections of label / value pairs */
+.wip-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
+.wip-card h4 { margin:0 0 10px;font-size:var(--fs-base);font-weight:var(--fw-bold);color:var(--afims-heading-fill, #000E3E); }
+html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
+.wip-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
+.wip-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
+.wip-k-gap { margin-bottom:6px; }
+.wip-v { font-size:var(--fs-base);color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
+@media (max-width:760px) { .wip-grid { grid-template-columns:minmax(0, 1fr); } }
+/* View window: the Financials boxes */
 .wip-fin { display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px; }
 .wip-fin-box { border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface-subtle, #F4F7FA);border-radius:10px;padding:14px;text-align:center; }
-.wip-fin-box span { display:block;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--afims-text-muted, #62657E); }
-.wip-fin-box strong { display:block;margin-top:6px;font-size:15px; }
+.wip-fin-box span { display:block;font-size:var(--fs-2xs);font-weight:var(--fw-semibold);letter-spacing:.06em;color:var(--afims-text-muted, #62657E); }
+.wip-fin-box strong { display:block;margin-top:6px;font-size:var(--fs-lg);color:var(--afims-primary, #0035A9); }
 .wip-fin-green { background:#DCF1E3;border-color:#B6DEC2; }
+.wip-fin-green strong { color:#16A34A; }
 .wip-fin-red { background:#FBE0E2;border-color:#F3BEC3; }
+.wip-fin-red strong { color:#DC2626; }
 @media (max-width:760px) { .wip-fin { grid-template-columns:minmax(0, 1fr); } }
-/* View window */
-.wip-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
-.wip-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
-.wip-v { font-size:13px;color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
-.wip-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
-.wip-card h4 { margin:0 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading-fill, #000E3E); }
-html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
-@media (max-width:760px) { .wip-grid { grid-template-columns:minmax(0, 1fr); } }
 
+/* Transfer window: the MOA at the left, the pro-forma JEV at the right */
+#wip-tr-body { display:grid;grid-template-columns:minmax(0, 5fr) minmax(0, 7fr);gap:18px;align-items:start; }
+.wip-tr-left { position:sticky;top:0; }
+@media (max-width:1000px) { #wip-tr-body { grid-template-columns:minmax(0, 1fr); } .wip-tr-left { position:static; } }
+.wip-tr-msg { margin-bottom:12px;padding:8px 12px;border-radius:8px;font-size:var(--fs-base);color:#B42318;background:#FDECEC;border:1px solid #F5C2C0; }
+.wip-tr-msg.ok, .wip-tr-done { margin-bottom:12px;padding:8px 12px;border-radius:8px;font-size:var(--fs-base);color:#166534;background:#E7F6EC;border:1px solid #BBE5C8; }
+html.afims-dark[data-bs-theme="dark"] .wip-tr-msg { color:#FCA5A5;background:rgba(220,53,69,.18);border-color:rgba(220,53,69,.45); }
+html.afims-dark[data-bs-theme="dark"] :is(.wip-tr-msg.ok, .wip-tr-done) { color:#86EFAC;background:rgba(22,163,74,.18);border-color:rgba(22,163,74,.45); }
+.wip-tr-ref { display:flex;gap:8px;margin:2px 0 6px;align-items:center; }
+.wip-tr-ref .wip-pf-input { flex:1;font-weight:var(--fw-semibold); }
+.wip-tr-ref-msg { text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px; }
+.wip-tr-ref-msg.err { color:#B42318; }
+.wip-tr-ref-msg.ok { color:#166534; }
+.wip-tr-doc { display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:6px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;font-size:var(--fs-base); }
+.wip-tr-doc a { color:var(--afims-primary, #0035A9);font-weight:var(--fw-semibold);text-decoration:none; }
+.wip-tr-pv { border:0;background:none;padding:0;margin-right:10px;cursor:pointer;color:var(--afims-primary, #0035A9);font-weight:var(--fw-semibold);font-size:var(--fs-base); }
+.wip-tr-preview { display:flex;align-items:center;justify-content:center;min-height:300px;height:52vh;border:1px dashed var(--afims-border-strong, #C9D3DE);border-radius:10px;background:var(--afims-surface, #fff);overflow:hidden;text-align:center;font-size:var(--fs-base);color:var(--afims-text-muted, #62657E); }
+.wip-tr-preview img { max-width:100%;max-height:100%;object-fit:contain; }
+.wip-tr-preview iframe { width:100%;height:100%;border:0; }
+.wip-tr-preview .wip-pv-msg { padding:20px; }
+
+/* the pro-forma card: the same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Submit) */
+.wip-pf-title { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin:0 0 14px; }
+.wip-pf-field { margin-bottom:16px; }
+.wip-pf-lbl { display:block;margin:0 0 6px;font-size:var(--fs-sm);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
+.wip-pf-lbl .req { color:#DC3545; }
+.wip-pf-lbl .opt { font-weight:var(--fw-normal);text-transform:none;letter-spacing:0;color:var(--afims-text-muted, #62657E); }
+.wip-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+textarea.wip-pf-input { resize:vertical; }
+.wip-pf-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
+.wip-pf-input[readonly], .wip-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
+/* the account to choose (Debit): white and outlined while it still needs an input */
+.wip-pf-input.wip-need, .wip-pf-input.wip-need[readonly] { background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);border-color:var(--afims-primary, #0035A9);cursor:pointer; }
+.wip-pf-input.wip-need::placeholder { color:var(--afims-text-secondary, #5B5E73);opacity:1; }
+#wip-tr-debit { cursor:pointer; }
+.wip-pf-tbl { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;overflow:visible; }
+.wip-pf-row { display:grid;grid-template-columns:minmax(0, 1fr) 190px 190px;align-items:center;border-top:1px solid var(--afims-border, #E4ECF2); }
+.wip-pf-row:first-child { border-top:0; }
+.wip-pf-row > div { padding:10px 12px;min-width:0; }
+.wip-pf-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #5B5E73);border-radius:10px 10px 0 0; }
+.wip-pf-head > div:nth-child(n+2) { text-align:center; }
+.wip-pf-money { display:flex;align-items:center;gap:8px; }
+.wip-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
+.wip-pf-money .wip-pf-input { text-align:right; }
+.wip-pf-total { background:var(--afims-surface-subtle, #F4F7FA);font-weight:var(--fw-bold);border-radius:0 0 10px 10px; }
+.wip-pf-total .lbl { text-align:right;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:var(--ls-wide); }
+.wip-pf-total .wip-pf-money { justify-content:space-between; }
+.wip-pf-combo { position:relative; }
+.wip-pf-list { display:none;position:absolute;z-index:70;top:calc(100% + 4px);left:0;right:0;background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.wip-pf-combo.open .wip-pf-list { display:block; }
+.wip-pf-opt { padding:9px 12px;font-size:var(--fs-base);cursor:pointer; }
+.wip-pf-opt:hover, .wip-pf-opt.active { background:var(--afims-surface-subtle, #F4F7FA); }
+.wip-pf-actions { display:flex;justify-content:flex-end;margin-top:14px; }
+#wip-tr-print { height:38px;padding:0 16px;margin-right:8px;font-size:var(--fs-base); }
+.wip-pf-btn { height:38px;padding:0 24px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);
+    color:var(--afims-pure-white, #FFFFFF);font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.wip-pf-btn:hover:not(:disabled) { opacity:.9; }
+.wip-pf-btn:disabled { opacity:.5;cursor:not-allowed; }
+@media (max-width:900px) { .wip-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
 </style>
 
-<div id="wip-root" class="nha-root">
+<div id="wip-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -157,22 +156,22 @@ html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
     <div class="nha-tabs no-print" id="wip-tabs"></div>
 
     <!-- ── CARDS of the selected category (GET /infra-iar/wip-summary?account=) ── -->
-    <div class="nha-summary no-print" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
-        <div class="nha-sc nha-sc-navy wip-card-btn" id="wip-cardbox-ongoing" data-status="ongoing" role="button" tabindex="0" title="Show the projects still in this category">
+    <div class="nha-summary nha-summary-3 no-print">
+        <div class="nha-sc nha-sc-plain wip-card-btn" id="wip-cardbox-ongoing" data-status="ongoing" role="button" tabindex="0" title="Show the projects still in this category">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">On Going Projects</div>
                 <div class="nha-sc-val" id="wip-card-ongoing">—</div>
             </div></div>
             <p class="nha-kpi-sub">Work in process in this category</p>
         </div>
-        <div class="nha-sc nha-sc-amber wip-card-btn" id="wip-cardbox-transfer" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
+        <div class="nha-sc nha-sc-plain wip-card-btn" id="wip-cardbox-transfer" data-status="transfer" role="button" tabindex="0" title="Show the projects whose SWA percentage is 90% or more, with the MOA uploaded, that are to be transferred or whose transfer JEV is waiting for approval">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">For Transfer</div>
                 <div class="nha-sc-val" id="wip-card-transfer">—</div>
             </div></div>
             <p class="nha-kpi-sub">SWA 90% or more and MOA uploaded, until the transfer JEV is approved</p>
         </div>
-        <div class="nha-sc nha-sc-green wip-card-btn" id="wip-cardbox-completed" data-status="completed" role="button" tabindex="0" title="Show the transferred (and 100% paid) projects">
+        <div class="nha-sc nha-sc-plain wip-card-btn" id="wip-cardbox-completed" data-status="completed" role="button" tabindex="0" title="Show the transferred (and 100% paid) projects">
             <div class="nha-sc-top"><div>
                 <div class="nha-sc-label">Completed Project</div>
                 <div class="nha-sc-val" id="wip-card-completed">—</div>
@@ -219,13 +218,13 @@ html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
                         <th>LOCATION</th>
                         <th>CONTRACTOR</th>
                         <th>CONTRACT</th>
-                        <th style="text-align:right;">ORIGINAL CONTRACT <br> COST</th>
-                        <th style="text-align:right;">VARIATION <br> ORDER</th>
-                        <th style="text-align:right;">REVISED CONTRACT <br> COST</th>
+                        <th>ORIGINAL CONTRACT <br> COST</th>
+                        <th>VARIATION <br> ORDER</th>
+                        <th>REVISED CONTRACT <br> COST</th>
                         <th>PHYSICAL <br> ACCOMPLISHMENT</th>
-                        <th style="text-align:right;">AMOUNT <br> PAID</th>
+                        <th>AMOUNT <br> PAID</th>
                         <th>PERCENTAGE OF <br> COMPLETION</th>
-                        <th style="text-align:right;">UNBILLED <br> AMOUNT</th>
+                        <th>UNBILLED <br> AMOUNT</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -256,7 +255,7 @@ html.afims-dark[data-bs-theme="dark"] .wip-card h4 { color:#FFFFFF; }
 
     <!-- ── TRANSFER TO MI/PED (pro-forma reclassification JEV) ── -->
     <div class="nha-overlay" id="wip-tr-overlay">
-        <div class="nha-modal u-modal-lg">
+        <div class="nha-modal u-modal-full">
             <div class="nha-modal-hdr">
                 <h3>Transfer to MI/PED — Pro-forma JEV</h3>
                 <button type="button" class="nha-modal-close" id="wip-tr-close" aria-label="Close">&times;</button>
@@ -290,10 +289,10 @@ const wip_dash  = v => (v === null || v === undefined || v === '') ? '—' : wip
 const wip_money = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const wip_pct   = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
 function wip_signed(v) { v = Number(v) || 0; return (v > 0 ? '+' : (v < 0 ? '−' : '')) + wip_money(Math.abs(v)); }
-function wip_voClass(v) { v = Number(v) || 0; return v > 0 ? ' pos' : (v < 0 ? ' neg' : ''); }
+function wip_voClass(v) { v = Number(v) || 0; return v > 0 ? ' nha-text-success u-font-semibold' : (v < 0 ? ' nha-text-danger u-font-semibold' : ''); }   // a variation order: + green, − red
 function wip_bar(p) {
     const n = Math.max(0, Math.min(100, Number(p) || 0));
-    return `<span class="wip-bar${(Number(p) || 0) >= 100 ? ' done' : ''}"><i style="width:${n}%"></i></span>${wip_pct(p)}`;
+    return `<span class="fims-coverage-bar"><span class="fims-coverage-fill fims-progress-fill d-block${(Number(p) || 0) >= 100 ? ' success' : ''}" style="width:${n}%"></span></span>${wip_pct(p)}`;
 }
 
 /* the three cards: On Going Projects / For Transfer / Completed Project */
@@ -471,26 +470,26 @@ function wip_render0(rows, error) {
         <td>${wip_dash(r.location)}</td>
         <td>${wip_dash(r.contractor)}</td>
         <td>${wip_dash(r.contract)}</td>
-        <td class="wip-num">${wip_money(r.original_contract_cost)}</td>
-        <td class="wip-num"><span class="wip-vo${wip_voClass(r.variation_order)}">${wip_signed(r.variation_order)}</span></td>
-        <td class="wip-num"><strong>${wip_money(r.contract_cost)}</strong></td>
-        <td style="white-space:nowrap;">${wip_bar(r.accomplishment)}</td>
-        <td class="wip-num">${wip_money(r.amount_paid)}</td>
-        <td style="white-space:nowrap;">${wip_bar(r.percent_completion)}</td>
-        <td class="wip-num">${wip_money(r.unbilled_amount)}</td>
-        <td style="white-space:nowrap;">
-            <div class="wip-menu">
-                <button type="button" class="wip-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="wip_toggleMenu(this)">
+        <td class="u-text-right u-nowrap">${wip_money(r.original_contract_cost)}</td>
+        <td class="u-text-right u-nowrap"><span class="${wip_voClass(r.variation_order).trim()}">${wip_signed(r.variation_order)}</span></td>
+        <td class="u-text-right u-nowrap"><strong>${wip_money(r.contract_cost)}</strong></td>
+        <td class="u-nowrap">${wip_bar(r.accomplishment)}</td>
+        <td class="u-text-right u-nowrap">${wip_money(r.amount_paid)}</td>
+        <td class="u-nowrap">${wip_bar(r.percent_completion)}</td>
+        <td class="u-text-right u-nowrap">${wip_money(r.unbilled_amount)}</td>
+        <td class="u-nowrap">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="wip_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="wip-menu-drop">
-                    <button type="button" class="wip-menu-item" onclick="wip_closeMenus();wip_view(${i})">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="wip_closeMenus();wip_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="wip-menu-divider"></div>
-                    <button type="button" class="wip-menu-item" onclick="wip_closeMenus();wip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + wip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
+                    ${(Number(r.accomplishment) >= 90 && r.reference_number) || r.transfer_jev_no ? `<div class="nha-menu-divider"></div>
+                    <button type="button" class="nha-menu-item" onclick="wip_closeMenus();wip_transfer(${i})" title="${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred as ' : 'Waiting for the approval of ') + wip_esc(r.transfer_jev_no) : 'The SWA percentage reached 90% and the MOA is uploaded'}">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4-4m-4 4l4 4"/></svg>
                         ${r.transfer_jev_no ? (r.transfer_approved ? 'Transferred — ' : 'For approval — ') + wip_esc(r.transfer_jev_no) : 'Transfer to MI/PED'}
                     </button>` : ''}
@@ -518,7 +517,7 @@ function wip_goTo(p) { if (p < 1) return; wip_page = p; wip_load(); }
 
 /* ── Actions menu ── */
 function wip_toggleMenu(btn) {
-    const drop = btn.closest('.wip-menu').querySelector('.wip-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     wip_closeMenus();
     if (isOpen) return;
@@ -529,10 +528,10 @@ function wip_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function wip_closeMenus() {
-    document.querySelectorAll('.wip-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.wip-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#wip-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#wip-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.wip-menu')) wip_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#wip-root .nha-tools-menu')) wip_closeMenus(); });
 window.addEventListener('scroll', wip_closeMenus, true);
 
 /* ── View window ── */
@@ -553,7 +552,7 @@ function wip_view(i) {
         </div></div>
         <div class="wip-card"><h4>Contract Cost</h4><div class="wip-grid">
             ${kv('Original Contract Cost', wip_money(r.original_contract_cost))}
-            ${kv('Variation Order', '<span class="wip-vo' + wip_voClass(r.variation_order) + '">' + wip_signed(r.variation_order) + '</span>')}
+            ${kv('Variation Order', '<span class="' + wip_voClass(r.variation_order).trim() + '">' + wip_signed(r.variation_order) + '</span>')}
             ${kv('Revised Contract Cost', '<strong>' + wip_money(r.contract_cost) + '</strong>')}
             ${kv('Physical Accomplishment', wip_bar(r.accomplishment))}${kv('Amount Paid', wip_money(r.amount_paid))}
             ${kv('Percentage of Completion', wip_bar(r.percent_completion))}${kv('Unbilled Amount', wip_money(r.unbilled_amount))}
@@ -561,17 +560,17 @@ function wip_view(i) {
             ${kv('Contract Duration', wip_dash(r.contract_duration))}
         </div></div>
         <div class="wip-card"><h4>Statement of Work Accomplishments</h4>
-            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Description</th><th style="text-align:right;">Cost</th><th style="text-align:right;">% Accomplishment</th></tr></thead>
-            <tbody>${items.map(it => `<tr><td style="white-space:pre-wrap;">${wip_esc(it.description)}</td><td class="wip-num">${wip_money(it.cost)}</td><td class="wip-num">${wip_pct(it.accomplishment_pct)}</td></tr>`).join('')}</tbody>
-            <tfoot><tr><td style="text-align:right;">Total</td><td class="wip-num">${wip_money(r.items_cost)}</td><td class="wip-num">${wip_pct(r.accomplishment)}</td></tr></tfoot></table></div>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Description</th><th class="u-text-right">Cost</th><th class="u-text-right">% Accomplishment</th></tr></thead>
+            <tbody>${items.map(it => `<tr><td class="wip-pre">${wip_esc(it.description)}</td><td class="u-text-right u-nowrap">${wip_money(it.cost)}</td><td class="u-text-right u-nowrap">${wip_pct(it.accomplishment_pct)}</td></tr>`).join('')}</tbody>
+            <tfoot><tr><td class="u-text-right">Total</td><td class="u-text-right u-nowrap">${wip_money(r.items_cost)}</td><td class="u-text-right u-nowrap">${wip_pct(r.accomplishment)}</td></tr></tfoot></table></div>
         </div>
         <div class="wip-card"><h4>Financials</h4><div class="wip-fin">
-            <div class="wip-fin-box"><span>CONTRACT COST</span><strong style="color:#0035A9;">₱${wip_money(r.contract_cost)}</strong></div>
-            <div class="wip-fin-box wip-fin-green"><span>BILLING PROGRESS</span><strong id="wip-bill-total" style="color:#16A34A;">₱0.00</strong></div>
-            <div class="wip-fin-box wip-fin-red"><span>UNBILLED AMOUNT</span><strong id="wip-bill-unbilled" style="color:#DC2626;">₱${wip_money(r.contract_cost)}</strong></div>
+            <div class="wip-fin-box"><span>CONTRACT COST</span><strong>₱${wip_money(r.contract_cost)}</strong></div>
+            <div class="wip-fin-box wip-fin-green"><span>BILLING PROGRESS</span><strong id="wip-bill-total">₱0.00</strong></div>
+            <div class="wip-fin-box wip-fin-red"><span>UNBILLED AMOUNT</span><strong id="wip-bill-unbilled">₱${wip_money(r.contract_cost)}</strong></div>
         </div></div>
-        <div class="wip-card"><h4>Billing Progress <small style="font-weight:400;color:var(--afims-text-muted,#62657E);">&nbsp;Recognised through a Disbursement Voucher or an approved JEV</small></h4>
-            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Date</th><th>JEV Number</th><th>JEV Status</th><th style="text-align:right;">Billed</th><th style="text-align:right;">Running Total</th><th>Particulars</th></tr></thead>
+        <div class="wip-card"><h4>Billing Progress <small class="u-font-normal u-text-muted">&nbsp;Recognised through a Disbursement Voucher or an approved JEV</small></h4>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Date</th><th>JEV Number</th><th>JEV Status</th><th class="u-text-right">Billed</th><th class="u-text-right">Running Total</th><th>Particulars</th></tr></thead>
             <tbody id="wip-bill-body"><tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody></table></div>
         </div>`;
     wip_$('wip-overlay').classList.add('open');
@@ -587,7 +586,7 @@ async function wip_loadBilling(r) {
         const e = json.data.entries || [], billed = Number(json.data.billed || 0), cost = Number(r.contract_cost || 0);
         wip_$('wip-bill-total').textContent = '₱' + wip_money(billed);
         wip_$('wip-bill-unbilled').textContent = '₱' + wip_money(Math.max(0, cost - billed));
-        body.innerHTML = e.length ? e.map(x => `<tr><td style="white-space:nowrap;">${wip_dash(x.date)}</td><td>${wip_dash(x.jev_no)}</td><td>${wip_dash(x.jev_status)}</td><td class="wip-num">${wip_money(x.billed)}</td><td class="wip-num">${wip_money(x.running_total)}</td><td><strong>${wip_esc(x.label)}</strong>${x.particulars ? ' — ' + wip_esc(x.particulars) : ''}</td></tr>`).join('')
+        body.innerHTML = e.length ? e.map(x => `<tr><td class="u-nowrap">${wip_dash(x.date)}</td><td>${wip_dash(x.jev_no)}</td><td>${wip_dash(x.jev_status)}</td><td class="u-text-right u-nowrap">${wip_money(x.billed)}</td><td class="u-text-right u-nowrap">${wip_money(x.running_total)}</td><td><strong>${wip_esc(x.label)}</strong>${x.particulars ? ' — ' + wip_esc(x.particulars) : ''}</td></tr>`).join('')
             : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No billing progress entries yet.</span></div></td></tr>';
     } catch (err) {
         body.innerHTML = '<tr><td colspan="6">' + wip_esc(err.message) + '</td></tr>';
@@ -657,17 +656,17 @@ async function wip_trSaveRef(d) {
     if (!el) return true;
     const v = el.value.trim();
     if (v === String(d.reference_number || '')) return true;
-    if (!v) { msg.textContent = 'Enter the reference number.'; msg.style.color = '#B42318'; return false; }
+    if (!v) { msg.textContent = 'Enter the reference number.'; msg.className = 'wip-k wip-tr-ref-msg err'; return false; }
     try {
         const res  = await fetch(`${WIP_API}/reference-save?id=${encodeURIComponent(d.id)}`, { method: 'POST', credentials: 'same-origin', headers: wip_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ reference_number: v }) });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'Failed to save.');
         d.reference_number = v;
-        msg.textContent = 'Saved.'; msg.style.color = '#166534';
+        msg.textContent = 'Saved.'; msg.className = 'wip-k wip-tr-ref-msg ok';
         wip_load();
         return true;
     } catch (e) {
-        msg.textContent = e.message; msg.style.color = '#B42318';
+        msg.textContent = e.message; msg.className = 'wip-k wip-tr-ref-msg err';
         return false;
     }
 }
@@ -676,8 +675,8 @@ function wip_trMoa(d) {
     const left = document.createElement('div');
     left.className = 'wip-tr-left';
     left.innerHTML = '<div class="wip-card"><h4>MOA / Transfer</h4>'
-        + '<div class="wip-k">Reference Number (Project Code)</div><div class="wip-tr-ref"><input type="text" id="wip-tr-ref" class="wip-pf-input" maxlength="100" value="' + wip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="wip-tr-ref-save">Save</button>') + '</div><div id="wip-tr-ref-msg" class="wip-k" style="text-transform:none;letter-spacing:0;min-height:16px;margin-bottom:8px;"></div>'
-        + '<div class="wip-k" style="margin-bottom:6px;">Documents</div>'
+        + '<div class="wip-k">Reference Number (Project Code)</div><div class="wip-tr-ref"><input type="text" id="wip-tr-ref" class="wip-pf-input" maxlength="100" value="' + wip_esc(d.reference_number || '') + '"' + (d.transfer ? ' readonly' : '') + '>' + (d.transfer ? '' : '<button type="button" class="nha-btn-act" id="wip-tr-ref-save">Save</button>') + '</div><div id="wip-tr-ref-msg" class="wip-k wip-tr-ref-msg"></div>'
+        + '<div class="wip-k wip-k-gap">Documents</div>'
         + (docs.length ? docs.map((a, k) => { const m = a.file_meta || {}, url = m.view_url || m.link || ''; return '<div class="wip-tr-doc"><span>' + wip_esc(m.document_name || 'Document') + '</span><span>' + (url ? '<button type="button" class="wip-tr-pv" data-k="' + k + '">Preview</button><a href="' + wip_esc(url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</span></div>'; }).join('')
                        : '<div class="wip-v">No document uploaded.</div>')
         + '</div><div id="wip-tr-preview" class="wip-tr-preview"><div class="wip-pv-msg">Choose a document to preview it here.</div></div>';
@@ -694,7 +693,7 @@ function wip_trOpen(d) {
         <div class="wip-card"><h4>Project</h4><div class="wip-grid">
             <div><div class="wip-k">SWA No. / RFA No.</div><div class="wip-v">${wip_esc(d.swa_number)} / ${wip_dash(d.rfa_number)}</div></div>
             <div><div class="wip-k">Name of Project</div><div class="wip-v">${wip_dash(d.project_name)}</div></div>
-            <div><div class="wip-k">SWA Percentage (Physical Accomplishment)</div><div class="wip-v">${wip_bar(d.percent_completion)} <span style="color:var(--afims-text-muted,#62657E);">(paid ${f(d.amount_paid)})</span></div></div>
+            <div><div class="wip-k">SWA Percentage (Physical Accomplishment)</div><div class="wip-v">${wip_bar(d.percent_completion)} <span class="u-text-muted">(paid ${f(d.amount_paid)})</span></div></div>
         </div></div>
         <div class="wip-card">
             <div class="wip-pf-title">Pro-forma JEV — reclassification / transfer</div>
@@ -702,12 +701,12 @@ function wip_trOpen(d) {
             <div class="wip-pf-field"><label class="wip-pf-lbl">Book <span class="req">*</span></label>
                 <select class="wip-pf-input" disabled tabindex="-1"><option>${wip_esc(d.book_name || '')}</option></select></div>
             <div class="wip-pf-field"><label class="wip-pf-lbl" for="wip-tr-part">Particulars <span class="opt">(optional)</span></label>
-                <textarea id="wip-tr-part" class="wip-pf-input" rows="3" style="resize:vertical;"></textarea></div>
+                <textarea id="wip-tr-part" class="wip-pf-input" rows="3"></textarea></div>
             <div class="wip-pf-tbl">
                 <div class="wip-pf-row wip-pf-head"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div></div>
                 <div class="wip-pf-row">
                     <div><div class="wip-pf-combo" id="wip-tr-combo">
-                        <input type="text" id="wip-tr-debit" class="wip-pf-input" placeholder="Select the new account (Debit)" autocomplete="off" readonly style="cursor:pointer;">
+                        <input type="text" id="wip-tr-debit" class="wip-pf-input" placeholder="Select the new account (Debit)" autocomplete="off" readonly>
                         <div class="wip-pf-list">${d.debit_accounts.map(a => `<div class="wip-pf-opt" data-code="${wip_esc(a.account_code)}">${wip_esc(a.account_code)} - ${wip_esc(a.account_title)}</div>`).join('')}</div>
                     </div></div>
                     <div class="wip-pf-money"><span>₱</span><input type="text" inputmode="decimal" id="wip-tr-amount" class="wip-pf-input" value="${f(d.amount)}"></div>
@@ -722,7 +721,7 @@ function wip_trOpen(d) {
                     <div class="wip-pf-money"><span>₱</span><b id="wip-tr-td">${f(d.amount)}</b></div><div class="wip-pf-money"><span>₱</span><b id="wip-tr-tc">${f(d.amount)}</b></div></div>
             </div>
             <div class="wip-pf-actions">
-                <button type="button" class="nha-btn-act" style="margin-right:8px;" id="wip-tr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                <button type="button" class="nha-btn-act" id="wip-tr-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                 <button type="button" class="wip-pf-btn" id="wip-tr-save">Submit</button>
             </div>
         </div>`;

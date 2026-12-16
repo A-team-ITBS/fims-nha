@@ -16,187 +16,238 @@ try {
 <script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
+/* Property Records — only what nha-fims.css has no class for. From nha-fims.css: the category cards (nha-cat-grid, nha-cat-card,
+   nha-cat-card-name / -val / -sub; plain border: nha-sc-plain; the picked look is set per card from JS), the section title
+   (nha-sec-title), the Actions menu (nha-tools-menu, nha-tools-dropdown, nha-menu-item; dark through nha-tools-dark on the
+   root), the JEV status pill (nha-jev-st), the schedule / pro-forma split of Create JEV and its zoom buttons (nha-split
+   nha-split-7-5, nha-split-panel, nha-zoom), and the u-* utilities (u-text-center, u-text-right, u-nowrap, u-font-*,
+   u-text-sm). The colours with no matching token (the red / green amounts, the status badges, the notes) are this page's own.
+   The printed reports (window.open / the schedule's srcdoc) keep their own CSS further down. */
 
-    .prp-jst { display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#DCF1E3;color:#166534; }
-    .prp-jst.pend { background:#FEF3C7;color:#92400E; }
-    /* category cards (one per GL code) */
-    .prp-sec-title { margin:6px 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading, #000E3E);display:flex;align-items:center;gap:8px; }
-    .prp-sec-title::before { content:'';width:4px;height:15px;border-radius:2px;background:var(--afims-primary, #0035A9); }
-    .prp-cats { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:20px; }
-    @media (max-width:1400px) { .prp-cats { grid-template-columns:repeat(4,minmax(0,1fr)); } }
-    @media (max-width:1100px) { .prp-cats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-    @media (max-width:760px)  { .prp-cats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    .prp-cat .val { overflow-wrap:anywhere; }
-    .prp-cat { cursor:pointer;padding:14px 16px;border:1px solid var(--afims-border, #E4ECF2);border-left:4px solid var(--afims-primary, #0035A9);border-radius:10px;
-        background:var(--afims-surface, #FFFFFF);box-shadow:0 1px 2px rgba(15,32,69,.05);transition:box-shadow .15s, border-color .15s, background .15s; }
-    .prp-cat:hover { box-shadow:0 4px 12px rgba(15,32,69,.10); }
-    .prp-cat.active { background:var(--afims-primary-soft, #E6EBF6);border-color:var(--afims-primary, #0035A9); }
-    .prp-cat .gl { font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;color:var(--afims-primary-text, #0035A9); }
-    .prp-cat .nm { margin:0 0 6px;font-size:12px;font-weight:600;line-height:1.35;color:var(--afims-text, #1A1B21); }
-    .prp-cat .val { font-size:18px;font-weight:700;color:var(--afims-heading, #000E3E);font-variant-numeric:tabular-nums; }
-    .prp-cat .sub { margin-top:2px;font-size:11px;color:var(--afims-text-muted, #62657E); }
-    .nha-root .nha-sc.prp-clickable { cursor:pointer; }
-    .nha-root .nha-sc.prp-clickable.active { outline:2px solid var(--afims-primary, #0035A9);outline-offset:-2px; }
+/* the hidden attribute always hides (several boxes here set their own display) */
+#prp-root [hidden] { display:none !important; }
+/* small layout helpers of this page */
+#prp-root .prp-w-full { width:100%; }
+#prp-root .prp-mb-4 { margin-bottom:4px; }   #prp-root .prp-mb-8 { margin-bottom:8px; }
+#prp-root .prp-mb-12 { margin-bottom:12px; } #prp-root .prp-mb-14 { margin-bottom:14px; }
+#prp-root .prp-mt-12 { margin-top:12px; }    #prp-root .prp-mr-6 { margin-right:6px; }
+#prp-root .prp-click { cursor:pointer; }
+#prp-root .prp-req { color:#DC3545; }
+#prp-root textarea.prp-ta { width:100%;height:auto;padding:8px 10px; }
+#prp-root .prp-bar-end { display:flex;justify-content:flex-end;margin-bottom:8px; }
 
-    table.prp-reg.nha-tbl { min-width:2700px; }
-    table.prp-reg.prp-don.nha-tbl { width:1920px;min-width:100%;table-layout:fixed; }   /* the donated assets register: the same width for every column on every page (in px, so a narrow screen scrolls sideways, like the property register); a long text wraps inside its column */
-    /* the header: the general table rule keeps it on ONE line (nowrap) — here it wraps at its spaces inside its column, so it never runs into the next one */
-    table.prp-don.nha-tbl thead th { white-space:normal;overflow-wrap:break-word;word-break:normal;padding:11px 8px;line-height:1.35; }
-    /* the amounts stay whole (₱62,955.00 never breaks in two lines) */
-    table.prp-don td.prp-money, table.prp-don td.prp-money strong { white-space:nowrap;overflow-wrap:normal;word-break:normal; }
-    table.prp-don th, table.prp-don td { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
-    table.prp-don a.prp-doc { color:var(--afims-primary, #0035A9);font-weight:600;text-decoration:none; }
-    table.prp-don a.prp-doc:hover { text-decoration:underline; }
-    table.prp-don td.prp-desc { text-align:left; }
-    table.prp-don code.nha-code { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
-    table.prp-reg.nha-tbl thead th { text-align:center;vertical-align:middle;line-height:1.35; }
-    table.prp-reg.nha-tbl thead th .fx { display:block;font-size:10px;font-weight:400;opacity:.8;text-transform:none; }
-    table.prp-reg.nha-tbl tfoot td { padding:11px 12px;font-weight:700;font-size:13px;white-space:nowrap;background:var(--afims-surface-subtle, #F4F7FA);border-top:2px solid var(--afims-border, #E4ECF2); }
-    table.prp-reg.nha-tbl tr.prp-grp td { padding:12px 10px;font-weight:700;font-size:13px;color:var(--afims-heading, #000E3E);background:var(--afims-surface-2, #F1F5F9);border-top:1px solid var(--afims-border, #E4ECF2); }
-    /* ── Actions dropdown (same menu as the Memo Requests list) ── */
-    .prp-menu { position:relative;display:inline-block; }
-    .prp-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-        border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif;transition:all .15s; }
-    .prp-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA);border-color:var(--afims-text-disabled, #A9AAB8); }
-    .prp-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-    .prp-menu-drop { display:none;position:fixed;min-width:170px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;
-        box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-    .prp-menu-drop.open { display:block; }
-    .prp-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-        border:none;background:none;width:100%;text-align:left;transition:background .1s;font-family:'IBM Plex Sans',sans-serif; }
-    .prp-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-    .prp-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
+/* the register (Property Records) and the donated assets register: wide, they scroll sideways */
+table.prp-reg.nha-tbl { min-width:2700px; }
+#prp-root table.prp-reg tbody td { vertical-align:top; }
+table.prp-reg.nha-tbl thead th { text-align:center;vertical-align:middle;line-height:1.35; }
+table.prp-reg.nha-tbl thead th .fx { display:block;font-size:var(--fs-2xs);font-weight:var(--fw-normal);opacity:.8;text-transform:none; }
+#prp-root table.prp-reg thead th.prp-th-basis { text-align:left;padding-left:16px; }
+table.prp-reg.nha-tbl tfoot td { padding:11px 12px;font-weight:var(--fw-bold);font-size:var(--fs-base);white-space:nowrap;background:var(--afims-surface-subtle, #F4F7FA);border-top:2px solid var(--afims-border, #E4ECF2); }
+table.prp-reg.nha-tbl tr.prp-grp td { padding:12px 10px;font-weight:var(--fw-bold);font-size:var(--fs-base);color:var(--afims-heading, #000E3E);background:var(--afims-surface-2, #F1F5F9);border-top:1px solid var(--afims-border, #E4ECF2); }
+/* the register's column widths */
+#prp-root .prp-mw-110 { min-width:110px; } #prp-root .prp-mw-120 { min-width:120px; } #prp-root .prp-mw-130 { min-width:130px; }
+#prp-root .prp-mw-150 { min-width:150px; } #prp-root .prp-mw-160 { min-width:160px; } #prp-root .prp-mw-170 { min-width:170px; }
+#prp-root .prp-mw-320 { min-width:320px; }
+#prp-root .prp-w-36 { width:36px; } #prp-root .prp-w-56 { width:56px; } #prp-root .prp-w-90 { width:90px; }
+/* the donated assets register: the same width for every column on every page (in px, so a narrow screen scrolls sideways); a long text wraps inside its column */
+table.prp-reg.prp-don.nha-tbl { width:1920px;min-width:100%;table-layout:fixed; }
+table.prp-don col:nth-child(1) { width:150px; } table.prp-don col:nth-child(2) { width:300px; } table.prp-don col:nth-child(3) { width:110px; }
+table.prp-don col:nth-child(4) { width:170px; } table.prp-don col:nth-child(5) { width:160px; } table.prp-don col:nth-child(n+6):nth-child(-n+9) { width:140px; }
+table.prp-don col:nth-child(10) { width:130px; } table.prp-don col:nth-child(11) { width:110px; } table.prp-don col:nth-child(12) { width:120px; }
+table.prp-don col:nth-child(13) { width:110px; }
+/* the header wraps at its spaces inside its column (the general table rule keeps it on one line), so it never runs into the next one */
+table.prp-don.nha-tbl thead th { white-space:normal;overflow-wrap:break-word;word-break:normal;padding:11px 8px;line-height:1.35; }
+table.prp-don th, table.prp-don td { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
+table.prp-don td.prp-money, table.prp-don td.prp-money strong { white-space:nowrap;overflow-wrap:normal;word-break:normal; }   /* ₱62,955.00 never breaks in two lines */
+table.prp-don a.prp-doc { color:var(--afims-primary, #0035A9);font-weight:var(--fw-semibold);text-decoration:none; }
+table.prp-don a.prp-doc:hover { text-decoration:underline; }
+table.prp-don td.prp-desc { text-align:left; }
+table.prp-don code.nha-code { white-space:normal;overflow-wrap:anywhere;word-break:break-word; }
+#prp-root table.prp-don td.prp-wrap { white-space:normal; }
+/* cells */
+.prp-money { text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
+#prp-root .prp-red { color:#dc2626; }
+#prp-root .prp-green { color:#16a34a;font-weight:var(--fw-bold); }
+#prp-root .prp-rmk { font-style:italic; }
+.prp-na { color:#94a3b8; }
+.prp-stk { margin:2px 0; }
+.prp-sub { margin-top:2px;font-size:var(--fs-xs);color:var(--afims-text-muted, #62657E); }
+.prp-pl { float:left; }                                  /* the peso sign sits at the left of an amount cell */
+/* a status badge: its colour comes from the row (--prp-bdg, set per badge) */
+.nha-root .nha-bdg.prp-bdg { color:var(--prp-bdg);background:color-mix(in srgb, var(--prp-bdg) 14%, #fff);white-space:nowrap; }
+.nha-root .nha-bdg.prp-bdg-np { color:#B45309;background:#FEF3C7;white-space:normal; }   /* "Not a property record" */
+.nha-root .nha-bdg.prp-cat-bdg { background:var(--afims-primary-soft, #E6EBF6);color:var(--afims-primary, #0035A9);white-space:nowrap; }
 
-    /* ── Details modal (same design as the Memo Request details) ── */
-    .prp-md-ov { display:none;position:fixed;inset:0;z-index:9060;padding:16px;box-sizing:border-box;align-items:center;justify-content:center;background:rgba(15,32,69,.55);font-family:'IBM Plex Sans',sans-serif; }
-    .prp-md-ov.open { display:flex; }
-    .prp-md { display:flex;flex-direction:column;max-height:100%;overflow:hidden;border-radius:14px;background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text, #1A1B21);box-shadow:0 24px 64px rgba(0,0,0,.35); }
-    .prp-md-hdr { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:var(--afims-heading-fill, #000E3E);color:#fff; }
-    .prp-md-title { margin:0;font-size:15px;font-weight:600;color:inherit; }
-    .prp-md-ref { margin-left:8px;font-family:'IBM Plex Mono',monospace;font-weight:600;letter-spacing:.02em;color:#C7D4F5; }
-    .prp-md-status { margin-left:12px;vertical-align:1px; }
-    .prp-md-close { width:30px;height:30px;font-size:20px;line-height:1;color:#fff;cursor:pointer;border-radius:8px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25); }
-    .prp-md-close:hover { background:rgba(255,255,255,.22); }
-    .prp-md-body { padding:18px 20px 6px;overflow-y:auto; }
-    .prp-md-card { margin-bottom:14px;padding:14px 18px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:12px; }
-    .prp-md-card-title { margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--afims-text-secondary, #475569); }
-    .prp-md-row { display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;align-items:baseline;padding:4px 0;font-size:13px; }
-    .prp-md-k { font-weight:600;color:var(--afims-text-secondary, #475569); }
-    .prp-md-v { overflow-wrap:anywhere; }
-    .prp-md-muted { color:#8A94A6; }
-    .prp-md-code { display:inline-block;padding:2px 7px;font:600 11px/1.4 'IBM Plex Mono',monospace;color:#1D4ED8;background:var(--afims-surface, #FFFFFF);border:1px solid #E6EBF6;border-radius:4px; }
-    .prp-md-num { font:700 13px/1.4 'IBM Plex Mono',monospace;letter-spacing:.02em; }
-    .prp-md-sub { margin-top:2px;font-size:11.5px;color:#8A94A6; }
-    .prp-md-tblwrap { overflow-x:auto;border:1px solid var(--afims-border, #E4ECF2);border-radius:10px; }
-    .prp-md-tbl { width:100%;border-collapse:collapse;font-size:12.5px; }
-    .prp-md-tbl th { padding:9px 12px;text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:var(--afims-text-secondary, #475569);background:var(--afims-surface-subtle, #F4F7FA); }
-    .prp-md-tbl th .fx { display:block;font-size:10px;font-weight:400;text-transform:none;letter-spacing:0; }
-    .prp-md-tbl td { padding:9px 12px;vertical-align:top;border-top:1px solid var(--afims-border, #E4ECF2); }
-    .prp-md-tbl .amt { text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
-    .prp-md-tbl tfoot td { font-weight:700;background:var(--afims-surface-subtle, #F4F7FA); }
-    .prp-md-foot { display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;background:var(--afims-surface, #FFFFFF);border-top:1px solid var(--afims-border, #E4ECF2); }
-    .prp-md-btn { padding:8px 18px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;border-radius:8px;color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
-    .prp-md-btn:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-    @media (max-width:640px) { .prp-md-row { grid-template-columns:1fr;gap:2px; } }
+/* Depreciation Entries */
+#prp-root .prp-dep-jev { color:var(--afims-primary, #0035A9); }
+#prp-root .prp-dep-part { min-width:320px;white-space:normal; }
 
-    .prp-empty { padding:56px 20px;text-align:center;color:var(--afims-text-muted, #62657E); }
-    .prp-empty strong { display:block;margin-bottom:6px;font-size:15px;color:var(--afims-heading, #000E3E); }
-    .prp-note { margin:0 0 14px;padding:9px 14px;border-radius:8px;font-size:12px;color:#92400E;background:#FEF3C7;border:1px solid #FDE68A; }
-    .prp-err { margin:0 0 14px;padding:9px 14px;border-radius:8px;font-size:13px;color:var(--afims-danger, #DC3545);background:var(--afims-danger-soft, #FAE1E3);border:1px solid color-mix(in srgb, var(--afims-danger, #DC3545) 25%, transparent); }
-    .prp-sub { margin-top:2px;font-size:11px;color:var(--afims-text-muted, #62657E); }
-    .prp-money { text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
+/* messages */
+.prp-empty { padding:56px 20px;text-align:center;color:var(--afims-text-muted, #62657E); }
+.prp-empty strong { display:block;margin-bottom:6px;font-size:15px;color:var(--afims-heading, #000E3E); }   /* 15px: between --fs-md and --fs-lg */
+.prp-note { margin:0 0 14px;padding:9px 14px;border-radius:8px;font-size:var(--fs-sm);color:#92400E;background:#FEF3C7;border:1px solid #FDE68A; }
+.prp-err { margin:0 0 14px;padding:9px 14px;border-radius:8px;font-size:var(--fs-base);color:var(--afims-danger, #DC3545);background:var(--afims-danger-soft, #FAE1E3);border:1px solid color-mix(in srgb, var(--afims-danger, #DC3545) 25%, transparent); }
+.prp-ok { padding:10px 12px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:var(--fs-base); }
 
-    /* the PO strip of a search result: PO, date, ONE responsibility center */
-    .prp-po { display:flex;flex-wrap:wrap;gap:14px 32px;align-items:flex-start;margin:0 0 16px;padding:14px 18px;border:1px solid var(--afims-border, #E4ECF2);
-        border-left:4px solid var(--afims-primary, #0035A9);border-radius:10px;background:var(--afims-surface, #FFFFFF); }
-    .prp-po .k { font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--afims-text-muted, #62657E);margin-bottom:3px; }
-    .prp-po .v { font-size:14px;font-weight:700;color:var(--afims-text, #1A1B21); }
+/* the toasts (top right, outside the page root) */
+.prp-toast-wrap { position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none; }
+.prp-toast { display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid #2563eb;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:var(--fs-base);color:#1e293b;min-width:260px;max-width:380px;pointer-events:auto; }
+.prp-toast-success { border-left-color:#16a34a; } .prp-toast-error { border-left-color:#dc2626; } .prp-toast-warning { border-left-color:#d97706; }
+.prp-toast-msg { flex:1; }
+.prp-toast-x { border:none;background:none;cursor:pointer;color:#A9AAB8;font-size:18px;line-height:1;padding:0 2px; }   /* the × glyph */
 
-    .prp-po .rc-none { color:#92400E; }
+/* ── Details window (the same design as the Memo Request details) ── */
+.prp-md-ov { display:none;position:fixed;inset:0;z-index:9060;padding:16px;box-sizing:border-box;align-items:center;justify-content:center;background:rgba(15,32,69,.55);font-family:var(--font-body); }
+.prp-md-ov.open { display:flex; }
+.prp-md { display:flex;flex-direction:column;max-height:100%;overflow:hidden;border-radius:14px;background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text, #1A1B21);box-shadow:0 24px 64px rgba(0,0,0,.35); }
+.prp-md-hdr { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;background:var(--afims-heading-fill, #000E3E);color:#fff; }
+.prp-md-title { margin:0;font-size:15px;font-weight:var(--fw-semibold);color:inherit; }
+.prp-md-ref { margin-left:8px;font-family:var(--font-mono);font-weight:var(--fw-semibold);letter-spacing:.02em;color:#C7D4F5; }
+.prp-md-status { margin-left:12px;vertical-align:1px; }
+.prp-md-close { width:30px;height:30px;font-size:20px;line-height:1;color:#fff;cursor:pointer;border-radius:8px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25); }   /* the × glyph */
+.prp-md-close:hover { background:rgba(255,255,255,.22); }
+.prp-md-body { padding:18px 20px 6px;overflow-y:auto; }
+.prp-md-card { margin-bottom:14px;padding:14px 18px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:12px; }
+.prp-md-card-title { margin:0 0 10px;font-size:var(--fs-xs);font-weight:var(--fw-bold);letter-spacing:.05em;text-transform:uppercase;color:var(--afims-text-secondary, #475569); }
+.prp-md-row { display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;align-items:baseline;padding:4px 0;font-size:var(--fs-base); }
+.prp-md-k { font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #475569); }
+.prp-md-v { overflow-wrap:anywhere; }
+.prp-md-muted { color:#8A94A6; }
+.prp-md-code { display:inline-block;padding:2px 7px;font:var(--fw-semibold) var(--fs-xs)/1.4 var(--font-mono);color:#1D4ED8;background:var(--afims-surface, #FFFFFF);border:1px solid #E6EBF6;border-radius:4px; }
+.prp-md-num { font:var(--fw-bold) var(--fs-base)/1.4 var(--font-mono);letter-spacing:.02em; }
+.prp-md-sub { margin-top:2px;font-size:11.5px;color:#8A94A6; }   /* 11.5px: no token */
+.prp-md-tblwrap { overflow-x:auto;border:1px solid var(--afims-border, #E4ECF2);border-radius:10px; }
+.prp-md-tbl { width:100%;border-collapse:collapse;font-size:12.5px; }   /* 12.5px: no token */
+.prp-md-tbl th { padding:9px 12px;text-align:left;font-size:var(--fs-xs);letter-spacing:var(--ls-wide);text-transform:uppercase;white-space:nowrap;color:var(--afims-text-secondary, #475569);background:var(--afims-surface-subtle, #F4F7FA); }
+.prp-md-tbl td { padding:9px 12px;vertical-align:top;border-top:1px solid var(--afims-border, #E4ECF2); }
+.prp-md-tbl .amt { text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.prp-md-tbl tfoot td { font-weight:var(--fw-bold);background:var(--afims-surface-subtle, #F4F7FA); }
+.prp-md-foot { display:flex;justify-content:flex-end;gap:10px;padding:12px 20px;background:var(--afims-surface, #FFFFFF);border-top:1px solid var(--afims-border, #E4ECF2); }
+.prp-md-btn { padding:8px 18px;font-family:inherit;font-size:var(--fs-base);font-weight:var(--fw-semibold);cursor:pointer;border-radius:8px;color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
+.prp-md-btn:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+@media (max-width:640px) { .prp-md-row { grid-template-columns:1fr;gap:2px; } }
 
-    /* save bar under the search results */
-    .prp-savebar { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--afims-border, #E4ECF2); }
-    .prp-savebar .sel { font-size:13px;color:var(--afims-text-muted, #62657E); }
-    .prp-savebar .sel b { color:var(--afims-heading, #000E3E); }
-    .prp-savebtn { height:38px;padding:0 22px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);color:#fff;
-        font-size:13px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;cursor:pointer; }
-    .prp-savebtn:disabled { opacity:.5;cursor:not-allowed; }
-    .prp-chk { width:16px;height:16px;cursor:pointer; }
-    .prp-chk:disabled { cursor:not-allowed; }
-    tr.prp-saved-row { background:color-mix(in srgb, var(--afims-success, #11A752) 6%, transparent); }
+/* small windows: Create JEV step 1, Edit Item, Signatories, Depreciation Schedule */
+#prp-root .prp-modal-400 { max-width:400px; } #prp-root .prp-modal-460 { max-width:460px; } #prp-root .prp-modal-560 { max-width:560px; }
+#prp-root .prp-foot { display:flex;justify-content:flex-end;gap:8px;padding:12px 16px; }
+.prp-sig-row { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px; }
+.prp-sig-row:last-child { margin-bottom:0; }
+.prp-ed-ctx { font-size:var(--fs-sm);color:var(--afims-text-muted, #62657E);margin-bottom:12px; }
+.prp-ed-unit { font-size:var(--fs-xs);color:var(--afims-text-muted, #62657E);margin:6px 0 2px; }
+.prp-qtr-picker { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px; }
+.prp-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:var(--fw-bold);font-family:inherit;border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #fff);color:var(--afims-text, #1A1B21); }   /* 15px: between --fs-md and --fs-lg */
+.prp-qtr-opt small { font-size:var(--fs-2xs);font-weight:var(--fw-medium);color:var(--afims-text-muted, #62657E); }
+.prp-qtr-opt:hover { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
 
-    .prp-pl { float:left; }                                  /* the peso sign sits at the left of an amount cell */
-    /* pro-forma account rows (account | debit | credit | remove) */
-    .prp-dpg { display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:start; }
-    .prp-dpg-l, .prp-dpg-r { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:16px;min-width:0; }
-.prp-zoom { display:inline-flex;align-items:center;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden;background:var(--afims-surface, #fff); }
-    .prp-zoom button { border:0;background:none;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;color:var(--afims-text, #1A1B21); }
-    .prp-zoom button:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-    .prp-zoom #prp-zoom-val { min-width:56px;border-left:1px solid var(--afims-border, #E4ECF2);border-right:1px solid var(--afims-border, #E4ECF2);font-size:12px; }
-    .prp-dp-sch { width:100%;height:calc(100vh - 275px);min-height:420px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }
-    @media (max-width:900px) { .prp-dpg { grid-template-columns:1fr; } }
-    .prp-jev { border:1px solid var(--afims-border, #E4ECF2);border-radius:12px;background:var(--afims-surface-subtle, #F4F7FA);font-size:13px; }
-    .prp-jev-row { display:grid;grid-template-columns:minmax(0,4fr) minmax(0,1.3fr) minmax(0,1.3fr) 34px;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF); }
-    .prp-jev-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text, #1A1B21); }
-    .prp-jev-total { background:var(--afims-surface-subtle, #F4F7FA);border-bottom:0;border-radius:0 0 12px 12px; }
-    .prp-jev-amt { text-align:right;white-space:nowrap; }
-    .prp-jev-row .nha-filter-input { width:100%;height:36px; }
-    .prp-jev-row input.prp-jev-num { text-align:right; }
-    .prp-jev-del { border:0;background:none;color:#DC3545;font-size:18px;cursor:pointer;line-height:1; }
-    .prp-pf-grid { display:grid;grid-template-columns:minmax(0,1fr);gap:14px; }   /* the Book only: the Quarter and the Year (hidden, still the latest completed quarter) are not shown */
-    .prp-pf-grid .nha-filter-group[hidden] { display:none !important; }
-    @media (max-width:760px) { .prp-pf-grid { grid-template-columns:minmax(0,1fr); } }
-    /* Pro-forma JEV modal: buttons (close, + Add row, remove row, Print JEV, Submit) */
-    #prp-pf-overlay .nha-modal-close { width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:20px;line-height:1;cursor:pointer;
-        border-radius:8px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25); }
-    #prp-pf-overlay .nha-modal-close:hover { background:rgba(255,255,255,.24); }
-    #prp-pf-overlay #prp-pf-add { display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 16px;font-size:12px;font-weight:600;cursor:pointer;
-        border-radius:8px;color:#fff;background:var(--afims-primary, #0035A9);border:1px solid var(--afims-primary, #0035A9); }
-    #prp-pf-overlay #prp-pf-add:hover { filter:brightness(1.12); }
-    #prp-pf-overlay .prp-jev-del { width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:18px;font-weight:600;line-height:1;cursor:pointer;
-        border-radius:6px;color:#DC3545;background:transparent;border:1px solid color-mix(in srgb, #DC3545 35%, transparent); }
-    #prp-pf-overlay .prp-jev-del:hover { color:#fff;background:#DC3545;border-color:#DC3545; }
-    #prp-pf-overlay .nha-modal-foot .nha-btn { height:36px;padding:0 20px;font-size:13px !important;font-weight:600;border-radius:8px;cursor:pointer; }
-    #prp-pf-overlay #prp-pf-print { color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
-    #prp-pf-overlay #prp-pf-print:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-    #prp-pf-overlay #prp-pf-submit { color:#fff;background:var(--afims-primary, #0035A9);border:1px solid var(--afims-primary, #0035A9); }
-    #prp-pf-overlay #prp-pf-submit:hover { filter:brightness(1.12); }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-add,
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-submit { background:#3861BC;border-color:#3861BC; }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-add:hover,
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-submit:hover { background:#2E59B8;border-color:#2E59B8;filter:none; }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-print { color:#E4ECF2;background:#22294A;border-color:#4A5270; }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-print:hover { background:#2E3656; }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay .prp-jev-del { color:#F87171;border-color:rgba(248,113,113,.4); }
-    html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay .prp-jev-del:hover { color:#fff;background:#DC3545;border-color:#DC3545; }
-    #prp-pf-overlay button:disabled { opacity:.5;cursor:not-allowed; }
-    /* Items from the IAR module: an account row with an arrow that opens its items */
-    .prp-v-toggle { width:28px;height:28px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);cursor:pointer;font-size:12px;line-height:1; }
-    .prp-v-toggle:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-    .prp-v-pill { display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:#1D4ED8;background:color-mix(in srgb, #2563EB 12%, transparent); }
-    .prp-v-sub > td { background:var(--afims-surface-subtle, #F4F7FA);padding:12px 16px 16px; }
-    .prp-v-inner { background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden; }
-    .prp-v-tbl { width:100%;border-collapse:collapse;font-size:13px; }
-    /* this table sits INSIDE .nha-tbl, whose header rules (white text) would apply to it too: override them with !important */
-    #prp-root .prp-v-inner .prp-v-tbl thead th { padding:9px 14px !important;text-align:left;font-size:11px !important;font-weight:700 !important;text-transform:uppercase;letter-spacing:.04em;
-        color:var(--afims-text, #1A1B21) !important;background:var(--afims-surface-subtle, #F4F7FA) !important;border-bottom:1px solid var(--afims-border, #E4ECF2) !important; }
-    #prp-root .prp-v-inner .prp-v-tbl thead th[style*="right"] { text-align:right; }
-    #prp-root .prp-v-inner .prp-v-tbl td { padding:9px 14px;color:var(--afims-text, #1A1B21);border-bottom:1px solid var(--afims-border, #E4ECF2); }
-    .prp-v-tbl tbody tr:last-child td { border-bottom:0; }
-    .prp-v-tbl tbody tr:hover td { background:var(--afims-surface-subtle, #F4F7FA); }
+/* Create JEV: a full-screen window, the schedule on the left, the pro-forma on the right (nha-split-panel both) */
+#prp-root .prp-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important; }
+#prp-root .prp-dp-msg { margin-bottom:12px; }
+.prp-st { font-size:var(--fs-xs);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin-bottom:10px; }
+.prp-dpg-head { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px; }
+.prp-dpg-head .prp-st { margin:0; }
+.prp-dp-catrow { display:flex;align-items:center;gap:8px;margin-bottom:8px; }
+#prp-root .prp-dp-catrow .nha-filter-label { margin:0;white-space:nowrap; }
+#prp-root .prp-dp-catrow .nha-filter-select { flex:1;min-width:0; }
+.prp-dp-sch { width:100%;height:calc(100vh - 275px);min-height:420px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }   /* the report is paper: white in dark mode too */
+.prp-dpg-empty { padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:var(--fs-sm); }
+.prp-dpg-note { margin-top:8px;font-size:var(--fs-xs);color:var(--afims-text-muted, #62657E); }
+.prp-ref-acct { font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--afims-text-muted, #62657E); }
+.prp-dp-bar { display:flex;justify-content:space-between;align-items:center;margin-top:8px; }
+.prp-dp-bal { font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+.prp-dp-bal.ok { color:#166534; } .prp-dp-bal.bad { color:#B91C1C; }
+.prp-dp-actions { display:flex;justify-content:flex-end;gap:8px;margin-top:14px; }
+/* the account rows (account | debit | credit | remove) */
+.prp-jev { border:1px solid var(--afims-border, #E4ECF2);border-radius:12px;background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-base); }
+.prp-jev-row { display:grid;grid-template-columns:minmax(0,4fr) minmax(0,1.3fr) minmax(0,1.3fr) 34px;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF); }
+.prp-jev-row.prp-jev-empty { display:block; }
+.prp-jev-empty .prp-empty { padding:14px; }
+.prp-jev-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-xs);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
+.prp-jev-total { background:var(--afims-surface-subtle, #F4F7FA);border-bottom:0;border-radius:0 0 12px 12px; }
+.prp-jev-amt { text-align:right;white-space:nowrap; }
+.prp-jev-row .nha-filter-input { width:100%;height:36px; }
+.prp-jev-row input.prp-jev-num { text-align:right; }
+.prp-jev-del { border:0;background:none;color:#DC3545;font-size:18px;cursor:pointer;line-height:1; }   /* the × glyph */
 
-    /* details modal */
-    .prp-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 20px;margin-bottom:18px; }
-    .prp-grid .wide { grid-column:1 / -1; }
-    .prp-grid .k { font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--afims-text-muted, #62657E);margin-bottom:3px; }
-    .prp-grid .v { font-size:13px;font-weight:600;color:var(--afims-text, #1A1B21);word-break:break-word; }
-    .prp-mh { margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--afims-border, #E4ECF2);font-size:13px;font-weight:700;color:var(--afims-heading, #000E3E);display:flex;align-items:center;gap:8px; }
-    .prp-mh::before { content:'';width:4px;height:14px;border-radius:2px;background:var(--afims-primary, #0035A9); }
-    @media (max-width:760px) { .prp-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } }
+/* the old Pro-forma JEV window (Book; the Quarter and the Year stay hidden) and its buttons */
+.prp-pf-grid { display:grid;grid-template-columns:minmax(0,1fr);gap:14px; }
+.prp-pf-addbar { display:flex;justify-content:flex-end;margin:14px 0 8px; }
+.prp-pf-msg { margin-top:10px;font-size:var(--fs-base);color:var(--afims-text-muted, #62657E);min-height:18px; }
+#prp-pf-overlay .nha-modal-close { width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:20px;line-height:1;cursor:pointer;
+    border-radius:8px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25); }
+#prp-pf-overlay .nha-modal-close:hover { background:rgba(255,255,255,.24); }
+#prp-pf-overlay #prp-pf-add { display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 16px;font-size:var(--fs-sm);font-weight:var(--fw-semibold);cursor:pointer;
+    border-radius:8px;color:#fff;background:var(--afims-primary, #0035A9);border:1px solid var(--afims-primary, #0035A9); }
+#prp-pf-overlay #prp-pf-add:hover { filter:brightness(1.12); }
+#prp-pf-overlay .prp-jev-del { width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:18px;font-weight:var(--fw-semibold);line-height:1;cursor:pointer;
+    border-radius:6px;color:#DC3545;background:transparent;border:1px solid color-mix(in srgb, #DC3545 35%, transparent); }
+#prp-pf-overlay .prp-jev-del:hover { color:#fff;background:#DC3545;border-color:#DC3545; }
+#prp-pf-overlay .nha-modal-foot .nha-btn { height:36px;padding:0 20px;font-size:var(--fs-base) !important;font-weight:var(--fw-semibold);border-radius:8px;cursor:pointer; }
+#prp-pf-overlay #prp-pf-print { color:var(--afims-text, #1A1B21);background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2); }
+#prp-pf-overlay #prp-pf-print:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+#prp-pf-overlay #prp-pf-submit { color:#fff;background:var(--afims-primary, #0035A9);border:1px solid var(--afims-primary, #0035A9); }
+#prp-pf-overlay #prp-pf-submit:hover { filter:brightness(1.12); }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-add,
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-submit { background:#3861BC;border-color:#3861BC; }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-add:hover,
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-submit:hover { background:#2E59B8;border-color:#2E59B8;filter:none; }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-print { color:#E4ECF2;background:#22294A;border-color:#4A5270; }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay #prp-pf-print:hover { background:#2E3656; }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay .prp-jev-del { color:#F87171;border-color:rgba(248,113,113,.4); }
+html.afims-dark[data-bs-theme="dark"] #prp-pf-overlay .prp-jev-del:hover { color:#fff;background:#DC3545;border-color:#DC3545; }
+#prp-pf-overlay button:disabled { opacity:.5;cursor:not-allowed; }
 
+/* the old View window of a depreciation entry */
+.prp-dv-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-bottom:12px; }
+.prp-span-all { grid-column:1 / -1; }
+.prp-kv-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;color:var(--afims-text-muted, #62657E); }
+.prp-kv-v { font-size:var(--fs-base);margin-top:2px; }
+.prp-dv-actions { text-align:right;margin-top:12px; }
+
+/* the print preview of a JEV (in front of the Create JEV window) */
+#prp-pv-overlay { z-index:100001; }
+#prp-root .prp-pv-modal { height:92vh;display:flex;flex-direction:column; }
+#prp-root .prp-pv-body { flex:1;padding:0;min-height:0; }
+.prp-pv-msg { padding:16px;font-size:var(--fs-base); }
+.prp-pv-frame { width:100%;height:100%;border:0; }
+
+/* the IAR items by account (the accordion: an account row with an arrow that opens its items) */
+.prp-v-toggle { width:28px;height:28px;border:1px solid var(--afims-border, #E4ECF2);border-radius:6px;background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);cursor:pointer;font-size:var(--fs-sm);line-height:1; }
+.prp-v-toggle:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.prp-v-sub > td { background:var(--afims-surface-subtle, #F4F7FA);padding:12px 16px 16px; }
+.prp-v-inner { background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden; }
+.prp-v-tbl { width:100%;border-collapse:collapse;font-size:var(--fs-base); }
+/* this table sits INSIDE .nha-tbl, whose header rules (white text) would apply to it too: override them with !important */
+#prp-root .prp-v-inner .prp-v-tbl thead th { padding:9px 14px !important;text-align:left;font-size:var(--fs-xs) !important;font-weight:var(--fw-bold) !important;text-transform:uppercase;letter-spacing:var(--ls-wide);
+    color:var(--afims-text, #1A1B21) !important;background:var(--afims-surface-subtle, #F4F7FA) !important;border-bottom:1px solid var(--afims-border, #E4ECF2) !important; }
+#prp-root .prp-v-inner .prp-v-tbl td { padding:9px 14px;color:var(--afims-text, #1A1B21);border-bottom:1px solid var(--afims-border, #E4ECF2); }
+.prp-v-tbl tbody tr:last-child td { border-bottom:0; }
+.prp-v-tbl tbody tr:hover td { background:var(--afims-surface-subtle, #F4F7FA); }
+#prp-root .prp-tot-row { background:var(--afims-surface-subtle, #F4F7FA); }
+
+/* Add from PIS: the PO search, the PO strip of a result (PO, date, ONE responsibility center), the item table and the save bar */
+#prp-root .prp-po-row { grid-template-columns:minmax(260px,1fr) auto;align-items:end;gap:12px; }
+/* custom.css lets the children of an inline grid inside a window shrink (min-width:0); the grids of this page are classes, so they say it themselves */
+#prp-root :is(.prp-po-row, .prp-dv-grid, .prp-sig-row) > * { min-width:0; }
+.prp-btn-row { display:flex;gap:8px; }
+.prp-po { display:flex;flex-wrap:wrap;gap:14px 32px;align-items:flex-start;margin:0 0 16px;padding:14px 18px;border:1px solid var(--afims-border, #E4ECF2);
+    border-left:4px solid var(--afims-primary, #0035A9);border-radius:10px;background:var(--afims-surface, #FFFFFF); }
+.prp-po .k { font-size:var(--fs-xs);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:.05em;color:var(--afims-text-muted, #62657E);margin-bottom:3px; }
+.prp-po .v { font-size:var(--fs-md);font-weight:var(--fw-bold);color:var(--afims-text, #1A1B21); }
+.prp-po .rc-none { color:#92400E; }
+#prp-root .prp-s-tbl tbody td { vertical-align:top; }
+.prp-savebar { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--afims-border, #E4ECF2); }
+.prp-savebar .sel { font-size:var(--fs-base);color:var(--afims-text-muted, #62657E); }
+.prp-savebar .sel b { color:var(--afims-heading, #000E3E); }
+.prp-savebtn { height:38px;padding:0 22px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);color:#fff;
+    font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.prp-savebtn:disabled { opacity:.5;cursor:not-allowed; }
+.prp-chk { width:16px;height:16px;cursor:pointer; }
+.prp-chk:disabled { cursor:not-allowed; }
+tr.prp-saved-row { background:color-mix(in srgb, var(--afims-success, #11A752) 6%, transparent); }
+#prp-root .prp-add-btn { background:var(--afims-success, #11A752); }
 </style>
 
-<div id="prp-root" class="nha-root">
+<div id="prp-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -227,15 +278,15 @@ try {
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Depreciation Schedule
             </button>
-            <button id="prp-don-lapsing" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Lapsing Schedule of the donated assets (one page per category, or the selected category), print for signature">
+            <button id="prp-don-lapsing" type="button" class="nha-btn-hdr" hidden title="Preview the Lapsing Schedule of the donated assets (one page per category, or the selected category), print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
                 Lapsing Schedule
             </button>
-            <button id="prp-don-fd" type="button" class="nha-btn-hdr" style="display:none;" title="List of the Fully Depreciated items, by category — the donated assets and the others together (print for signature)">
+            <button id="prp-don-fd" type="button" class="nha-btn-hdr" hidden title="List of the Fully Depreciated items, by category — the donated assets and the others together (print for signature)">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 Fully Depreciated
             </button>
-            <button id="prp-don-qdep" type="button" class="nha-btn-hdr" style="display:none;" title="Preview the Depreciation Schedule of the donated assets, print for signature">
+            <button id="prp-don-qdep" type="button" class="nha-btn-hdr" hidden title="Preview the Depreciation Schedule of the donated assets, print for signature">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Depreciation Schedule
             </button>
@@ -243,7 +294,7 @@ try {
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Create JEV
             </button>
-            <button id="prp-add" type="button" class="nha-btn-hdr" style="display:none;background:var(--afims-success, #11A752);" title="Search a PO number in the Property Inventory System and add its items to the property records">
+            <button id="prp-add" type="button" class="nha-btn-hdr prp-add-btn" hidden title="Search a PO number in the Property Inventory System and add its items to the property records">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Add from PIS
             </button>
@@ -257,18 +308,18 @@ try {
         <button type="button" class="nha-tab" data-tab="dep" onclick="prp_switchTab('dep')">Depreciation Entries</button>
     </div>
 
-    <div id="prp-error" class="prp-err" style="display:none;"></div>
+    <div id="prp-error" class="prp-err" hidden></div>
 
     <!-- ═════════ THE LIST: the rows of fims.property_records (cards, then the table). Nothing here is read from PIS. ═════════ -->
     <div id="prp-view-saved">
 
         <!-- Property Record Breakdown by Category: one card per property account (click one to filter the list) -->
         <div id="prp-cats-wrap">
-            <div class="prp-sec-title">Property Record Breakdown by Category</div>
-            <div class="prp-cats" id="prp-cats"></div>
+            <div class="nha-sec-title">Property Record Breakdown by Category</div>
+            <div class="nha-cat-grid" id="prp-cats"></div>
         </div>
 
-        <div id="prp-saved-result" style="display:none;">
+        <div id="prp-saved-result" hidden>
 
             <div class="nha-filters no-print">
                 <div class="nha-filter-row">
@@ -309,30 +360,30 @@ try {
                     <table class="nha-tbl prp-reg">
                         <thead>
                             <tr>
-                                <th rowspan="2" style="min-width:160px;">Responsibility Area</th>
-                                <th rowspan="2" style="min-width:320px;">Complete description of item</th>
-                                <th rowspan="2" style="min-width:150px;">Location/<br>Department within<br>Responsibility<br>Area</th>
-                                <th rowspan="2" style="min-width:150px;">JEV<br>Reference/Date **</th>
-                                <th colspan="2" style="text-align:left;padding-left:16px;">Basis of the</th>
-                                <th rowspan="2" style="min-width:150px;">PROPERTY<br>NUMBER</th>
-                                <th rowspan="2" style="min-width:110px;">UNIT COST</th>
-                                <th rowspan="2" style="min-width:130px;">Acquisition Cost<span class="fx">a</span></th>
-                                <th rowspan="2" style="min-width:130px;">Additional Cost ****<span class="fx">b</span></th>
-                                <th rowspan="2" style="min-width:130px;">Total book balance<span class="fx">c = a + b</span></th>
-                                <th rowspan="2" style="min-width:120px;">Estimated Useful<br>life (in Years)</th>
-                                <th rowspan="2" style="min-width:130px;">Salvage/<br>Residual value</th>
-                                <th rowspan="2" style="min-width:130px;">Accumulated Dep.<br>January 1, <span id="prp-yr"></span></th>
-                                <th rowspan="2" style="min-width:120px;">Depreciation for<br>the year<span class="fx">e</span></th>
-                                <th rowspan="2" style="min-width:110px;">MONTHLY DEPR'N.</th>
-                                <th rowspan="2" style="min-width:130px;">Accumulated<br>Depreciation<span class="fx">f = d + e</span></th>
-                                <th rowspan="2" style="min-width:120px;">Book Value<span class="fx">c - f</span></th>
-                                <th rowspan="2" style="min-width:130px;">Remarks *****</th>
-                                <th rowspan="2" style="min-width:150px;">Status</th>
-                                <th rowspan="2" style="width:90px;">Actions</th>
+                                <th rowspan="2" class="prp-mw-160">Responsibility Area</th>
+                                <th rowspan="2" class="prp-mw-320">Complete description of item</th>
+                                <th rowspan="2" class="prp-mw-150">Location/<br>Department within<br>Responsibility<br>Area</th>
+                                <th rowspan="2" class="prp-mw-150">JEV<br>Reference/Date **</th>
+                                <th colspan="2" class="prp-th-basis">Basis of the</th>
+                                <th rowspan="2" class="prp-mw-150">PROPERTY<br>NUMBER</th>
+                                <th rowspan="2" class="prp-mw-110">UNIT COST</th>
+                                <th rowspan="2" class="prp-mw-130">Acquisition Cost<span class="fx">a</span></th>
+                                <th rowspan="2" class="prp-mw-130">Additional Cost ****<span class="fx">b</span></th>
+                                <th rowspan="2" class="prp-mw-130">Total book balance<span class="fx">c = a + b</span></th>
+                                <th rowspan="2" class="prp-mw-120">Estimated Useful<br>life (in Years)</th>
+                                <th rowspan="2" class="prp-mw-130">Salvage/<br>Residual value</th>
+                                <th rowspan="2" class="prp-mw-130">Accumulated Dep.<br>January 1, <span id="prp-yr"></span></th>
+                                <th rowspan="2" class="prp-mw-120">Depreciation for<br>the year<span class="fx">e</span></th>
+                                <th rowspan="2" class="prp-mw-110">MONTHLY DEPR'N.</th>
+                                <th rowspan="2" class="prp-mw-130">Accumulated<br>Depreciation<span class="fx">f = d + e</span></th>
+                                <th rowspan="2" class="prp-mw-120">Book Value<span class="fx">c - f</span></th>
+                                <th rowspan="2" class="prp-mw-130">Remarks *****</th>
+                                <th rowspan="2" class="prp-mw-150">Status</th>
+                                <th rowspan="2" class="prp-w-90">Actions</th>
                             </tr>
                             <tr>
-                                <th style="min-width:120px;">Particular<br>document ***</th>
-                                <th style="min-width:130px;">Date<br>Acquired/Donated</th>
+                                <th class="prp-mw-120">Particular<br>document ***</th>
+                                <th class="prp-mw-130">Date<br>Acquired/Donated</th>
                             </tr>
                         </thead>
                         <tbody id="prp-tbody"></tbody>
@@ -350,20 +401,20 @@ try {
     <!-- ═════════ ITEMS FROM THE IAR MODULE: the items entered for the property accounts (click one for its details) ═════════ -->
     <div id="prp-iar-section">
         <!-- Donated Assets tab: Property Record Breakdown by Category (one card per property account, of the donated assets) -->
-        <div id="prp-don-cats-wrap" style="display:none;">
-            <div class="prp-sec-title">Property Record Breakdown by Category</div>
-            <div class="prp-cats" id="prp-don-cats"></div>
+        <div id="prp-don-cats-wrap" hidden>
+            <div class="nha-sec-title">Property Record Breakdown by Category</div>
+            <div class="nha-cat-grid" id="prp-don-cats"></div>
         </div>
-        <div class="nha-summary" id="prp-iar-kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));"></div>
+        <div class="nha-summary nha-summary-3" id="prp-iar-kpis" hidden></div>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Responsibility Center</label>
-                    <input type="text" id="prp-i-rc" class="nha-filter-input" placeholder="All Centers — type to search" style="width:100%;">
+                    <input type="text" id="prp-i-rc" class="nha-filter-input" placeholder="All Centers — type to search">
                 </div>
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Account Code</label>
-                    <input type="text" id="prp-i-gl" class="nha-filter-input" placeholder="All Accounts — type to search" style="width:100%;">
+                    <input type="text" id="prp-i-gl" class="nha-filter-input" placeholder="All Accounts — type to search">
                 </div>
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">Search</label>
@@ -377,22 +428,22 @@ try {
                 </div>
             </div>
         </div>
-        <div id="prp-acc-wrap">
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
-            <button type="button" id="prp-i-expand" class="nha-btn nha-btn-secondary" style="font-size:12px;">Expand All</button>
+        <div id="prp-acc-wrap" hidden>
+        <div class="prp-bar-end">
+            <button type="button" id="prp-i-expand" class="nha-btn nha-btn-secondary u-text-sm">Expand All</button>
         </div>
         <div class="nha-table-wrap">
             <div class="nha-tbl-scroll">
                 <table class="nha-tbl">
                     <thead>
                         <tr>
-                            <th style="width:56px;"></th>
-                            <th style="text-align:center;">ITEM</th>
-                            <th style="text-align:center;">ACCT. CODE</th>
-                            <th style="text-align:center;">Amount</th>
-                            <th style="text-align:center;">Acct. Code</th>
-                            <th style="text-align:center;">Accu. Depr'n</th>
-                            <th style="text-align:center;">Net Book Value</th>
+                            <th class="prp-w-56"></th>
+                            <th class="u-text-center">ITEM</th>
+                            <th class="u-text-center">ACCT. CODE</th>
+                            <th class="u-text-center">Amount</th>
+                            <th class="u-text-center">Acct. Code</th>
+                            <th class="u-text-center">Accu. Depr'n</th>
+                            <th class="u-text-center">Net Book Value</th>
                         </tr>
                     </thead>
                     <tbody id="prp-iar-tbody"><tr><td colspan="7"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
@@ -401,9 +452,9 @@ try {
         </div>
         </div><!-- /#prp-acc-wrap -->
         <!-- Donated Assets tab: the donated assets as a register -->
-        <div id="prp-don-reg-wrap" style="display:none;">
+        <div id="prp-don-reg-wrap">
             <div class="nha-table-wrap"><div class="nha-tbl-scroll">
-                <table class="nha-tbl prp-reg prp-don"><colgroup><col style="width:150px"><col style="width:300px"><col style="width:110px"><col style="width:170px"><col style="width:160px"><col style="width:140px"><col style="width:140px"><col style="width:140px"><col style="width:140px"><col style="width:130px"><col style="width:110px"><col style="width:120px"><col style="width:110px"></colgroup>
+                <table class="nha-tbl prp-reg prp-don"><colgroup><col><col><col><col><col><col><col><col><col><col><col><col><col></colgroup>
                     <thead><tr>
                         <th>Responsibility Area</th>
                         <th>Complete description of item</th>
@@ -430,10 +481,10 @@ try {
     </div>
 
     <!-- ═════════ DEPRECIATION ENTRIES tab: the submitted depreciation JEVs (one per category and quarter) ═════════ -->
-    <div id="prp-dep-pane" style="display:none;">
+    <div id="prp-dep-pane" hidden>
         <div class="nha-table-wrap"><div class="nha-tbl-scroll">
             <table class="nha-tbl">
-                <thead><tr><th style="text-align:center;">Period</th><th style="text-align:center;">JEV No.</th><th style="text-align:center;">Date</th><th>Particulars</th><th style="text-align:center;">Status</th><th style="text-align:center;">Actions</th></tr></thead>
+                <thead><tr><th class="u-text-center">Period</th><th class="u-text-center">JEV No.</th><th class="u-text-center">Date</th><th>Particulars</th><th class="u-text-center">Status</th><th class="u-text-center">Actions</th></tr></thead>
                 <tbody id="prp-dep-tbody"></tbody>
             </table>
         </div>
@@ -441,18 +492,12 @@ try {
     </div>
 
     <!-- ═════════ CREATE JEV, step 1: choose the category, the year and the quarter (like Fixed Assets) — the pro-forma shows after the quarter is chosen ═════════ -->
-    <style>
-        .prp-qtr-picker { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px; }
-        .prp-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:700;font-family:inherit;border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #fff);color:var(--afims-text, #1A1B21); }
-        .prp-qtr-opt small { font-size:10px;font-weight:500;color:var(--afims-text-muted, #62657E); }
-        .prp-qtr-opt:hover { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
-    </style>
     <div id="prp-dq-overlay" class="nha-overlay">
-        <div class="nha-modal" style="max-width:400px;">
+        <div class="nha-modal prp-modal-400">
             <div class="nha-modal-hdr"><h3 class="nha-modal-title">Create JEV — Depreciation</h3><button type="button" class="nha-modal-close" id="prp-dq-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
-                <div class="nha-filter-group" style="margin-bottom:14px;"><label class="nha-filter-label">Year</label><input type="number" id="prp-dp-year" class="nha-filter-input" min="2000" max="2100" step="1" style="width:100%;"></div>
-                <div class="nha-filter-label" style="margin-bottom:8px;">Choose the quarter</div>
+                <div class="nha-filter-group prp-mb-14"><label class="nha-filter-label">Year</label><input type="number" id="prp-dp-year" class="nha-filter-input prp-w-full" min="2000" max="2100" step="1"></div>
+                <div class="nha-filter-label prp-mb-8">Choose the quarter</div>
                 <div id="prp-dq-picker" class="prp-qtr-picker">
                     <button type="button" class="prp-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
                     <button type="button" class="prp-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
@@ -465,17 +510,17 @@ try {
 
     <!-- ═════════ EDIT an item of the register: its Location (within the responsibility center), Property Number and Item Description ═════════ -->
     <div id="prp-ed-overlay" class="nha-overlay">
-        <div class="nha-modal" style="max-width:560px;">
+        <div class="nha-modal prp-modal-560">
             <div class="nha-modal-hdr"><h3 class="nha-modal-title">Edit Item</h3><button type="button" class="nha-modal-close" id="prp-ed-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
-                <div id="prp-ed-err" class="prp-err" style="display:none;margin-bottom:12px;"></div>
-                <div id="prp-ed-ctx" style="font-size:12px;color:var(--afims-text-muted, #62657E);margin-bottom:12px;"></div>
-                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Item Description</label><textarea id="prp-ed-desc" class="nha-filter-input" rows="3" style="width:100%;height:auto;padding:8px 10px;"></textarea></div>
-                <div id="prp-ed-dep-g" class="nha-filter-group" style="margin-bottom:12px;display:none;"><label class="nha-filter-label">Department</label><input type="text" id="prp-ed-dep" class="nha-filter-input" style="width:100%;" maxlength="50" placeholder="e.g. ACC"></div>
-                <div id="prp-ed-loc-g" class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input" style="width:100%;" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
+                <div id="prp-ed-err" class="prp-err prp-mb-12" hidden></div>
+                <div id="prp-ed-ctx" class="prp-ed-ctx"></div>
+                <div class="nha-filter-group prp-mb-12"><label class="nha-filter-label">Item Description</label><textarea id="prp-ed-desc" class="nha-filter-input prp-ta" rows="3"></textarea></div>
+                <div id="prp-ed-dep-g" class="nha-filter-group prp-mb-12" hidden><label class="nha-filter-label">Department</label><input type="text" id="prp-ed-dep" class="nha-filter-input prp-w-full" maxlength="50" placeholder="e.g. ACC"></div>
+                <div id="prp-ed-loc-g" class="nha-filter-group prp-mb-12"><label class="nha-filter-label">Location within the Responsibility Center</label><input type="text" id="prp-ed-loc" class="nha-filter-input prp-w-full" maxlength="255" placeholder="e.g. 2nd Floor, Accounting Division"></div>
                 <div class="nha-filter-group"><label class="nha-filter-label">Property Number</label><div id="prp-ed-pns"></div></div>
             </div>
-            <div class="nha-modal-foot" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
+            <div class="nha-modal-foot prp-foot">
                 <button type="button" class="nha-btn nha-btn-secondary" id="prp-ed-cancel">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="prp-ed-save">Save</button>
             </div>
@@ -484,17 +529,17 @@ try {
 
     <!-- ═════════ SIGNATORIES: asked before a report opens ═════════ -->
     <div id="prp-sig-overlay" class="nha-overlay">
-        <div class="nha-modal" style="max-width:460px;">
+        <div class="nha-modal prp-modal-460">
             <div class="nha-modal-hdr"><h3 class="nha-modal-title">Signatories</h3><button type="button" class="nha-modal-close" id="prp-sig-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
-                <div class="nha-filter-label" style="margin-bottom:4px;">Prepared by</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="prp-sig-n0" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p0" class="nha-filter-input" placeholder="Position/Title"></div>
-                <div class="nha-filter-label" style="margin-bottom:4px;">Reviewed by</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="prp-sig-n1" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p1" class="nha-filter-input" placeholder="Position/Title"></div>
-                <div class="nha-filter-label" style="margin-bottom:4px;">Certified correct</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><input type="text" id="prp-sig-n2" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p2" class="nha-filter-input" placeholder="Position/Title"></div>
+                <div class="nha-filter-label prp-mb-4">Prepared by</div>
+                <div class="prp-sig-row"><input type="text" id="prp-sig-n0" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p0" class="nha-filter-input" placeholder="Position/Title"></div>
+                <div class="nha-filter-label prp-mb-4">Reviewed by</div>
+                <div class="prp-sig-row"><input type="text" id="prp-sig-n1" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p1" class="nha-filter-input" placeholder="Position/Title"></div>
+                <div class="nha-filter-label prp-mb-4">Certified correct</div>
+                <div class="prp-sig-row"><input type="text" id="prp-sig-n2" class="nha-filter-input" placeholder="Name"><input type="text" id="prp-sig-p2" class="nha-filter-input" placeholder="Position/Title"></div>
             </div>
-            <div class="nha-modal-ftr" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;">
+            <div class="nha-modal-ftr prp-foot">
                 <button type="button" class="nha-btn nha-btn-secondary" id="prp-sig-cancel">Cancel</button>
                 <button type="button" class="nha-btn nha-btn-primary" id="prp-sig-ok">Open report</button>
             </div>
@@ -503,11 +548,11 @@ try {
 
     <!-- ═════════ QUARTERLY DEPRECIATION report: choose the year and the quarter ═════════ -->
     <div id="prp-qd-overlay" class="nha-overlay">
-        <div class="nha-modal" style="max-width:400px;">
+        <div class="nha-modal prp-modal-400">
             <div class="nha-modal-hdr"><h3 class="nha-modal-title">Depreciation Schedule</h3><button type="button" class="nha-modal-close" id="prp-qd-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
-                <div class="nha-filter-group" style="margin-bottom:14px;"><label class="nha-filter-label">Year</label><input type="number" id="prp-qd-year" class="nha-filter-input" min="2000" max="2100" step="1" style="width:100%;"></div>
-                <div class="nha-filter-label" style="margin-bottom:8px;">Choose the quarter</div>
+                <div class="nha-filter-group prp-mb-14"><label class="nha-filter-label">Year</label><input type="number" id="prp-qd-year" class="nha-filter-input prp-w-full" min="2000" max="2100" step="1"></div>
+                <div class="nha-filter-label prp-mb-8">Choose the quarter</div>
                 <div id="prp-qd-picker" class="prp-qtr-picker">
                     <button type="button" class="prp-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
                     <button type="button" class="prp-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
@@ -520,10 +565,10 @@ try {
 
     <!-- ═════════ CREATE JEV, step 2: the pro-forma of ONE category in ONE quarter (Book, Particulars, Debit expense / Credit accumulated depreciation) ═════════ -->
     <div id="prp-dp-overlay" class="nha-overlay">
-        <div class="nha-modal u-modal-2xl" style="width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important;">
+        <div class="nha-modal u-modal-2xl prp-modal-full">
             <div class="nha-modal-hdr"><h3 class="nha-modal-title">Create Depreciation JEV</h3><button type="button" class="nha-modal-close" id="prp-dp-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body"><div id="prp-dp-body"></div></div>
-            <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-close2" style="font-size:12px;">Close</button></div>
+            <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-dp-close2">Close</button></div>
         </div>
     </div>
 
@@ -543,7 +588,7 @@ try {
             </div>
             <div class="nha-modal-body">
                 <div class="prp-pf-grid">
-                    <div class="nha-filter-group"><label class="nha-filter-label">Book <span style="color:#DC3545;">*</span></label>
+                    <div class="nha-filter-group"><label class="nha-filter-label">Book <span class="prp-req">*</span></label>
                         <select id="prp-pf-book" class="nha-filter-select"><option value="">Select a book…</option></select></div>
                     <div class="nha-filter-group" hidden><label class="nha-filter-label">Quarter</label>
                         <select id="prp-pf-q" class="nha-filter-select">
@@ -551,44 +596,44 @@ try {
                             <option value="3">3rd Quarter (July - September)</option><option value="4">4th Quarter (October - December)</option>
                         </select></div>
                     <div class="nha-filter-group" hidden><label class="nha-filter-label">Year</label>
-                        <input type="number" id="prp-pf-y" class="nha-filter-input" min="2000" max="2100" style="width:100%;"></div>
+                        <input type="number" id="prp-pf-y" class="nha-filter-input prp-w-full" min="2000" max="2100"></div>
                 </div>
-                <div class="nha-filter-group" style="margin-top:12px;"><label class="nha-filter-label">Particulars</label>
-                    <textarea id="prp-pf-part" class="nha-filter-input" rows="2" style="width:100%;height:auto;padding:8px 10px;"></textarea></div>
-                <div style="display:flex;justify-content:flex-end;margin:14px 0 8px;">
-                    <button type="button" class="nha-btn nha-btn-secondary" id="prp-pf-add" style="font-size:12px;">+ Add row</button>
+                <div class="nha-filter-group prp-mt-12"><label class="nha-filter-label">Particulars</label>
+                    <textarea id="prp-pf-part" class="nha-filter-input prp-ta" rows="2"></textarea></div>
+                <div class="prp-pf-addbar">
+                    <button type="button" class="nha-btn nha-btn-secondary" id="prp-pf-add">+ Add row</button>
                 </div>
                 <!-- the account rows: editable (account, debit or credit), like the IAR module's pro-forma -->
                 <div class="prp-jev">
-                    <div class="prp-jev-row prp-jev-head"><div>Account Code - Account Name</div><div style="text-align:center;">Debit (₱)</div><div style="text-align:center;">Credit (₱)</div><div></div></div>
+                    <div class="prp-jev-row prp-jev-head"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
                     <div id="prp-pf-rows"></div>
-                    <div class="prp-jev-row prp-jev-total"><div style="text-align:right;">TOTAL</div>
+                    <div class="prp-jev-row prp-jev-total"><div class="u-text-right">TOTAL</div>
                         <div class="prp-jev-amt"><span class="prp-pl">₱</span><b id="prp-pf-td">0.00</b></div>
                         <div class="prp-jev-amt"><span class="prp-pl">₱</span><b id="prp-pf-tc">0.00</b></div><div></div></div>
                 </div>
-                <div id="prp-pf-msg" style="margin-top:10px;font-size:13px;color:var(--afims-text-muted, #62657E);min-height:18px;"></div>
+                <div id="prp-pf-msg" class="prp-pf-msg"></div>
             </div>
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-secondary" id="prp-pf-print" style="font-size:12px;">Print JEV</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="prp-pf-submit" style="font-size:12px;">Submit</button>
+                <button type="button" class="nha-btn nha-btn-secondary" id="prp-pf-print">Print JEV</button>
+                <button type="button" class="nha-btn nha-btn-primary" id="prp-pf-submit">Submit</button>
             </div>
         </div>
     </div>
 
     <!-- ── print preview of the pro-forma JEV (the JEV form from POST /print/jev) ── -->
-    <div id="prp-pv-overlay" class="nha-overlay" style="z-index:100001;">
-        <div class="nha-modal u-modal-2xl" style="height:92vh;display:flex;flex-direction:column;">
+    <div id="prp-pv-overlay" class="nha-overlay">
+        <div class="nha-modal u-modal-2xl prp-pv-modal">
             <div class="nha-modal-hdr">
                 <h3 class="nha-modal-title">Journal Entry Voucher — Print Preview</h3>
                 <button type="button" class="nha-modal-close" id="prp-pv-close" aria-label="Close">&times;</button>
             </div>
-            <div class="nha-modal-body" style="flex:1;padding:0;min-height:0;">
-                <div id="prp-pv-msg" style="padding:16px;font-size:13px;">Loading preview…</div>
-                <iframe id="prp-pv-frame" title="JEV preview" style="display:none;width:100%;height:100%;border:0;" sandbox="allow-same-origin"></iframe>
+            <div class="nha-modal-body prp-pv-body">
+                <div id="prp-pv-msg" class="prp-pv-msg">Loading preview…</div>
+                <iframe id="prp-pv-frame" class="prp-pv-frame" title="JEV preview" hidden sandbox="allow-same-origin"></iframe>
             </div>
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-secondary" id="prp-pv-done" style="font-size:12px;">Close</button>
-                <button type="button" class="nha-btn nha-btn-primary" id="prp-pv-pdf" style="font-size:12px;" disabled>Download PDF</button>
+                <button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-pv-done">Close</button>
+                <button type="button" class="nha-btn nha-btn-primary u-text-sm" id="prp-pv-pdf" disabled>Download PDF</button>
             </div>
         </div>
     </div>
@@ -601,12 +646,12 @@ try {
                 <button type="button" class="nha-modal-close" id="prp-add-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div id="prp-add-error" class="prp-err" style="display:none;"></div>
+                <div id="prp-add-error" class="prp-err" hidden></div>
     <!-- search a PO in PIS → select items → save -->
     <div id="prp-view-search">
 
         <div class="nha-filters no-print">
-            <div class="nha-filter-row" style="grid-template-columns:minmax(260px,1fr) auto;align-items:end;gap:12px;">
+            <div class="nha-filter-row prp-po-row">
                 <div class="nha-filter-group nha-filter-group-search">
                     <label class="nha-filter-label">PO Number</label>
                     <div class="nha-filter-search-wrap">
@@ -616,9 +661,9 @@ try {
                         <input type="text" id="prp-po" class="nha-filter-input" maxlength="100" placeholder="Enter a PO number that is in the IAR module, e.g. RX-2406044" autocomplete="off">
                     </div>
                 </div>
-                <div style="display:flex;gap:8px;">
-                    <button type="button" class="nha-btn nha-btn-primary" id="prp-search" style="font-size:12px;">Search</button>
-                    <button type="button" class="nha-btn nha-btn-secondary" id="prp-reset" style="font-size:12px;">Reset</button>
+                <div class="prp-btn-row">
+                    <button type="button" class="nha-btn nha-btn-primary u-text-sm" id="prp-search">Search</button>
+                    <button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-reset">Reset</button>
                 </div>
             </div>
         </div>
@@ -628,32 +673,32 @@ try {
                 Only a PO that already has an IAR in the IAR module can be searched. Its items (status Issued, Returned or Donation) are read from the Property Inventory System; select the ones to save to the property records.</div>
         </div>
 
-        <div id="prp-search-result" style="display:none;">
+        <div id="prp-search-result" hidden>
             <!-- the PO, its date and its ONE responsibility center -->
             <div class="prp-po" id="prp-po-strip"></div>
 
             <div class="nha-summary">
-                <div class="nha-sc nha-sc-navy"><div class="nha-sc-top"><div><div class="nha-sc-label">Items Found</div><div class="nha-sc-val" id="prp-s-found">—</div></div></div><p class="nha-kpi-sub">Status Issued / Returned / Donation</p></div>
-                <div class="nha-sc nha-sc-teal"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Cost</div><div class="nha-sc-val" id="prp-s-cost">—</div></div></div><p class="nha-kpi-sub">Of the items found</p></div>
-                <div class="nha-sc nha-sc-green"><div class="nha-sc-top"><div><div class="nha-sc-label">Already Saved</div><div class="nha-sc-val" id="prp-s-saved">—</div></div></div><p class="nha-kpi-sub">Cannot be saved again</p></div>
-                <div class="nha-sc nha-sc-amber"><div class="nha-sc-top"><div><div class="nha-sc-label">Selected</div><div class="nha-sc-val" id="prp-s-sel">0</div></div></div><p class="nha-kpi-sub" id="prp-s-selcost">₱0.00</p></div>
+                <div class="nha-sc nha-sc-navy nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Items Found</div><div class="nha-sc-val" id="prp-s-found">—</div></div></div><p class="nha-kpi-sub">Status Issued / Returned / Donation</p></div>
+                <div class="nha-sc nha-sc-teal nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Total Cost</div><div class="nha-sc-val" id="prp-s-cost">—</div></div></div><p class="nha-kpi-sub">Of the items found</p></div>
+                <div class="nha-sc nha-sc-green nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Already Saved</div><div class="nha-sc-val" id="prp-s-saved">—</div></div></div><p class="nha-kpi-sub">Cannot be saved again</p></div>
+                <div class="nha-sc nha-sc-amber nha-sc-plain"><div class="nha-sc-top"><div><div class="nha-sc-label">Selected</div><div class="nha-sc-val" id="prp-s-sel">0</div></div></div><p class="nha-kpi-sub" id="prp-s-selcost">₱0.00</p></div>
             </div>
 
-            <div id="prp-hidden-note" class="prp-note" style="display:none;"></div>
+            <div id="prp-hidden-note" class="prp-note" hidden></div>
 
             <div class="nha-table-wrap">
                 <div class="nha-tbl-scroll">
-                    <table class="nha-tbl">
+                    <table class="nha-tbl prp-s-tbl">
                         <thead>
                             <tr>
-                                <th style="width:36px;"><input type="checkbox" class="prp-chk" id="prp-chk-all" title="Select all items that are not saved yet"></th>
+                                <th class="prp-w-36"><input type="checkbox" class="prp-chk" id="prp-chk-all" title="Select all items that are not saved yet"></th>
                                 <th>Property No.</th>
                                 <th>Description</th>
                                 <th>Category</th>
                                 <th>Unit</th>
                                 <th>Date Acquired</th>
-                                <th style="text-align:right;">Unit Cost</th>
-                                <th style="min-width:170px;">Location/Department within<br>Responsibility Area</th>
+                                <th class="u-text-right">Unit Cost</th>
+                                <th class="prp-mw-170">Location/Department within<br>Responsibility Area</th>
                                 <th>Status</th>
                                 <th>Saved</th>
                             </tr>
@@ -671,7 +716,7 @@ try {
 
             </div>
             <div class="nha-modal-foot">
-                <button type="button" class="nha-btn nha-btn-secondary" id="prp-add-done" style="font-size:12px;">Close</button>
+                <button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-add-done">Close</button>
             </div>
         </div>
     </div>
@@ -738,34 +783,33 @@ function prp_date(v) {
 const prp_dash = v => (v === null || v === undefined || String(v).trim() === '') ? '—' : prp_esc(v);
 function prp_badge(code, label) {
     const c = PRP_STATUS_COLOR[code] || '#6B7280';
-    return `<span class="nha-bdg" style="color:${c};background:color-mix(in srgb, ${c} 14%, #fff);white-space:nowrap;">${prp_esc(label || PRP_STATUS_LABEL[code] || code)}</span>`;
+    return `<span class="nha-bdg prp-bdg" style="--prp-bdg:${c};">${prp_esc(label || PRP_STATUS_LABEL[code] || code)}</span>`;
 }
 function prp_specs(it) {
     return [it.model_no && it.model_no !== 'N/A' && it.model_no !== '0' ? 'Model: ' + it.model_no : '',
             it.serial_no && it.serial_no !== 'N/A' && it.serial_no !== '0' ? 'Serial: ' + it.serial_no : ''].filter(Boolean).join(' · ');
 }
 function prp_toast(msg, type = 'info') {
-    const colors = { success: '#16a34a', error: '#dc2626', warning: '#d97706', info: '#2563eb' };
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
+        wrap.className = 'prp-toast-wrap';
         document.body.appendChild(wrap);
     }
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${colors[type] || colors.info};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:380px;pointer-events:auto;`;
-    const span = document.createElement('span'); span.style.flex = '1'; span.textContent = msg;
+    t.className = 'prp-toast prp-toast-' + type;   // the edge colour: success / error / warning (info: the default blue)
+    const span = document.createElement('span'); span.className = 'prp-toast-msg'; span.textContent = msg;
     const x = document.createElement('button'); x.innerHTML = '&times;';
-    x.style.cssText = 'border:none;background:none;cursor:pointer;color:#A9AAB8;font-size:18px;line-height:1;padding:0 2px;';
+    x.className = 'prp-toast-x';
     x.onclick = () => t.remove();
     t.append(span, x); wrap.appendChild(t);
     setTimeout(() => t.remove(), 5000);
 }
-function prp_showErr(msg) { const el = $prp('prp-error'); el.textContent = msg; el.style.display = ''; }
-function prp_hideErr() { $prp('prp-error').style.display = 'none'; }
-function prp_showAddErr(msg) { const el = $prp('prp-add-error'); el.textContent = msg; el.style.display = ''; }   // errors of the Add-from-PIS window
-function prp_hideAddErr() { $prp('prp-add-error').style.display = 'none'; }
+function prp_showErr(msg) { const el = $prp('prp-error'); el.textContent = msg; el.hidden = false; }
+function prp_hideErr() { $prp('prp-error').hidden = true; }
+function prp_showAddErr(msg) { const el = $prp('prp-add-error'); el.textContent = msg; el.hidden = false; }   // errors of the Add-from-PIS window
+function prp_hideAddErr() { $prp('prp-add-error').hidden = true; }
 
 /* ── the "Add from PIS" window ───────────────────────────── */
 function prp_openAdd() {
@@ -866,8 +910,8 @@ function prp_rebuild() {
         return { gl_code: gl, category: name, count: rows.length, total_cost: rows.reduce((t, r) => t + Number(r.total_cost || 0), 0), total_book: rows.reduce((t, r) => t + Number(r.book_value || 0), 0), total_depr: rows.reduce((t, r) => t + Number(r.accum_depr || 0), 0) };
     });
     prp_renderCats();
-    if (!prp_items.length) { $prp('prp-saved-result').style.display = 'none'; return; }
-    $prp('prp-saved-result').style.display = '';
+    if (!prp_items.length) { $prp('prp-saved-result').hidden = true; return; }
+    $prp('prp-saved-result').hidden = false;
     const rcs = [...new Set(prp_items.map(it => it.rc_name).filter(Boolean))].sort();
     $prp('prp-f-rc').innerHTML = '<option value="">All Centers</option>' + rcs.map(n => '<option value="' + prp_esc(n) + '">' + prp_esc(n) + '</option>').join('');
     prp_apply();
@@ -886,12 +930,12 @@ function prp_renderCats() {
     if (!$prp('prp-cats')) return;
     $prp('prp-cats').innerHTML = prp_cats.map((c, i) => {
         const idx = PRP_ACCOUNTS.findIndex(a => a[0] === c.gl_code), col = PRP_CAT_COLORS[(idx < 0 ? i : idx) % PRP_CAT_COLORS.length], on = prp_flt.cat && prp_flt.cat === c.gl_code;
-        return `<div class="prp-cat${on ? ' active' : ''}" onclick="prp_pickCat(${i})" title="Click to filter the list by this category" style="border-left-color:${col};${on ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
-            <div class="nm">${prp_esc(c.category || 'Uncategorized').toUpperCase()}</div>
-            <div class="val">${prp_money(c.total_book)}</div>
-            <div class="sub" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        return `<div class="nha-cat-card nha-sc-plain${on ? ' active' : ''}" onclick="prp_pickCat(${i})" title="Click to filter the list by this category" style="${on ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
+            <div class="nha-cat-card-name">${prp_esc(c.category || 'Uncategorized').toUpperCase()}</div>
+            <div class="nha-cat-card-val">${prp_money(c.total_book)}</div>
+            <div class="nha-cat-card-sub nha-cat-card-sub-row">
                 <span>Depr: ${prp_money(c.total_depr)}</span>
-                <span class="nha-bdg" style="background:var(--afims-primary-soft, #E6EBF6);color:var(--afims-primary, #0035A9);white-space:nowrap;">${c.count} record${c.count === 1 ? '' : 's'}</span>
+                <span class="nha-bdg prp-cat-bdg">${c.count} record${c.count === 1 ? '' : 's'}</span>
             </div>
         </div>`;
     }).join('');
@@ -910,48 +954,48 @@ function prp_renderTable() {
     let lastRc = null;
     tbody.innerHTML = prp_view.slice(offset, offset + PRP_PAGE_SIZE).map((it, n) => {
         const par = it.row_type === 'PAR';
-        const na  = '<span style="color:#94a3b8;">N/A</span>';
-        const stack = (arr, fn) => (arr && arr.length ? arr : ['']).map(v => '<div style="margin:2px 0;">' + fn(v) + '</div>').join('');
+        const na  = '<span class="prp-na">N/A</span>';
+        const stack = (arr, fn) => (arr && arr.length ? arr : ['']).map(v => '<div class="prp-stk">' + fn(v) + '</div>').join('');
         // the register loops per responsibility center: a "{center}:" line, then its items (the first column of the items stays blank)
         const grp = (it.rc_name || '') !== lastRc
             ? `<tr class="prp-grp"><td colspan="21">${prp_esc(it.rc_name || 'No responsibility center')}:</td></tr>` : '';
         lastRc = it.rc_name || '';
-        const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
+        const mid = (v, c) => `<td class="u-text-center${c || ''}">${v}</td>`;
         return grp + `<tr>
             <td></td>
-            <td style="vertical-align:top;"><div style="font-weight:600;">${prp_dash(it.description_full)}</div></td>
-            ${mid((it.location ? '<div style="margin:2px 0;">' + prp_esc(it.location) + '</div>' : stack(it.departments, v => prp_dash(v))))}
-            <td style="vertical-align:top;text-align:center;">${it.donated
+            <td><div class="u-font-semibold">${prp_dash(it.description_full)}</div></td>
+            ${mid((it.location ? '<div class="prp-stk">' + prp_esc(it.location) + '</div>' : stack(it.departments, v => prp_dash(v))))}
+            <td class="u-text-center">${it.donated
                 ? `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div><div class="prp-sub">${prp_esc(it.saved_po)}</div>`
                 : `<div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no || it.iar_number)}</code></div>${it.jev_date ? '<div class="prp-sub">' + prp_date(it.jev_date) + '</div>' : ''}${it.dv_no ? '<div class="prp-sub">DV#' + prp_esc(it.dv_no) + '</div>' : ''}<div class="prp-sub">PO#${prp_esc(it.saved_po)}</div>`}</td>
-            <td style="vertical-align:top;text-align:center;">${it.donated ? 'Deed of Donation' : (it.dv_no ? 'Disbursement<br>Voucher' : '')}</td>
-            ${mid(prp_date(it.date_acquired), 'white-space:nowrap;')}
+            <td class="u-text-center">${it.donated ? 'Deed of Donation' : (it.dv_no ? 'Disbursement<br>Voucher' : '')}</td>
+            ${mid(prp_date(it.date_acquired), ' u-nowrap')}
             ${mid(stack(it.property_nos, v => '<code class="nha-code">' + prp_dash(v) + '</code>'))}
-            <td style="vertical-align:top;" class="prp-money">${prp_money(it.cost)}</td>
-            <td style="vertical-align:top;" class="prp-money">${prp_money(it.acq_cost)}</td>
-            <td style="vertical-align:top;" class="prp-money">${prp_money(it.add_cost)}</td>
-            <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(it.total_cost)}</strong></td>
-            <td style="vertical-align:top;text-align:center;">${it.life_years} years</td>
-            <td style="vertical-align:top;" class="prp-money">${prp_money(it.salvage)}</td>
-            <td style="vertical-align:top;color:#dc2626;" class="prp-money">${par ? prp_money(it.accum_begin) : na}</td>
-            <td style="vertical-align:top;" class="prp-money">${par ? prp_money(it.depr_year) : na}</td>
-            <td style="vertical-align:top;" class="prp-money">${par ? prp_money(it.monthly_depr) : na}</td>
-            <td style="vertical-align:top;color:#dc2626;" class="prp-money">${par ? prp_money(it.accum_depr) : na}</td>
-            <td style="vertical-align:top;color:#16a34a;font-weight:700;" class="prp-money">${prp_money(it.book_value)}</td>
-            <td style="vertical-align:top;font-style:italic;font-size:11px;">${prp_esc(it.remarks)}</td>
-            <td style="vertical-align:top;text-align:center;">${(it.statuses || [it.status]).map(c => prp_badge(c, (it.units.find(u => u.status === c) || {}).status_label)).join('<br>')}</td>
-            <td style="vertical-align:top;text-align:center;white-space:nowrap;">
-                <div class="prp-menu">
-                    <button type="button" class="prp-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="prp_toggleMenu(this)">
+            <td class="prp-money">${prp_money(it.cost)}</td>
+            <td class="prp-money">${prp_money(it.acq_cost)}</td>
+            <td class="prp-money">${prp_money(it.add_cost)}</td>
+            <td class="prp-money"><strong>${prp_money(it.total_cost)}</strong></td>
+            <td class="u-text-center">${it.life_years} years</td>
+            <td class="prp-money">${prp_money(it.salvage)}</td>
+            <td class="prp-money prp-red">${par ? prp_money(it.accum_begin) : na}</td>
+            <td class="prp-money">${par ? prp_money(it.depr_year) : na}</td>
+            <td class="prp-money">${par ? prp_money(it.monthly_depr) : na}</td>
+            <td class="prp-money prp-red">${par ? prp_money(it.accum_depr) : na}</td>
+            <td class="prp-money prp-green">${prp_money(it.book_value)}</td>
+            <td class="prp-rmk">${prp_esc(it.remarks)}</td>
+            <td class="u-text-center">${(it.statuses || [it.status]).map(c => prp_badge(c, (it.units.find(u => u.status === c) || {}).status_label)).join('<br>')}</td>
+            <td class="u-text-center u-nowrap">
+                <div class="nha-tools-menu">
+                    <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="prp_toggleMenu(this)">
                         <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                         Actions
                     </button>
-                    <div class="prp-menu-drop">
-                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_viewItem(${prp_items.indexOf(it)});">
+                    <div class="nha-tools-dropdown">
+                        <button type="button" class="nha-menu-item" onclick="prp_closeMenus();prp_viewItem(${prp_items.indexOf(it)});">
                             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                             View
                         </button>
-                        <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_editReg(${prp_items.indexOf(it)});">
+                        <button type="button" class="nha-menu-item" onclick="prp_closeMenus();prp_editReg(${prp_items.indexOf(it)});">
                             <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                             Edit
                         </button>
@@ -969,7 +1013,7 @@ function prp_renderTotal() {
     const sum = k => prp_view.reduce((t, it) => t + Number(it[k] || 0), 0);
     const m = k => '<td class="prp-money">' + prp_money(sum(k)) + '</td>';
     $prp('prp-tfoot').innerHTML = `<tr>
-        <td style="text-align:right;">GRAND TOTAL</td>
+        <td class="u-text-right">GRAND TOTAL</td>
         <td colspan="9"></td>
         ${m('total_cost')}
         <td></td>
@@ -1122,7 +1166,7 @@ function prp_pfRender() {
             <input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-pf-d" placeholder="0.00" value="${r.debit > 0 ? prp_num(r.debit) : ''}">
             <input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-pf-c" placeholder="0.00" value="${r.credit > 0 ? prp_num(r.credit) : ''}">
             <button type="button" class="prp-jev-del" title="Remove row">&times;</button></div>`).join('')
-        : '<div class="prp-jev-row" style="display:block;"><div class="prp-empty" style="padding:14px;"><strong>No depreciation</strong>None of the items has depreciation in this quarter. Add rows to enter an entry manually.</div></div>';
+        : '<div class="prp-jev-row prp-jev-empty"><div class="prp-empty"><strong>No depreciation</strong>None of the items has depreciation in this quarter. Add rows to enter an entry manually.</div></div>';
     document.querySelectorAll('#prp-pf-rows .prp-jev-row[data-i]').forEach(el => {
         const i = Number(el.dataset.i), row = prp_pfState[i], acct = el.querySelector('.prp-pf-acct');
         const d = el.querySelector('.prp-pf-d'), c = el.querySelector('.prp-pf-c');
@@ -1147,8 +1191,8 @@ function prp_pfRender() {
     // already submitted as a JEV: read-only — no editing, no Add row, no remove, and it cannot be submitted again
     const locked = !!prp_pfLock;
     document.querySelectorAll('#prp-pf-rows input').forEach(i => { i.disabled = locked; });
-    document.querySelectorAll('#prp-pf-rows .prp-jev-del').forEach(b => { b.style.display = locked ? 'none' : ''; });
-    $prp('prp-pf-add').style.display = locked ? 'none' : '';
+    document.querySelectorAll('#prp-pf-rows .prp-jev-del').forEach(b => { b.hidden = locked; });
+    $prp('prp-pf-add').hidden = locked;
     $prp('prp-pf-part').disabled = locked;
     prp_pfRefresh();
 }
@@ -1202,13 +1246,13 @@ function prp_pfRefresh() {
     $prp('prp-pf-tc').textContent = prp_num(sum('credit'));
     if (prp_pfLock) {                                         // already submitted: read-only, it cannot be submitted again
         const b = $prp('prp-pf-submit');
-        b.disabled = true; b.style.display = 'none';           // no Submit button once submitted: only Print JEV is left
+        b.disabled = true; b.hidden = true;           // no Submit button once submitted: only Print JEV is left
         $prp('prp-pf-print').disabled = false;
         $prp('prp-pf-msg').innerHTML = 'Submitted as Journal Entry Voucher <strong>' + prp_esc(prp_pfLock.jev_no) + '</strong>'
             + (prp_pfLock.status ? ' (' + prp_esc(String(prp_pfLock.status).replace(/_/g, ' ').toLowerCase()) + ')' : '') + ' — read-only. <a href="JournalEntryVoucher">Open Journal Entry Vouchers</a>';
         return;
     }
-    $prp('prp-pf-submit').style.display = '';
+    $prp('prp-pf-submit').hidden = false;
     const err = prp_pfError();
     $prp('prp-pf-msg').textContent = err;
     $prp('prp-pf-submit').disabled = !!err;
@@ -1260,15 +1304,15 @@ async function prp_pfPrint() {
     prp_pvPayload = { office: p.office, jev_date: p.jev_date, particulars: p.particulars, lines: p.lines,
         ...(prp_pfLock ? { jev_number: prp_pfLock.jev_no, jev_date: prp_pfLock.jev_date || p.jev_date } : {}) };   // a submitted JEV prints with its number and date
     $prp('prp-pv-overlay').classList.add('open');
-    $prp('prp-pv-frame').style.display = 'none';
-    $prp('prp-pv-msg').style.display = ''; $prp('prp-pv-msg').textContent = 'Loading preview…';
+    $prp('prp-pv-frame').hidden = true;
+    $prp('prp-pv-msg').hidden = false; $prp('prp-pv-msg').textContent = 'Loading preview…';
     $prp('prp-pv-pdf').disabled = true;
     try {
         const res  = await fetch(prp_pvUrl(), { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ...prp_pvPayload, format: 'html' }) });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'The preview could not be loaded.');
         const frame = $prp('prp-pv-frame');
-        frame.srcdoc = json.html; frame.style.display = ''; $prp('prp-pv-msg').style.display = 'none';
+        frame.srcdoc = json.html; frame.hidden = false; $prp('prp-pv-msg').hidden = true;
         $prp('prp-pv-pdf').disabled = false;
     } catch (e) { $prp('prp-pv-msg').textContent = e.message; }
 }
@@ -1350,21 +1394,18 @@ let prp_tab = (() => { const t = (new URLSearchParams(window.location.search).ge
 function prp_syncTab() {
     document.querySelectorAll('.nha-tabs .nha-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === prp_tab));
     $prp('prp-view-saved').hidden = prp_tab !== 'records';
-    $prp('prp-dep-pane').style.display = prp_tab === 'dep' ? '' : 'none';   // Depreciation Entries: its own list
-    $prp('prp-iar-kpis').style.display = 'none';   // the summary cards are replaced by the Property Record Breakdown by Category cards (both tabs)
-    $prp('prp-don-cats-wrap').style.display = prp_tab === 'donated' ? '' : 'none';
-    $prp('prp-cats-wrap').style.display = '';
-    $prp('prp-acc-wrap').style.display = 'none';          // the donated assets are listed as a register, not by account
-    $prp('prp-don-reg-wrap').style.display = '';
-    $prp('prp-iar-section').style.display = prp_tab === 'donated' ? '' : 'none';   // Property Records tab: the old register; the filters + list of this section are the Donated Assets tab's
-    $prp('prp-don-lapsing').style.display = prp_tab === 'donated' ? '' : 'none';
-    $prp('prp-don-fd').style.display = prp_tab === 'donated' ? '' : 'none';
-    $prp('prp-rec-fd').style.display = prp_tab === 'records' ? '' : 'none';
-    $prp('prp-cats-wrap').style.display = prp_tab === 'records' ? '' : 'none';
-    $prp('prp-rec-lapsing').style.display = prp_tab === 'records' ? '' : 'none';
-    $prp('prp-rec-qdep').style.display = prp_tab === 'records' ? '' : 'none';
-    $prp('prp-don-qdep').style.display = prp_tab === 'donated' ? '' : 'none';
-    $prp('prp-pf').style.display = '';   // Create JEV: on every tab (one depreciation JEV per quarter, the donated and the other property records together)
+    $prp('prp-dep-pane').hidden = prp_tab !== 'dep';   // Depreciation Entries: its own list
+    // (the summary cards #prp-iar-kpis and the accounts table #prp-acc-wrap stay hidden: the Property Record Breakdown by Category cards and the donated assets register replace them)
+    $prp('prp-don-cats-wrap').hidden = prp_tab !== 'donated';
+    $prp('prp-iar-section').hidden = prp_tab !== 'donated';   // Property Records tab: the old register; the filters + list of this section are the Donated Assets tab's
+    $prp('prp-don-lapsing').hidden = prp_tab !== 'donated';
+    $prp('prp-don-fd').hidden = prp_tab !== 'donated';
+    $prp('prp-rec-fd').hidden = prp_tab !== 'records';
+    $prp('prp-cats-wrap').hidden = prp_tab !== 'records';
+    $prp('prp-rec-lapsing').hidden = prp_tab !== 'records';
+    $prp('prp-rec-qdep').hidden = prp_tab !== 'records';
+    $prp('prp-don-qdep').hidden = prp_tab !== 'donated';
+    $prp('prp-pf').hidden = false;   // Create JEV: on every tab (one depreciation JEV per quarter, the donated and the other property records together)
     try { const u = new URL(window.location.href); if (prp_tab !== 'records') u.searchParams.set('tab', prp_tab); else u.searchParams.delete('tab'); window.history.replaceState(window.history.state, '', u); } catch (e) { /* not remembered */ }
 }
 function prp_switchTab(t) {
@@ -1404,12 +1445,12 @@ function prp_renderDonCats() {
         const col = colors[idx % colors.length];
         const items = don.filter(it => prp_glOf(it.account_code) === code);
         const cost = items.reduce((s, it) => s + Number(it.amount || 0), 0), depr = items.reduce((s, it) => s + prp_depr(it).accum, 0);
-        return `<div class="prp-cat${prp_iarF.gl === code ? ' active' : ''}" data-gl="${code}" title="${prp_esc(code)}" style="border-left-color:${col};${prp_iarF.gl === code ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
-            <div class="nm">${prp_esc(title).toUpperCase()}</div>
-            <div class="val">${prp_money(cost)}</div>
-            <div class="sub" style="display:flex;justify-content:space-between;align-items:center;"><span>Depr: ${prp_money(depr)}</span><span class="nha-bdg" style="background:var(--afims-primary-soft, #E6EBF6);color:var(--afims-primary, #0035A9);">${items.length} record${items.length === 1 ? '' : 's'}</span></div></div>`;
+        return `<div class="nha-cat-card nha-sc-plain${prp_iarF.gl === code ? ' active' : ''}" data-gl="${code}" title="${prp_esc(code)}" style="${prp_iarF.gl === code ? 'background:color-mix(in srgb, ' + col + ' 12%, #fff);border-color:' + col + ';' : ''}">
+            <div class="nha-cat-card-name">${prp_esc(title).toUpperCase()}</div>
+            <div class="nha-cat-card-val">${prp_money(cost)}</div>
+            <div class="nha-cat-card-sub nha-cat-card-sub-row"><span>Depr: ${prp_money(depr)}</span><span class="nha-bdg prp-cat-bdg">${items.length} record${items.length === 1 ? '' : 's'}</span></div></div>`;
     }).join('');
-    box.querySelectorAll('.prp-cat').forEach(c => c.addEventListener('click', () => {
+    box.querySelectorAll('.nha-cat-card').forEach(c => c.addEventListener('click', () => {
         const code = c.dataset.gl, same = prp_iarF.gl === code;
         prp_iarF.gl = same ? '' : code;
         $prp('prp-i-gl').value = same ? '' : code + ' — ' + (PRP_ACCOUNTS.find(a => a[0] === code) || ['', ''])[1];
@@ -1453,34 +1494,34 @@ function prp_renderDonReg(match) {
         pbox.innerHTML = `<button class="nha-pag-btn${prp_donPage === 1 ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage - 1})">‹</button>` + pages.join('') + `<button class="nha-pag-btn${prp_donPage === last ? ' disabled' : ''}" onclick="prp_donGo(${prp_donPage + 1})">›</button>`;
     }
     if (!items.length) { body.innerHTML = '<tr><td colspan="13"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">' + (prp_tab === 'donated' ? 'No donated assets found.' : 'No property records found.') + '</span></div></td></tr>'; return; }
-    const mid = (v, c) => `<td style="vertical-align:top;text-align:center;${c || ''}">${v}</td>`;
+    const mid = (v, c) => `<td class="u-text-center${c || ''}">${v}</td>`;
     body.innerHTML = items.map(it => {
         const d = prp_depr(it), cost = Number(it.amount || 0);
         const full = it.desc_override ? prp_esc(it.desc_override) : '1 ' + prp_esc(it.description) + (it.serial_no ? '; ' + prp_esc(it.serial_no) : '') + (it.property_no ? ' (PAR No. ' + prp_esc(it.property_no) + ')' : '');
         return `<tr>
-            <td style="vertical-align:top;">${prp_dash(it.rc_name)}</td>
-            <td class="prp-desc" style="vertical-align:top;"><div style="font-weight:600;">${full}</div></td>
-            ${mid(prp_dash(it.procured_by_dept) + (it.location ? '<div class="prp-sub" style="text-align:center;">' + prp_esc(it.location) + '</div>' : ''))}
-            <td style="vertical-align:top;text-align:center;"><div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div></td>
+            <td>${prp_dash(it.rc_name)}</td>
+            <td class="prp-desc"><div class="u-font-semibold">${full}</div></td>
+            ${mid(prp_dash(it.procured_by_dept) + (it.location ? '<div class="prp-sub">' + prp_esc(it.location) + '</div>' : ''))}
+            <td class="u-text-center"><div class="prp-sub"><code class="nha-code">${prp_dash(it.jev_no)}</code></div><div class="prp-sub">${it.jev_date ? prp_date(it.jev_date) : ''}</div></td>
             ${mid('<code class="nha-code">' + prp_dash(it.property_no) + '</code>')}
-            ${mid(it.donated ? (it.documents && it.documents.length ? it.documents : ['Deed of Donation']).map((n, i) => `<a href="#" class="prp-doc" title="Open the uploaded document" onclick="prp_openDeed(${it.donation_id}, ${i});return false;">${prp_esc(n)}</a>`).join('<br>') : (it.dr_number ? 'Delivery Receipt<br>' + prp_esc(it.dr_number) : ''), 'white-space:normal;')}
-            ${mid(prp_date(it.date_acquired), 'white-space:nowrap;')}
-            <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(cost)}</strong></td>
-            <td style="vertical-align:top;color:#dc2626;" class="prp-money">${prp_money(d.accum)}</td>
-            <td style="vertical-align:top;color:#16a34a;font-weight:700;" class="prp-money">${prp_money(d.nbv)}</td>
-            <td style="vertical-align:top;font-style:italic;font-size:11px;">${d.fully ? 'Fully Depreciated' : ''}</td>
-            <td style="vertical-align:top;text-align:center;">${prp_badge('SERVICEABLE')}</td>
-            <td style="vertical-align:top;text-align:center;"><div class="prp-menu">
-                <button type="button" class="prp-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="prp_toggleMenu(this)">
+            ${mid(it.donated ? (it.documents && it.documents.length ? it.documents : ['Deed of Donation']).map((n, i) => `<a href="#" class="prp-doc" title="Open the uploaded document" onclick="prp_openDeed(${it.donation_id}, ${i});return false;">${prp_esc(n)}</a>`).join('<br>') : (it.dr_number ? 'Delivery Receipt<br>' + prp_esc(it.dr_number) : ''), ' prp-wrap')}
+            ${mid(prp_date(it.date_acquired), ' u-nowrap')}
+            <td class="prp-money"><strong>${prp_money(cost)}</strong></td>
+            <td class="prp-money prp-red">${prp_money(d.accum)}</td>
+            <td class="prp-money prp-green">${prp_money(d.nbv)}</td>
+            <td class="prp-rmk">${d.fully ? 'Fully Depreciated' : ''}</td>
+            <td class="u-text-center">${prp_badge('SERVICEABLE')}</td>
+            <td class="u-text-center"><div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="prp_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="prp-menu-drop">
-                    <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_viewDon(${prp_iar.indexOf(it)});">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="prp_closeMenus();prp_viewDon(${prp_iar.indexOf(it)});">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="prp-menu-item" onclick="prp_closeMenus();prp_editDon(${prp_iar.indexOf(it)});">
+                    <button type="button" class="nha-menu-item" onclick="prp_closeMenus();prp_editDon(${prp_iar.indexOf(it)});">
                         <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
                     </button>
@@ -1497,16 +1538,16 @@ let prp_edDefault = '';
 let prp_edDon = false;   // a donated asset: Description, Property Number and Department
 function prp_editOpen(ctx, desc, location, units, dept) {
     prp_edDon = dept !== undefined;
-    $prp('prp-ed-dep-g').style.display = prp_edDon ? '' : 'none';
-    $prp('prp-ed-loc-g').style.display = prp_edDon ? 'none' : '';
+    $prp('prp-ed-dep-g').hidden = !prp_edDon;
+    $prp('prp-ed-loc-g').hidden = prp_edDon;
     $prp('prp-ed-dep').value = dept || '';
     prp_edUnits = units;
     prp_edDefault = desc || '';   // the description as the list shows it: kept as is unless the user types another
-    $prp('prp-ed-err').style.display = 'none';
+    $prp('prp-ed-err').hidden = true;
     $prp('prp-ed-ctx').innerHTML = ctx;
     $prp('prp-ed-desc').value = desc || '';
     $prp('prp-ed-loc').value = location || '';
-    $prp('prp-ed-pns').innerHTML = units.map((u, i) => (units.length > 1 ? '<div style="font-size:11px;color:var(--afims-text-muted, #62657E);margin:6px 0 2px;">' + prp_esc(u.label) + '</div>' : '') + '<input type="text" class="nha-filter-input prp-ed-pn" data-i="' + i + '" style="width:100%;" maxlength="100" value="' + prp_esc(u.property_no || '') + '" placeholder="Property Number">').join('');
+    $prp('prp-ed-pns').innerHTML = units.map((u, i) => (units.length > 1 ? '<div class="prp-ed-unit">' + prp_esc(u.label) + '</div>' : '') + '<input type="text" class="nha-filter-input prp-ed-pn prp-w-full" data-i="' + i + '" maxlength="100" value="' + prp_esc(u.property_no || '') + '" placeholder="Property Number">').join('');
     $prp('prp-ed-overlay').classList.add('open');
 }
 function prp_editIar(i, shown) {
@@ -1543,7 +1584,7 @@ async function prp_editSave() {
         prp_toast('Saved.', 'success');
         await Promise.all([prp_loadSaved(), prp_loadIar()]);
     } catch (e) {
-        err.textContent = e.message; err.style.display = 'block';
+        err.textContent = e.message; err.hidden = false;
     } finally {
         btn.disabled = false;
         window.PagePreloader?.hide();
@@ -1804,7 +1845,7 @@ function prp_renderIar(keepPage) {
     prp_renderDonReg(match);   // the Donated Assets tab lists them as a register
     // amount cell: the peso sign at the left of the cell, the number at the right; only the FIRST account and the TOTAL show the sign
     const numFmt = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const amtCell = (v, peso, bold) => `<td style="text-align:right;white-space:nowrap;${bold ? 'font-weight:700;' : ''}">${peso ? '<span class="prp-pl">₱</span>' : ''}${numFmt(v)}</td>`;
+    const amtCell = (v, peso, bold) => `<td class="u-text-right u-nowrap${bold ? ' u-font-bold' : ''}">${peso ? '<span class="prp-pl">₱</span>' : ''}${numFmt(v)}</td>`;
     // the cards (three to a row) — of the items in the list, as of today: depreciation of the current quarter and of the year to date,
     // accumulated depreciation, and the fully depreciated items (their number and acquisition cost)
     {
@@ -1819,7 +1860,7 @@ function prp_renderIar(keepPage) {
             accum     += a;
             if (cost > 0 && a >= r2(cost * 0.9)) fullyN++;                             // the whole 90% is depreciated
         });
-        const card = (cls, label, val, sub) => `<div class="nha-sc ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div><div class="nha-sc-val">${val}</div></div></div><p class="nha-kpi-sub">${sub}</p></div>`;
+        const card = (cls, label, val, sub) => `<div class="nha-sc nha-sc-plain ${cls}"><div class="nha-sc-top"><div><div class="nha-sc-label">${label}</div><div class="nha-sc-val">${val}</div></div></div><p class="nha-kpi-sub">${sub}</p></div>`;
         $prp('prp-iar-kpis').innerHTML =
             card('nha-sc-navy',  'QUARTERLY DEPRECIATION', prp_money(r2(quarterly)), PRP_QUARTERS[q + 1][0] + ' Quarter (' + PRP_QUARTERS[q + 1][1] + ') ' + y + ', to date') +
             card('nha-sc-teal',  'YEAR-TO-DATE DEPRECIATION', prp_money(r2(ytd)), 'January 1 – ' + prp_asOfLabel()) +
@@ -1833,28 +1874,28 @@ function prp_renderIar(keepPage) {
         const has  = g.items.length > 0;
         const open = has && prp_iarOpen.has(code);
         // the whole account row opens / closes its items (the arrow only shows the state)
-        return `<tr${has ? ` style="cursor:pointer;" onclick="prp_toggleIar('${prp_esc(code)}')" title="Click to ${open ? 'hide' : 'show'} the items"` : ''}>
+        return `<tr${has ? ` class="prp-click" onclick="prp_toggleIar('${prp_esc(code)}')" title="Click to ${open ? 'hide' : 'show'} the items"` : ''}>
             <td>${has ? `<button type="button" class="prp-v-toggle" aria-expanded="${open}" tabindex="-1">${open ? '&#9662;' : '&#9656;'}</button>` : ''}</td>
-            <td style="font-weight:700;">${prp_dash(g.title)}</td>
-            <td style="text-align:center;"><code class="nha-code">${prp_esc(code)}</code></td>
+            <td class="u-font-bold">${prp_dash(g.title)}</td>
+            <td class="u-text-center"><code class="nha-code">${prp_esc(code)}</code></td>
             ${amtCell(g.total, idx === 0, false)}
-            <td style="text-align:center;"><code class="nha-code">${prp_esc((PRP_JEV_CFG[code] || {}).c || '')}</code></td>
+            <td class="u-text-center"><code class="nha-code">${prp_esc((PRP_JEV_CFG[code] || {}).c || '')}</code></td>
             ${amtCell(g.accum, idx === 0, false)}
             ${amtCell(g.nbv, idx === 0, false)}
         </tr>` + (open ? `<tr class="prp-v-sub"><td colspan="7"><div class="prp-v-inner"><table class="prp-v-tbl">
-            <thead><tr><th>Description - Item</th><th>Serial No.</th><th>Property No.</th><th>Responsibility Center</th><th>JEV Reference/Date **</th><th>Acq. Date</th><th style="text-align:right;">Acq. Cost</th><th style="text-align:right;">Residual<br>Value</th><th style="text-align:right;">Monthly<br>Depr'n.</th><th style="text-align:right;">Accumulated<br>Depreciation</th><th style="text-align:right;">Net Book Value<br>as of ${prp_asOfLabel()}</th><th>Remarks *****</th></tr></thead>
-            <tbody>${g.items.map(([it, i]) => `<tr style="cursor:pointer;" onclick="prp_openIar(${i})" title="Click to see the details of this item">
+            <thead><tr><th>Description - Item</th><th>Serial No.</th><th>Property No.</th><th>Responsibility Center</th><th>JEV Reference/Date **</th><th>Acq. Date</th><th class="u-text-right">Acq. Cost</th><th class="u-text-right">Residual<br>Value</th><th class="u-text-right">Monthly<br>Depr'n.</th><th class="u-text-right">Accumulated<br>Depreciation</th><th class="u-text-right">Net Book Value<br>as of ${prp_asOfLabel()}</th><th>Remarks *****</th></tr></thead>
+            <tbody>${g.items.map(([it, i]) => `<tr class="prp-click" onclick="prp_openIar(${i})" title="Click to see the details of this item">
                 <td>${prp_dash(it.description)}</td><td>${prp_dash(it.serial_no)}</td><td>${prp_dash(it.property_no)}</td>
                 <td>${prp_dash(it.rc_name)}</td>
-                <td style="white-space:nowrap;"><div>${it.jev_no ? '<code class="nha-code">' + prp_esc(it.jev_no) + '</code>' : '—'}</div>
+                <td class="u-nowrap"><div>${it.jev_no ? '<code class="nha-code">' + prp_esc(it.jev_no) + '</code>' : '—'}</div>
                     <div class="prp-sub">PO# ${prp_dash(it.po_number)}</div></td>
-                <td style="white-space:nowrap;">${prp_date(it.date_acquired)}</td>
-                <td style="text-align:right;white-space:nowrap;">${prp_money(it.amount)}</td>` + (d => `<td style="text-align:right;white-space:nowrap;">${prp_money(d.residual)}</td>
-                <td style="text-align:right;white-space:nowrap;">${prp_money(d.monthly)}</td>
-                <td style="text-align:right;white-space:nowrap;">${prp_money(d.accum)}</td>
-                <td style="text-align:right;white-space:nowrap;">${prp_money(d.nbv)}</td>
-                <td style="white-space:nowrap;">${d.fully ? '<em>Fully Depreciated</em>' : ''}</td></tr>`)(prp_depr(it))).join('')}</tbody></table></div></td></tr>` : '');
-    }).join('') + (list.length ? `<tr style="background:var(--afims-surface-subtle, #F4F7FA);"><td></td><td style="font-weight:700;">TOTAL</td><td></td>${amtCell(grand, true, true)}<td></td>${amtCell(grandAccum, true, true)}${amtCell(grandNbv, true, true)}</tr>` : '');
+                <td class="u-nowrap">${prp_date(it.date_acquired)}</td>
+                <td class="u-text-right u-nowrap">${prp_money(it.amount)}</td>` + (d => `<td class="u-text-right u-nowrap">${prp_money(d.residual)}</td>
+                <td class="u-text-right u-nowrap">${prp_money(d.monthly)}</td>
+                <td class="u-text-right u-nowrap">${prp_money(d.accum)}</td>
+                <td class="u-text-right u-nowrap">${prp_money(d.nbv)}</td>
+                <td class="u-nowrap">${d.fully ? '<em>Fully Depreciated</em>' : ''}</td></tr>`)(prp_depr(it))).join('')}</tbody></table></div></td></tr>` : '');
+    }).join('') + (list.length ? `<tr class="prp-tot-row"><td></td><td class="u-font-bold">TOTAL</td><td></td>${amtCell(grand, true, true)}<td></td>${amtCell(grandAccum, true, true)}${amtCell(grandNbv, true, true)}</tr>` : '');
     // the button reads "Collapse All" once every account with items is open
     const withItems = list.filter(([, g]) => g.items.length);
     const btn = $prp('prp-i-expand');
@@ -1935,7 +1976,7 @@ function prp_open(i) {
     const card = (title, inner) => `<div class="prp-md-card"><h4 class="prp-md-card-title">${title}</h4>${inner}</div>`;
     const units = it.units || [];
     const units_html = units.length > 1 ? card('Units (' + units.length + ')',
-        `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th style="text-align:right;">Cost</th><th>Status</th></tr></thead><tbody>` +
+        `<div class="prp-md-tblwrap"><table class="prp-md-tbl"><thead><tr><th>PAR No. (Property No.)</th><th>Department</th><th>Serial No.</th><th>Model No.</th><th class="u-text-right">Cost</th><th>Status</th></tr></thead><tbody>` +
         units.map(u => `<tr><td><span class="prp-md-code">${prp_dash(u.property_no)}</span></td><td>${prp_dash(u.department)}</td><td>${prp_dash(u.serial_no)}</td><td>${prp_dash(u.model_no)}</td><td class="amt">${prp_money(u.cost)}</td><td>${prp_badge(u.status, u.status_label)}</td></tr>`).join('') +
         `</tbody><tfoot><tr><td colspan="4">Total</td><td class="amt">${prp_money(it.acq_cost)}</td><td></td></tr></tfoot></table></div>`) : '';
     const code = v => `<span class="prp-md-code">${prp_dash(v)}</span>`;
@@ -1953,7 +1994,7 @@ function prp_open(i) {
 
 /* Actions dropdown of a row (fixed position, so the table's scrolling never clips it) */
 function prp_toggleMenu(btn) {
-    const drop = btn.closest('.prp-menu').querySelector('.prp-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     prp_closeMenus();
     if (isOpen) return;
@@ -1964,10 +2005,10 @@ function prp_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function prp_closeMenus() {
-    document.querySelectorAll('.prp-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.prp-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#prp-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#prp-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.prp-menu')) prp_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#prp-root .nha-tools-menu')) prp_closeMenus(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') prp_closeMenus(); });
 document.addEventListener('scroll', prp_closeMenus, true);
 
@@ -1976,8 +2017,8 @@ function prp_resetSearch() {
     $prp('prp-po').value = '';
     prp_found = null; prp_sel = new Set();
     prp_hideAddErr();
-    $prp('prp-search-result').style.display = 'none';
-    $prp('prp-search-empty').style.display = '';
+    $prp('prp-search-result').hidden = true;
+    $prp('prp-search-empty').hidden = false;
     $prp('prp-po').focus();
 }
 
@@ -2003,16 +2044,16 @@ async function prp_search(po) {
 function prp_renderSearch(typed) {
     const d = prp_found;
     if (!d.items.length) {
-        $prp('prp-search-result').style.display = 'none';
-        $prp('prp-search-empty').style.display = '';
+        $prp('prp-search-result').hidden = true;
+        $prp('prp-search-empty').hidden = false;
         const hid = d.hidden_by_status || 0;
         $prp('prp-search-empty').innerHTML = `<div class="prp-empty"><strong>No items found</strong>
             PO <b>${prp_esc(typed)}</b> has no PAR items with status Issued, Returned or Donation in the Property Inventory System.
             ${hid ? `<br>(${hid} item${hid === 1 ? '' : 's'} of this PO ${hid === 1 ? 'has' : 'have'} another status and ${hid === 1 ? 'is' : 'are'} not offered.)` : ''}</div>`;
         return;
     }
-    $prp('prp-search-empty').style.display = 'none';
-    $prp('prp-search-result').style.display = '';
+    $prp('prp-search-empty').hidden = true;
+    $prp('prp-search-result').hidden = false;
 
     // the PO strip: PO number, date and the ONE responsibility center (and how it was found)
     const rc = d.rc;
@@ -2020,7 +2061,7 @@ function prp_renderSearch(typed) {
         <div><div class="k">IAR Number</div><div class="v">${prp_esc(d.iar_number)}</div></div>
         <div><div class="k">PO Number</div><div class="v">${prp_esc(d.po_number)}</div></div>
         <div><div class="k">Responsibility Center</div><div class="v">${rc
-            ? prp_esc(rc.rc_name) + ' <span class="prp-sub" style="font-weight:600;">(' + prp_esc(rc.rc_code) + ')</span>'
+            ? prp_esc(rc.rc_name) + ' <span class="prp-sub u-font-semibold">(' + prp_esc(rc.rc_code) + ')</span>'
             : '<span class="rc-none">No responsibility center could be matched</span>'}</div></div>`;
 
     $prp('prp-s-found').textContent = d.items.filter(it => it.is_property).length;
@@ -2033,7 +2074,7 @@ function prp_renderSearch(typed) {
         const n = d.hidden_by_status;
         msgs.push(n + ' other item' + (n === 1 ? '' : 's') + ' of this PO ha' + (n === 1 ? 's' : 've') + ' a dropped status (Disposed, Destroyed, Donation or Transfer) and ' + (n === 1 ? 'is' : 'are') + ' not offered.');
     }
-    note.style.display = msgs.length ? '' : 'none';
+    note.hidden = !msgs.length;
     note.innerHTML = msgs.map(prp_esc).join('<br>');
     prp_renderSearchRows();
     prp_updateSel();
@@ -2043,17 +2084,17 @@ function prp_renderSearchRows() {
     $prp('prp-s-tbody').innerHTML = prp_found.items.map((it, i) => {
         const specs = prp_specs(it);
         const lock = it.saved || !it.is_property;
-        return `<tr class="${lock ? 'prp-saved-row' : ''}" style="${lock ? '' : 'cursor:pointer;'}" ${lock ? '' : `onclick="prp_toggle(${i}, event)"`}>
-            <td style="vertical-align:top;"><input type="checkbox" class="prp-chk" ${lock ? 'disabled' : ''} ${prp_sel.has(it.inv_id) ? 'checked' : ''} onclick="event.stopPropagation();prp_toggle(${i}, event, true)"></td>
-            <td style="vertical-align:top;"><code class="nha-code">${prp_dash(it.property_no)}</code></td>
-            <td style="vertical-align:top;"><div style="font-weight:600;">${prp_dash(it.description)}</div>${specs ? `<div class="prp-sub">${prp_esc(specs)}</div>` : ''}</td>
-            <td style="vertical-align:top;"><div>${prp_dash(it.category)}</div><div class="prp-sub">${prp_esc(it.gl_code)}${it.sub_category ? ' · ' + prp_esc(it.sub_category) : ''}</div></td>
-            <td style="vertical-align:top;">${prp_dash(it.unit)}</td>
-            <td style="vertical-align:top;white-space:nowrap;">${prp_date(it.date_acquired)}</td>
-            <td style="vertical-align:top;" class="prp-money"><strong>${prp_money(it.cost)}</strong></td>
-            <td style="vertical-align:top;"><div style="font-weight:700;">${prp_dash(it.location || it.district)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
-            <td style="vertical-align:top;">${prp_badge(it.status, it.status_label)}</td>
-            <td style="vertical-align:top;">${it.saved ? '<span class="nha-bdg nha-bdg-green">Saved</span>' : (!it.is_property ? '<span class="nha-bdg" style="color:#B45309;background:#FEF3C7;white-space:normal;" title="PIS TYPENO ' + prp_esc(it.type_no) + '">Not a property record</span>' : '—')}</td>
+        return `<tr class="${lock ? 'prp-saved-row' : 'prp-click'}" ${lock ? '' : `onclick="prp_toggle(${i}, event)"`}>
+            <td><input type="checkbox" class="prp-chk" ${lock ? 'disabled' : ''} ${prp_sel.has(it.inv_id) ? 'checked' : ''} onclick="event.stopPropagation();prp_toggle(${i}, event, true)"></td>
+            <td><code class="nha-code">${prp_dash(it.property_no)}</code></td>
+            <td><div class="u-font-semibold">${prp_dash(it.description)}</div>${specs ? `<div class="prp-sub">${prp_esc(specs)}</div>` : ''}</td>
+            <td><div>${prp_dash(it.category)}</div><div class="prp-sub">${prp_esc(it.gl_code)}${it.sub_category ? ' · ' + prp_esc(it.sub_category) : ''}</div></td>
+            <td>${prp_dash(it.unit)}</td>
+            <td class="u-nowrap">${prp_date(it.date_acquired)}</td>
+            <td class="prp-money"><strong>${prp_money(it.cost)}</strong></td>
+            <td><div class="u-font-bold">${prp_dash(it.location || it.district)}</div><div class="prp-sub">${prp_esc(it.department)}</div></td>
+            <td>${prp_badge(it.status, it.status_label)}</td>
+            <td>${it.saved ? '<span class="nha-bdg nha-bdg-green">Saved</span>' : (!it.is_property ? '<span class="nha-bdg prp-bdg-np" title="PIS TYPENO ' + prp_esc(it.type_no) + '">Not a property record</span>' : '—')}</td>
         </tr>`;
     }).join('');
 }
@@ -2099,8 +2140,8 @@ async function prp_save() {
         prp_closeAdd();
         prp_found = null; prp_sel = new Set();
         $prp('prp-po').value = '';
-        $prp('prp-search-result').style.display = 'none';
-        $prp('prp-search-empty').style.display = '';
+        $prp('prp-search-result').hidden = true;
+        $prp('prp-search-empty').hidden = false;
         prp_loadSaved();
     } catch (e) {
         prp_showAddErr(e.message);
@@ -2133,12 +2174,12 @@ async function prp_depLoad() {
         if (!json.success) throw new Error(json.message || 'Failed to load.');
         prp_depRows = json.data || [];
         $prp('prp-dep-tbody').innerHTML = prp_depRows.length ? prp_depRows.map((r, i) => `<tr>
-            <td style="white-space:nowrap;font-weight:600;text-align:center;">${prp_esc(r.period)}</td>
-            <td style="white-space:nowrap;font-weight:600;text-align:center;color:var(--afims-primary, #0035A9);">${prp_dash(r.jev_no)}</td>
-            <td style="white-space:nowrap;text-align:center;">${prp_dash(r.jev_date)}</td>
-            <td style="min-width:320px;white-space:normal;">${prp_dash(r.particulars)}</td>
-            <td style="white-space:nowrap;text-align:center;">${r.jev_status ? `<span class="prp-jst${['APPROVED', 'POSTED'].includes(r.jev_status) ? '' : ' pend'}">${prp_esc(PRP_JEV_STATUS[r.jev_status] || r.jev_status)}</span>` : '—'}</td>
-            <td style="white-space:nowrap;text-align:center;"><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;margin-right:6px;" onclick="prp_sigAsk(() => prp_depSchedule(${i}))" title="The Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;" onclick="prp_dpOpenEntry(${i})">View</button></td></tr>`).join('')
+            <td class="u-nowrap u-font-semibold u-text-center">${prp_esc(r.period)}</td>
+            <td class="u-nowrap u-font-semibold u-text-center prp-dep-jev">${prp_dash(r.jev_no)}</td>
+            <td class="u-nowrap u-text-center">${prp_dash(r.jev_date)}</td>
+            <td class="prp-dep-part">${prp_dash(r.particulars)}</td>
+            <td class="u-nowrap u-text-center">${r.jev_status ? `<span class="nha-jev-st${['APPROVED', 'POSTED'].includes(r.jev_status) ? '' : ' nha-jev-st-pend'}">${prp_esc(PRP_JEV_STATUS[r.jev_status] || r.jev_status)}</span>` : '—'}</td>
+            <td class="u-nowrap u-text-center"><button type="button" class="nha-btn nha-btn-secondary u-text-sm prp-mr-6" onclick="prp_sigAsk(() => prp_depSchedule(${i}))" title="The Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn nha-btn-secondary u-text-sm" onclick="prp_dpOpenEntry(${i})">View</button></td></tr>`).join('')
             : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No depreciation JEV has been submitted yet. Use Create JEV.</span></div></td></tr>';
         $prp('prp-dep-count').textContent = prp_depRows.length;
         $prp('prp-dep-count-s').textContent = prp_depRows.length === 1 ? 'y' : 'ies';
@@ -2153,15 +2194,15 @@ async function prp_depLoad() {
 async function prp_dpPrintJev(office, date, particulars, lines, jevNo) {
     prp_pvPayload = { office, jev_date: date, particulars, lines, ...(jevNo ? { jev_number: jevNo } : {}) };
     $prp('prp-pv-overlay').classList.add('open');
-    $prp('prp-pv-frame').style.display = 'none';
-    $prp('prp-pv-msg').style.display = ''; $prp('prp-pv-msg').textContent = 'Loading preview…';
+    $prp('prp-pv-frame').hidden = true;
+    $prp('prp-pv-msg').hidden = false; $prp('prp-pv-msg').textContent = 'Loading preview…';
     $prp('prp-pv-pdf').disabled = true;
     try {
         const res  = await fetch(prp_pvUrl(), { method: 'POST', credentials: 'same-origin', headers: prp_authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ...prp_pvPayload, format: 'html' }) });
         const json = await res.json();
         if (!json.success) throw new Error(json.message || 'The preview could not be loaded.');
         const frame = $prp('prp-pv-frame');
-        frame.srcdoc = json.html; frame.style.display = ''; $prp('prp-pv-msg').style.display = 'none';
+        frame.srcdoc = json.html; frame.hidden = false; $prp('prp-pv-msg').hidden = true;
         $prp('prp-pv-pdf').disabled = false;
     } catch (e) { $prp('prp-pv-msg').textContent = e.message; }
 }
@@ -2205,9 +2246,9 @@ function prp_dpRowsDraw() {
     const d = prp_dpPf, c = d.created;
     const box = $prp('prp-dp-rows');
     if (c) {
-        box.innerHTML = prp_dpRows.map(r => '<div class="prp-jev-row"><div><input type="text" class="nha-filter-input" style="width:100%;" value="' + prp_esc(r.label) + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input" style="text-align:right;" value="' + (r.debit ? prp_dpFmt(r.debit) : '') + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input" style="text-align:right;" value="' + (r.credit ? prp_dpFmt(r.credit) : '') + '" readonly tabindex="-1"></div><div></div></div>').join('');
+        box.innerHTML = prp_dpRows.map(r => '<div class="prp-jev-row"><div><input type="text" class="nha-filter-input prp-w-full" value="' + prp_esc(r.label) + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input u-text-right" value="' + (r.debit ? prp_dpFmt(r.debit) : '') + '" readonly tabindex="-1"></div><div class="prp-jev-amt"><input type="text" class="nha-filter-input u-text-right" value="' + (r.credit ? prp_dpFmt(r.credit) : '') + '" readonly tabindex="-1"></div><div></div></div>').join('');
     } else {
-        box.innerHTML = prp_dpRows.map((r, i) => '<div class="prp-jev-row" data-i="' + i + '"><div><input type="text" class="nha-filter-input prp-dp-acct" style="width:100%;" placeholder="Search the account (code or name)"></div>'
+        box.innerHTML = prp_dpRows.map((r, i) => '<div class="prp-jev-row" data-i="' + i + '"><div><input type="text" class="nha-filter-input prp-dp-acct prp-w-full" placeholder="Search the account (code or name)"></div>'
             + '<div><input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-dp-deb" placeholder="0.00" value="' + (r.debit ? prp_dpFmt(r.debit) : '') + '"></div>'
             + '<div><input type="text" inputmode="decimal" class="nha-filter-input prp-jev-num prp-dp-crd" placeholder="0.00" value="' + (r.credit ? prp_dpFmt(r.credit) : '') + '"></div>'
             + '<div><button type="button" class="prp-jev-del prp-dp-del" title="Remove the row">&times;</button></div></div>').join('');
@@ -2242,7 +2283,7 @@ function prp_dpTotals() {
     if (!bal) return;
     const diff = Math.round((totD - totC) * 100) / 100;
     bal.textContent = diff === 0 ? (totD > 0 ? 'Balanced' : '') : 'Out of balance by ₱' + prp_dpFmt(Math.abs(diff)) + ' (' + (diff > 0 ? 'Debit' : 'Credit') + ' is higher)';
-    bal.style.color = diff === 0 ? '#166534' : '#B91C1C';
+    bal.classList.toggle('ok', diff === 0); bal.classList.toggle('bad', diff !== 0);
 }
 function prp_dpEntries() {
     const ac = Object.fromEntries(((prp_dpPf && prp_dpPf.accounts) || []).map(x => [x.code, x.title]));
@@ -2262,31 +2303,30 @@ async function prp_dpLoad(year, quarter) {
         prp_dpRows = c ? (c.lines || []).map(l => ({ label: l.account_code + ' - ' + (l.account_title || ''), code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }))
             : (d.lines || []).map(l => ({ code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0 }));
         const ref = d.reference || [], refTot = ref.reduce((x, r) => x + (Number(r.amount) || 0), 0);
-        const rst = 'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E);margin-bottom:10px;';
-        const refRows = ref.map(r => `<tr><td><div style="font-weight:600;">${prp_esc(r.name)}</div><div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--afims-text-muted, #62657E);">${prp_esc(r.account)}</div></td><td style="text-align:right;white-space:nowrap;${Number(r.amount) > 0 ? 'font-weight:600;' : 'color:var(--afims-text-muted, #62657E);'}">${prp_money(r.amount)}</td></tr>`).join('');
+        const refRows = ref.map(r => `<tr><td><div class="u-font-semibold">${prp_esc(r.name)}</div><div class="prp-ref-acct">${prp_esc(r.account)}</div></td><td class="u-text-right u-nowrap ${Number(r.amount) > 0 ? 'u-font-semibold' : 'u-text-muted'}">${prp_money(r.amount)}</td></tr>`).join('');
         const bookOpts = (d.books || []).map(b => `<option value="${prp_esc(b.value)}"${c ? (String(b.value) === String(c.book_id) ? ' selected' : '') : (b.label === 'Main Office' ? ' selected' : '')}>${prp_esc(b.label)}</option>`).join('');
-        const addRow = c ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-add" style="font-size:12px;">+ Add row</button><span id="prp-dp-bal" style="font-size:12px;font-weight:600;"></span></div>`;
+        const addRow = c ? '' : `<div class="prp-dp-bar"><button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-dp-add">+ Add row</button><span id="prp-dp-bal" class="prp-dp-bal"></span></div>`;
         $prp('prp-dp-body').innerHTML = `
-            <div id="prp-dp-msg" class="${c ? 'prp-ok' : 'prp-err'}" style="${c || note ? 'display:block;' : 'display:none;'}margin-bottom:12px;${c ? 'padding:10px 12px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:13px;' : ''}">${c ? prp_dpSubmittedMsg(c) : note}</div>
-            <div class="prp-dpg">
-              <div class="prp-dpg-l"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;"><div style="${rst}margin:0;">Depreciation Schedule — ${prp_esc(d.period)}</div>${schDoc ? '<div class="prp-zoom"><button type="button" id="prp-zoom-out" title="Zoom out">&minus;</button><button type="button" id="prp-zoom-val" title="Reset to 100%">100%</button><button type="button" id="prp-zoom-in" title="Zoom in">+</button></div>' : ''}</div>
-                ${schDoc ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><label class="nha-filter-label" style="margin:0;white-space:nowrap;">Category</label><select id="prp-dp-cat" class="nha-filter-select" style="flex:1;min-width:0;"><option value="">All categories — ${prp_money(refTot)}</option>${ref.map(r => `<option value="${prp_esc(r.account)}">${prp_esc(r.account + ' - ' + r.name)} — ${prp_money(r.amount)}</option>`).join('')}</select></div>` : ''}
-                ${schDoc ? '<iframe id="prp-dp-sch" class="prp-dp-sch" title="Depreciation Schedule"></iframe>' : '<div style="padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:12px;">No property record is depreciating in this quarter.</div>'}
-                <div style="margin-top:8px;font-size:11px;color:var(--afims-text-muted, #62657E);">The property records and the donated assets (approved / posted). The entries on the right can be changed.</div></div>
-              <div class="prp-dpg-r"><div style="${rst}">Pro-forma JEV</div>
-                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Book <span style="color:#DC3545;">*</span></label>
+            <div id="prp-dp-msg" class="prp-dp-msg ${c ? 'prp-ok' : 'prp-err'}"${c || note ? '' : ' hidden'}>${c ? prp_dpSubmittedMsg(c) : note}</div>
+            <div class="nha-split nha-split-7-5">
+              <div class="nha-split-panel"><div class="prp-dpg-head"><div class="prp-st">Depreciation Schedule — ${prp_esc(d.period)}</div>${schDoc ? '<div class="nha-zoom"><button type="button" id="prp-zoom-out" title="Zoom out">&minus;</button><button type="button" class="nha-zoom-val" id="prp-zoom-val" title="Reset to 100%">100%</button><button type="button" id="prp-zoom-in" title="Zoom in">+</button></div>' : ''}</div>
+                ${schDoc ? `<div class="prp-dp-catrow"><label class="nha-filter-label">Category</label><select id="prp-dp-cat" class="nha-filter-select"><option value="">All categories — ${prp_money(refTot)}</option>${ref.map(r => `<option value="${prp_esc(r.account)}">${prp_esc(r.account + ' - ' + r.name)} — ${prp_money(r.amount)}</option>`).join('')}</select></div>` : ''}
+                ${schDoc ? '<iframe id="prp-dp-sch" class="prp-dp-sch" title="Depreciation Schedule"></iframe>' : '<div class="prp-dpg-empty">No property record is depreciating in this quarter.</div>'}
+                <div class="prp-dpg-note">The property records and the donated assets (approved / posted). The entries on the right can be changed.</div></div>
+              <div class="nha-split-panel"><div class="prp-st">Pro-forma JEV</div>
+                <div class="nha-filter-group prp-mb-12"><label class="nha-filter-label">Book <span class="prp-req">*</span></label>
                     <select id="prp-dp-book" class="nha-filter-select"${c ? ' disabled' : ''}><option value="">Select the book</option>${bookOpts}</select></div>
-                <div class="nha-filter-group" style="margin-bottom:12px;"><label class="nha-filter-label">Particulars <span style="font-weight:400;">(optional)</span></label>
-                    <textarea id="prp-dp-part" class="nha-filter-input" rows="2" style="width:100%;height:auto;padding:8px 10px;"${c ? ' readonly' : ''}>${prp_esc(c ? c.particulars : d.particulars)}</textarea></div>
+                <div class="nha-filter-group prp-mb-12"><label class="nha-filter-label">Particulars <span class="u-font-normal">(optional)</span></label>
+                    <textarea id="prp-dp-part" class="nha-filter-input prp-ta" rows="2"${c ? ' readonly' : ''}>${prp_esc(c ? c.particulars : d.particulars)}</textarea></div>
                 <div class="prp-jev">
-                    <div class="prp-jev-row prp-jev-head"><div>Account Code - Account Name</div><div style="text-align:center;">Debit (₱)</div><div style="text-align:center;">Credit (₱)</div><div></div></div>
+                    <div class="prp-jev-row prp-jev-head"><div>Account Code - Account Name</div><div class="u-text-center">Debit (₱)</div><div class="u-text-center">Credit (₱)</div><div></div></div>
                     <div id="prp-dp-rows"></div>
-                    <div class="prp-jev-row prp-jev-total"><div style="text-align:right;">TOTAL</div><div class="prp-jev-amt">₱ <b id="prp-dp-td">0.00</b></div><div class="prp-jev-amt">₱ <b id="prp-dp-tc">0.00</b></div><div></div></div>
+                    <div class="prp-jev-row prp-jev-total"><div class="u-text-right">TOTAL</div><div class="prp-jev-amt">₱ <b id="prp-dp-td">0.00</b></div><div class="prp-jev-amt">₱ <b id="prp-dp-tc">0.00</b></div><div></div></div>
                 </div>
                 ${addRow}
-                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-                    <button type="button" class="nha-btn nha-btn-secondary" id="prp-dp-print" style="font-size:12px;">Print JEV</button>
-                    <button type="button" class="nha-btn nha-btn-primary" id="prp-dp-save" style="font-size:12px;"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
+                <div class="prp-dp-actions">
+                    <button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-dp-print">Print JEV</button>
+                    <button type="button" class="nha-btn nha-btn-primary u-text-sm" id="prp-dp-save"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
                 </div></div>
             </div>`;
         if (schDoc) {
@@ -2326,7 +2366,7 @@ async function prp_dpLoad(year, quarter) {
         }
     } catch (e) {
         prp_dpPf = null;
-        $prp('prp-dp-body').innerHTML = `<div class="prp-err" style="display:block;">${prp_esc(e.message)}</div>`;
+        $prp('prp-dp-body').innerHTML = `<div class="prp-err">${prp_esc(e.message)}</div>`;
     }
 }
 function prp_dpPrint() {
@@ -2341,7 +2381,7 @@ function prp_dpPrint() {
 }
 async function prp_dpSubmit() {
     const d = prp_dpPf, msg = $prp('prp-dp-msg'), btn = $prp('prp-dp-save'), book = $prp('prp-dp-book').value;
-    const fail = t => { msg.className = 'prp-err'; msg.style.cssText = 'display:block;margin-bottom:12px;'; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
+    const fail = t => { msg.className = 'prp-dp-msg prp-err'; msg.hidden = false; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
     if (!book) { fail('Select the Book of Accounts.'); return; }
     const entries = prp_dpEntries();
     if (entries.some(e => !e.account_code)) { fail('Choose the account of every row.'); return; }
@@ -2380,20 +2420,20 @@ async function prp_dpView(i) {
         if (!json.success) throw new Error(json.message || 'Failed to load the Journal Entry Voucher.');
         const j = json.data, m = v => Number(v || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         prp_dpViewJev = j;
-        const kv = (k, v) => `<div><div style="font-size:11px;font-weight:600;text-transform:uppercase;color:var(--afims-text-muted, #62657E);">${k}</div><div style="font-size:13px;margin-top:2px;">${v}</div></div>`;
-        const lines = (j.lines || []).map(l => `<tr><td style="white-space:nowrap;">${prp_dash(l.account_code)}</td><td>${prp_dash(l.account_title)}</td><td style="text-align:right;white-space:nowrap;">${Number(l.debit) ? m(l.debit) : ''}</td><td style="text-align:right;white-space:nowrap;">${Number(l.credit) ? m(l.credit) : ''}</td></tr>`).join('');
+        const kv = (k, v) => `<div><div class="prp-kv-k">${k}</div><div class="prp-kv-v">${v}</div></div>`;
+        const lines = (j.lines || []).map(l => `<tr><td class="u-nowrap">${prp_dash(l.account_code)}</td><td>${prp_dash(l.account_title)}</td><td class="u-text-right u-nowrap">${Number(l.debit) ? m(l.debit) : ''}</td><td class="u-text-right u-nowrap">${Number(l.credit) ? m(l.credit) : ''}</td></tr>`).join('');
         $prp('prp-dv-title').textContent = 'Depreciation Entry — ' + (j.jev_no || '');
         $prp('prp-dv-body').innerHTML = `
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-bottom:12px;">
+            <div class="prp-dv-grid">
                 ${kv('JEV No.', prp_dash(j.jev_no))}${kv('Approval', prp_dash(PRP_JEV_STATUS[j.jev_status] || j.jev_status))}
                 ${kv('Book of Accounts', prp_dash(j.book_name))}${kv('Date', prp_dash(String(j.jev_date || '').split('T')[0]))}
                 ${kv('Period', prp_esc(r.period))}
-                <div style="grid-column:1 / -1;">${kv('Particulars', prp_dash(j.particulars))}</div>
+                <div class="prp-span-all">${kv('Particulars', prp_dash(j.particulars))}</div>
             </div>
-            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Account Code</th><th>Account Title</th><th style="text-align:right;">Debit (₱)</th><th style="text-align:right;">Credit (₱)</th></tr></thead>
+            <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Account Code</th><th>Account Title</th><th class="u-text-right">Debit (₱)</th><th class="u-text-right">Credit (₱)</th></tr></thead>
                 <tbody>${lines || '<tr><td colspan="4">No lines.</td></tr>'}</tbody>
-                <tfoot><tr><td colspan="2" style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${m(j.total_debit)}</td><td style="text-align:right;font-weight:700;">${m(j.total_credit)}</td></tr></tfoot></table></div>
-            <div style="text-align:right;margin-top:12px;"><button type="button" class="nha-btn nha-btn-secondary" style="font-size:12px;" id="prp-dv-print">Print JEV</button></div>`;
+                <tfoot><tr><td colspan="2" class="u-text-right u-font-bold">Total</td><td class="u-text-right u-font-bold">${m(j.total_debit)}</td><td class="u-text-right u-font-bold">${m(j.total_credit)}</td></tr></tfoot></table></div>
+            <div class="prp-dv-actions"><button type="button" class="nha-btn nha-btn-secondary u-text-sm" id="prp-dv-print">Print JEV</button></div>`;
         $prp('prp-dv-print').addEventListener('click', () => {
             const jj = prp_dpViewJev;
             prp_dpPrintJev(jj.book_name || '', String(jj.jev_date || '').split('T')[0], String(jj.particulars || '').trim(),

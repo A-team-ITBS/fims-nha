@@ -37,7 +37,10 @@ $_ndr_api = Config('API.FIMS_URL');
 <link rel="stylesheet" href="/_shared/css/nha-fims.css?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/css/nha-fims.css') ?>" />
 
 <style>
+    /* NDRRMC Registry — only what nha-fims.css has no class for. From nha-fims.css: the banner, filters, cards, error banner, modals,
+       the Actions menu (nha-tools-menu …) and the u-* utilities (u-text-right, u-text-center, u-nowrap). Font sizes use the --fs-* / --fw-* tokens. */
     #ndr-root { --ndr-amt-scale: .85; }
+    #ndr-root [hidden] { display: none !important; }   /* the error / notice banners are display:flex */
 
     /* ── Summary cards: grow with the amount instead of clipping it ── */
     #ndr-root .nha-summary { display: flex; flex-wrap: wrap; gap: 14px; }
@@ -59,13 +62,16 @@ $_ndr_api = Config('API.FIMS_URL');
 
     /* ── Table ── */
     #ndr-root .ndr-tbl { min-width: 1060px; }
-    #ndr-root .ndr-tbl .ndr-num { font-family: 'IBM Plex Mono', monospace; text-align: right; white-space: nowrap; }
+    #ndr-root .ndr-tbl .ndr-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
     #ndr-root .ndr-amt { font-size: calc(1em * var(--ndr-amt-scale, 1)); white-space: nowrap; }
-    #ndr-root .ndr-ref { font-size: 13px; font-weight: 700; white-space: nowrap; }
+    #ndr-root .ndr-ref { font-size: var(--fs-base); font-weight: var(--fw-bold); white-space: nowrap; }
+    #ndr-root .ndr-fy { font-size: var(--fs-xs); }
+    #ndr-root .ndr-tbl th.ndr-th-id { min-width: 200px; }
+    #ndr-root .ndr-tbl th.ndr-th-desc { min-width: 240px; }
     /* Description is long text: the table shows its first lines (the whole text is the tooltip and is in View Details) */
     #ndr-root .ndr-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 340px;
-        font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
-    #ndr-root .ndr-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: 13px; }
+        font-size: var(--fs-sm); white-space: normal; overflow-wrap: anywhere; }
+    #ndr-root .ndr-empty { text-align: center; color: var(--afims-text-disabled, #A9AAB8); padding: 32px; font-size: var(--fs-base); }
 
     /* Each row sets --ndr-row-bg; its cells paint it. The Actions cell is sticky (below), so it needs the same opaque colour as its row. */
     #ndr-root .ndr-row { --ndr-row-bg: var(--afims-surface, #FFFFFF); }
@@ -76,42 +82,13 @@ $_ndr_api = Config('API.FIMS_URL');
     #ndr-root .ndr-tbl thead th:last-child { position: sticky; right: 0; z-index: 3; background: var(--afims-heading-fill, #000E3E); }
     #ndr-root .ndr-row > td:last-child { position: sticky; right: 0; z-index: 2; box-shadow: -10px 0 10px -10px rgba(15, 32, 69, .28); }
 
-    /* ── Actions dropdown (the same menu as saro-registry-page.php) ──────────────────────
+    /* ── Actions dropdown: the shared nha-tools-menu kit of nha-fims.css (dark through nha-tools-dark on #ndr-root; Delete is
+       nha-menu-danger). This page adds only the open trigger's look and the lift below.
        The menu is `position: fixed`, so the table's own overflow never clips it — but it sits inside the sticky Actions
        cell, which is a stacking context of its own. Every row's cell has the same z-index, so the cells of the rows BELOW
        would paint over the open menu: the cell that owns it is lifted above them while it is open. */
-    #ndr-root .nha-tools-menu { position: relative; display: inline-block; }
-    #ndr-root .nha-menu-trigger { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px;
-        font-size: 11px; font-weight: 600; cursor: pointer; border: 1px solid var(--afims-border, #E4ECF2);
-        background: var(--afims-surface, #FFFFFF); color: var(--afims-text, #1A1B21); white-space: nowrap;
-        font-family: 'IBM Plex Sans', sans-serif; transition: all .15s; }
-    #ndr-root .nha-menu-trigger:hover, #ndr-root .nha-menu-trigger[aria-expanded="true"] { background: var(--afims-surface-subtle, #F4F7FA); border-color: var(--afims-text-disabled, #A9AAB8); }
-    #ndr-root .nha-menu-trigger svg { width: 12px; height: 12px; flex-shrink: 0; }
-    #ndr-root .nha-tools-dropdown { display: none; position: fixed; min-width: 170px; background: var(--afims-surface, #FFFFFF);
-        border: 1px solid var(--afims-border, #E4ECF2); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
-        z-index: 9999; padding: 4px 0; text-align: left; }
-    #ndr-root .nha-tools-dropdown.open { display: block; }
-    #ndr-root .nha-menu-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; font-weight: 500;
-        color: var(--afims-text, #1A1B21); text-decoration: none; white-space: nowrap; cursor: pointer;
-        border: none; background: none; width: 100%; text-align: left; transition: background .1s; font-family: 'IBM Plex Sans', sans-serif; }
-    #ndr-root .nha-menu-item:hover, #ndr-root .nha-menu-item:focus-visible { background: var(--afims-surface-subtle, #F4F7FA); color: var(--afims-heading-fill, #000E3E); outline: none; }
-    #ndr-root .nha-menu-item svg { width: 13px; height: 13px; flex-shrink: 0; opacity: .7; }
-    #ndr-root .nha-menu-divider { border-top: 1px solid var(--afims-border, #E4ECF2); margin: 3px 0; }
-    #ndr-root .nha-menu-item.danger { color: var(--afims-danger, #DC3545); }
-    #ndr-root .nha-menu-item.danger:hover, #ndr-root .nha-menu-item.danger:focus-visible { background: var(--afims-danger-soft, #FAE1E3); color: var(--afims-danger, #DC3545); }
-    /* Dark mode: hover/focus text was the navy fill colour (navy on dark), the trigger was dim, and Delete's hover was a light-pink block */
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-trigger { color: #FFFFFF; background: #3861BC; border-color: #3861BC; }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-trigger:hover,
+    #ndr-root .nha-menu-trigger[aria-expanded="true"] { background: var(--afims-surface-subtle, #F4F7FA); border-color: var(--afims-text-disabled, #A9AAB8); }
     html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-trigger[aria-expanded="true"] { background: #2E59B8; border-color: #2E59B8; }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-tools-dropdown { background: var(--afims-surface, #1A1F38); border-color: var(--afims-border-strong, #4A5270); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item { color: var(--afims-text, #E4ECF2); }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item svg { opacity: .85; }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item:hover,
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item:focus-visible { color: #FFFFFF; background: var(--afims-primary-soft, #0F2456); }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item.danger { color: #F87171; }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item.danger:hover,
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-item.danger:focus-visible { color: #FCA5A5; background: rgba(220,53,69,.18); }
-    html.afims-dark[data-bs-theme="dark"] #ndr-root .nha-menu-divider { border-top-color: var(--afims-border-strong, #4A5270); }
     #ndr-root .ndr-tbl .ndr-row > td.ndr-menu-open { z-index: 30; }
 
     /* the "+" in the NDRRMC ID header: a new NDRRMC record. The header is navy, so it is an outlined light circle that fills on hover. */
@@ -124,32 +101,43 @@ $_ndr_api = Config('API.FIMS_URL');
         box-shadow: 0 0 0 3px rgba(255, 255, 255, .28); }
 
     /* ── Modals (shared .nha-overlay / .nha-modal) ── */
-    #ndr-root .ndr-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--afims-text-disabled, #A9AAB8); }
+    #ndr-root .ndr-hint { display: block; margin-top: 4px; font-size: var(--fs-xs); color: var(--afims-text-disabled, #A9AAB8); }
+    #ndr-root .ndr-xm-note { margin: 0 0 14px; }
+    #ndr-root .ndr-fg-last { margin-bottom: 0; }
 
     /* ── View Details modal — the look of the SARO Registry's: the NDRRMC ID in the title, bordered info cards of label / value rows ── */
-    #ndr-root .ndrv-ref { margin-left: 8px; font-family: var(--mono); font-weight: 600; letter-spacing: .02em;
+    #ndr-root .ndrv-ref { margin-left: 8px; font-family: var(--mono); font-weight: var(--fw-semibold); letter-spacing: .02em;
         color: color-mix(in srgb, var(--afims-primary, #0035A9) 40%, #FFFFFF); }
     #ndr-root .ndrv-badge { margin-left: 12px; vertical-align: 1px; }
     #ndr-root .ndrv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 20px; }
     #ndr-root .ndrv-stat { padding: 12px 16px; background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-left: 3px solid var(--afims-primary, #0035A9); border-radius: 12px; }
-    #ndr-root .ndrv-stat-l { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
-    #ndr-root .ndrv-stat-v { margin-top: 5px; font: 700 17px/1.2 var(--mono); color: var(--afims-heading, #000E3E); white-space: nowrap; }
+    #ndr-root .ndrv-stat-l { font-size: 10.5px; font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
+    #ndr-root .ndrv-stat-v { margin-top: 5px; font: var(--fw-bold) 17px/var(--lh-tight) var(--mono); color: var(--afims-heading, #000E3E); white-space: nowrap; }
     #ndr-root .ndrv-sec { margin-bottom: 20px; }
     #ndr-root .ndrv-sec:last-child { margin-bottom: 0; }
-    #ndr-root .ndrv-sec-hd { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
+    #ndr-root .ndrv-sec-hd { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: .05em; text-transform: uppercase; color: var(--sec); }
     #ndr-root .ndrv-info { display: grid; gap: 9px; padding: 15px 18px; background: var(--surf); border: 1px solid var(--bdr); border-radius: 12px; }
-    #ndr-root .ndrv-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; }
-    #ndr-root .ndrv-k { font-weight: 600; color: var(--sec); }
+    #ndr-root .ndrv-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: var(--fs-base); }
+    #ndr-root .ndrv-k { font-weight: var(--fw-semibold); color: var(--sec); }
     #ndr-root .ndrv-v { color: var(--txt); overflow-wrap: anywhere; }
     #ndr-root .ndrv-muted { color: var(--subtle); }
-    #ndr-root .ndrv-doc { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: 13px;
+    #ndr-root .ndrv-pre { white-space: pre-line; }
+    #ndr-root .ndrv-doc { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 6px; font-size: var(--fs-base);
         background: var(--afims-surface, #FFFFFF); border: 1px solid var(--bdr); border-radius: 10px; }
     #ndr-root .ndrv-doc svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--afims-primary, #0035A9); }
     #ndr-root .ndrv-doc a, #ndr-root .ndrv-doc span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     @media (max-width: 640px) { #ndr-root .ndrv-row { grid-template-columns: 1fr; gap: 2px; } }
+
+    /* ── Toast (appended to <body>, outside #ndr-root) ── */
+    .ndr-toast-wrap { position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .ndr-toast { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; background: #fff; border-left: 4px solid #2563eb; border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0,0,0,.14); font-size: var(--fs-base); color: #1e293b; min-width: 260px; max-width: 340px; pointer-events: auto; }
+    .ndr-toast-success { border-left-color: #16a34a; } .ndr-toast-error { border-left-color: #dc2626; } .ndr-toast-warning { border-left-color: #d97706; }
+    .ndr-toast-msg { flex: 1; }
+    .ndr-toast-x { border: none; background: none; cursor: pointer; color: var(--afims-text-disabled, #A9AAB8); font-size: var(--fs-xl); line-height: 1; padding: 0 2px; flex-shrink: 0; }
 </style>
 
-<div id="ndr-root" class="nha-root">
+<div id="ndr-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <!-- same banner as User Access (app-page-header in _shared/css/nha-fims.css) -->
@@ -177,13 +165,13 @@ $_ndr_api = Config('API.FIMS_URL');
     </div>
 
     <!-- Error banner -->
-    <div id="ndr-error" class="nha-error" style="display:none;">
+    <div id="ndr-error" class="nha-error" hidden>
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span id="ndr-error-msg">Failed to load data. Please refresh.</span>
     </div>
 
     <!-- The NDRRMC tracking type is not in fims.fund_tracking_type yet (see nd_checkType) -->
-    <div id="ndr-notice" class="nha-error" style="display:none;">
+    <div id="ndr-notice" class="nha-error" hidden>
         <svg fill="none" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <span>The NDRRMC tracking type is not set up in the database yet, so no NDRRMC record can be saved. Run the migration <b>88 - fund_tracking_type_add_ndrrmc.sql</b>, then refresh this page.</span>
     </div>
@@ -245,17 +233,17 @@ $_ndr_api = Config('API.FIMS_URL');
             <table class="nha-tbl ndr-tbl">
                 <thead>
                     <tr>
-                        <th style="min-width:200px;">
+                        <th class="ndr-th-id">
                             <span class="ndr-th-add">NDRRMC ID
                                 <!-- icon only: a new NDRRMC record (nd_add) -->
                                 <button type="button" id="ndr-add" class="ndr-th-plus no-print" title="New NDRRMC record" aria-label="New NDRRMC record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg></button>
                             </span>
                         </th>
-                        <th style="min-width:240px;">Description</th>
+                        <th class="ndr-th-desc">Description</th>
                         <th>Fiscal Year</th>
                         <th>Date</th>
-                        <th style="text-align:right;">Amount (₱)</th>
-                        <th class="no-print" style="text-align:center;">Actions</th>
+                        <th class="u-text-right">Amount (₱)</th>
+                        <th class="no-print u-text-center">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="ndr-tbody">
@@ -305,7 +293,7 @@ $_ndr_api = Config('API.FIMS_URL');
                 <button type="button" class="nha-modal-close" id="ndr-xm-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <p class="ndr-hint" style="margin:0 0 14px;">All matching records are exported, not just the current page.</p>
+                <p class="ndr-hint ndr-xm-note">All matching records are exported, not just the current page.</p>
                 <div class="nha-fg">
                     <label>Fiscal Year</label>
                     <div class="ndr-range">
@@ -324,7 +312,7 @@ $_ndr_api = Config('API.FIMS_URL');
                         <option value="trillion">Trillions (T)</option>
                     </select>
                 </div>
-                <div class="nha-fg" style="margin-bottom:0;">
+                <div class="nha-fg ndr-fg-last">
                     <label for="ndr-xm-format">Export As</label>
                     <select id="ndr-xm-format">
                         <option value="csv">Excel-compatible (.csv)</option>
@@ -394,25 +382,23 @@ async function nd_api(url, opts = {}) {
 }
 
 function nd_toast(msg, type = 'info') {
-    const colors = { success: '#16a34a', error: '#dc2626', warning: '#d97706', info: '#2563eb' };
     let wrap = document.getElementById('nha-toast-wrap');
     if (!wrap) {
         wrap = document.createElement('div');
         wrap.id = 'nha-toast-wrap';
-        wrap.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
         document.body.appendChild(wrap);
     }
-    const color = colors[type] || colors.info;
+    wrap.classList.add('ndr-toast-wrap');
     const t = document.createElement('div');
-    t.style.cssText = `display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#fff;border-left:4px solid ${color};border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.14);font-size:13px;color:#1e293b;min-width:260px;max-width:340px;pointer-events:auto;`;
-    t.innerHTML = `<div style="flex:1"><span>${nd_esc(msg)}</span></div><button type="button" style="border:none;background:none;cursor:pointer;color:var(--afims-text-disabled, #A9AAB8);font-size:18px;line-height:1;padding:0 2px;flex-shrink:0">&times;</button>`;
+    t.className = 'ndr-toast ndr-toast-' + type;          // the edge colour: success / error / warning (info: the default blue)
+    t.innerHTML = `<div class="ndr-toast-msg"><span>${nd_esc(msg)}</span></div><button type="button" class="ndr-toast-x">&times;</button>`;
     t.querySelector('button').addEventListener('click', () => t.remove());
     wrap.appendChild(t);
     setTimeout(() => t.remove(), 4500);
 }
 
-function nd_showError(msg) { $nd('ndr-error').style.display = 'flex'; $nd('ndr-error-msg').textContent = msg; }
-function nd_hideError() { $nd('ndr-error').style.display = 'none'; }
+function nd_showError(msg) { $nd('ndr-error').hidden = false; $nd('ndr-error-msg').textContent = msg; }
+function nd_hideError() { $nd('ndr-error').hidden = true; }
 function nd_setUpdated() {
     $nd('ndr-updated').textContent = 'Updated: ' + new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' });
 }
@@ -471,7 +457,7 @@ async function nd_checkType() {
     try {
         const json = await nd_api(NDR_U.types);
         const has = (json.data || []).some(t => !t.deleted_at && String(t.fund_tracking_code || '').trim().toUpperCase() === NDR_TYPE);
-        $nd('ndr-notice').style.display = has ? 'none' : 'flex';
+        $nd('ndr-notice').hidden = has;
     } catch (e) { console.warn('[nd_checkType]', e); }
 }
 
@@ -528,7 +514,7 @@ async function nd_loadYears() {
 /* ── Cells ───────────────────────────────────────────────────── */
 const nd_dash = '<span class="nha-text-muted">—</span>';
 
-const nd_yearCell = r => (r.fiscal_year ? `<span style="font-size:11px;">FY ${nd_esc(r.fiscal_year)}</span>` : nd_dash);
+const nd_yearCell = r => (r.fiscal_year ? `<span class="ndr-fy">FY ${nd_esc(r.fiscal_year)}</span>` : nd_dash);
 const nd_nameCell = r => (r.description && String(r.description).trim() ? `<span class="ndr-desc" title="${nd_esc(r.description)}">${nd_esc(r.description)}</span>` : nd_dash);
 
 function nd_amountCell(v) {
@@ -550,14 +536,14 @@ const ND_MENU_ICON = '<svg fill="currentColor" viewBox="0 0 24 24"><circle cx="1
 const nd_toolsCell = r => {
     const id = Number(r.id);
     return `
-    <td class="no-print" style="text-align:center;">
+    <td class="no-print u-text-center">
         <div class="nha-tools-menu">
             <button type="button" class="nha-menu-trigger" aria-haspopup="menu" aria-expanded="false" onclick="nd_toggleMenu(this)">${ND_MENU_ICON}Actions</button>
             <div class="nha-tools-dropdown" role="menu">
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="nd_closeMenus();nd_view(${id})">${ND_VIEW_ICON}View Details</button>
                 <button type="button" role="menuitem" class="nha-menu-item" onclick="nd_closeMenus();nd_edit(${id})">${ND_EDIT_ICON}Edit</button>
                 <div class="nha-menu-divider" role="separator"></div>
-                <button type="button" role="menuitem" class="nha-menu-item danger" onclick="nd_closeMenus();nd_delete(${id})">${ND_DELETE_ICON}Delete</button>
+                <button type="button" role="menuitem" class="nha-menu-item nha-menu-danger" onclick="nd_closeMenus();nd_delete(${id})">${ND_DELETE_ICON}Delete</button>
             </div>
         </div>
     </td>`;
@@ -592,7 +578,7 @@ function nd_closeMenus() {
 }
 
 // mousedown, not click, so a click outside closes the menu before whatever it lands on runs
-document.addEventListener('mousedown', e => { if (!e.target.closest('.nha-tools-menu')) nd_closeMenus(); });
+document.addEventListener('mousedown', e => { if (!e.target.closest('#ndr-root .nha-tools-menu')) nd_closeMenus(); });
 document.addEventListener('scroll', nd_closeMenus, true);
 window.addEventListener('resize', nd_closeMenus);
 
@@ -603,7 +589,7 @@ function nd_row(r) {
         <td>${nd_refLink(r)}</td>
         <td>${nd_nameCell(r)}</td>
         <td>${nd_yearCell(r)}</td>
-        <td class="nha-td-date" style="white-space:nowrap;">${nd_esc(nd_fmtDate(r.date))}</td>
+        <td class="nha-td-date u-nowrap">${nd_esc(nd_fmtDate(r.date))}</td>
         <td class="ndr-num">${nd_amountCell(r.amount)}</td>
         ${nd_toolsCell(r)}
     </tr>`;
@@ -619,7 +605,7 @@ function nd_renderTable() {
     } else if (!nd.rows.length) {
         const filtered = nd.fyFrom || nd.fyTo || nd.search;
         body.innerHTML = `<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No NDRRMC records found.</span>`
-            + (filtered ? '' : `<span class="ndr-hint" style="text-align:center;">Use the + beside NDRRMC ID to add the first one.</span>`) + `</div></td></tr>`;
+            + (filtered ? '' : `<span class="ndr-hint u-text-center">Use the + beside NDRRMC ID to add the first one.</span>`) + `</div></td></tr>`;
     } else {
         body.innerHTML = nd.rows.map(nd_row).join('');
     }
@@ -756,7 +742,7 @@ async function nd_view(id) {
         html += nd_vsec('Classification', `<div class="ndrv-info">${classification.join('')}</div>`);
 
         const info = [nd_vrow('Date', has(d.date) ? nd_esc(nd_fmtDate(d.date)) : nd_dash)];
-        if (has(d.description)) info.unshift(nd_vrow('Description', `<span style="white-space:pre-line;">${nd_esc(d.description)}</span>`));
+        if (has(d.description)) info.unshift(nd_vrow('Description', `<span class="ndrv-pre">${nd_esc(d.description)}</span>`));
         if (has(d.purpose)) info.push(nd_vrow('Purpose', nd_esc(d.purpose)));
         if (has(d.bank_account_no)) info.push(nd_vrow('Bank Account No.', nd_esc(d.bank_account_no)));
         if (d.agency && has(d.agency.name)) info.push(nd_vrow('Agency', nd_esc(d.agency.name)));

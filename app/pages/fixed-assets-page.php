@@ -28,123 +28,133 @@ try {
 <script src="/_shared/js/searchable-select.js?v=<?= @filemtime($_SERVER['DOCUMENT_ROOT'] . '/_shared/js/searchable-select.js') ?>"></script>
 
 <style>
-/* Actions dropdown (the same menu as the Work-In-Process page) */
-.fxa-menu { position:relative;display:inline-block; }
-.fxa-menu-trigger { display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;
-    border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21);white-space:nowrap;font-family:'IBM Plex Sans',sans-serif; }
-.fxa-menu-trigger:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.fxa-menu-trigger svg { width:12px;height:12px;flex-shrink:0; }
-.fxa-menu-drop { display:none;position:fixed;min-width:190px;background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;padding:4px 0; }
-.fxa-menu-drop.open { display:block; }
-.fxa-menu-item { display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:500;color:var(--afims-text, #1A1B21);white-space:nowrap;cursor:pointer;
-    border:none;background:none;width:100%;text-align:left;font-family:'IBM Plex Sans',sans-serif; }
-.fxa-menu-item:hover { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-heading-fill, #000E3E); }
-.fxa-menu-item svg { width:13px;height:13px;flex-shrink:0;opacity:.7; }
-html.afims-dark[data-bs-theme="dark"] .fxa-menu-drop { background:var(--afims-surface, #1A1F38);border-color:var(--afims-border-strong, #4A5270);box-shadow:0 8px 24px rgba(0,0,0,.45); }
-html.afims-dark[data-bs-theme="dark"] .fxa-menu-item { color:var(--afims-text, #E4ECF2); }
-html.afims-dark[data-bs-theme="dark"] .fxa-menu-item:hover { color:#FFFFFF;background:var(--afims-primary-soft, #0F2456); }
-html.afims-dark[data-bs-theme="dark"] .fxa-menu-trigger { color:#FFFFFF;background:#3861BC;border-color:#3861BC; }
+/* Fixed Assets — only what nha-fims.css has no class for. From nha-fims.css: the Actions menu (nha-tools-menu, nha-tools-dropdown,
+   nha-menu-item; dark through nha-tools-dark on the root), the cards (nha-summary nha-summary-3, plain border: nha-sc-plain), the
+   section title (nha-sec-title), the JEV approval pill (nha-jev-st), the Create JEV split and zoom (nha-split nha-split-7-5,
+   nha-split-panel, nha-zoom) and the u-* utilities (u-text-right, u-nowrap …). The colours with no matching token are this page's own. */
+#fxa-root [hidden] { display:none !important; }   /* the tab blocks and header buttons have a display of their own */
+
+/* the list: many columns, it scrolls sideways; its headers are centred (the cells keep their own alignment) */
 #fxa-root .nha-tbl th { white-space:nowrap;line-height:1.3; }
 #fxa-root .nha-tbl td { vertical-align:top; }
-#fxa-root .nha-table-wrap .nha-tbl th { text-align:center !important; }   /* the list's column headers are centered (the cells keep their own alignment) */
-#fxa-root .fxa-num { text-align:right;white-space:nowrap; }
-/* Book / Region filter dropdowns (searchable; same look as the Work-In-Process page) */
-.fxa-fc { position:relative; min-width:230px; }
-.fxa-fc input { width:100%; box-sizing:border-box; padding-right:28px; }
-.fxa-fc-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:none; cursor:pointer; font-size:16px; line-height:1; color:var(--afims-text-secondary,#6b7280); padding:2px 4px; }
-.fxa-fc-list { display:none; position:absolute; z-index:60; top:calc(100% + 4px); left:0; min-width:100%; width:max-content; max-width:min(420px, 90vw); max-height:260px; overflow:auto;
-              background:var(--afims-surface,#fff); border:1px solid var(--afims-border,#d1d5db); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.12); }
-.fxa-fc.open .fxa-fc-list { display:block; }
-.fxa-fc-opt { padding:8px 12px; font-size:13px; cursor:pointer; white-space:normal; word-break:break-word; }
-.fxa-fc.fxa-fc-right .fxa-fc-list { left:auto; right:0; }   /* the last filter opens leftwards so its list stays on screen */
-.fxa-fc-opt:hover { background:var(--afims-surface-subtle,#F4F7FA); }
-.fxa-fc-opt.active { font-weight:600; color:var(--afims-primary,#1d4ed8); }
-.fxa-fc-empty { padding:8px 12px; font-size:13px; color:var(--afims-text-secondary,#6b7280); }
+#fxa-root .nha-table-wrap .nha-tbl th { text-align:center !important; }
 /* Land is not depreciated: its tab hides the depreciation columns (useful life, salvage value, accumulated depreciation) */
 #fxa-root.fxa-land .fxa-dep-col { display:none; }
 /* the Asset Account column (which of the four MPLC accounts) shows on the MPLC tab only */
 #fxa-root:not(.fxa-mplc) .fxa-mplc-col { display:none; }
-/* the MPLC cards are buttons: the selected one is outlined and its projects fill the list */
-.fxa-card-btn { cursor:pointer; user-select:none; }
-.fxa-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9); outline-offset:2px; }
+#fxa-root .fxa-mw-260 { min-width:260px; }
+#fxa-root .fxa-mw-320 { min-width:320px;white-space:normal; }
+#fxa-root .fxa-jevno { color:var(--afims-primary, #0035A9); }
+#fxa-root .fxa-mr-6 { margin-right:6px; }
+#fxa-root .fxa-mt-12 { margin-top:12px; }
+#fxa-root .fxa-mb-4 { margin-bottom:4px; } #fxa-root .fxa-mb-8 { margin-bottom:8px; } #fxa-root .fxa-mb-14 { margin-bottom:14px; }
+
+/* Book / Region filter dropdowns (searchable; same look as the Work-In-Process page) */
+.fxa-fc { position:relative;min-width:230px; }
+.fxa-fc input { width:100%;box-sizing:border-box;padding-right:28px; }
+.fxa-fc-clear { position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;cursor:pointer;font-size:var(--fs-lg);line-height:1;color:var(--afims-text-secondary, #6b7280);padding:2px 4px; }
+.fxa-fc-list { display:none;position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:100%;width:max-content;max-width:min(420px, 90vw);max-height:260px;overflow:auto;
+              background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #d1d5db);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.fxa-fc.open .fxa-fc-list { display:block; }
+.fxa-fc-opt { padding:8px 12px;font-size:var(--fs-base);cursor:pointer;white-space:normal;word-break:break-word; }
+.fxa-fc.fxa-fc-right .fxa-fc-list { left:auto;right:0; }   /* the last filter opens leftwards so its list stays on screen */
+.fxa-fc-opt:hover { background:var(--afims-surface-subtle, #F4F7FA); }
+.fxa-fc-opt.active { font-weight:var(--fw-semibold);color:var(--afims-primary, #1d4ed8); }
+.fxa-fc-empty { padding:8px 12px;font-size:var(--fs-base);color:var(--afims-text-secondary, #6b7280); }
+
+/* the breakdown cards: as many as fit; they are buttons (the selected MPLC card is outlined and its projects fill the list) */
+#fxa-root .fxa-bd-grid { grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); }
+#fxa-root .fxa-bd-grid .nha-sc-val { font-size:1.25rem; }
+#fxa-root .fxa-bd-loading { grid-column:1/-1;padding:14px; }
+#fxa-root .fxa-bd-title { margin-top:4px; }
+.fxa-card-btn { cursor:pointer;user-select:none; }
+.fxa-card-btn:focus-visible { outline:2px solid var(--afims-primary, #0035A9);outline-offset:2px; }
 .fxa-card-btn.selected { box-shadow:0 0 0 2px var(--afims-primary, #0035A9), var(--sh-md, 0 4px 12px rgba(0,0,0,.12)); }
-.fxa-stat { display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;background:#DCF1E3;color:#166534; }
-/* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Print JEV / Submit) */
-.fxa-dpg { display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:start; }
-.fxa-dpg-l { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:16px;min-width:0; }
-.fxa-zoom { display:inline-flex;align-items:center;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;overflow:hidden;background:var(--afims-surface, #fff); }
-.fxa-zoom button { border:0;background:none;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;color:var(--afims-text, #1A1B21); }
-.fxa-zoom button:hover { background:var(--afims-surface-subtle, #F4F7FA); }
-.fxa-zoom #fxa-zoom-val { min-width:56px;border-left:1px solid var(--afims-border, #E4ECF2);border-right:1px solid var(--afims-border, #E4ECF2);font-size:12px; }
-.fxa-dep-sch { width:100%;height:calc(100vh - 360px);min-height:300px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }
-@media (max-width:900px) { .fxa-dpg { grid-template-columns:1fr; } }
-.fxa-pf-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text-muted, #62657E); margin:0 0 14px; }
-.fxa-pf-lbl { display:block; margin:0 0 6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--afims-text, #1A1B21); }
-.fxa-pf-lbl .req { color:#DC3545; } .fxa-pf-lbl .opt { font-weight:400; text-transform:none; letter-spacing:0; color:var(--afims-text-muted, #62657E); }
-.fxa-pf-input { width:100%; box-sizing:border-box; padding:9px 12px; font-size:14px; font-family:inherit; color:var(--afims-text, #1A1B21);
-    background:var(--afims-surface, #fff); border:1px solid var(--afims-border, #E4ECF2); border-radius:8px; }
-.fxa-pf-input:focus { outline:none; border-color:var(--afims-primary, #0035A9); }
-.fxa-pf-input[readonly], .fxa-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA); color:var(--afims-text-secondary, #5B5E73); }
-.fxa-pf-field { margin-bottom:16px; }
-.fxa-pf-tbl { border:1px solid var(--afims-border, #E4ECF2); border-radius:10px; overflow:visible; }
-.fxa-pf-row { display:grid; grid-template-columns:minmax(0, 1fr) 190px 190px; align-items:center; border-top:1px solid var(--afims-border, #E4ECF2); }
-.fxa-pf-row:first-child { border-top:0; }
-.fxa-pf-row > div { padding:10px 12px; min-width:0; }
-.fxa-pf-row-e { grid-template-columns:minmax(0,1fr) 170px 170px 38px; }
-select.fxa-pf-input { padding-right:6px; }
-.fxa-dp-del { width:30px;height:30px;border:1px solid rgba(220,53,69,.4);border-radius:6px;background:none;color:#DC3545;font-size:18px;line-height:1;cursor:pointer; }
-.fxa-dp-del:hover { background:#DC3545;color:#fff; }
-.fxa-pf-head { background:var(--afims-surface-subtle, #F4F7FA); font-size:12px; font-weight:600; color:var(--afims-text-secondary, #5B5E73); border-radius:10px 10px 0 0; }
-.fxa-pf-head > div:nth-child(n+2) { text-align:center; }
-.fxa-pf-money { display:flex; align-items:center; gap:8px; } .fxa-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
-.fxa-pf-money .fxa-pf-input { text-align:right; }
-.fxa-pf-total { background:var(--afims-surface-subtle, #F4F7FA); font-weight:700; border-radius:0 0 10px 10px; }
-.fxa-pf-total .lbl { text-align:right; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
-.fxa-pf-total .fxa-pf-money { justify-content:space-between; }
-.fxa-pf-actions { display:flex; justify-content:flex-end; margin-top:14px; }
-.fxa-pf-btn { height:38px; padding:0 24px; border-radius:8px; border:1px solid var(--afims-heading-fill, #000E3E); background:var(--afims-heading-fill, #000E3E);
-    color:var(--afims-pure-white, #FFFFFF); font-size:13px; font-weight:600; font-family:'IBM Plex Sans',sans-serif; cursor:pointer; }
-.fxa-ef-err.fxa-pf-ok { background:#E7F6EC; color:#166534; border:1px solid #BBE5C8; }
-.fxa-pf-btn:hover:not(:disabled) { opacity:.9; } .fxa-pf-btn:disabled { opacity:.5; cursor:not-allowed; }
-#fxa-dep-create-print { height:38px; padding:0 16px; font-size:13px; }
-@media (max-width:900px) { .fxa-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
-.fxa-stat-pend { background:#FEF3C7;color:#92400E; }
+/* the asset status (Existing / Demolished) */
+.fxa-stat { display:inline-block;padding:2px 9px;border-radius:999px;font-size:var(--fs-xs);font-weight:var(--fw-bold);white-space:nowrap;background:#DCF1E3;color:#166534; }
 .fxa-stat-demolished { background:#FEE2E2;color:#991B1B; }
-.fxa-dontag { display:inline-block;margin-top:4px;margin-right:4px;padding:2px 8px;border-radius:999px;background:#E6EBF6;color:#0035A9;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap; }
+.fxa-dontag { display:inline-block;margin-top:4px;margin-right:4px;padding:2px 8px;border-radius:999px;background:#E6EBF6;color:#0035A9;font-size:var(--fs-2xs);font-weight:var(--fw-bold);letter-spacing:.03em;white-space:nowrap; }
 /* a NEW ASSET ACQUISITION (added to the account in the current year) is highlighted */
 #fxa-root .nha-tbl tr.fxa-new td { background:#ECF8F0; }
 #fxa-root .nha-tbl tr.fxa-new td:first-child { box-shadow:inset 3px 0 0 #16A34A; }
 html.afims-dark[data-bs-theme="dark"] #fxa-root .nha-tbl tr.fxa-new td { background:#12301F; }
-.fxa-newtag { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#DCF1E3;color:#166534;font-size:10px;font-weight:700;letter-spacing:.03em;white-space:nowrap; }
-.fxa-newnote { margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:12px;font-weight:600; }
-/* Quarterly report: the quarter picker */
+.fxa-newtag { display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#DCF1E3;color:#166534;font-size:var(--fs-2xs);font-weight:var(--fw-bold);letter-spacing:.03em;white-space:nowrap; }
+.fxa-newnote { margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#ECF8F0;border:1px solid #B6DEC2;color:#166534;font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+
+/* Create Depreciation JEV: a full-screen window, the schedule on the left (nha-split-panel), the pro-forma card on the right */
+#fxa-root .fxa-modal-full { width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important; }
+#fxa-root .fxa-dp-msg { margin:0 0 12px; }
+.fxa-dpg-head { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px; }
+.fxa-dpg-head .fxa-pf-title { margin:0; }
+.fxa-dpg-empty { padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:var(--fs-sm); }
+.fxa-dep-sch { width:100%;height:calc(100vh - 360px);min-height:300px;border:1px solid var(--afims-border, #E4ECF2);border-radius:8px;background:#fff; }
+/* the pro-forma card: same look as the IAR module's Pro-forma JEV (Book, Particulars, account table, total, Print JEV / Submit) */
+.fxa-pf-title { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E);margin:0 0 14px; }
+.fxa-pf-lbl { display:block;margin:0 0 6px;font-size:var(--fs-sm);font-weight:var(--fw-bold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text, #1A1B21); }
+.fxa-pf-lbl .req { color:#DC3545; } .fxa-pf-lbl .opt { font-weight:var(--fw-normal);text-transform:none;letter-spacing:0;color:var(--afims-text-muted, #62657E); }
+.fxa-pf-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
+    background:var(--afims-surface, #fff);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
+textarea.fxa-pf-input { resize:vertical; }
+.fxa-pf-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
+.fxa-pf-input[readonly], .fxa-pf-input:disabled { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
+.fxa-pf-field { margin-bottom:16px; }
+.fxa-pf-tbl { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;overflow:visible; }
+.fxa-pf-row { display:grid;grid-template-columns:minmax(0, 1fr) 190px 190px;align-items:center;border-top:1px solid var(--afims-border, #E4ECF2); }
+.fxa-pf-row:first-child { border-top:0; }
+.fxa-pf-row > div { padding:10px 12px;min-width:0; }
+.fxa-pf-row-e { grid-template-columns:minmax(0,1fr) 170px 170px 38px; }
+select.fxa-pf-input { padding-right:6px; }
+.fxa-dp-del { width:30px;height:30px;border:1px solid rgba(220,53,69,.4);border-radius:6px;background:none;color:#DC3545;font-size:var(--fs-xl);line-height:1;cursor:pointer; }
+.fxa-dp-del:hover { background:#DC3545;color:#fff; }
+.fxa-pf-head { background:var(--afims-surface-subtle, #F4F7FA);font-size:var(--fs-sm);font-weight:var(--fw-semibold);color:var(--afims-text-secondary, #5B5E73);border-radius:10px 10px 0 0; }
+.fxa-pf-head > div:nth-child(n+2) { text-align:center; }
+.fxa-pf-money { display:flex;align-items:center;gap:8px; } .fxa-pf-money span { color:var(--afims-text-secondary, #5B5E73); }
+.fxa-pf-money .fxa-pf-input { text-align:right; }
+.fxa-pf-total { background:var(--afims-surface-subtle, #F4F7FA);font-weight:var(--fw-bold);border-radius:0 0 10px 10px; }
+.fxa-pf-total .lbl { text-align:right;font-size:var(--fs-sm);text-transform:uppercase;letter-spacing:var(--ls-wide); }
+.fxa-pf-total .fxa-pf-money { justify-content:space-between; }
+/* + Add row and the balance line under the table */
+.fxa-dp-bar { display:flex;justify-content:space-between;align-items:center;margin-top:8px; }
+.fxa-dp-bal { font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
+.fxa-dp-bal.ok { color:#166534; } .fxa-dp-bal.bad { color:#B91C1C; }
+.fxa-pf-actions { display:flex;justify-content:flex-end;margin-top:14px; }
+.fxa-pf-btn { height:38px;padding:0 24px;border-radius:8px;border:1px solid var(--afims-heading-fill, #000E3E);background:var(--afims-heading-fill, #000E3E);
+    color:var(--afims-pure-white, #FFFFFF);font-size:var(--fs-base);font-weight:var(--fw-semibold);font-family:var(--font-body);cursor:pointer; }
+.fxa-ef-err.fxa-pf-ok { background:#E7F6EC;color:#166534;border:1px solid #BBE5C8; }
+.fxa-pf-btn:hover:not(:disabled) { opacity:.9; } .fxa-pf-btn:disabled { opacity:.5;cursor:not-allowed; }
+#fxa-dep-create-print { height:38px;padding:0 16px;margin-right:8px;font-size:var(--fs-base); }
+@media (max-width:900px) { .fxa-pf-row { grid-template-columns:minmax(0, 1fr) 1fr 1fr; } }
+
+/* Signatories / Quarterly Report windows */
+#fxa-root .fxa-modal-460 { max-width:460px; } #fxa-root .fxa-modal-380 { max-width:380px; }
+.fxa-sig-row { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px; }
+.fxa-sig-row:last-child { margin-bottom:0; }
 .fxa-qtr-picker { display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px; }
-.fxa-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:700;font-family:inherit;
+.fxa-qtr-opt { display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:var(--fw-bold);font-family:inherit;
     border:1px solid var(--afims-border, #E4ECF2);background:var(--afims-surface, #FFFFFF);color:var(--afims-text, #1A1B21); }
-.fxa-qtr-opt small { font-size:10px;font-weight:500;color:var(--afims-text-muted, #62657E); }
+.fxa-qtr-opt small { font-size:var(--fs-2xs);font-weight:var(--fw-medium);color:var(--afims-text-muted, #62657E); }
 .fxa-qtr-opt:hover, .fxa-qtr-opt.active { border-color:var(--afims-primary, #0035A9);background:var(--afims-primary-soft, #E6EBF6); }
 /* Edit window */
 .fxa-ef { display:flex;flex-direction:column;gap:4px; }
-.fxa-ef label { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
+.fxa-ef label { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
 .fxa-ef label i { color:#DC2626;font-style:normal; }
-.fxa-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:14px;font-family:inherit;color:var(--afims-text, #1A1B21);
+.fxa-ef-input { width:100%;box-sizing:border-box;padding:9px 12px;font-size:var(--fs-md);font-family:inherit;color:var(--afims-text, #1A1B21);
     background:var(--afims-surface, #FFFFFF);border:1px solid var(--afims-border, #E4ECF2);border-radius:8px; }
 .fxa-ef-input:focus { outline:none;border-color:var(--afims-primary, #0035A9); }
 .fxa-ef-input[readonly] { background:var(--afims-surface-subtle, #F4F7FA);color:var(--afims-text-secondary, #5B5E73); }
-.fxa-ef[hidden] { display:none; }
-.fxa-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:12px;font-weight:600; }
+.fxa-ef-err { display:none;margin-top:12px;padding:9px 12px;border-radius:8px;background:#FEE2E2;color:#991B1B;font-size:var(--fs-sm);font-weight:var(--fw-semibold); }
 .fxa-ef-err.show { display:block; }
 /* View window */
 .fxa-grid { display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px 24px; }
-.fxa-k { font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--afims-text-muted, #62657E); }
-.fxa-v { font-size:13px;color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
+.fxa-k { font-size:var(--fs-xs);font-weight:var(--fw-semibold);text-transform:uppercase;letter-spacing:var(--ls-wide);color:var(--afims-text-muted, #62657E); }
+.fxa-v { font-size:var(--fs-base);color:var(--afims-text, #1A1B21);margin-top:2px;word-break:break-word; }
 .fxa-card { border:1px solid var(--afims-border, #E4ECF2);border-radius:10px;padding:14px 16px;margin-bottom:14px; }
-.fxa-card h4 { margin:0 0 10px;font-size:13px;font-weight:700;color:var(--afims-heading-fill, #000E3E); }
+.fxa-card h4 { margin:0 0 10px;font-size:var(--fs-base);font-weight:var(--fw-bold);color:var(--afims-heading-fill, #000E3E); }
 html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
 @media (max-width:760px) { .fxa-grid { grid-template-columns:minmax(0, 1fr); } }
 </style>
 
-<div id="fxa-root" class="nha-root">
+<div id="fxa-root" class="nha-root nha-tools-dark">
 
     <!-- ── HEADER ─────────────────────────────────────────── -->
     <div class="app-page-header no-print">
@@ -166,7 +176,7 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Quarterly Report
             </button>
-            <button id="fxa-create-jev" type="button" class="nha-btn-hdr" title="Create the depreciation JEV of this category for a quarter" style="display:none;">
+            <button id="fxa-create-jev" type="button" class="nha-btn-hdr" title="Create the depreciation JEV of this category for a quarter" hidden>
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                 Create JEV
             </button>
@@ -179,22 +189,22 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
 
     <!-- ── CARDS (GET /infra-iar/fa-summary): Total Fixed Assets / Accumulated Depreciation / Net Book Value, and the breakdown by category ── -->
     <div id="fxa-summary" class="no-print">
-        <div class="nha-summary" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
-            <div class="nha-sc nha-sc-navy">
+        <div class="nha-summary nha-summary-3">
+            <div class="nha-sc nha-sc-navy nha-sc-plain">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">Total Fixed Assets</div><div class="nha-sc-val" id="fxa-k-total">—</div></div></div>
                 <p class="nha-kpi-sub">Acquisition Cost · <span id="fxa-k-count">—</span></p>
             </div>
-            <div class="nha-sc nha-sc-amber">
+            <div class="nha-sc nha-sc-amber nha-sc-plain">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">Accumulated Depreciation</div><div class="nha-sc-val" id="fxa-k-accum">—</div></div></div>
                 <p class="nha-kpi-sub" id="fxa-k-asof">As of —</p>
             </div>
-            <div class="nha-sc nha-sc-green">
+            <div class="nha-sc nha-sc-green nha-sc-plain">
                 <div class="nha-sc-top"><div><div class="nha-sc-label">Net Book Value</div><div class="nha-sc-val" id="fxa-k-nbv">—</div></div></div>
                 <p class="nha-kpi-sub">Total Cost − Accum. Depr.</p>
             </div>
         </div>
-        <div style="font-size:13px;font-weight:700;margin:4px 0 10px;">Fixed Asset Breakdown by Category</div>
-        <div class="nha-summary" id="fxa-breakdown" style="grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));"><div class="fxa-k" style="grid-column:1/-1;padding:14px;">Loading category breakdown…</div></div>
+        <div class="nha-sec-title fxa-bd-title">Fixed Asset Breakdown by Category</div>
+        <div class="nha-summary fxa-bd-grid" id="fxa-breakdown"><div class="fxa-k fxa-bd-loading">Loading category breakdown…</div></div>
     </div>
     <!-- ── TABS: one per fixed-asset account (account titles only) ── -->
     <div class="nha-tabs no-print" id="fxa-tabs"></div>
@@ -238,13 +248,13 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
                         <th>CONTRACTOR</th>
                         <th>JEV <br> REFERENCE</th>
                         <th>DATE ACQUIRED / <br> DONATED</th>
-                        <th style="text-align:right;">ACQUISITION <br> COST</th>
-                        <th style="text-align:right;">TOTAL BOOK <br> BALANCE</th>
-                        <th class="fxa-dep-col" style="text-align:right;">ESTIMATED USEFUL <br> LIFE (IN YEARS)</th>
-                        <th class="fxa-dep-col" style="text-align:right;">SALVAGE / <br> RESIDUAL VALUE</th>
-                        <th class="fxa-dep-col" style="text-align:right;">MONTHLY <br> DEPRECIATION</th>
-                        <th class="fxa-dep-col" style="text-align:right;">ACCUM. <br> DEPRECIATION</th>
-                        <th style="text-align:right;">BOOK <br> VALUE</th>
+                        <th>ACQUISITION <br> COST</th>
+                        <th>TOTAL BOOK <br> BALANCE</th>
+                        <th class="fxa-dep-col">ESTIMATED USEFUL <br> LIFE (IN YEARS)</th>
+                        <th class="fxa-dep-col">SALVAGE / <br> RESIDUAL VALUE</th>
+                        <th class="fxa-dep-col">MONTHLY <br> DEPRECIATION</th>
+                        <th class="fxa-dep-col">ACCUM. <br> DEPRECIATION</th>
+                        <th>BOOK <br> VALUE</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -260,12 +270,12 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
     </div>
 
     <!-- ── DEPRECIATION ENTRIES TAB (GET /infra-iar/depreciation-entries): the submitted depreciation JEVs, latest period first — filter: Category ── -->
-    <div id="fxa-dep-pane" style="display:none;">
+    <div id="fxa-dep-pane" hidden>
         <div class="nha-filters no-print">
             <div class="nha-filter-row">
                 <div class="nha-filter-group">
                     <label class="nha-filter-label">Category</label>
-                    <select id="fxa-dep-category" class="nha-filter-input" style="min-width:260px;"><option value="">All categories</option></select>
+                    <select id="fxa-dep-category" class="nha-filter-input fxa-mw-260"><option value="">All categories</option></select>
                 </div>
             </div>
         </div>
@@ -273,7 +283,7 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
             <div class="nha-tbl-scroll">
                 <table class="nha-tbl">
                     <thead><tr>
-                        <th>PERIOD</th><th>JEV NO.</th><th>DATE</th><th>PARTICULARS</th><th style="text-align:center;">STATUS</th><th>Actions</th>
+                        <th>PERIOD</th><th>JEV NO.</th><th>DATE</th><th>PARTICULARS</th><th>STATUS</th><th>Actions</th>
                     </tr></thead>
                     <tbody id="fxa-dep-tbody"><tr><td colspan="6"><div class="nha-loader"><div class="nha-spinner-sm"></div> Loading…</div></td></tr></tbody>
                 </table>
@@ -284,7 +294,7 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
 
     <!-- ── CREATE DEPRECIATION JEV (POST /infra-iar/depreciation-submit): the user selects the Book; the particulars and the accounts come from the category ── -->
     <div class="nha-overlay" id="fxa-dep-create">
-        <div class="nha-modal u-modal-lg" style="width:100vw !important;max-width:100vw !important;height:100vh !important;max-height:100vh !important;border-radius:0 !important;">
+        <div class="nha-modal u-modal-lg fxa-modal-full">
             <div class="nha-modal-hdr">
                 <h3>Create Depreciation JEV</h3>
                 <button type="button" class="nha-modal-close" id="fxa-dep-create-close" aria-label="Close">&times;</button>
@@ -311,16 +321,16 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
 
     <!-- ── SIGNATORIES: asked before a report opens ── -->
     <div class="nha-overlay" id="fxa-sig-overlay">
-        <div class="nha-modal" style="max-width:460px;">
+        <div class="nha-modal fxa-modal-460">
             <div class="nha-modal-hdr"><h3>Signatories</h3><button type="button" class="nha-modal-close" id="fxa-sig-close" aria-label="Close">&times;</button></div>
             <div class="nha-modal-body">
                 <div class="fxa-ef-err" id="fxa-sig-err"></div>
-                <div class="fxa-k" style="margin-bottom:4px;">Prepared by</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="fxa-sig-n0" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p0" class="fxa-ef-input" placeholder="Position/Title"></div>
-                <div class="fxa-k" style="margin-bottom:4px;">Reviewed by</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;"><input type="text" id="fxa-sig-n1" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p1" class="fxa-ef-input" placeholder="Position/Title"></div>
-                <div class="fxa-k" style="margin-bottom:4px;">Certified correct</div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><input type="text" id="fxa-sig-n2" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p2" class="fxa-ef-input" placeholder="Position/Title"></div>
+                <div class="fxa-k fxa-mb-4">Prepared by</div>
+                <div class="fxa-sig-row"><input type="text" id="fxa-sig-n0" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p0" class="fxa-ef-input" placeholder="Position/Title"></div>
+                <div class="fxa-k fxa-mb-4">Reviewed by</div>
+                <div class="fxa-sig-row"><input type="text" id="fxa-sig-n1" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p1" class="fxa-ef-input" placeholder="Position/Title"></div>
+                <div class="fxa-k fxa-mb-4">Certified correct</div>
+                <div class="fxa-sig-row"><input type="text" id="fxa-sig-n2" class="fxa-ef-input" placeholder="Name"><input type="text" id="fxa-sig-p2" class="fxa-ef-input" placeholder="Position/Title"></div>
             </div>
             <div class="nha-modal-foot"><button type="button" class="nha-btn nha-btn-ghost" id="fxa-sig-cancel">Cancel</button><button type="button" class="fxa-pf-btn" id="fxa-sig-ok">Open report</button></div>
         </div>
@@ -328,14 +338,14 @@ html.afims-dark[data-bs-theme="dark"] .fxa-card h4 { color:#FFFFFF; }
 
     <!-- ── QUARTERLY REPORT: the year (the current year unless another is entered) and the quarter ── -->
     <div class="nha-overlay" id="fxa-qtr-overlay">
-        <div class="nha-modal" style="max-width:380px;">
+        <div class="nha-modal fxa-modal-380">
             <div class="nha-modal-hdr">
                 <h3 id="fxa-qtr-title">Quarterly Depreciation Report</h3>
                 <button type="button" class="nha-modal-close" id="fxa-qtr-close" aria-label="Close">&times;</button>
             </div>
             <div class="nha-modal-body">
-                <div class="fxa-ef" style="margin-bottom:14px;"><label for="fxa-qtr-year">Year</label><input type="number" id="fxa-qtr-year" class="fxa-ef-input" min="2000" max="2100" step="1" inputmode="numeric"></div>
-                <div class="fxa-k" style="margin-bottom:8px;">Choose the quarter</div>
+                <div class="fxa-ef fxa-mb-14"><label for="fxa-qtr-year">Year</label><input type="number" id="fxa-qtr-year" class="fxa-ef-input" min="2000" max="2100" step="1" inputmode="numeric"></div>
+                <div class="fxa-k fxa-mb-8">Choose the quarter</div>
                 <div id="fxa-qtr-picker" class="fxa-qtr-picker">
                     <button type="button" class="fxa-qtr-opt" data-qtr="1">Q1<small>Jan – Mar</small></button>
                     <button type="button" class="fxa-qtr-opt" data-qtr="2">Q2<small>Apr – Jun</small></button>
@@ -485,8 +495,8 @@ async function fxa_loadSummary() {
         fxa_$('fxa-k-asof').textContent = 'As of ' + new Date(d.as_of + 'T00:00:00').toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' }) + ' · Excl. Land';
         fxa_$('fxa-k-nbv').textContent = fxa_compact(d.net_book_value);
         // every category: its net book value, accumulated depreciation and number of assets; a click opens its tab
-        fxa_$('fxa-breakdown').innerHTML = (d.categories || []).map((c, i) => `<div class="nha-sc nha-sc-${FXA_CARD_COLORS[i % FXA_CARD_COLORS.length]} fxa-card-btn" role="button" tabindex="0" data-account="${fxa_esc(c.account)}" title="Open the ${fxa_esc(c.name)} tab">
-            <div class="nha-sc-top"><div><div class="nha-sc-label">${fxa_esc(c.name)}</div><div class="nha-sc-val" style="font-size:1.25rem;">₱${fxa_money(c.nbv)}</div></div></div>
+        fxa_$('fxa-breakdown').innerHTML = (d.categories || []).map((c, i) => `<div class="nha-sc nha-sc-${FXA_CARD_COLORS[i % FXA_CARD_COLORS.length]} nha-sc-plain fxa-card-btn" role="button" tabindex="0" data-account="${fxa_esc(c.account)}" title="Open the ${fxa_esc(c.name)} tab">
+            <div class="nha-sc-top"><div><div class="nha-sc-label">${fxa_esc(c.name)}</div><div class="nha-sc-val">₱${fxa_money(c.nbv)}</div></div></div>
             <p class="nha-kpi-sub">${c.account === FXA_LAND ? '' : 'Depr: ₱' + fxa_money(c.depreciation) + ' · '}${c.count} record${c.count === 1 ? '' : 's'}</p></div>`).join('');
         fxa_markCard();
         fxa_$('fxa-breakdown').querySelectorAll('[data-account]').forEach(el => {
@@ -519,20 +529,20 @@ function fxa_markCard() {
 /* ── Depreciation Entries tab: one row per category and quarter — "Created" (the depreciation JEV was submitted) or "Not yet created" (Create JEV) ──
    Like the old Asset Depreciation Tracking: ONE JEV per category per quarter — Debit the Depreciation expense account, Credit the Accumulated Depreciation account. */
 const FXA_JEV_STATUS = { DRAFT: 'Draft', FOR_SECTION_CHIEF: 'For Section Chief', FOR_DIVISION_MANAGER: 'For Division Manager', FOR_DEPARTMENT_MANAGER: 'For Department Manager', APPROVED: 'Approved', POSTED: 'Posted', REVERSED: 'Reversed' };
-const fxa_jevChip = s => `<span class="fxa-stat${s === 'Created' ? '' : ' fxa-stat-pend'}">${fxa_esc(s || '—')}</span>`;
-const fxa_apprChip = s => `<span class="fxa-stat${['APPROVED', 'POSTED'].includes(s) ? '' : ' fxa-stat-pend'}">${fxa_esc(FXA_JEV_STATUS[s] || s || '—')}</span>`;
+const fxa_jevChip = s => `<span class="nha-jev-st${s === 'Created' ? '' : ' nha-jev-st-pend'}">${fxa_esc(s || '—')}</span>`;
+const fxa_apprChip = s => `<span class="nha-jev-st${['APPROVED', 'POSTED'].includes(s) ? '' : ' nha-jev-st-pend'}">${fxa_esc(FXA_JEV_STATUS[s] || s || '—')}</span>`;
 /* "… for the 2nd Quarter of 2026." → "Q2 2026" */
 function fxa_depPeriod(p) { const m = /(\d)(?:st|nd|rd|th)\s+Quarter[^\d]*(\d{4})/i.exec(String(p || '')); return m ? 'Q' + m[1] + ' ' + m[2] : '—'; }
 let fxa_depRows = [], fxa_depPf = null;
 /* draws the rows of fxa_depRows: the submitted depreciation JEVs */
 function fxa_depRender() {
     fxa_$('fxa-dep-tbody').innerHTML = fxa_depRows.length ? fxa_depRows.map((r, i) => `<tr>
-        <td style="white-space:nowrap;font-weight:600;text-align:center;">${fxa_esc(r.period)}</td>
-        <td style="white-space:nowrap;font-weight:600;text-align:center;color:var(--afims-primary, #0035A9);">${fxa_dash(r.jev_no)}</td>
-        <td style="white-space:nowrap;text-align:center;">${fxa_dash(r.jev_date)}</td>
-        <td style="min-width:320px;white-space:normal;">${fxa_dash(r.particulars)}</td>
-        <td style="white-space:nowrap;text-align:center;">${r.jev_status ? fxa_apprChip(r.jev_status) : '—'}</td>
-        <td style="white-space:nowrap;text-align:center;"><button type="button" class="nha-btn-act" style="margin-right:6px;" onclick="fxa_sigAsk(() => fxa_depSchedule(${i}))" title="The Quarterly Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn-act" onclick="fxa_depCreate(${i})">View</button></td></tr>`).join('')
+        <td class="u-nowrap u-font-semibold u-text-center">${fxa_esc(r.period)}</td>
+        <td class="u-nowrap u-font-semibold u-text-center fxa-jevno">${fxa_dash(r.jev_no)}</td>
+        <td class="u-nowrap u-text-center">${fxa_dash(r.jev_date)}</td>
+        <td class="fxa-mw-320">${fxa_dash(r.particulars)}</td>
+        <td class="u-nowrap u-text-center">${r.jev_status ? fxa_apprChip(r.jev_status) : '—'}</td>
+        <td class="u-nowrap u-text-center"><button type="button" class="nha-btn-act fxa-mr-6" onclick="fxa_sigAsk(() => fxa_depSchedule(${i}))" title="The Quarterly Depreciation Schedule of this entry">Schedule</button><button type="button" class="nha-btn-act" onclick="fxa_depCreate(${i})">View</button></td></tr>`).join('')
         : '<tr><td colspan="6"><div class="nha-empty nha-empty-sm"><span class="nha-empty-title">No depreciation JEV has been submitted yet. Use Create JEV on a category\'s tab.</span></div></td></tr>';
     fxa_$('fxa-dep-count').textContent = fxa_depRows.length;
 }
@@ -616,9 +626,9 @@ function fxa_dpAcctOptions(sel) {
 }
 function fxa_dpRowsDraw() {
     const c = fxa_depPf.created, box = fxa_$('fxa-dp-rows');
-    const ro = (v, al) => '<input type="text" class="fxa-pf-input" style="' + (al ? 'text-align:right;' : '') + '" value="' + fxa_esc(v) + '" readonly tabindex="-1">';
+    const ro = v => '<input type="text" class="fxa-pf-input" value="' + fxa_esc(v) + '" readonly tabindex="-1">';
     if (c) {
-        box.innerHTML = fxa_dpRows.map(r => '<div class="fxa-pf-row fxa-pf-row-e"><div>' + ro(r.label) + '</div><div class="fxa-pf-money"><span>' + (r.debit ? '₱' : '') + '</span>' + ro(r.debit ? fxa_dpFmt(r.debit) : '0.00', 1) + '</div><div class="fxa-pf-money"><span>' + (r.credit ? '₱' : '') + '</span>' + ro(r.credit ? fxa_dpFmt(r.credit) : '0.00', 1) + '</div><div></div></div>').join('');
+        box.innerHTML = fxa_dpRows.map(r => '<div class="fxa-pf-row fxa-pf-row-e"><div>' + ro(r.label) + '</div><div class="fxa-pf-money"><span>' + (r.debit ? '₱' : '') + '</span>' + ro(r.debit ? fxa_dpFmt(r.debit) : '0.00') + '</div><div class="fxa-pf-money"><span>' + (r.credit ? '₱' : '') + '</span>' + ro(r.credit ? fxa_dpFmt(r.credit) : '0.00') + '</div><div></div></div>').join('');
     } else {
         box.innerHTML = fxa_dpRows.map((r, i) => '<div class="fxa-pf-row fxa-pf-row-e" data-i="' + i + '"><div><input type="text" class="fxa-pf-input fxa-dp-acct" placeholder="Search the account (code or name)"></div>'
             + '<div class="fxa-pf-money"><span>₱</span><input type="text" inputmode="decimal" class="fxa-pf-input fxa-dp-deb" placeholder="0.00" value="' + (r.debit ? fxa_dpFmt(r.debit) : '') + '"></div>'
@@ -655,7 +665,7 @@ function fxa_dpTotals() {
     if (!bal) return;
     const diff = Math.round((td - tc) * 100) / 100;
     bal.textContent = diff === 0 ? (td > 0 ? 'Balanced' : '') : 'Out of balance by ₱' + fxa_dpFmt(Math.abs(diff)) + ' (' + (diff > 0 ? 'Debit' : 'Credit') + ' is higher)';
-    bal.style.color = diff === 0 ? '#166534' : '#B91C1C';
+    bal.classList.toggle('ok', diff === 0); bal.classList.toggle('bad', diff !== 0);
 }
 function fxa_dpEntries() {
     const ac = Object.fromEntries(((fxa_depPf && fxa_depPf.accounts) || []).map(x => [x.code, x.title]));
@@ -680,23 +690,23 @@ async function fxa_depCreateFor(account, year, quarter) {
             : [{ code: d.debit.account_code, debit: Number(d.amount) || 0, credit: 0 }, { code: d.credit.account_code, debit: 0, credit: Number(d.amount) || 0 }];
         const cell = (v, sym) => `<div class="fxa-pf-money"><span>${v ? '₱' : ''}</span><input type="text" class="fxa-pf-input" value="${v ? fxa_money(v) : '0.00'}" readonly tabindex="-1"></div>`;
         fxa_$('fxa-dep-create-body').innerHTML = `
-            <div class="fxa-ef-err${c ? ' fxa-pf-ok' : ''}" id="fxa-dep-msg"${c || note ? ' style="display:block;margin:0 0 12px;"' : ''}>${c ? fxa_depSubmittedMsg(c) : note}</div>
-            <div class="fxa-dpg"><div class="fxa-dpg-l"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;"><div class="fxa-pf-title" style="margin:0;">Depreciation Schedule — ${fxa_esc(d.period)}</div>${schDoc ? '<div class="fxa-zoom"><button type="button" id="fxa-zoom-out" title="Zoom out">&minus;</button><button type="button" id="fxa-zoom-val" title="Reset to 100%">100%</button><button type="button" id="fxa-zoom-in" title="Zoom in">+</button></div>' : ''}</div>${schDoc ? '<iframe id="fxa-dep-sch" class="fxa-dep-sch" title="Depreciation Schedule"></iframe>' : '<div style="padding:20px;text-align:center;color:var(--afims-text-muted, #62657E);font-size:12px;">No asset of this category is depreciating in this quarter.</div>'}</div>
+            <div class="fxa-ef-err fxa-dp-msg${c ? ' fxa-pf-ok' : ''}${c || note ? ' show' : ''}" id="fxa-dep-msg">${c ? fxa_depSubmittedMsg(c) : note}</div>
+            <div class="nha-split nha-split-7-5"><div class="nha-split-panel"><div class="fxa-dpg-head"><div class="fxa-pf-title">Depreciation Schedule — ${fxa_esc(d.period)}</div>${schDoc ? '<div class="nha-zoom"><button type="button" id="fxa-zoom-out" title="Zoom out">&minus;</button><button type="button" id="fxa-zoom-val" class="nha-zoom-val" title="Reset to 100%">100%</button><button type="button" id="fxa-zoom-in" title="Zoom in">+</button></div>' : ''}</div>${schDoc ? '<iframe id="fxa-dep-sch" class="fxa-dep-sch" title="Depreciation Schedule"></iframe>' : '<div class="fxa-dpg-empty">No asset of this category is depreciating in this quarter.</div>'}</div>
             <div class="fxa-card fxa-dpg-r">
                 <div class="fxa-pf-title">Pro-forma JEV — depreciation</div>
                 <div class="fxa-pf-field"><label class="fxa-pf-lbl" for="fxa-dep-book">Book <span class="req">*</span></label>
                     <select id="fxa-dep-book" class="fxa-pf-input"${c ? ' disabled' : ''}><option value="">Select the book</option>${(d.books || []).map(b => `<option value="${fxa_esc(b.value)}"${c ? (String(b.value) === String(c.book_id) ? ' selected' : '') : (b.label === 'Main Office' ? ' selected' : '')}>${fxa_esc(b.label)}</option>`).join('')}</select></div>
                 <div class="fxa-pf-field"><label class="fxa-pf-lbl" for="fxa-dep-part">Particulars <span class="opt">(optional)</span></label>
-                    <textarea id="fxa-dep-part" class="fxa-pf-input" rows="3" style="resize:vertical;"${c ? ' readonly' : ''}>${fxa_esc(c ? c.particulars : d.particulars)}</textarea></div>
+                    <textarea id="fxa-dep-part" class="fxa-pf-input" rows="3"${c ? ' readonly' : ''}>${fxa_esc(c ? c.particulars : d.particulars)}</textarea></div>
                 <div class="fxa-pf-tbl">
                     <div class="fxa-pf-row fxa-pf-head fxa-pf-row-e"><div>Account Code - Account Name</div><div>Debit (₱)</div><div>Credit (₱)</div><div></div></div>
                     <div id="fxa-dp-rows"></div>
                     <div class="fxa-pf-row fxa-pf-total fxa-pf-row-e"><div class="lbl">Total</div>
                         <div class="fxa-pf-money"><span>₱</span><b id="fxa-dp-td">0.00</b></div><div class="fxa-pf-money"><span>₱</span><b id="fxa-dp-tc">0.00</b></div><div></div></div>
                 </div>
-                ${c ? '' : '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><button type="button" class="nha-btn-act" id="fxa-dp-add">+ Add row</button><span id="fxa-dp-bal" style="font-size:12px;font-weight:600;"></span></div>'}
+                ${c ? '' : '<div class="fxa-dp-bar"><button type="button" class="nha-btn-act" id="fxa-dp-add">+ Add row</button><span id="fxa-dp-bal" class="fxa-dp-bal"></span></div>'}
                 <div class="fxa-pf-actions">
-                    <button type="button" class="nha-btn-act" style="margin-right:8px;" id="fxa-dep-create-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
+                    <button type="button" class="nha-btn-act" id="fxa-dep-create-print" title="Print this pro-forma JEV (the rows as shown)">Print JEV</button>
                     <button type="button" class="fxa-pf-btn" id="fxa-dep-create-save"${d.can_create ? '' : ' disabled'}${c ? ' hidden' : ''}>Submit</button>
                 </div>
             </div></div>`;
@@ -741,7 +751,7 @@ async function fxa_depCreateFor(account, year, quarter) {
 }
 async function fxa_depSubmit() {
     const d = fxa_depPf, msg = fxa_$('fxa-dep-msg'), btn = fxa_$('fxa-dep-create-save'), book = fxa_$('fxa-dep-book').value;
-    const fail = t => { msg.className = 'fxa-ef-err'; msg.textContent = t; msg.style.cssText = 'display:block;margin:0 0 12px;'; msg.scrollIntoView({ block: 'nearest' }); };
+    const fail = t => { msg.className = 'fxa-ef-err fxa-dp-msg show'; msg.textContent = t; msg.scrollIntoView({ block: 'nearest' }); };
     if (!book) { fail('Select the Book of Accounts.'); return; }
     const entries = fxa_dpEntries();
     if (entries.some(e => !e.account_code)) { fail('Choose the account of every row.'); return; }
@@ -775,19 +785,19 @@ async function fxa_depView(i) {
         if (!json.success) throw new Error(json.message || 'Failed to load the Journal Entry Voucher.');
         const j = json.data, kv = (k, v) => `<div><div class="fxa-k">${k}</div><div class="fxa-v">${v}</div></div>`;
         fxa_depViewJev = j;
-        const lines = (j.lines || []).map(l => `<tr><td style="white-space:nowrap;">${fxa_dash(l.account_code)}</td><td>${fxa_dash(l.account_title)}</td><td style="text-align:right;white-space:nowrap;">${Number(l.debit) ? fxa_money(l.debit) : ''}</td><td style="text-align:right;white-space:nowrap;">${Number(l.credit) ? fxa_money(l.credit) : ''}</td></tr>`).join('');
+        const lines = (j.lines || []).map(l => `<tr><td class="u-nowrap">${fxa_dash(l.account_code)}</td><td>${fxa_dash(l.account_title)}</td><td class="u-text-right u-nowrap">${Number(l.debit) ? fxa_money(l.debit) : ''}</td><td class="u-text-right u-nowrap">${Number(l.credit) ? fxa_money(l.credit) : ''}</td></tr>`).join('');
         fxa_$('fxa-view-title').textContent = 'Depreciation Entry — ' + (j.jev_no || '');
         fxa_$('fxa-view-body').innerHTML = `
             <div class="fxa-card"><h4>Journal Entry Voucher</h4><div class="fxa-grid">
                 ${kv('JEV No.', fxa_dash(j.jev_no))}${kv('Approval', fxa_apprChip(j.jev_status))}
                 ${kv('Book of Accounts', fxa_dash(j.book_name))}${kv('Date', fxa_dash(String(j.jev_date || '').split('T')[0]))}
                 ${kv('Category', fxa_dash(r.category))}${kv('Period', fxa_esc(fxa_depPeriod(j.particulars)))}
-            </div><div style="margin-top:12px;">${kv('Particulars', fxa_dash(j.particulars))}</div></div>
+            </div><div class="fxa-mt-12">${kv('Particulars', fxa_dash(j.particulars))}</div></div>
             <div class="fxa-card"><h4>Accounting Entries</h4>
-                <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Account Code</th><th>Account Title</th><th style="text-align:right;">Debit (₱)</th><th style="text-align:right;">Credit (₱)</th></tr></thead>
+                <div class="nha-tbl-scroll"><table class="nha-tbl"><thead><tr><th>Account Code</th><th>Account Title</th><th class="u-text-right">Debit (₱)</th><th class="u-text-right">Credit (₱)</th></tr></thead>
                 <tbody>${lines || '<tr><td colspan="4">No lines.</td></tr>'}</tbody>
-                <tfoot><tr><td colspan="2" style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${fxa_money(j.total_debit)}</td><td style="text-align:right;font-weight:700;">${fxa_money(j.total_credit)}</td></tr></tfoot></table></div>
-                <div style="text-align:right;margin-top:12px;"><button type="button" class="nha-btn-act" onclick="fxa_depPrintView()">Print JEV</button></div>
+                <tfoot><tr><td colspan="2" class="u-text-right u-font-bold">Total</td><td class="u-text-right u-font-bold">${fxa_money(j.total_debit)}</td><td class="u-text-right u-font-bold">${fxa_money(j.total_credit)}</td></tr></tfoot></table></div>
+                <div class="u-text-right fxa-mt-12"><button type="button" class="nha-btn-act" onclick="fxa_depPrintView()">Print JEV</button></div>
             </div>`;
         fxa_$('fxa-overlay').classList.add('open');
     } catch (e) {
@@ -810,11 +820,9 @@ function fxa_selectTab(code, force) {
     if (!force && code === fxa_tab) return;
     fxa_tab = code;
     const dep = code === FXA_DEP;                            // the Depreciation Entries tab replaces the asset list by the list of submitted depreciation JEVs
-    ['fxa-main-filters', 'fxa-main-table'].forEach(id => { fxa_$(id).style.display = dep ? 'none' : ''; });   // (style, not [hidden]: the blocks' own display would win)
-    fxa_$('fxa-dep-pane').style.display = dep ? '' : 'none';
-    fxa_$('fxa-summary').style.display = dep ? 'none' : '';
-    fxa_$('fxa-preview-report').style.display = dep ? 'none' : '';
-    fxa_$('fxa-create-jev').style.display = !dep && (FXA_DEPR_ACCOUNTS.includes(code) || code === FXA_MPLC) ? '' : 'none';   // the depreciating categories (not Land)
+    ['fxa-main-filters', 'fxa-main-table', 'fxa-summary', 'fxa-preview-report'].forEach(id => { fxa_$(id).hidden = dep; });   // (#fxa-root [hidden] beats the blocks' own display)
+    fxa_$('fxa-dep-pane').hidden = !dep;
+    fxa_$('fxa-create-jev').hidden = !(!dep && (FXA_DEPR_ACCOUNTS.includes(code) || code === FXA_MPLC));   // the depreciating categories (not Land)
     fxa_$('fxa-tabs').querySelectorAll('.nha-tab').forEach(b => {
         const on = b.dataset.code === code;
         b.classList.toggle('active', on);
@@ -824,7 +832,7 @@ function fxa_selectTab(code, force) {
     else if (!fxa_sub) fxa_sub = FXA_MPLC_DEFAULT;      // the MPLC tab opens on Power Supply Systems (the category filter), until another MPLC card is chosen
     fxa_syncUrl(!force);
     fxa_$('fxa-root').classList.toggle('fxa-mplc', code === FXA_MPLC);
-    fxa_$('fxa-qtr-report').style.display = (code === FXA_LAND || dep) ? 'none' : '';      // Land is not depreciated: no quarterly report
+    fxa_$('fxa-qtr-report').hidden = code === FXA_LAND || dep;      // Land is not depreciated: no quarterly report
     fxa_$('fxa-root').classList.toggle('fxa-land', code === FXA_LAND);   // Land is not depreciated: its tab hides the depreciation columns
     fxa_page = 1;
     fxa_load();
@@ -872,30 +880,30 @@ function fxa_render(rows, error) {
         <td>${fxa_statusChip(r.asset_status)}</td>
         <td>${fxa_dash(r.contractor)}</td>
         <td>${fxa_dash(r.transfer_jev_no)}</td>
-        <td style="white-space:nowrap;">${fxa_dash(r.date_acquired)}</td>
-        <td class="fxa-num"><strong>${fxa_money(r.acquisition_cost)}</strong></td>
-        <td class="fxa-num">${fxa_money(r.total_book_balance)}</td>
-        <td class="fxa-num fxa-dep-col">${fxa_life(r)}</td>
-        <td class="fxa-num fxa-dep-col">${fxa_dep(r, r.salvage_value)}</td>
-        <td class="fxa-num fxa-dep-col">${fxa_dep(r, r.monthly_depreciation)}</td>
-        <td class="fxa-num fxa-dep-col">${fxa_dep(r, r.accum_depreciation)}</td>
-        <td class="fxa-num"><strong>${fxa_money(r.book_value)}</strong></td>
-        <td style="white-space:nowrap;">
-            <div class="fxa-menu">
-                <button type="button" class="fxa-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="fxa_toggleMenu(this)">
+        <td class="u-nowrap">${fxa_dash(r.date_acquired)}</td>
+        <td class="u-text-right u-nowrap"><strong>${fxa_money(r.acquisition_cost)}</strong></td>
+        <td class="u-text-right u-nowrap">${fxa_money(r.total_book_balance)}</td>
+        <td class="u-text-right u-nowrap fxa-dep-col">${fxa_life(r)}</td>
+        <td class="u-text-right u-nowrap fxa-dep-col">${fxa_dep(r, r.salvage_value)}</td>
+        <td class="u-text-right u-nowrap fxa-dep-col">${fxa_dep(r, r.monthly_depreciation)}</td>
+        <td class="u-text-right u-nowrap fxa-dep-col">${fxa_dep(r, r.accum_depreciation)}</td>
+        <td class="u-text-right u-nowrap"><strong>${fxa_money(r.book_value)}</strong></td>
+        <td class="u-nowrap">
+            <div class="nha-tools-menu">
+                <button type="button" class="nha-menu-trigger" aria-haspopup="true" aria-expanded="false" onclick="fxa_toggleMenu(this)">
                     <svg fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
                     Actions
                 </button>
-                <div class="fxa-menu-drop">
-                    <button type="button" class="fxa-menu-item" onclick="fxa_closeMenus();fxa_view(${i})">
+                <div class="nha-tools-dropdown">
+                    <button type="button" class="nha-menu-item" onclick="fxa_closeMenus();fxa_view(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         View
                     </button>
-                    <button type="button" class="fxa-menu-item" onclick="fxa_closeMenus();fxa_edit(${i})">
+                    <button type="button" class="nha-menu-item" onclick="fxa_closeMenus();fxa_edit(${i})">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                         Edit
                     </button>
-                    <button type="button" class="fxa-menu-item" onclick="fxa_closeMenus();fxa_dispose(${i})" title="Pro-forma JEV of the disposal: the asset becomes Demolished">
+                    <button type="button" class="nha-menu-item" onclick="fxa_closeMenus();fxa_dispose(${i})" title="Pro-forma JEV of the disposal: the asset becomes Demolished">
                         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                         Disposed Asset
                     </button>
@@ -923,7 +931,7 @@ function fxa_goTo(p) { if (p < 1) return; fxa_page = p; fxa_load(); }
 
 /* ── Actions menu ── */
 function fxa_toggleMenu(btn) {
-    const drop = btn.closest('.fxa-menu').querySelector('.fxa-menu-drop');
+    const drop = btn.closest('.nha-tools-menu').querySelector('.nha-tools-dropdown');
     const isOpen = drop.classList.contains('open');
     fxa_closeMenus();
     if (isOpen) return;
@@ -934,10 +942,10 @@ function fxa_toggleMenu(btn) {
     btn.setAttribute('aria-expanded', 'true');
 }
 function fxa_closeMenus() {
-    document.querySelectorAll('.fxa-menu-drop.open').forEach(d => d.classList.remove('open'));
-    document.querySelectorAll('.fxa-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('#fxa-root .nha-tools-dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('#fxa-root .nha-menu-trigger[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
-document.addEventListener('click', e => { if (!e.target.closest('.fxa-menu')) fxa_closeMenus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#fxa-root .nha-tools-menu')) fxa_closeMenus(); });
 window.addEventListener('scroll', fxa_closeMenus, true);
 
 /* ── View window ── */
